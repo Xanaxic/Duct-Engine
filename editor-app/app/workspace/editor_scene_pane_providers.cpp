@@ -99,8 +99,7 @@ class OutputLogPaneProvider final : public IPaneProvider {
 
 } // namespace
 
-auto RegisterScenePanes(PaneRegistry& registry,
-                              ScenePaneFrameContext& frameContext)
+auto RegisterScenePanes(PaneRegistry& registry, ScenePaneFrameContext& frameContext)
     -> Result<SceneWorkspacePaneKeys> {
     SceneWorkspacePaneKeys keys{
         .hierarchy = PaneKey("scene.hierarchy"),

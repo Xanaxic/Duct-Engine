@@ -16,21 +16,20 @@ namespace {
     return static_cast<std::size_t>(role);
 }
 
-[[nodiscard]] auto DefaultRolePolicies()
-    -> std::array<TextureRolePolicyDesc, kTextureRoleCount> {
+[[nodiscard]] auto DefaultRolePolicies() -> std::array<TextureRolePolicyDesc, kTextureRoleCount> {
     return std::array<TextureRolePolicyDesc, kTextureRoleCount>{
         TextureRolePolicyDesc{.role = TextureRole::IconAtlas,
-                                .textureClass = TextureClass::Permanent,
-                                .reservedSlots = 1,
-                                .required = true},
+                              .textureClass = TextureClass::Permanent,
+                              .reservedSlots = 1,
+                              .required = true},
         TextureRolePolicyDesc{.role = TextureRole::ThumbnailCache,
-                                .textureClass = TextureClass::Session,
-                                .reservedSlots = 0,
-                                .required = false},
+                              .textureClass = TextureClass::Session,
+                              .reservedSlots = 0,
+                              .required = false},
         TextureRolePolicyDesc{.role = TextureRole::BlurTransient,
-                                .textureClass = TextureClass::Transient,
-                                .reservedSlots = 0,
-                                .required = false},
+                              .textureClass = TextureClass::Transient,
+                              .reservedSlots = 0,
+                              .required = false},
     };
 }
 
@@ -98,11 +97,11 @@ auto TexturePolicy::Initialize(const TexturePolicyDesc& desc) -> Result<void> {
         }
         reservedSlots += role.reservedSlots;
         nextRoles[index] = TextureRolePolicyView{.role = role.role,
-                                                   .textureClass = role.textureClass,
-                                                   .reservedSlots = role.reservedSlots,
-                                                   .availableSlots = 0,
-                                                   .required = role.required,
-                                                   .configured = true};
+                                                 .textureClass = role.textureClass,
+                                                 .reservedSlots = role.reservedSlots,
+                                                 .availableSlots = 0,
+                                                 .required = role.required,
+                                                 .configured = true};
         configuredRoles[index] = true;
     }
 
@@ -160,14 +159,14 @@ auto TexturePolicy::RoleCount() const noexcept -> std::size_t {
 auto TexturePolicy::Role(TextureRole role) const -> Result<TextureRolePolicyView> {
     if (!IsRoleInRange(role)) {
         return Result<TextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                    "UiTexturePolicy role is out of range",
-                                                    duct::ErrorSubsystem::Editor);
+                                                  "UiTexturePolicy role is out of range",
+                                                  duct::ErrorSubsystem::Editor);
     }
     const TextureRolePolicyView view = roles_[RoleIndex(role)];
     if (!view.configured) {
         return Result<TextureRolePolicyView>::Err(ErrorCode::InvalidData,
-                                                    "UiTexturePolicy role is not configured",
-                                                    duct::ErrorSubsystem::Editor);
+                                                  "UiTexturePolicy role is not configured",
+                                                  duct::ErrorSubsystem::Editor);
     }
     return Result<TextureRolePolicyView>::Ok(view);
 }

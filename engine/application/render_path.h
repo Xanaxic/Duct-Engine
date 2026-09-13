@@ -149,10 +149,8 @@ class IFrameLifecyclePath {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto AcquireFrameOutputs(EngineContext& engine) -> Result<void> = 0;
     [[nodiscard]] virtual auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> = 0;
-    [[nodiscard]] virtual auto AbortFrame(render::FrameAbortReason reason)
-        -> Result<void> = 0;
-    [[nodiscard]] virtual auto
-    AbortPreparedFrame(render::FrameAbortReason reason)
+    [[nodiscard]] virtual auto AbortFrame(render::FrameAbortReason reason) -> Result<void> = 0;
+    [[nodiscard]] virtual auto AbortPreparedFrame(render::FrameAbortReason reason)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> = 0;

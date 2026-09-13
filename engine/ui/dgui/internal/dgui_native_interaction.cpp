@@ -20,8 +20,7 @@ auto CaptureNativeInteraction(bool pressed, bool edited, bool disabled) noexcept
     };
 }
 
-auto CaptureActivatedNativeInteraction(bool edited, bool disabled) noexcept
-    -> InteractionResult {
+auto CaptureActivatedNativeInteraction(bool edited, bool disabled) noexcept -> InteractionResult {
     return CaptureNativeInteraction(ImGui::IsItemActivated(), edited, disabled);
 }
 
@@ -31,8 +30,7 @@ auto SubmitNativeInvisibleButton(const char* nativeId, float width, float height
     return CaptureNativeInteraction(pressed, false, disabled);
 }
 
-auto CaptureNativePointerInteraction(bool hovered, bool disabled) noexcept
-    -> InteractionResult {
+auto CaptureNativePointerInteraction(bool hovered, bool disabled) noexcept -> InteractionResult {
     const bool enabledHover = !disabled && hovered;
     return InteractionResult{
         .pressed = enabledHover && ImGui::IsMouseClicked(ImGuiMouseButton_Left),

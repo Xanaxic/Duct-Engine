@@ -85,7 +85,6 @@ struct PaneTabStripResult {
 /// translates control facts into typed intents; the Workspace Session owns gesture and layout
 /// state.
 [[nodiscard]] auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
-                                    const PaneTabStripDesc& desc)
-    -> Result<PaneTabStripResult>;
+                                const PaneTabStripDesc& desc) -> Result<PaneTabStripResult>;
 
 } // namespace duct::editor_widgets

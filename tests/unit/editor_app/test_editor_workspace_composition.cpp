@@ -60,8 +60,7 @@ class ProbePaneProvider final : public IPaneProvider {
 
     [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext&) const
         -> Result<SurfaceAvailability> override {
-        return Result<SurfaceAvailability>::Ok(
-            {.state = SurfaceAvailabilityState::Ready});
+        return Result<SurfaceAvailability>::Ok({.state = SurfaceAvailabilityState::Ready});
     }
 
     [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
@@ -102,8 +101,8 @@ struct ProbeSceneRegistry {
             .title = key.value,
             .icon = ui_theme::EditorIconRole::EditorPanel,
             .category = category,
-            .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
-                            PaneCapabilities::Split,
+            .capabilities =
+                PaneCapabilities::Close | PaneCapabilities::Tab | PaneCapabilities::Split,
             .sizeContract =
                 {
                     .ideal = {.width = 320.0F, .height = 280.0F},

@@ -14,8 +14,7 @@ namespace {
 constexpr duct::log::Category kLogCategory{"VelocityIntegrator"};
 } // namespace
 
-VelocityIntegrator::VelocityIntegrator(duct::ecs::World& world)
-    : duct::ecs::System(world) {}
+VelocityIntegrator::VelocityIntegrator(duct::ecs::World& world) : duct::ecs::System(world) {}
 
 auto VelocityIntegrator::DeclareAccess() const -> duct::ecs::SystemAccess {
     return duct::ecs::SystemAccess{}
@@ -54,7 +53,8 @@ void VelocityIntegrator::OnUpdate() {
                 DUCT_LOG_ERROR(kLogCategory,
                                "MarkTransformDirty failed for entity %u: %.*s — render domain "
                                "will not see this displacement",
-                               entity.index, static_cast<int>(markResult.GetError().Message().size()),
+                               entity.index,
+                               static_cast<int>(markResult.GetError().Message().size()),
                                markResult.GetError().Message().data());
             }
         });

@@ -145,15 +145,14 @@ constexpr std::array<std::string_view, 3> kTabIds{
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color,
-                        float size) -> Result<void> {
+                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+    -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view text,
-                                      dgui::Color color, float leftInset, float size)
-    -> Result<void> {
+                                      const Rect& rect, std::string_view text, dgui::Color color,
+                                      float leftInset, float size) -> Result<void> {
     return Measure(context, font, text, size).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
@@ -266,15 +265,15 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const std::string lockId = "editor.scene.hierarchy.locked." + key;
 
     auto rowDrawn = editor_widgets::Row(context.dguiContext, context.canvas,
-                                            {.id = {.value = rowId},
-                                             .rect = ToDguiRect(rowRect),
-                                             .primaryActionRect = ToDguiRect(rowContent),
-                                             .kind = editor_widgets::RowKind::Tree,
-                                             .selected = row.selected,
-                                             .dimmed = !row.visible,
-                                             .disabled = !row.selectable && !row.expandable,
-                                             .interactionEnabled = context.desc.interactionEnabled,
-                                             .scale = context.scale});
+                                        {.id = {.value = rowId},
+                                         .rect = ToDguiRect(rowRect),
+                                         .primaryActionRect = ToDguiRect(rowContent),
+                                         .kind = editor_widgets::RowKind::Tree,
+                                         .selected = row.selected,
+                                         .dimmed = !row.visible,
+                                         .disabled = !row.selectable && !row.expandable,
+                                         .interactionEnabled = context.desc.interactionEnabled,
+                                         .scale = context.scale});
     if (rowDrawn.IsErr()) {
         return Result<void>::Err(std::move(rowDrawn).TakeError());
     }

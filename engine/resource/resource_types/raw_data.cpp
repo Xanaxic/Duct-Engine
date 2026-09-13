@@ -2,9 +2,13 @@
 
 namespace duct::resource {
 
-auto RawData::GetData() const noexcept -> const std::vector<std::byte>& { return data_; }
+auto RawData::GetData() const noexcept -> const std::vector<std::byte>& {
+    return data_;
+}
 
-auto RawData::GetSize() const noexcept -> std::size_t { return data_.size(); }
+auto RawData::GetSize() const noexcept -> std::size_t {
+    return data_.size();
+}
 
 } // namespace duct::resource
 

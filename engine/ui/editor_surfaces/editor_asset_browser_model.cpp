@@ -87,8 +87,7 @@ constexpr float kSourceRowHeight = 29.0F;
     return layout;
 }
 
-[[nodiscard]] auto MakeRect(float x, float y, float width, float height) noexcept
-    -> dgui::Rect {
+[[nodiscard]] auto MakeRect(float x, float y, float width, float height) noexcept -> dgui::Rect {
     return {.min = {.x = x, .y = y}, .max = {.x = x + width, .y = y + height}};
 }
 

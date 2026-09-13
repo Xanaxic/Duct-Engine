@@ -18,8 +18,7 @@ namespace {
 
 constexpr float kChromeHorizontalPadding = 10.0F;
 
-[[nodiscard]] auto OffsetRect(const WindowChromeRect& rect, dgui::Vec2 origin)
-    -> dgui::Rect {
+[[nodiscard]] auto OffsetRect(const WindowChromeRect& rect, dgui::Vec2 origin) -> dgui::Rect {
     return dgui::Rect{
         .min = {.x = origin.x + rect.x, .y = origin.y + rect.y},
         .max = {.x = origin.x + rect.x + rect.width, .y = origin.y + rect.y + rect.height},
@@ -65,8 +64,7 @@ auto BuildToolWindowChromeLayout(const ToolWindowChromeLayoutDesc& desc)
     return Result<ToolWindowChromeLayout>::Ok(std::move(layout));
 }
 
-auto ResolveToolWindowChromeVisualRoles(bool active) noexcept
-    -> ToolWindowChromeVisualRoles {
+auto ResolveToolWindowChromeVisualRoles(bool active) noexcept -> ToolWindowChromeVisualRoles {
     return ToolWindowChromeVisualRoles{
         .background = ui_theme::ColorRole::SurfaceChrome,
         .title = active ? ui_theme::ColorRole::TextPrimary : ui_theme::ColorRole::TextSecondary,
@@ -75,8 +73,7 @@ auto ResolveToolWindowChromeVisualRoles(bool active) noexcept
 }
 
 auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
-                          const ToolWindowChromeDesc& desc)
-    -> Result<ToolWindowChromeResult> {
+                      const ToolWindowChromeDesc& desc) -> Result<ToolWindowChromeResult> {
     DUCT_TRY(detail::ValidateContext(context, "ToolWindowChrome"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<ToolWindowChromeResult>::Err(
@@ -109,19 +106,18 @@ auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
     DUCT_TRY_ASSIGN(auto scope, dgui::IdScope::Begin(context, desc.id));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     ToolWindowChromeAction action = ToolWindowChromeAction::None;
-    const auto handle = [&](dgui::Id id, const WindowChromeRect& rect,
-                            WindowChromeButtonRole role,
+    const auto handle = [&](dgui::Id id, const WindowChromeRect& rect, WindowChromeButtonRole role,
                             ToolWindowChromeAction pressedAction) -> Result<void> {
         DUCT_TRY_ASSIGN(auto button,
                         WindowChromeButton(context, canvas,
-                                               WindowChromeButtonDesc{
-                                                   .id = id,
-                                                   .rect = OffsetRect(rect, origin),
-                                                   .kind = WindowChromeButtonKind::ToolWindow,
-                                                   .role = role,
-                                                   .maximized = desc.maximized,
-                                                   .scale = layoutScale,
-                                               }));
+                                           WindowChromeButtonDesc{
+                                               .id = id,
+                                               .rect = OffsetRect(rect, origin),
+                                               .kind = WindowChromeButtonKind::ToolWindow,
+                                               .role = role,
+                                               .maximized = desc.maximized,
+                                               .scale = layoutScale,
+                                           }));
         if (button.pressed) {
             action = pressedAction;
         }
@@ -129,9 +125,9 @@ auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
     };
 
     if (geometry.maximizeButtonRect.has_value()) {
-        auto maximize = handle({.value = "maximize"}, *geometry.maximizeButtonRect,
-                               WindowChromeButtonRole::ToggleMaximize,
-                               ToolWindowChromeAction::ToggleMaximize);
+        auto maximize =
+            handle({.value = "maximize"}, *geometry.maximizeButtonRect,
+                   WindowChromeButtonRole::ToggleMaximize, ToolWindowChromeAction::ToggleMaximize);
         if (maximize.IsErr()) {
             return Result<ToolWindowChromeResult>::Err(std::move(maximize).TakeError());
         }

@@ -15,8 +15,8 @@ namespace {
 
 constexpr duct::log::Category kSceneLog{"Scene"};
 
-auto HasHandle(const std::vector<duct::ecs::EntityHandle>& handles,
-               duct::ecs::EntityHandle entity) -> bool {
+auto HasHandle(const std::vector<duct::ecs::EntityHandle>& handles, duct::ecs::EntityHandle entity)
+    -> bool {
     return std::find(handles.begin(), handles.end(), entity) != handles.end();
 }
 
@@ -31,8 +31,7 @@ void MarkTransformClean(duct::ecs::World& world, duct::ecs::EntityHandle entity)
     }
 }
 
-void CollectQueuedDirtyEntities(duct::ecs::World& world,
-                                TransformDirtyQueue& queue,
+void CollectQueuedDirtyEntities(duct::ecs::World& world, TransformDirtyQueue& queue,
                                 std::vector<duct::ecs::EntityHandle>& dirtyEntities) {
     dirtyEntities.reserve(queue.entities.size());
     for (auto entity : queue.entities) {
@@ -45,8 +44,7 @@ void CollectQueuedDirtyEntities(duct::ecs::World& world,
     queue.queued.clear();
 }
 
-void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
-                                     duct::ecs::EntityHandle entity,
+void SetIdentityAndClearDirtySubtree(duct::ecs::World& world, duct::ecs::EntityHandle entity,
                                      std::vector<duct::ecs::EntityHandle>& path) {
     if (!world.IsEntityValid(entity) || HasHandle(path, entity)) {
         return;
@@ -70,10 +68,8 @@ void SetIdentityAndClearDirtySubtree(duct::ecs::World& world,
     path.pop_back();
 }
 
-void UpdateRecursive(duct::ecs::World& world,
-                     duct::ecs::EntityHandle entity,
-                     const duct::math::float4x4& parentWorld,
-                     int depth,
+void UpdateRecursive(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                     const duct::math::float4x4& parentWorld, int depth,
                      std::vector<duct::ecs::EntityHandle>& path) {
     if (HasHandle(path, entity)) {
         DUCT_LOG_ERROR(kSceneLog, "Cycle detected in hierarchy");
@@ -95,8 +91,8 @@ void UpdateRecursive(duct::ecs::World& world,
 
     path.push_back(entity);
 
-    auto local = duct::math::float4x4::TRS(transform->position, transform->rotation,
-                                            transform->scale);
+    auto local =
+        duct::math::float4x4::TRS(transform->position, transform->rotation, transform->scale);
     auto worldMatrix = parentWorld * local;
 
     auto* ltw = world.TryGetComponent<LocalToWorld>(entity);
@@ -141,8 +137,7 @@ void ComputeWorldTransforms::OnUpdate() {
     // 1. Collect all dirty entities from the scene dirty queue.
     auto queueResult = world_.GetSingleton<TransformDirtyQueue>();
     if (queueResult.IsErr()) {
-        DUCT_LOG_ERROR(kSceneLog,
-                       "ComputeWorldTransforms requires TransformDirtyQueue singleton");
+        DUCT_LOG_ERROR(kSceneLog, "ComputeWorldTransforms requires TransformDirtyQueue singleton");
         DUCT_ASSERT(false, "ComputeWorldTransforms requires TransformDirtyQueue singleton");
         return;
     }

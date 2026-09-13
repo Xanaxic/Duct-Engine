@@ -65,8 +65,7 @@ class RecordingStartupWindowEventSink final : public IStartupWindowEventSink {
 }
 
 [[nodiscard]] auto MakeSyntheticFullHdWorkAreaCenteredOn(
-    const duct::startup_presentation::detail::PhysicalLayout& layout)
-    -> MonitorWorkArea {
+    const duct::startup_presentation::detail::PhysicalLayout& layout) -> MonitorWorkArea {
     constexpr std::int64_t kHalfWidth = 960;
     constexpr std::int64_t kHalfHeight = 540;
     const std::int64_t centerX = static_cast<std::int64_t>(layout.windowLeft) +
@@ -74,9 +73,9 @@ class RecordingStartupWindowEventSink final : public IStartupWindowEventSink {
     const std::int64_t centerY = static_cast<std::int64_t>(layout.windowTop) +
                                  static_cast<std::int64_t>(layout.clientSize.height / 2U);
     return MonitorWorkArea{.left = static_cast<std::int32_t>(centerX - kHalfWidth),
-                                  .top = static_cast<std::int32_t>(centerY - kHalfHeight),
-                                  .right = static_cast<std::int32_t>(centerX + kHalfWidth),
-                                  .bottom = static_cast<std::int32_t>(centerY + kHalfHeight)};
+                           .top = static_cast<std::int32_t>(centerY - kHalfHeight),
+                           .right = static_cast<std::int32_t>(centerX + kHalfWidth),
+                           .bottom = static_cast<std::int32_t>(centerY + kHalfHeight)};
 }
 
 TEST_F(StartupWindowWin32Fixture, ManifestMakesPerMonitorV2CapabilityAvailable) {

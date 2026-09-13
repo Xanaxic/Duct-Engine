@@ -21,7 +21,7 @@ struct RenderLightingDataResource {};
 // A system that records its execution into a shared order log and carries a
 // caller-supplied SystemAccess.
 class RecordingSystem : public System {
-public:
+  public:
     RecordingSystem(World& world, std::vector<int>& log, int tag, SystemAccess access)
         : System(world), log_(log), tag_(tag), access_(std::move(access)) {}
 
@@ -29,7 +29,7 @@ public:
 
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override { return access_; }
 
-private:
+  private:
     std::vector<int>& log_;
     int tag_;
     SystemAccess access_;
@@ -126,18 +126,15 @@ TEST(Scheduler, ExplicitAfterEdgeOrders) {
 TEST(Scheduler, ScenePreviewPreRenderDependenciesProduceOneSystemPerBucket) {
     World w;
     std::vector<int> log;
-    RecordingSystem camera(
-        w, log, 10, SystemAccess{}.WritesResource<SceneCameraViewResource>());
-    RecordingSystem renderCamera(
-        w, log, 20,
-        SystemAccess{}
-            .ReadsResource<SceneCameraViewResource>()
-            .WritesResource<RenderViewDataResource>());
-    RecordingSystem lighting(
-        w, log, 30,
-        SystemAccess{}
-            .Reads<DirectionalLightComponent>()
-            .WritesResource<RenderLightingDataResource>());
+    RecordingSystem camera(w, log, 10, SystemAccess{}.WritesResource<SceneCameraViewResource>());
+    RecordingSystem renderCamera(w, log, 20,
+                                 SystemAccess{}
+                                     .ReadsResource<SceneCameraViewResource>()
+                                     .WritesResource<RenderViewDataResource>());
+    RecordingSystem lighting(w, log, 30,
+                             SystemAccess{}
+                                 .Reads<DirectionalLightComponent>()
+                                 .WritesResource<RenderLightingDataResource>());
 
     Scheduler sched(w);
     const SystemId cameraId = sched.RegisterSystem(Stage::PreRender, camera);
@@ -342,7 +339,7 @@ namespace {
 // A system that records a failing structural command (destroy an already-dead
 // entity) into the scheduler-owned ECB and requires a sync point.
 class FailingEcbSystem : public System {
-public:
+  public:
     FailingEcbSystem(World& world, ECB& ecb, EntityHandle dead)
         : System(world), ecb_(ecb), dead_(dead) {}
 
@@ -354,13 +351,13 @@ public:
         return access;
     }
 
-private:
+  private:
     ECB& ecb_;
     EntityHandle dead_;
 };
 
 class TrailingSystem : public System {
-public:
+  public:
     TrailingSystem(World& world, bool& ran) : System(world), ran_(ran) {}
     void OnUpdate() override { ran_ = true; }
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override {
@@ -369,7 +366,7 @@ public:
         return access;
     }
 
-private:
+  private:
     bool& ran_;
 };
 
@@ -388,7 +385,7 @@ TEST(Scheduler, SyncPointPlaybackFailureStopsRun) {
     TrailingSystem trailing(w, trailingRan);
 
     sched.RegisterSystem(Stage::Update, failing);  // id 0
-    sched.RegisterSystem(Stage::Update, trailing);  // id 1, after id 0
+    sched.RegisterSystem(Stage::Update, trailing); // id 1, after id 0
     ASSERT_TRUE(sched.Build().IsOk());
 
     auto result = sched.Execute();

@@ -42,8 +42,7 @@ class FloatingWindowId final {
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator==(FloatingWindowId, FloatingWindowId) noexcept
-        -> bool = default;
+    friend constexpr auto operator==(FloatingWindowId, FloatingWindowId) noexcept -> bool = default;
 
   private:
     std::uint64_t value_ = 0;

@@ -26,8 +26,7 @@ struct ScreenDesc {
 };
 
 [[nodiscard]] auto Screens() noexcept -> std::span<const ScreenDesc>;
-[[nodiscard]] auto FindScreen(Screen screen)
-    -> Result<std::reference_wrapper<const ScreenDesc>>;
+[[nodiscard]] auto FindScreen(Screen screen) -> Result<std::reference_wrapper<const ScreenDesc>>;
 
 class RenderPath final : public app::IRenderPath {
   public:
@@ -37,8 +36,7 @@ class RenderPath final : public app::IRenderPath {
     RenderPath(const RenderPath&) = delete;
     auto operator=(const RenderPath&) -> RenderPath& = delete;
 
-    [[nodiscard]] static auto Create(app::EngineContext& context,
-                                     const std::string& shaderDir)
+    [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir)
         -> Result<std::unique_ptr<RenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;

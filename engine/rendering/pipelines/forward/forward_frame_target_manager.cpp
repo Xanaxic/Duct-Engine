@@ -390,8 +390,7 @@ auto FrameTargets::ViewportColorFormat() const noexcept -> rhi::Format {
 }
 
 auto FrameTargets::DisplayOutputFormat() const noexcept -> rhi::Format {
-    return output_ == ViewportOutput::ViewportTexture ? viewportColorFormat_
-                                                             : swapchainFormat_;
+    return output_ == ViewportOutput::ViewportTexture ? viewportColorFormat_ : swapchainFormat_;
 }
 
 auto FrameTargets::PersistentOutput() const noexcept -> std::optional<render::OutputTexture> {

@@ -134,8 +134,7 @@ class Runtime final {
     [[nodiscard]] auto RecordSemanticTarget(std::uint64_t serial, std::string_view id,
                                             SemanticTargetKind kind, Rect logicalRect)
         -> Result<void>;
-    [[nodiscard]] auto ObservedSemanticTarget(std::uint64_t serial) const
-        -> Result<SemanticTarget>;
+    [[nodiscard]] auto ObservedSemanticTarget(std::uint64_t serial) const -> Result<SemanticTarget>;
     void RecordScopeCleanupFailure(Result<void> failure) noexcept;
     [[nodiscard]] auto TakeScopeCleanupFailure() noexcept -> std::optional<Error>;
     void ClearScopeCleanupFailure() noexcept;
@@ -208,8 +207,7 @@ class WindowScope final {
     WindowScope(WindowScope&& other) noexcept;
     auto operator=(WindowScope&& other) noexcept -> WindowScope&;
 
-    [[nodiscard]] static auto Begin(Frame& frame, const WindowDesc& desc)
-        -> Result<WindowScope>;
+    [[nodiscard]] static auto Begin(Frame& frame, const WindowDesc& desc) -> Result<WindowScope>;
 
     /// Fixed screen-space preview with a separate, input-transparent viewport when enabled.
     /// The scope borrows the active frame; stopping submission retires its native window.

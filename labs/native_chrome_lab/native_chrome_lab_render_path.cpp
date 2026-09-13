@@ -208,8 +208,8 @@ struct RenderPath::Impl {
         const auto& tokens = chromeController.LayoutTokens();
         auto strip = editor_widgets::WindowChromeButtonStrip(
             editor_widgets::WindowChromeButtonStripDesc{.logicalWidth = width,
-                                                            .titleBarHeight = tokens.titleBarHeight,
-                                                            .buttonWidth = tokens.buttonWidth});
+                                                        .titleBarHeight = tokens.titleBarHeight,
+                                                        .buttonWidth = tokens.buttonWidth});
         if (strip.IsErr()) {
             return duct::PropagateError(std::move(strip).TakeError(),
                                         "NativeChromeLab chrome strip");
@@ -356,12 +356,10 @@ RenderPath::RenderPath() noexcept = default;
 RenderPath::~RenderPath() = default;
 
 auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                       const Options& options)
-    -> Result<std::unique_ptr<RenderPath>> {
+                        const Options& options) -> Result<std::unique_ptr<RenderPath>> {
     auto validateResult = ValidateContext(context);
     if (validateResult.IsErr()) {
-        return Result<std::unique_ptr<RenderPath>>::Err(
-            std::move(validateResult).TakeError());
+        return Result<std::unique_ptr<RenderPath>>::Err(std::move(validateResult).TakeError());
     }
 
     auto path = std::make_unique<RenderPath>();
@@ -424,8 +422,7 @@ auto RenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
-    -> Result<void> {
+auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     auto& builder = context.frameGraph.GetBuilder();
     if (context.engine.rhiDevice == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "NativeChromeLab requires an RHI device",
@@ -518,8 +515,7 @@ auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
-                                                     std::uint32_t) {}
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void RenderPath::Shutdown(app::RenderPathShutdownContext) {
     if (impl_->imguiInitialized) {

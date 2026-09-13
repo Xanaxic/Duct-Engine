@@ -17,18 +17,15 @@ namespace duct::replication {
 /// metadata is compile-time typed; generic schema-driven capture remains in
 /// CaptureSnapshot().
 class CaptureSystem final : public ecs::System {
-public:
-    CaptureSystem(ecs::World& world,
-                             const Schema& schema,
-                             const ComponentSet& componentSet,
-                             const IdMap& idMap,
-                             networking::LoopbackTransport& transport);
+  public:
+    CaptureSystem(ecs::World& world, const Schema& schema, const ComponentSet& componentSet,
+                  const IdMap& idMap, networking::LoopbackTransport& transport);
 
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> ecs::SystemAccess override;
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
-private:
+  private:
     const Schema* schema_ = nullptr;
     const ComponentSet* componentSet_ = nullptr;
     const IdMap* idMap_ = nullptr;
@@ -42,18 +39,15 @@ private:
 /// The D/N2 pilot system shell is Transform-only for the same access-metadata
 /// reason as CaptureSystem.
 class ApplySystem final : public ecs::System {
-public:
-    ApplySystem(ecs::World& world,
-                           const Schema& schema,
-                           const ComponentSet& componentSet,
-                           const IdMap& idMap,
-                           networking::LoopbackTransport& transport);
+  public:
+    ApplySystem(ecs::World& world, const Schema& schema, const ComponentSet& componentSet,
+                const IdMap& idMap, networking::LoopbackTransport& transport);
 
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> ecs::SystemAccess override;
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
-private:
+  private:
     const Schema* schema_ = nullptr;
     const ComponentSet* componentSet_ = nullptr;
     const IdMap* idMap_ = nullptr;

@@ -30,15 +30,14 @@ using namespace duct::editor_framework;
 
 // Fixture that owns World + SceneWorld + Serializer + CommandStack.
 class SceneDocumentTest : public ::testing::Test {
-protected:
+  protected:
     void SetUp() override {
         world_ = std::make_unique<duct::ecs::World>();
         sceneWorld_ = std::make_unique<duct::scene::World>(*world_);
         auto reflResult = ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
         reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
-        serializer_ =
-            std::make_unique<duct::scene::Serializer>(reflection_->Types());
+        serializer_ = std::make_unique<duct::scene::Serializer>(reflection_->Types());
     }
 
     duct::ecs::World& World() { return *world_; }
@@ -46,7 +45,7 @@ protected:
     const duct::scene::Serializer& Serializer() { return *serializer_; }
     ::duct::editor_framework::CommandStack& CommandStack() { return commandStack_; }
 
-private:
+  private:
     std::unique_ptr<duct::ecs::World> world_;
     std::unique_ptr<duct::scene::World> sceneWorld_;
     std::unique_ptr<ReflectionContext> reflection_;
@@ -103,9 +102,9 @@ TEST_F(SceneDocumentTest, DisplayNameIsFilename) {
 }
 
 TEST_F(SceneDocumentTest, DisplayNameForFlatPath) {
-    auto doc = SceneDocument::Create("Main.ductscene", {}, SceneWorld(), Serializer(),
-                                     CommandStack())
-                   .Unwrap();
+    auto doc =
+        SceneDocument::Create("Main.ductscene", {}, SceneWorld(), Serializer(), CommandStack())
+            .Unwrap();
     EXPECT_EQ(doc->DisplayName(), "Main.ductscene");
 }
 
@@ -146,10 +145,9 @@ TEST_F(SceneDocumentTest, SaveWithPathSucceedsAndClearsDirty) {
     const auto tmpDir = std::filesystem::temp_directory_path();
     const auto savePath = tmpDir / "duct_test_scene_document.ductscene";
 
-    auto doc =
-        SceneDocument::Create("Scenes/Main.ductscene", savePath, SceneWorld(), Serializer(),
-                              CommandStack(), /*requiresInitialSave=*/true)
-            .Unwrap();
+    auto doc = SceneDocument::Create("Scenes/Main.ductscene", savePath, SceneWorld(), Serializer(),
+                                     CommandStack(), /*requiresInitialSave=*/true)
+                   .Unwrap();
     EXPECT_TRUE(doc->IsDirty());
 
     auto result = doc->Save();
@@ -226,10 +224,10 @@ TEST_F(SceneDocumentTest, CanRegisterInRegistry) {
 
 TEST_F(SceneDocumentTest, DuplicateRegistrationFails) {
     auto path = "Scenes/Main.ductscene";
-    auto doc1 = SceneDocument::Create(path, {}, SceneWorld(), Serializer(), CommandStack())
-                    .Unwrap();
-    auto doc2 = SceneDocument::Create(path, {}, SceneWorld(), Serializer(), CommandStack())
-                    .Unwrap();
+    auto doc1 =
+        SceneDocument::Create(path, {}, SceneWorld(), Serializer(), CommandStack()).Unwrap();
+    auto doc2 =
+        SceneDocument::Create(path, {}, SceneWorld(), Serializer(), CommandStack()).Unwrap();
 
     DocumentRegistry reg;
     ASSERT_TRUE(reg.Register(std::move(doc1)).IsOk());

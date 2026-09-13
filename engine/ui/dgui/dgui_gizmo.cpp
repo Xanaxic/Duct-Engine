@@ -44,8 +44,7 @@ namespace {
 
 [[nodiscard]] auto ValidateContext(const Context& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a Context",
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -141,14 +140,14 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     if (!IsFiniteMatrix(desc.view) || !IsFiniteMatrix(desc.projection) ||
         !IsFiniteMatrix(desc.objectMatrix)) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo matrices must be finite",
-                                            duct::ErrorSubsystem::Editor);
+                                        "DGUI gizmo matrices must be finite",
+                                        duct::ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateRect(desc.viewportRect, "DGUI gizmo"));
     if (!IsFinite(desc.snapValue.x) || !IsFinite(desc.snapValue.y) || !IsFinite(desc.snapValue.z)) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo snap values must be finite",
-                                            duct::ErrorSubsystem::Editor);
+                                        "DGUI gizmo snap values must be finite",
+                                        duct::ErrorSubsystem::Editor);
     }
 
     auto operation = ToOperation(desc.operation);
@@ -163,14 +162,14 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     DUCT_TRY(detail::CanvasAccess::ValidateBoundTarget(targetCanvas, "DGUI gizmo"));
     if (targetCanvas.HostFrameSerial() != ctx.HostFrameSerial()) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo requires the bound canvas frame",
-                                            duct::ErrorSubsystem::Editor);
+                                        "DGUI gizmo requires the bound canvas frame",
+                                        duct::ErrorSubsystem::Editor);
     }
     ImDrawList* drawList = detail::CanvasAccess::BoundDrawList(targetCanvas);
     if (drawList == nullptr) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                            "DGUI gizmo requires a bound native draw target",
-                                            duct::ErrorSubsystem::Editor);
+                                        "DGUI gizmo requires a bound native draw target",
+                                        duct::ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto fontBinding, ctx.ResolveFont(ui_theme::FontRole::Body));

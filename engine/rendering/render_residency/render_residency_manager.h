@@ -54,11 +54,9 @@ class UploadTransaction {
     ~UploadTransaction();
 
     UploadTransaction(UploadTransaction&&) noexcept;
-    auto operator=(UploadTransaction&&) noexcept
-        -> UploadTransaction&;
+    auto operator=(UploadTransaction&&) noexcept -> UploadTransaction&;
     UploadTransaction(const UploadTransaction&) = delete;
-    auto operator=(const UploadTransaction&)
-        -> UploadTransaction& = delete;
+    auto operator=(const UploadTransaction&) -> UploadTransaction& = delete;
 
     [[nodiscard]] auto GetState() const noexcept -> UploadTransactionState;
 
@@ -324,8 +322,7 @@ class Manager {
     [[nodiscard]] auto BeginUploadTransaction() -> Result<UploadTransaction>;
     [[nodiscard]] auto SubmitUploadTransaction(UploadTransaction& transaction)
         -> Result<gpu_runtime::UploadBatchCompletion>;
-    [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction)
-        -> Result<void>;
+    [[nodiscard]] auto AbortUploadTransaction(UploadTransaction& transaction) -> Result<void>;
 
     [[nodiscard]] auto GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
                                        const resource::MeshResource& mesh,
@@ -377,8 +374,7 @@ class Manager {
     [[nodiscard]] auto Metrics() const noexcept -> const ::duct::render_residency::Metrics&;
     [[nodiscard]] auto CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
         -> PressureSignal;
-    [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept
-        -> const std::vector<DestroyKind>&;
+    [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept -> const std::vector<DestroyKind>&;
 
   private:
     using MeshKey = resource::Handle<resource::MeshResource>;
@@ -443,8 +439,7 @@ class Manager {
     void RecomputeMetrics() noexcept;
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
-    [[nodiscard]] auto
-    ValidateUploadTransaction(const UploadTransaction* transaction) const
+    [[nodiscard]] auto ValidateUploadTransaction(const UploadTransaction* transaction) const
         -> Result<void>;
 
     rhi::Device* device_ = nullptr;

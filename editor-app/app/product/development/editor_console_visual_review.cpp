@@ -30,8 +30,7 @@ constexpr std::size_t kMaximumTranscriptEntries = 64;
 }
 
 [[nodiscard]] auto ContextLabel(std::string_view stableId) noexcept -> std::string_view {
-    const auto context =
-        std::ranges::find(kContexts, stableId, &ConsoleContextModel::stableId);
+    const auto context = std::ranges::find(kContexts, stableId, &ConsoleContextModel::stableId);
     return context == kContexts.end() ? std::string_view{} : context->label;
 }
 
@@ -78,8 +77,7 @@ auto ConsoleVisualReview::Create() -> Result<ConsoleVisualReview> {
     return Result<ConsoleVisualReview>::Ok(std::move(review));
 }
 
-auto ConsoleVisualReview::BuildTranscriptModel() const
-    -> std::vector<ConsoleTranscriptEntryModel> {
+auto ConsoleVisualReview::BuildTranscriptModel() const -> std::vector<ConsoleTranscriptEntryModel> {
     std::vector<ConsoleTranscriptEntryModel> model;
     model.reserve(transcript_.size());
     for (const auto& entry : transcript_) {
@@ -91,8 +89,8 @@ auto ConsoleVisualReview::BuildTranscriptModel() const
     return model;
 }
 
-auto ConsoleVisualReview::Model(std::span<const ConsoleTranscriptEntryModel> transcript)
-    const noexcept -> ConsoleModel {
+auto ConsoleVisualReview::Model(
+    std::span<const ConsoleTranscriptEntryModel> transcript) const noexcept -> ConsoleModel {
     return {.contexts = kContexts,
             .transcript = transcript,
             .activeContextId = activeContextId_,
@@ -103,8 +101,7 @@ auto ConsoleVisualReview::Model(std::span<const ConsoleTranscriptEntryModel> tra
             .wrap = wrap_};
 }
 
-auto ConsoleVisualReview::Apply(std::span<const ConsoleIntent> intents)
-    -> Result<void> {
+auto ConsoleVisualReview::Apply(std::span<const ConsoleIntent> intents) -> Result<void> {
     auto next = *this;
     for (const auto& intent : intents) {
         DUCT_TRY(next.ApplyOne(intent));

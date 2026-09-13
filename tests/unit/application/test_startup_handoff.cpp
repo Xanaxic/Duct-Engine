@@ -6,10 +6,10 @@ namespace {
 
 using duct::app::ApplicationInitialFramePolicy;
 using duct::app::FramebufferExtent;
-using duct::app::FrameNotPresentedReason;
-using duct::app::FrameOutcome;
 using duct::app::FrameNoDevice;
 using duct::app::FrameNotPresented;
+using duct::app::FrameNotPresentedReason;
+using duct::app::FrameOutcome;
 using duct::app::FramePresented;
 using duct::app::StartupHandoffAction;
 using duct::app::StartupHandoffStateMachine;
@@ -117,8 +117,8 @@ TEST(StartupHandoff, RejectsInvalidShowConfirmationAndMissingRenderDevice) {
         ApplicationInitialFramePolicy::ShowAfterFirstPresentedFrame);
     EXPECT_TRUE(deferred.ConfirmShowAccepted(0).IsErr());
     EXPECT_TRUE(deferred
-                    .ObserveFrame(FrameNoDevice{},
-                                  FramebufferExtent{.width = 1280, .height = 720}, false, false, 1)
+                    .ObserveFrame(FrameNoDevice{}, FramebufferExtent{.width = 1280, .height = 720},
+                                  false, false, 1)
                     .IsErr());
 }
 

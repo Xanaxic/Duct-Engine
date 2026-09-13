@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 
+using duct::rhi::BackingBlockDesc;
 using duct::rhi::BindGroupLayoutDesc;
 using duct::rhi::BindGroupLayoutEntry;
 using duct::rhi::BindingType;
@@ -17,7 +18,6 @@ using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
-using duct::rhi::BackingBlockDesc;
 using duct::rhi::PlacedResourceKind;
 using duct::rhi::ShaderStageMask;
 using duct::rhi::TextureDesc;
@@ -25,18 +25,18 @@ using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
 using duct::rhi::d3d12::BuildGpuAllocationPolicy;
 using duct::rhi::d3d12::Device;
+using duct::rhi::d3d12::DomainForGpuMemoryDomain;
+using duct::rhi::d3d12::DomainForMemoryUsage;
 using duct::rhi::d3d12::GpuAllocation;
 using duct::rhi::d3d12::GpuAllocationCreateInfo;
 using duct::rhi::d3d12::GpuAllocationDomain;
 using duct::rhi::d3d12::GpuAllocationResourceKind;
 using duct::rhi::d3d12::GpuAllocator;
-using duct::rhi::d3d12::PlacedResourceCompatibilityMask;
-using duct::rhi::d3d12::DomainForGpuMemoryDomain;
-using duct::rhi::d3d12::DomainForMemoryUsage;
 using duct::rhi::d3d12::MakeBackingAllocationCreateInfo;
 using duct::rhi::d3d12::MakeBufferResourceDesc;
 using duct::rhi::d3d12::MakeOptimizedClearValue;
 using duct::rhi::d3d12::MakeTextureResourceDesc;
+using duct::rhi::d3d12::PlacedResourceCompatibilityMask;
 using duct::rhi::d3d12::RequiresGpuVirtualAddress;
 
 TEST(D3D12GpuAllocator, MapsRf10DomainsToD3D12Policies) {

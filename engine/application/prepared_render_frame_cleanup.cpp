@@ -29,10 +29,9 @@ void AppendFailure(std::vector<Error>& failures, Result<void> result, std::strin
 
 } // namespace
 
-auto CompletePreparedFrameAbort(render::FrameLifecycle& lifecycle,
-                                      render::FrameSerial serial,
-                                      std::vector<Error> subordinateFailures,
-                                      std::string_view ownerName) -> Result<void> {
+auto CompletePreparedFrameAbort(render::FrameLifecycle& lifecycle, render::FrameSerial serial,
+                                std::vector<Error> subordinateFailures, std::string_view ownerName)
+    -> Result<void> {
     auto retired = lifecycle.RetireFrame(serial);
     const bool retirementSucceeded = retired.IsOk();
     AppendFailure(subordinateFailures, std::move(retired),

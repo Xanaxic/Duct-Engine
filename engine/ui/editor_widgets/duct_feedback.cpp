@@ -12,10 +12,9 @@
 namespace duct::editor_widgets {
 
 auto FeedbackBanner(const dgui::Context& context, dgui::Canvas& canvas,
-                        const FeedbackBannerDesc& desc) -> Result<void> {
+                    const FeedbackBannerDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "FeedbackBanner requires a stable DGUI id",
+        return Result<void>::Err(ErrorCode::InvalidData, "FeedbackBanner requires a stable DGUI id",
                                  duct::ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {

@@ -205,14 +205,13 @@ void DrawHostWindowWithTexture(duct::editor::UiFrameSession& session,
     ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
     auto window = duct::dgui::WindowScope::Begin(
         frame.Unwrap().get(), duct::dgui::WindowDesc{.stableId = "host.gpu.texture.test",
-                                                         .title = "Host GPU Texture Test"});
+                                                     .title = "Host GPU Texture Test"});
     ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
     auto canvas = duct::dgui::Canvas::Create(frame.Unwrap().get());
     ASSERT_TRUE(canvas.IsOk()) << canvas.GetError().Message();
     ASSERT_TRUE(canvas.Unwrap()
-                    .AddImage(texture, duct::dgui::Vec2{8.0F, 8.0F},
-                              duct::dgui::Vec2{40.0F, 40.0F}, duct::dgui::UvRect{},
-                              0xFFFFFFFFU)
+                    .AddImage(texture, duct::dgui::Vec2{8.0F, 8.0F}, duct::dgui::Vec2{40.0F, 40.0F},
+                              duct::dgui::UvRect{}, 0xFFFFFFFFU)
                     .IsOk());
     ASSERT_TRUE(std::move(window).Unwrap().End().IsOk());
 }

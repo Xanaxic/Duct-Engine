@@ -26,8 +26,7 @@ namespace {
                        });
 }
 
-[[nodiscard]] auto MissingRegistrationError(const core::ComponentTypeDesc& desc)
-    -> Result<Schema> {
+[[nodiscard]] auto MissingRegistrationError(const core::ComponentTypeDesc& desc) -> Result<Schema> {
     return Result<Schema>::Err(
         ErrorCode::ComponentTypeNotFound,
         "TypeRegistry contains Replicated properties for unregistered component '" + desc.typeName +
@@ -40,8 +39,7 @@ namespace {
 Schema::Schema(std::vector<ReplicatedComponentSchema> components)
     : components_(std::move(components)) {}
 
-auto Schema::FindComponent(std::uint64_t typeHash) const
-    -> const ReplicatedComponentSchema* {
+auto Schema::FindComponent(std::uint64_t typeHash) const -> const ReplicatedComponentSchema* {
     auto it = std::find_if(components_.begin(), components_.end(),
                            [typeHash](const ReplicatedComponentSchema& component) {
                                return component.typeHash == typeHash;
@@ -72,8 +70,7 @@ auto ComputeSchemaHash(const ReplicatedComponentSchema& component) -> Result<std
     return Result<std::uint64_t>::Ok(core::StableTypeHash(canonical.str()));
 }
 
-auto BuildSchema(const core::TypeRegistry& typeRegistry,
-                            const ComponentSet& componentSet)
+auto BuildSchema(const core::TypeRegistry& typeRegistry, const ComponentSet& componentSet)
     -> Result<Schema> {
     if (componentSet.RegisteredTypeHashes().empty()) {
         const core::ComponentTypeDesc* missingRegistration = nullptr;
@@ -85,9 +82,9 @@ auto BuildSchema(const core::TypeRegistry& typeRegistry,
         if (missingRegistration != nullptr) {
             return MissingRegistrationError(*missingRegistration);
         }
-        return Result<Schema>::Err(
-            ErrorCode::InvalidData, "Replication schema requires at least one registered component",
-            duct::ErrorSubsystem::Networking);
+        return Result<Schema>::Err(ErrorCode::InvalidData,
+                                   "Replication schema requires at least one registered component",
+                                   duct::ErrorSubsystem::Networking);
     }
 
     std::vector<ReplicatedComponentSchema> components;

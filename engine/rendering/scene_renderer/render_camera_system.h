@@ -5,7 +5,7 @@
 namespace duct::scene_renderer {
 
 class RenderCameraSystem final : public duct::ecs::System {
-public:
+  public:
     explicit RenderCameraSystem(duct::ecs::World& world);
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;

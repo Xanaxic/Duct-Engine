@@ -411,21 +411,20 @@ auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
         return report;
     }
 
-    impl_->registries_.buffers.ForEachRecord(
-        [&](std::uint32_t index, const BufferRecord& record) {
-            if (record.state != RegistryRecordState::Live || record.backingBlock.IsValid()) {
-                return;
-            }
-            report.committedResources.push_back(LiveResourceRecord{
-                .owner = "RHI/D3D12",
-                .handleKind = "Buffer",
-                .debugName = record.debugName,
-                .bytes = record.info.size,
-                .handleIndex = index,
-                .handleGeneration = record.generation,
-                .lateDestroy = false,
-            });
+    impl_->registries_.buffers.ForEachRecord([&](std::uint32_t index, const BufferRecord& record) {
+        if (record.state != RegistryRecordState::Live || record.backingBlock.IsValid()) {
+            return;
+        }
+        report.committedResources.push_back(LiveResourceRecord{
+            .owner = "RHI/D3D12",
+            .handleKind = "Buffer",
+            .debugName = record.debugName,
+            .bytes = record.info.size,
+            .handleIndex = index,
+            .handleGeneration = record.generation,
+            .lateDestroy = false,
         });
+    });
     impl_->registries_.textures.ForEachRecord(
         [&](std::uint32_t index, const TextureRecord& record) {
             if (record.state != RegistryRecordState::Live || record.backingBlock.IsValid()) {
@@ -506,15 +505,12 @@ auto Device::IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool
 auto Device::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
     -> Result<GpuRetirementToken> {
     if (!impl_) {
-        return Result<GpuRetirementToken>::Err(
-            ErrorCode::NotInitialized,
-            "D3D12 IssueCompletedRetirementToken requires an "
-            "initialized device",
-            duct::ErrorSubsystem::Rendering);
+        return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized,
+                                               "D3D12 IssueCompletedRetirementToken requires an "
+                                               "initialized device",
+                                               duct::ErrorSubsystem::Rendering);
     }
-    auto token =
-        impl_->frameExecutor_.IssueCompletedRetirementToken(
-            queue, debugName);
+    auto token = impl_->frameExecutor_.IssueCompletedRetirementToken(queue, debugName);
     if (token.IsOk()) {
         impl_->ReleaseRetired();
     }
@@ -538,13 +534,13 @@ auto Device::GetFrameResourceContext() const -> Result<FrameResourceContext> {
 auto Device::BeginCommandList() -> Result<CommandList*> {
     if (!impl_ || !impl_->device_) {
         return Result<CommandList*>::Err(ErrorCode::NotInitialized,
-                                            "D3D12 BeginCommandList requires an initialized device",
-                                            duct::ErrorSubsystem::Rendering);
+                                         "D3D12 BeginCommandList requires an initialized device",
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<CommandList*>::Err(ErrorCode::DeviceLost,
-                                            impl_->DeviceLostMessage("BeginCommandList"),
-                                            duct::ErrorSubsystem::Rendering);
+                                         impl_->DeviceLostMessage("BeginCommandList"),
+                                         duct::ErrorSubsystem::Rendering);
     }
     if (!impl_->IsFrameInProgress() || impl_->presentationOwner_ == nullptr ||
         !impl_->presentationOwner_->HasActiveBatch()) {

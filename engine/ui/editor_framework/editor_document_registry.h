@@ -52,24 +52,23 @@ class DocumentRegistry {
     /// Register a document instance. Returns a process-local handle.
     /// Duplicate DocumentId returns Err — no silent overwrite.
     /// The registry takes ownership via unique_ptr.
-    [[nodiscard]] auto Register(std::unique_ptr<IDocument> doc)
-        -> Result<DocumentInstanceId>;
+    [[nodiscard]] auto Register(std::unique_ptr<IDocument> doc) -> Result<DocumentInstanceId>;
 
     /// Refresh the lookup key after an owned document intentionally changes
     /// its persistent identity, such as a transient document becoming a
     /// project-relative file after SaveAs. The previous id must be supplied so
     /// stale index state cannot be silently abandoned.
-    [[nodiscard]] auto RefreshDocumentIdentity(DocumentInstanceId id,
-                                               const DocumentId& previousId) -> Result<void>;
+    [[nodiscard]] auto RefreshDocumentIdentity(DocumentInstanceId id, const DocumentId& previousId)
+        -> Result<void>;
 
     /// Replace the document owned by an existing instance handle while keeping
     /// the handle stable. Used by single-document Open flows that swap the
     /// active document contents and identity instead of opening a new tab.
-    [[nodiscard]] auto CanReplaceDocument(DocumentInstanceId id,
-                                          const IDocument& doc) const -> Result<void>;
+    [[nodiscard]] auto CanReplaceDocument(DocumentInstanceId id, const IDocument& doc) const
+        -> Result<void>;
 
-    [[nodiscard]] auto ReplaceDocument(DocumentInstanceId id,
-                                       std::unique_ptr<IDocument> doc) -> Result<void>;
+    [[nodiscard]] auto ReplaceDocument(DocumentInstanceId id, std::unique_ptr<IDocument> doc)
+        -> Result<void>;
 
     /// Remove an owned document by process-local handle. The document identity
     /// index is removed atomically; if the removed document was active, the

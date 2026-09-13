@@ -12,9 +12,9 @@ class FontResolver final : public duct::ui_theme::IFontResolver {
     auto ResolveFont(const duct::ui_theme::FontSpec& spec)
         -> duct::Result<duct::ui_theme::FontBinding> override {
         if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "FontResolver: invalid font spec",
-                duct::ErrorSubsystem::Editor);
+            return duct::Result<duct::ui_theme::FontBinding>::Err(duct::ErrorCode::InvalidData,
+                                                                  "FontResolver: invalid font spec",
+                                                                  duct::ErrorSubsystem::Editor);
         }
         return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
             .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
@@ -22,8 +22,7 @@ class FontResolver final : public duct::ui_theme::IFontResolver {
     }
 };
 
-[[nodiscard]] auto ApplyEditorGraphite(duct::ui_theme::RuntimeStore& store)
-    -> duct::Result<void> {
+[[nodiscard]] auto ApplyEditorGraphite(duct::ui_theme::RuntimeStore& store) -> duct::Result<void> {
     FontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     if (source.IsErr()) {

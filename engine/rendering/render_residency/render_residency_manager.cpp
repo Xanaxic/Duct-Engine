@@ -402,25 +402,20 @@ struct UploadTransaction::Impl {
         : owner(&manager), batch(std::move(uploadBatch)) {}
 };
 
-UploadTransaction::UploadTransaction(
-    std::unique_ptr<Impl> impl) noexcept
+UploadTransaction::UploadTransaction(std::unique_ptr<Impl> impl) noexcept
     : impl_(std::move(impl)) {}
 
 UploadTransaction::~UploadTransaction() {
-    if (impl_ && impl_->owner != nullptr &&
-        impl_->state == UploadTransactionState::Open) {
+    if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
         (void)impl_->owner->AbortUploadTransaction(*this);
     }
 }
 
-UploadTransaction::UploadTransaction(
-    UploadTransaction&&) noexcept = default;
+UploadTransaction::UploadTransaction(UploadTransaction&&) noexcept = default;
 
-auto UploadTransaction::operator=(UploadTransaction&& other) noexcept
-    -> UploadTransaction& {
+auto UploadTransaction::operator=(UploadTransaction&& other) noexcept -> UploadTransaction& {
     if (this != &other) {
-        if (impl_ && impl_->owner != nullptr &&
-            impl_->state == UploadTransactionState::Open) {
+        if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
             (void)impl_->owner->AbortUploadTransaction(*this);
         }
         impl_ = std::move(other.impl_);
@@ -428,8 +423,7 @@ auto UploadTransaction::operator=(UploadTransaction&& other) noexcept
     return *this;
 }
 
-auto UploadTransaction::GetState() const noexcept
-    -> UploadTransactionState {
+auto UploadTransaction::GetState() const noexcept -> UploadTransactionState {
     return impl_ ? impl_->state : UploadTransactionState::Invalid;
 }
 
@@ -481,11 +475,9 @@ auto Manager::BeginUploadTransaction() -> Result<UploadTransaction> {
     if (batch.IsErr()) {
         return Result<UploadTransaction>::Err(std::move(batch).TakeError());
     }
-    auto impl =
-        std::make_unique<UploadTransaction::Impl>(*this, std::move(batch).Unwrap());
+    auto impl = std::make_unique<UploadTransaction::Impl>(*this, std::move(batch).Unwrap());
     activeUploadTransactionIdentity_ = impl.get();
-    return Result<UploadTransaction>::Ok(
-        UploadTransaction(std::move(impl)));
+    return Result<UploadTransaction>::Ok(UploadTransaction(std::move(impl)));
 }
 
 auto Manager::SubmitUploadTransaction(UploadTransaction& transaction)
@@ -721,8 +713,8 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
                                   return gpuRuntime_->ConsumeUpload(std::move(token));
                               });
     if (uploadResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
-            *gpuRuntime_, record.texture, "render_residency_texture_error");
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, record.texture,
+                                                                  "render_residency_texture_error");
         return Result<TextureRecord>::Err(AttachCleanupFailure(std::move(uploadResult).TakeError(),
                                                                std::move(retireResult),
                                                                "render_residency_texture_error"));
@@ -730,8 +722,8 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     auto samplerResult = CreateSampler(*gpuRuntime_, "render_residency_texture_sampler",
                                        rhi::AddressMode::Repeat, 0.0F);
     if (samplerResult.IsErr()) {
-        auto retireResult = gpu_runtime::RetireAfterCompletedWork(
-            *gpuRuntime_, record.texture, "render_residency_texture_error");
+        auto retireResult = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, record.texture,
+                                                                  "render_residency_texture_error");
         return Result<TextureRecord>::Err(AttachCleanupFailure(std::move(samplerResult).TakeError(),
                                                                std::move(retireResult),
                                                                "render_residency_texture_error"));

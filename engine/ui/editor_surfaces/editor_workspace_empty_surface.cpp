@@ -33,8 +33,7 @@ namespace {
     return context.ResolveColor(role);
 }
 
-[[nodiscard]] auto Scale(float value, const WorkspaceEmptySurfaceDesc& desc) noexcept
-    -> float {
+[[nodiscard]] auto Scale(float value, const WorkspaceEmptySurfaceDesc& desc) noexcept -> float {
     return value * desc.scale.Value();
 }
 
@@ -62,8 +61,8 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawButton(const dgui::Context& context, dgui::Canvas& canvas,
-                              dgui::Id id, dgui::Rect rect, std::string_view label,
+[[nodiscard]] auto DrawButton(const dgui::Context& context, dgui::Canvas& canvas, dgui::Id id,
+                              dgui::Rect rect, std::string_view label,
                               editor_widgets::ActionSemantics semantics, bool enabled,
                               ui_runtime::LayoutScale scale) -> Result<bool> {
     return editor_widgets::Button(context, canvas,
@@ -119,7 +118,7 @@ auto BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
 }
 
 auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canvas,
-                                     const WorkspaceEmptySurfaceDesc& desc)
+                               const WorkspaceEmptySurfaceDesc& desc)
     -> Result<WorkspaceEmptySurfaceResult> {
     if (!context.IsActive() || canvas.Layer() != dgui::CanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {

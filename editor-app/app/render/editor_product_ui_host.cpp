@@ -42,8 +42,8 @@ namespace {
 } // namespace
 
 auto detail::ShouldRequestUiScaleRebuild(float currentDisplayScale, float currentUserScale,
-                                               float requestedUserScale,
-                                               std::optional<float> notifiedDisplayScale)
+                                         float requestedUserScale,
+                                         std::optional<float> notifiedDisplayScale)
     -> Result<bool> {
     if (!std::isfinite(currentDisplayScale) || currentDisplayScale <= 0.0F ||
         currentDisplayScale > 8.0F || !std::isfinite(currentUserScale) ||
@@ -77,14 +77,13 @@ auto BuildProductUiHostDesc(std::string shaderDir, std::uint32_t framesInFlight)
 }
 
 ProductUiHost::~ProductUiHost() {
-    if (generationLive_ || state_ == UiHostState::FrameActive ||
-        finalizedFrame_.has_value()) {
+    if (generationLive_ || state_ == UiHostState::FrameActive || finalizedFrame_.has_value()) {
         std::terminate();
     }
 }
 
-auto ProductUiHost::Initialize(app::EngineContext& engine,
-                                     const ProductUiHostDesc& desc) -> Result<void> {
+auto ProductUiHost::Initialize(app::EngineContext& engine, const ProductUiHostDesc& desc)
+    -> Result<void> {
     if (state_ != UiHostState::Cold) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::Initialize requires Cold state, got " +
@@ -117,8 +116,7 @@ auto ProductUiHost::Initialize(app::EngineContext& engine,
     return Result<void>::Ok();
 }
 
-auto ProductUiHost::ProcessEvent(const platform::Event& event)
-    -> Result<ProductUiEventResult> {
+auto ProductUiHost::ProcessEvent(const platform::Event& event) -> Result<ProductUiEventResult> {
     if (state_ == UiHostState::Cold || state_ == UiHostState::Destroyed) {
         return Result<ProductUiEventResult>::Ok(ProductUiEventResult{});
     }
@@ -174,8 +172,8 @@ auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
     if (backend.IsErr()) {
         return Result<UiFrameSession>::Err(std::move(backend).TakeError());
     }
-    auto session = UiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_,
-                                               uiRuntime_, deltaSeconds);
+    auto session = UiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_, uiRuntime_,
+                                         deltaSeconds);
     if (session.IsErr()) {
         TransitionToFailed();
         return Result<UiFrameSession>::Err(std::move(session).TakeError());
@@ -292,10 +290,8 @@ auto ProductUiHost::DiscardFinalizedFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto ProductUiHost::RenderFinalizedFrame(rhi::CommandList& commandList,
-                                               std::uint32_t frameSlot,
-                                               render::FrameSerial renderSerial)
-    -> Result<void> {
+auto ProductUiHost::RenderFinalizedFrame(rhi::CommandList& commandList, std::uint32_t frameSlot,
+                                         render::FrameSerial renderSerial) -> Result<void> {
     if (state_ != UiHostState::Ready) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RenderFinalizedFrame requires Ready state",
@@ -397,8 +393,8 @@ auto ProductUiHost::GetSupplementalDiagnostics() const
     });
 }
 
-auto ProductUiHost::ServiceSupplementalRetirements(
-    rhi::PresentationRetirementServiceMode mode) -> Result<void> {
+auto ProductUiHost::ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
+    -> Result<void> {
     return RequireBackend("ServiceSupplementalPresentationRetirements").AndThen([&](auto backend) {
         return backend->ServiceSupplementalRetirements(mode);
     });
@@ -442,8 +438,8 @@ auto ProductUiHost::QueryPlatformViewport(dgui::PlatformViewportId viewport) con
     return Result<dgui::PlatformViewportInfo>::Ok(mapped);
 }
 
-auto ProductUiHost::ConfigureToolWindow(
-    dgui::PlatformViewportId viewport, const platform::WindowSizeConstraints& sizeConstraints)
+auto ProductUiHost::ConfigureToolWindow(dgui::PlatformViewportId viewport,
+                                        const platform::WindowSizeConstraints& sizeConstraints)
     -> Result<platform::WindowChromeCapabilities> {
     if (!viewport.IsValid()) {
         return Result<platform::WindowChromeCapabilities>::Err(
@@ -458,7 +454,7 @@ auto ProductUiHost::ConfigureToolWindow(
 }
 
 auto ProductUiHost::SubmitHitTestProvider(dgui::PlatformViewportId viewport,
-                                                platform::WindowHitTestProvider provider)
+                                          platform::WindowHitTestProvider provider)
     -> Result<void> {
     if (!viewport.IsValid()) {
         return Result<void>::Err(
@@ -516,8 +512,7 @@ auto ProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t 
     return resizeController_.OnFramebufferResized(width, height);
 }
 
-void ProductUiHost::NotifyPresentSucceeded(std::uint32_t width,
-                                                 std::uint32_t height) noexcept {
+void ProductUiHost::NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept {
     resizeController_.NotifyPresentSucceeded(width, height);
 }
 
@@ -529,16 +524,15 @@ auto ProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHand
 }
 
 auto ProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
-                                                       rhi::TextureHandle texture,
-                                                       rhi::SamplerHandle sampler,
-                                                       std::uint32_t frameSlot) -> Result<void> {
+                                                 rhi::TextureHandle texture,
+                                                 rhi::SamplerHandle sampler,
+                                                 std::uint32_t frameSlot) -> Result<void> {
     return RequireBackend("UpdateTextureForCurrentFrame").AndThen([&](auto backend) {
         return backend->UpdateTexture(handle, texture, sampler, frameSlot);
     });
 }
 
-auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle)
-    -> Result<void> {
+auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void> {
     if (state_ != UiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorProductUiHost::RequestUnregisterTexture requires Ready "
@@ -567,7 +561,7 @@ auto ProductUiHost::ResolveScaleEnvironment(platform::Window& window, float user
 }
 
 auto ProductUiHost::WouldScaleChange(float userScale,
-                                           std::optional<float> notifiedDisplayScale) const
+                                     std::optional<float> notifiedDisplayScale) const
     -> Result<bool> {
     if (!generationLive_) {
         return Result<bool>::Err(ErrorCode::NotInitialized,
@@ -575,12 +569,11 @@ auto ProductUiHost::WouldScaleChange(float userScale,
                                  duct::ErrorSubsystem::Editor);
     }
     return detail::ShouldRequestUiScaleRebuild(displayScale_, scaleEnvironment_.userScale,
-                                                     userScale, notifiedDisplayScale);
+                                               userScale, notifiedDisplayScale);
 }
 
 auto ProductUiHost::RequestScaleRebuild(platform::Window& window, float userScale,
-                                              std::optional<float> notifiedDisplayScale)
-    -> Result<void> {
+                                        std::optional<float> notifiedDisplayScale) -> Result<void> {
     if (state_ != UiHostState::Ready || finalizedFrame_.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
@@ -591,8 +584,8 @@ auto ProductUiHost::RequestScaleRebuild(platform::Window& window, float userScal
     if (requested.IsErr()) {
         return Result<void>::Err(std::move(requested).TakeError());
     }
-    auto policy = detail::ShouldRequestUiScaleRebuild(
-        displayScale_, scaleEnvironment_.userScale, userScale, notifiedDisplayScale);
+    auto policy = detail::ShouldRequestUiScaleRebuild(displayScale_, scaleEnvironment_.userScale,
+                                                      userScale, notifiedDisplayScale);
     if (policy.IsErr()) {
         return Result<void>::Err(std::move(policy).TakeError());
     }
@@ -669,8 +662,7 @@ auto ProductUiHost::State() const noexcept -> UiHostState {
     return state_;
 }
 
-auto ProductUiHost::ScaleEnvironment() const noexcept
-    -> const ui_runtime::ScaleEnvironment& {
+auto ProductUiHost::ScaleEnvironment() const noexcept -> const ui_runtime::ScaleEnvironment& {
     return scaleEnvironment_;
 }
 
@@ -727,7 +719,7 @@ auto ProductUiHost::InitializeGeneration(app::EngineContext& engine) -> Result<v
 
     auto backendInfo =
         InitializeProductUiBackend(*backend_, engine, desc_.framesInFlight, desc_.shaderDir,
-                                         desc_.ownerName, desc_.backendOptions, requestedScale);
+                                   desc_.ownerName, desc_.backendOptions, requestedScale);
     if (backendInfo.IsErr()) {
         return Result<void>::Err(std::move(backendInfo).TakeError());
     }
@@ -788,16 +780,14 @@ void ProductUiHost::RollbackPartialGeneration() noexcept {
     generationLive_ = false;
 }
 
-void ProductUiHost::OnFrameSlotRetired(render::FrameSlot,
-                                             render::FrameSerial serial) {
+void ProductUiHost::OnFrameSlotRetired(render::FrameSlot, render::FrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
     }
     backend_->NotifyRenderFrameRetired(serial.value);
 }
 
-void ProductUiHost::OnFrameSlotCanceled(render::FrameSlot,
-                                              render::FrameSerial serial) {
+void ProductUiHost::OnFrameSlotCanceled(render::FrameSlot, render::FrameSerial serial) {
     if (backend_ == nullptr || serial.value == 0) {
         std::terminate();
     }

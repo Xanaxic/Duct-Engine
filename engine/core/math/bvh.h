@@ -131,7 +131,9 @@ BuildBVH(std::vector<BVHPrimitive> primitives) {
 
 // Intersect a ray against the BVH. Returns true and sets tMin, primitiveId on hit.
 // Stack-based iterative traversal (safe, no recursion).
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: float& out-params (tMin, primitiveId) are semantically distinct; swapping them would be a logic error caught by type mismatch (float vs uint32_t)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: float& out-params (tMin,
+// primitiveId) are semantically distinct; swapping them would be a logic error caught by type
+// mismatch (float vs uint32_t)
 [[nodiscard]] inline bool IntersectRayBVH(const Ray& ray, const std::vector<BVHNode>& nodes,
                                           const std::vector<BVHPrimitive>& primitives, float& tMin,
                                           uint32_t& primitiveId) {

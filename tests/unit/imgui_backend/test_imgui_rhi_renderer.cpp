@@ -225,14 +225,13 @@ TEST_F(RendererRenderTest, BufferGrowthDefersOldBufferDestructionUntilSafePoint)
     io.DeltaTime = 1.0F / 60.0F;
 
     ImGui::NewFrame();
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(1, 1), ImVec2(20, 20),
-                                                  IM_COL32_WHITE);
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(1, 1), ImVec2(20, 20), IM_COL32_WHITE);
     ImGui::Render();
     RecordingCommandList firstCommands;
-    ASSERT_TRUE(
-        renderer_.Render(firstCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
-                         /*renderFrameSerial=*/1)
-            .IsOk());
+    ASSERT_TRUE(renderer_
+                    .Render(firstCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                            /*renderFrameSerial=*/1)
+                    .IsOk());
     ASSERT_EQ(firstCommands.vertexBuffers.size(), 1U);
     ASSERT_EQ(firstCommands.indexBuffers.size(), 1U);
     const auto firstVertexBuffer = firstCommands.vertexBuffers.front();
@@ -247,10 +246,10 @@ TEST_F(RendererRenderTest, BufferGrowthDefersOldBufferDestructionUntilSafePoint)
     }
     ImGui::Render();
     RecordingCommandList grownCommands;
-    ASSERT_TRUE(
-        renderer_.Render(grownCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
-                         /*renderFrameSerial=*/2)
-            .IsOk());
+    ASSERT_TRUE(renderer_
+                    .Render(grownCommands, ImGui::GetDrawData(), /*frameSlot=*/0,
+                            /*renderFrameSerial=*/2)
+                    .IsOk());
     ASSERT_EQ(grownCommands.vertexBuffers.size(), 1U);
     ASSERT_EQ(grownCommands.indexBuffers.size(), 1U);
     EXPECT_NE(grownCommands.vertexBuffers.front(), firstVertexBuffer);

@@ -85,8 +85,8 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateXRViewArray(const OutputDesc& desc,
-                                       const CapabilityReport* capabilities) -> Result<void> {
+[[nodiscard]] auto ValidateXRViewArray(const OutputDesc& desc, const CapabilityReport* capabilities)
+    -> Result<void> {
     if (desc.kind != OutputKind::XRViewArray) {
         if (desc.viewArray.views.size() > 1) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -128,8 +128,7 @@ namespace {
 
 } // namespace
 
-auto ValidateOutput(const OutputDesc& desc, const CapabilityReport* capabilities)
-    -> Result<void> {
+auto ValidateOutput(const OutputDesc& desc, const CapabilityReport* capabilities) -> Result<void> {
     if (auto result = ValidateCommonOutput(desc); result.IsErr()) {
         return result;
     }
@@ -146,8 +145,8 @@ auto ValidateOutput(const OutputDesc& desc, const CapabilityReport* capabilities
     return ValidateXRViewArray(desc, capabilities);
 }
 
-auto ValidateOutputSet(const OutputSetDesc& desc,
-                             const CapabilityReport* capabilities) -> Result<void> {
+auto ValidateOutputSet(const OutputSetDesc& desc, const CapabilityReport* capabilities)
+    -> Result<void> {
     if (desc.outputs.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderOutputSetDesc: at least one output is required",

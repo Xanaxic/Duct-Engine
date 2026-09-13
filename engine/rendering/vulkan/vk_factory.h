@@ -5,8 +5,7 @@
 namespace duct::rhi {
 
 [[nodiscard]] auto CreateVulkanDevice(const Config& config, const AdapterInfo& adapter,
-                                      const platform::Window& window)
-    -> Result<DeviceCreateResult>;
+                                      const platform::Window& window) -> Result<DeviceCreateResult>;
 
 [[nodiscard]] auto EnumerateVulkanAdapters() -> Result<std::vector<AdapterInfo>>;
 

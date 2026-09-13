@@ -161,9 +161,8 @@ auto PresentationOwner::Create(PresentationOwnerCreateInfo info)
             "Vulkan presentation owner requires live native dependencies and failure callbacks",
             ErrorSubsystem::Rendering);
     }
-    auto retirementTracker =
-        ::duct::rhi::detail::PresentationRetirementTracker::Create(
-            kMaxOutstandingPresentationRetirements);
+    auto retirementTracker = ::duct::rhi::detail::PresentationRetirementTracker::Create(
+        kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
         return Result<std::unique_ptr<PresentationOwner>>::Err(
             std::move(retirementTracker).TakeError());
@@ -637,13 +636,11 @@ auto PresentationOwner::RecreateTarget(PresentationTargetHandle owner, Record& r
                             ": pollable Vulkan generation has no completion identity",
                         ErrorSubsystem::Rendering);
                 }
-                wsiMode =
-                    ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
+                wsiMode = ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
                 wsiCompletionIdentity = active.lastPresentSerial;
             }
         } else {
-            wsiMode =
-                ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
+            wsiMode = ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
         }
     }
 
@@ -659,8 +656,8 @@ auto PresentationOwner::RecreateTarget(PresentationTargetHandle owner, Record& r
             ErrorSubsystem::Rendering);
     }
 
-    auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::PresentationRetirementRequest{
+    auto reservation =
+        retirementTracker_.Reserve(::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = active.lastGpuProgress,
             .wsiMode = wsiMode,
             .wsiCompletionIdentity = wsiCompletionIdentity,
@@ -1324,18 +1321,16 @@ auto PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
                         "Vulkan pollable presentation retirement has no completion identity",
                         ErrorSubsystem::Rendering);
                 }
-                wsiMode =
-                    ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
+                wsiMode = ::duct::rhi::detail::WsiRetirementMode::PollableCompletion;
                 wsiCompletionIdentity = active.lastPresentSerial;
             }
         } else {
-            wsiMode =
-                ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
+            wsiMode = ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain;
         }
     }
 
-    auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::PresentationRetirementRequest{
+    auto reservation =
+        retirementTracker_.Reserve(::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = lastGpuProgress,
             .wsiMode = wsiMode,
             .wsiCompletionIdentity = wsiCompletionIdentity,
@@ -1377,8 +1372,7 @@ auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
         Generation* generation = nullptr;
         std::vector<std::uint32_t> fenceIndices;
     };
-    std::vector<::duct::rhi::detail::PresentCompletionEvidence>
-        completedPresentations;
+    std::vector<::duct::rhi::detail::PresentCompletionEvidence> completedPresentations;
     std::vector<CompletedPresentFencePool> completedPresentFencePools;
     const std::size_t pollableCapacity =
         retirementRecords_.size() + retiredGenerationRecords_.size();
@@ -1443,11 +1437,10 @@ auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
         if (!allPresentationsComplete) {
             return Result<void>::Ok();
         }
-        completedPresentations.push_back(
-            ::duct::rhi::detail::PresentCompletionEvidence{
-                .id = retirementId,
-                .completionIdentity = completionIdentity,
-            });
+        completedPresentations.push_back(::duct::rhi::detail::PresentCompletionEvidence{
+            .id = retirementId,
+            .completionIdentity = completionIdentity,
+        });
         completedPresentFencePools.push_back(CompletedPresentFencePool{
             .generation = &generation,
             .fenceIndices = std::move(pendingFenceIndices),
@@ -1457,8 +1450,7 @@ auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
 
     for (const auto& ticket : retirementRecords_) {
         if (ticket.retired ||
-            ticket.wsiMode !=
-                ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
+            ticket.wsiMode != ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
             continue;
         }
         auto registryRecord =
@@ -1486,8 +1478,7 @@ auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
         }
     }
     for (auto& retired : retiredGenerationRecords_) {
-        if (retired.wsiMode !=
-            ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
+        if (retired.wsiMode != ::duct::rhi::detail::WsiRetirementMode::PollableCompletion) {
             continue;
         }
         if (retired.generation == nullptr) {
@@ -1503,12 +1494,12 @@ auto PresentationOwner::PollRetirements(GpuProgressValue completedGpuProgress)
         }
     }
 
-    auto service = retirementTracker_.Service(
-        ::duct::rhi::detail::PresentationRetirementMode::PollOnly,
-        ::duct::rhi::detail::PresentationRetirementEvidence{
-            .completedGpuProgress = completedGpuProgress,
-            .completedPollablePresentations = completedPresentations,
-        });
+    auto service =
+        retirementTracker_.Service(::duct::rhi::detail::PresentationRetirementMode::PollOnly,
+                                   ::duct::rhi::detail::PresentationRetirementEvidence{
+                                       .completedGpuProgress = completedGpuProgress,
+                                       .completedPollablePresentations = completedPresentations,
+                                   });
     if (service.IsErr()) {
         return Result<PresentationRetirementPoll>::Err(std::move(service).TakeError());
     }

@@ -77,8 +77,7 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
             return std::find(overlay.phases.begin(), overlay.phases.end(), phase) !=
                    overlay.phases.end();
         };
-        if (overlay.writesSceneColor &&
-            !hasPhase(render::OverlayPhase::SceneColorBeforeTonemap)) {
+        if (overlay.writesSceneColor && !hasPhase(render::OverlayPhase::SceneColorBeforeTonemap)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ConfigureOverlayPasses scene-color writes require pre-tonemap participation",
@@ -599,8 +598,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
     auto& builder = context.frameGraph.GetBuilder();
     const auto frameResource = *context.frameResource;
     const render::GraphBindingIdentity graphIdentity{
-        .frameSerial =
-            frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
+        .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
         .outputId = currentOutputId_,
     };
     auto declarationResult = frameTargets_.DeclareSceneTargets(builder, graphIdentity);
@@ -877,9 +875,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
 
     std::optional<render::OverlayFrameContext> overlayContext;
     if (hasOverlayPasses) {
-        const bool overlayReadsSceneDepth = std::any_of(
-            overlayPasses_.begin(), overlayPasses_.end(),
-            [](const render::OverlayPassDesc& desc) { return desc.readsSceneDepth; });
+        const bool overlayReadsSceneDepth =
+            std::any_of(overlayPasses_.begin(), overlayPasses_.end(),
+                        [](const render::OverlayPassDesc& desc) { return desc.readsSceneDepth; });
         if (overlayReadsSceneDepth && !preserveSceneDepth_) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward overlay passes require preserveSceneDepth",
@@ -1037,9 +1035,8 @@ void PipelineInstance::Shutdown() {
     }
     if (transientPool_.has_value()) {
         if (ledgerSink_.has_value() && device_.rhiDevice != nullptr) {
-            auto token =
-                device_.rhiDevice->IssueCompletedRetirementToken(
-                    rhi::GpuQueueClass::Graphics, "forward_transient_pool_shutdown");
+            auto token = device_.rhiDevice->IssueCompletedRetirementToken(
+                rhi::GpuQueueClass::Graphics, "forward_transient_pool_shutdown");
             if (token.IsOk()) {
                 transientPool_->Destroy(*device_.rhiDevice, *ledgerSink_, token.Unwrap());
             } else {
@@ -1274,8 +1271,8 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             duct::ErrorSubsystem::Rendering);
     }
     if (const auto color = frameTargets_.PublishedSceneColor(); color.has_value()) {
-        auto origin = render::ValidateGraphTextureBinding(graph.GetBuilder(), color->texture,
-                                                                 "SceneColor");
+        auto origin =
+            render::ValidateGraphTextureBinding(graph.GetBuilder(), color->texture, "SceneColor");
         if (origin.IsErr()) {
             return duct::PropagateError(
                 std::move(origin).TakeError(),
@@ -1373,8 +1370,8 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
             "ForwardRenderPipeline SubmitPhysicalizedFrame requires an initialized ledger sink",
             duct::ErrorSubsystem::Rendering);
     }
-    return transientPool_->Submit(render::FrameSlot{.value = frameResource.frameSlot},
-                                  *ledgerSink_, token);
+    return transientPool_->Submit(render::FrameSlot{.value = frameResource.frameSlot}, *ledgerSink_,
+                                  token);
 }
 
 auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
@@ -1400,9 +1397,8 @@ auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameRes
             duct::ErrorSubsystem::Rendering);
     }
     frameTargets_.EndFrame(false);
-    return transientPool_->AbortSlotResources(
-        render::FrameSlot{.value = frameResource.frameSlot}, *device_.rhiDevice, *ledgerSink_,
-        token);
+    return transientPool_->AbortSlotResources(render::FrameSlot{.value = frameResource.frameSlot},
+                                              *device_.rhiDevice, *ledgerSink_, token);
 }
 
 auto Pipeline::PipelineId() const noexcept -> render::PipelineId {

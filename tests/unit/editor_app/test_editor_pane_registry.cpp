@@ -15,6 +15,7 @@ namespace {
 
 using duct::ErrorCode;
 using duct::Result;
+using duct::editor::IPaneProvider;
 using duct::editor::PaneAvailabilityContext;
 using duct::editor::PaneCapabilities;
 using duct::editor::PaneCategory;
@@ -26,14 +27,12 @@ using duct::editor::SurfaceAvailability;
 using duct::editor::SurfaceAvailabilityState;
 using duct::editor::workspace::LogicalExtent;
 using duct::editor::workspace::SizeContract;
-using duct::editor::IPaneProvider;
 
 class StubPaneProvider final : public IPaneProvider {
   public:
     [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext&) const
         -> Result<SurfaceAvailability> override {
-        return Result<SurfaceAvailability>::Ok(
-            {.state = SurfaceAvailabilityState::Ready});
+        return Result<SurfaceAvailability>::Ok({.state = SurfaceAvailabilityState::Ready});
     }
 
     [[nodiscard]] auto Draw(const PaneDrawContext&) const -> Result<void> override {

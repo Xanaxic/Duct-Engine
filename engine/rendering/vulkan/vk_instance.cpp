@@ -111,8 +111,8 @@ static auto CheckInstanceExtensionSupport(std::string_view extensionName) -> Res
 auto Instance::Create(const char* appName, ValidationPolicy validationPolicy,
                       bool enableDebugLabels, const std::vector<const char*>& extraExtensions)
     -> Result<Instance> {
-    auto diagnostics = std::make_shared<detail::ValidationDiagnosticsCollector>(
-        Backend::Vulkan, validationPolicy);
+    auto diagnostics =
+        std::make_shared<detail::ValidationDiagnosticsCollector>(Backend::Vulkan, validationPolicy);
 
     // ── Application info ─────────────────────────────────────────
     VkApplicationInfo appInfo{};

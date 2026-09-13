@@ -116,8 +116,8 @@ constexpr std::array kTools{
     return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, thickness);
 }
 
-[[nodiscard]] auto Line(DrawContext& context, dgui::Vec2 start, dgui::Vec2 end,
-                        dgui::Color color, float thickness = 1.0F) -> Result<void> {
+[[nodiscard]] auto Line(DrawContext& context, dgui::Vec2 start, dgui::Vec2 end, dgui::Color color,
+                        float thickness = 1.0F) -> Result<void> {
     return context.canvas.AddLine(start, end, color, thickness);
 }
 
@@ -141,15 +141,14 @@ constexpr std::array kTools{
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color,
-                        float size) -> Result<void> {
+                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+    -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view text,
-                                      dgui::Color color, float leftInset, float size)
-    -> Result<void> {
+                                      const Rect& rect, std::string_view text, dgui::Color color,
+                                      float leftInset, float size) -> Result<void> {
     return Measure(context, font, text, size).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
@@ -197,13 +196,12 @@ constexpr std::array kTools{
 
 [[nodiscard]] auto DrawPanelHeader(DrawContext& context, const Rect& rect, std::string_view id,
                                    std::string_view title = {}) -> Result<void> {
-    auto drawn =
-        editor_widgets::PanelHeader(context.dguiContext, context.canvas,
-                                        {.id = {.value = id},
-                                         .rect = ToDguiRect(rect),
-                                         .kind = editor_widgets::PanelHeaderKind::Workspace,
-                                         .title = title,
-                                         .scale = context.scale});
+    auto drawn = editor_widgets::PanelHeader(context.dguiContext, context.canvas,
+                                             {.id = {.value = id},
+                                              .rect = ToDguiRect(rect),
+                                              .kind = editor_widgets::PanelHeaderKind::Workspace,
+                                              .title = title,
+                                              .scale = context.scale});
     if (drawn.IsErr()) {
         return Result<void>::Err(std::move(drawn).TakeError());
     }
@@ -356,9 +354,9 @@ constexpr std::array kTools{
     const Rect identityIcon{deck.x + Scaled(context, 10.0F), y + Scaled(context, 9.0F),
                             Scaled(context, 38.0F), Scaled(context, 38.0F)};
     auto iconSurface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                                            {.rect = ToDguiRect(identityIcon),
-                                                             .rounding = Scaled(context, 2.0F),
-                                                             .scale = context.scale});
+                                                        {.rect = ToDguiRect(identityIcon),
+                                                         .rounding = Scaled(context, 2.0F),
+                                                         .scale = context.scale});
     if (iconSurface.IsErr()) {
         return iconSurface;
     }
@@ -927,13 +925,13 @@ constexpr std::array kTools{
         return Result<bool>::Ok(false);
     }
     DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.contentRect,
-                                                   .availability = desc.availability,
-                                                   .titleFont = desc.fonts.panelTitle,
-                                                   .bodyFont = desc.fonts.body,
-                                                   .background = desc.style.canvas,
-                                                   .titleColor = desc.style.text,
-                                                   .reasonColor = desc.style.textMuted,
-                                                   .uiScale = desc.uiScale}));
+                                             .availability = desc.availability,
+                                             .titleFont = desc.fonts.panelTitle,
+                                             .bodyFont = desc.fonts.body,
+                                             .background = desc.style.canvas,
+                                             .titleColor = desc.style.text,
+                                             .reasonColor = desc.style.textMuted,
+                                             .uiScale = desc.uiScale}));
     return Result<bool>::Ok(true);
 }
 
@@ -1205,13 +1203,13 @@ auto DrawWorkspace(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.layout.viewport,
-                                                       .availability = desc.availability,
-                                                       .titleFont = desc.fonts.panelTitle,
-                                                       .bodyFont = desc.fonts.body,
-                                                       .background = desc.style.canvas,
-                                                       .titleColor = desc.style.text,
-                                                       .reasonColor = desc.style.textMuted,
-                                                       .uiScale = desc.uiScale}));
+                                                 .availability = desc.availability,
+                                                 .titleFont = desc.fonts.panelTitle,
+                                                 .bodyFont = desc.fonts.body,
+                                                 .background = desc.style.canvas,
+                                                 .titleColor = desc.style.text,
+                                                 .reasonColor = desc.style.textMuted,
+                                                 .uiScale = desc.uiScale}));
         return Result<WorkspaceResult>::Ok(WorkspaceResult{});
     }
     auto model = ValidateWorkspaceModel(desc.model);

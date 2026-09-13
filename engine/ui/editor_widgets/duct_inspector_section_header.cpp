@@ -49,8 +49,8 @@ struct GradientRect {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawGradients(dgui::Canvas& canvas,
-                                 const std::array<GradientRect, 8>& gradients) -> Result<void> {
+[[nodiscard]] auto DrawGradients(dgui::Canvas& canvas, const std::array<GradientRect, 8>& gradients)
+    -> Result<void> {
     for (const GradientRect& gradient : gradients) {
         auto drawn = canvas.AddRectFilledMultiColor(gradient.rect.min, gradient.rect.max,
                                                     gradient.upperLeft, gradient.upperRight,
@@ -64,8 +64,7 @@ struct GradientRect {
 
 } // namespace
 
-auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
-                                    const InspectorSectionHeaderDesc& desc)
+auto DrawInspectorSectionHeader(dgui::Canvas& canvas, const InspectorSectionHeaderDesc& desc)
     -> Result<InspectorSectionHeaderResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (desc.rect.Width() <= 6.0F * desc.uiScale.Value() ||
@@ -227,11 +226,11 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
         .x = headerX + scaled(12.0F),
         .y = headerY + (desc.rect.Height() - chevronSize) * 0.5F,
     };
-    auto chevron = canvas.AddIcon(desc.expanded ? ui_theme::EditorIconRole::EditorChevronDown
-                                                : ui_theme::EditorIconRole::EditorChevronRight,
-                                  chevronMin,
-                                  {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
-                                  desc.style.textMuted);
+    auto chevron = canvas.AddIcon(
+        desc.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                      : ui_theme::EditorIconRole::EditorChevronRight,
+        chevronMin, {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
+        desc.style.textMuted);
     if (chevron.IsErr()) {
         return Result<InspectorSectionHeaderResult>::Err(std::move(chevron).TakeError());
     }

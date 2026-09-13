@@ -41,8 +41,8 @@ auto ResolveStyle(const ui_theme::RuntimeStore& theme) -> Result<Style> {
     const auto* current = theme.Current();
     if (current == nullptr) {
         return Result<Style>::Err(ErrorCode::InvalidData,
-                                      "ResolveStyle: theme runtime store is empty",
-                                      duct::ErrorSubsystem::Editor);
+                                  "ResolveStyle: theme runtime store is empty",
+                                  duct::ErrorSubsystem::Editor);
     }
 
     auto panelPadding = FetchMetric(theme, MetricRole::PanelPadding);

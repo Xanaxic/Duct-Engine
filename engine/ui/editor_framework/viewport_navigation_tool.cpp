@@ -12,8 +12,7 @@ namespace duct::editor_framework {
 namespace {
 
 // Find an axis delta in the resolved state list (0 if absent).
-[[nodiscard]] float FindAxisValue(std::span<const ActionState> states,
-                                  ActionId id) noexcept {
+[[nodiscard]] float FindAxisValue(std::span<const ActionState> states, ActionId id) noexcept {
     if (!id.IsValid()) {
         return 0.0F;
     }
@@ -39,8 +38,7 @@ namespace {
 }
 
 // True if a Continuous action was just released this frame.
-[[nodiscard]] bool IsReleased(std::span<const ActionState> states,
-                              ActionId id) noexcept {
+[[nodiscard]] bool IsReleased(std::span<const ActionState> states, ActionId id) noexcept {
     if (!id.IsValid()) {
         return false;
     }

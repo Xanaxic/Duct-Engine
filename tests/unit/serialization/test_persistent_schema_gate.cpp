@@ -181,7 +181,8 @@ TEST(PersistentSchemaGate, PersistentRejectsParserDerivedTypeName) {
     const auto result = writer.WriteObject(&component, ParserNamedComponent::StaticTypeHash());
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetError().Message()).find("stable type name") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("stable type name") !=
+                std::string::npos);
 }
 
 TEST(PersistentSchemaGate, TestOnlyAllowsParserDerivedTypeNameExplicitly) {
@@ -262,9 +263,7 @@ TEST(PersistentSchemaGate, MeshRendererResourceRefsValidateAsAssetIdOnly) {
     auto typeResult = typeRegistry.GetComponentType(duct::scene::MeshRenderer::StaticTypeHash());
     ASSERT_TRUE(typeResult.IsOk());
     const auto& desc = typeResult.Unwrap().get();
-    ASSERT_TRUE(duct::serial::ValidateSchema(
-                    desc, duct::serial::SchemaKind::Persistent)
-                    .IsOk());
+    ASSERT_TRUE(duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent).IsOk());
 
     const auto meshRef = std::find_if(
         desc.properties.begin(), desc.properties.end(),
@@ -317,8 +316,7 @@ TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
         .version = 1,
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetError().Message()).find("no binary serialization codec") !=
@@ -344,12 +342,12 @@ TEST(PersistentSchemaGate, EnumPropertyRequiresRegisteredEnumMetadata) {
 TEST(PersistentSchemaGate, EnumSchemaValidationWithoutRegistryRequiresTypeRegistry) {
     auto desc = MakeMissingEnumMetadataDesc();
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string(result.GetError().Message()).find("enum schema validation requires TypeRegistry"),
+    EXPECT_NE(std::string(result.GetError().Message())
+                  .find("enum schema validation requires TypeRegistry"),
               std::string::npos);
 }
 
@@ -369,8 +367,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsMissingAccessor) {
         .version = 1,
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(std::string(result.GetError().Message()).find("accessor is not registered") !=
                 std::string::npos);
@@ -396,10 +393,10 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsUndersizedCodecStorage) {
             },
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetError().Message()).find("binary codec width") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("binary codec width") !=
+                std::string::npos);
 }
 
 TEST(PersistentSchemaGate, MalformedSchemaRejectsStringOffsetTrivialCopy) {
@@ -422,10 +419,10 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsStringOffsetTrivialCopy) {
             },
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetError().Message()).find("OffsetTrivialCopy") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("OffsetTrivialCopy") !=
+                std::string::npos);
 }
 
 TEST(PersistentSchemaGate, MalformedSchemaRejectsOffsetOverflow) {
@@ -448,8 +445,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsOffsetOverflow) {
             },
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(std::string(result.GetError().Message()).find("extends beyond component size") !=
                 std::string::npos);
@@ -475,8 +471,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsOversizedPropertyStorage) {
             },
     });
 
-    const auto result = duct::serial::ValidateSchema(
-        desc, duct::serial::SchemaKind::Persistent);
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(std::string(result.GetError().Message()).find("extends beyond component size") !=
                 std::string::npos);

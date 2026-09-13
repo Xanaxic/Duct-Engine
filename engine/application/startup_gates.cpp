@@ -30,10 +30,9 @@ enum class CreateGateIndex : std::size_t {
     return StartupGateSpec{.id = StartupGateId::Parse(stableId).Unwrap()};
 }
 
-[[nodiscard]] auto OrderedCreateGates() -> const
-    std::array<StartupGateSpec, static_cast<std::size_t>(CreateGateIndex::Count)>& {
-    static const std::array<StartupGateSpec,
-                            static_cast<std::size_t>(CreateGateIndex::Count)>
+[[nodiscard]] auto OrderedCreateGates()
+    -> const std::array<StartupGateSpec, static_cast<std::size_t>(CreateGateIndex::Count)>& {
+    static const std::array<StartupGateSpec, static_cast<std::size_t>(CreateGateIndex::Count)>
         gates{{
             MakeGate("app.load_project_snapshot"),
             MakeGate("app.load_engine_config"),
@@ -50,8 +49,7 @@ enum class CreateGateIndex : std::size_t {
     return gates;
 }
 
-[[nodiscard]] auto CreateGate(CreateGateIndex index)
-    -> const StartupGateSpec& {
+[[nodiscard]] auto CreateGate(CreateGateIndex index) -> const StartupGateSpec& {
     return OrderedCreateGates()[static_cast<std::size_t>(index)];
 }
 

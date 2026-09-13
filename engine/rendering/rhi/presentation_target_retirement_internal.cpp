@@ -17,8 +17,7 @@ namespace {
     return operation != nullptr ? operation : "presentation target retirement";
 }
 
-[[nodiscard]] constexpr auto IsKnownWsiMode(WsiRetirementMode mode) noexcept
-    -> bool {
+[[nodiscard]] constexpr auto IsKnownWsiMode(WsiRetirementMode mode) noexcept -> bool {
     switch (mode) {
     case WsiRetirementMode::AlreadyComplete:
     case WsiRetirementMode::PollableCompletion:
@@ -28,8 +27,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] constexpr auto
-IsKnownServiceMode(PresentationRetirementMode mode) noexcept -> bool {
+[[nodiscard]] constexpr auto IsKnownServiceMode(PresentationRetirementMode mode) noexcept -> bool {
     switch (mode) {
     case PresentationRetirementMode::PollOnly:
     case PresentationRetirementMode::AllowPresentQueueDrain:
@@ -57,8 +55,7 @@ auto PresentationRetirementTracker::Create(std::uint32_t maxOutstandingRetiremen
     return Result<PresentationRetirementTracker>::Ok(std::move(tracker));
 }
 
-auto PresentationRetirementTracker::Reserve(
-    PresentationRetirementRequest request)
+auto PresentationRetirementTracker::Reserve(PresentationRetirementRequest request)
     -> Result<PresentationRetirementId> {
     if (!IsKnownWsiMode(request.wsiMode)) {
         return Result<PresentationRetirementId>::Err(RetirementError(
@@ -102,8 +99,7 @@ auto PresentationRetirementTracker::Reserve(
     return Result<PresentationRetirementId>::Ok(id);
 }
 
-auto PresentationRetirementTracker::CommitReservation(
-    PresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::CommitReservation(PresentationRetirementId id) -> Result<void> {
     Entry* entry = FindEntry(id);
     if (entry == nullptr) {
         return Result<void>::Err(RetirementError(
@@ -118,8 +114,7 @@ auto PresentationRetirementTracker::CommitReservation(
     return Result<void>::Ok();
 }
 
-auto PresentationRetirementTracker::CancelReservation(
-    PresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::CancelReservation(PresentationRetirementId id) -> Result<void> {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     if (found == entries_.end()) {
@@ -134,9 +129,8 @@ auto PresentationRetirementTracker::CancelReservation(
     return Result<void>::Ok();
 }
 
-auto PresentationRetirementTracker::Service(
-    PresentationRetirementMode mode,
-    PresentationRetirementEvidence evidence)
+auto PresentationRetirementTracker::Service(PresentationRetirementMode mode,
+                                            PresentationRetirementEvidence evidence)
     -> Result<PresentationRetirementStatus> {
     if (!IsKnownServiceMode(mode)) {
         return Result<PresentationRetirementStatus>::Err(
@@ -161,8 +155,7 @@ auto PresentationRetirementTracker::Service(
         if (entry.state == EntryState::Reserved) {
             continue;
         }
-        if (entry.request.wsiMode ==
-                WsiRetirementMode::SharedPresentQueueDrain &&
+        if (entry.request.wsiMode == WsiRetirementMode::SharedPresentQueueDrain &&
             !entry.wsiComplete) {
             hasPendingSharedDrain = true;
             break;
@@ -233,8 +226,7 @@ auto PresentationRetirementTracker::Service(
             if (entry.state == EntryState::Reserved) {
                 continue;
             }
-            if (entry.request.wsiMode ==
-                WsiRetirementMode::SharedPresentQueueDrain) {
+            if (entry.request.wsiMode == WsiRetirementMode::SharedPresentQueueDrain) {
                 entry.wsiComplete = true;
             }
         }
@@ -251,8 +243,7 @@ auto PresentationRetirementTracker::Service(
         if (entry.state == EntryState::ReadyForDestruction) {
             result.readyForDestruction.push_back(entry.id);
         }
-        if (entry.request.wsiMode ==
-                WsiRetirementMode::SharedPresentQueueDrain &&
+        if (entry.request.wsiMode == WsiRetirementMode::SharedPresentQueueDrain &&
             !entry.wsiComplete) {
             result.presentQueueDrainRequired = true;
         }
@@ -260,8 +251,8 @@ auto PresentationRetirementTracker::Service(
     return Result<PresentationRetirementStatus>::Ok(std::move(result));
 }
 
-auto PresentationRetirementTracker::AcknowledgeDestruction(
-    PresentationRetirementId id) -> Result<void> {
+auto PresentationRetirementTracker::AcknowledgeDestruction(PresentationRetirementId id)
+    -> Result<void> {
     if (!id.IsValid()) {
         return Result<void>::Err(RetirementError(
             ErrorCode::InvalidData, "Presentation resource destruction requires a valid id"));
@@ -283,8 +274,7 @@ auto PresentationRetirementTracker::AcknowledgeDestruction(
     return Result<void>::Ok();
 }
 
-auto PresentationRetirementTracker::ValidateEmpty(const char* operation) const
-    -> Result<void> {
+auto PresentationRetirementTracker::ValidateEmpty(const char* operation) const -> Result<void> {
     if (entries_.empty()) {
         return Result<void>::Ok();
     }
@@ -294,20 +284,18 @@ auto PresentationRetirementTracker::ValidateEmpty(const char* operation) const
             std::to_string(entries_.size())));
 }
 
-auto PresentationRetirementTracker::OutstandingRetirementCount() const noexcept
-    -> std::uint32_t {
+auto PresentationRetirementTracker::OutstandingRetirementCount() const noexcept -> std::uint32_t {
     return static_cast<std::uint32_t>(entries_.size());
 }
 
-auto PresentationRetirementTracker::FindEntry(
-    PresentationRetirementId id) noexcept -> Entry* {
+auto PresentationRetirementTracker::FindEntry(PresentationRetirementId id) noexcept -> Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;
 }
 
-auto PresentationRetirementTracker::FindEntry(
-    PresentationRetirementId id) const noexcept -> const Entry* {
+auto PresentationRetirementTracker::FindEntry(PresentationRetirementId id) const noexcept
+    -> const Entry* {
     const auto found = std::find_if(entries_.begin(), entries_.end(),
                                     [id](const Entry& entry) { return entry.id == id; });
     return found != entries_.end() ? &*found : nullptr;

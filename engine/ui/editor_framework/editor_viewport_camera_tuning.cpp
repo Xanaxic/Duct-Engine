@@ -34,8 +34,7 @@ void ClampCameraState(ViewportCameraState& camera) noexcept {
     if (!duct::math::IsFinite(camera.horizontalFovRadians)) {
         camera.horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
     }
-    camera.horizontalFovRadians =
-        duct::math::Clamp(camera.horizontalFovRadians, kFovMin, kFovMax);
+    camera.horizontalFovRadians = duct::math::Clamp(camera.horizontalFovRadians, kFovMin, kFovMax);
 
     if (!duct::math::IsFinite(camera.nearPlane) || camera.nearPlane <= 0.0F) {
         camera.nearPlane = kNearMin;

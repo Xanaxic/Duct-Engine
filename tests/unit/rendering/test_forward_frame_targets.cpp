@@ -28,8 +28,8 @@ static_assert(!std::is_move_assignable_v<duct::render_pipeline_forward::FrameTar
 
 namespace {
 
-using duct::frame_graph::Graph;
 using duct::frame_graph::CompilePlan;
+using duct::frame_graph::Graph;
 using duct::frame_graph::PhysicalizationPlan;
 using duct::postprocess::PostChain;
 using duct::postprocess::PostChainConfig;
@@ -113,8 +113,7 @@ using duct::tests::rendering::MockDevice;
                                       duct::rhi::StoreOp::Store);
 }
 
-[[nodiscard]] auto BuildPhysicalizationPlan(const CompilePlan& compilePlan,
-                                            MockDevice& device)
+[[nodiscard]] auto BuildPhysicalizationPlan(const CompilePlan& compilePlan, MockDevice& device)
     -> duct::Result<PhysicalizationPlan> {
     return duct::frame_graph::BuildPhysicalizationPlan(
         compilePlan, device,
@@ -399,8 +398,8 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     auto initialized = pool.Initialize(2);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     GpuRuntimeLedgerSink ledger(runtime);
-    auto rollbackToken = device.IssueCompletedRetirementToken(
-        duct::rhi::GpuQueueClass::Graphics, "forward_frame_target_test_rollback");
+    auto rollbackToken = device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics,
+                                                              "forward_frame_target_test_rollback");
     ASSERT_TRUE(rollbackToken.IsOk()) << rollbackToken.GetError().Message();
 
     for (std::uint32_t frameSlot = 0; frameSlot < 2; ++frameSlot) {
@@ -439,8 +438,8 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
         EXPECT_EQ(device.GetUpdateBindGroupCount(), static_cast<std::size_t>(frameSlot + 1))
             << "Tonemap bind group was not refreshed for physicalized frame slot " << frameSlot;
 
-        auto aborted = pool.AbortSlotResources(duct::render::FrameSlot{frameSlot}, device,
-                                               ledger, rollbackToken.Unwrap());
+        auto aborted = pool.AbortSlotResources(duct::render::FrameSlot{frameSlot}, device, ledger,
+                                               rollbackToken.Unwrap());
         ASSERT_TRUE(aborted.IsOk())
             << "frame slot " << frameSlot << ": " << aborted.GetError().Message();
         targets.EndFrame(false);

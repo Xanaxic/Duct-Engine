@@ -18,13 +18,11 @@ TEST(EditorSceneContextDeckContract, DefaultsToAValidSelectDeck) {
 }
 
 TEST(EditorSceneContextDeckContract, AcceptsEveryTransformTool) {
-    constexpr std::array kTools{SceneTool::Move, SceneTool::Rotate,
-                                SceneTool::Scale, SceneTool::Transform,
-                                SceneTool::Pivot};
+    constexpr std::array kTools{SceneTool::Move, SceneTool::Rotate, SceneTool::Scale,
+                                SceneTool::Transform, SceneTool::Pivot};
 
     for (const SceneTool expected : kTools) {
-        const SceneContextDeckModel model{
-            .content = SceneTransformDeckModel{.tool = expected}};
+        const SceneContextDeckModel model{.content = SceneTransformDeckModel{.tool = expected}};
         auto tool = SceneContextDeckTool(model);
 
         ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
@@ -39,8 +37,7 @@ TEST(EditorSceneContextDeckContract, AcceptsCreateAndRejectsInvalidDomains) {
     ASSERT_TRUE(tool.IsOk()) << tool.GetError().Message();
     EXPECT_EQ(tool.Unwrap(), SceneTool::Create);
 
-    create.content =
-        SceneCreateDeckModel{.category = SceneCreateCategory::Scene, .type = 2};
+    create.content = SceneCreateDeckModel{.category = SceneCreateCategory::Scene, .type = 2};
     EXPECT_TRUE(ValidateSceneContextDeckModel(create).IsErr());
 
     const SceneContextDeckModel invalidTransform{
@@ -80,8 +77,7 @@ TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) 
             CollapseSceneContextDeckIntent{},
             ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::PreciseInput},
             SetSceneContextDeckScrollIntent{18.0F},
-            SelectSceneContextDeckChoiceIntent{SceneContextDeckChoice::Constraint,
-                                                     "free"},
+            SelectSceneContextDeckChoiceIntent{SceneContextDeckChoice::Constraint, "free"},
             SetSceneContextDeckOptionIntent{SceneContextDeckOption::GridSnap, false},
             SetSceneSelectionFilterIntent{SceneSelectionFilter::Prefab, false},
             SelectSceneCreateCategoryIntent{SceneCreateCategory::Light},
@@ -91,11 +87,9 @@ TEST(EditorSceneContextDeckContract, StoresEveryTypedIntentWithoutPreviewTypes) 
 
     ASSERT_EQ(result.intents.size(), 9U);
     EXPECT_TRUE(std::holds_alternative<CollapseSceneContextDeckIntent>(result.intents[0]));
-    EXPECT_TRUE(
-        std::holds_alternative<ToggleSceneContextDeckSectionIntent>(result.intents[1]));
+    EXPECT_TRUE(std::holds_alternative<ToggleSceneContextDeckSectionIntent>(result.intents[1]));
     EXPECT_TRUE(std::holds_alternative<SetSceneContextDeckScrollIntent>(result.intents[2]));
-    EXPECT_TRUE(
-        std::holds_alternative<SelectSceneContextDeckChoiceIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<SelectSceneContextDeckChoiceIntent>(result.intents[3]));
     EXPECT_TRUE(std::holds_alternative<SetSceneContextDeckOptionIntent>(result.intents[4]));
     EXPECT_TRUE(std::holds_alternative<SetSceneSelectionFilterIntent>(result.intents[5]));
     EXPECT_TRUE(std::holds_alternative<SelectSceneCreateCategoryIntent>(result.intents[6]));

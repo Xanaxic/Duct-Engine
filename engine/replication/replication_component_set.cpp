@@ -10,13 +10,12 @@ auto ComponentSet::Contains(std::uint64_t typeHash) const noexcept -> bool {
            registeredTypeHashes_.end();
 }
 
-auto ComponentSet::RegisteredTypeHashes() const noexcept
-    -> std::span<const std::uint64_t> {
+auto ComponentSet::RegisteredTypeHashes() const noexcept -> std::span<const std::uint64_t> {
     return registeredTypeHashes_;
 }
 
 auto ComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::EntityHandle entity,
-                                                  std::uint64_t typeHash) const
+                                       std::uint64_t typeHash) const
     -> Result<ecs::ComponentInstanceView> {
     if (!Contains(typeHash)) {
         return Result<ecs::ComponentInstanceView>::Err(
@@ -32,7 +31,7 @@ auto ComponentSet::GetReadOnlyInstance(const ecs::World& world, ecs::EntityHandl
 }
 
 auto ComponentSet::GetMutableInstance(ecs::World& world, ecs::EntityHandle entity,
-                                                 std::uint64_t typeHash) const
+                                      std::uint64_t typeHash) const
     -> Result<ecs::MutableComponentInstanceView> {
     if (!Contains(typeHash)) {
         return Result<ecs::MutableComponentInstanceView>::Err(

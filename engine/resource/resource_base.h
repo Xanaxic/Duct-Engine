@@ -31,19 +31,19 @@ class Resource {
     [[nodiscard]] auto GetRefCount() const noexcept -> std::uint32_t;
     [[nodiscard]] auto IsReady() const noexcept -> bool;
 
-private:
-  friend class Registry;
+  private:
+    friend class Registry;
 
-  // Registry-owned lifecycle metadata.
-  void SetState(State state);
-  void AddRef();
-  // Decrement refcount. Must not be called at zero.
-  // ResourceRegistry owns destruction and slot recycling.
-  void Release();
+    // Registry-owned lifecycle metadata.
+    void SetState(State state);
+    void AddRef();
+    // Decrement refcount. Must not be called at zero.
+    // ResourceRegistry owns destruction and slot recycling.
+    void Release();
 
-  std::uint64_t typeHash_;
-  State state_ = State::NotLoaded;
-  std::uint32_t refCount_ = 0;
+    std::uint64_t typeHash_;
+    State state_ = State::NotLoaded;
+    std::uint32_t refCount_ = 0;
 };
 
 } // namespace duct::resource

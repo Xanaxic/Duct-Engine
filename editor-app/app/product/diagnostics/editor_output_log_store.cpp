@@ -65,8 +65,7 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
     return entry.file + ':' + std::to_string(entry.line);
 }
 
-[[nodiscard]] auto SeveritySearchLabel(OutputLogSeverity severity) noexcept
-    -> std::string_view {
+[[nodiscard]] auto SeveritySearchLabel(OutputLogSeverity severity) noexcept -> std::string_view {
     switch (severity) {
     case OutputLogSeverity::Error:
         return "ERROR";
@@ -124,8 +123,7 @@ auto OutputLogStore::MakeFilterKey(const OutputLogUiState& state) const -> Filte
 }
 
 auto OutputLogStore::VisibleInPauseClearWindow(const EntryStorage& entry,
-                                                     const OutputLogUiState& state) const
-    -> bool {
+                                               const OutputLogUiState& state) const -> bool {
     const std::uint64_t pauseLimit = state.pauseAfterSequence.value_or(lastSequence_);
     return entry.sequence > state.clearedThroughSequence && entry.sequence <= pauseLimit;
 }
@@ -206,8 +204,7 @@ void OutputLogStore::RecomputeCounts(const OutputLogUiState& state) {
         }
         projection_.counts_.messages += 1;
         projection_.counts_.errors += entry.severity == OutputLogSeverity::Error ? 1U : 0U;
-        projection_.counts_.warnings +=
-            entry.severity == OutputLogSeverity::Warning ? 1U : 0U;
+        projection_.counts_.warnings += entry.severity == OutputLogSeverity::Warning ? 1U : 0U;
     }
 }
 
@@ -300,9 +297,8 @@ void OutputLogStore::BindProjection(const OutputLogUiState& state) {
     projection_.model_.search = projection_.search_;
 }
 
-auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
-                                        const OutputLogUiState& state, bool paneOpen)
-    -> Result<void> {
+auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta, const OutputLogUiState& state,
+                                  bool paneOpen) -> Result<void> {
     if (delta.resetRequired) {
         entryStorage_.clear();
         ResetChannels();
@@ -332,9 +328,8 @@ auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta,
     return Result<void>::Ok();
 }
 
-auto OutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
-                                         const OutputLogUiState& state, bool paneOpen)
-    -> Result<void> {
+auto OutputLogStore::ApplySnapshot(const log::RecentSnapshot& source, const OutputLogUiState& state,
+                                   bool paneOpen) -> Result<void> {
     stats_ = {};
     DUCT_TRY(ValidateOutputLogUiState(state));
     log::RecentDelta delta{
@@ -356,8 +351,7 @@ auto OutputLogStore::ApplySnapshot(const log::RecentSnapshot& source,
     return Result<void>::Ok();
 }
 
-auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen)
-    -> Result<void> {
+auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen) -> Result<void> {
     stats_ = {};
     DUCT_TRY(ValidateOutputLogUiState(state));
     const auto revision = log::GetRecentRevision();

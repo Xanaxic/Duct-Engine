@@ -21,8 +21,8 @@ inline void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle
     }
 }
 
-[[nodiscard]] inline auto AddTransformDirty(duct::ecs::World& world,
-                                            duct::ecs::EntityHandle entity) -> bool {
+[[nodiscard]] inline auto AddTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
+    -> bool {
     auto dirtyResult = world.AddComponent<duct::scene::TransformDirty>(entity);
     if (dirtyResult.IsErr()) {
         return false;

@@ -45,13 +45,13 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     if (auto result = scene::RegisterPersistenceDefaults(typeRegistry_); result.IsErr()) {
         return result;
     }
-    if (auto result = RegisterInspectorAccessors<scene::Transform>(inspectorRegistry_,
-                                                                   editorRegistry_);
+    if (auto result =
+            RegisterInspectorAccessors<scene::Transform>(inspectorRegistry_, editorRegistry_);
         result.IsErr()) {
         return result;
     }
-    if (auto result = RegisterInspectorAccessors<scene::MeshRenderer>(inspectorRegistry_,
-                                                                      editorRegistry_);
+    if (auto result =
+            RegisterInspectorAccessors<scene::MeshRenderer>(inspectorRegistry_, editorRegistry_);
         result.IsErr()) {
         return result;
     }

@@ -20,8 +20,7 @@ namespace {
     return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
-[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept
-    -> bool {
+[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= rect.min.x &&
            point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
 }
@@ -52,8 +51,7 @@ namespace {
                     .max = {.x = desc.contentRect.min.x + cellWidth,
                             .y = desc.contentRect.min.y + cellHeight}},
                    {.min = {.x = rightColumnX, .y = desc.contentRect.min.y},
-                    .max = {.x = desc.contentRect.max.x,
-                            .y = desc.contentRect.min.y + cellHeight}},
+                    .max = {.x = desc.contentRect.max.x, .y = desc.contentRect.min.y + cellHeight}},
                    {.min = {.x = desc.contentRect.min.x, .y = bottomRowY},
                     .max = {.x = desc.contentRect.min.x + cellWidth, .y = desc.contentRect.max.y}},
                    {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}},

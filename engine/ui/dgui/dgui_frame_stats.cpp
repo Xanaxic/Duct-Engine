@@ -9,14 +9,14 @@ namespace duct::dgui {
 auto CollectFrameStats() -> Result<FrameStats> {
     if (ImGui::GetCurrentContext() == nullptr) {
         return Result<FrameStats>::Err(ErrorCode::InvalidData,
-                                           "CollectFrameStats: no current ImGui context",
-                                           duct::ErrorSubsystem::Editor);
+                                       "CollectFrameStats: no current ImGui context",
+                                       duct::ErrorSubsystem::Editor);
     }
     const ImDrawData* drawData = ImGui::GetDrawData();
     if (drawData == nullptr) {
         return Result<FrameStats>::Err(ErrorCode::InvalidData,
-                                           "CollectFrameStats: no ImGui draw data",
-                                           duct::ErrorSubsystem::Editor);
+                                       "CollectFrameStats: no ImGui draw data",
+                                       duct::ErrorSubsystem::Editor);
     }
 
     FrameStats stats{

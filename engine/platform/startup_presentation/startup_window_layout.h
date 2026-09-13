@@ -58,25 +58,20 @@ struct MovedLayoutDecision final {
     MovedLayoutAction action = MovedLayoutAction::AdoptNativeOrigin;
 };
 
-[[nodiscard]] auto ResolvePhysicalLayout(const SplashSpec& spec,
-                                                MonitorWorkArea workArea, std::uint32_t dpi)
-    -> Result<PhysicalLayout>;
+[[nodiscard]] auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea,
+                                         std::uint32_t dpi) -> Result<PhysicalLayout>;
 
-[[nodiscard]] auto TransformDipRect(const DipRect& rect,
-                                           const PhysicalLayout& layout) noexcept
+[[nodiscard]] auto TransformDipRect(const DipRect& rect, const PhysicalLayout& layout) noexcept
     -> PhysicalRect;
 
 [[nodiscard]] auto ResolveClientHitRegion(const SplashLayout& designLayout,
-                                                 const PhysicalLayout& physicalLayout,
-                                                 std::int32_t clientX,
-                                                 std::int32_t clientY) noexcept
+                                          const PhysicalLayout& physicalLayout,
+                                          std::int32_t clientX, std::int32_t clientY) noexcept
     -> ClientHitRegion;
 
 [[nodiscard]] auto ResolveMovedLayout(const PhysicalLayout& currentLayout,
-                                             const PhysicalLayout& targetPolicyLayout,
-                                             std::int32_t nativeWindowLeft,
-                                             std::int32_t nativeWindowTop,
-                                             PixelSize nativeClientSize)
-    -> Result<MovedLayoutDecision>;
+                                      const PhysicalLayout& targetPolicyLayout,
+                                      std::int32_t nativeWindowLeft, std::int32_t nativeWindowTop,
+                                      PixelSize nativeClientSize) -> Result<MovedLayoutDecision>;
 
 } // namespace duct::startup_presentation::detail

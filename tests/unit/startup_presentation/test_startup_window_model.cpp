@@ -18,13 +18,13 @@ using duct::ErrorCode;
 using duct::Result;
 using duct::startup_presentation::DipRect;
 using duct::startup_presentation::DipTypography;
+using duct::startup_presentation::ImageVariant;
 using duct::startup_presentation::PixelSize;
 using duct::startup_presentation::RgbaColor;
-using duct::startup_presentation::ImageVariant;
+using duct::startup_presentation::SplashPlacement;
 using duct::startup_presentation::SplashSnapshot;
 using duct::startup_presentation::SplashSpec;
 using duct::startup_presentation::TextAlignment;
-using duct::startup_presentation::SplashPlacement;
 using duct::startup_presentation::detail::LatestStartupSnapshotMailbox;
 using duct::startup_presentation::detail::StartupWindowTerminalKind;
 using duct::startup_presentation::detail::StartupWindowTerminalMailbox;
@@ -141,9 +141,8 @@ TEST(StartupWindowModel, ValidatesOwnedSingleLineUtf8AndBoundedProgress) {
 
     const std::string invalidUtf8{"\xF0\x28\x8C\x28", 4};
     const std::array textFields = {
-        &SplashSnapshot::brand,   &SplashSnapshot::action,
-        &SplashSnapshot::subject, &SplashSnapshot::status,
-        &SplashSnapshot::version,
+        &SplashSnapshot::brand,  &SplashSnapshot::action,  &SplashSnapshot::subject,
+        &SplashSnapshot::status, &SplashSnapshot::version,
     };
     for (const auto field : textFields) {
         snapshot = MakeSnapshot();

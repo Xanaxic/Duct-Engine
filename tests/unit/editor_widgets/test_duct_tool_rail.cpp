@@ -132,41 +132,35 @@ constexpr std::array kItems{
 
 constexpr std::array kLongItems{
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-0"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorSelect,
-                                               .label = "Tool 0"},
+                                           .iconRole = duct::ui_theme::EditorIconRole::EditorSelect,
+                                           .label = "Tool 0"},
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-1"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorMove,
-                                               .label = "Tool 1"},
+                                           .iconRole = duct::ui_theme::EditorIconRole::EditorMove,
+                                           .label = "Tool 1"},
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-2"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorRotate,
-                                               .label = "Tool 2"},
+                                           .iconRole = duct::ui_theme::EditorIconRole::EditorRotate,
+                                           .label = "Tool 2"},
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-3"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorScale,
-                                               .label = "Tool 3"},
+                                           .iconRole = duct::ui_theme::EditorIconRole::EditorScale,
+                                           .label = "Tool 3"},
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-4"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorTransform,
-                                               .label = "Tool 4"},
+                                           .iconRole =
+                                               duct::ui_theme::EditorIconRole::EditorTransform,
+                                           .label = "Tool 4"},
     duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-5"},
-                                               .iconRole =
-                                                   duct::ui_theme::EditorIconRole::EditorPivot,
-                                               .label = "Tool 5"},
-    duct::editor_widgets::ToolRailItemDesc{
-        .id = {.value = "tool-6"},
-        .iconRole = duct::ui_theme::EditorIconRole::EditorCreateGeometry,
-        .label = "Tool 6"},
-    duct::editor_widgets::ToolRailItemDesc{
-        .id = {.value = "tool-7"},
-        .iconRole = duct::ui_theme::EditorIconRole::EditorContextDeck,
-        .label = "Tool 7"},
+                                           .iconRole = duct::ui_theme::EditorIconRole::EditorPivot,
+                                           .label = "Tool 5"},
+    duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-6"},
+                                           .iconRole =
+                                               duct::ui_theme::EditorIconRole::EditorCreateGeometry,
+                                           .label = "Tool 6"},
+    duct::editor_widgets::ToolRailItemDesc{.id = {.value = "tool-7"},
+                                           .iconRole =
+                                               duct::ui_theme::EditorIconRole::EditorContextDeck,
+                                           .label = "Tool 7"},
 };
 
-[[nodiscard]] auto MakeDesc(const ToolRailFixture& fixture)
-    -> duct::editor_widgets::ToolRailDesc {
+[[nodiscard]] auto MakeDesc(const ToolRailFixture& fixture) -> duct::editor_widgets::ToolRailDesc {
     return duct::editor_widgets::ToolRailDesc{
         .id = {.value = "test.tool-rail"},
         .rect = {.min = {.x = 10.0F, .y = 20.0F}, .max = {.x = 43.0F, .y = 170.0F}},
@@ -204,8 +198,7 @@ constexpr std::array kLongItems{
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
-    auto foregroundResult =
-        duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
+    auto foregroundResult = duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
     if (foregroundResult.IsErr()) {
         auto aborted = frame.Abort();
         if (aborted.IsErr()) {
@@ -236,8 +229,8 @@ constexpr std::array kLongItems{
 } // namespace
 
 TEST(DuctCompactDivider, BuildsTheApprovedFourBandProfile) {
-    const auto bands = duct::editor_widgets::BuildCompactDividerBands(
-        duct::editor_widgets::CompactDividerDesc{
+    const auto bands =
+        duct::editor_widgets::BuildCompactDividerBands(duct::editor_widgets::CompactDividerDesc{
             .orientation = duct::editor_widgets::CompactDividerOrientation::Horizontal,
             .position = 20.75F,
             .start = 5.25F,

@@ -31,13 +31,11 @@ enum class StartupRedrawScope : std::uint8_t {
 class CompositorReconfiguration final {
   public:
     CompositorReconfiguration(CompositorReconfiguration&&) noexcept;
-    auto operator=(CompositorReconfiguration&&) noexcept
-        -> CompositorReconfiguration&;
+    auto operator=(CompositorReconfiguration&&) noexcept -> CompositorReconfiguration&;
     ~CompositorReconfiguration();
 
     CompositorReconfiguration(const CompositorReconfiguration&) = delete;
-    auto operator=(const CompositorReconfiguration&)
-        -> CompositorReconfiguration& = delete;
+    auto operator=(const CompositorReconfiguration&) -> CompositorReconfiguration& = delete;
 
   private:
     struct Impl;
@@ -52,8 +50,7 @@ class CompositorReconfiguration final {
 // Direct2D, or HWND drawing objects.
 class StartupWindowCompositor final {
   public:
-    [[nodiscard]] static auto Create(HWND window, const SplashSpec& spec,
-                                     PhysicalLayout layout)
+    [[nodiscard]] static auto Create(HWND window, const SplashSpec& spec, PhysicalLayout layout)
         -> Result<std::unique_ptr<StartupWindowCompositor>>;
 
     ~StartupWindowCompositor();
@@ -63,15 +60,14 @@ class StartupWindowCompositor final {
     StartupWindowCompositor(StartupWindowCompositor&&) = delete;
     auto operator=(StartupWindowCompositor&&) -> StartupWindowCompositor& = delete;
 
-    [[nodiscard]] auto Draw(const SplashSnapshot& snapshot,
-                            const StartupAnimationFrame& animation, StartupRedrawScope scope)
-        -> Result<void>;
+    [[nodiscard]] auto Draw(const SplashSnapshot& snapshot, const StartupAnimationFrame& animation,
+                            StartupRedrawScope scope) -> Result<void>;
     [[nodiscard]] auto PrepareReconfiguration(PhysicalLayout nextLayout)
         -> Result<CompositorReconfiguration>;
-    [[nodiscard]] auto
-    CommitReconfiguration(CompositorReconfiguration&& reconfiguration,
-                          const SplashSnapshot& snapshot,
-                          const StartupAnimationFrame& animation) -> Result<void>;
+    [[nodiscard]] auto CommitReconfiguration(CompositorReconfiguration&& reconfiguration,
+                                             const SplashSnapshot& snapshot,
+                                             const StartupAnimationFrame& animation)
+        -> Result<void>;
 
     // Target-private deterministic seam for the bounded D2D device-loss retry tests.
     void InjectEndDrawRecreateFailuresForTest(std::uint32_t count) noexcept;

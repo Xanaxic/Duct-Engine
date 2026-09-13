@@ -17,8 +17,7 @@ namespace duct::tests::rendering {
 inline constexpr auto kRequiredGpuValidationPolicy = rhi::ValidationPolicy::Required;
 
 [[nodiscard]] inline auto
-FormatValidationDiagnosticsReport(const rhi::ValidationDiagnosticsReport& report)
-    -> std::string {
+FormatValidationDiagnosticsReport(const rhi::ValidationDiagnosticsReport& report) -> std::string {
     std::ostringstream output;
     output << "backend=" << rhi::BackendName(report.backend) << " finalized=" << report.finalized
            << " policy=" << static_cast<unsigned>(report.requestedPolicy)

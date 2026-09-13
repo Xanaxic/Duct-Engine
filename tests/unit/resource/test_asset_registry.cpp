@@ -106,7 +106,8 @@ TEST(AssetRegistry, Unregister) {
     EXPECT_TRUE(result.IsOk());
     EXPECT_TRUE(registry.GetEntryCount() == 0);
     EXPECT_TRUE(!registry.IsRegistered(duct::core::AssetId{1, 2}));
-    EXPECT_TRUE(registry.GetAssetIdForPath("/path").GetError().Code() == duct::ErrorCode::AssetNotFound);
+    EXPECT_TRUE(registry.GetAssetIdForPath("/path").GetError().Code() ==
+                duct::ErrorCode::AssetNotFound);
 }
 
 TEST(AssetRegistry, UnregisterMissing) {

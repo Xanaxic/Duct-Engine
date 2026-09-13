@@ -50,8 +50,8 @@ struct Rect {
     return false;
 }
 
-[[nodiscard]] auto TextColor(const StatusBarStyle& style,
-                             StatusBarTextTone tone) noexcept -> dgui::Color {
+[[nodiscard]] auto TextColor(const StatusBarStyle& style, StatusBarTextTone tone) noexcept
+    -> dgui::Color {
     switch (tone) {
     case StatusBarTextTone::Secondary:
         return style.textSecondary;
@@ -67,8 +67,8 @@ struct Rect {
     return 0;
 }
 
-[[nodiscard]] auto ReadinessColor(const StatusBarStyle& style,
-                                  StatusBarReadinessTone tone) noexcept -> dgui::Color {
+[[nodiscard]] auto ReadinessColor(const StatusBarStyle& style, StatusBarReadinessTone tone) noexcept
+    -> dgui::Color {
     switch (tone) {
     case StatusBarReadinessTone::Ready:
         return style.success;
@@ -91,9 +91,8 @@ struct Rect {
 }
 
 [[nodiscard]] auto DrawLeftSegment(dgui::Canvas& canvas, float& logicalX,
-                                   const StatusBarSegmentModel& segment,
-                                   const Rect& logicalRect, const StatusBarDesc& desc)
-    -> Result<void> {
+                                   const StatusBarSegmentModel& segment, const Rect& logicalRect,
+                                   const StatusBarDesc& desc) -> Result<void> {
     const float drawSize = kAnnotationFontSize * desc.uiScale.Value();
     DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, drawSize, segment.label));
     DUCT_TRY(canvas.AddText(
@@ -157,8 +156,7 @@ auto ValidateStatusBarModel(const StatusBarModel& model) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc)
-    -> Result<void> {
+auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc) -> Result<void> {
     DUCT_TRY(ValidateStatusBarModel(desc.model));
     if (!dgui::IsFiniteNonEmptyRect(desc.layout.rect) || !std::isfinite(desc.layout.topBorderY) ||
         desc.layout.topBorderY < desc.layout.rect.min.y - desc.uiScale.Value() ||

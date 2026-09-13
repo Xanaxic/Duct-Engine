@@ -93,9 +93,8 @@ auto PresentationOwner::Create(PresentationOwnerCreateInfo info)
             ErrorCode::InvalidData, "D3D12 presentation owner requires a non-zero buffer count",
             ErrorSubsystem::Rendering);
     }
-    auto retirementTracker =
-        ::duct::rhi::detail::PresentationRetirementTracker::Create(
-            kMaxOutstandingPresentationRetirements);
+    auto retirementTracker = ::duct::rhi::detail::PresentationRetirementTracker::Create(
+        kMaxOutstandingPresentationRetirements);
     if (retirementTracker.IsErr()) {
         return Result<std::unique_ptr<PresentationOwner>>::Err(
             std::move(retirementTracker).TakeError());
@@ -546,14 +545,12 @@ auto PresentationOwner::ReleaseTarget(PresentationTargetHandle target)
     const GpuProgressValue lastGpuProgress = record.Unwrap().get().lastGpuProgress;
     const bool requiresWsiRetirement =
         record.Unwrap().get().retirementState.RequiresSharedPresentQueueDrain();
-    auto reservation = retirementTracker_.Reserve(
-        ::duct::rhi::detail::PresentationRetirementRequest{
+    auto reservation =
+        retirementTracker_.Reserve(::duct::rhi::detail::PresentationRetirementRequest{
             .lastGpuProgress = lastGpuProgress,
-            .wsiMode =
-                requiresWsiRetirement
-                    ? ::duct::rhi::detail::WsiRetirementMode::
-                          SharedPresentQueueDrain
-                    : ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete,
+            .wsiMode = requiresWsiRetirement
+                           ? ::duct::rhi::detail::WsiRetirementMode::SharedPresentQueueDrain
+                           : ::duct::rhi::detail::WsiRetirementMode::AlreadyComplete,
         });
     if (reservation.IsErr()) {
         return Result<PresentationTargetRetirementTicket>::Err(std::move(reservation).TakeError());

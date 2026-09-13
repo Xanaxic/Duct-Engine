@@ -164,8 +164,8 @@ auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash) -> du
     return WriteObject(object, typeHash, SchemaKind::Persistent);
 }
 
-auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash,
-                               SchemaKind schemaKind) -> duct::Result<void> {
+auto BinaryWriter::WriteObject(const void* object, std::uint64_t typeHash, SchemaKind schemaKind)
+    -> duct::Result<void> {
     if (impl_->state != DocumentState::Building) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidState,

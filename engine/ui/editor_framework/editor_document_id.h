@@ -70,8 +70,7 @@ struct DocumentId {
     // -------------------------------------------------------------------------
 
     /// Create a persistent document identity from an AssetId (form A).
-    [[nodiscard]] static auto FromAsset(DocumentType docType, core::AssetId assetId)
-        -> DocumentId {
+    [[nodiscard]] static auto FromAsset(DocumentType docType, core::AssetId assetId) -> DocumentId {
         return DocumentId{
             .type = docType,
             .asset = assetId,

@@ -30,6 +30,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -45,7 +46,6 @@
 #include "engine/rendering/scene_renderer/render_environment_system.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
-#include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
@@ -61,7 +61,6 @@
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
-#include "engine/scene/scene_world.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
@@ -228,9 +227,8 @@ auto ReadBinaryFileBytes(const std::filesystem::path& path)
     return duct::Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
-auto LoadSceneShader(duct::rhi::Device& device, const char* filename,
-                     duct::rhi::ShaderStage stage, const char* debugName)
-    -> duct::Result<duct::rhi::ShaderHandle> {
+auto LoadSceneShader(duct::rhi::Device& device, const char* filename, duct::rhi::ShaderStage stage,
+                     const char* debugName) -> duct::Result<duct::rhi::ShaderHandle> {
     const std::filesystem::path shaderDir{DUCT_SHADER_DIR};
     if (shaderDir.empty()) {
         return duct::Result<duct::rhi::ShaderHandle>::Err(
@@ -304,7 +302,7 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
         .kind = duct::render::OutputKind::ViewportTexture,
         .format = duct::rhi::Format::B8G8R8A8_UNorm,
         .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
-                                              .height = kRealModelCaptureHeight},
+                                         .height = kRealModelCaptureHeight},
         .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     return outputSet;
@@ -361,9 +359,9 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::Instance& runtime,
-                                 ForwardGoldenRuntimeFrame& frame) -> duct::Result<void> {
+[[nodiscard]] auto ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::Instance& runtime,
+                                                    ForwardGoldenRuntimeFrame& frame)
+    -> duct::Result<void> {
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
         return duct::Result<void>::Err(std::move(confirm).TakeError());
@@ -473,8 +471,7 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
                                                  duct::rhi::StoreOp::Store);
 }
 
-[[nodiscard]] auto
-ValidateForwardGoldenCompilePlan(const duct::frame_graph::CompilePlan& plan)
+[[nodiscard]] auto ValidateForwardGoldenCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
     const auto* sceneColor = FindForwardPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -621,8 +618,7 @@ struct RealModelMaterialOverride {
 };
 
 struct ScenePresentationRenderResources {
-    explicit ScenePresentationRenderResources(duct::rhi::Device& rhiDevice)
-        : device(&rhiDevice) {}
+    explicit ScenePresentationRenderResources(duct::rhi::Device& rhiDevice) : device(&rhiDevice) {}
 
     ~ScenePresentationRenderResources() { Destroy(); }
 
@@ -1696,8 +1692,8 @@ auto UpdateRealModelFrameState(
         return environmentStatusResult;
     }
 
-    auto updateResult = sceneRenderer.OnUpdate(
-        duct::tests::rendering::ViewFromWorld(world), duct::tests::rendering::EmptyCulling());
+    auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                               duct::tests::rendering::EmptyCulling());
     if (updateResult.IsErr()) {
         return duct::PropagateError(std::move(updateResult).TakeError(), "SceneRenderer::OnUpdate");
     }
@@ -2009,9 +2005,8 @@ auto ReadRealModelCaptureImage(duct::rhi::Device& device,
     return duct::Result<RealModelCaptureImage>::Ok(std::move(image));
 }
 
-[[maybe_unused]] auto
-ReadForwardViewportCapture(duct::rhi::Device& device,
-                           const duct::render_runtime::Instance& runtime)
+[[maybe_unused]] auto ReadForwardViewportCapture(duct::rhi::Device& device,
+                                                 const duct::render_runtime::Instance& runtime)
     -> duct::Result<RealModelCaptureImage> {
     const auto output = runtime.GetPersistentOutput();
     if (!output.has_value() || !output->texture.IsValid() ||
@@ -2249,8 +2244,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                     "Forward golden shader library load failed");
     }
     auto shaderService = std::move(shaderLibrary).Unwrap();
-    auto pipelineProvider =
-        duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
+    auto pipelineProvider = duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
     duct::render_runtime::PipelineRegistry pipelineRegistry;
     auto providerRegistration = pipelineRegistry.Register(std::move(pipelineProvider));
     if (providerRegistration.IsErr()) {
@@ -2274,14 +2268,13 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                     "Forward golden RenderRuntimeInstance::Create failed");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
-    auto lifecycleResult =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kForwardGoldenRenderOwner,
-        });
+    auto lifecycleResult = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kForwardGoldenRenderOwner,
+    });
     if (lifecycleResult.IsErr()) {
         runtime->Shutdown();
         auto shutdown = jobSystem.Shutdown();
@@ -2332,8 +2325,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 (void)runtime->EndFrame(runtimeFrame.serial, false);
                 runtimeFrameBegun = false;
             }
-            (void)runtimeFrame.lifecycle->Abort(
-                runtimeFrame.token, duct::render::FrameAbortReason::ValidationFailed);
+            (void)runtimeFrame.lifecycle->Abort(runtimeFrame.token,
+                                                duct::render::FrameAbortReason::ValidationFailed);
             (void)runtimeFrame.lifecycle->RetireFrame(runtimeFrame.serial);
             (void)runtimeFrame.lifecycle->MarkGpuFenceRetired(runtimeFrame.serial);
         };
@@ -2356,7 +2349,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 .frameKind = duct::render::FrameKind::Scene,
                 .camera = duct::render_runtime::ViewEcsCamera{},
                 .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
-                                                      .height = kRealModelCaptureHeight},
+                                                 .height = kRealModelCaptureHeight},
                 .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
                 .environmentFallback = std::nullopt,
                 .objectMask = {},
@@ -2825,8 +2818,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     duct::resource::AssetRegistry assetRegistry;
     auto engineResourceRootResult = ResolveEngineResourceRootForRealModelTest();
     ASSERT_TRUE(engineResourceRootResult.IsOk()) << engineResourceRootResult.GetError().Message();
-    auto engineMountResult = duct::app::InitializeEngineResources(
-        assetRegistry, vfs, engineResourceRootResult.Unwrap());
+    auto engineMountResult =
+        duct::app::InitializeEngineResources(assetRegistry, vfs, engineResourceRootResult.Unwrap());
     ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetError().Message();
 
     duct::resource::Registry registry(vfs);
@@ -2900,8 +2893,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         return true;
     };
 
-    ASSERT_TRUE(verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                              "_albedo.ducttex"));
+    ASSERT_TRUE(
+        verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB, "_albedo.ducttex"));
     ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
                               "_emissive.ducttex"));
     ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
@@ -3140,8 +3133,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     duct::scene_renderer::SceneRenderer sceneRenderer(world, registry, assetRegistry);
 
-    auto updateResult = sceneRenderer.OnUpdate(
-        duct::tests::rendering::ViewFromWorld(world), duct::tests::rendering::EmptyCulling());
+    auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
+                                               duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(updateResult.IsOk());
 
     // 5. Verify scene extraction: one render item per submesh of a real model.

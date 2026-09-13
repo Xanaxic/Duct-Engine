@@ -7,16 +7,16 @@
 namespace duct::log {
 
 Result<std::unique_ptr<AsyncSink>> AsyncSink::Create(std::unique_ptr<Sink> sink,
-                                                           const AsyncSinkConfig& config) {
+                                                     const AsyncSinkConfig& config) {
     if (sink == nullptr) {
         return Result<std::unique_ptr<AsyncSink>>::Err(ErrorCode::InvalidData,
-                                                          "Async log sink requires a target sink",
-                                                          duct::ErrorSubsystem::Core);
+                                                       "Async log sink requires a target sink",
+                                                       duct::ErrorSubsystem::Core);
     }
     if (config.queueCapacity == 0U) {
         return Result<std::unique_ptr<AsyncSink>>::Err(ErrorCode::InvalidData,
-                                                          "Async log sink queue capacity is zero",
-                                                          duct::ErrorSubsystem::Core);
+                                                       "Async log sink queue capacity is zero",
+                                                       duct::ErrorSubsystem::Core);
     }
 
     return Result<std::unique_ptr<AsyncSink>>::Ok(

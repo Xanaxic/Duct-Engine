@@ -136,11 +136,9 @@ class PipelineControls {
         -> std::optional<render::DepthGraphBinding> = 0;
     [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
-    [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept
-        -> FrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
 
-    [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings)
-        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings) -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         -> Result<void> = 0;
     [[nodiscard]] virtual auto ClearOverlayPasses() -> Result<void> = 0;
@@ -178,16 +176,14 @@ class PipelineProvider {
     virtual ~PipelineProvider() = default;
 
     [[nodiscard]] virtual auto PipelineId() const noexcept -> render::PipelineId = 0;
-    [[nodiscard]] virtual auto Descriptor() const noexcept
-        -> const render::RegistryDescriptor& = 0;
+    [[nodiscard]] virtual auto Descriptor() const noexcept -> const render::RegistryDescriptor& = 0;
     [[nodiscard]] virtual auto Create(const PipelineCreateRequest& request) const
         -> Result<PipelineCreation> = 0;
 };
 
 class PipelineRegistry {
   public:
-    [[nodiscard]] auto Register(std::unique_ptr<PipelineProvider> provider)
-        -> Result<void>;
+    [[nodiscard]] auto Register(std::unique_ptr<PipelineProvider> provider) -> Result<void>;
 
     [[nodiscard]] auto Find(const render::PipelineId& pipelineId) const
         -> Result<std::reference_wrapper<const PipelineProvider>>;

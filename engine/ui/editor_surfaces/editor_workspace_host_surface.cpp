@@ -62,7 +62,7 @@ auto BuildWorkspaceHostSurfaceLayout(const WorkspaceHostSurfaceDesc& desc)
 }
 
 auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas,
-                                    const WorkspaceHostSurfaceDesc& desc)
+                              const WorkspaceHostSurfaceDesc& desc)
     -> Result<WorkspaceHostSurfaceResult> {
     if (!context.IsActive() || canvas.Layer() != dgui::CanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
@@ -95,19 +95,19 @@ auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas
     result.tabStrip = std::move(tabs).Unwrap();
 
     if (result.layout.empty) {
-        auto empty = DrawWorkspaceEmptySurface(
-            context, canvas,
-            WorkspaceEmptySurfaceDesc{
-                .id = {.value = "empty-workspace-host"},
-                .rect = result.layout.contentRect,
-                .input = desc.tabStrip.input,
-                .restoreSceneAvailable = desc.restoreSceneAvailable,
-                .restoreAllAvailable = desc.restoreAllAvailable,
-                .workspaceDragActive =
-                    desc.tabStrip.drag.has_value() && desc.tabStrip.drag->acceptsDrop,
-                .interactionEnabled = desc.tabStrip.interactionEnabled,
-                .scale = desc.tabStrip.scale,
-            });
+        auto empty =
+            DrawWorkspaceEmptySurface(context, canvas,
+                                      WorkspaceEmptySurfaceDesc{
+                                          .id = {.value = "empty-workspace-host"},
+                                          .rect = result.layout.contentRect,
+                                          .input = desc.tabStrip.input,
+                                          .restoreSceneAvailable = desc.restoreSceneAvailable,
+                                          .restoreAllAvailable = desc.restoreAllAvailable,
+                                          .workspaceDragActive = desc.tabStrip.drag.has_value() &&
+                                                                 desc.tabStrip.drag->acceptsDrop,
+                                          .interactionEnabled = desc.tabStrip.interactionEnabled,
+                                          .scale = desc.tabStrip.scale,
+                                      });
         if (empty.IsErr()) {
             return Result<WorkspaceHostSurfaceResult>::Err(std::move(empty).TakeError());
         }

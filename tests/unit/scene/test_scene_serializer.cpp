@@ -806,17 +806,16 @@ TEST(SceneSerializer, MismatchOnlyTransformLoadsThenSaveFails) {
     core::TypeRegistry typeRegistry;
     scene::Serializer serializer(typeRegistry);
     const auto id = core::SceneEntityId{0x11, 0x22};
-    auto data =
-        AppendRecord(MakeEntityBytes(id), id, scene::Transform::StaticTypeHash(), 999U,
-                     {std::byte{0xAB}});
+    auto data = AppendRecord(MakeEntityBytes(id), id, scene::Transform::StaticTypeHash(), 999U,
+                             {std::byte{0xAB}});
 
     ecs::World world;
     scene::World sceneWorld(world);
     auto loadResult = serializer.Load(sceneWorld, data);
     ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
     ASSERT_TRUE(loadResult.Unwrap().HasUnknownComponents());
-    EXPECT_TRUE(world.TryGetComponent<scene::Transform>(
-                    sceneWorld.FindBySceneId(id).value()) != nullptr);
+    EXPECT_TRUE(world.TryGetComponent<scene::Transform>(sceneWorld.FindBySceneId(id).value()) !=
+                nullptr);
     ASSERT_EQ(sceneWorld.GetUnknownComponents(id).size(), 1u);
 
     auto saveResult = serializer.Save(sceneWorld);

@@ -293,7 +293,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
     auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                          duct::tests::rendering::EmptyCulling());
+                                    duct::tests::rendering::EmptyCulling());
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     const auto& metrics = renderer.GetFrameMetrics();
@@ -423,7 +423,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
     auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                          duct::tests::rendering::EmptyCulling());
+                                    duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
@@ -549,7 +549,7 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::Runtime
     duct::scene_renderer::SceneRenderer renderer(world, registry, assetRegistry);
 
     auto result = renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                          duct::tests::rendering::EmptyCulling());
+                                    duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(result.IsOk());
 
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();

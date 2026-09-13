@@ -6,8 +6,8 @@
 namespace {
 
 auto MakeAdapter(std::uint32_t ordinal, duct::rhi::AdapterType type,
-                 std::uint32_t maxTexture2DDimension,
-                 std::uint64_t dedicatedMemoryBytes = 0) -> duct::rhi::AdapterInfo {
+                 std::uint32_t maxTexture2DDimension, std::uint64_t dedicatedMemoryBytes = 0)
+    -> duct::rhi::AdapterInfo {
     duct::rhi::AdapterInfo adapter;
     adapter.name = "adapter";
     adapter.runtimeOrdinal = ordinal;

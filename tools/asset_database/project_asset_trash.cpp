@@ -53,8 +53,7 @@ auto ParseTrashRecord(std::span<const std::byte> bytes) -> Result<TrashRecord> {
         return Result<TrashRecord>::Err(TrashError());
     }
 }
-auto SerializeTrashRecord(const TrashRecord& record)
-    -> Result<std::vector<std::byte>> {
+auto SerializeTrashRecord(const TrashRecord& record) -> Result<std::vector<std::byte>> {
     const nlohmann::ordered_json json{{"schemaVersion", 1},
                                       {"sourceId", core::FormatGuid(record.sourceId)},
                                       {"sourcePath", record.sourcePath},
@@ -66,8 +65,7 @@ auto SerializeTrashRecord(const TrashRecord& record)
     (void)checked;
     return Result<std::vector<std::byte>>::Ok({bytes.begin(), bytes.end()});
 }
-auto LoadTrashRecord(const std::filesystem::path& root, core::AssetId id)
-    -> Result<TrashRecord> {
+auto LoadTrashRecord(const std::filesystem::path& root, core::AssetId id) -> Result<TrashRecord> {
     std::ifstream file(TrashRoot(root, id) / "record.json", std::ios::binary | std::ios::ate);
     const auto count = file.tellg();
     if (!file || count <= 0 || count > 1024 * 1024)

@@ -420,8 +420,7 @@ auto ResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
     VkBuffer buffer = VK_NULL_HANDLE;
     const VkResult createResult = vkCreateBuffer(device_, &createInfo.Unwrap(), nullptr, &buffer);
     if (createResult != VK_SUCCESS) {
-        return Result<PlacedResourceRequirements>::Err(
-            MakeVkError("vkCreateBuffer", createResult));
+        return Result<PlacedResourceRequirements>::Err(MakeVkError("vkCreateBuffer", createResult));
     }
 
     VkMemoryRequirements nativeRequirements{};
@@ -439,8 +438,9 @@ auto ResourceManager::GetPlacedBufferRequirements(const BufferDesc& desc,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment = (std::max)(
-            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -474,8 +474,7 @@ auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
     VkImage image = VK_NULL_HANDLE;
     const VkResult createResult = vkCreateImage(device_, &createInfo.Unwrap(), nullptr, &image);
     if (createResult != VK_SUCCESS) {
-        return Result<PlacedResourceRequirements>::Err(
-            MakeVkError("vkCreateImage", createResult));
+        return Result<PlacedResourceRequirements>::Err(MakeVkError("vkCreateImage", createResult));
     }
 
     VkMemoryRequirements nativeRequirements{};
@@ -493,8 +492,9 @@ auto ResourceManager::GetPlacedTextureRequirements(const TextureDesc& desc,
         .requiredAllocationSize = static_cast<std::uint64_t>(nativeRequirements.size),
         .requiredAllocationAlignment = static_cast<std::uint64_t>(nativeRequirements.alignment),
         .memoryCompatibilityMask = nativeRequirements.memoryTypeBits,
-        .backingBlockAlignment = (std::max)(
-            static_cast<std::uint64_t>(nativeRequirements.alignment), backingBlockAlignment_),
+        .backingBlockAlignment =
+            (std::max)(static_cast<std::uint64_t>(nativeRequirements.alignment),
+                       backingBlockAlignment_),
         .domain = domain,
         .mappingCoherency = coherency.Unwrap(),
         .budgetClass = GpuMemoryBudgetClassForMemoryDomain(domain),
@@ -512,9 +512,9 @@ auto ResourceManager::MergePlacedRequirements(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
-        return Result<MergedBackingRequirement>::Err(
-            ErrorCode::DeviceLost, DeviceLostMessage("MergePlacedRequirements"),
-            duct::ErrorSubsystem::Rendering);
+        return Result<MergedBackingRequirement>::Err(ErrorCode::DeviceLost,
+                                                     DeviceLostMessage("MergePlacedRequirements"),
+                                                     duct::ErrorSubsystem::Rendering);
     }
     if (requirements.empty()) {
         return Result<MergedBackingRequirement>::Err(
@@ -600,13 +600,13 @@ auto ResourceManager::MergePlacedRequirements(
 auto ResourceManager::AllocateBackingBlock(const BackingBlockDesc& desc)
     -> Result<BackingBlockHandle> {
     if (device_ == VK_NULL_HANDLE) {
-        return Result<BackingBlockHandle>::Err(
-            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+        return Result<BackingBlockHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                               duct::ErrorSubsystem::Rendering);
     }
     if (IsDeviceLost()) {
         return Result<BackingBlockHandle>::Err(ErrorCode::DeviceLost,
-                                                  DeviceLostMessage("AllocateBackingBlock"),
-                                                  duct::ErrorSubsystem::Rendering);
+                                               DeviceLostMessage("AllocateBackingBlock"),
+                                               duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
     auto allocationResult = gpuAllocator_.AllocateBackingBlock(desc);

@@ -10,8 +10,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto PendingErrorMessage(const PendingCloseSurfaceDesc& desc)
-    -> std::string_view {
+[[nodiscard]] auto PendingErrorMessage(const PendingCloseSurfaceDesc& desc) -> std::string_view {
     if (desc.pendingClose != nullptr && !desc.pendingClose->errorMessage.empty()) {
         return desc.pendingClose->errorMessage;
     }
@@ -22,8 +21,7 @@ namespace {
     return {};
 }
 
-[[nodiscard]] auto PromptText(const PendingCloseSurfaceDesc& desc) noexcept
-    -> std::string_view {
+[[nodiscard]] auto PromptText(const PendingCloseSurfaceDesc& desc) noexcept -> std::string_view {
     if (desc.pendingDocumentAction != nullptr) {
         return "Save changes before opening another scene?";
     }

@@ -31,13 +31,13 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::Serializer
                              SceneBinding& binding) -> Result<scene::LoadReport> {
     if (engine.project == nullptr) {
         return Result<scene::LoadReport>::Err(ErrorCode::InvalidData,
-                                                   "Project is required to open default scene",
-                                                   duct::ErrorSubsystem::Editor);
+                                              "Project is required to open default scene",
+                                              duct::ErrorSubsystem::Editor);
     }
     if (engine.vfs == nullptr) {
         return Result<scene::LoadReport>::Err(ErrorCode::InvalidData,
-                                                   "VFS is required to open project default scene",
-                                                   duct::ErrorSubsystem::Editor);
+                                              "VFS is required to open project default scene",
+                                              duct::ErrorSubsystem::Editor);
     }
     if (engine.sceneWorld == nullptr) {
         return Result<scene::LoadReport>::Err(
@@ -80,11 +80,11 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::Serializer
 }
 
 auto OpenStartupScene(app::EngineContext& engine, const scene::Serializer& serializer,
-                            SceneBinding& binding) -> Result<scene::LoadReport> {
+                      SceneBinding& binding) -> Result<scene::LoadReport> {
     if (engine.sceneWorld == nullptr) {
-        return Result<scene::LoadReport>::Err(
-            ErrorCode::InvalidData, "SceneWorld is required to open editor startup scene",
-            duct::ErrorSubsystem::Editor);
+        return Result<scene::LoadReport>::Err(ErrorCode::InvalidData,
+                                              "SceneWorld is required to open editor startup scene",
+                                              duct::ErrorSubsystem::Editor);
     }
 
     if (engine.project != nullptr) {
@@ -102,8 +102,7 @@ auto OpenStartupScene(app::EngineContext& engine, const scene::Serializer& seria
     return Result<scene::LoadReport>::Ok(scene::LoadReport{});
 }
 
-auto CanSaveScene(const app::EngineContext& engine,
-                        const SceneBinding& binding) noexcept -> bool {
+auto CanSaveScene(const app::EngineContext& engine, const SceneBinding& binding) noexcept -> bool {
     return engine.project != nullptr && engine.vfs != nullptr && !binding.scenePath.empty();
 }
 

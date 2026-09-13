@@ -76,8 +76,7 @@ struct FrameLifecycleDesc {
 
 class FrameLifecycle {
   public:
-    [[nodiscard]] static auto Create(const FrameLifecycleDesc& desc)
-        -> Result<FrameLifecycle>;
+    [[nodiscard]] static auto Create(const FrameLifecycleDesc& desc) -> Result<FrameLifecycle>;
 
     [[nodiscard]] auto BeginFrame(const FrameBeginDesc& desc) -> Result<FrameToken>;
     [[nodiscard]] auto AcquireOutputs(const FrameToken& token) -> Result<void>;
@@ -85,8 +84,7 @@ class FrameLifecycle {
     [[nodiscard]] auto PrepareSubmission(const FrameToken& token) -> Result<void>;
     [[nodiscard]] auto ConfirmGpuSubmission(FrameSerial submittedSerial) -> Result<void>;
     [[nodiscard]] auto Present() -> Result<void>;
-    [[nodiscard]] auto Abort(const FrameToken& token, FrameAbortReason reason)
-        -> Result<void>;
+    [[nodiscard]] auto Abort(const FrameToken& token, FrameAbortReason reason) -> Result<void>;
     [[nodiscard]] auto RetireFrame(FrameSerial completedSerial) -> Result<void>;
     [[nodiscard]] auto MarkGpuFenceRetired(FrameSerial completedSerial) -> Result<void>;
     /// Release one frame that did not submit GPU work. Cancellation is exact and may be

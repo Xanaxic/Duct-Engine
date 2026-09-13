@@ -40,7 +40,7 @@ struct InspectorSectionHeaderResult {
 /// Draws the approved Inspector section relief. This relief is intentionally scoped to
 /// Inspector sections and must not be reused as a general panel/header treatment.
 [[nodiscard]] auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
-                                                  const InspectorSectionHeaderDesc& desc)
+                                              const InspectorSectionHeaderDesc& desc)
     -> Result<InspectorSectionHeaderResult>;
 
 } // namespace duct::editor_widgets

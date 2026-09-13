@@ -358,7 +358,7 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry);
 
     auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                                          duct::tests::rendering::EmptyCulling());
+                                               duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify scene extraction output.
@@ -483,7 +483,7 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Ru
     duct::scene_renderer::SceneRenderer sceneRenderer(world, loaded.registry, assetRegistry);
 
     auto updateResult = sceneRenderer.OnUpdate(duct::tests::rendering::ViewFromWorld(world),
-                                          duct::tests::rendering::EmptyCulling());
+                                               duct::tests::rendering::EmptyCulling());
     EXPECT_TRUE(updateResult.IsOk());
 
     // Verify render items.

@@ -22,8 +22,7 @@ class AssetBrowserVisualReview final {
     AssetBrowserVisualReview(const AssetBrowserVisualReview& other);
     auto operator=(const AssetBrowserVisualReview& other) -> AssetBrowserVisualReview&;
     AssetBrowserVisualReview(AssetBrowserVisualReview&& other) noexcept;
-    auto operator=(AssetBrowserVisualReview&& other) noexcept
-        -> AssetBrowserVisualReview&;
+    auto operator=(AssetBrowserVisualReview&& other) noexcept -> AssetBrowserVisualReview&;
 
     [[nodiscard]] auto Model() const noexcept -> const asset_browser::Model&;
     [[nodiscard]] auto UiState() const noexcept -> const asset_browser::UiState&;

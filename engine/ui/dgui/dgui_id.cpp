@@ -17,8 +17,7 @@ namespace {
 [[nodiscard]] auto ValidateContext(const Context& context) -> Result<void> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr ||
         !detail::HasActiveNativeWindow()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "IdScope requires an active DGUI window",
+        return Result<void>::Err(ErrorCode::InvalidData, "IdScope requires an active DGUI window",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -78,9 +77,8 @@ auto IdScope::operator=(IdScope&& other) noexcept -> IdScope& {
 
 auto IdScope::Begin(const Context& context, Id id) -> Result<IdScope> {
     if (!id.IsValid()) {
-        return Result<IdScope>::Err(ErrorCode::InvalidData,
-                                        "IdScope requires a non-empty Id",
-                                        duct::ErrorSubsystem::Editor);
+        return Result<IdScope>::Err(ErrorCode::InvalidData, "IdScope requires a non-empty Id",
+                                    duct::ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateContext(context));
     auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::Id, true);

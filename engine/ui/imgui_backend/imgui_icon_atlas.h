@@ -23,8 +23,7 @@ class ImGuiIconAtlas {
     ImGuiIconAtlas(ImGuiIconAtlas&&) = delete;
     auto operator=(ImGuiIconAtlas&&) -> ImGuiIconAtlas& = delete;
 
-    [[nodiscard]] auto Load(rhi::Device& device, const std::filesystem::path& path)
-        -> Result<void>;
+    [[nodiscard]] auto Load(rhi::Device& device, const std::filesystem::path& path) -> Result<void>;
 
     [[nodiscard]] auto GetTexture() const noexcept -> rhi::TextureHandle {
         return asset_.GetTexture();

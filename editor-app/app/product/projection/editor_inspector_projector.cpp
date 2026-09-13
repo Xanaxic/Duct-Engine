@@ -139,9 +139,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     }
     DUCT_TRY(ValidateInspectorUiState(*input.uiState));
     if (input.editingProperty.has_value() && !input.editingProperty->IsValid()) {
-        return Result<InspectorProjection>::Err(
-            ErrorCode::InvalidData, "Inspector editing property key is invalid",
-            ErrorSubsystem::Editor);
+        return Result<InspectorProjection>::Err(ErrorCode::InvalidData,
+                                                "Inspector editing property key is invalid",
+                                                ErrorSubsystem::Editor);
     }
 
     InspectorProjection projection;
@@ -302,8 +302,7 @@ InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
     RebuildViews();
 }
 
-auto InspectorProjection::operator=(InspectorProjection&& other) noexcept
-    -> InspectorProjection& {
+auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> InspectorProjection& {
     if (this == &other) {
         return *this;
     }
@@ -419,8 +418,7 @@ auto InspectorProjection::Model() const noexcept -> const inspector::Model& {
     return model_;
 }
 
-auto InspectorProjection::ResolveProperty(UiKey key) const
-    -> Result<InspectorPropertyAddress> {
+auto InspectorProjection::ResolveProperty(UiKey key) const -> Result<InspectorPropertyAddress> {
     for (const SectionStorage& section : sections_) {
         const auto found =
             std::find_if(section.properties.begin(), section.properties.end(),
@@ -434,8 +432,7 @@ auto InspectorProjection::ResolveProperty(UiKey key) const
         ErrorSubsystem::Editor);
 }
 
-auto InspectorProjection::ResolveSection(UiKey key) const
-    -> Result<InspectorSectionAddress> {
+auto InspectorProjection::ResolveSection(UiKey key) const -> Result<InspectorSectionAddress> {
     const auto found =
         std::find_if(sections_.begin(), sections_.end(),
                      [key](const SectionStorage& section) { return section.key == key; });

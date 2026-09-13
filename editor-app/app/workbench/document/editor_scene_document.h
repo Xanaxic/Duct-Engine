@@ -41,9 +41,7 @@ class SceneDocument final : public editor_framework::IDocument {
     SceneDocument(SceneDocument&&) noexcept = default;
     auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
 
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
-        return id_;
-    }
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override { return id_; }
 
     [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
         return editor_framework::DocumentType::Scene;
@@ -79,14 +77,11 @@ class SceneDocument final : public editor_framework::IDocument {
         return *commandStack_;
     }
 
-    [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::ICommandContext& override {
+    [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
         return commandContext_;
     }
 
-    [[nodiscard]] auto Source() const noexcept -> const SceneDocumentSource& {
-        return source_;
-    }
+    [[nodiscard]] auto Source() const noexcept -> const SceneDocumentSource& { return source_; }
 
   private:
     SceneDocument(editor_framework::DocumentId id, SceneDocumentSource source,

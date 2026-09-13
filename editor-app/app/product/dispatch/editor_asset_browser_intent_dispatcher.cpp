@@ -71,8 +71,7 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
 }
 
 [[nodiscard]] auto CompositionOwnerMissing() -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidState,
-                             "Asset Browser action has no operation owner",
+    return Result<void>::Err(ErrorCode::InvalidState, "Asset Browser action has no operation owner",
                              ErrorSubsystem::Editor);
 }
 
@@ -203,10 +202,9 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                 } else if constexpr (std::is_same_v<T, asset_browser::SelectAssetIntent>) {
                     if (!typed.stableId.empty() &&
                         !projection.HasCurrentFolderAsset(typed.stableId)) {
-                        return Result<void>::Err(
-                            ErrorCode::AssetNotFound,
-                            "Asset Browser selection is not in this folder",
-                            ErrorSubsystem::Editor);
+                        return Result<void>::Err(ErrorCode::AssetNotFound,
+                                                 "Asset Browser selection is not in this folder",
+                                                 ErrorSubsystem::Editor);
                     }
                     next.selectedAssetId = typed.stableId;
                     next.selectedFolderId.clear();
@@ -327,8 +325,8 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                         reimportRequested = true;
                         return Result<void>::Ok();
                     }
-                    if (typed.action == asset_browser::Action::Import &&
-                        projectAssets != nullptr && dialogOwner != nullptr) {
+                    if (typed.action == asset_browser::Action::Import && projectAssets != nullptr &&
+                        dialogOwner != nullptr) {
                         importRequested = true;
                         return Result<void>::Ok();
                     }

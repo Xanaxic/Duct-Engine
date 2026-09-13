@@ -4,9 +4,9 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/typed_guid.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <array>
 #include <span>
 #include <string>
 #include <string_view>
@@ -63,8 +63,7 @@ inline void AppendStringField(std::vector<std::byte>& bytes, std::uint8_t tag,
 
 } // namespace detail
 
-[[nodiscard]] inline auto DeriveArtifactId(const ArtifactIdentityInput& input)
-    -> ArtifactId {
+[[nodiscard]] inline auto DeriveArtifactId(const ArtifactIdentityInput& input) -> ArtifactId {
     std::vector<std::byte> bytes;
     bytes.reserve(160);
     detail::AppendStringField(bytes, 0x00U, detail::kArtifactIdentityDomain);

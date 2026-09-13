@@ -16,9 +16,8 @@ namespace {
 constexpr float kSelectionOutlineOccludedColorScale = 0.36F;
 constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 
-[[nodiscard]] auto ResolveThemeColor(const ui_theme::RuntimeStore& theme,
-                                     ui_theme::ColorRole role, const char* label)
-    -> Result<math::float4> {
+[[nodiscard]] auto ResolveThemeColor(const ui_theme::RuntimeStore& theme, ui_theme::ColorRole role,
+                                     const char* label) -> Result<math::float4> {
     auto color = ui_theme::TryColor(theme, role);
     if (color.IsErr()) {
         return duct::PropagateError(std::move(color).TakeError(), std::string(label));
@@ -68,8 +67,8 @@ auto ViewportController::CurrentPane() const noexcept
     return currentPane_;
 }
 
-auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
-                                              float dpiScale) -> Result<ViewportSize> {
+auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight, float dpiScale)
+    -> Result<ViewportSize> {
     if (!std::isfinite(logicalWidth) || !std::isfinite(logicalHeight) || !std::isfinite(dpiScale) ||
         logicalWidth <= 0.0F || logicalHeight <= 0.0F || dpiScale <= 0.0F) {
         return Result<ViewportSize>::Err(
@@ -81,8 +80,7 @@ auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
         static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalWidth * dpiScale)));
     const auto physicalHeight =
         static_cast<std::uint32_t>(std::max(1.0F, std::round(logicalHeight * dpiScale)));
-    return Result<ViewportSize>::Ok(
-        ViewportSize{.width = physicalWidth, .height = physicalHeight});
+    return Result<ViewportSize>::Ok(ViewportSize{.width = physicalWidth, .height = physicalHeight});
 }
 
 auto ViewportController::BuildCameraView(const ViewportSize& renderSize) const
@@ -146,7 +144,7 @@ auto ViewportController::ObserveViewportPane(platform::WindowId window,
 }
 
 auto ViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
-                                                       std::uint32_t fallbackHeight)
+                                                 std::uint32_t fallbackHeight)
     -> Result<ViewportSize> {
     ViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
     if (currentFrameRenderSize_.has_value()) {
@@ -172,33 +170,26 @@ auto ViewportController::BuildCurrentCameraView() const -> Result<scene::CameraV
     return BuildCameraView(*lastValidCameraSize_);
 }
 
-auto ViewportController::BuildAnalyticGridOverlayConfig(
-    const ui_theme::RuntimeStore& theme) const
+auto ViewportController::BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
     -> Result<render_overlays::AnalyticGridConfig> {
     auto config = gridConfig_;
     auto minor =
         ResolveThemeColor(theme, ui_theme::ColorRole::GridMinor, "Editor grid minor color");
     if (minor.IsErr()) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
-            std::move(minor).TakeError());
+        return Result<render_overlays::AnalyticGridConfig>::Err(std::move(minor).TakeError());
     }
     auto major =
         ResolveThemeColor(theme, ui_theme::ColorRole::GridMajor, "Editor grid major color");
     if (major.IsErr()) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
-            std::move(major).TakeError());
+        return Result<render_overlays::AnalyticGridConfig>::Err(std::move(major).TakeError());
     }
-    auto axisX =
-        ResolveThemeColor(theme, ui_theme::ColorRole::GizmoX, "Editor grid X axis color");
+    auto axisX = ResolveThemeColor(theme, ui_theme::ColorRole::GizmoX, "Editor grid X axis color");
     if (axisX.IsErr()) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
-            std::move(axisX).TakeError());
+        return Result<render_overlays::AnalyticGridConfig>::Err(std::move(axisX).TakeError());
     }
-    auto axisZ =
-        ResolveThemeColor(theme, ui_theme::ColorRole::GizmoZ, "Editor grid Z axis color");
+    auto axisZ = ResolveThemeColor(theme, ui_theme::ColorRole::GizmoZ, "Editor grid Z axis color");
     if (axisZ.IsErr()) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
-            std::move(axisZ).TakeError());
+        return Result<render_overlays::AnalyticGridConfig>::Err(std::move(axisZ).TakeError());
     }
 
     config.minorColor = render_overlays::ToAnalyticGridColor(minor.Unwrap());
@@ -207,14 +198,12 @@ auto ViewportController::BuildAnalyticGridOverlayConfig(
     config.axisZColor = render_overlays::ToAnalyticGridColor(axisZ.Unwrap());
     auto validation = render_overlays::ValidateAnalyticGridConfig(config);
     if (validation.IsErr()) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
-            std::move(validation).TakeError());
+        return Result<render_overlays::AnalyticGridConfig>::Err(std::move(validation).TakeError());
     }
     return Result<render_overlays::AnalyticGridConfig>::Ok(config);
 }
 
-auto ViewportController::BuildSelectionOutlineConfig(
-    const ui_theme::RuntimeStore& theme) const
+auto ViewportController::BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
     -> Result<render_overlays::EditorSelectionOutlineConfig> {
     auto selectionColor = ResolveThemeColor(theme, ui_theme::ColorRole::SelectionOutline,
                                             "Editor selection outline color");
@@ -252,8 +241,7 @@ void ViewportController::ClearPreviewDiagnostic() noexcept {
     previewDiagnostic_ = ViewportPreviewDiagnostic{};
 }
 
-auto ViewportController::PreviewDiagnostic() const noexcept
-    -> const ViewportPreviewDiagnostic& {
+auto ViewportController::PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic& {
     return previewDiagnostic_;
 }
 

@@ -180,8 +180,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         return Result<DeviceCreateResult>::Err(std::move(surfaceMaintenanceSupport).TakeError());
     }
     if (surfaceCapabilities2Support.IsErr()) {
-        return Result<DeviceCreateResult>::Err(
-            std::move(surfaceCapabilities2Support).TakeError());
+        return Result<DeviceCreateResult>::Err(std::move(surfaceCapabilities2Support).TakeError());
     }
     surfaceMaintenanceEnabled =
         surfaceMaintenanceSupport.Unwrap() && surfaceCapabilities2Support.Unwrap();
@@ -381,9 +380,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     const VkResult deviceResult =
         vkCreateDevice(impl->physicalDevice_, &deviceCreateInfo, nullptr, &logicalDevice);
     if (deviceResult != VK_SUCCESS) {
-        return Result<DeviceCreateResult>::Err(
-            ErrorCode::PipelineCreationFailed, BuildVkErrorMessage("vkCreateDevice", deviceResult),
-            duct::ErrorSubsystem::Rendering);
+        return Result<DeviceCreateResult>::Err(ErrorCode::PipelineCreationFailed,
+                                               BuildVkErrorMessage("vkCreateDevice", deviceResult),
+                                               duct::ErrorSubsystem::Rendering);
     }
     impl->device_ = logicalDevice;
     auto* implRaw = impl.get();
@@ -609,8 +608,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
 
     DUCT_LOG_INFO(log::Category{"Vulkan"}, "Device initialized successfully");
     std::unique_ptr<rhi::Device> rhiDevice = std::move(device);
-    return Result<DeviceCreateResult>::Ok(
-        DeviceCreateResult(std::move(rhiDevice), primaryHandle));
+    return Result<DeviceCreateResult>::Ok(DeviceCreateResult(std::move(rhiDevice), primaryHandle));
 }
 
 void Device::WaitIdle() noexcept {
@@ -645,8 +643,7 @@ auto Device::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debu
         return Result<GpuRetirementToken>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                                duct::ErrorSubsystem::Rendering);
     }
-    return impl_->frameExecutor_.IssueCompletedRetirementToken(
-        queue, debugName);
+    return impl_->frameExecutor_.IssueCompletedRetirementToken(queue, debugName);
 }
 
 auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
@@ -738,8 +735,8 @@ auto Device::MergePlacedRequirements(std::span<const PlacedResourceRequirements>
 
 auto Device::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<BackingBlockHandle> {
     if (!impl_) {
-        return Result<BackingBlockHandle>::Err(
-            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+        return Result<BackingBlockHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                               duct::ErrorSubsystem::Rendering);
     }
     return impl_->resourceManager_.AllocateBackingBlock(desc);
 }

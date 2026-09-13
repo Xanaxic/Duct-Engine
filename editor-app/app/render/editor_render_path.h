@@ -69,8 +69,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<duct::app::CloseDecision> override;
     auto HandleEvent(duct::app::EngineContext& engine, const duct::platform::Event& event)
         -> duct::Result<duct::app::EventDisposition> override;
-    [[nodiscard]] auto BeginFrame(duct::app::EngineContext& engine)
-        -> duct::Result<void> override;
+    [[nodiscard]] auto BeginFrame(duct::app::EngineContext& engine) -> duct::Result<void> override;
     [[nodiscard]] auto BindFrameResourceContext(duct::app::FrameResourceContext context)
         -> duct::Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(duct::app::EngineContext& engine)
@@ -79,8 +78,7 @@ class EditorRenderPath final : public duct::app::IRenderPath,
         -> duct::Result<void> override;
     [[nodiscard]] auto AbortFrame(duct::render::FrameAbortReason reason)
         -> duct::Result<void> override;
-    [[nodiscard]] auto
-    AbortPreparedFrame(duct::render::FrameAbortReason reason)
+    [[nodiscard]] auto AbortPreparedFrame(duct::render::FrameAbortReason reason)
         -> duct::Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> duct::Result<void> override;
@@ -94,12 +92,10 @@ class EditorRenderPath final : public duct::app::IRenderPath,
     OwnsSupplementalWindow(duct::platform::WindowId window) const noexcept override;
     [[nodiscard]] auto CollectPresentationTargets(duct::app::EngineContext& engine)
         -> duct::Result<std::vector<duct::rhi::PresentationTargetHandle>> override;
-    [[nodiscard]] auto OnSupplementalFrameOutcome(
-        duct::app::EngineContext& engine,
-        const duct::app::SupplementalFrameOutcome& result)
+    [[nodiscard]] auto OnSupplementalFrameOutcome(duct::app::EngineContext& engine,
+                                                  const duct::app::SupplementalFrameOutcome& result)
         -> duct::Result<void> override;
-    [[nodiscard]] auto
-    ServiceSupplementalRetirements(duct::app::EngineContext& engine)
+    [[nodiscard]] auto ServiceSupplementalRetirements(duct::app::EngineContext& engine)
         -> duct::Result<void> override;
 
     [[nodiscard]] auto PhysicalizeFrameGraph(duct::frame_graph::Graph& graph,

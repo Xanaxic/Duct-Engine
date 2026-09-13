@@ -25,8 +25,8 @@ namespace {
         return Result<SceneViewportView>::Ok(SceneViewportView::Side);
     }
     return Result<SceneViewportView>::Err(ErrorCode::InvalidData,
-                                                "Scene viewport intent references an unknown view",
-                                                ErrorSubsystem::Editor);
+                                          "Scene viewport intent references an unknown view",
+                                          ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto Contains(const dgui::Rect& rect,
@@ -111,7 +111,7 @@ auto DispatchSceneViewportIntents(SceneViewportUiState& state,
 }
 
 auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
-                                           const platform::Event& event)
+                                     const platform::Event& event)
     -> Result<SceneViewportEventTarget> {
     const auto& geometry = binding.geometry;
     if (!binding.window.IsValid() || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
@@ -133,15 +133,14 @@ auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
         const auto* position = PointerDesktopPosition(event);
         const bool targeted =
             position != nullptr ? Contains(geometry.imageRect, *position) : geometry.imageHovered;
-        return Result<SceneViewportEventTarget>::Ok(
-            targeted ? SceneViewportEventTarget::Pointer
-                     : SceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(targeted ? SceneViewportEventTarget::Pointer
+                                                             : SceneViewportEventTarget::None);
     }
     case platform::EventType::KeyDown:
     case platform::EventType::KeyUp:
-        return Result<SceneViewportEventTarget>::Ok(
-            geometry.imageFocused || geometry.paneFocused ? SceneViewportEventTarget::Keyboard
-                                                          : SceneViewportEventTarget::None);
+        return Result<SceneViewportEventTarget>::Ok(geometry.imageFocused || geometry.paneFocused
+                                                        ? SceneViewportEventTarget::Keyboard
+                                                        : SceneViewportEventTarget::None);
     default:
         return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
     }

@@ -121,10 +121,8 @@ TEST(ReplicationE2E, DomainStepsCarryIntegratedTransformSnapshotAfterAnnounce) {
                     .IsOk());
 
     VelocityIntegrator velocityIntegrator(hostWorld);
-    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
-                                     transport);
-    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
-                                 transport);
+    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds, transport);
+    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds, transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);
     const auto integratorSystemId = hostDomain.RegisterSystem(Stage::Update, velocityIntegrator);
@@ -185,10 +183,8 @@ TEST(ReplicationE2E, SnapshotWithoutAnnounceFailsThroughDomainStep) {
     ASSERT_TRUE(hostIds.Insert(NetworkEntityId{11}, hostEntity.Unwrap()).IsOk());
 
     LoopbackTransport transport;
-    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds,
-                                     transport);
-    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds,
-                                 transport);
+    CaptureSystem capture(hostWorld, fixture.schema, fixture.componentSet, hostIds, transport);
+    ApplySystem apply(clientWorld, fixture.schema, fixture.componentSet, clientIds, transport);
     SimulationDomain hostDomain(hostWorld);
     SimulationDomain clientDomain(clientWorld);
     const auto hostSystemId = hostDomain.RegisterSystem(Stage::Update, capture);

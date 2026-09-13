@@ -4,8 +4,8 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/importer_project.h"
-#include "tools/asset_importer/mesh_import.h"
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
 
@@ -183,8 +183,8 @@ auto RunImporter(std::span<const std::string> args) -> int {
 // Thin wrapper for the common --input/--output case.
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
     const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
-    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--project", projectPath.string()});
+    return RunImporter(std::vector<std::string>{
+        "--input", input.string(), "--output", output.string(), "--project", projectPath.string()});
 }
 
 auto ReadImporterExeEnv() -> std::string {
@@ -273,14 +273,16 @@ TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
     }
 
     const auto projectPath = duct::tests::CreateImporterProject(tempDir);
-    const int exitCode = RunImporter(std::vector<std::string>{
-        "--input", glbPath.string(), "--output", outputPath.string(), "--project",
-        projectPath.string(), "--force"});
+    const int exitCode = RunImporter(
+        std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string(),
+                                 "--project", projectPath.string(), "--force"});
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
 
     auto originalBytes = ReadBinaryFile(outputPath);
-    EXPECT_EQ(std::string(reinterpret_cast<const char*>(originalBytes.data()), originalBytes.size()), "existing");
+    EXPECT_EQ(
+        std::string(reinterpret_cast<const char*>(originalBytes.data()), originalBytes.size()),
+        "existing");
     auto database = duct::asset_database::LoadOrCreateDatabase(tempDir);
     ASSERT_TRUE(database.IsOk());
     std::filesystem::path publishedPath;

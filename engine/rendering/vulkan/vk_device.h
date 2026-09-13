@@ -80,8 +80,8 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
-    [[nodiscard]] auto IssueCompletedRetirementToken(
-        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
+    [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+        -> Result<GpuRetirementToken> override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics override;
@@ -97,8 +97,7 @@ class Device final : public rhi::Device {
         -> Result<PlacedResourceRequirements> override;
     auto MergePlacedRequirements(std::span<const PlacedResourceRequirements> requirements) const
         -> Result<MergedBackingRequirement> override;
-    auto AllocateBackingBlock(const BackingBlockDesc& desc)
-        -> Result<BackingBlockHandle> override;
+    auto AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<BackingBlockHandle> override;
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept override;
     auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle> override;
     auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle> override;

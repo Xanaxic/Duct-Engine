@@ -42,10 +42,9 @@ struct FileUpdate {
     std::string expectedBeforeHash{};
 
     FileUpdate() = default;
-    FileUpdate(std::filesystem::path relativePath,
-                           std::optional<std::vector<std::byte>> bytes,
-                           std::optional<std::filesystem::path> previousPathSpelling = {},
-                           std::string expectedBeforeHash = {})
+    FileUpdate(std::filesystem::path relativePath, std::optional<std::vector<std::byte>> bytes,
+               std::optional<std::filesystem::path> previousPathSpelling = {},
+               std::string expectedBeforeHash = {})
         : relativePath(std::move(relativePath)), bytes(std::move(bytes)),
           previousPathSpelling(std::move(previousPathSpelling)),
           expectedBeforeHash(std::move(expectedBeforeHash)) {}
@@ -101,8 +100,7 @@ class WriteSession final {
                               const std::atomic_bool& cancelled,
                               std::span<const std::filesystem::path> newDirectories = {},
                               std::optional<DirectoryRelocation> relocation = {},
-                              const std::function<void(CommitStage, std::size_t)>&
-                                  observe = {})
+                              const std::function<void(CommitStage, std::size_t)>& observe = {})
         -> Result<CommitOutcome>;
 
   private:

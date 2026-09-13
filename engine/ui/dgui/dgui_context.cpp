@@ -17,8 +17,8 @@ auto Context::IsActive() const noexcept -> bool {
 auto Context::ResolveColor(ui_theme::ColorRole role) const -> Result<Color> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<Color>::Err(ErrorCode::InvalidState,
-                                      "DGUI color resolution requires an active theme",
-                                      duct::ErrorSubsystem::Editor);
+                                  "DGUI color resolution requires an active theme",
+                                  duct::ErrorSubsystem::Editor);
     }
     auto color = ui_theme::TryColor(*ui_.theme, role);
     if (color.IsErr()) {
@@ -30,8 +30,8 @@ auto Context::ResolveColor(ui_theme::ColorRole role) const -> Result<Color> {
 auto Context::ResolveFont(ui_theme::FontRole role) const -> Result<ui_theme::FontBinding> {
     if (!IsActive() || ui_.theme == nullptr) {
         return Result<ui_theme::FontBinding>::Err(ErrorCode::InvalidState,
-                                                    "DGUI font resolution requires an active theme",
-                                                    duct::ErrorSubsystem::Editor);
+                                                  "DGUI font resolution requires an active theme",
+                                                  duct::ErrorSubsystem::Editor);
     }
     auto font = ui_theme::TryFont(*ui_.theme, role);
     if (font.IsErr()) {
@@ -68,15 +68,15 @@ auto Context::ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<vo
 
 auto Context::LayoutScale() const -> Result<ui_runtime::LayoutScale> {
     if (!IsActive()) {
-        return Result<ui_runtime::LayoutScale>::Err(
-            ErrorCode::InvalidState, "DGUI layout scale requires an active context",
-            duct::ErrorSubsystem::Editor);
+        return Result<ui_runtime::LayoutScale>::Err(ErrorCode::InvalidState,
+                                                    "DGUI layout scale requires an active context",
+                                                    duct::ErrorSubsystem::Editor);
     }
     return ui_runtime::ResolveLayoutScale(ui_.scale);
 }
 
 auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
-                                        std::uint8_t variant, void* nativeTarget) const
+                                    std::uint8_t variant, void* nativeTarget) const
     -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
@@ -88,7 +88,7 @@ auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequir
 }
 
 auto Context::CloseSemanticScope(std::uint64_t scopeId, SemanticScopeKind kind,
-                                     bool nativeEndRequired, std::uint8_t variant) const
+                                 bool nativeEndRequired, std::uint8_t variant) const
     -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -128,7 +128,7 @@ auto Context::CloseActiveModal() const -> Result<void> {
 }
 
 auto Context::RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
-                                       Rect logicalRect) const -> Result<void> {
+                                   Rect logicalRect) const -> Result<void> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI semantic target requires an active context",
@@ -163,8 +163,8 @@ auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                   const ui_runtime::UiDrawContext& ui) -> Result<Context> {
     if (!hostToken.IsValid()) {
         return Result<Context>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires a valid host frame token",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI context requires a valid host frame token",
+                                    duct::ErrorSubsystem::Editor);
     }
     auto scaleValidation = ui_runtime::ValidateScaleEnvironment(ui.scale);
     if (scaleValidation.IsErr()) {
@@ -173,23 +173,22 @@ auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
                                            std::string{"DGUI context/frame scale environment: "} +
                                                std::string{scaleError.Message()},
                                            scaleError.Subsystem());
-        return Result<Context>::Err(
-            std::move(contextualError).WithRelated(std::move(scaleError)));
+        return Result<Context>::Err(std::move(contextualError).WithRelated(std::move(scaleError)));
     }
     if (ui.theme == nullptr || ui.theme->Current() == nullptr) {
         return Result<Context>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires resolved theme tokens",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI context requires resolved theme tokens",
+                                    duct::ErrorSubsystem::Editor);
     }
     if (ui.icons == nullptr) {
         return Result<Context>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires an icon registry",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI context requires an icon registry",
+                                    duct::ErrorSubsystem::Editor);
     }
     if (!ui.icons->IsInitialized()) {
         return Result<Context>::Err(ErrorCode::NotInitialized,
-                                        "DGUI context requires an initialized icon registry",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI context requires an initialized icon registry",
+                                    duct::ErrorSubsystem::Editor);
     }
     auto iconAtlas = ui.icons->AtlasInfo();
     if (iconAtlas.IsErr()) {
@@ -197,8 +196,8 @@ auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
     }
     if (ui.texturePolicy == nullptr) {
         return Result<Context>::Err(ErrorCode::InvalidData,
-                                        "DGUI context requires a texture policy",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI context requires a texture policy",
+                                    duct::ErrorSubsystem::Editor);
     }
     auto iconPolicy = ui.texturePolicy->Role(ui_runtime::TextureRole::IconAtlas);
     if (iconPolicy.IsErr()) {
@@ -207,8 +206,8 @@ auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,
     if (iconPolicy.Unwrap().required &&
         iconPolicy.Unwrap().availableSlots < iconPolicy.Unwrap().reservedSlots) {
         return Result<Context>::Err(ErrorCode::InvalidData,
-                                        "DGUI required icon atlas is unavailable",
-                                        duct::ErrorSubsystem::Editor);
+                                    "DGUI required icon atlas is unavailable",
+                                    duct::ErrorSubsystem::Editor);
     }
     auto style = ResolveStyle(*ui.theme);
     if (style.IsErr()) {

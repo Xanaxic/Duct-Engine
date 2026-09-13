@@ -38,33 +38,27 @@ namespace {
 
 [[nodiscard]] auto IsImportedKind(ResourceKind kind) noexcept -> bool {
     return kind == ResourceKind::ImportedPresentationTarget ||
-           kind == ResourceKind::ImportedTexture ||
-           kind == ResourceKind::ImportedBuffer;
+           kind == ResourceKind::ImportedTexture || kind == ResourceKind::ImportedBuffer;
 }
 
 [[nodiscard]] auto IsHistoryKind(ResourceKind kind) noexcept -> bool {
-    return kind == ResourceKind::HistoryTexture ||
-           kind == ResourceKind::HistoryBuffer;
+    return kind == ResourceKind::HistoryTexture || kind == ResourceKind::HistoryBuffer;
 }
 
 [[nodiscard]] auto IsTextureKind(ResourceKind kind) noexcept -> bool {
     return kind == ResourceKind::ImportedPresentationTarget ||
-           kind == ResourceKind::ImportedTexture ||
-           kind == ResourceKind::TransientTexture ||
+           kind == ResourceKind::ImportedTexture || kind == ResourceKind::TransientTexture ||
            kind == ResourceKind::HistoryTexture;
 }
 
 [[nodiscard]] auto IsBufferKind(ResourceKind kind) noexcept -> bool {
-    return kind == ResourceKind::ImportedBuffer ||
-           kind == ResourceKind::TransientBuffer ||
-           kind == ResourceKind::HistoryBuffer ||
-           kind == ResourceKind::ScratchBuffer;
+    return kind == ResourceKind::ImportedBuffer || kind == ResourceKind::TransientBuffer ||
+           kind == ResourceKind::HistoryBuffer || kind == ResourceKind::ScratchBuffer;
 }
 
 [[nodiscard]] auto IsWriteUse(UseKind kind) noexcept -> bool {
     return kind == UseKind::Write || kind == UseKind::ColorAttachment ||
-           kind == UseKind::DepthAttachment ||
-           kind == UseKind::AccelerationStructureBuild ||
+           kind == UseKind::DepthAttachment || kind == UseKind::AccelerationStructureBuild ||
            kind == UseKind::AccelerationStructureUpdate;
 }
 
@@ -125,9 +119,8 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto ValidateImportedTextureDesc(const TextureDesc& desc,
-                                               ResourceKind kind, ResourceHandle handle)
-    -> Result<void> {
+[[nodiscard]] auto ValidateImportedTextureDesc(const TextureDesc& desc, ResourceKind kind,
+                                               ResourceHandle handle) -> Result<void> {
     if (!IsImportedKind(kind)) {
         return Result<void>::Ok();
     }
@@ -139,8 +132,7 @@ namespace {
     }
     if (!IsTextureInitialState(desc.initialState) &&
         !(desc.initialState == rhi::ResourceState::Undefined &&
-          desc.discardContentsBeforeFirstWrite &&
-          kind == ResourceKind::ImportedTexture)) {
+          desc.discardContentsBeforeFirstWrite && kind == ResourceKind::ImportedTexture)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported texture " + std::to_string(handle) +
                                      " must declare a concrete texture "
@@ -256,8 +248,8 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateImportedBufferDesc(const BufferDesc& desc,
-                                              ResourceHandle handle) -> Result<void> {
+[[nodiscard]] auto ValidateImportedBufferDesc(const BufferDesc& desc, ResourceHandle handle)
+    -> Result<void> {
     if (desc.importedOwnership == ImportedResourceOwnership::Unknown) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: imported buffer resource " +
@@ -405,16 +397,14 @@ void RebuildResourceIndex(CompilePlan& plan) {
            resource.lifetime == FrameResourceLifetime::Scratch;
 }
 
-[[nodiscard]] auto IsTransientAllocatableResource(const ResourceRecord& resource) noexcept
-    -> bool {
+[[nodiscard]] auto IsTransientAllocatableResource(const ResourceRecord& resource) noexcept -> bool {
     return resource.kind == ResourceKind::TransientTexture ||
            resource.kind == ResourceKind::TransientBuffer ||
            resource.kind == ResourceKind::AccelerationStructure ||
            resource.kind == ResourceKind::ScratchBuffer;
 }
 
-void NoteReader(CompilePlan& plan, const ResourceUse& use,
-                std::uint32_t passIndex) {
+void NoteReader(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex) {
     if (auto* resource = FindResourceRecord(plan, use.resource)) {
         resource->lastReaderPassIndex = passIndex;
         if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
@@ -424,8 +414,7 @@ void NoteReader(CompilePlan& plan, const ResourceUse& use,
     }
 }
 
-void NoteWriter(CompilePlan& plan, const ResourceUse& use,
-                std::uint32_t passIndex) {
+void NoteWriter(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex) {
     if (auto* resource = FindResourceRecord(plan, use.resource)) {
         if (resource->firstWriterPassIndex == kInvalidPassIndex) {
             resource->firstWriterPassIndex = passIndex;
@@ -437,8 +426,7 @@ void NoteWriter(CompilePlan& plan, const ResourceUse& use,
     }
 }
 
-void NoteScratchReader(CompilePlan& plan, const ResourceUse& use,
-                       std::uint32_t passIndex) {
+void NoteScratchReader(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex) {
     if (auto* resource = FindResourceRecord(plan, use.scratch)) {
         resource->lastReaderPassIndex = passIndex;
         if (resource->lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
@@ -470,8 +458,7 @@ void NoteScratchReader(CompilePlan& plan, const ResourceUse& use,
     return "Unknown";
 }
 
-void NoteUse(CompilePlan& plan, const ResourceUse& use,
-             std::uint32_t passIndex) {
+void NoteUse(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex) {
     switch (use.kind) {
     case UseKind::Read:
     case UseKind::DepthReadAttachment:
@@ -515,8 +502,7 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use,
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FilterUses(const PassRecord& pass, UseKind kind)
-    -> std::vector<ResourceUse> {
+[[nodiscard]] auto FilterUses(const PassRecord& pass, UseKind kind) -> std::vector<ResourceUse> {
     std::vector<ResourceUse> result;
     for (const auto& use : pass.uses) {
         if (use.kind == kind) {
@@ -526,8 +512,7 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use,
     return result;
 }
 
-[[nodiscard]] auto HasImportedOutputUse(const PassRecord& pass,
-                                        const CompilePlan& plan) -> bool {
+[[nodiscard]] auto HasImportedOutputUse(const PassRecord& pass, const CompilePlan& plan) -> bool {
     for (const auto& use : pass.uses) {
         if (!IsWriteUse(use.kind)) {
             continue;
@@ -541,8 +526,7 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use,
     return false;
 }
 
-[[nodiscard]] auto HasPresentOutputUse(const PassRecord& pass,
-                                       const CompilePlan& plan) -> bool {
+[[nodiscard]] auto HasPresentOutputUse(const PassRecord& pass, const CompilePlan& plan) -> bool {
     for (const auto& use : pass.uses) {
         if (!IsWriteUse(use.kind)) {
             continue;
@@ -565,8 +549,8 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use,
     return false;
 }
 
-[[nodiscard]] auto SelectKeepReason(const PassRecord& pass,
-                                    const CompilePlan& plan) -> PassCullReason {
+[[nodiscard]] auto SelectKeepReason(const PassRecord& pass, const CompilePlan& plan)
+    -> PassCullReason {
     if (pass.hasSideEffects) {
         return PassCullReason::ExplicitSideEffect;
     }
@@ -709,8 +693,7 @@ void RecomputeLifetimesAfterCull(CompilePlan& plan) {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FinalStateForOutput(const ResourceRecord& resource)
-    -> FrameResourceState {
+[[nodiscard]] auto FinalStateForOutput(const ResourceRecord& resource) -> FrameResourceState {
     if (resource.outputPolicy == FrameOutputPolicy::DirectPresent ||
         resource.outputKind == FrameOutputKind::PresentationTarget) {
         return FrameResourceState::Present;
@@ -830,11 +813,9 @@ void AnalyzeAliasPlan(CompilePlan& plan) {
     }
 }
 
-[[nodiscard]] auto ValidateScratchAndAccelerationStructures(CompilePlan& plan)
-    -> Result<void> {
+[[nodiscard]] auto ValidateScratchAndAccelerationStructures(CompilePlan& plan) -> Result<void> {
     for (const auto& resource : plan.resources) {
-        if (resource.kind == ResourceKind::AccelerationStructure &&
-            resource.sizeBytes == 0) {
+        if (resource.kind == ResourceKind::AccelerationStructure && resource.sizeBytes == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "FrameGraph::Compile: acceleration structure resource " +
                                          std::to_string(resource.handle) + " has zero size",
@@ -900,8 +881,7 @@ void AnalyzeAliasPlan(CompilePlan& plan) {
 
 } // namespace
 
-auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource)
-    -> ResourceRecord* {
+auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource) -> ResourceRecord* {
     if (resource == kInvalidResourceHandle ||
         static_cast<std::size_t>(resource) >= plan.resourceIndexByHandle.size()) {
         return nullptr;
@@ -914,8 +894,7 @@ auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource)
     return &plan.resources[static_cast<std::size_t>(index)];
 }
 
-auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource)
-    -> const ResourceRecord* {
+auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource) -> const ResourceRecord* {
     if (resource == kInvalidResourceHandle ||
         static_cast<std::size_t>(resource) >= plan.resourceIndexByHandle.size()) {
         return nullptr;
@@ -1012,8 +991,7 @@ auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState
     return rhi::ResourceState::Undefined;
 }
 
-auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason)
-    -> DebugDump {
+auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason) -> DebugDump {
     std::ostringstream out;
     out << "DebugDump\n";
     if (!failureReason.empty()) {
@@ -1083,16 +1061,14 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             auto importedValidation =
                 ValidateImportedTextureDesc(resource.desc, resource.kind, resource.handle);
             if (importedValidation.IsErr()) {
-                return Result<CompilePlan>::Err(
-                    std::move(importedValidation).TakeError());
+                return Result<CompilePlan>::Err(std::move(importedValidation).TakeError());
             }
-            if (resource.kind == ResourceKind::ImportedTexture &&
-                !resource.texture.IsValid()) {
-                return Result<CompilePlan>::Err(
-                    ErrorCode::InvalidData,
-                    "FrameGraph::Compile: imported texture resource " +
-                        std::to_string(resource.handle) + " has invalid RHI texture handle",
-                    duct::ErrorSubsystem::Rendering);
+            if (resource.kind == ResourceKind::ImportedTexture && !resource.texture.IsValid()) {
+                return Result<CompilePlan>::Err(ErrorCode::InvalidData,
+                                                "FrameGraph::Compile: imported texture resource " +
+                                                    std::to_string(resource.handle) +
+                                                    " has invalid RHI texture handle",
+                                                duct::ErrorSubsystem::Rendering);
             }
             if (resource.kind == ResourceKind::ImportedPresentationTarget &&
                 !resource.presentationTarget.IsValid()) {
@@ -1106,8 +1082,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                 auto historyValidation = ValidateHistoryTextureDesc(
                     resource.desc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
-                    return Result<CompilePlan>::Err(
-                        std::move(historyValidation).TakeError());
+                    return Result<CompilePlan>::Err(std::move(historyValidation).TakeError());
                 }
                 if (!resource.texture.IsValid()) {
                     return Result<CompilePlan>::Err(
@@ -1124,8 +1099,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                 auto importedValidation =
                     ValidateImportedBufferDesc(resource.bufferDesc, resource.handle);
                 if (importedValidation.IsErr()) {
-                    return Result<CompilePlan>::Err(
-                        std::move(importedValidation).TakeError());
+                    return Result<CompilePlan>::Err(std::move(importedValidation).TakeError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<CompilePlan>::Err(
@@ -1139,8 +1113,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                 auto historyValidation = ValidateHistoryBufferDesc(
                     resource.bufferDesc, resource.historyDesc, resource.handle);
                 if (historyValidation.IsErr()) {
-                    return Result<CompilePlan>::Err(
-                        std::move(historyValidation).TakeError());
+                    return Result<CompilePlan>::Err(std::move(historyValidation).TakeError());
                 }
                 if (!resource.buffer.IsValid()) {
                     return Result<CompilePlan>::Err(
@@ -1238,22 +1211,22 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
 
         if (declaration.name.empty()) {
             return Result<CompilePlan>::Err(ErrorCode::InvalidData,
-                                                      "FrameGraph::Compile: pass[" +
-                                                          std::to_string(declarationIndex) +
-                                                          "] has empty name",
-                                                      duct::ErrorSubsystem::Rendering);
+                                            "FrameGraph::Compile: pass[" +
+                                                std::to_string(declarationIndex) +
+                                                "] has empty name",
+                                            duct::ErrorSubsystem::Rendering);
         }
         if (!passNames.insert(declaration.name).second) {
             return Result<CompilePlan>::Err(ErrorCode::InvalidData,
-                                                      "FrameGraph::Compile: duplicate pass name '" +
-                                                          declaration.name + "'",
-                                                      duct::ErrorSubsystem::Rendering);
+                                            "FrameGraph::Compile: duplicate pass name '" +
+                                                declaration.name + "'",
+                                            duct::ErrorSubsystem::Rendering);
         }
         if (!declaration.execute) {
             return Result<CompilePlan>::Err(ErrorCode::InvalidData,
-                                                      "FrameGraph::Compile: pass '" +
-                                                          declaration.name + "' has null callback",
-                                                      duct::ErrorSubsystem::Rendering);
+                                            "FrameGraph::Compile: pass '" + declaration.name +
+                                                "' has null callback",
+                                            duct::ErrorSubsystem::Rendering);
         }
 
         const auto passIndex = static_cast<std::uint32_t>(plan.passes.size());
@@ -1308,14 +1281,13 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
 
     auto scratchValidation = ValidateScratchAndAccelerationStructures(plan);
     if (scratchValidation.IsErr()) {
-        plan.debugDump =
-            BuildDebugDump(plan, std::string(scratchValidation.GetError().Message()));
+        plan.debugDump = BuildDebugDump(plan, std::string(scratchValidation.GetError().Message()));
         return Result<CompilePlan>::Err(std::move(scratchValidation).TakeError());
     }
     auto readBeforeWriteValidation = ValidateReadBeforeWrite(plan);
     if (readBeforeWriteValidation.IsErr()) {
-        plan.debugDump = BuildDebugDump(
-            plan, std::string(readBeforeWriteValidation.GetError().Message()));
+        plan.debugDump =
+            BuildDebugDump(plan, std::string(readBeforeWriteValidation.GetError().Message()));
         return Result<CompilePlan>::Err(std::move(readBeforeWriteValidation).TakeError());
     }
     AssignOutputFinalStates(plan);
@@ -1341,15 +1313,13 @@ auto GetColorAttachments(const PassRecord& pass) -> std::vector<ResourceUse> {
 }
 
 auto GetDepthAttachments(const PassRecord& pass) -> std::vector<ResourceUse> {
-    std::vector<ResourceUse> result =
-        FilterUses(pass, UseKind::DepthAttachment);
+    std::vector<ResourceUse> result = FilterUses(pass, UseKind::DepthAttachment);
     auto readOnly = FilterUses(pass, UseKind::DepthReadAttachment);
     result.insert(result.end(), readOnly.begin(), readOnly.end());
     return result;
 }
 
-auto FindFirstUse(const CompilePlan& plan, ResourceHandle resource)
-    -> const ResourceUse* {
+auto FindFirstUse(const CompilePlan& plan, ResourceHandle resource) -> const ResourceUse* {
     for (const auto passIndex : plan.execution.passes) {
         if (passIndex >= plan.passes.size()) {
             continue;
@@ -1364,8 +1334,7 @@ auto FindFirstUse(const CompilePlan& plan, ResourceHandle resource)
     return nullptr;
 }
 
-auto FindLastUse(const CompilePlan& plan, ResourceHandle resource)
-    -> const ResourceUse* {
+auto FindLastUse(const CompilePlan& plan, ResourceHandle resource) -> const ResourceUse* {
     const ResourceUse* lastUse = nullptr;
     for (const auto passIndex : plan.execution.passes) {
         if (passIndex >= plan.passes.size()) {

@@ -14,8 +14,8 @@ namespace detail {
 // Internal lab/test seam. Product callers cannot arm synthetic backend failures through the
 // public ImGuiBackend contract.
 struct ImGuiBackendFaultInjectionAccess final {
-    [[nodiscard]] static auto ArmOneShot(ImGuiBackend& backend,
-                                         SupplementalFaultStage stage) -> Result<void>;
+    [[nodiscard]] static auto ArmOneShot(ImGuiBackend& backend, SupplementalFaultStage stage)
+        -> Result<void>;
     [[nodiscard]] static auto ArmOneShot(ImGuiViewportBackend& backend,
                                          SupplementalFaultStage stage) -> Result<void>;
 

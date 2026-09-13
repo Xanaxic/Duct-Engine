@@ -28,14 +28,12 @@ class CommandStack {
     // cancel, save point is cleared, and the document stays dirty.
     auto BeginMergeGesture(CommandMergeKey mergeKey) -> Result<void>;
     auto CommitMergeGesture(CommandMergeKey mergeKey) -> Result<void>;
-    auto CancelMergeGesture(CommandMergeKey mergeKey, ICommandContext& ctx)
-        -> Result<void>;
+    auto CancelMergeGesture(CommandMergeKey mergeKey, ICommandContext& ctx) -> Result<void>;
     [[nodiscard]] auto IsMergeGestureActive() const noexcept -> bool;
 
-    auto Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx)
+    auto Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx) -> Result<void>;
+    auto Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx, CommandMergeKey mergeKey)
         -> Result<void>;
-    auto Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx,
-                 CommandMergeKey mergeKey) -> Result<void>;
     auto Undo(ICommandContext& ctx) -> Result<void>;
     auto Redo(ICommandContext& ctx) -> Result<void>;
 

@@ -153,8 +153,8 @@ auto RunImporter(std::span<const std::string> args) -> int {
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
     const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
-    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--project", projectPath.string()});
+    return RunImporter(std::vector<std::string>{
+        "--input", input.string(), "--output", output.string(), "--project", projectPath.string()});
 }
 
 auto RunImporterForce(const std::filesystem::path& input, const std::filesystem::path& output)
@@ -892,7 +892,6 @@ static void TestForcePublishesAnotherManifest() {
     auto manifestPath = ManifestPathForMesh(meshPath);
     EXPECT_TRUE(std::filesystem::exists(manifestPath));
 
-
     // Pre-create all output files with junk content
     {
         std::ofstream f(meshPath);
@@ -918,7 +917,8 @@ static void TestForcePublishesAnotherManifest() {
     EXPECT_TRUE(exitCode == 0);
 
     const auto retained = ReadBinaryFile(manifestPath);
-    EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()), "junk_manifest");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(retained.data()), retained.size()),
+              "junk_manifest");
     auto database = duct::asset_database::LoadOrCreateDatabase(tempDir->Path());
     ASSERT_TRUE(database.IsOk());
     const auto previousPath = meshPath;

@@ -7,15 +7,14 @@ namespace duct::editor_framework {
 auto ActionRegistry::Register(ActionDesc desc) -> Result<ActionId> {
     if (desc.stableName.empty()) {
         return Result<ActionId>::Err(ErrorCode::InvalidData,
-                                           "EditorActionRegistry::Register: stableName is empty",
-                                           duct::ErrorSubsystem::Editor);
+                                     "EditorActionRegistry::Register: stableName is empty",
+                                     duct::ErrorSubsystem::Editor);
     }
     if (nameToIndex_.count(std::string(desc.stableName)) != 0) {
-        return Result<ActionId>::Err(
-            ErrorCode::InvalidData,
-            "EditorActionRegistry::Register: duplicate stableName '" +
-                std::string(desc.stableName) + "'",
-            duct::ErrorSubsystem::Editor);
+        return Result<ActionId>::Err(ErrorCode::InvalidData,
+                                     "EditorActionRegistry::Register: duplicate stableName '" +
+                                         std::string(desc.stableName) + "'",
+                                     duct::ErrorSubsystem::Editor);
     }
 
     const std::size_t index = entries_.size();
@@ -36,9 +35,9 @@ auto ActionRegistry::Find(std::string_view stableName) const -> Result<ActionId>
     auto it = nameToIndex_.find(std::string(stableName));
     if (it == nameToIndex_.end()) {
         return Result<ActionId>::Err(ErrorCode::EntityNotFound,
-                                           "EditorActionRegistry::Find: unknown action '" +
-                                               std::string(stableName) + "'",
-                                           duct::ErrorSubsystem::Editor);
+                                     "EditorActionRegistry::Find: unknown action '" +
+                                         std::string(stableName) + "'",
+                                     duct::ErrorSubsystem::Editor);
     }
     return Result<ActionId>::Ok(entries_[it->second].id);
 }
@@ -50,8 +49,8 @@ auto ActionRegistry::GetKind(ActionId id) const -> Result<ActionKind> {
         }
     }
     return Result<ActionKind>::Err(ErrorCode::EntityNotFound,
-                                         "EditorActionRegistry::GetKind: unknown action id",
-                                         duct::ErrorSubsystem::Editor);
+                                   "EditorActionRegistry::GetKind: unknown action id",
+                                   duct::ErrorSubsystem::Editor);
 }
 
 auto ActionRegistry::Get(ActionId id) const -> Result<ActionDesc> {
@@ -65,8 +64,8 @@ auto ActionRegistry::Get(ActionId id) const -> Result<ActionDesc> {
         }
     }
     return Result<ActionDesc>::Err(ErrorCode::EntityNotFound,
-                                         "EditorActionRegistry::Get: unknown action id",
-                                         duct::ErrorSubsystem::Editor);
+                                   "EditorActionRegistry::Get: unknown action id",
+                                   duct::ErrorSubsystem::Editor);
 }
 
 } // namespace duct::editor_framework

@@ -64,8 +64,7 @@ struct InteractionIdentity {
 
 struct GizmoInteractionState {
     InteractionIdentity identity{};
-    editor_widgets::GizmoOperation operation =
-        editor_widgets::GizmoOperation::Translate;
+    editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
     scene::Transform before{};
     scene::Transform preview{};
     editor_framework::Transaction transaction{};
@@ -88,8 +87,7 @@ class SceneInteractionSession final {
     [[nodiscard]] auto Identity() const noexcept -> const InteractionIdentity*;
     [[nodiscard]] auto OwnerObservedThisFrame() const noexcept -> bool;
     [[nodiscard]] auto GizmoBefore() const noexcept -> const scene::Transform*;
-    [[nodiscard]] auto GizmoOperation() const noexcept
-        -> const editor_widgets::GizmoOperation*;
+    [[nodiscard]] auto GizmoOperation() const noexcept -> const editor_widgets::GizmoOperation*;
     [[nodiscard]] auto InspectorKey() const noexcept -> const UiKey*;
     [[nodiscard]] auto InspectorAddress() const noexcept -> const InspectorPropertyAddress*;
     [[nodiscard]] auto AwaitingPointerRelease() const noexcept -> bool;
@@ -99,8 +97,7 @@ class SceneInteractionSession final {
     void NotePointerReleased() noexcept;
 
     [[nodiscard]] auto BeginGizmo(InteractionIdentity identity,
-                                  editor_widgets::GizmoOperation operation,
-                                  scene::Transform before,
+                                  editor_widgets::GizmoOperation operation, scene::Transform before,
                                   editor_framework::IDocument& document) -> Result<void>;
     [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate)
         -> Result<void>;

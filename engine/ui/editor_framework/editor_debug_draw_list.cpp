@@ -2,8 +2,7 @@
 
 namespace duct::editor {
 
-void DebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
-                                  duct::math::float4 color) {
+void DebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b, duct::math::float4 color) {
     DebugLineVertex va;
     va.px = a.x;
     va.py = a.y;
@@ -19,8 +18,8 @@ void DebugDrawList::AddLine(duct::math::float3 a, duct::math::float3 b,
 }
 
 void DebugDrawList::AddGridXZ(float spacingMinor, std::int32_t halfLineCount,
-                                    duct::math::float4 colorMinor, duct::math::float4 colorMajor,
-                                    duct::math::float4 colorAxisX, duct::math::float4 colorAxisZ) {
+                              duct::math::float4 colorMinor, duct::math::float4 colorMajor,
+                              duct::math::float4 colorAxisX, duct::math::float4 colorAxisZ) {
     if (spacingMinor <= 0.0F || halfLineCount <= 0) {
         return;
     }

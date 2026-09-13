@@ -130,10 +130,10 @@ class AssetBrowserProjection final {
     -> asset_browser::Capabilities;
 
 void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
-                                      AssetBrowserProductState& state);
+                                AssetBrowserProductState& state);
 
-[[nodiscard]] auto
-ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
-                                       const AssetBrowserProductState& state) -> Result<void>;
+[[nodiscard]] auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
+                                                    const AssetBrowserProductState& state)
+    -> Result<void>;
 
 } // namespace duct::editor

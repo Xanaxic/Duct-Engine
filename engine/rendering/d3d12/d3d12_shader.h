@@ -50,23 +50,17 @@ class ShaderModule {
 
     [[nodiscard]] static auto Create(const ShaderModuleDesc& desc) -> Result<ShaderModule>;
 
-    [[nodiscard]] auto Bytecode() const noexcept -> std::span<const std::byte> {
-        return bytecode_;
-    }
+    [[nodiscard]] auto Bytecode() const noexcept -> std::span<const std::byte> { return bytecode_; }
 
     [[nodiscard]] const ShaderReflection& Reflection() const noexcept { return reflection_; }
 
-    [[nodiscard]] auto Stage() const noexcept -> ShaderStage {
-        return reflection_.stage;
-    }
+    [[nodiscard]] auto Stage() const noexcept -> ShaderStage { return reflection_.stage; }
 
     [[nodiscard]] auto EntryPoint() const noexcept -> const char* {
         return reflection_.entryPoint.c_str();
     }
 
-    [[nodiscard]] auto IsValid() const noexcept -> bool {
-        return !bytecode_.empty();
-    }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return !bytecode_.empty(); }
 
   private:
     ShaderModule(std::vector<std::byte> bytecode, ShaderReflection reflection);

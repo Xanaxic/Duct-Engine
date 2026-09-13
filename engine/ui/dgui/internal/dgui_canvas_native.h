@@ -8,8 +8,8 @@
 namespace duct::dgui::detail {
 
 struct CanvasAccess final {
-    [[nodiscard]] static auto ValidateBoundTarget(const Canvas& canvas,
-                                                  std::string_view operation) -> Result<void> {
+    [[nodiscard]] static auto ValidateBoundTarget(const Canvas& canvas, std::string_view operation)
+        -> Result<void> {
         return canvas.ValidateActive(operation);
     }
 

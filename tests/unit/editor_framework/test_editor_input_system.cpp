@@ -242,8 +242,7 @@ TEST(EditorBindingRegistry, ResolveMissReturnsNullopt) {
 TEST(EditorBindingRegistry, RejectsTwoOwnersForTheSameContextChord) {
     ActionRegistry actions;
     ASSERT_TRUE(actions.Register({"duct.action.first", "First", ActionKind::Trigger}).IsOk());
-    ASSERT_TRUE(
-        actions.Register({"duct.action.second", "Second", ActionKind::Trigger}).IsOk());
+    ASSERT_TRUE(actions.Register({"duct.action.second", "Second", ActionKind::Trigger}).IsOk());
     BindingRegistry bindings(actions);
     const InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
     ASSERT_TRUE(bindings.Bind({"duct.action.first", InputContext::Gizmo, chord}).IsOk());
@@ -260,8 +259,7 @@ TEST(EditorBindingRegistry, HigherPriorityContextWins) {
 
     BindingRegistry bindings(actions);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Q};
-    ASSERT_TRUE(
-        bindings.Bind({"duct.action.test.nav", InputContext::Viewport, chord}).IsOk());
+    ASSERT_TRUE(bindings.Bind({"duct.action.test.nav", InputContext::Viewport, chord}).IsOk());
     ASSERT_TRUE(bindings.Bind({"duct.action.test.panel", InputContext::Panel, chord}).IsOk());
 
     // Viewport resolution returns the viewport action.
@@ -345,10 +343,8 @@ struct FakeInput {
 static ActionRegistry MakeBasicRegistry() {
     ActionRegistry reg;
     (void)reg.Register({"duct.action.undo", "Undo", ActionKind::Trigger});
-    (void)reg.Register(
-        {"duct.action.viewport.move_forward", "Move Fwd", ActionKind::Continuous});
-    (void)reg.Register(
-        {"duct.action.viewport.adjust_speed", "Adjust Speed", ActionKind::Axis});
+    (void)reg.Register({"duct.action.viewport.move_forward", "Move Fwd", ActionKind::Continuous});
+    (void)reg.Register({"duct.action.viewport.adjust_speed", "Adjust Speed", ActionKind::Axis});
     return reg;
 }
 
@@ -382,9 +378,8 @@ TEST(EditorInputSystem, TriggerActionResolvesFromExactKeyDownEvent) {
 
 TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
     ActionRegistry actionsWithBinding;
-    ASSERT_TRUE(
-        actionsWithBinding.Register({"duct.action.corrupt", "Corrupt", ActionKind::Trigger})
-            .IsOk());
+    ASSERT_TRUE(actionsWithBinding.Register({"duct.action.corrupt", "Corrupt", ActionKind::Trigger})
+                    .IsOk());
     BindingRegistry bindings(actionsWithBinding);
     InputChord chord{.kind = InputTriggerKind::Key, .key = platform::KeyCode::Z};
     ASSERT_TRUE(bindings.Bind({"duct.action.corrupt", InputContext::Global, chord}).IsOk());
@@ -396,9 +391,9 @@ TEST(EditorInputSystem, UnknownBoundActionReturnsErr) {
     fake.PressKey(platform::KeyCode::Z);
     InputContext ctx = InputContext::Global;
     InputFrameDesc desc{.input = fake.input,
-                              .activeContexts = {&ctx, 1},
-                              .viewportHovered = false,
-                              .imguiWantsTextInput = false};
+                        .activeContexts = {&ctx, 1},
+                        .viewportHovered = false,
+                        .imguiWantsTextInput = false};
 
     auto states = sys.ResolveFrame(desc);
     EXPECT_TRUE(states.IsErr());
@@ -462,8 +457,7 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord})
-            .IsOk());
+        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord}).IsOk());
 
     InputSystem sys(actions, bindings);
     FakeInput fake;
@@ -480,8 +474,7 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
     }
 
     InputContext ctx = InputContext::Viewport;
-    InputFrameDesc desc{
-        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
+    InputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
@@ -500,8 +493,7 @@ TEST(EditorInputSystem, AxisActionWheelDelta) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.adjust_speed", InputContext::Viewport, chord})
-            .IsOk());
+        bindings.Bind({"duct.action.viewport.adjust_speed", InputContext::Viewport, chord}).IsOk());
 
     InputSystem sys(actions, bindings);
     FakeInput fake;
@@ -517,8 +509,7 @@ TEST(EditorInputSystem, AxisActionWheelDelta) {
     }
 
     InputContext ctx = InputContext::Viewport;
-    InputFrameDesc desc{
-        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
+    InputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());
@@ -560,8 +551,7 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord})
-            .IsOk());
+        bindings.Bind({"duct.action.viewport.move_forward", InputContext::Viewport, chord}).IsOk());
 
     InputSystem sys(actions, bindings);
     FakeInput fake;
@@ -585,10 +575,10 @@ TEST(EditorInputSystem, ViewportGateBlockedWhenNotHovered) {
 // speed_boost: Continuous, trigger=LShift, gate=RMB; held when both are down.
 TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
     ActionRegistry actions;
-    ASSERT_TRUE(actions
-                    .Register({"duct.action.viewport.speed_boost", "Speed Boost",
-                               ActionKind::Continuous})
-                    .IsOk());
+    ASSERT_TRUE(
+        actions
+            .Register({"duct.action.viewport.speed_boost", "Speed Boost", ActionKind::Continuous})
+            .IsOk());
     BindingRegistry bindings(actions);
 
     // spec §5.2: trigger=LShift, gate=RMB, no modifiers.
@@ -598,8 +588,7 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
                      .hasHeldMouseButton = true,
                      .heldMouseButton = platform::MouseButton::Right};
     ASSERT_TRUE(
-        bindings.Bind({"duct.action.viewport.speed_boost", InputContext::Viewport, chord})
-            .IsOk());
+        bindings.Bind({"duct.action.viewport.speed_boost", InputContext::Viewport, chord}).IsOk());
 
     InputSystem sys(actions, bindings);
     FakeInput fake;
@@ -616,8 +605,7 @@ TEST(EditorInputSystem, SpeedBoostHeldWhenShiftAndRmbDown) {
     }
 
     InputContext ctx = InputContext::Viewport;
-    InputFrameDesc desc{
-        .input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
+    InputFrameDesc desc{.input = fake.input, .activeContexts = {&ctx, 1}, .viewportHovered = true};
     auto states = sys.ResolveFrame(desc);
     ASSERT_TRUE(states.IsOk());
     ASSERT_FALSE(states.Unwrap().empty());

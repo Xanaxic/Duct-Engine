@@ -129,9 +129,9 @@ auto ScenePaneFrameContext::AssetBrowserAvailability(std::uint64_t frameSerial) 
 auto ScenePaneFrameContext::ConsoleAvailability(std::uint64_t frameSerial) const
     -> Result<SurfaceAvailability> {
     DUCT_TRY_ASSIGN(auto frame, RequireFrame(frameSerial));
-    return Result<SurfaceAvailability>::Ok(
-        frame.get().console.has_value() ? frame.get().console->availability
-                                        : Unavailable("Console service is unavailable."));
+    return Result<SurfaceAvailability>::Ok(frame.get().console.has_value()
+                                               ? frame.get().console->availability
+                                               : Unavailable("Console service is unavailable."));
 }
 
 auto ScenePaneFrameContext::OutputLogAvailability(std::uint64_t frameSerial) const
@@ -142,8 +142,7 @@ auto ScenePaneFrameContext::OutputLogAvailability(std::uint64_t frameSerial) con
                                           : Unavailable("Output Log projection is unavailable."));
 }
 
-auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const
-    -> Result<void> {
+auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().hierarchy.has_value()) {
         return FrameError<void>("Hierarchy Pane has no typed product frame");
@@ -158,8 +157,7 @@ auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const
     return Result<void>::Ok();
 }
 
-auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const
-    -> Result<void> {
+auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().inspector.has_value()) {
         return FrameError<void>("Inspector Pane has no typed product frame");
@@ -175,8 +173,7 @@ auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const
     return Result<void>::Ok();
 }
 
-auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) const
-    -> Result<void> {
+auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().assetBrowser.has_value()) {
         return FrameError<void>("Asset Browser Pane has no typed product frame");
@@ -192,8 +189,7 @@ auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) con
     return Result<void>::Ok();
 }
 
-auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const
-    -> Result<void> {
+auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().console.has_value()) {
         return FrameError<void>("Console Pane has no typed product frame");
@@ -204,13 +200,13 @@ auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawConsole(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result,
+                    ::duct::editor::DrawConsole(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.console, std::move(result.intents));
     return Result<void>::Ok();
 }
 
-auto ScenePaneFrameContext::DrawOutputLog(const PaneDrawContext& context) const
-    -> Result<void> {
+auto ScenePaneFrameContext::DrawOutputLog(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().outputLog.has_value()) {
         return FrameError<void>("Output Log Pane has no typed product frame");
@@ -221,7 +217,8 @@ auto ScenePaneFrameContext::DrawOutputLog(const PaneDrawContext& context) const
     desc.rect = ContentRect(context.contentRect);
     desc.availability = pane.availability;
     desc.interactionEnabled = context.interactionEnabled;
-    DUCT_TRY_ASSIGN(auto result, ::duct::editor::DrawOutputLog(context.canvas, context.dguiContext, desc));
+    DUCT_TRY_ASSIGN(auto result,
+                    ::duct::editor::DrawOutputLog(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.outputLog, std::move(result.intents));
     return Result<void>::Ok();
 }

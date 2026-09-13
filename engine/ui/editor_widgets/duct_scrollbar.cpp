@@ -47,8 +47,7 @@ struct ScrollbarColors {
 
 [[nodiscard]] auto ValidateDesc(const ScrollbarDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scrollbar requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "Scrollbar requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.contentHeight) ||
@@ -112,14 +111,14 @@ struct ScrollbarColors {
         return Result<ScrollbarColors>::Ok(colors);
     }
     }
-    return Result<ScrollbarColors>::Err(
-        ErrorCode::InvalidData, "Scrollbar kind is out of range", ErrorSubsystem::Editor);
+    return Result<ScrollbarColors>::Err(ErrorCode::InvalidData, "Scrollbar kind is out of range",
+                                        ErrorSubsystem::Editor);
 }
 
 } // namespace
 
-auto Scrollbar(const dgui::Context& context, dgui::Canvas& canvas,
-                   const ScrollbarDesc& desc) -> Result<ScrollbarResult> {
+auto Scrollbar(const dgui::Context& context, dgui::Canvas& canvas, const ScrollbarDesc& desc)
+    -> Result<ScrollbarResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "Scrollbar"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {

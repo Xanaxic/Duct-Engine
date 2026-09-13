@@ -75,8 +75,7 @@ struct RecordingFactoryState final {
 
 [[nodiscard]] auto MakeFactory(const std::shared_ptr<RecordingFactoryState>& state)
     -> duct::editor::detail::StartupPresentationFactory {
-    return [state](startup::SplashSpec visualSpec,
-                   startup::SplashSnapshot initialSnapshot,
+    return [state](startup::SplashSpec visualSpec, startup::SplashSnapshot initialSnapshot,
                    std::shared_ptr<startup::IStartupWindowEventSink> eventSink)
                -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         ++state->calls;
@@ -84,9 +83,9 @@ struct RecordingFactoryState final {
         state->initialSnapshot.emplace(std::move(initialSnapshot));
         state->eventSink = std::move(eventSink);
         if (state->failCreation) {
-            return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::
-                Err(duct::ErrorCode::InvalidState, "injected presentation capability unavailable",
-                    duct::ErrorSubsystem::Platform);
+            return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Err(
+                duct::ErrorCode::InvalidState, "injected presentation capability unavailable",
+                duct::ErrorSubsystem::Platform);
         }
         std::unique_ptr<duct::editor::detail::IStartupPresentation> presentation =
             std::make_unique<RecordingPresentation>(state->presentation);
@@ -105,11 +104,10 @@ struct RecordingFactoryState final {
     return {duct::editor::BootstrapValidationGate()};
 }
 
-[[nodiscard]] auto
-CreateSession(std::vector<duct::app::StartupGateSpec> plan,
-              const duct::editor::detail::StartupPresentationFactory& factory,
-              duct::editor::StartupLaunchSource source =
-                  duct::editor::StartupLaunchSource::ProjectManager)
+[[nodiscard]] auto CreateSession(
+    std::vector<duct::app::StartupGateSpec> plan,
+    const duct::editor::detail::StartupPresentationFactory& factory,
+    duct::editor::StartupLaunchSource source = duct::editor::StartupLaunchSource::ProjectManager)
     -> duct::Result<duct::editor::StartupSession> {
     return duct::editor::detail::StartupSessionFactory::CreateWithFactory(
         std::move(plan), startup::SplashSpec{}, source, factory);
@@ -180,8 +178,7 @@ TEST(EditorStartupSessionTest, ProjectSubjectPublishesOnlyOnNextTransactionEmiss
     auto writer = std::move(writerResult).Unwrap();
 
     ASSERT_TRUE(
-        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "project manifest")
-            .IsOk());
+        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "project manifest").IsOk());
     ASSERT_EQ(factoryState->presentation->updates.size(), 2U);
     EXPECT_EQ(factoryState->presentation->updates.back().subject, "Resolving project");
     EXPECT_EQ(factoryState->presentation->updates.back().status,
@@ -322,8 +319,7 @@ TEST(EditorStartupSessionTest, FailedTerminalPreservesActiveGateAndClosesPresent
     ASSERT_TRUE(writerResult.IsOk()) << writerResult.GetError().Message();
     auto writer = std::move(writerResult).Unwrap();
     ASSERT_TRUE(
-        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "manifest identity")
-            .IsOk());
+        writer.BeginGate(duct::editor::BootstrapValidationGate().id, "manifest identity").IsOk());
     const duct::Error failure(duct::ErrorCode::FileCorrupted, "project manifest failed",
                               duct::ErrorSubsystem::Editor);
     ASSERT_TRUE(transaction->Fail(failure).IsOk());

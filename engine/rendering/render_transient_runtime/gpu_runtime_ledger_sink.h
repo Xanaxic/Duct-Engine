@@ -11,8 +11,9 @@
 namespace duct::render_transient_runtime {
 
 // Backend-neutral sink that the physicalize step uses to record and release transient placed
-// allocations in the GPU runtime ledger. Keeping this behind an interface in render_transient_runtime
-// means duct_frame_graph never has to include gpu_runtime.h or know the concrete GpuRuntime type.
+// allocations in the GPU runtime ledger. Keeping this behind an interface in
+// render_transient_runtime means duct_frame_graph never has to include gpu_runtime.h or know the
+// concrete GpuRuntime type.
 //
 // Lifetime: the implementing adapter must outlive every TransientResourcePool that holds a
 // reference to it. Callers must not call Release after the underlying GpuRuntime has been

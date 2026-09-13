@@ -51,8 +51,7 @@ namespace {
     return Result<const render::OutputDesc*>::Ok(found);
 }
 
-[[nodiscard]] auto ToCaptureRequest(const ViewRequest& request,
-                                    CameraSource cameraSource)
+[[nodiscard]] auto ToCaptureRequest(const ViewRequest& request, CameraSource cameraSource)
     -> Result<scene_renderer::RenderSceneCaptureRequest> {
     scene_renderer::RenderSceneCaptureRequest capture;
     capture.serial = {};
@@ -88,17 +87,15 @@ namespace {
 
 } // namespace
 
-Instance::Instance(
-    std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
-    std::unique_ptr<render::PipelineInstance> instance,
-    std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
-    CameraSource cameraSource) noexcept
+Instance::Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
+                   std::unique_ptr<render::PipelineInstance> instance,
+                   std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+                   CameraSource cameraSource) noexcept
     : sceneSource_(std::move(sceneSource)), instance_(std::move(instance)),
       controls_(std::move(controls)), pipelineId_(std::move(pipelineId)),
       cameraSource_(cameraSource) {}
 
-auto Instance::Create(CreateDesc desc)
-    -> Result<std::unique_ptr<Instance>> {
+auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     if (desc.pipelineRegistry == nullptr) {
         return Result<std::unique_ptr<Instance>>::Err(
             ErrorCode::InvalidData, "RenderRuntimeInstance requires a pipeline registry",
@@ -159,11 +156,10 @@ auto Instance::Create(CreateDesc desc)
                                     "RenderRuntimeInstance pipeline creation failed");
     }
     auto pipelineCreation = std::move(creation).Unwrap();
-    return Result<std::unique_ptr<Instance>>::Ok(
-        std::unique_ptr<Instance>(
-            new Instance(std::move(sceneSource), std::move(pipelineCreation.instance),
-                                      std::move(pipelineCreation.controls),
-                                      std::move(desc.pipelineId), desc.options.cameraSource)));
+    return Result<std::unique_ptr<Instance>>::Ok(std::unique_ptr<Instance>(
+        new Instance(std::move(sceneSource), std::move(pipelineCreation.instance),
+                     std::move(pipelineCreation.controls), std::move(desc.pipelineId),
+                     desc.options.cameraSource)));
 }
 
 Instance::~Instance() {
@@ -194,7 +190,7 @@ void Instance::InvalidateFrameInputs() noexcept {
 }
 
 auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
-                                       const render::FrameToken& frameToken) -> Result<void> {
+                          const render::FrameToken& frameToken) -> Result<void> {
     if (transactionSerial_.has_value() || inputState_ != FrameInputState::NoActiveInputs) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
@@ -243,9 +239,8 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
     return Result<void>::Ok();
 }
 
-auto Instance::Extract(const render::FrameSnapshot& snapshot,
-                                    render::FrameContext& frameContext, ViewRequest request)
-    -> Result<void> {
+auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameContext& frameContext,
+                       ViewRequest request) -> Result<void> {
     if (inputState_ != FrameInputState::AwaitingInputs) {
         if (inputState_ == FrameInputState::NoActiveInputs) {
             return Result<void>::Err(ErrorCode::InvalidState,
@@ -337,8 +332,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot,
 }
 
 auto Instance::BuildFrameGraph(const render::FrameSnapshot& snapshot,
-                                            render::FrameContext& frameContext,
-                                            FrameGraphContext context)
+                               render::FrameContext& frameContext, FrameGraphContext context)
     -> Result<void> {
     if (inputState_ != FrameInputState::Prepared) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -369,8 +363,7 @@ auto Instance::BuildFrameGraph(const render::FrameSnapshot& snapshot,
     return build;
 }
 
-auto Instance::EndFrame(render::FrameSerial serial, bool submitted)
-    -> Result<void> {
+auto Instance::EndFrame(render::FrameSerial serial, bool submitted) -> Result<void> {
     if (!instance_) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EndFrame: runtime is shut down",
                                  duct::ErrorSubsystem::Rendering);
@@ -415,18 +408,15 @@ void Instance::Shutdown() {
     lifecycle_ = nullptr;
 }
 
-auto Instance::GetPersistentOutput() const noexcept
-    -> std::optional<render::OutputTexture> {
+auto Instance::GetPersistentOutput() const noexcept -> std::optional<render::OutputTexture> {
     return controls_ ? controls_->GetPersistentOutput() : std::nullopt;
 }
 
-auto Instance::GetPublishedSceneColor() const noexcept
-    -> std::optional<render::ColorGraphBinding> {
+auto Instance::GetPublishedSceneColor() const noexcept -> std::optional<render::ColorGraphBinding> {
     return controls_ ? controls_->GetPublishedSceneColor() : std::nullopt;
 }
 
-auto Instance::GetPublishedSceneDepth() const noexcept
-    -> std::optional<render::DepthGraphBinding> {
+auto Instance::GetPublishedSceneDepth() const noexcept -> std::optional<render::DepthGraphBinding> {
     return controls_ ? controls_->GetPublishedSceneDepth() : std::nullopt;
 }
 
@@ -453,8 +443,7 @@ auto Instance::InputState() const noexcept -> FrameInputState {
     return inputState_;
 }
 
-auto Instance::ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
-    -> Result<void> {
+auto Instance::ConfigureOverlayPasses(render::OverlaySetDesc overlaySet) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "ConfigureOverlayPasses: runtime is shut down",
@@ -467,8 +456,7 @@ auto Instance::ClearOverlayPasses() -> Result<void> {
     return ConfigureOverlayPasses({});
 }
 
-auto Instance::BindFrameLifecycle(render::FrameLifecycle& lifecycle)
-    -> Result<void> {
+auto Instance::BindFrameLifecycle(render::FrameLifecycle& lifecycle) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",
@@ -495,7 +483,7 @@ auto Instance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
 }
 
 auto Instance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
-                                                    rhi::GpuRetirementToken token) -> Result<void> {
+                                       rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",
@@ -505,7 +493,7 @@ auto Instance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameResource,
 }
 
 auto Instance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameResource,
-                                                   rhi::GpuRetirementToken token) -> Result<void> {
+                                      rhi::GpuRetirementToken token) -> Result<void> {
     if (!controls_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "RenderRuntimeInstance has no pipeline controls",

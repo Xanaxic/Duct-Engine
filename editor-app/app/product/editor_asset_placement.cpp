@@ -126,7 +126,6 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
     }
     DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(record->sourcePath));
     DUCT_TRY_ASSIGN(auto name, io::PathToGenericUtf8(sourcePath.stem()));
-    return Result<MeshPlacementAssets>::Ok(
-        {payload.assetId, material->assetId, std::move(name)});
+    return Result<MeshPlacementAssets>::Ok({payload.assetId, material->assetId, std::move(name)});
 }
 } // namespace duct::editor

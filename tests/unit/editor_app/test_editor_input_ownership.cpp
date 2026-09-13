@@ -19,8 +19,7 @@ using namespace duct;
 using namespace duct::editor;
 using namespace duct::editor_framework;
 
-[[nodiscard]] auto Contains(std::span<const InputContext> contexts, InputContext value)
-    -> bool {
+[[nodiscard]] auto Contains(std::span<const InputContext> contexts, InputContext value) -> bool {
     for (const auto context : contexts) {
         if (context == value) {
             return true;
@@ -47,15 +46,12 @@ TEST(EditorInputOwnership, IdleIncludesWorkspaceNotGizmo) {
 }
 
 TEST(EditorInputOwnership, TextAndModalExcludeWorkspaceTools) {
-    EXPECT_FALSE(Contains(ActiveInputContexts({.textInputActive = true}),
-                          InputContext::Workspace));
+    EXPECT_FALSE(Contains(ActiveInputContexts({.textInputActive = true}), InputContext::Workspace));
     EXPECT_FALSE(Contains(ActiveInputContexts({}), InputContext::Gizmo));
-    EXPECT_FALSE(
-        Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                 InputContext::Viewport));
-    EXPECT_FALSE(
-        Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
-                 InputContext::Workspace));
+    EXPECT_FALSE(Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                          InputContext::Viewport));
+    EXPECT_FALSE(Contains(ActiveInputContexts({.navigationCaptured = true, .modalOpen = true}),
+                          InputContext::Workspace));
 }
 
 TEST(EditorInputOwnership, PanePermissionActivatesGizmoOutsideNavigation) {
@@ -64,10 +60,10 @@ TEST(EditorInputOwnership, PanePermissionActivatesGizmoOutsideNavigation) {
 }
 
 TEST(EditorInputOwnership, NavigationCaptureDeniesGizmoActivation) {
-    EXPECT_FALSE(ResolveGizmoActivationAllowed(
-        {.paneAllowsActivation = true, .navigationCaptured = true}));
-    EXPECT_FALSE(ResolveGizmoActivationAllowed(
-        {.paneAllowsActivation = false, .navigationCaptured = true}));
+    EXPECT_FALSE(
+        ResolveGizmoActivationAllowed({.paneAllowsActivation = true, .navigationCaptured = true}));
+    EXPECT_FALSE(
+        ResolveGizmoActivationAllowed({.paneAllowsActivation = false, .navigationCaptured = true}));
 }
 
 void Feed(platform::Input& input, bool rmbDown, platform::KeyCode key) {

@@ -135,8 +135,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto ResolveInputResource(frame_graph::Builder& builder,
-                                        const Image& image)
+[[nodiscard]] auto ResolveInputResource(frame_graph::Builder& builder, const Image& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
         if (!builder.IsResourceDeclared(image.resource)) {
@@ -152,8 +151,7 @@ namespace {
         "TonemapHDRInput", image.texture, MakeFrameGraphTextureDesc(image, "TonemapHDRInput")));
 }
 
-[[nodiscard]] auto ResolveOutputResource(frame_graph::Builder& builder,
-                                         const Image& image)
+[[nodiscard]] auto ResolveOutputResource(frame_graph::Builder& builder, const Image& image)
     -> Result<frame_graph::ResourceHandle> {
     if (image.resource != frame_graph::kInvalidResourceHandle) {
         if (!builder.IsResourceDeclared(image.resource)) {
@@ -214,8 +212,8 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     resources.vertexShader = vertexShader.Unwrap();
 
     auto fail = [&runtime, &device, &resources](Error error) -> Result<TonemapPassResources> {
-        auto token = device.IssueCompletedRetirementToken(
-            rhi::GpuQueueClass::Graphics, "tonemap_resource_create_failure");
+        auto token = device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                          "tonemap_resource_create_failure");
         if (token.IsErr()) {
             error = std::move(error).WithRelated(std::move(token).TakeError().WithContext(
                 "Tonemap cleanup retirement token creation failed"));
@@ -412,14 +410,14 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
         !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<Image>::Err(ErrorCode::InvalidData,
-                                             "AddTonemapPass: tonemap resources are invalid",
-                                             duct::ErrorSubsystem::Rendering);
+                                  "AddTonemapPass: tonemap resources are invalid",
+                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
         resources.boundSceneColor != desc.hdrInput.texture) {
         return Result<Image>::Err(ErrorCode::InvalidData,
-                                             "AddTonemapPass: hdrInput texture is not bound",
-                                             duct::ErrorSubsystem::Rendering);
+                                  "AddTonemapPass: hdrInput texture is not bound",
+                                  duct::ErrorSubsystem::Rendering);
     }
     if (resources.outputFormat != desc.ldrOutput.format) {
         return Result<Image>::Err(

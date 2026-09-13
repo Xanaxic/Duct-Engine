@@ -179,8 +179,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color,
-                        float size) -> Result<void> {
+                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+    -> Result<void> {
     if (text.empty()) {
         return Result<void>::Ok();
     }
@@ -188,9 +188,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view text,
-                                      dgui::Color color, float leftInset, float size)
-    -> Result<void> {
+                                      const Rect& rect, std::string_view text, dgui::Color color,
+                                      float leftInset, float size) -> Result<void> {
     if (text.empty()) {
         return Result<void>::Ok();
     }
@@ -232,15 +231,17 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                                          std::string_view folderId) -> Result<void>;
 
 [[nodiscard]] auto IsRootFolder(const Model& model, std::string_view stableId) noexcept -> bool {
-    const auto found = std::find_if(model.folders.begin(), model.folders.end(),
-                                    [&](const auto& folder) { return folder.stableId == stableId; });
+    const auto found =
+        std::find_if(model.folders.begin(), model.folders.end(),
+                     [&](const auto& folder) { return folder.stableId == stableId; });
     return found != model.folders.end() && found->parentIndex == kNoFolder;
 }
 
 [[nodiscard]] auto FolderAllowsContentCommands(const Model& model,
                                                std::string_view stableId) noexcept -> bool {
-    const auto found = std::find_if(model.folders.begin(), model.folders.end(),
-                                    [&](const auto& folder) { return folder.stableId == stableId; });
+    const auto found =
+        std::find_if(model.folders.begin(), model.folders.end(),
+                     [&](const auto& folder) { return folder.stableId == stableId; });
     return found != model.folders.end() && found->contentFolder;
 }
 
@@ -272,32 +273,32 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto
-DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
-                  ui_theme::EditorIconRole role, std::string_view label, bool persistentSurface,
-                  editor_widgets::ActionSemantics semantics, bool enabled = true,
-                  editor_widgets::ButtonPresentation presentation =
-                      editor_widgets::ButtonPresentation::IconAndText) -> Result<bool> {
+[[nodiscard]] auto DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
+                                     ui_theme::EditorIconRole role, std::string_view label,
+                                     bool persistentSurface,
+                                     editor_widgets::ActionSemantics semantics, bool enabled = true,
+                                     editor_widgets::ButtonPresentation presentation =
+                                         editor_widgets::ButtonPresentation::IconAndText)
+    -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser command"));
-    DUCT_TRY_ASSIGN(auto drawn,
-                    editor_widgets::Button(
-                        context.dguiContext, context.canvas,
-                        {
-                            .id = {.value = id},
-                            .rect = ToDguiRect(rect),
-                            .kind = editor_widgets::ButtonKind::AssetToolbar,
-                            .semantics = semantics,
-                            .presentation = presentation,
-                            .iconTone = role == ui_theme::EditorIconRole::EditorAssetAdd
-                                            ? editor_widgets::ButtonIconTone::Accent
-                                            : editor_widgets::ButtonIconTone::Inherit,
-                            .label = label,
-                            .iconRole = role,
-                            .fontRole = ui_theme::FontRole::Body,
-                            .disabled = !enabled || !context.desc.interactionEnabled,
-                            .persistentSurface = persistentSurface,
-                            .scale = context.scale,
-                        }));
+    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::Button(
+                                    context.dguiContext, context.canvas,
+                                    {
+                                        .id = {.value = id},
+                                        .rect = ToDguiRect(rect),
+                                        .kind = editor_widgets::ButtonKind::AssetToolbar,
+                                        .semantics = semantics,
+                                        .presentation = presentation,
+                                        .iconTone = role == ui_theme::EditorIconRole::EditorAssetAdd
+                                                        ? editor_widgets::ButtonIconTone::Accent
+                                                        : editor_widgets::ButtonIconTone::Inherit,
+                                        .label = label,
+                                        .iconRole = role,
+                                        .fontRole = ui_theme::FontRole::Body,
+                                        .disabled = !enabled || !context.desc.interactionEnabled,
+                                        .persistentSurface = persistentSurface,
+                                        .scale = context.scale,
+                                    }));
     return Result<bool>::Ok(drawn.clicked);
 }
 
@@ -325,24 +326,24 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 
 [[nodiscard]] auto DrawIconToggle(DrawContext& context, std::string_view id, const Rect& rect,
                                   ui_theme::EditorIconRole role, bool active,
-                                  editor_widgets::ActionSemantics semantics,
-                                  bool enabled = true) -> Result<bool> {
+                                  editor_widgets::ActionSemantics semantics, bool enabled = true)
+    -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser toggle"));
-    DUCT_TRY_ASSIGN(auto drawn,
-                    editor_widgets::Button(
-                        context.dguiContext, context.canvas,
-                        {
-                            .id = {.value = id},
-                            .rect = ToDguiRect(rect),
-                            .kind = editor_widgets::ButtonKind::AssetToolbar,
-                            .semantics = semantics,
-                            .presentation = editor_widgets::ButtonPresentation::Icon,
-                            .assetTreatment = editor_widgets::ButtonAssetTreatment::Toggle,
-                            .iconRole = role,
-                            .selected = active,
-                            .disabled = !enabled || !context.desc.interactionEnabled,
-                            .scale = context.scale,
-                        }));
+    DUCT_TRY_ASSIGN(
+        auto drawn,
+        editor_widgets::Button(context.dguiContext, context.canvas,
+                               {
+                                   .id = {.value = id},
+                                   .rect = ToDguiRect(rect),
+                                   .kind = editor_widgets::ButtonKind::AssetToolbar,
+                                   .semantics = semantics,
+                                   .presentation = editor_widgets::ButtonPresentation::Icon,
+                                   .assetTreatment = editor_widgets::ButtonAssetTreatment::Toggle,
+                                   .iconRole = role,
+                                   .selected = active,
+                                   .disabled = !enabled || !context.desc.interactionEnabled,
+                                   .scale = context.scale,
+                               }));
     return Result<bool>::Ok(drawn.clicked);
 }
 
@@ -432,12 +433,11 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
 [[nodiscard]] auto DrawToolbar(DrawContext& context, const Rect& toolbar) -> Result<void> {
     constexpr editor_widgets::ActionSemantics kUtilityAction{
         .role = editor_widgets::ActionRole::Utility};
-    auto toolbarChrome =
-        editor_widgets::Toolbar(context.dguiContext, context.canvas,
-                                    {.id = {.value = "editor.asset_browser.toolbar"},
-                                     .rect = ToDguiRect(toolbar),
-                                     .kind = editor_widgets::ToolbarKind::AssetBrowser,
-                                     .scale = context.scale});
+    auto toolbarChrome = editor_widgets::Toolbar(context.dguiContext, context.canvas,
+                                                 {.id = {.value = "editor.asset_browser.toolbar"},
+                                                  .rect = ToDguiRect(toolbar),
+                                                  .kind = editor_widgets::ToolbarKind::AssetBrowser,
+                                                  .scale = context.scale});
     if (toolbarChrome.IsErr()) {
         return Result<void>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -470,16 +470,15 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     }
     DUCT_TRY(DrawAddMenu(context, addTrigger, add.Unwrap() && !addOpen));
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
-    Result<bool> import =
-        controls.compact
-            ? DrawNavigationButton(context, "editor.asset_browser.import",
-                                   {x, y, Scaled(context, 28.0F), buttonHeight},
-                                   ui_theme::EditorIconRole::EditorAssetImport, kUtilityAction,
-                                   importEnabled)
-            : DrawCommandButton(context, "editor.asset_browser.import",
-                                {x, y, Scaled(context, 68.0F), buttonHeight},
-                                ui_theme::EditorIconRole::EditorAssetImport, "Import", true,
-                                kUtilityAction, importEnabled);
+    Result<bool> import = controls.compact
+                              ? DrawNavigationButton(context, "editor.asset_browser.import",
+                                                     {x, y, Scaled(context, 28.0F), buttonHeight},
+                                                     ui_theme::EditorIconRole::EditorAssetImport,
+                                                     kUtilityAction, importEnabled)
+                              : DrawCommandButton(context, "editor.asset_browser.import",
+                                                  {x, y, Scaled(context, 68.0F), buttonHeight},
+                                                  ui_theme::EditorIconRole::EditorAssetImport,
+                                                  "Import", true, kUtilityAction, importEnabled);
     if (import.IsErr()) {
         return Result<void>::Err(std::move(import).TakeError());
     }
@@ -736,27 +735,27 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                 row.height - Scaled(context, 4.0F)};
             DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
         } else {
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body, row, folder.label,
-                selected ? context.desc.style.text : context.desc.style.textSecondary, labelInset,
-                kFontBody));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, row, folder.label,
+                                        selected ? context.desc.style.text
+                                                 : context.desc.style.textSecondary,
+                                        labelInset, kFontBody));
         }
     }
     DUCT_TRY(clip.End());
     if (layout.scrollbarVisible) {
         const Rect scrollbarGutter{tree.x + tree.width - Scaled(context, kScrollbarWidth + 1.0F),
                                    viewport.y, Scaled(context, kScrollbarWidth), viewport.height};
-        DUCT_TRY_ASSIGN(auto scrollbar,
-                        editor_widgets::Scrollbar(
-                            context.dguiContext, context.canvas,
-                            {.id = {.value = "editor.asset_browser.source_scroll.thumb"},
-                             .rect = ToDguiRect(scrollbarGutter),
-                             .kind = editor_widgets::ScrollbarKind::AssetBrowser,
-                             .contentHeight = layout.contentHeight,
-                             .offset = scroll,
-                             .dragDeltaY = context.desc.input.pointerDelta.y,
-                             .scale = context.scale,
-                             .interactionEnabled = context.desc.interactionEnabled}));
+        DUCT_TRY_ASSIGN(
+            auto scrollbar,
+            editor_widgets::Scrollbar(context.dguiContext, context.canvas,
+                                      {.id = {.value = "editor.asset_browser.source_scroll.thumb"},
+                                       .rect = ToDguiRect(scrollbarGutter),
+                                       .kind = editor_widgets::ScrollbarKind::AssetBrowser,
+                                       .contentHeight = layout.contentHeight,
+                                       .offset = scroll,
+                                       .dragDeltaY = context.desc.input.pointerDelta.y,
+                                       .scale = context.scale,
+                                       .interactionEnabled = context.desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
                 SetSourceScrollIntent{.offset = scrollbar.offset / context.scale.Value()});
@@ -773,7 +772,7 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
          .y = ScaledPointAlong(context, preview.y, preview.height, 1.0F)},
         context.desc.style.thumbnail, Scaled(context, 3.0F)));
     const dgui::Vec2 center{.x = ScaledPointAlong(context, preview.x, preview.width, 0.5F),
-                                .y = ScaledPointAlong(context, preview.y, preview.height, 0.5F)};
+                            .y = ScaledPointAlong(context, preview.y, preview.height, 0.5F)};
     switch (asset.preview) {
     case PreviewKind::Material:
         DUCT_TRY(context.canvas.AddCircleFilled(center, Scaled(context, 22.0F),
@@ -893,16 +892,16 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     std::string draft{context.desc.model.editingFolderName};
     DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
     const std::string fieldId = std::string(kFolderNameFieldId) + "." + std::string(folderId);
-    DUCT_TRY_ASSIGN(auto field,
-                    dgui::TextInput(context.dguiContext,
-                                    dgui::DynamicTextInputDesc{
-                                        .id = {.value = fieldId},
-                                        .value = &draft,
-                                        .font = context.desc.fonts.body,
-                                        .width = std::max(0.0F, rect.width),
-                                        .focus = context.desc.model.editingFolderFocus,
-                                        .selectAll = context.desc.model.editingFolderFocus,
-                                    }));
+    DUCT_TRY_ASSIGN(
+        auto field,
+        dgui::TextInput(context.dguiContext, dgui::DynamicTextInputDesc{
+                                                 .id = {.value = fieldId},
+                                                 .value = &draft,
+                                                 .font = context.desc.fonts.body,
+                                                 .width = std::max(0.0F, rect.width),
+                                                 .focus = context.desc.model.editingFolderFocus,
+                                                 .selectAll = context.desc.model.editingFolderFocus,
+                                             }));
     if (field.edited && draft != context.desc.model.editingFolderName) {
         context.result.intents.emplace_back(SetFolderRenameDraftIntent{.name = draft});
     }
@@ -956,13 +955,13 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     }
     const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
-    DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
-                                   context.dguiContext, context.canvas,
-                                   {.popupId = kFolderContextPopupId,
-                                    .origin = input.pointerPosition,
-                                    .items = items,
-                                    .openRequested = context.openFolderContextMenu,
-                                    .interactionEnabled = interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto menu,
+                    editor_widgets::CommandMenu(context.dguiContext, context.canvas,
+                                                {.popupId = kFolderContextPopupId,
+                                                 .origin = input.pointerPosition,
+                                                 .items = items,
+                                                 .openRequested = context.openFolderContextMenu,
+                                                 .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
         context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = std::move(target)});
     } else if (menu.activatedId == "rename") {
@@ -994,13 +993,13 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     };
     const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
-    DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
-                                   context.dguiContext, context.canvas,
-                                   {.popupId = kContentContextPopupId,
-                                    .origin = input.pointerPosition,
-                                    .items = items,
-                                    .openRequested = context.openContentContextMenu,
-                                    .interactionEnabled = interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto menu,
+                    editor_widgets::CommandMenu(context.dguiContext, context.canvas,
+                                                {.popupId = kContentContextPopupId,
+                                                 .origin = input.pointerPosition,
+                                                 .items = items,
+                                                 .openRequested = context.openContentContextMenu,
+                                                 .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
         context.result.intents.emplace_back(
             NewFolderIntent{.parentFolderId = std::string(context.desc.model.currentFolderId)});
@@ -1058,11 +1057,11 @@ DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
-                                                    {.popupId = kAssetContextPopupId,
-                                                     .origin = input.pointerPosition,
-                                                     .items = items,
-                                                     .openRequested = context.openAssetContextMenu,
-                                                     .interactionEnabled = interactionEnabled}));
+                                                {.popupId = kAssetContextPopupId,
+                                                 .origin = input.pointerPosition,
+                                                 .items = items,
+                                                 .openRequested = context.openAssetContextMenu,
+                                                 .interactionEnabled = interactionEnabled}));
     ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
 }
@@ -1335,9 +1334,8 @@ struct ContentItem {
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope(
                                    {.min = Min(itemViewport), .max = Max(itemViewport)}));
     const bool popupOpen = context.desc.uiState.openMenu != Menu::None;
-    DUCT_TRY_ASSIGN(auto background,
-                    Hit(context, "editor.asset_browser.content.background", itemViewport, popupOpen,
-                        true));
+    DUCT_TRY_ASSIGN(auto background, Hit(context, "editor.asset_browser.content.background",
+                                         itemViewport, popupOpen, true));
     if (background.contextPressed) {
         context.openContentContextMenu = true;
     }
@@ -1352,13 +1350,12 @@ struct ContentItem {
         for (std::size_t visibleIndex = 0; visibleIndex < entryCount; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t rowIndex = visibleIndex / layout.columns;
-            const float cardY =
-                itemViewport.y + (rowIndex < gridRowTop.size()
-                                      ? gridRowTop[rowIndex]
-                                      : Scaled(context, 10.0F) +
-                                            static_cast<float>(rowIndex) *
-                                                (layout.itemHeight + gap)) -
-                scroll;
+            const float cardY = itemViewport.y +
+                                (rowIndex < gridRowTop.size()
+                                     ? gridRowTop[rowIndex]
+                                     : Scaled(context, 10.0F) + static_cast<float>(rowIndex) *
+                                                                    (layout.itemHeight + gap)) -
+                                scroll;
             const Rect card{
                 itemViewport.x + Scaled(context, 10.0F) +
                     static_cast<float>(column) * (layout.itemWidth + gap),
@@ -1369,7 +1366,8 @@ struct ContentItem {
             float attachedHeight = 0.0F;
             if (!items[visibleIndex].folder) {
                 const auto& pending = context.desc.model.assets[items[visibleIndex].index];
-                if (pending.expanded && pending.childCount > 0 && IsUnfiltered(context.desc.model)) {
+                if (pending.expanded && pending.childCount > 0 &&
+                    IsUnfiltered(context.desc.model)) {
                     attachedHeight =
                         std::max(0.0F, GridChildPanelHeight(context, pending.childCount) -
                                            Scaled(context, 2.0F));
@@ -1392,9 +1390,8 @@ struct ContentItem {
                 std::max(Scaled(context, 38.0F), card.height - Scaled(context, 38.0F));
             const Rect preview{card.x + Scaled(context, 4.0F), card.y + Scaled(context, 4.0F),
                                card.width - Scaled(context, 8.0F), previewHeight};
-            const Rect expand{preview.x + Scaled(context, 3.0F),
-                              preview.y + Scaled(context, 3.0F), Scaled(context, 16.0F),
-                              Scaled(context, 16.0F)};
+            const Rect expand{preview.x + Scaled(context, 3.0F), preview.y + Scaled(context, 3.0F),
+                              Scaled(context, 16.0F), Scaled(context, 16.0F)};
             DUCT_TRY_ASSIGN(const bool expandClicked,
                             DrawAssetExpandControl(context, expand, asset, popupOpen));
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, cardId, card, popupOpen));
@@ -1445,24 +1442,23 @@ struct ContentItem {
             DUCT_TRY(cardClip.End());
             if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 DUCT_TRY(Fill(context, expand, context.desc.style.raised, Scaled(context, 3.0F)));
-                DUCT_TRY(PaintAssetExpandIcon(
-                    context,
-                    {expand.x + Scaled(context, 2.0F), expand.y + Scaled(context, 2.0F),
-                     Scaled(context, 12.0F), Scaled(context, 12.0F)},
-                    asset, context.desc.style.textSecondary));
+                DUCT_TRY(PaintAssetExpandIcon(context,
+                                              {expand.x + Scaled(context, 2.0F),
+                                               expand.y + Scaled(context, 2.0F),
+                                               Scaled(context, 12.0F), Scaled(context, 12.0F)},
+                                              asset, context.desc.style.textSecondary));
             }
             if (asset.expanded && asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
-                overlays.push_back(
-                    {.card = card, .assetIndex = item.index, .selected = selected});
+                overlays.push_back({.card = card, .assetIndex = item.index, .selected = selected});
             }
         }
         for (const auto& overlay : overlays) {
             const auto& parent = context.desc.model.assets[overlay.assetIndex];
             const auto children = ChildAssetIndices(context.desc.model, parent.stableId);
             const float rowHeight = Scaled(context, 20.0F);
-            const Rect panel{
-                overlay.card.x, overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
-                overlay.card.width, GridChildPanelHeight(context, children.size())};
+            const Rect panel{overlay.card.x,
+                             overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
+                             overlay.card.width, GridChildPanelHeight(context, children.size())};
             DUCT_TRY(Fill(context, panel,
                           overlay.selected ? context.desc.style.surfaceSelected
                                            : context.desc.style.raised));
@@ -1498,11 +1494,11 @@ struct ContentItem {
                     context, context.desc.fonts.annotation, label, child.label,
                     selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F,
                     kFontAnnotation));
-                DUCT_TRY(TextVerticalCenter(
-                    context, context.desc.fonts.annotation,
-                    {row.x + row.width - Scaled(context, 56.0F), row.y, Scaled(context, 56.0F),
-                     row.height},
-                    child.type, context.desc.style.textMuted, 0.0F, kFontAnnotation));
+                DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
+                                            {row.x + row.width - Scaled(context, 56.0F), row.y,
+                                             Scaled(context, 56.0F), row.height},
+                                            child.type, context.desc.style.textMuted, 0.0F,
+                                            kFontAnnotation));
             }
         }
     } else {
@@ -1597,17 +1593,17 @@ struct ContentItem {
             context.scale.Value(), viewport.width - layout.contentWidth - context.scale.Value());
         const Rect scrollbarGutter{viewport.x + layout.contentWidth, viewport.y, scrollbarWidth,
                                    viewport.height};
-        DUCT_TRY_ASSIGN(auto scrollbar,
-                        editor_widgets::Scrollbar(
-                            context.dguiContext, context.canvas,
-                            {.id = {.value = "editor.asset_browser.content_scroll.thumb"},
-                             .rect = ToDguiRect(scrollbarGutter),
-                             .kind = editor_widgets::ScrollbarKind::AssetBrowser,
-                             .contentHeight = layout.contentHeight,
-                             .offset = scroll,
-                             .dragDeltaY = context.desc.input.pointerDelta.y,
-                             .scale = context.scale,
-                             .interactionEnabled = context.desc.interactionEnabled}));
+        DUCT_TRY_ASSIGN(
+            auto scrollbar,
+            editor_widgets::Scrollbar(context.dguiContext, context.canvas,
+                                      {.id = {.value = "editor.asset_browser.content_scroll.thumb"},
+                                       .rect = ToDguiRect(scrollbarGutter),
+                                       .kind = editor_widgets::ScrollbarKind::AssetBrowser,
+                                       .contentHeight = layout.contentHeight,
+                                       .offset = scroll,
+                                       .dragDeltaY = context.desc.input.pointerDelta.y,
+                                       .scale = context.scale,
+                                       .interactionEnabled = context.desc.interactionEnabled}));
         if (scrollbar.offsetChanged) {
             context.result.intents.emplace_back(
                 SetContentScrollIntent{.offset = scrollbar.offset / context.scale.Value()});
@@ -1718,13 +1714,13 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.rect,
-                                                       .availability = desc.availability,
-                                                       .titleFont = desc.fonts.body,
-                                                       .bodyFont = desc.fonts.annotation,
-                                                       .background = desc.style.canvas,
-                                                       .titleColor = desc.style.text,
-                                                       .reasonColor = desc.style.textMuted,
-                                                       .uiScale = layoutScale}));
+                                                 .availability = desc.availability,
+                                                 .titleFont = desc.fonts.body,
+                                                 .bodyFont = desc.fonts.annotation,
+                                                 .background = desc.style.canvas,
+                                                 .titleColor = desc.style.text,
+                                                 .reasonColor = desc.style.textMuted,
+                                                 .uiScale = layoutScale}));
         return Result<DrawResult>::Ok({});
     }
     DUCT_TRY(ValidateModel(desc.model));
@@ -1811,8 +1807,8 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         DUCT_TRY_ASSIGN(auto interaction,
                         Hit(context, "editor.asset_browser.sources.resize", splitter));
         if (interaction.hovered || interaction.active) {
-            DUCT_TRY(dgui::SetPointerCursorShape(dguiContext,
-                                                 dgui::PointerCursorShape::ResizeEastWest));
+            DUCT_TRY(
+                dgui::SetPointerCursorShape(dguiContext, dgui::PointerCursorShape::ResizeEastWest));
         }
         if (interaction.active) {
             const float next = std::clamp(split.effectiveSourcesWidth + desc.input.pointerDelta.x,

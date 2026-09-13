@@ -52,8 +52,9 @@ bool IsContained(const std::filesystem::path& root, const std::filesystem::path&
 
 // Reconstructs CaptureSourcePackage's digest: empty locator for the root file, then remaining
 // sidecar locators in map order. Query-only; does not recast recorded ArtifactId fields.
-[[nodiscard]] auto CurrentSourcePackageDigest(
-    std::string_view sourceFileName, const std::map<std::string, std::string>& fingerprints)
+[[nodiscard]] auto
+CurrentSourcePackageDigest(std::string_view sourceFileName,
+                           const std::map<std::string, std::string>& fingerprints)
     -> std::optional<core::Sha256Digest> {
     const auto root = fingerprints.find(std::string(sourceFileName));
     if (root == fingerprints.end()) {
@@ -199,26 +200,24 @@ void InspectSource(CatalogRecord& record, const std::filesystem::path& path) {
 
 } // namespace
 
-auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
-    -> Result<Catalog> {
+auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -> Result<Catalog> {
     DUCT_TRY(CheckCancelled(cancelled));
     if (query.projectRoot.empty() || query.contentRoot.empty() || query.maxEntries == 0) {
         return Result<Catalog>::Err(ErrorCode::InvalidPath,
-                                                "Asset query requires project and content roots",
-                                                ErrorSubsystem::Tooling);
+                                    "Asset query requires project and content roots",
+                                    ErrorSubsystem::Tooling);
     }
     std::error_code ec;
     Catalog catalog;
     catalog.projectRoot = std::filesystem::canonical(query.projectRoot, ec);
     if (ec) {
-        return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                ErrorSubsystem::Tooling);
+        return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
     }
     catalog.contentRoot = std::filesystem::canonical(query.contentRoot, ec);
     if (ec || !IsContained(catalog.projectRoot, catalog.contentRoot)) {
         return Result<Catalog>::Err(ErrorCode::InvalidPath,
-                                                "Content directory must be inside the project",
-                                                ErrorSubsystem::Tooling);
+                                    "Content directory must be inside the project",
+                                    ErrorSubsystem::Tooling);
     }
     DUCT_TRY(ValidateContainedPath(catalog.projectRoot, query.contentRoot));
     DUCT_TRY_ASSIGN(auto readSession, ReadSession::Begin(catalog.projectRoot));
@@ -227,22 +226,21 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
     std::filesystem::recursive_directory_iterator it(catalog.projectRoot, ec), end;
     if (ec) {
         return Result<Catalog>::Err(ErrorCode::PermissionDenied, ec.message(),
-                                                ErrorSubsystem::Tooling);
+                                    ErrorSubsystem::Tooling);
     }
     std::size_t visited = 0;
     while (it != end) {
         DUCT_TRY(CheckCancelled(cancelled));
         if (++visited > query.maxEntries) {
-            return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                    "Asset query exceeds entry limit",
-                                                    ErrorSubsystem::Tooling);
+            return Result<Catalog>::Err(ErrorCode::PoolExhausted, "Asset query exceeds entry limit",
+                                        ErrorSubsystem::Tooling);
         }
         const auto path = it->path();
         DUCT_TRY(ValidateContainedPath(catalog.projectRoot, path));
         const auto status = it->symlink_status(ec);
         if (ec) {
             return Result<Catalog>::Err(ErrorCode::PermissionDenied, ec.message(),
-                                                    ErrorSubsystem::Tooling);
+                                        ErrorSubsystem::Tooling);
         }
         const bool inContent =
             IsContained(catalog.contentRoot, path) && path != catalog.contentRoot;
@@ -265,7 +263,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
         it.increment(ec);
         if (ec) {
             return Result<Catalog>::Err(ErrorCode::PermissionDenied, ec.message(),
-                                                    ErrorSubsystem::Tooling);
+                                        ErrorSubsystem::Tooling);
         }
     }
     struct TrashSource {
@@ -279,25 +277,23 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
     DUCT_TRY(ValidateContainedPath(catalog.projectRoot, trashRoot));
     const bool hasTrash = std::filesystem::exists(trashRoot, ec);
     if (ec)
-        return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                ErrorSubsystem::Tooling);
+        return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
     if (hasTrash) {
         std::filesystem::directory_iterator trashIt(trashRoot, ec), trashEnd;
         if (ec)
             return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                    ErrorSubsystem::Tooling);
+                                        ErrorSubsystem::Tooling);
         while (trashIt != trashEnd) {
             DUCT_TRY(CheckCancelled(cancelled));
             if (++visited > query.maxEntries)
-                return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                        "Trash exceeds catalog limit",
-                                                        ErrorSubsystem::Tooling);
+                return Result<Catalog>::Err(ErrorCode::PoolExhausted, "Trash exceeds catalog limit",
+                                            ErrorSubsystem::Tooling);
             const auto recordPath = trashIt->path() / "record.json";
             DUCT_TRY(ValidateContainedPath(catalog.projectRoot, recordPath));
             const bool exists = std::filesystem::exists(recordPath, ec);
             if (ec)
                 return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                        ErrorSubsystem::Tooling);
+                                            ErrorSubsystem::Tooling);
             if (exists) {
                 DUCT_TRY_ASSIGN(auto id, core::ParseAssetId(trashIt->path().filename().string()));
                 DUCT_TRY_ASSIGN(auto record, LoadTrashRecord(catalog.projectRoot, id));
@@ -311,7 +307,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
             trashIt.increment(ec);
             if (ec)
                 return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                        ErrorSubsystem::Tooling);
+                                            ErrorSubsystem::Tooling);
         }
     }
     std::ranges::sort(catalog.folders);
@@ -322,9 +318,8 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
     } else {
         entries = database.Unwrap().GetEntries();
         if (entries.size() > query.maxEntries) {
-            return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                    "Asset index exceeds entry limit",
-                                                    ErrorSubsystem::Tooling);
+            return Result<Catalog>::Err(ErrorCode::PoolExhausted, "Asset index exceeds entry limit",
+                                        ErrorSubsystem::Tooling);
         }
         for (const auto& entry : entries) {
             DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(entry.sourcePath));
@@ -340,7 +335,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
         const bool ownsIdentity = std::filesystem::exists(SourceMetaPathFor(output), ec);
         if (ec) {
             return Result<Catalog>::Err(ErrorCode::PermissionDenied, ec.message(),
-                                                    ErrorSubsystem::Tooling);
+                                        ErrorSubsystem::Tooling);
         }
         if (!ownsIdentity) {
             sources.erase(output);
@@ -376,8 +371,8 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
         DUCT_TRY(CheckCancelled(cancelled));
         if (catalog.assets.size() >= query.maxEntries) {
             return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                    "Asset catalog exceeds entry limit",
-                                                    ErrorSubsystem::Tooling);
+                                        "Asset catalog exceeds entry limit",
+                                        ErrorSubsystem::Tooling);
         }
         CatalogRecord record;
         record.nativeAuthoredSource = IsNativeAuthoredSource(source);
@@ -505,8 +500,8 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
                 if (subassets.size() >=
                     query.maxEntries - std::min(query.maxEntries, catalog.assets.size())) {
                     return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                            "Asset catalog exceeds entry limit",
-                                                            ErrorSubsystem::Tooling);
+                                                "Asset catalog exceeds entry limit",
+                                                ErrorSubsystem::Tooling);
                 }
                 for (const auto& [key, id] : subassets) {
                     auto child = record;
@@ -524,8 +519,8 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
         catalog.assets.push_back(std::move(record));
         if (catalog.assets.size() > query.maxEntries) {
             return Result<Catalog>::Err(ErrorCode::PoolExhausted,
-                                                    "Asset catalog exceeds entry limit",
-                                                    ErrorSubsystem::Tooling);
+                                        "Asset catalog exceeds entry limit",
+                                        ErrorSubsystem::Tooling);
         }
     }
     for (const auto& [id, indices] : identities) {
@@ -582,19 +577,17 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
             continue;
         }
         const auto digest = currentPackageDigests.find(record.sourcePath);
-        const bool packageMatches =
-            digest != currentPackageDigests.end() && digest->second.has_value() &&
-            *digest->second == entry.sourceContentHash;
-        const bool artifactMatches =
-            packageMatches &&
-            core::DeriveArtifactId({
-                .assetId = entry.assetId,
-                .sourceContentHash = *digest->second,
-                .importerProfile = entry.importerProfile,
-                .subassetKey = entry.subassetKey,
-                .platform = entry.platform,
-                .format = entry.format,
-            }) == entry.artifactId;
+        const bool packageMatches = digest != currentPackageDigests.end() &&
+                                    digest->second.has_value() &&
+                                    *digest->second == entry.sourceContentHash;
+        const bool artifactMatches = packageMatches && core::DeriveArtifactId({
+                                                           .assetId = entry.assetId,
+                                                           .sourceContentHash = *digest->second,
+                                                           .importerProfile = entry.importerProfile,
+                                                           .subassetKey = entry.subassetKey,
+                                                           .platform = entry.platform,
+                                                           .format = entry.format,
+                                                       }) == entry.artifactId;
         if (!artifactMatches) {
             record.inputState = AssetInputState::Changed;
             record.diagnostic = "Recorded artifact does not match the current source package";

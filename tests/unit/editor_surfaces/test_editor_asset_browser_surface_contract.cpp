@@ -224,8 +224,8 @@ struct AssetBrowserFixture {
     return GImGui != nullptr && GImGui->OpenPopupStack.Size > 0;
 }
 
-[[nodiscard]] auto OpenAddCommandMenu(duct::dgui::Runtime& runtime,
-                                      AssetBrowserFixture& fixture) -> bool {
+[[nodiscard]] auto OpenAddCommandMenu(duct::dgui::Runtime& runtime, AssetBrowserFixture& fixture)
+    -> bool {
     if (DrawAssetBrowser(runtime, fixture).IsErr()) {
         return false;
     }
@@ -440,7 +440,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailab
     AssetBrowserFixture fixture;
     dgui::Runtime runtime;
     const duct::dgui::Rect rect{.min = {.x = 10.0F, .y = 10.0F},
-                                    .max = {.x = 1000.0F, .y = 400.0F}};
+                                .max = {.x = 1000.0F, .y = 400.0F}};
     duct::editor::asset_browser::Capabilities capabilities{.refresh = true};
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
     const auto toolbar = asset_browser::ComputeToolbarLayout(
@@ -508,7 +508,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, ThumbDragReturnsOwningTypedIntents) {
         .viewMode = duct::editor::asset_browser::ViewMode::List,
     };
     const duct::dgui::Rect rect{.min = {.x = 10.0F, .y = 10.0F},
-                                    .max = {.x = 1000.0F, .y = 230.0F}};
+                                .max = {.x = 1000.0F, .y = 230.0F}};
 
     dgui::test::QueueMousePosition(235.0F, 70.0F);
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, {}, &model).IsOk());
@@ -663,7 +663,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
     asset_browser::UiState filterOpen;
     filterOpen.openMenu = asset_browser::Menu::Filter;
     const duct::dgui::Rect rect{.min = {.x = 10.0F, .y = 10.0F},
-                                    .max = {.x = 1000.0F, .y = 400.0F}};
+                                .max = {.x = 1000.0F, .y = 400.0F}};
     asset_browser::Model model{
         .folders = kFolders,
         .currentFolderId = "meshes",
@@ -754,8 +754,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, NativeDragDeliversOwnedAssetIdentityE
     AssetBrowserFixture fixture;
     dgui::Runtime runtime;
     auto rows = kAssets;
-    const AssetDragPayload expected{core::GenerateProjectIdV4(), 17,
-                                          core::GenerateAssetIdV4()};
+    const AssetDragPayload expected{core::GenerateProjectIdV4(), 17, core::GenerateAssetIdV4()};
     rows[0].dragPayload = expected;
     asset_browser::Model model{.folders = kFolders, .assets = rows, .currentFolderId = "meshes"};
     std::optional<dgui::DragDropPayload> delivered;

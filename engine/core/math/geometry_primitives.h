@@ -29,7 +29,9 @@ namespace detail {
 }
 
 // Work in the cone's axial/radial cross-section, then lift the result back to 3D.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: (startAxis, startRadius, endAxis, endRadius, pointAxis, pointRadius) are positional pairs; swapping axis/radius within a pair would be a semantic error, not a type error
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: (startAxis, startRadius, endAxis,
+// endRadius, pointAxis, pointRadius) are positional pairs; swapping axis/radius within a pair would
+// be a semantic error, not a type error
 inline void ClosestPointOnSegment2D(float startAxis, float startRadius, float endAxis,
                                     float endRadius, float pointAxis, float pointRadius,
                                     float& resultAxis, float& resultRadius) {

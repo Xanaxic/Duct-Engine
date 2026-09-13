@@ -13,8 +13,8 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto FontForRole(const ui_theme::RuntimeTokens& tokens,
-                               ui_theme::FontRole role) -> Result<ui_theme::FontBinding> {
+[[nodiscard]] auto FontForRole(const ui_theme::RuntimeTokens& tokens, ui_theme::FontRole role)
+    -> Result<ui_theme::FontBinding> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= tokens.fonts.size()) {
         return Result<ui_theme::FontBinding>::Err(
@@ -29,8 +29,8 @@ namespace {
     return Result<ui_theme::FontBinding>::Ok(value);
 }
 
-[[nodiscard]] auto BuildStyle(const ProductStyleSheetDesc& desc,
-                              std::uint64_t styleGeneration) -> Result<ProductResolvedStyle> {
+[[nodiscard]] auto BuildStyle(const ProductStyleSheetDesc& desc, std::uint64_t styleGeneration)
+    -> Result<ProductResolvedStyle> {
     if (desc.theme == nullptr || desc.theme->Current() == nullptr || desc.theme->Revision() == 0 ||
         desc.dpiGeneration == 0 || styleGeneration == 0) {
         return Result<ProductResolvedStyle>::Err(
@@ -78,8 +78,7 @@ namespace {
 
 } // namespace
 
-auto ProductResolvedStyle::Color(ui_theme::ColorRole role) const
-    -> Result<dgui::Color> {
+auto ProductResolvedStyle::Color(ui_theme::ColorRole role) const -> Result<dgui::Color> {
     const auto index = static_cast<std::size_t>(role);
     if (index >= colors.size()) {
         return Result<dgui::Color>::Err(
@@ -118,8 +117,7 @@ auto ProductStyleSheet::Resolve(const ProductStyleSheetDesc& desc)
         .dpiGeneration = desc.dpiGeneration,
     };
     if (hasValue_ && requested == key_) {
-        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Ok(
-            std::cref(style_));
+        return Result<std::reference_wrapper<const ProductResolvedStyle>>::Ok(std::cref(style_));
     }
     if (style_.styleGeneration == std::numeric_limits<std::uint64_t>::max()) {
         return Result<std::reference_wrapper<const ProductResolvedStyle>>::Err(

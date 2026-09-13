@@ -100,8 +100,7 @@ struct ResolvedSearchStyle {
 
 [[nodiscard]] auto ValidateDesc(const SearchFieldDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SearchField requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "SearchField requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
@@ -109,10 +108,8 @@ struct ResolvedSearchStyle {
                                  "SearchField requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != SearchFieldKind::Hierarchy &&
-        desc.kind != SearchFieldKind::AssetBrowser &&
-        desc.kind != SearchFieldKind::WorkTray &&
-        desc.kind != SearchFieldKind::ProjectManager) {
+    if (desc.kind != SearchFieldKind::Hierarchy && desc.kind != SearchFieldKind::AssetBrowser &&
+        desc.kind != SearchFieldKind::WorkTray && desc.kind != SearchFieldKind::ProjectManager) {
         return Result<void>::Err(ErrorCode::InvalidData, "SearchField kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -133,13 +130,11 @@ struct ResolvedSearchStyle {
                                      ErrorSubsystem::Editor);
         }
     } else if (desc.buffer == nullptr || desc.bufferSize == 0 || desc.value != nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SearchField requires a writable buffer",
+        return Result<void>::Err(ErrorCode::InvalidData, "SearchField requires a writable buffer",
                                  ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.font) >= ui_theme::kFontRoleCount) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SearchField font role is out of range",
+        return Result<void>::Err(ErrorCode::InvalidData, "SearchField font role is out of range",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -254,8 +249,8 @@ struct ResolvedSearchStyle {
 
 } // namespace
 
-auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
-                     const SearchFieldDesc& desc) -> Result<SearchFieldResult> {
+auto SearchField(const dgui::Context& context, dgui::Canvas& canvas, const SearchFieldDesc& desc)
+    -> Result<SearchFieldResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<SearchFieldResult>::Err(
@@ -277,26 +272,26 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
     DUCT_TRY_ASSIGN(
         auto inputStyle,
         dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::TransparentInput,
-                                              .padding = padding,
-                                              .firstColor = recipe.filledChrome ? style.overlay : 0,
-                                              .secondColor = recipe.insetInput ? style.text : 0,
-                                              .thirdColor = recipe.insetInput ? style.muted : 0}));
+                                          .padding = padding,
+                                          .firstColor = recipe.filledChrome ? style.overlay : 0,
+                                          .secondColor = recipe.insetInput ? style.text : 0,
+                                          .thirdColor = recipe.insetInput ? style.muted : 0}));
     const float width =
         recipe.filledChrome ? desc.rect.Width() - Scale(desc, 50.0F) : input.Width();
     const std::string_view nativePlaceholder =
         recipe.nativePlaceholder ? desc.placeholder : std::string_view{};
     Result<dgui::TextInputResult> drawn =
         UsesStringValue(desc.kind) ? dgui::TextInput(context, {.id = desc.id,
-                                                                .placeholder = nativePlaceholder,
-                                                                .value = desc.value,
-                                                                .font = desc.font,
-                                                                .width = width})
-                                    : dgui::TextInput(context, {.id = desc.id,
-                                                                .placeholder = nativePlaceholder,
-                                                                .buffer = desc.buffer,
-                                                                .bufferSize = desc.bufferSize,
-                                                                .font = desc.font,
-                                                                .width = width});
+                                                               .placeholder = nativePlaceholder,
+                                                               .value = desc.value,
+                                                               .font = desc.font,
+                                                               .width = width})
+                                   : dgui::TextInput(context, {.id = desc.id,
+                                                               .placeholder = nativePlaceholder,
+                                                               .buffer = desc.buffer,
+                                                               .bufferSize = desc.bufferSize,
+                                                               .font = desc.font,
+                                                               .width = width});
     if (drawn.IsErr()) {
         return Result<SearchFieldResult>::Err(std::move(drawn).TakeError());
     }

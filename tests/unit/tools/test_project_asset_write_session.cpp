@@ -5,9 +5,9 @@
 
 #include <array>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
-#include <gtest/gtest.h>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -35,10 +35,9 @@ std::string ReadText(const std::filesystem::path& path) {
 
 #if defined(_WIN32)
 [[nodiscard]] auto DirectoryIdentityForTest(const std::filesystem::path& path) -> std::string {
-    const auto handle =
-        CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    const auto handle = CreateFileW(
+        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
         return {};
     BY_HANDLE_FILE_INFORMATION information{};
@@ -282,9 +281,8 @@ TEST_F(ProjectAssetWriteSessionTest, CaseOnlyFilenameChangePublishesRequestedSpe
     ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.glb"), "source").IsOk());
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
-    const std::array updates{
-        FileUpdate{"Content/Mesh.glb", Bytes("source"), "Content/mesh.glb",
-                               core::FormatSha256Hex(core::Sha256(Bytes("source")))}};
+    const std::array updates{FileUpdate{"Content/Mesh.glb", Bytes("source"), "Content/mesh.glb",
+                                        core::FormatSha256Hex(core::Sha256(Bytes("source")))}};
     const std::atomic_bool cancelled = false;
     auto committed = acquired.Unwrap()->Commit(updates, cancelled);
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
@@ -294,7 +292,8 @@ TEST_F(ProjectAssetWriteSessionTest, CaseOnlyFilenameChangePublishesRequestedSpe
 
 TEST_F(ProjectAssetWriteSessionTest, CaseOnlyDirectoryRelocationPublishesRequestedSpelling) {
     ASSERT_TRUE(std::filesystem::create_directories(directory->Subpath("Content/models")));
-    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/models/keep.txt"), "keep").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/models/keep.txt"), "keep").IsOk());
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
     const std::atomic_bool cancelled = false;
@@ -316,11 +315,12 @@ TEST_F(ProjectAssetWriteSessionTest, CaseOnlyDirectoryRelocationRecoversFromInte
     ASSERT_FALSE(identity.empty());
     const auto intermediate = directory->Subpath("Content/rename-" + operation);
     std::filesystem::rename(directory->Subpath("Content/models"), intermediate);
-    const auto journal = std::string(R"({"schemaVersion":3,"operation":")") + operation +
-                         R"(","committed":false,"files":[],"directories":[],"newDirectories":[],)" +
-                         R"("relocation":{"source":"Content/models","destination":"Content/Models",)" +
-                         R"("identity":")" + identity + R"(","intermediate":"Content/rename-)" +
-                         operation + R"("}})";
+    const auto journal =
+        std::string(R"({"schemaVersion":3,"operation":")") + operation +
+        R"(","committed":false,"files":[],"directories":[],"newDirectories":[],)" +
+        R"("relocation":{"source":"Content/models","destination":"Content/Models",)" +
+        R"("identity":")" + identity + R"(","intermediate":"Content/rename-)" + operation +
+        R"("}})";
     ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
                     .IsOk());
     writer.reset();
@@ -413,8 +413,7 @@ TEST_F(ProjectAssetWriteSessionTest, ReopenRestoresInterruptedFolderRelocation) 
     const auto journal =
         std::string(R"({"schemaVersion":2,"operation":")") + staging.filename().string() +
         R"(","committed":false,"files":[{"path":"Content/Models/keep.txt","beforeHash":"","afterHash":")" +
-        hash +
-        R"("},{"path":"Content/Meshes/keep.txt","beforeHash":")" + hash +
+        hash + R"("},{"path":"Content/Meshes/keep.txt","beforeHash":")" + hash +
         R"(","afterHash":""}],"newDirectories":["Content/Models"],"directories":["Content/Models"]})";
     ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
                     .IsOk());
@@ -449,7 +448,8 @@ TEST_F(ProjectAssetWriteSessionTest, RejectsACompetingDestinationInsteadOfReplac
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
     const std::array updates{FileUpdate{"Content/scene.ductscene", Bytes("prepared")}};
-    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/scene.ductscene"), "external").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/scene.ductscene"), "external").IsOk());
     const std::atomic_bool cancelled = false;
     EXPECT_TRUE(acquired.Unwrap()->Commit(updates, cancelled).IsErr());
     EXPECT_EQ(ReadText(directory->Subpath("Content/scene.ductscene")), "external");
@@ -459,66 +459,77 @@ TEST_F(ProjectAssetWriteSessionTest, RelocatesTheDirectoryWithItsLatestSourceByt
     ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/main"), "first").IsOk());
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
-    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/main"), "latest").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/main"), "latest").IsOk());
     const std::atomic_bool cancelled = false;
-    auto committed = acquired.Unwrap()->Commit({}, cancelled, {},
-        DirectoryRelocation{"Content/Scenes", "Content/Worlds"});
+    auto committed = acquired.Unwrap()->Commit(
+        {}, cancelled, {}, DirectoryRelocation{"Content/Scenes", "Content/Worlds"});
     ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
     EXPECT_EQ(ReadText(directory->Subpath("Content/Worlds/main")), "latest");
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Scenes")));
 }
 
 class ProjectAssetRelocationRecoveryTest : public ProjectAssetWriteSessionTest,
-    public testing::WithParamInterface<CommitStage> {};
+                                           public testing::WithParamInterface<CommitStage> {};
 
 TEST_P(ProjectAssetRelocationRecoveryTest, RestoresTheTransactionAtEveryPublicationBoundary) {
-    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/meta"), "before").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/meta"), "before").IsOk());
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
     auto writer = std::move(acquired).Unwrap();
-    const std::array updates{FileUpdate{"Content/Worlds/meta", Bytes("after"), {},
-                               core::FormatSha256Hex(core::Sha256(Bytes("before")))}};
+    const std::array updates{FileUpdate{"Content/Worlds/meta",
+                                        Bytes("after"),
+                                        {},
+                                        core::FormatSha256Hex(core::Sha256(Bytes("before")))}};
     const std::atomic_bool cancelled = false;
     const auto interrupt = [stage = GetParam()](CommitStage current, std::size_t) {
         if (stage == current)
             throw std::runtime_error("publication interrupted");
     };
     EXPECT_THROW((void)writer->Commit(updates, cancelled, {},
-        DirectoryRelocation{"Content/Scenes", "Content/Worlds"}, interrupt),
-        std::runtime_error);
+                                      DirectoryRelocation{"Content/Scenes", "Content/Worlds"},
+                                      interrupt),
+                 std::runtime_error);
     writer.reset();
     auto recovered = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
     const bool committed = GetParam() == CommitStage::CommitMarked;
-    EXPECT_EQ(ReadText(directory->Subpath(committed ? "Content/Worlds/meta" : "Content/Scenes/meta")),
-              committed ? "after" : "before");
-    EXPECT_FALSE(std::filesystem::exists(directory->Subpath(
-        committed ? "Content/Scenes" : "Content/Worlds")));
+    EXPECT_EQ(
+        ReadText(directory->Subpath(committed ? "Content/Worlds/meta" : "Content/Scenes/meta")),
+        committed ? "after" : "before");
+    EXPECT_FALSE(std::filesystem::exists(
+        directory->Subpath(committed ? "Content/Scenes" : "Content/Worlds")));
 }
 
 INSTANTIATE_TEST_SUITE_P(Publication, ProjectAssetRelocationRecoveryTest,
-    testing::Values(CommitStage::JournalPrepared,
-                    CommitStage::DirectoryRelocated,
-                    CommitStage::FilePublished,
-                    CommitStage::CommitMarked));
+                         testing::Values(CommitStage::JournalPrepared,
+                                         CommitStage::DirectoryRelocated,
+                                         CommitStage::FilePublished, CommitStage::CommitMarked));
 
 TEST_F(ProjectAssetWriteSessionTest, RecoveryPreservesExternalEditsInARelocatedDirectory) {
-    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/meta"), "before").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(directory->Subpath("Content/Scenes/meta"), "before").IsOk());
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
     auto writer = std::move(acquired).Unwrap();
-    const std::array updates{FileUpdate{"Content/Worlds/meta", Bytes("after"), {},
-                               core::FormatSha256Hex(core::Sha256(Bytes("before")))}};
+    const std::array updates{FileUpdate{"Content/Worlds/meta",
+                                        Bytes("after"),
+                                        {},
+                                        core::FormatSha256Hex(core::Sha256(Bytes("before")))}};
     const std::atomic_bool cancelled = false;
     const auto interrupt = [&](CommitStage current, std::size_t) {
         if (current == CommitStage::FilePublished) {
-            ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/Worlds/meta"), "external").IsOk());
+            ASSERT_TRUE(
+                io::WriteTextFileAtomic(directory->Subpath("Content/Worlds/meta"), "external")
+                    .IsOk());
             throw std::runtime_error("publication interrupted");
         }
     };
     EXPECT_THROW((void)writer->Commit(updates, cancelled, {},
-        DirectoryRelocation{"Content/Scenes", "Content/Worlds"}, interrupt),
-        std::runtime_error);
+                                      DirectoryRelocation{"Content/Scenes", "Content/Worlds"},
+                                      interrupt),
+                 std::runtime_error);
     writer.reset();
     EXPECT_TRUE(WriteSession::Begin(directory->Path()).IsErr());
     EXPECT_EQ(ReadText(directory->Subpath("Content/Worlds/meta")), "external");

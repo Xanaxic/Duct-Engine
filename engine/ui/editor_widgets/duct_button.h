@@ -74,6 +74,6 @@ struct ButtonResult {
 /// modal footer, dialog style sheet, Asset toolbar, Console/Output toolbar, Workspace Empty, and
 /// modal header close. dgui::Button remains the ImGui-layout primitive, not this owner.
 [[nodiscard]] auto Button(const dgui::Context& context, dgui::Canvas& canvas,
-                              const ButtonDesc& desc) -> Result<ButtonResult>;
+                          const ButtonDesc& desc) -> Result<ButtonResult>;
 
 } // namespace duct::editor_widgets

@@ -19,7 +19,7 @@ inline constexpr std::size_t kLoopbackQueueCapacity = 1024;
 // A packet received from the transport. Owns its bytes (copied on enqueue), so
 // its lifetime is independent of whatever buffer the sender passed.
 struct ReceivedPacket {
-    ConnectionId from;  // local routing metadata — NOT from the wire payload
+    ConnectionId from; // local routing metadata — NOT from the wire payload
     ChannelId channel;
     std::vector<std::byte> bytes;
 };

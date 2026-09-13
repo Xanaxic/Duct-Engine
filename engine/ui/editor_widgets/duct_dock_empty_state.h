@@ -63,8 +63,7 @@ struct DockEmptyStateResult {
     -> Result<DockEmptyStateStyle>;
 [[nodiscard]] auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc)
     -> Result<DockEmptyStateLayout>;
-[[nodiscard]] auto DrawDockEmptyState(dgui::Canvas& canvas,
-                                          const DockEmptyStateDesc& desc)
+[[nodiscard]] auto DrawDockEmptyState(dgui::Canvas& canvas, const DockEmptyStateDesc& desc)
     -> Result<DockEmptyStateResult>;
 
 } // namespace duct::editor_widgets

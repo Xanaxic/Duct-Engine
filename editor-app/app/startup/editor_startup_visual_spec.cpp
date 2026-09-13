@@ -9,9 +9,9 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] constexpr auto Typography(float fontSize, float minimumFontSize,
-                                        startup_presentation::TextAlignment alignment =
-                                            startup_presentation::TextAlignment::Leading)
+[[nodiscard]] constexpr auto Typography(
+    float fontSize, float minimumFontSize,
+    startup_presentation::TextAlignment alignment = startup_presentation::TextAlignment::Leading)
     -> startup_presentation::DipTypography {
     return startup_presentation::DipTypography{
         .fontSize = fontSize,

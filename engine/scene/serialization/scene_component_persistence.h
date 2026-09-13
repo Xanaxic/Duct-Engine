@@ -33,13 +33,13 @@ enum class ComponentPersistence : std::uint8_t {
 
 using ComponentHasFn = bool (*)(const duct::ecs::World& world, duct::ecs::EntityHandle entity);
 using ComponentWritePayloadFn = duct::Result<void> (*)(const duct::ecs::World& world,
-                                                            duct::ecs::EntityHandle entity,
-                                                            duct::core::TypeRegistry& registry,
-                                                            std::vector<std::byte>& outPayload);
+                                                       duct::ecs::EntityHandle entity,
+                                                       duct::core::TypeRegistry& registry,
+                                                       std::vector<std::byte>& outPayload);
 using ComponentReadPayloadFn = duct::Result<void> (*)(duct::ecs::World& world,
-                                                           duct::ecs::EntityHandle entity,
-                                                           duct::core::TypeRegistry& registry,
-                                                           std::span<const std::byte> payload);
+                                                      duct::ecs::EntityHandle entity,
+                                                      duct::core::TypeRegistry& registry,
+                                                      std::span<const std::byte> payload);
 
 struct ComponentPersistenceEntry {
     std::uint64_t typeHash = 0;
@@ -57,7 +57,7 @@ struct ComponentPersistenceEntry {
 /// against the registry (0 means "take the registry value"). Re-registering an
 /// identical entry is Ok; a different one is Err(AlreadyExists).
 [[nodiscard]] auto RegisterComponentPersistence(ComponentPersistenceEntry entry,
-                                                     duct::core::TypeRegistry& registry)
+                                                duct::core::TypeRegistry& registry)
     -> duct::Result<void>;
 
 /// Registers reflection metadata (idempotent) plus classification entries for

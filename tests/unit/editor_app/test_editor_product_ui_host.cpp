@@ -256,8 +256,7 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
     ASSERT_TRUE(bootstrapWriter.BeginGate(bootstrapSegment[0].id).IsOk());
     ASSERT_TRUE(bootstrapWriter.CompleteGate().IsOk());
 
-    auto applicationWriterResult =
-        transaction->CreateGateWriter(duct::app::CreateStartupGates());
+    auto applicationWriterResult = transaction->CreateGateWriter(duct::app::CreateStartupGates());
     ASSERT_TRUE(applicationWriterResult.IsOk()) << applicationWriterResult.GetError().Message();
     auto applicationWriter = std::move(applicationWriterResult).Unwrap();
     for (const auto& gate : duct::app::CreateStartupGates()) {

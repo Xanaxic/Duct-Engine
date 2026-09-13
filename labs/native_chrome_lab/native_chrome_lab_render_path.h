@@ -20,8 +20,7 @@ struct Options {
     bool dpiWarning = false;
 };
 
-[[nodiscard]] auto ToWindowChromeMode(ChromeMode mode) noexcept
-    -> platform::WindowChromeMode;
+[[nodiscard]] auto ToWindowChromeMode(ChromeMode mode) noexcept -> platform::WindowChromeMode;
 [[nodiscard]] auto ToString(ChromeMode mode) noexcept -> std::string_view;
 
 class RenderPath final : public app::IRenderPath {
@@ -33,8 +32,7 @@ class RenderPath final : public app::IRenderPath {
     auto operator=(const RenderPath&) -> RenderPath& = delete;
 
     [[nodiscard]] static auto Create(app::EngineContext& context, const std::string& shaderDir,
-                                     const Options& options)
-        -> Result<std::unique_ptr<RenderPath>>;
+                                     const Options& options) -> Result<std::unique_ptr<RenderPath>>;
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     [[nodiscard]] auto Tick(app::EngineContext& engine) -> Result<void> override;

@@ -19,11 +19,9 @@ template <typename Value> [[nodiscard]] auto InvalidState(std::string message) -
     return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] constexpr auto CapabilitiesAreKnown(PaneCapabilities capabilities) noexcept
-    -> bool {
+[[nodiscard]] constexpr auto CapabilitiesAreKnown(PaneCapabilities capabilities) noexcept -> bool {
     constexpr auto knownCapabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
-                                       PaneCapabilities::Split |
-                                       PaneCapabilities::Float;
+                                       PaneCapabilities::Split | PaneCapabilities::Float;
     const auto unknownBits =
         static_cast<std::uint8_t>(capabilities) &
         static_cast<std::uint8_t>(~static_cast<std::uint8_t>(knownCapabilities));

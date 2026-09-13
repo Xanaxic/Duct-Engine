@@ -19,8 +19,7 @@ namespace {
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Card requires finite non-empty geometry",
+        return Result<void>::Err(ErrorCode::InvalidData, "Card requires finite non-empty geometry",
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind != CardKind::ProjectManagerTemplate) {
@@ -29,8 +28,7 @@ namespace {
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Card requires a positive finite scale",
+        return Result<void>::Err(ErrorCode::InvalidData, "Card requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -44,8 +42,8 @@ auto Card(const dgui::Context& context, dgui::Canvas& canvas, const CardDesc& de
     DUCT_TRY(detail::ValidateContext(context, "Card"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<CardResult>::Err(ErrorCode::InvalidData,
-                                           "Card requires a canvas from the active DGUI frame",
-                                           ErrorSubsystem::Editor);
+                                       "Card requires a canvas from the active DGUI frame",
+                                       ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(

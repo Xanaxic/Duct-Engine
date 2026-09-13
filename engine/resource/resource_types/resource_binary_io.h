@@ -44,8 +44,7 @@ inline void WriteFloat4LE(std::vector<std::byte>& out, const duct::math::float4&
 }
 
 [[nodiscard]] inline auto ReadU32LE(const std::byte* data) noexcept -> std::uint32_t {
-    return static_cast<std::uint32_t>(data[0]) |
-           (static_cast<std::uint32_t>(data[1]) << 8U) |
+    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8U) |
            (static_cast<std::uint32_t>(data[2]) << 16U) |
            (static_cast<std::uint32_t>(data[3]) << 24U);
 }

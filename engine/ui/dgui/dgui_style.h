@@ -63,8 +63,7 @@ enum class TextRole : std::uint8_t {
     OnAccent,
 };
 
-inline constexpr std::size_t kTextRoleCount =
-    static_cast<std::size_t>(TextRole::OnAccent) + 1;
+inline constexpr std::size_t kTextRoleCount = static_cast<std::size_t>(TextRole::OnAccent) + 1;
 
 struct Metrics {
     float grid = 0.0F;
@@ -96,7 +95,6 @@ struct Style {
     Metrics metrics{};
 };
 
-[[nodiscard]] auto ResolveStyle(const ui_theme::RuntimeStore& theme)
-    -> Result<Style>;
+[[nodiscard]] auto ResolveStyle(const ui_theme::RuntimeStore& theme) -> Result<Style>;
 
 } // namespace duct::dgui

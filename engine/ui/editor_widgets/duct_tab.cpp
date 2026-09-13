@@ -50,8 +50,7 @@ struct TabRecipe {
 }
 
 [[nodiscard]] auto RecipeFor(const TabDesc& desc,
-                             const std::optional<PaneTabStyle>& paneStyle) noexcept
-    -> TabRecipe {
+                             const std::optional<PaneTabStyle>& paneStyle) noexcept -> TabRecipe {
     if (desc.kind == TabKind::Workspace) {
         return {
             .fillIdle = true,
@@ -128,8 +127,8 @@ struct TabRecipe {
     return recipe.metricsAreResolved ? value : Scale(desc, value);
 }
 
-[[nodiscard]] auto DrawTabFill(dgui::Canvas& canvas, const TabDesc& desc,
-                               const TabRecipe& recipe, dgui::Color color) -> Result<void> {
+[[nodiscard]] auto DrawTabFill(dgui::Canvas& canvas, const TabDesc& desc, const TabRecipe& recipe,
+                               dgui::Color color) -> Result<void> {
     const float rounding = ResolveRecipeMetric(desc, recipe, recipe.rounding);
     return canvas.AddRectFilled(desc.rect.min, desc.rect.max, color, rounding,
                                 recipe.roundedCorners);
@@ -142,8 +141,7 @@ struct TabRecipe {
 
 [[nodiscard]] auto FillFor(const TabRecipe& recipe, const TabDesc& desc,
                            dgui::ButtonInteractionState state, dgui::Color selected,
-                           dgui::Color hover, dgui::Color idle)
-    -> std::optional<dgui::Color> {
+                           dgui::Color hover, dgui::Color idle) -> std::optional<dgui::Color> {
     if (desc.selected) {
         return selected;
     }
@@ -158,8 +156,7 @@ struct TabRecipe {
 }
 
 [[nodiscard]] auto TextRole(const TabRecipe& recipe, const TabDesc& desc,
-                            const dgui::InteractionResult& interaction)
-    -> ui_theme::ColorRole {
+                            const dgui::InteractionResult& interaction) -> ui_theme::ColorRole {
     if (desc.disabled || desc.ghost) {
         return ui_theme::ColorRole::TextDisabled;
     }
@@ -178,8 +175,8 @@ auto Tab(const dgui::Context& context, dgui::Canvas& canvas, const TabDesc& desc
     DUCT_TRY(detail::ValidateContext(context, "Tab"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<TabResult>::Err(ErrorCode::InvalidData,
-                                          "Tab requires a canvas from the active DGUI frame",
-                                          ErrorSubsystem::Editor);
+                                      "Tab requires a canvas from the active DGUI frame",
+                                      ErrorSubsystem::Editor);
     }
     if (desc.icon.has_value()) {
         DUCT_TRY(detail::ValidateIconRole(context, *desc.icon, "Tab"));

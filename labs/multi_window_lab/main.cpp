@@ -109,13 +109,11 @@ void PrintUsage() {
         args.options.mode != duct::multi_window_lab::Mode::Scripted) {
         args.valid = false;
     }
-    if (args.cyclesSpecified &&
-        args.options.mode != duct::multi_window_lab::Mode::Scripted) {
+    if (args.cyclesSpecified && args.options.mode != duct::multi_window_lab::Mode::Scripted) {
         args.valid = false;
     }
     if (args.options.mode == duct::multi_window_lab::Mode::Scripted &&
-        args.options.initialFailureInjection !=
-            duct::multi_window_lab::FailureInjection::None) {
+        args.options.initialFailureInjection != duct::multi_window_lab::FailureInjection::None) {
         args.valid = false;
     }
     return args;

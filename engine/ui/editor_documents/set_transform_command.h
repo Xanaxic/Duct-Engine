@@ -15,8 +15,7 @@ class SetTransformCommand final : public editor_framework::ICommand {
                         scene::Transform after);
 
     [[nodiscard]] auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
-    [[nodiscard]] auto Revert(editor_framework::ICommandContext& ctx)
-        -> Result<void> override;
+    [[nodiscard]] auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
     [[nodiscard]] auto Label() const -> std::string_view override;
 
   private:

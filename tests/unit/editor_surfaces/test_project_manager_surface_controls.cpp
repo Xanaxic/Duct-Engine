@@ -42,8 +42,7 @@ constexpr auto MakeGeneratedTestAtlases() {
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 [[nodiscard]] auto InterRegularFontPath() -> std::string {
-    return (std::filesystem::path{DUCT_REPO_ROOT} /
-            "resources/engine/ui/fonts/Inter-Regular.ttf")
+    return (std::filesystem::path{DUCT_REPO_ROOT} / "resources/engine/ui/fonts/Inter-Regular.ttf")
         .string();
 }
 
@@ -312,8 +311,8 @@ TEST(ProjectManagerControls, NavigationPropagatesCenteredLayoutRootErrorWhenLabe
                      });
     };
 
-    auto result = DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime,
-                                                                                    fixture, draw);
+    auto result =
+        DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime, fixture, draw);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -345,8 +344,8 @@ TEST(ProjectManagerControls, NavigationPropagatesVerticalLayoutRootErrorWhenHeig
                      });
     };
 
-    auto result = DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime,
-                                                                                    fixture, draw);
+    auto result =
+        DrawControlFrame<duct::editor::project_manager::NavigationResult>(runtime, fixture, draw);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);

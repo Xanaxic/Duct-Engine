@@ -41,16 +41,12 @@ enum class ModifierFlag : std::uint8_t {
     Gui = 1 << 3, // Cmd on macOS, Win on Windows
 };
 
-[[nodiscard]] constexpr auto operator|(ModifierFlag a, ModifierFlag b) noexcept
-    -> ModifierFlag {
-    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) |
-                                           static_cast<std::uint8_t>(b));
+[[nodiscard]] constexpr auto operator|(ModifierFlag a, ModifierFlag b) noexcept -> ModifierFlag {
+    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) | static_cast<std::uint8_t>(b));
 }
 
-[[nodiscard]] constexpr auto operator&(ModifierFlag a, ModifierFlag b) noexcept
-    -> ModifierFlag {
-    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) &
-                                           static_cast<std::uint8_t>(b));
+[[nodiscard]] constexpr auto operator&(ModifierFlag a, ModifierFlag b) noexcept -> ModifierFlag {
+    return static_cast<ModifierFlag>(static_cast<std::uint8_t>(a) & static_cast<std::uint8_t>(b));
 }
 
 /// A chord: trigger + required modifiers + optional held-mouse-button gate.

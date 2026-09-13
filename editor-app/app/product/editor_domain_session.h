@@ -75,18 +75,15 @@ class DomainSession final {
     [[nodiscard]] auto IsFrameActive() const noexcept -> bool;
 
     [[nodiscard]] auto ResolveInput(const platform::Input& input,
-                                          const InputOwnershipFacts& ownership,
-                                          bool viewportHovered, bool imguiWantsTextInput)
-        -> Result<void>;
+                                    const InputOwnershipFacts& ownership, bool viewportHovered,
+                                    bool imguiWantsTextInput) -> Result<void>;
     [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
         -> Result<void>;
-    [[nodiscard]] auto DrawViewportOverlay(dgui::Canvas& canvas,
-                                           const dgui::Context& dguiContext,
+    [[nodiscard]] auto DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                            const editor_widgets::ViewportRect& viewportRect,
                                            float dpiScale, float deltaSeconds,
                                            GizmoOwnerFacts ownerFacts) -> Result<void>;
-    [[nodiscard]] auto
-    ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
+    [[nodiscard]] auto ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
 
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
@@ -95,15 +92,14 @@ class DomainSession final {
         -> Result<void>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
-    [[nodiscard]] auto Reflection() const noexcept
-        -> const editor_framework::ReflectionContext*;
+    [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;
     [[nodiscard]] auto EditContext() noexcept -> editor_framework::EditContext&;
     [[nodiscard]] auto EditContext() const noexcept -> const editor_framework::EditContext&;
     [[nodiscard]] auto Documents() noexcept -> editor_framework::DocumentRegistry&;
-    [[nodiscard]] auto Documents() const noexcept
-        -> const editor_framework::DocumentRegistry&;
+    [[nodiscard]] auto Documents() const noexcept -> const editor_framework::DocumentRegistry&;
     [[nodiscard]] auto DocumentController() noexcept -> ::duct::editor::DocumentController&;
-    [[nodiscard]] auto DocumentController() const noexcept -> const ::duct::editor::DocumentController&;
+    [[nodiscard]] auto DocumentController() const noexcept
+        -> const ::duct::editor::DocumentController&;
     [[nodiscard]] auto ProjectAssets() noexcept -> ::duct::editor::ProjectAssets&;
     [[nodiscard]] auto ProjectAssets() const noexcept -> const ::duct::editor::ProjectAssets&;
     [[nodiscard]] auto ProjectSession() noexcept -> ::duct::editor::ProjectSession&;

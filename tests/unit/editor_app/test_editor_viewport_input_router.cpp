@@ -87,8 +87,7 @@ TEST(EditorViewportInputRouter, PrimaryPressAssignsKeyboardOwnershipFromItsFinal
     EXPECT_FALSE(*uiOwned);
 
     auto outside = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = SceneViewportEventTarget::None},
-        {.route = ViewportInputRoute::Engine});
+        press, {.target = SceneViewportEventTarget::None}, {.route = ViewportInputRoute::Engine});
     ASSERT_TRUE(outside.has_value());
     EXPECT_FALSE(*outside);
 }

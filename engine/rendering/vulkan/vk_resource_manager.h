@@ -72,8 +72,7 @@ class ResourceManager {
         -> Result<BackingBlockHandle>;
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept;
     [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle>;
-    [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc)
-        -> Result<TextureHandle>;
+    [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle>;
     [[nodiscard]] auto GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buffer>>;
     [[nodiscard]] auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>;
     [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,

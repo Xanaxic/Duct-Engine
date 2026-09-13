@@ -1536,8 +1536,7 @@ TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExec
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.culling.size(), 3U);
     EXPECT_EQ(plan.culling[0].reason, duct::frame_graph::PassCullReason::UnusedOutputs);
-    EXPECT_EQ(plan.culling[1].reason,
-              duct::frame_graph::PassCullReason::ExplicitSideEffect);
+    EXPECT_EQ(plan.culling[1].reason, duct::frame_graph::PassCullReason::ExplicitSideEffect);
     EXPECT_EQ(plan.culling[2].reason, duct::frame_graph::PassCullReason::PresentOutput);
     ASSERT_EQ(plan.execution.passes.size(), 2U);
 

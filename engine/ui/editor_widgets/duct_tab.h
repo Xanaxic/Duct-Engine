@@ -42,7 +42,7 @@ struct TabResult {
 /// Basic label tabs match Hierarchy; Basic icon tabs match Work Tray; Pane tabs use compact rounded
 /// chrome; Workspace keeps idle fill and selected accents. Drag, overflow, dirty, and context menu
 /// stay on their owning composition or Workspace strip.
-[[nodiscard]] auto Tab(const dgui::Context& context, dgui::Canvas& canvas,
-                           const TabDesc& desc) -> Result<TabResult>;
+[[nodiscard]] auto Tab(const dgui::Context& context, dgui::Canvas& canvas, const TabDesc& desc)
+    -> Result<TabResult>;
 
 } // namespace duct::editor_widgets

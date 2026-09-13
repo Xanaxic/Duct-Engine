@@ -10,8 +10,8 @@ using duct::rhi::PresentMode;
 using duct::rhi::d3d12::ResolvePresentationBufferCount;
 using duct::rhi::d3d12::ResolvePresentationMode;
 using duct::rhi::d3d12::detail::ClassifyPresentResult;
-using duct::rhi::d3d12::detail::PresentDisposition;
 using duct::rhi::d3d12::detail::PresentationRetirementState;
+using duct::rhi::d3d12::detail::PresentDisposition;
 
 TEST(D3D12PresentationTargetPolicy, BufferCountStaysWithinFlipModelBounds) {
     EXPECT_EQ(ResolvePresentationBufferCount(1), 2U);

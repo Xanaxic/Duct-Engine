@@ -94,8 +94,8 @@ class BindingRegistry {
 
     /// Iterate all registered bindings. Used by InputSystem::ResolveFrame.
     /// Callback signature: (ActionId, InputContext, const InputChord&) -> void.
-    void ForEachBinding(const std::function<void(ActionId, InputContext,
-                                                 const InputChord&)>& callback) const;
+    void ForEachBinding(
+        const std::function<void(ActionId, InputContext, const InputChord&)>& callback) const;
 
   private:
     struct Binding {

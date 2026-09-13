@@ -91,21 +91,19 @@ constexpr std::array<Availability, 7> kAvailability{
 }
 
 [[nodiscard]] auto Measure(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                           std::string_view text, float size, float scale)
-    -> Result<dgui::Vec2> {
+                           std::string_view text, float size, float scale) -> Result<dgui::Vec2> {
     return canvas.MeasureText(font, size * scale, text);
 }
 
 [[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color,
-                        float size, float scale) -> Result<void> {
+                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size,
+                        float scale) -> Result<void> {
     return canvas.AddText(font, size * scale, position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view text,
-                                      dgui::Color color, float leftInset, float size,
-                                      float scale) -> Result<void> {
+                                      const Rect& rect, std::string_view text, dgui::Color color,
+                                      float leftInset, float size, float scale) -> Result<void> {
     return Measure(canvas, font, text, size, scale).AndThen([&](auto measured) {
         return Text(canvas, font,
                     {.x = rect.x + leftInset, .y = rect.y + (rect.height - measured.y) * 0.5F},
@@ -114,8 +112,7 @@ constexpr std::array<Availability, 7> kAvailability{
 }
 
 [[nodiscard]] auto DrawDivider(dgui::Canvas& canvas, float x, const Rect& toolbar,
-                               const ContextToolbarStyle& style, float scale)
-    -> Result<void> {
+                               const ContextToolbarStyle& style, float scale) -> Result<void> {
     return editor_widgets::DrawCompactDivider(
         canvas, {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
                  .position = x,
@@ -124,9 +121,8 @@ constexpr std::array<Availability, 7> kAvailability{
                  .baseColor = style.dividerBase});
 }
 
-[[nodiscard]] auto ValidateCommon(const dgui::Rect& rect,
-                                  const ContextToolbarFonts& fonts, float scale)
-    -> Result<void> {
+[[nodiscard]] auto ValidateCommon(const dgui::Rect& rect, const ContextToolbarFonts& fonts,
+                                  float scale) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(rect) || !std::isfinite(scale) || scale <= 0.0F ||
         !fonts.body.handle.IsValid() || !std::isfinite(fonts.body.sizePx) ||
         fonts.body.sizePx <= 0.0F || !fonts.annotation.handle.IsValid() ||
@@ -181,8 +177,7 @@ constexpr std::array<Availability, 7> kAvailability{
 } // namespace
 
 auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                   const SceneContextToolbarDesc& desc)
-    -> Result<ContextToolbarResult> {
+                             const SceneContextToolbarDesc& desc) -> Result<ContextToolbarResult> {
     auto valid = ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value());
     if (valid.IsErr() ||
         static_cast<std::uint8_t>(desc.model.selectedTool) >
@@ -192,20 +187,19 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         if (valid.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(valid).TakeError());
         }
-        return Result<ContextToolbarResult>::Err(
-            ErrorCode::InvalidData, "Editor scene context toolbar model is invalid",
-            ErrorSubsystem::Editor);
+        return Result<ContextToolbarResult>::Err(ErrorCode::InvalidData,
+                                                 "Editor scene context toolbar model is invalid",
+                                                 ErrorSubsystem::Editor);
     }
 
     ContextToolbarResult result{};
     SceneContextToolbarModel model = desc.model;
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome =
-        editor_widgets::Toolbar(dguiContext, canvas,
-                                    {.id = {.value = "editor.context.scene.toolbar"},
-                                     .rect = desc.rect,
-                                     .kind = editor_widgets::ToolbarKind::Context,
-                                     .scale = desc.uiScale});
+    auto toolbarChrome = editor_widgets::Toolbar(dguiContext, canvas,
+                                                 {.id = {.value = "editor.context.scene.toolbar"},
+                                                  .rect = desc.rect,
+                                                  .kind = editor_widgets::ToolbarKind::Context,
+                                                  .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -275,8 +269,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         }
         if (world.Unwrap().clicked) {
             model.coordinateSpace = CoordinateSpace::World;
-            result.intents.emplace_back(
-                SelectCoordinateSpaceIntent{CoordinateSpace::World});
+            result.intents.emplace_back(SelectCoordinateSpaceIntent{CoordinateSpace::World});
         }
         auto local = editor_widgets::ToolbarItem(
             dguiContext, canvas,
@@ -293,8 +286,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         }
         if (local.Unwrap().clicked) {
             model.coordinateSpace = CoordinateSpace::Local;
-            result.intents.emplace_back(
-                SelectCoordinateSpaceIntent{CoordinateSpace::Local});
+            result.intents.emplace_back(SelectCoordinateSpaceIntent{CoordinateSpace::Local});
         }
         x += scaled(97.0F);
     }
@@ -351,23 +343,22 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         separate();
     }
 
-    auto drawToggleIcon =
-        [&](std::string_view id, ui_theme::EditorIconRole role, bool active,
-            SceneContextOption option,
-            editor_widgets::ToolbarItemIconTone iconTone =
-                editor_widgets::ToolbarItemIconTone::Default) -> Result<void> {
+    auto drawToggleIcon = [&](std::string_view id, ui_theme::EditorIconRole role, bool active,
+                              SceneContextOption option,
+                              editor_widgets::ToolbarItemIconTone iconTone =
+                                  editor_widgets::ToolbarItemIconTone::Default) -> Result<void> {
         const Rect rect{x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)};
         const bool enabled = model.optionEnabled[OptionIndex(option)];
-        auto item = editor_widgets::ToolbarItem(
-            dguiContext, canvas,
-            {.id = {.value = id},
-             .rect = ToDguiRect(rect),
-             .kind = editor_widgets::ToolbarItemKind::ContextToggleIcon,
-             .iconRole = role,
-             .iconTone = iconTone,
-             .selected = active,
-             .disabled = !desc.interactionEnabled || !enabled,
-             .scale = desc.uiScale});
+        auto item =
+            editor_widgets::ToolbarItem(dguiContext, canvas,
+                                        {.id = {.value = id},
+                                         .rect = ToDguiRect(rect),
+                                         .kind = editor_widgets::ToolbarItemKind::ContextToggleIcon,
+                                         .iconRole = role,
+                                         .iconTone = iconTone,
+                                         .selected = active,
+                                         .disabled = !desc.interactionEnabled || !enabled,
+                                         .scale = desc.uiScale});
         if (item.IsErr()) {
             return Result<void>::Err(std::move(item).TakeError());
         }
@@ -504,8 +495,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
 }
 
 auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                  const PageContextToolbarDesc& desc)
-    -> Result<ContextToolbarResult> {
+                            const PageContextToolbarDesc& desc) -> Result<ContextToolbarResult> {
     DUCT_TRY(ValidateCommon(desc.rect, desc.fonts, desc.uiScale.Value()));
     auto modes = PageModeCatalog(desc.page);
     if (modes.IsErr()) {
@@ -523,12 +513,11 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
 
     ContextToolbarResult result{};
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome =
-        editor_widgets::Toolbar(dguiContext, canvas,
-                                    {.id = {.value = "editor.context.page.toolbar"},
-                                     .rect = desc.rect,
-                                     .kind = editor_widgets::ToolbarKind::Context,
-                                     .scale = desc.uiScale});
+    auto toolbarChrome = editor_widgets::Toolbar(dguiContext, canvas,
+                                                 {.id = {.value = "editor.context.page.toolbar"},
+                                                  .rect = desc.rect,
+                                                  .kind = editor_widgets::ToolbarKind::Context,
+                                                  .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -562,10 +551,9 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
     const std::array<std::string_view, 3> profilerIds{"editor.context.profiler.mode.cpu",
                                                       "editor.context.profiler.mode.gpu",
                                                       "editor.context.profiler.mode.memory"};
-    const auto& ids =
-        desc.page == WorkspacePage::Materials
-            ? materialIds
-            : (desc.page == WorkspacePage::Animation ? animationIds : profilerIds);
+    const auto& ids = desc.page == WorkspacePage::Materials
+                          ? materialIds
+                          : (desc.page == WorkspacePage::Animation ? animationIds : profilerIds);
     float x = toolbar.x + scaled(151.0F);
     for (std::size_t index = 0; index < modes.Unwrap().size(); ++index) {
         auto measured = Measure(canvas, desc.fonts.body, modes.Unwrap()[index], kFontBody,

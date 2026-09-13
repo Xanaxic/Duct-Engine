@@ -61,9 +61,8 @@ namespace {
            TransformIsFinite(observation.candidate);
 }
 
-[[nodiscard]] auto
-ResolveInspectorProperty(const InspectorPropertyAddress& address,
-                         const editor_framework::ReflectionContext& reflection)
+[[nodiscard]] auto ResolveInspectorProperty(const InspectorPropertyAddress& address,
+                                            const editor_framework::ReflectionContext& reflection)
     -> Result<core::PropertyInfo> {
     auto component = reflection.Types().GetComponentType(address.componentTypeHash);
     if (component.IsErr()) {
@@ -148,17 +147,16 @@ ResolveInspectorProperty(const InspectorPropertyAddress& address,
 
 } // namespace
 
-SceneEditCoordinator::SceneEditCoordinator(
-    editor_framework::EditContext& editContext, SceneInteractionSession& interaction,
-    SelectionController& selection) noexcept
+SceneEditCoordinator::SceneEditCoordinator(editor_framework::EditContext& editContext,
+                                           SceneInteractionSession& interaction,
+                                           SelectionController& selection) noexcept
     : editContext_(&editContext), interaction_(&interaction), selection_(&selection) {}
 
 void SceneEditCoordinator::SetToolManager(ToolManager* tools) noexcept {
     tools_ = tools;
 }
 
-void SceneEditCoordinator::SetActiveDocument(
-    editor_framework::IDocument* document) noexcept {
+void SceneEditCoordinator::SetActiveDocument(editor_framework::IDocument* document) noexcept {
     activeDocument_ = document;
 }
 
@@ -174,8 +172,7 @@ auto SceneEditCoordinator::HasActiveInteraction() const noexcept -> bool {
     return interaction_->IsActive();
 }
 
-auto SceneEditCoordinator::CancelActive(InteractionCancelReason reason)
-    -> Result<void> {
+auto SceneEditCoordinator::CancelActive(InteractionCancelReason reason) -> Result<void> {
     return interaction_->Cancel(reason);
 }
 
@@ -219,8 +216,7 @@ auto SceneEditCoordinator::AbortFrame(InteractionCancelReason reason) -> Result<
     return CancelActive(reason);
 }
 
-auto SceneEditCoordinator::RequestSelection(const SelectionRequest& request)
-    -> Result<void> {
+auto SceneEditCoordinator::RequestSelection(const SelectionRequest& request) -> Result<void> {
     if (request.target.has_value() && editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorSceneEditCoordinator selection requires a SceneWorld",
@@ -248,14 +244,12 @@ auto SceneEditCoordinator::RequestTool(ToolId tool) -> Result<void> {
     return tools_->Activate(name);
 }
 
-auto SceneEditCoordinator::PlaceBox(const BoxPlacementRequest& request)
-    -> Result<void> {
+auto SceneEditCoordinator::PlaceBox(const BoxPlacementRequest& request) -> Result<void> {
     return PlaceMesh({request.worldPosition, scene_renderer::kEditorBoxMeshAssetId,
                       scene_renderer::kEditorBoxMaterialAssetId, "Box"});
 }
 
-auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request)
-    -> Result<void> {
+auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Result<void> {
     if (editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "EditorSceneEditCoordinator PlaceMesh requires a SceneWorld",
@@ -314,7 +308,7 @@ auto SceneEditCoordinator::NotifyModalOpening() -> Result<void> {
 }
 
 auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
-                                              GizmoOwnerFacts ownerFacts) -> Result<void> {
+                                        GizmoOwnerFacts ownerFacts) -> Result<void> {
     lastOwnerFacts_ = ownerFacts;
     ownerFactsObserved_ = true;
 
@@ -467,8 +461,8 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
             address.componentTypeHash, std::move(property), newValue);
     };
 
-    const auto beginContinuous =
-        [&](UiKey key, const InspectorPropertyAddress& address) -> Result<void> {
+    const auto beginContinuous = [&](UiKey key,
+                                     const InspectorPropertyAddress& address) -> Result<void> {
         if (activeDocument_ == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
@@ -596,8 +590,7 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                 break;
             }
             if (projected.Unwrap() != *frozen) {
-                dispatched =
-                    applyFailure(CancelActive(InteractionCancelReason::TargetInvalidated));
+                dispatched = applyFailure(CancelActive(InteractionCancelReason::TargetInvalidated));
                 break;
             }
             auto command = makeCommand(*frozen, edit->value);

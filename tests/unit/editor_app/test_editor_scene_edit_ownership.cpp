@@ -27,8 +27,7 @@ namespace {
 
 class FakeCommandContext final : public editor_framework::ICommandContext {
   public:
-    [[nodiscard]] auto DocumentType() const noexcept
-        -> editor_framework::DocumentType override {
+    [[nodiscard]] auto DocumentType() const noexcept -> editor_framework::DocumentType override {
         return editor_framework::DocumentType::Scene;
     }
 };
@@ -36,8 +35,8 @@ class FakeCommandContext final : public editor_framework::ICommandContext {
 class FakeDocument final : public editor_framework::IDocument {
   public:
     [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
-        return editor_framework::DocumentId::FromTransient(
-            editor_framework::DocumentType::Scene, 1);
+        return editor_framework::DocumentId::FromTransient(editor_framework::DocumentType::Scene,
+                                                           1);
     }
 
     [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
@@ -59,8 +58,7 @@ class FakeDocument final : public editor_framework::IDocument {
         return commandStack_;
     }
 
-    [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::ICommandContext& override {
+    [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
         return context_;
     }
 
@@ -120,23 +118,22 @@ TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController)
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
     harness.coordinator.BeginFrame();
-    ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = id})
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.coordinator
+            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = id})
+            .IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, entity);
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
-    ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = id})
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.coordinator
+            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = id})
+            .IsOk());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
     ASSERT_TRUE(
-        harness.coordinator
-            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy})
+        harness.coordinator.RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy})
             .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 3U);
@@ -248,10 +245,10 @@ TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
 TEST(EditorSceneEditOwnership, DocumentLifecycleClearBumpsSelectionGeneration) {
     OwnershipHarness harness;
     const auto generation = harness.coordinator.SelectionGeneration();
-    ASSERT_TRUE(harness.coordinator
-                    .RequestSelection(
-                        SelectionRequest{.source = SelectionSource::DocumentLifecycle})
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.coordinator
+            .RequestSelection(SelectionRequest{.source = SelectionSource::DocumentLifecycle})
+            .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), generation + 1U);
 }

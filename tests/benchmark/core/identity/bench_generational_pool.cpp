@@ -120,8 +120,8 @@ TEST(CoreIdentityGenerationalPoolBenchmark, RecordsTiming) {
                         failureMessage = "stale resolve unexpectedly succeeded";
                         break;
                     }
-                    checksum +=
-                        static_cast<double>(static_cast<std::uint32_t>(valueResult.GetError().Code()));
+                    checksum += static_cast<double>(
+                        static_cast<std::uint32_t>(valueResult.GetError().Code()));
                 }
                 return checksum;
             });

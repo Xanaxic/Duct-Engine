@@ -79,8 +79,7 @@ struct FrameSnapshot {
     -> Result<std::vector<FrameParticipant>>;
 
 [[nodiscard]] auto CreateFrameSnapshot(FrameKind kind, FrameSerial serial,
-                                             const OutputSetDesc& outputSet,
-                                             double frameTimeSeconds, double interpolationAlpha)
-    -> Result<FrameSnapshot>;
+                                       const OutputSetDesc& outputSet, double frameTimeSeconds,
+                                       double interpolationAlpha) -> Result<FrameSnapshot>;
 
 } // namespace duct::render

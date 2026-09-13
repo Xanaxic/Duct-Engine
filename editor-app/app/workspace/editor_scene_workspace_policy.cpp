@@ -50,12 +50,11 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
 }
 
 [[nodiscard]] auto ResolveCategory(std::span<const PaneStableKey> panes,
-                                   const FrozenPaneRegistry& paneRegistry)
-    -> Result<PaneCategory> {
+                                   const FrozenPaneRegistry& paneRegistry) -> Result<PaneCategory> {
     if (panes.empty()) {
         return Result<PaneCategory>::Err(ErrorCode::InvalidData,
-                                               "Scene dock proposal requires at least one pane",
-                                               ErrorSubsystem::Editor);
+                                         "Scene dock proposal requires at least one pane",
+                                         ErrorSubsystem::Editor);
     }
     std::optional<PaneCategory> category;
     for (const auto& pane : panes) {
@@ -64,8 +63,8 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
             category = descriptor.get().category;
         } else if (*category != descriptor.get().category) {
             return Result<PaneCategory>::Err(ErrorCode::InvalidData,
-                                                   "Scene dock proposal cannot mix pane categories",
-                                                   ErrorSubsystem::Editor);
+                                             "Scene dock proposal cannot mix pane categories",
+                                             ErrorSubsystem::Editor);
         }
     }
     return Result<PaneCategory>::Ok(*category);
@@ -173,8 +172,8 @@ auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
         DUCT_TRY(ValidateShellTree(candidate, *anchors.rightSideRoot, std::nullopt, paneRegistry));
     }
     if (anchors.bottomStrip.root.has_value()) {
-        DUCT_TRY(ValidateShellTree(candidate, *anchors.bottomStrip.root,
-                                   PaneCategory::Utility, paneRegistry));
+        DUCT_TRY(ValidateShellTree(candidate, *anchors.bottomStrip.root, PaneCategory::Utility,
+                                   paneRegistry));
     }
     return Result<void>::Ok();
 }
@@ -191,19 +190,17 @@ auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
             return DockPolicyError("Workspace edge target is invalid");
         }
         DUCT_TRY_ASSIGN(auto movingCategory, ResolveCategory(proposal.movingPanes, paneRegistry));
-        DUCT_TRY_ASSIGN(const bool canSplit,
-                        HasRequiredCapability(proposal.movingPanes, paneRegistry,
-                                              PaneCapabilities::Split));
+        DUCT_TRY_ASSIGN(
+            const bool canSplit,
+            HasRequiredCapability(proposal.movingPanes, paneRegistry, PaneCapabilities::Split));
         if (!canSplit) {
             return Result<SceneDockAvailability>::Ok(SceneDockAvailability::Unavailable);
         }
-        if (movingCategory != PaneCategory::Panel &&
-            movingCategory != PaneCategory::Utility) {
+        if (movingCategory != PaneCategory::Panel && movingCategory != PaneCategory::Utility) {
             return Result<SceneDockAvailability>::Ok(SceneDockAvailability::Unavailable);
         }
         if (edgeTarget->scope == SceneDockScope::Outer &&
-            edgeTarget->edge == SceneDockEdge::Bottom &&
-            movingCategory != PaneCategory::Utility) {
+            edgeTarget->edge == SceneDockEdge::Bottom && movingCategory != PaneCategory::Utility) {
             return Result<SceneDockAvailability>::Ok(SceneDockAvailability::Unavailable);
         }
         if (edgeTarget->scope == SceneDockScope::Local &&

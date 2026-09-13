@@ -54,8 +54,7 @@ class ViewportController {
     [[nodiscard]] auto Camera() noexcept -> ViewportCameraState&;
     [[nodiscard]] auto Camera() const noexcept -> const ViewportCameraState&;
 
-    [[nodiscard]] auto LastValidCameraSize() const noexcept
-        -> const std::optional<ViewportSize>&;
+    [[nodiscard]] auto LastValidCameraSize() const noexcept -> const std::optional<ViewportSize>&;
     [[nodiscard]] auto CurrentPane() const noexcept
         -> const std::optional<ViewportPaneObservation>&;
 
@@ -83,8 +82,7 @@ class ViewportController {
 
     [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::CameraView>;
 
-    [[nodiscard]] auto
-    BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
+    [[nodiscard]] auto BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridConfig>;
     [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;

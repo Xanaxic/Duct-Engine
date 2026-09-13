@@ -13,7 +13,6 @@ namespace duct::platform::detail {
 
 /// Absolute top-level window coordinates are a real contract only on the desktop backends
 /// supported by Duct. Wayland deliberately does not expose this capability.
-[[nodiscard]] auto SupportsAbsoluteWindowPosition(std::string_view driver) noexcept
-    -> bool;
+[[nodiscard]] auto SupportsAbsoluteWindowPosition(std::string_view driver) noexcept -> bool;
 
 } // namespace duct::platform::detail

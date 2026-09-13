@@ -40,8 +40,8 @@ void AppendPaneCommands(const std::vector<MainMenuPaneItem>& source, bool intera
     }
 }
 
-[[nodiscard]] auto FindPane(const std::vector<MainMenuPaneItem>& items,
-                            std::string_view id) -> const MainMenuPaneItem* {
+[[nodiscard]] auto FindPane(const std::vector<MainMenuPaneItem>& items, std::string_view id)
+    -> const MainMenuPaneItem* {
     for (const auto& item : items) {
         if (item.pane.value == id) {
             return &item;
@@ -87,7 +87,7 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
                 "Workspace menu requires every registered Pane to be visible or hidden");
         }
         auto& group = descriptor.category == PaneCategory::Panel ? model.workspace->panels
-                                                                       : model.workspace->utilities;
+                                                                 : model.workspace->utilities;
         group.push_back({
             .pane = descriptor.stableKey,
             .title = descriptor.title,
@@ -97,10 +97,8 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
     return Result<MainMenuModel>::Ok(std::move(model));
 }
 
-auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas,
-                               const MainMenuModel& model,
-                               const MainMenuDrawDesc& desc)
-    -> Result<MainMenuResult> {
+auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const MainMenuModel& model,
+                  const MainMenuDrawDesc& desc) -> Result<MainMenuResult> {
     MainMenuResult result;
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F) {
         return InvalidState<MainMenuResult>(
@@ -143,17 +141,16 @@ auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas,
         });
     }
 
-    const auto origin =
-        std::isfinite(desc.popupOrigin.x) && std::isfinite(desc.popupOrigin.y)
-            ? desc.popupOrigin
-            : dgui::Vec2{.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y};
-    DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
-                                   context, canvas,
-                                   {.popupId = kProductWindowMenuPopupId,
-                                    .origin = origin,
-                                    .items = rootItems,
-                                    .openRequested = desc.openRequested,
-                                    .interactionEnabled = desc.interactionEnabled}));
+    const auto origin = std::isfinite(desc.popupOrigin.x) && std::isfinite(desc.popupOrigin.y)
+                            ? desc.popupOrigin
+                            : dgui::Vec2{.x = desc.triggerRect.min.x, .y = desc.triggerRect.max.y};
+    DUCT_TRY_ASSIGN(auto menu,
+                    editor_widgets::CommandMenu(context, canvas,
+                                                {.popupId = kProductWindowMenuPopupId,
+                                                 .origin = origin,
+                                                 .items = rootItems,
+                                                 .openRequested = desc.openRequested,
+                                                 .interactionEnabled = desc.interactionEnabled}));
     if (!menu.activatedId.has_value() || !model.workspace.has_value()) {
         return Result<MainMenuResult>::Ok(std::move(result));
     }

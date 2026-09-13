@@ -13,9 +13,9 @@ using frame_graph::AliasGroup;
 using frame_graph::Physicalization;
 using frame_graph::PhysicalizationPlan;
 using frame_graph::PlacedResourceRequirement;
+using frame_graph::ResourceHandle;
 using frame_graph::ResourceKind;
 using frame_graph::TransientAllocation;
-using frame_graph::ResourceHandle;
 
 struct LocalGroupTransaction {
     rhi::BackingBlockHandle backingBlock{};
@@ -70,8 +70,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     return Result<rhi::ResourceState>::Ok(frame_graph::ToRhiResourceState(state));
 }
 
-[[nodiscard]] auto BuildPlanKey(const AliasGroup& group,
-                                const PhysicalizationPlan& plan)
+[[nodiscard]] auto BuildPlanKey(const AliasGroup& group, const PhysicalizationPlan& plan)
     -> Result<TransientPlanKey> {
     std::vector<ResourceHandle> members = group.members;
     std::sort(members.begin(), members.end());
@@ -132,8 +131,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     return Result<TransientPlanKey>::Ok(std::move(key));
 }
 
-[[nodiscard]] auto MakeBackingBlockDesc(const AliasGroup& group)
-    -> rhi::BackingBlockDesc {
+[[nodiscard]] auto MakeBackingBlockDesc(const AliasGroup& group) -> rhi::BackingBlockDesc {
     return rhi::BackingBlockDesc{
         .size = group.mergedBackingSize,
         .alignment = group.mergedBackingAlignment,
@@ -141,8 +139,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         .requiredResourceAlignment = group.mergedBackingAlignment,
         .memoryTypeBits = group.mergedCompatibilityKey,
         .domain = rhi::GpuMemoryDomain::TransientFrame,
-        .allowedResourceKinds =
-            rhi::PlacedResourceKind::Buffer | rhi::PlacedResourceKind::Texture,
+        .allowedResourceKinds = rhi::PlacedResourceKind::Buffer | rhi::PlacedResourceKind::Texture,
         .mappingCoherency =
             rhi::GpuMappingCoherencyForMemoryDomain(rhi::GpuMemoryDomain::TransientFrame),
         .budgetClass = group.budgetClass,
@@ -152,8 +149,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
 [[nodiscard]] auto MakePlacedTextureDesc(const PlacedResourceRequirement& requirement,
                                          const TransientAllocation& allocation,
                                          rhi::BackingBlockHandle backingBlock,
-                                         bool physicalAliasingEnabled)
-    -> rhi::PlacedTextureDesc {
+                                         bool physicalAliasingEnabled) -> rhi::PlacedTextureDesc {
     auto texture = requirement.textureDesc;
     texture.debugName = requirement.debugName.c_str();
     return rhi::PlacedTextureDesc{
@@ -235,8 +231,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         if (placed.kind == ResourceKind::TransientTexture && placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
             placed.texture = {};
-        } else if (placed.kind == ResourceKind::TransientBuffer &&
-                   placed.buffer.IsValid()) {
+        } else if (placed.kind == ResourceKind::TransientBuffer && placed.buffer.IsValid()) {
             device.DestroyBuffer(placed.buffer);
             placed.buffer = {};
         }
@@ -375,11 +370,10 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
 
 } // namespace
 
-auto Physicalize(const frame_graph::CompilePlan& compilePlan,
-                 const PhysicalizationPlan& plan, TransientResourcePool& pool,
-                 rhi::Device& device, ITransientLedgerSink& sink, render::FrameSlot slot,
-                 rhi::GpuRetirementToken rollbackToken, PhysicalizePolicy policy)
-    -> Result<PhysicalizeResult> {
+auto Physicalize(const frame_graph::CompilePlan& compilePlan, const PhysicalizationPlan& plan,
+                 TransientResourcePool& pool, rhi::Device& device, ITransientLedgerSink& sink,
+                 render::FrameSlot slot, rhi::GpuRetirementToken rollbackToken,
+                 PhysicalizePolicy policy) -> Result<PhysicalizeResult> {
     if (plan.aliasGroups.empty() && plan.allocations.empty()) {
         PhysicalizeResult result;
         result.slot = slot;

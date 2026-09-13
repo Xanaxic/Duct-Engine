@@ -19,8 +19,7 @@ class StubPaneProvider final : public IPaneProvider {
   public:
     [[nodiscard]] auto EvaluateAvailability(const PaneAvailabilityContext&) const
         -> Result<SurfaceAvailability> override {
-        return Result<SurfaceAvailability>::Ok(
-            {.state = SurfaceAvailabilityState::Ready});
+        return Result<SurfaceAvailability>::Ok({.state = SurfaceAvailabilityState::Ready});
     }
 
     [[nodiscard]] auto Draw(const PaneDrawContext&) const -> Result<void> override {

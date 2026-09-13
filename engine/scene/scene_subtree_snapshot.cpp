@@ -175,14 +175,14 @@ class SceneSnapshotOperations final {
         -> duct::Result<void>;
     static auto SaveRestoreState(World& scene, RestoreContext& context) -> duct::Result<void>;
     static void CollectHierarchyState(World& scene, RestoreContext& context);
-    static auto CreateRestoredEntities(const SubtreeSnapshot& snapshot,
-                                       RestoreContext& context) -> duct::Result<void>;
+    static auto CreateRestoredEntities(const SubtreeSnapshot& snapshot, RestoreContext& context)
+        -> duct::Result<void>;
     static auto RestoreComponents(const SubtreeSnapshot& snapshot, RestoreContext& context)
         -> duct::Result<void>;
     static auto RestoreNamesAndTags(const SubtreeSnapshot& snapshot, RestoreContext& context)
         -> duct::Result<void>;
-    static auto RestoreUnknownComponents(const SubtreeSnapshot& snapshot,
-                                         RestoreContext& context) -> duct::Result<void>;
+    static auto RestoreUnknownComponents(const SubtreeSnapshot& snapshot, RestoreContext& context)
+        -> duct::Result<void>;
     static auto RestoreHierarchyLinks(const SubtreeSnapshot& snapshot, RestoreContext& context)
         -> duct::Result<void>;
     static auto ApplyRestore(const SubtreeSnapshot& snapshot, RestoreContext& context)
@@ -971,8 +971,8 @@ auto SceneSnapshotOperations::CaptureSubtree(World& scene, Entity root)
     -> duct::Result<SubtreeSnapshot> {
     if (!scene.snapshotCodecsInitialized_) {
         return duct::Result<SubtreeSnapshot>::Err(duct::ErrorCode::NotInitialized,
-                                                       "Scene snapshot codecs are not initialized",
-                                                       duct::ErrorSubsystem::Application);
+                                                  "Scene snapshot codecs are not initialized",
+                                                  duct::ErrorSubsystem::Application);
     }
 
     DUCT_TRY_ASSIGN(const auto entities, ValidateSubtree(scene, root));
@@ -984,9 +984,9 @@ auto SceneSnapshotOperations::CaptureSubtree(World& scene, Entity root)
     }
     const auto storeResult = scene.world_->GetSingleton<UnknownComponentStore>();
     if (storeResult.IsErr()) {
-        return duct::Result<SubtreeSnapshot>::Err(
-            duct::ErrorCode::ComponentRequired, "SceneUnknownComponentStore singleton required",
-            duct::ErrorSubsystem::Application);
+        return duct::Result<SubtreeSnapshot>::Err(duct::ErrorCode::ComponentRequired,
+                                                  "SceneUnknownComponentStore singleton required",
+                                                  duct::ErrorSubsystem::Application);
     }
 
     SubtreeSnapshot snapshot;
@@ -1173,8 +1173,8 @@ auto SceneSnapshotOperations::RestoreHierarchyLinks(const SubtreeSnapshot& snaps
     return duct::Result<void>::Ok();
 }
 
-auto SceneSnapshotOperations::ApplyRestore(const SubtreeSnapshot& snapshot,
-                                           RestoreContext& context) -> duct::Result<void> {
+auto SceneSnapshotOperations::ApplyRestore(const SubtreeSnapshot& snapshot, RestoreContext& context)
+    -> duct::Result<void> {
     DUCT_TRY(CreateRestoredEntities(snapshot, context));
     DUCT_TRY(RestoreComponents(snapshot, context));
     DUCT_TRY(RestoreNamesAndTags(snapshot, context));

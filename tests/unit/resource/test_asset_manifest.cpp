@@ -228,7 +228,8 @@ TEST(AssetManifest, EmptyAssetsRejected) {
     auto result = ValidateTestManifest(manifest);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-    EXPECT_TRUE(std::string(result.GetError().Message()).find("at least one asset") != std::string::npos);
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("at least one asset") !=
+                std::string::npos);
 }
 
 // U6: Null AssetId rejected
@@ -485,7 +486,8 @@ TEST(AssetManifest, PathTraversalRejected) {
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") != std::string::npos);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") !=
+                    std::string::npos);
     }
     {
         AssetManifest manifest;
@@ -504,7 +506,8 @@ TEST(AssetManifest, PathTraversalRejected) {
         auto result = ValidateTestManifest(manifest);
         ASSERT_TRUE(result.IsErr());
         EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") != std::string::npos);
+        EXPECT_TRUE(std::string(result.GetError().Message()).find("traversal") !=
+                    std::string::npos);
     }
 }
 

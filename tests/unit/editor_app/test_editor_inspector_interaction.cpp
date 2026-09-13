@@ -10,6 +10,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command.h"
@@ -17,18 +18,17 @@
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
-#include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
+#include "engine/ui/ui_runtime/ui_draw_context.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
-#include "engine/ui/dgui/dgui_canvas.h"
-#include "engine/ui/ui_runtime/ui_draw_context.h"
-#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
@@ -69,8 +69,7 @@ class FailRevertCommand final : public editor_framework::ICommand {
 };
 
 [[nodiscard]] auto MakeFrame(std::span<const core::SceneEntityId> selected,
-                             std::optional<core::SceneEntityId> primary)
-    -> ProductFrameView {
+                             std::optional<core::SceneEntityId> primary) -> ProductFrameView {
     return {
         .frameSerial = 1,
         .activeDocumentName = "Inspector",
@@ -84,8 +83,8 @@ class FailRevertCommand final : public editor_framework::ICommand {
     -> UiKey {
     for (const inspector::SectionModel& section : model.sections) {
         for (const inspector::RowModel& row : section.rows) {
-            const bool matches = std::visit(
-                [label](const auto& typed) { return typed.label == label; }, row);
+            const bool matches =
+                std::visit([label](const auto& typed) { return typed.label == label; }, row);
             if (!matches) {
                 continue;
             }
@@ -270,8 +269,8 @@ class InspectorInteractionFixture : public ::testing::Test {
         sceneWorld_ = std::make_unique<scene::World>(*world_);
         auto reflResult = editor_framework::ReflectionContext::Create();
         ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
-        reflection_ = std::make_unique<editor_framework::ReflectionContext>(
-            std::move(reflResult).Unwrap());
+        reflection_ =
+            std::make_unique<editor_framework::ReflectionContext>(std::move(reflResult).Unwrap());
         serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
 
         editContext_.sceneWorld = sceneWorld_.get();
@@ -280,9 +279,9 @@ class InspectorInteractionFixture : public ::testing::Test {
         ASSERT_TRUE(tools_.Register(std::make_unique<TranslateTool>()).IsOk());
         ASSERT_TRUE(tools_.Activate("select").IsOk());
 
-        auto docResult = editor_documents::SceneDocument::Create(
-            "Scenes/Inspector.ductscene", {}, *sceneWorld_, *serializer_,
-            editContext_.commandStack);
+        auto docResult =
+            editor_documents::SceneDocument::Create("Scenes/Inspector.ductscene", {}, *sceneWorld_,
+                                                    *serializer_, editContext_.commandStack);
         ASSERT_TRUE(docResult.IsOk()) << docResult.GetError().Message();
         document_ = std::move(docResult).Unwrap();
         coordinator_.SetActiveDocument(document_.get());
@@ -293,8 +292,8 @@ class InspectorInteractionFixture : public ::testing::Test {
         id_ = *sceneWorld_->GetSceneId(entity_);
         ASSERT_TRUE(world_->AddComponent<camera::CameraComponent>(entity_).IsOk());
         ASSERT_TRUE(coordinator_
-                        .RequestSelection(SelectionRequest{
-                            .source = SelectionSource::Hierarchy, .target = id_})
+                        .RequestSelection(
+                            SelectionRequest{.source = SelectionSource::Hierarchy, .target = id_})
                         .IsOk());
 
         ASSERT_TRUE(Reproject().IsOk());
@@ -313,12 +312,11 @@ class InspectorInteractionFixture : public ::testing::Test {
         if (const auto* key = interaction_.InspectorKey()) {
             editing = *key;
         }
-        auto projected = InspectorProjection::Project(
-            {.sceneWorld = sceneWorld_.get(),
-             .reflection = reflection_.get(),
-             .frame = MakeFrame(selected, id_),
-             .uiState = &uiState_,
-             .editingProperty = editing});
+        auto projected = InspectorProjection::Project({.sceneWorld = sceneWorld_.get(),
+                                                       .reflection = reflection_.get(),
+                                                       .frame = MakeFrame(selected, id_),
+                                                       .uiState = &uiState_,
+                                                       .editingProperty = editing});
         if (projected.IsErr()) {
             return Result<void>::Err(std::move(projected).TakeError());
         }
@@ -371,7 +369,8 @@ class InspectorInteractionFixture : public ::testing::Test {
 };
 
 TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
-    const bool before = world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active;
+    const bool before =
+        world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active;
     const std::array<inspector::Intent, 3> intents{
         inspector::EditPropertyIntent{.key = activeKey_,
                                       .phase = inspector::PropertyEditPhase::Begin},
@@ -383,7 +382,8 @@ TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
     ASSERT_TRUE(Dispatch(intents, Owner(activeKey_)).IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());
-    EXPECT_EQ(world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active, !before);
+    EXPECT_EQ(world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active,
+              !before);
     EXPECT_TRUE(editContext_.commandStack.CanUndo());
     ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
     EXPECT_EQ(world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active, before);
@@ -547,10 +547,10 @@ TEST_F(InspectorInteractionFixture, SelectionChangeRestoresAAndDoesNotWriteB) {
                                       .phase = inspector::PropertyEditPhase::Update,
                                       .value = math::float3{9.0F, 8.0F, 7.0F}}}};
     ASSERT_TRUE(Dispatch(update, Owner(positionKey_)).IsOk());
-    ASSERT_TRUE(coordinator_
-                    .RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = idB})
-                    .IsOk());
+    ASSERT_TRUE(
+        coordinator_
+            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = idB})
+            .IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
               beforePosition_);
@@ -642,8 +642,7 @@ TEST_F(InspectorInteractionFixture, RevertFailureReleasesMergeAndKeepsDirty) {
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
     ASSERT_TRUE(
         interaction_.UpdateInspector(std::make_unique<FailRevertCommand>(value, 11)).IsOk());
-    const auto cancelled =
-        coordinator_.CancelActive(InteractionCancelReason::Escape);
+    const auto cancelled = coordinator_.CancelActive(InteractionCancelReason::Escape);
     ASSERT_TRUE(cancelled.IsErr());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());
@@ -666,9 +665,8 @@ TEST_F(InspectorInteractionFixture, GizmoBeginCancelsInspectorAndDropsStaleInten
     const auto before = world_->GetComponent<scene::Transform>(entity_).Unwrap().get();
     scene::Transform candidate = before;
     candidate.position.x = before.position.x;
-    ASSERT_TRUE(coordinator_
-                    .ObserveGizmo(MakeObservation(id_, before, candidate, true, false))
-                    .IsOk());
+    ASSERT_TRUE(
+        coordinator_.ObserveGizmo(MakeObservation(id_, before, candidate, true, false)).IsOk());
     EXPECT_EQ(interaction_.Kind(), InteractionKind::GizmoTransform);
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
               beforePosition_);
@@ -696,7 +694,8 @@ TEST_F(InspectorInteractionFixture, InspectorBeginIsDroppedWhileGizmoIsActive) {
         .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
     ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
     EXPECT_EQ(interaction_.Kind(), InteractionKind::GizmoTransform);
-    EXPECT_FLOAT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.x, 6.0F);
+    EXPECT_FLOAT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.x,
+                    6.0F);
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());
 }
 
@@ -791,14 +790,13 @@ TEST_F(InspectorInteractionFixture, Float3SurfaceReleaseRoutesSingleCommit) {
     EXPECT_EQ(CountPropertyPhase(drawn.Unwrap().intents, inspector::PropertyEditPhase::Cancel), 0U);
 
     InspectorIntentDispatcher dispatcher;
-    const auto routed = RouteInspectorIntents(
-        {.dispatcher = &dispatcher,
-         .state = &uiState_,
-         .projection = projection_.get(),
-         .sceneEdit = &coordinator_,
-         .intents = drawn.Unwrap().intents,
-         .owner = &drawn.Unwrap().owner,
-         .reflection = reflection_.get()});
+    const auto routed = RouteInspectorIntents({.dispatcher = &dispatcher,
+                                               .state = &uiState_,
+                                               .projection = projection_.get(),
+                                               .sceneEdit = &coordinator_,
+                                               .intents = drawn.Unwrap().intents,
+                                               .owner = &drawn.Unwrap().owner,
+                                               .reflection = reflection_.get()});
     ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());

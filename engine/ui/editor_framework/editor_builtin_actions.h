@@ -16,7 +16,6 @@ class BindingRegistry;
 /// Register all built-in actions into actions, then bind their default chords
 /// into bindings. Returns Err on duplicate names or unknown action references.
 [[nodiscard]] auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions,
-                                                     BindingRegistry& bindings)
-    -> Result<void>;
+                                                     BindingRegistry& bindings) -> Result<void>;
 
 } // namespace duct::editor_framework

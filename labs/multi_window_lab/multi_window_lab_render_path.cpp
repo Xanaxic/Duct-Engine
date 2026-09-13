@@ -128,8 +128,7 @@ constexpr const char* kDiagnosticsDockLabel = "Multi-Window Diagnostics";
     return Result<render::OutputSetDesc>::Ok(std::move(outputs));
 }
 
-[[nodiscard]] auto FaultStageName(imgui_backend::SupplementalFaultStage stage) -> const
-    char* {
+[[nodiscard]] auto FaultStageName(imgui_backend::SupplementalFaultStage stage) -> const char* {
     using Stage = imgui_backend::SupplementalFaultStage;
     switch (stage) {
     case Stage::PlatformWindowCreate:
@@ -278,8 +277,7 @@ struct RenderPath::Impl {
     std::string runtimeDiagnostic{};
     std::string injectionDiagnostic{"no one-shot failure is armed"};
 
-    [[nodiscard]] auto ArmFailureInjection(FailureInjection injection)
-        -> Result<void> {
+    [[nodiscard]] auto ArmFailureInjection(FailureInjection injection) -> Result<void> {
         auto stage = FaultStageForInjection(injection);
         if (stage.IsErr()) {
             return Result<void>::Err(std::move(stage).TakeError());
@@ -922,8 +920,7 @@ struct RenderPath::Impl {
 RenderPath::RenderPath() noexcept = default;
 RenderPath::~RenderPath() = default;
 
-auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDir,
-                                      Options options)
+auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDir, Options options)
     -> Result<std::unique_ptr<RenderPath>> {
     auto valid = ValidateContext(context);
     if (valid.IsErr()) {
@@ -931,8 +928,7 @@ auto RenderPath::Create(app::EngineContext& context, const std::string& shaderDi
     }
     auto policy = context.platform->GetPointerRoutingPolicy();
     if (policy.IsErr()) {
-        return Result<std::unique_ptr<RenderPath>>::Err(
-            std::move(policy).TakeError());
+        return Result<std::unique_ptr<RenderPath>>::Err(std::move(policy).TakeError());
     }
     if (policy.Unwrap() != platform::PointerRoutingPolicy::CrossWindowDrag) {
         return Result<std::unique_ptr<RenderPath>>::Err(
@@ -1015,8 +1011,7 @@ auto RenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
-    -> Result<void> {
+auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result<void> {
     if (!impl_->imguiInitialized || !impl_->finalizedUiFrame.has_value() ||
         !impl_->activeFrameResource.has_value() || impl_->activeSerial.value == 0) {
         return Result<void>::Err(
@@ -1043,8 +1038,7 @@ auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context)
     return built;
 }
 
-void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
-                                                    std::uint32_t) {}
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void RenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->activeToken.has_value()) {
@@ -1154,8 +1148,9 @@ auto RenderPath::CollectPresentationTargets(app::EngineContext&)
     return targets;
 }
 
-auto RenderPath::OnSupplementalFrameOutcome(
-    app::EngineContext&, const app::SupplementalFrameOutcome& result) -> Result<void> {
+auto RenderPath::OnSupplementalFrameOutcome(app::EngineContext&,
+                                            const app::SupplementalFrameOutcome& result)
+    -> Result<void> {
     auto processed = std::visit(
         [this](const auto& report) -> Result<void> {
             using Report = std::decay_t<decltype(report)>;
@@ -1199,8 +1194,7 @@ auto RenderPath::OnSupplementalFrameOutcome(
     return Result<void>::Ok();
 }
 
-auto RenderPath::ServiceSupplementalRetirements(
-    app::EngineContext&) -> Result<void> {
+auto RenderPath::ServiceSupplementalRetirements(app::EngineContext&) -> Result<void> {
     return impl_->ServiceLifecycleRetirementSafePoint();
 }
 
@@ -1234,8 +1228,7 @@ auto RenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto RenderPath::BindFrameResourceContext(app::FrameResourceContext context)
-    -> Result<void> {
+auto RenderPath::BindFrameResourceContext(app::FrameResourceContext context) -> Result<void> {
     auto valid = app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
         .ownerName = "MultiWindowLab",
         .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
@@ -1267,8 +1260,7 @@ auto RenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void> {
     return impl_->lifecycle->BeginGraphBuild(*impl_->activeToken);
 }
 
-auto RenderPath::AbortFrame(render::FrameAbortReason reason)
-    -> Result<void> {
+auto RenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
@@ -1309,8 +1301,7 @@ auto RenderPath::AbortFrame(render::FrameAbortReason reason)
     return Result<void>::Ok();
 }
 
-auto RenderPath::AbortPreparedFrame(
-    render::FrameAbortReason) -> Result<void> {
+auto RenderPath::AbortPreparedFrame(render::FrameAbortReason) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
@@ -1326,8 +1317,7 @@ auto RenderPath::AbortPreparedFrame(
     return cleanup;
 }
 
-auto RenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
-    -> Result<void> {
+auto RenderPath::NotifySubmittedFrameDeviceLost(std::string_view message) -> Result<void> {
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
@@ -1382,8 +1372,7 @@ auto RenderPath::CurrentFrameSlot() const -> Result<std::uint32_t> {
     return Result<std::uint32_t>::Ok(impl_->activeFrameResource->frameSlot);
 }
 
-void RenderPath::OnFrameSlotRetired(render::FrameSlot,
-                                                  render::FrameSerial serial) {
+void RenderPath::OnFrameSlotRetired(render::FrameSlot, render::FrameSerial serial) {
     if (serial.value == 0) {
         std::terminate();
     }
@@ -1392,8 +1381,7 @@ void RenderPath::OnFrameSlotRetired(render::FrameSlot,
     }
 }
 
-void RenderPath::OnFrameSlotCanceled(render::FrameSlot,
-                                                   render::FrameSerial serial) {
+void RenderPath::OnFrameSlotCanceled(render::FrameSlot, render::FrameSerial serial) {
     if (serial.value == 0) {
         std::terminate();
     }
@@ -1412,8 +1400,7 @@ auto MultiWindowLabModeName(Mode mode) noexcept -> const char* {
     return "unknown";
 }
 
-auto MultiWindowLabFailureInjectionName(FailureInjection injection) noexcept -> const
-    char* {
+auto MultiWindowLabFailureInjectionName(FailureInjection injection) noexcept -> const char* {
     switch (injection) {
     case FailureInjection::None:
         return "none";

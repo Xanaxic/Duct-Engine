@@ -5,11 +5,11 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_write_session.h"
 #include <array>
-#include "engine/scene/scene_serializer.h"
-#include "engine/scene/scene_world.h"
 
 #include <atomic>
 #include <cstddef>
@@ -102,9 +102,8 @@ namespace {
     }
     DUCT_TRY_ASSIGN(auto metadataBytes, SerializeSourceMeta(metadata));
     const std::string sidecarExpected = metadataBefore.empty() ? std::string{} : metadataBefore;
-    const std::array updates{
-        FileUpdate{relative, std::move(request.sceneBytes), {}, sceneBefore},
-        FileUpdate{sidecar, std::move(metadataBytes), {}, sidecarExpected}};
+    const std::array updates{FileUpdate{relative, std::move(request.sceneBytes), {}, sceneBefore},
+                             FileUpdate{sidecar, std::move(metadataBytes), {}, sidecarExpected}};
     const std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
     source.sourceAssetId = metadata.assetId;
@@ -125,7 +124,7 @@ auto SceneDocumentSource::Unsaved(std::string name) -> SceneDocumentSource {
 }
 
 auto SceneDocumentSource::ProjectSceneFile(std::filesystem::path absolutePath,
-                                                 std::filesystem::path projectRelativePath)
+                                           std::filesystem::path projectRelativePath)
     -> SceneDocumentSource {
     return SceneDocumentSource{
         .kind = SceneDocumentSourceKind::ProjectSceneFile,
@@ -149,8 +148,8 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
     -> Result<SceneDocumentSource> {
     if (absolutePath.empty()) {
         return Result<SceneDocumentSource>::Err(ErrorCode::InvalidPath,
-                                                      "Scene document path must not be empty",
-                                                      duct::ErrorSubsystem::Editor);
+                                                "Scene document path must not be empty",
+                                                duct::ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto pathValue, WeaklyCanonical(absolutePath, "scene path"));
@@ -165,8 +164,7 @@ auto ClassifySceneDocumentPath(const std::filesystem::path& absolutePath,
         auto relative = std::filesystem::relative(pathValue, canonicalRoot.Unwrap(), ec);
         if (!ec && !PathEscapesRoot(relative) && relative != ".") {
             return Result<SceneDocumentSource>::Ok(
-                SceneDocumentSource::ProjectSceneFile(std::move(pathValue),
-                                                            std::move(relative)));
+                SceneDocumentSource::ProjectSceneFile(std::move(pathValue), std::move(relative)));
         }
     }
 
@@ -210,8 +208,7 @@ auto CommitSceneDocumentSaveRequest(SceneDocumentSaveRequest& request,
     });
 }
 
-auto SaveSceneDocument(const SceneDocumentSource& source,
-                       const SceneDocumentSaveContext& context)
+auto SaveSceneDocument(const SceneDocumentSource& source, const SceneDocumentSaveContext& context)
     -> Result<SaveSceneDocumentResult> {
     if (source.kind == SceneDocumentSourceKind::Unsaved) {
         return Result<SaveSceneDocumentResult>::Ok(SaveSceneDocumentResult{
@@ -224,8 +221,7 @@ auto SaveSceneDocument(const SceneDocumentSource& source,
     return CommitSceneDocumentSaveRequest(request, context);
 }
 
-auto SaveSceneDocumentAs(const SceneDocumentSource& source,
-                         const SceneDocumentSaveContext& context,
+auto SaveSceneDocumentAs(const SceneDocumentSource& source, const SceneDocumentSaveContext& context,
                          const std::optional<std::filesystem::path>& selectedPath)
     -> Result<SaveSceneDocumentResult> {
     if (!selectedPath.has_value()) {

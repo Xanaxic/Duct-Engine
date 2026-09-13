@@ -37,6 +37,6 @@ struct SelectResult {
 /// interaction; the caller retains the selected value and copies a committed identity into its
 /// typed intent before the borrowed option storage expires.
 [[nodiscard]] auto Select(const dgui::Context& context, dgui::Canvas& canvas,
-                              const SelectDesc& desc) -> Result<SelectResult>;
+                          const SelectDesc& desc) -> Result<SelectResult>;
 
 } // namespace duct::editor_widgets

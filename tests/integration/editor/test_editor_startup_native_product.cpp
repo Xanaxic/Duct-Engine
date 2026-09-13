@@ -60,8 +60,8 @@ void ExpectLayout(const startup_detail::PhysicalLayout& layout, std::uint32_t ex
 
 TEST(EditorStartupNativeProduct, LoadsProductAssetsRendersUnicodeAndSwitchesDpiTiers) {
     const std::filesystem::path repoRoot = std::filesystem::weakly_canonical(DUCT_REPO_ROOT);
-    auto resourceRoot = duct::editor::ResolveProductResourceRoot(
-        std::nullopt, repoRoot / "config" / "engine.toml");
+    auto resourceRoot =
+        duct::editor::ResolveProductResourceRoot(std::nullopt, repoRoot / "config" / "engine.toml");
     ASSERT_TRUE(resourceRoot.IsOk()) << resourceRoot.GetError().Message();
     EXPECT_EQ(resourceRoot.Unwrap(),
               std::filesystem::weakly_canonical(repoRoot / "resources" / "engine"));

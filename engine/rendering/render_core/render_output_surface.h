@@ -54,11 +54,10 @@ struct OutputSetDesc {
     std::vector<OutputDesc> outputs;
 };
 
-[[nodiscard]] auto ValidateOutput(const OutputDesc& desc,
-                                        const CapabilityReport* capabilities) -> Result<void>;
+[[nodiscard]] auto ValidateOutput(const OutputDesc& desc, const CapabilityReport* capabilities)
+    -> Result<void>;
 
 [[nodiscard]] auto ValidateOutputSet(const OutputSetDesc& desc,
-                                           const CapabilityReport* capabilities)
-    -> Result<void>;
+                                     const CapabilityReport* capabilities) -> Result<void>;
 
 } // namespace duct::render

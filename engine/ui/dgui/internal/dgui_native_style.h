@@ -30,8 +30,7 @@ enum class NativeDockPaneChromeMode : std::uint8_t {
 
 [[nodiscard]] auto PushNativeStylePreset(const Context& context, const StyleScopeDesc& desc)
     -> Result<NativeStyleToken>;
-[[nodiscard]] auto PushNativeModalPopupStyle(const Context& context)
-    -> Result<NativeStyleToken>;
+[[nodiscard]] auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToken>;
 [[nodiscard]] auto
 PushNativeDockHostStyle(const Context& context,
                         std::optional<ui_theme::FontBinding> fontOverride = std::nullopt,

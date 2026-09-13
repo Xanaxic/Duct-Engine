@@ -51,8 +51,7 @@ struct PresentationTargetRetirementKey {
     }
 
     friend constexpr auto operator==(PresentationTargetRetirementKey,
-                                     PresentationTargetRetirementKey) noexcept
-        -> bool = default;
+                                     PresentationTargetRetirementKey) noexcept -> bool = default;
 };
 
 struct PresentationTargetRegistryRecord {
@@ -73,11 +72,9 @@ class PresentationTargetRegistry {
     PresentationTargetRegistry() = default;
 
     PresentationTargetRegistry(const PresentationTargetRegistry&) = delete;
-    auto operator=(const PresentationTargetRegistry&)
-        -> PresentationTargetRegistry& = delete;
+    auto operator=(const PresentationTargetRegistry&) -> PresentationTargetRegistry& = delete;
     PresentationTargetRegistry(PresentationTargetRegistry&&) = delete;
-    auto operator=(PresentationTargetRegistry&&)
-        -> PresentationTargetRegistry& = delete;
+    auto operator=(PresentationTargetRegistry&&) -> PresentationTargetRegistry& = delete;
 
     [[nodiscard]] auto ReserveCreation(platform::WindowId windowId,
                                        PresentationTargetPacingRole pacingRole,
@@ -97,8 +94,7 @@ class PresentationTargetRegistry {
     [[nodiscard]] auto ResolveRetiring(PresentationTargetRetirementKey key,
                                        const char* operation) const
         -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>;
-    [[nodiscard]] auto CompleteRetirement(PresentationTargetRetirementKey key)
-        -> Result<void>;
+    [[nodiscard]] auto CompleteRetirement(PresentationTargetRetirementKey key) -> Result<void>;
 
     [[nodiscard]] auto ValidateEmpty(const char* operation) const -> Result<void>;
     [[nodiscard]] auto TargetCount() const noexcept -> std::uint32_t { return targetCount_; }

@@ -19,8 +19,7 @@ struct BoxResourceHarness {
     resource::AssetRegistry assets{};
 
     [[nodiscard]] auto Initialize() -> Result<void> {
-        return app::InitializeEngineResources(assets, vfs,
-                                                                 DUCT_ENGINE_RESOURCE_DIR);
+        return app::InitializeEngineResources(assets, vfs, DUCT_ENGINE_RESOURCE_DIR);
     }
 
     void Bind(app::EngineContext& engine) noexcept {

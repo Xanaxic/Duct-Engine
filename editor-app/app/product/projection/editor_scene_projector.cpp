@@ -80,8 +80,7 @@ auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<v
     return Result<void>::Ok();
 }
 
-auto SceneProjection::Project(const SceneProjectorInput& input)
-    -> Result<SceneProjection> {
+auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneProjection> {
     DUCT_TRY(ValidateSceneViewportUiState(input.uiState));
     if (input.frame.frameSerial == 0 || input.frame.activeToolName.empty() ||
         !IsFiniteCamera(input.frame.viewportCamera)) {
@@ -140,8 +139,7 @@ SceneProjection::SceneProjection(SceneProjection&& other) noexcept
     RebuildViews();
 }
 
-auto SceneProjection::operator=(SceneProjection&& other) noexcept
-    -> SceneProjection& {
+auto SceneProjection::operator=(SceneProjection&& other) noexcept -> SceneProjection& {
     if (this == &other) {
         return *this;
     }

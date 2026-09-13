@@ -35,9 +35,8 @@ constexpr std::uint64_t kBoolComponentTypeHash =
 constexpr std::uint64_t kNameComponentTypeHash =
     duct::core::StableTypeHash("duct::tests::editor::NameComponent");
 
-[[nodiscard]] auto
-FindTransformProperty(const duct::editor_framework::ReflectionContext& context,
-                      std::string_view name) -> const duct::core::PropertyInfo* {
+[[nodiscard]] auto FindTransformProperty(const duct::editor_framework::ReflectionContext& context,
+                                         std::string_view name) -> const duct::core::PropertyInfo* {
     auto desc = context.Types().GetComponentType(duct::scene::Transform::StaticTypeHash());
     if (desc.IsErr()) {
         return nullptr;

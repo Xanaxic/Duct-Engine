@@ -15,11 +15,10 @@ class RhiFrameRetirementWaiter final : public render::IFrameRetirementWaiter {
   public:
     void SetDevice(rhi::Device* device) noexcept;
 
-    [[nodiscard]] auto TrackSubmittedFrame(render::FrameSerial serial,
-                                           FrameResourceContext context) -> Result<void>;
+    [[nodiscard]] auto TrackSubmittedFrame(render::FrameSerial serial, FrameResourceContext context)
+        -> Result<void>;
 
-    [[nodiscard]] auto WaitForFrameRetirement(render::FrameSerial serial)
-        -> Result<void> override;
+    [[nodiscard]] auto WaitForFrameRetirement(render::FrameSerial serial) -> Result<void> override;
 
     void Reset() noexcept;
 

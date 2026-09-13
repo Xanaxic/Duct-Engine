@@ -106,8 +106,8 @@ void CollapseDuplicateSlashes(std::string& path) {
 }
 
 [[nodiscard]] auto ValidateNotFoundCandidateFallback(const std::filesystem::path& root,
-                                                        std::string_view relativePart,
-                                                        const std::filesystem::path& physicalPath)
+                                                     std::string_view relativePart,
+                                                     const std::filesystem::path& physicalPath)
     -> Result<void> {
     std::filesystem::path cursor = root;
     const std::filesystem::path relativePath{std::string(relativePart)};
@@ -539,8 +539,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                                             duct::ErrorSubsystem::IO);
         }
         if (!std::filesystem::exists(status)) {
-            auto fallbackValidation = ValidateNotFoundCandidateFallback(
-                mount->physicalRoot, relativePart, physicalPath);
+            auto fallbackValidation =
+                ValidateNotFoundCandidateFallback(mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::string>::Err(std::move(fallbackValidation).TakeError());
             }
@@ -670,8 +670,8 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
                                                        duct::ErrorSubsystem::IO);
         }
         if (!std::filesystem::exists(status)) {
-            auto fallbackValidation = ValidateNotFoundCandidateFallback(
-                mount->physicalRoot, relativePart, physicalPath);
+            auto fallbackValidation =
+                ValidateNotFoundCandidateFallback(mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
                 return Result<std::vector<std::byte>>::Err(
                     std::move(fallbackValidation).TakeError());

@@ -103,32 +103,26 @@ constexpr std::array<std::string_view, 4> kPivotActionIds{
     "editor.scene.deck.pivot.reset",
 };
 
-[[nodiscard]] constexpr auto SectionIndex(SceneContextDeckSection section) noexcept
-    -> std::size_t {
+[[nodiscard]] constexpr auto SectionIndex(SceneContextDeckSection section) noexcept -> std::size_t {
     return static_cast<std::size_t>(section);
 }
 
-static_assert(SectionIndex(SceneContextDeckSection::Help) + 1 ==
-              kSceneContextDeckSectionCount);
+static_assert(SectionIndex(SceneContextDeckSection::Help) + 1 == kSceneContextDeckSectionCount);
 static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 
-[[nodiscard]] constexpr auto ChoiceIndex(SceneContextDeckChoice choice) noexcept
-    -> std::size_t {
+[[nodiscard]] constexpr auto ChoiceIndex(SceneContextDeckChoice choice) noexcept -> std::size_t {
     return static_cast<std::size_t>(choice);
 }
 
-[[nodiscard]] constexpr auto OptionIndex(SceneContextDeckOption option) noexcept
-    -> std::size_t {
+[[nodiscard]] constexpr auto OptionIndex(SceneContextDeckOption option) noexcept -> std::size_t {
     return static_cast<std::size_t>(option);
 }
 
-[[nodiscard]] constexpr auto CategoryIndex(SceneCreateCategory category) noexcept
-    -> std::size_t {
+[[nodiscard]] constexpr auto CategoryIndex(SceneCreateCategory category) noexcept -> std::size_t {
     return static_cast<std::size_t>(category);
 }
 
-[[nodiscard]] constexpr auto CreateTypeCount(SceneCreateCategory category) noexcept
-    -> std::size_t {
+[[nodiscard]] constexpr auto CreateTypeCount(SceneCreateCategory category) noexcept -> std::size_t {
     switch (category) {
     case SceneCreateCategory::Primitive:
     case SceneCreateCategory::Light:
@@ -174,8 +168,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     return context.canvas.AddRect(Min(rect), Max(rect), color, rounding, thickness);
 }
 
-[[nodiscard]] auto Line(DrawContext& context, dgui::Vec2 start, dgui::Vec2 end,
-                        dgui::Color color, float thickness = 1.0F) -> Result<void> {
+[[nodiscard]] auto Line(DrawContext& context, dgui::Vec2 start, dgui::Vec2 end, dgui::Color color,
+                        float thickness = 1.0F) -> Result<void> {
     return context.canvas.AddLine(start, end, color, thickness);
 }
 
@@ -192,15 +186,14 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color,
-                        float size) -> Result<void> {
+                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+    -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view text,
-                                      dgui::Color color, float leftInset, float size)
-    -> Result<void> {
+                                      const Rect& rect, std::string_view text, dgui::Color color,
+                                      float leftInset, float size) -> Result<void> {
     return Measure(context, font, text, size).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
@@ -256,11 +249,10 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                                         const Interaction& interaction, bool active,
                                         bool drawRestingBorder = false) -> Result<void> {
     if (interaction.pressed) {
-        auto inset =
-            editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                                 {.rect = {.min = Min(rect), .max = Max(rect)},
-                                                  .rounding = Scaled(context, 2.0F),
-                                                  .scale = context.scale});
+        auto inset = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
+                                                      {.rect = {.min = Min(rect), .max = Max(rect)},
+                                                       .rounding = Scaled(context, 2.0F),
+                                                       .scale = context.scale});
         if (inset.IsErr()) {
             return inset;
         }
@@ -300,8 +292,9 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     if (background.IsErr()) {
         return Result<bool>::Err(std::move(background).TakeError());
     }
-    const auto color = !interactive ? context.desc.style.textMuted
-                                    : (active ? context.desc.style.text : context.desc.style.textSecondary);
+    const auto color = !interactive
+                           ? context.desc.style.textMuted
+                           : (active ? context.desc.style.text : context.desc.style.textSecondary);
     auto text = TextCentered(context, context.desc.fonts.body, rect, label, color, kFontBody);
     if (text.IsErr()) {
         return Result<bool>::Err(std::move(text).TakeError());
@@ -361,8 +354,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     }
 
     const dgui::Color collapseColor = interaction.Unwrap().hovered
-                                              ? context.desc.style.textSecondary
-                                              : context.desc.style.textMuted;
+                                          ? context.desc.style.textSecondary
+                                          : context.desc.style.textMuted;
     const float collapseSize = Scaled(context, 11.0F);
     const dgui::Vec2 collapseMin{
         .x = context.deck.x + context.deck.width - Scaled(context, 18.0F),
@@ -397,8 +390,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     context.y += Scaled(context, 3.0F);
     const std::size_t index = SectionIndex(section);
     const Rect header{context.deck.x, context.y, context.deck.width, Scaled(context, 22.0F)};
-    auto interaction = Hit(context, kSectionIds[index], header,
-                           context.desc.chromeInteractionEnabled);
+    auto interaction =
+        Hit(context, kSectionIds[index], header, context.desc.chromeInteractionEnabled);
     if (interaction.IsErr()) {
         return Result<bool>::Err(std::move(interaction).TakeError());
     }
@@ -458,15 +451,13 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     const Rect toggle{context.deck.x + context.deck.width - Scaled(context, 39.0F),
                       context.y + Scaled(context, 5.0F), Scaled(context, 30.0F),
                       Scaled(context, 16.0F)};
-    const bool interactive =
-        context.desc.interactionEnabled && SurfaceIsReady(availability);
+    const bool interactive = context.desc.interactionEnabled && SurfaceIsReady(availability);
     auto interaction = Hit(context, kOptionIds[OptionIndex(option)], toggle, interactive);
     if (interaction.IsErr()) {
         return Result<void>::Err(std::move(interaction).TakeError());
     }
     if (interaction.Unwrap().clicked) {
-        context.result.intents.emplace_back(
-            SetSceneContextDeckOptionIntent{option, !enabled});
+        context.result.intents.emplace_back(SetSceneContextDeckOptionIntent{option, !enabled});
     }
     auto drawn = DrawSwitch(context, toggle, enabled);
     if (drawn.IsErr()) {
@@ -478,11 +469,10 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 
 [[nodiscard]] auto DrawField(DrawContext& context, const Rect& rect, std::string_view value)
     -> Result<void> {
-    auto surface =
-        editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                             {.rect = {.min = Min(rect), .max = Max(rect)},
-                                              .rounding = Scaled(context, 2.0F),
-                                              .scale = context.scale});
+    auto surface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
+                                                    {.rect = {.min = Min(rect), .max = Max(rect)},
+                                                     .rounding = Scaled(context, 2.0F),
+                                                     .scale = context.scale});
     if (surface.IsErr()) {
         return surface;
     }
@@ -493,8 +483,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 [[nodiscard]] auto DrawCycleRow(DrawContext& context, SceneContextDeckChoice choice,
                                 std::string_view label,
                                 std::span<const editor_widgets::SelectOptionDesc> options,
-                                std::size_t selected,
-                                SurfaceAvailability availability = {}) -> Result<void> {
+                                std::size_t selected, SurfaceAvailability availability = {})
+    -> Result<void> {
     auto rowLabel = DrawRowLabel(context, label);
     if (rowLabel.IsErr()) {
         return rowLabel;
@@ -502,8 +492,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     const Rect field{context.deck.x + Scaled(context, kDeckControlX),
                      context.y + Scaled(context, 2.0F), context.deck.width - Scaled(context, 98.0F),
                      Scaled(context, kDeckControlHeight)};
-    const bool interactive =
-        context.desc.interactionEnabled && SurfaceIsReady(availability);
+    const bool interactive = context.desc.interactionEnabled && SurfaceIsReady(availability);
     auto selection = editor_widgets::Select(
         context.dguiContext, context.canvas,
         {.id = {.value = kChoiceIds[ChoiceIndex(choice)]},
@@ -537,9 +526,9 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                          Scaled(context, kDeckControlHeight)};
         auto surface =
             editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                                 {.rect = {.min = Min(field), .max = Max(field)},
-                                                  .rounding = Scaled(context, 2.0F),
-                                                  .scale = context.scale});
+                                             {.rect = {.min = Min(field), .max = Max(field)},
+                                              .rounding = Scaled(context, 2.0F),
+                                              .scale = context.scale});
         if (surface.IsErr()) {
             return surface;
         }
@@ -599,8 +588,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 
 [[nodiscard]] auto DrawSelectDeck(DrawContext& context, const SceneSelectDeckModel& model)
     -> Result<void> {
-    auto toolOptions =
-        BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
+    auto toolOptions = BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
     if (toolOptions.IsErr()) {
         return Result<void>::Err(std::move(toolOptions).TakeError());
     }
@@ -639,8 +627,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             return Result<void>::Err(std::move(intersect).TakeError());
         }
         if (intersect.Unwrap()) {
-            context.result.intents.emplace_back(SetSceneContextDeckOptionIntent{
-                SceneContextDeckOption::MarqueeContain, false});
+            context.result.intents.emplace_back(
+                SetSceneContextDeckOptionIntent{SceneContextDeckOption::MarqueeContain, false});
         }
         auto contain =
             DrawSegmentButton(context, "editor.scene.deck.marquee.contain",
@@ -651,8 +639,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             return Result<void>::Err(std::move(contain).TakeError());
         }
         if (contain.Unwrap()) {
-            context.result.intents.emplace_back(SetSceneContextDeckOptionIntent{
-                SceneContextDeckOption::MarqueeContain, true});
+            context.result.intents.emplace_back(
+                SetSceneContextDeckOptionIntent{SceneContextDeckOption::MarqueeContain, true});
         }
         context.y += Scaled(context, kDeckRowHeight);
 
@@ -661,8 +649,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         if (through.IsErr()) {
             return through;
         }
-        auto locked = DrawToggleRow(context, SceneContextDeckOption::IgnoreLocked,
-                                    "Ignore Locked", model.ignoreLocked);
+        auto locked = DrawToggleRow(context, SceneContextDeckOption::IgnoreLocked, "Ignore Locked",
+                                    model.ignoreLocked);
         if (locked.IsErr()) {
             return locked;
         }
@@ -683,8 +671,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             }
             if (interaction.Unwrap().clicked) {
                 context.result.intents.emplace_back(SetSceneSelectionFilterIntent{
-                    static_cast<SceneSelectionFilter>(index),
-                    !model.selectionFilters[index]});
+                    static_cast<SceneSelectionFilter>(index), !model.selectionFilters[index]});
             }
             auto drawn = DrawSwitch(context, toggle, model.selectionFilters[index]);
             if (drawn.IsErr()) {
@@ -723,8 +710,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawTransformDeck(DrawContext& context,
-                                     const SceneTransformDeckModel& model) -> Result<void> {
+[[nodiscard]] auto DrawTransformDeck(DrawContext& context, const SceneTransformDeckModel& model)
+    -> Result<void> {
     constexpr std::array<editor_widgets::SelectOptionDesc, 4> kConstraints{{
         {.id = {.value = "x"}, .label = "X"},
         {.id = {.value = "y"}, .label = "Y"},
@@ -740,8 +727,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         {.id = {.value = "percent"}, .label = "Percent"},
     }};
 
-    auto toolOptions =
-        BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
+    auto toolOptions = BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
     if (toolOptions.IsErr()) {
         return Result<void>::Err(std::move(toolOptions).TakeError());
     }
@@ -816,27 +802,26 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                     return Result<void>::Err(std::move(clicked).TakeError());
                 }
                 if (clicked.Unwrap()) {
-                    context.result.intents.emplace_back(ExecuteScenePivotActionIntent{
-                        static_cast<ScenePivotAction>(index)});
+                    context.result.intents.emplace_back(
+                        ExecuteScenePivotActionIntent{static_cast<ScenePivotAction>(index)});
                 }
             }
             context.y += Scaled(context, 104.0F);
         }
     }
 
-    auto precise =
-        BeginSection(context, SceneContextDeckSection::PreciseInput, "PRECISE INPUT");
+    auto precise = BeginSection(context, SceneContextDeckSection::PreciseInput, "PRECISE INPUT");
     if (precise.IsErr()) {
         return Result<void>::Err(std::move(precise).TakeError());
     }
     if (precise.Unwrap()) {
         if (model.tool != SceneTool::Pivot) {
-            auto mode = DrawCycleRow(
-                context, SceneContextDeckChoice::InputMode, "Input Mode",
-                model.tool == SceneTool::Scale
-                    ? std::span<const editor_widgets::SelectOptionDesc>(kScaleInputs)
-                    : std::span<const editor_widgets::SelectOptionDesc>(kInputModes),
-                model.inputMode);
+            auto mode =
+                DrawCycleRow(context, SceneContextDeckChoice::InputMode, "Input Mode",
+                             model.tool == SceneTool::Scale
+                                 ? std::span<const editor_widgets::SelectOptionDesc>(kScaleInputs)
+                                 : std::span<const editor_widgets::SelectOptionDesc>(kInputModes),
+                             model.inputMode);
             if (mode.IsErr()) {
                 return mode;
             }
@@ -864,8 +849,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     }
     if (snapping.Unwrap()) {
         if (model.tool == SceneTool::Rotate) {
-            auto snap = DrawToggleRow(context, SceneContextDeckOption::AngleSnap,
-                                      "Angle Snap", model.angleSnap);
+            auto snap = DrawToggleRow(context, SceneContextDeckOption::AngleSnap, "Angle Snap",
+                                      model.angleSnap);
             if (snap.IsErr()) {
                 return snap;
             }
@@ -884,8 +869,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 return step;
             }
         } else if (model.tool == SceneTool::Scale) {
-            auto snap = DrawToggleRow(context, SceneContextDeckOption::ScaleSnap,
-                                      "Scale Snap", model.scaleSnap);
+            auto snap = DrawToggleRow(context, SceneContextDeckOption::ScaleSnap, "Scale Snap",
+                                      model.scaleSnap);
             if (snap.IsErr()) {
                 return snap;
             }
@@ -894,14 +879,14 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 return increment;
             }
         } else {
-            auto grid = DrawToggleRow(context, SceneContextDeckOption::GridSnap, "Grid",
-                                      model.gridSnap);
+            auto grid =
+                DrawToggleRow(context, SceneContextDeckOption::GridSnap, "Grid", model.gridSnap);
             if (grid.IsErr()) {
                 return grid;
             }
             if (model.tool == SceneTool::Pivot || model.tool == SceneTool::Transform) {
-                auto angle = DrawToggleRow(context, SceneContextDeckOption::AngleSnap,
-                                           "Angle", model.angleSnap);
+                auto angle = DrawToggleRow(context, SceneContextDeckOption::AngleSnap, "Angle",
+                                           model.angleSnap);
                 if (angle.IsErr()) {
                     return angle;
                 }
@@ -911,8 +896,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             if (vertex.IsErr()) {
                 return vertex;
             }
-            auto surface = DrawToggleRow(context, SceneContextDeckOption::SurfaceSnap,
-                                         "Surface", model.surfaceSnap);
+            auto surface = DrawToggleRow(context, SceneContextDeckOption::SurfaceSnap, "Surface",
+                                         model.surfaceSnap);
             if (surface.IsErr()) {
                 return surface;
             }
@@ -958,8 +943,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 
 [[nodiscard]] auto DrawCreateDeck(DrawContext& context, const SceneCreateDeckModel& model)
     -> Result<void> {
-    auto toolOptions =
-        BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
+    auto toolOptions = BeginSection(context, SceneContextDeckSection::ToolOptions, "TOOL OPTIONS");
     if (toolOptions.IsErr()) {
         return Result<void>::Err(std::move(toolOptions).TakeError());
     }
@@ -972,18 +956,16 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 context.y + Scaled(context, 2.0F + static_cast<float>(index / 3) * 25.0F),
                 Scaled(context, 65.0F), Scaled(context, 22.0F)};
             const auto category = static_cast<SceneCreateCategory>(index);
-            const bool interactive =
-                context.desc.interactionEnabled &&
-                SurfaceIsReady(model.capabilities.categories[index]);
-            auto clicked = DrawTextButton(context, kCreateCategoryIds[index], button,
-                                          kCategories[index], model.category == category, false,
-                                          interactive);
+            const bool interactive = context.desc.interactionEnabled &&
+                                     SurfaceIsReady(model.capabilities.categories[index]);
+            auto clicked =
+                DrawTextButton(context, kCreateCategoryIds[index], button, kCategories[index],
+                               model.category == category, false, interactive);
             if (clicked.IsErr()) {
                 return Result<void>::Err(std::move(clicked).TakeError());
             }
             if (clicked.Unwrap()) {
-                context.result.intents.emplace_back(
-                    SelectSceneCreateCategoryIntent{category});
+                context.result.intents.emplace_back(SelectSceneCreateCategoryIntent{category});
             }
         }
         context.y += Scaled(context, 55.0F);
@@ -1018,10 +1000,9 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                                   Scaled(context, 9.0F + static_cast<float>(index % 2) * 104.0F),
                               context.y + Scaled(context, static_cast<float>(index / 2) * 37.0F),
                               Scaled(context, 100.0F), Scaled(context, 34.0F)};
-            auto interaction =
-                Hit(context, kCreateTypeIds[index], button,
-                    context.desc.interactionEnabled &&
-                        SurfaceIsReady(model.capabilities.types[index]));
+            auto interaction = Hit(context, kCreateTypeIds[index], button,
+                                   context.desc.interactionEnabled &&
+                                       SurfaceIsReady(model.capabilities.types[index]));
             if (interaction.IsErr()) {
                 return Result<void>::Err(std::move(interaction).TakeError());
             }
@@ -1036,12 +1017,11 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 return background;
             }
             const auto iconRole = kTypeIcons[category][index];
-            const auto tint =
-                iconRole == ui_theme::EditorIconRole::EditorEntity
-                    ? dgui::Color{0xFFFFFFFFU}
-                    : (!available ? context.desc.style.textMuted
-                                  : (selected ? context.desc.style.text
-                                              : context.desc.style.textSecondary));
+            const auto tint = iconRole == ui_theme::EditorIconRole::EditorEntity
+                                  ? dgui::Color{0xFFFFFFFFU}
+                                  : (!available ? context.desc.style.textMuted
+                                                : (selected ? context.desc.style.text
+                                                            : context.desc.style.textSecondary));
             auto icon = context.canvas.AddIcon(
                 iconRole,
                 {.x = button.x + Scaled(context, 7.0F), .y = button.y + Scaled(context, 7.0F)},
@@ -1050,11 +1030,12 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             if (icon.IsErr()) {
                 return icon;
             }
-            auto text = TextVerticalCenter(context, context.desc.fonts.body, button, label,
-                                           !available ? context.desc.style.textMuted
-                                                      : (selected ? context.desc.style.text
-                                                                 : context.desc.style.textSecondary),
-                                           33.0F, kFontBody);
+            auto text =
+                TextVerticalCenter(context, context.desc.fonts.body, button, label,
+                                   !available ? context.desc.style.textMuted
+                                              : (selected ? context.desc.style.text
+                                                          : context.desc.style.textSecondary),
+                                   33.0F, kFontBody);
             if (text.IsErr()) {
                 return text;
             }
@@ -1065,9 +1046,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             {.id = {.value = "click"}, .label = "Click"},
             {.id = {.value = "drag"}, .label = "Drag"},
         }};
-        auto placement = DrawCycleRow(context, SceneContextDeckChoice::CreatePlacement,
-                                      "Placement", kPlacement, model.placement,
-                                      model.capabilities.placement);
+        auto placement = DrawCycleRow(context, SceneContextDeckChoice::CreatePlacement, "Placement",
+                                      kPlacement, model.placement, model.capabilities.placement);
         if (placement.IsErr()) {
             return placement;
         }
@@ -1091,22 +1071,21 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         if (parent.IsErr()) {
             return parent;
         }
-        auto align = DrawToggleRow(context, SceneContextDeckOption::SurfaceAlign,
-                                   "Align to Surface", model.surfaceAlign,
-                                   model.capabilities.surfaceAlign);
+        auto align =
+            DrawToggleRow(context, SceneContextDeckOption::SurfaceAlign, "Align to Surface",
+                          model.surfaceAlign, model.capabilities.surfaceAlign);
         if (align.IsErr()) {
             return align;
         }
-        auto select = DrawToggleRow(context, SceneContextDeckOption::AutoSelectCreated,
-                                    "Auto Select Created", model.autoSelectCreated,
-                                    model.capabilities.autoSelectCreated);
+        auto select =
+            DrawToggleRow(context, SceneContextDeckOption::AutoSelectCreated, "Auto Select Created",
+                          model.autoSelectCreated, model.capabilities.autoSelectCreated);
         if (select.IsErr()) {
             return select;
         }
     }
 
-    auto precise =
-        BeginSection(context, SceneContextDeckSection::PreciseInput, "PRECISE INPUT");
+    auto precise = BeginSection(context, SceneContextDeckSection::PreciseInput, "PRECISE INPUT");
     if (precise.IsErr()) {
         return Result<void>::Err(std::move(precise).TakeError());
     }
@@ -1199,9 +1178,8 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         return Result<void>::Err(std::move(snapping).TakeError());
     }
     if (snapping.Unwrap()) {
-        auto grid =
-            DrawToggleRow(context, SceneContextDeckOption::GridSnap, "Grid", model.gridSnap,
-                          model.capabilities.gridSnap);
+        auto grid = DrawToggleRow(context, SceneContextDeckOption::GridSnap, "Grid", model.gridSnap,
+                                  model.capabilities.gridSnap);
         if (grid.IsErr()) {
             return grid;
         }
@@ -1248,23 +1226,18 @@ auto MakeDefaultSceneContextDeckModels(SceneCreateCapabilities createCapabilitie
     -> std::array<SceneContextDeckModel, kSceneToolCount> {
     return {
         SceneContextDeckModel{.content = SceneSelectDeckModel{}},
+        SceneContextDeckModel{.content = SceneTransformDeckModel{.tool = SceneTool::Move}},
+        SceneContextDeckModel{.content = SceneTransformDeckModel{.tool = SceneTool::Rotate}},
+        SceneContextDeckModel{.content = SceneTransformDeckModel{.tool = SceneTool::Scale}},
+        SceneContextDeckModel{.content = SceneTransformDeckModel{.tool = SceneTool::Transform}},
+        SceneContextDeckModel{.content = SceneTransformDeckModel{.tool = SceneTool::Pivot}},
         SceneContextDeckModel{
-            .content = SceneTransformDeckModel{.tool = SceneTool::Move}},
-        SceneContextDeckModel{
-            .content = SceneTransformDeckModel{.tool = SceneTool::Rotate}},
-        SceneContextDeckModel{
-            .content = SceneTransformDeckModel{.tool = SceneTool::Scale}},
-        SceneContextDeckModel{
-            .content = SceneTransformDeckModel{.tool = SceneTool::Transform}},
-        SceneContextDeckModel{
-            .content = SceneTransformDeckModel{.tool = SceneTool::Pivot}},
-        SceneContextDeckModel{.content = SceneCreateDeckModel{
-                                        .capabilities = std::move(createCapabilities)}},
+            .content = SceneCreateDeckModel{.capabilities = std::move(createCapabilities)}},
     };
 }
 
-auto SceneContextDeckTool(const SceneContextDeckModel& model)
-    -> Result<SceneTool> {    if (std::holds_alternative<SceneSelectDeckModel>(model.content)) {
+auto SceneContextDeckTool(const SceneContextDeckModel& model) -> Result<SceneTool> {
+    if (std::holds_alternative<SceneSelectDeckModel>(model.content)) {
         return Result<SceneTool>::Ok(SceneTool::Select);
     }
     if (const auto* transform = std::get_if<SceneTransformDeckModel>(&model.content)) {
@@ -1279,8 +1252,8 @@ auto SceneContextDeckTool(const SceneContextDeckModel& model)
     if (std::holds_alternative<SceneCreateDeckModel>(model.content)) {
         return Result<SceneTool>::Ok(SceneTool::Create);
     }
-    return Result<SceneTool>::Err(
-        ErrorCode::InvalidData, "Scene context deck content is invalid", ErrorSubsystem::Editor);
+    return Result<SceneTool>::Err(ErrorCode::InvalidData, "Scene context deck content is invalid",
+                                  ErrorSubsystem::Editor);
 }
 
 auto ValidateSceneContextDeckModel(const SceneContextDeckModel& model) -> Result<void> {
@@ -1318,8 +1291,7 @@ auto ValidateSceneContextDeckModel(const SceneContextDeckModel& model) -> Result
 }
 
 auto DrawSceneContextDeck(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                const SceneContextDeckDesc& desc)
-    -> Result<SceneContextDeckResult> {
+                          const SceneContextDeckDesc& desc) -> Result<SceneContextDeckResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (desc.rect.Width() <= 0.0F || desc.rect.Height() <= desc.headerHeight) {
         return Result<SceneContextDeckResult>::Ok({});
@@ -1345,8 +1317,7 @@ auto DrawSceneContextDeck(dgui::Canvas& canvas, const dgui::Context& dguiContext
     Result<void> drawn = Result<void>::Ok();
     if (const auto* select = std::get_if<SceneSelectDeckModel>(&desc.model.content)) {
         drawn = DrawSelectDeck(context, *select);
-    } else if (const auto* transform =
-                   std::get_if<SceneTransformDeckModel>(&desc.model.content)) {
+    } else if (const auto* transform = std::get_if<SceneTransformDeckModel>(&desc.model.content)) {
         drawn = DrawTransformDeck(context, *transform);
     } else if (const auto* create = std::get_if<SceneCreateDeckModel>(&desc.model.content)) {
         drawn = DrawCreateDeck(context, *create);

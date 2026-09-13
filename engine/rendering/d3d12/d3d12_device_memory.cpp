@@ -29,8 +29,7 @@ void Device::Impl::ReleaseBufferResources(BufferRecord& record) noexcept {
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseBuffer backing");
         if (backing.IsOk()) {
             BackingBlockRecord& backingRecord = backing.Unwrap().get();
-            auto release =
-                ReleasePlacedBackingReference(backingRecord, "ReleaseBuffer backing");
+            auto release = ReleasePlacedBackingReference(backingRecord, "ReleaseBuffer backing");
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
@@ -59,8 +58,7 @@ void Device::Impl::ReleaseTextureResources(TextureRecord& record) noexcept {
         auto backing = registries_.backingBlocks.Lookup(backingHandle, "ReleaseTexture backing");
         if (backing.IsOk()) {
             BackingBlockRecord& backingRecord = backing.Unwrap().get();
-            auto release =
-                ReleasePlacedBackingReference(backingRecord, "ReleaseTexture backing");
+            auto release = ReleasePlacedBackingReference(backingRecord, "ReleaseTexture backing");
             if (release.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, release.GetError());
                 DUCT_ASSERT(false, "D3D12 placed resource backing live count invariant violated");
@@ -280,8 +278,7 @@ auto Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain
     auto allocationValidation =
         ValidateResourceAllocationInfo(allocationInfo, "GetPlacedBufferRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(
-            std::move(allocationValidation).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(allocationValidation).TakeError());
     }
     return PlacedResourceCompatibilityMask(PlacedResourceKind::Buffer, domain, nativeDesc)
         .AndThen([&](auto mask) {
@@ -314,8 +311,7 @@ auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDoma
     auto allocationValidation =
         ValidateResourceAllocationInfo(allocationInfo, "GetPlacedTextureRequirements");
     if (allocationValidation.IsErr()) {
-        return Result<PlacedResourceRequirements>::Err(
-            std::move(allocationValidation).TakeError());
+        return Result<PlacedResourceRequirements>::Err(std::move(allocationValidation).TakeError());
     }
     return PlacedResourceCompatibilityMask(PlacedResourceKind::Texture, domain, nativeDesc)
         .AndThen([&](auto mask) {
@@ -426,8 +422,8 @@ auto Device::AllocateBackingBlock(const BackingBlockDesc& desc) -> Result<Backin
     }
     if (impl_->deviceLostTracker_.IsDeviceLost()) {
         return Result<BackingBlockHandle>::Err(ErrorCode::DeviceLost,
-                                                  impl_->DeviceLostMessage("AllocateBackingBlock"),
-                                                  duct::ErrorSubsystem::Rendering);
+                                               impl_->DeviceLostMessage("AllocateBackingBlock"),
+                                               duct::ErrorSubsystem::Rendering);
     }
     auto allocation = impl_->gpuAllocator_.AllocateBackingBlock(desc);
     if (allocation.IsErr()) {

@@ -31,7 +31,8 @@ struct SceneSaveHarness {
             .sceneWorld = &sceneWorld,
             .serializer = &serializer,
             .projectContentRoot = projectContentRoot,
-            .projectRoot = projectContentRoot ? std::optional{projectContentRoot->parent_path()} : std::nullopt,
+            .projectRoot = projectContentRoot ? std::optional{projectContentRoot->parent_path()}
+                                              : std::nullopt,
         };
     }
 };
@@ -89,8 +90,7 @@ TEST(EditorSceneDocumentSource, SaveAsInsideProjectContentWritesProjectSceneFile
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
-    EXPECT_EQ(saved.Unwrap().source.kind,
-              duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
+    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
     EXPECT_EQ(saved.Unwrap().source.projectRelativePath.generic_string(), "Scenes/Saved.ductscene");
     EXPECT_EQ(std::filesystem::weakly_canonical(saved.Unwrap().source.absolutePath),
               std::filesystem::weakly_canonical(target));
@@ -113,8 +113,7 @@ TEST(EditorSceneDocumentSource, SaveAsOutsideProjectContentWritesExternalSceneFi
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
-    EXPECT_EQ(saved.Unwrap().source.kind,
-              duct::editor::SceneDocumentSourceKind::ExternalSceneFile);
+    EXPECT_EQ(saved.Unwrap().source.kind, duct::editor::SceneDocumentSourceKind::ExternalSceneFile);
     EXPECT_TRUE(saved.Unwrap().source.projectRelativePath.empty());
     EXPECT_EQ(std::filesystem::weakly_canonical(saved.Unwrap().source.absolutePath),
               std::filesystem::weakly_canonical(target));

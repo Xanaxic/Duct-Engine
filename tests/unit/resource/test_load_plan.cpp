@@ -165,15 +165,16 @@ TEST(LoadPlan, LargeLayeredDependencyPlan) {
     constexpr std::uint32_t kMeshCount = 256;
 
     for (std::uint32_t i = 0; i < kTextureCount; ++i) {
-        mountResult.assets.push_back(MakeMountedAsset(
-            MakeTestAssetId(1000, i + 1), ManifestAssetKind::BaseColorTexture, i, 100, "/test/tex"));
+        mountResult.assets.push_back(MakeMountedAsset(MakeTestAssetId(1000, i + 1),
+                                                      ManifestAssetKind::BaseColorTexture, i, 100,
+                                                      "/test/tex"));
     }
     for (std::uint32_t i = 0; i < kMaterialCount; ++i) {
         const auto matId = MakeTestAssetId(2000, i + 1);
         mountResult.assets.push_back(
             MakeMountedAsset(matId, ManifestAssetKind::Material, i, 200, "/test/mat"));
-        mountResult.dependencies.push_back(
-            MakeDependency(matId, MakeTestAssetId(1000, i + 1), ManifestDependencyUsage::BaseColor));
+        mountResult.dependencies.push_back(MakeDependency(matId, MakeTestAssetId(1000, i + 1),
+                                                          ManifestDependencyUsage::BaseColor));
     }
     for (std::uint32_t i = 0; i < kMeshCount; ++i) {
         const auto meshId = MakeTestAssetId(3000, i + 1);

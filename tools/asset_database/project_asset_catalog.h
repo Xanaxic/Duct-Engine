@@ -28,7 +28,7 @@ struct CatalogRecord {
     std::string sourcePath{}; // Current or historical locator; never a persistent identity.
     std::string subassetKey{};
     std::string objectName{}; // Material/texture object name on child rows; empty on parents.
-    std::optional<core::AssetId> assetId{}; // Catalogue key for identified assets.
+    std::optional<core::AssetId> assetId{};       // Catalogue key for identified assets.
     std::optional<core::AssetId> sourceAssetId{}; // Owning source identity for subassets.
     AssetSourcePresence presence = AssetSourcePresence::Present;
     AssetIdentityState identity = AssetIdentityState::Untracked;
@@ -61,8 +61,7 @@ struct CatalogQuery {
 // An incomplete traversal fails explicitly; a corrupt individual sidecar remains a catalog row.
 // Import input fingerprint verification is staged to maxFingerprintBytes; remaining inputs stay
 // Unknown with a diagnostic instead of failing the catalog.
-[[nodiscard]] auto QueryAssets(const CatalogQuery& query,
-                                      const std::atomic_bool& cancelled)
+[[nodiscard]] auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
     -> Result<Catalog>;
 
 } // namespace duct::asset_database

@@ -151,7 +151,8 @@ TEST(CoreIoVfsBenchmark, RecordsTiming) {
                         failureMessage = "missing read unexpectedly succeeded";
                         break;
                     }
-                    checksum += missing.GetError().Code() == duct::ErrorCode::FileNotFound ? 1.0 : 10.0;
+                    checksum +=
+                        missing.GetError().Code() == duct::ErrorCode::FileNotFound ? 1.0 : 10.0;
                 }
                 return checksum;
             });

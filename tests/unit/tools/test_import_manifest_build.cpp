@@ -231,12 +231,14 @@ TEST(ImportManifestBuild, DepsBySlot) {
     // Dep 0: material slot 0 -> texture slot 0
     EXPECT_TRUE(manifest.dependencies[0].fromAssetId == mat0AssetId);
     EXPECT_TRUE(manifest.dependencies[0].toAssetId == tex0AssetId);
-    EXPECT_TRUE(manifest.dependencies[0].usage == duct::resource::ManifestDependencyUsage::BaseColor);
+    EXPECT_TRUE(manifest.dependencies[0].usage ==
+                duct::resource::ManifestDependencyUsage::BaseColor);
 
     // Dep 1: material slot 1 -> texture slot 1
     EXPECT_TRUE(manifest.dependencies[1].fromAssetId == mat1AssetId);
     EXPECT_TRUE(manifest.dependencies[1].toAssetId == tex1AssetId);
-    EXPECT_TRUE(manifest.dependencies[1].usage == duct::resource::ManifestDependencyUsage::BaseColor);
+    EXPECT_TRUE(manifest.dependencies[1].usage ==
+                duct::resource::ManifestDependencyUsage::BaseColor);
 }
 
 TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {

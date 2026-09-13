@@ -31,7 +31,6 @@ struct SnapshotPayload {
 [[nodiscard]] auto EncodeSnapshot(const SnapshotPayload& snapshot)
     -> Result<std::vector<std::byte>>;
 
-[[nodiscard]] auto DecodeSnapshot(std::span<const std::byte> bytes)
-    -> Result<SnapshotPayload>;
+[[nodiscard]] auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>;
 
 } // namespace duct::replication

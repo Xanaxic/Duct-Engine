@@ -19,8 +19,8 @@
 class EngineBuiltinResourcesTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        auto mountResult = duct::app::InitializeEngineResources(
-            assetRegistry_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
+        auto mountResult =
+            duct::app::InitializeEngineResources(assetRegistry_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
         EXPECT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
         registry_ = std::make_unique<duct::resource::Registry>(vfs_);
     }

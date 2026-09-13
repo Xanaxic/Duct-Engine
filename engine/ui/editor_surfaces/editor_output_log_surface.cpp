@@ -24,8 +24,8 @@ namespace duct::editor {
 
 namespace detail {
 
-auto OutputLogSeverityControlLabel(OutputLogSeverity severity,
-                                   const OutputLogCounts& counts) -> std::string {
+auto OutputLogSeverityControlLabel(OutputLogSeverity severity, const OutputLogCounts& counts)
+    -> std::string {
     switch (severity) {
     case OutputLogSeverity::Error:
         return "Error " + std::to_string(counts.errors);
@@ -44,9 +44,9 @@ auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string
 }
 
 auto ResolveOutputLogVisibleRowWindow(std::size_t filteredCount,
-                                            std::optional<std::size_t> expandedIndex,
-                                            float collapsedHeight, float expandedHeight,
-                                            float scroll, float bodyHeight, std::size_t overscan)
+                                      std::optional<std::size_t> expandedIndex,
+                                      float collapsedHeight, float expandedHeight, float scroll,
+                                      float bodyHeight, std::size_t overscan)
     -> OutputLogVisibleRowWindow {
     if (filteredCount == 0U || collapsedHeight <= 0.0F || bodyHeight <= 0.0F) {
         return {};
@@ -151,8 +151,8 @@ constexpr std::array kSeverityControls{
                                   Scaled(context, thickness));
 }
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view value, dgui::Color color,
-                        float size) -> Result<void> {
+                        dgui::Vec2 position, std::string_view value, dgui::Color color, float size)
+    -> Result<void> {
     return context.canvas.AddText(font, Scaled(context, size), position, color, value);
 }
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
@@ -160,9 +160,8 @@ constexpr std::array kSeverityControls{
     return context.canvas.MeasureText(font, Scaled(context, size), value);
 }
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
-                                      const Rect& rect, std::string_view value,
-                                      dgui::Color color, float leftInset, float size = 11.0F)
-    -> Result<void> {
+                                      const Rect& rect, std::string_view value, dgui::Color color,
+                                      float leftInset, float size = 11.0F) -> Result<void> {
     DUCT_TRY_ASSIGN(auto measured, Measure(context, font, value, size));
     return Text(
         context, font,
@@ -211,51 +210,49 @@ constexpr std::array kSeverityControls{
 }
 [[nodiscard]] auto DrawAction(DrawContext& context, std::string_view id, const Rect& rect,
                               std::string_view label, bool active,
-                              editor_widgets::ActionSemantics semantics,
-                              dgui::Color semantic = 0) -> Result<bool> {
+                              editor_widgets::ActionSemantics semantics, dgui::Color semantic = 0)
+    -> Result<bool> {
     if (semantics.role != editor_widgets::ActionRole::Utility ||
         semantics.effect != editor_widgets::ActionEffect::Normal) {
         return Result<bool>::Err(ErrorCode::InvalidData,
                                  "Output toolbar requires Utility + Normal semantics",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::Button(
-                                    context.dguiContext, context.canvas,
-                                    {
-                                        .id = {.value = id},
-                                        .rect = ToDguiRect(rect),
-                                        .kind = editor_widgets::ButtonKind::ConsoleToolbar,
-                                        .semantics = semantics,
-                                        .label = label,
-                                        .fontRole = ui_theme::FontRole::Body,
-                                        .marker = semantic,
-                                        .selected = active,
-                                        .disabled = !context.desc.interactionEnabled,
-                                        .scale = context.scale,
-                                    }));
+    DUCT_TRY_ASSIGN(auto drawn,
+                    editor_widgets::Button(context.dguiContext, context.canvas,
+                                           {
+                                               .id = {.value = id},
+                                               .rect = ToDguiRect(rect),
+                                               .kind = editor_widgets::ButtonKind::ConsoleToolbar,
+                                               .semantics = semantics,
+                                               .label = label,
+                                               .fontRole = ui_theme::FontRole::Body,
+                                               .marker = semantic,
+                                               .selected = active,
+                                               .disabled = !context.desc.interactionEnabled,
+                                               .scale = context.scale,
+                                           }));
     return Result<bool>::Ok(drawn.clicked);
 }
 [[nodiscard]] auto DrawSearch(DrawContext& context, const Rect& rect) -> Result<void> {
     std::string search{context.desc.model.search};
-    DUCT_TRY_ASSIGN(auto field, editor_widgets::SearchField(
-                                    context.dguiContext, context.canvas,
-                                    {.id = {.value = "editor.output_log.search"},
-                                     .rect = ToDguiRect(rect),
-                                     .kind = editor_widgets::SearchFieldKind::WorkTray,
-                                     .placeholder = "Search logs...",
-                                     .value = &search,
-                                     .font = ui_theme::FontRole::Body,
-                                     .scale = context.scale}));
+    DUCT_TRY_ASSIGN(auto field,
+                    editor_widgets::SearchField(context.dguiContext, context.canvas,
+                                                {.id = {.value = "editor.output_log.search"},
+                                                 .rect = ToDguiRect(rect),
+                                                 .kind = editor_widgets::SearchFieldKind::WorkTray,
+                                                 .placeholder = "Search logs...",
+                                                 .value = &search,
+                                                 .font = ui_theme::FontRole::Body,
+                                                 .scale = context.scale}));
     if (context.desc.interactionEnabled && field.input.edited &&
         search != context.desc.model.search) {
-        context.result.intents.emplace_back(
-            SetOutputLogSearchIntent{.search = std::move(search)});
+        context.result.intents.emplace_back(SetOutputLogSearchIntent{.search = std::move(search)});
     }
     return Result<void>::Ok();
 }
 [[nodiscard]] auto IsValidAction(OutputLogEntryAction action) noexcept -> bool {
-    return action == OutputLogEntryAction::None ||
-           action == OutputLogEntryAction::OpenSource ||
+    return action == OutputLogEntryAction::None || action == OutputLogEntryAction::OpenSource ||
            action == OutputLogEntryAction::LocateAsset;
 }
 [[nodiscard]] auto IsValidFont(const ui_theme::FontBinding& font) noexcept -> bool {
@@ -265,8 +262,7 @@ constexpr std::array kSeverityControls{
 } // namespace
 
 auto IsValidOutputLogSeverity(OutputLogSeverity severity) noexcept -> bool {
-    return severity == OutputLogSeverity::Error ||
-           severity == OutputLogSeverity::Warning ||
+    return severity == OutputLogSeverity::Error || severity == OutputLogSeverity::Warning ||
            severity == OutputLogSeverity::Info || severity == OutputLogSeverity::Debug;
 }
 
@@ -353,26 +349,26 @@ auto ValidateOutputLogModel(const OutputLogModel& model) -> Result<void> {
 }
 
 auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                         const OutputLogDesc& desc) -> Result<OutputLogResult> {
+                   const OutputLogDesc& desc) -> Result<OutputLogResult> {
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     const float scale = layoutScale.Value();
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state == SurfaceAvailabilityState::Unavailable) {
         DUCT_TRY(DrawUnavailableSurface(canvas, {.rect = desc.rect,
-                                                       .availability = desc.availability,
-                                                       .titleFont = desc.fonts.body,
-                                                       .bodyFont = desc.fonts.annotation,
-                                                       .background = desc.style.canvas,
-                                                       .titleColor = desc.style.text,
-                                                       .reasonColor = desc.style.textMuted,
-                                                       .uiScale = layoutScale}));
+                                                 .availability = desc.availability,
+                                                 .titleFont = desc.fonts.body,
+                                                 .bodyFont = desc.fonts.annotation,
+                                                 .background = desc.style.canvas,
+                                                 .titleColor = desc.style.text,
+                                                 .reasonColor = desc.style.textMuted,
+                                                 .uiScale = layoutScale}));
         return Result<OutputLogResult>::Ok(OutputLogResult{});
     }
     DUCT_TRY(ValidateOutputLogModel(desc.model));
     if (!IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation)) {
-        return Result<OutputLogResult>::Err(
-            ErrorCode::InvalidData, "Output Log requires valid geometry, fonts, and scale",
-            ErrorSubsystem::Editor);
+        return Result<OutputLogResult>::Err(ErrorCode::InvalidData,
+                                            "Output Log requires valid geometry, fonts, and scale",
+                                            ErrorSubsystem::Editor);
     }
     if (desc.rect.Width() <= 0.0F ||
         desc.rect.Height() <= (kToolbarHeight + kColumnsHeight + kStatusHeight) * scale) {
@@ -396,12 +392,11 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                       surface.width, Scaled(context, kStatusHeight)};
     const Rect body{surface.x, columns.y + columns.height, surface.width,
                     status.y - (columns.y + columns.height)};
-    auto toolbarChrome =
-        editor_widgets::Toolbar(dguiContext, canvas,
-                                    {.id = {.value = "editor.output_log.toolbar"},
-                                     .rect = ToDguiRect(toolbar),
-                                     .kind = editor_widgets::ToolbarKind::OutputLog,
-                                     .scale = layoutScale});
+    auto toolbarChrome = editor_widgets::Toolbar(dguiContext, canvas,
+                                                 {.id = {.value = "editor.output_log.toolbar"},
+                                                  .rect = ToDguiRect(toolbar),
+                                                  .kind = editor_widgets::ToolbarKind::OutputLog,
+                                                  .scale = layoutScale});
     if (toolbarChrome.IsErr()) {
         return Result<OutputLogResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -417,15 +412,14 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     for (const auto& option : desc.model.channels) {
         channelOptions.push_back({.id = {.value = option.stableId}, .label = option.label});
     }
-    DUCT_TRY_ASSIGN(
-        auto channelSelection,
-        editor_widgets::Select(dguiContext, canvas,
-                                   {.id = {.value = "editor.output_log.channel"},
-                                    .rect = ToDguiRect(channel),
-                                    .options = channelOptions,
-                                    .selectedOption = {.value = desc.model.activeChannelId},
-                                    .fontRole = ui_theme::FontRole::Body,
-                                    .disabled = !desc.interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto channelSelection,
+                    editor_widgets::Select(dguiContext, canvas,
+                                           {.id = {.value = "editor.output_log.channel"},
+                                            .rect = ToDguiRect(channel),
+                                            .options = channelOptions,
+                                            .selectedOption = {.value = desc.model.activeChannelId},
+                                            .fontRole = ui_theme::FontRole::Body,
+                                            .disabled = !desc.interactionEnabled}));
     if (channelSelection.committedOption.has_value()) {
         context.result.intents.emplace_back(SetOutputLogChannelIntent{
             .stableId = std::string(channelSelection.committedOption->value)});
@@ -445,8 +439,8 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                    SeverityColor(context, control.severity)));
         if (pressed) {
             context.result.intents.emplace_back(SetOutputLogSeverityIntent{
-                .severity = selected ? std::nullopt
-                                     : std::optional<OutputLogSeverity>{control.severity}});
+                .severity =
+                    selected ? std::nullopt : std::optional<OutputLogSeverity>{control.severity}});
         }
         x += button.width + Scaled(context, 2.0F);
     }
@@ -455,8 +449,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                             Scaled(context, 51.0F), Scaled(context, 26.0F)},
                                            "Pause", desc.model.paused, kUtilityAction));
     if (pause) {
-        context.result.intents.emplace_back(
-            SetOutputLogPausedIntent{.paused = !desc.model.paused});
+        context.result.intents.emplace_back(SetOutputLogPausedIntent{.paused = !desc.model.paused});
     }
     x += Scaled(context, 54.0F);
     DUCT_TRY_ASSIGN(bool autoScroll,
@@ -522,8 +515,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
             std::clamp(scroll - desc.input.scrollDelta.y * Scaled(context, 36.0F), 0.0F, maxScroll);
         context.result.intents.emplace_back(SetOutputLogScrollIntent{.offset = next / scale});
         if (desc.model.autoScroll) {
-            context.result.intents.emplace_back(
-                SetOutputLogAutoScrollIntent{.autoScroll = false});
+            context.result.intents.emplace_back(SetOutputLogAutoScrollIntent{.autoScroll = false});
         }
     }
 
@@ -553,16 +545,16 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                              Scaled(context, detail::kOutputLogCollapsedRowHeight)};
         DUCT_TRY_ASSIGN(auto interaction,
                         editor_widgets::Row(dguiContext, canvas,
-                                                {.id = {.value = "editor.output_log.row." +
-                                                                 std::string(entry.stableId)},
-                                                 .rect = ToDguiRect(row),
-                                                 .primaryActionRect = ToDguiRect(rowHeader),
-                                                 .kind = editor_widgets::RowKind::Log,
-                                                 .interactionEnabled = desc.interactionEnabled,
-                                                 .alternate = index % 2 == 1,
-                                                 .alternateFillAlpha = 80,
-                                                 .hoverFillAlpha = 110,
-                                                 .scale = layoutScale}));
+                                            {.id = {.value = "editor.output_log.row." +
+                                                             std::string(entry.stableId)},
+                                             .rect = ToDguiRect(row),
+                                             .primaryActionRect = ToDguiRect(rowHeader),
+                                             .kind = editor_widgets::RowKind::Log,
+                                             .interactionEnabled = desc.interactionEnabled,
+                                             .alternate = index % 2 == 1,
+                                             .alternateFillAlpha = 80,
+                                             .hoverFillAlpha = 110,
+                                             .scale = layoutScale}));
         if (interaction.interaction.pressed) {
             if (!entry.detail.empty() && entry.action == OutputLogEntryAction::OpenSource) {
                 context.result.intents.emplace_back(
@@ -594,7 +586,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
             {row.x, row.y, row.width, Scaled(context, detail::kOutputLogCollapsedRowHeight)},
             detail::OutputLogCollapsedMessage(entry.message),
             entry.action == OutputLogEntryAction::LocateAsset ? desc.style.text
-                                                                    : desc.style.textSecondary,
+                                                              : desc.style.textSecondary,
             kMessageX));
         if (expanded) {
             const Rect source{row.x + Scaled(context, kMessageX),

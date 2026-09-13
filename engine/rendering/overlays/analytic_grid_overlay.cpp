@@ -162,9 +162,9 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     if (sceneColorResult.IsErr()) {
         return Result<void>::Err(std::move(sceneColorResult).TakeError());
     }
-    auto sceneDepthResult = render::RequireDepthBinding(
-        context.sceneDepth, context.expectedIdentity,
-        render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
+    auto sceneDepthResult =
+        render::RequireDepthBinding(context.sceneDepth, context.expectedIdentity,
+                                    render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
     if (sceneDepthResult.IsErr()) {
         return Result<void>::Err(std::move(sceneDepthResult).TakeError());
     }
@@ -188,13 +188,13 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto sceneColorGraph = render::ValidateGraphTextureBinding(
-        context.frameGraph.GetBuilder(), sceneColor.texture, "SceneColor");
+    auto sceneColorGraph = render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(),
+                                                               sceneColor.texture, "SceneColor");
     if (sceneColorGraph.IsErr()) {
         return sceneColorGraph;
     }
-    return render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(),
-                                                      sceneDepth.texture, "SceneDepth");
+    return render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(), sceneDepth.texture,
+                                               "SceneDepth");
 }
 
 [[nodiscard]] auto BuildPushConstants(const AnalyticGridConfig& config,
@@ -285,8 +285,7 @@ void AnalyticGridPass::Shutdown() noexcept {
     device_ = nullptr;
 }
 
-auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc)
-    -> Result<void> {
+auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc) -> Result<void> {
     if (desc.device == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass requires an RHI device",
@@ -382,8 +381,8 @@ auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc)
     return SetConfig(config_);
 }
 
-auto AnalyticGridPass::EnsurePipeline(rhi::Format sceneColorFormat,
-                                             rhi::Format sceneDepthFormat) -> Result<void> {
+auto AnalyticGridPass::EnsurePipeline(rhi::Format sceneColorFormat, rhi::Format sceneDepthFormat)
+    -> Result<void> {
     if (!device_ || !vertexShader_.IsValid() || !fragmentShader_.IsValid() ||
         !pipelineLayout_.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
@@ -454,8 +453,8 @@ void AnalyticGridPass::DestroyResources() noexcept {
     vertexShader_.Reset();
 }
 
-auto AnalyticGridPass::Build(render::OverlayFrameContext& context,
-                                    render::OverlayPhase phase) -> Result<void> {
+auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
+    -> Result<void> {
     if (phase != render::OverlayPhase::SceneColorBeforeTonemap) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Analytic grid overlay requires the pre-tonemap phase",

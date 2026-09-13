@@ -11,8 +11,7 @@ namespace duct::scene_renderer {
 // Mirrors the private helper that was in scene_renderer.cpp; shared here so
 // CullingSystem and SceneRenderer stay in sync on the classification rules.
 [[nodiscard]] inline auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
-    return code == duct::ErrorCode::ResourceNotFound ||
-           code == duct::ErrorCode::ResourceNotLoaded;
+    return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
 }
 
 } // namespace duct::scene_renderer

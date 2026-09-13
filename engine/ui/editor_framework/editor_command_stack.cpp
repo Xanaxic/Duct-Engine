@@ -53,8 +53,8 @@ auto CommandStack::CommitMergeGesture(CommandMergeKey mergeKey) -> Result<void> 
     return Result<void>::Ok();
 }
 
-auto CommandStack::CancelMergeGesture(CommandMergeKey mergeKey,
-                                            ICommandContext& ctx) -> Result<void> {
+auto CommandStack::CancelMergeGesture(CommandMergeKey mergeKey, ICommandContext& ctx)
+    -> Result<void> {
     if (!activeMergeGesture_.has_value() ||
         activeMergeGesture_->key.gestureId != mergeKey.gestureId) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -89,14 +89,13 @@ auto CommandStack::IsMergeGestureActive() const noexcept -> bool {
     return activeMergeGesture_.has_value();
 }
 
-auto CommandStack::Execute(std::unique_ptr<ICommand> command,
-                                 ICommandContext& ctx) -> Result<void> {
+auto CommandStack::Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx)
+    -> Result<void> {
     return Execute(std::move(command), ctx, CommandMergeKey{});
 }
 
-auto CommandStack::Execute(std::unique_ptr<ICommand> command,
-                                 ICommandContext& ctx, CommandMergeKey mergeKey)
-    -> Result<void> {
+auto CommandStack::Execute(std::unique_ptr<ICommand> command, ICommandContext& ctx,
+                           CommandMergeKey mergeKey) -> Result<void> {
     if (!command) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandStack::Execute received null command",

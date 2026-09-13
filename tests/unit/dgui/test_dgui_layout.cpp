@@ -205,8 +205,8 @@ TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
         .min = duct::dgui::Vec2{.x = 2.0F, .y = 4.0F},
         .max = duct::dgui::Vec2{.x = 12.0F, .y = 14.0F},
     };
-    const auto aligned = duct::dgui::AlignInRect(
-        outer, {.x = 3.0F, .y = 5.0F}, duct::dgui::Align::End, duct::dgui::Align::Start);
+    const auto aligned = duct::dgui::AlignInRect(outer, {.x = 3.0F, .y = 5.0F},
+                                                 duct::dgui::Align::End, duct::dgui::Align::Start);
     EXPECT_FLOAT_EQ(aligned.min.x, 9.0F);
     EXPECT_FLOAT_EQ(aligned.min.y, 4.0F);
     EXPECT_FLOAT_EQ(aligned.max.x, 12.0F);

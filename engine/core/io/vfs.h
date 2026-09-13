@@ -43,16 +43,17 @@ class VFS {
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         : ownerThread_(std::this_thread::get_id())
 #endif
-    {}
+    {
+    }
     ~VFS() = default;
 
     VFS(const VFS&) = delete;
     VFS& operator=(const VFS&) = delete;
     VFS(VFS&& other) noexcept
-        : mounts_(std::move(other.mounts_))
-        , nextInsertionOrder_(other.nextInsertionOrder_)
+        : mounts_(std::move(other.mounts_)), nextInsertionOrder_(other.nextInsertionOrder_)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
-        , ownerThread_(std::this_thread::get_id())
+          ,
+          ownerThread_(std::this_thread::get_id())
 #endif
     {
         other.nextInsertionOrder_ = 0;

@@ -113,8 +113,7 @@ TEST(DuctInsetSurface, DrawsWithActiveThemeAtSupportedScales) {
         duct::editor_widgets::DrawInsetSurface(frame.Context(), canvas, scaleOneDesc);
     ASSERT_TRUE(scaleOneDrawn.IsOk()) << scaleOneDrawn.GetError().Message();
     auto largerScaleDesc = scaleOneDesc;
-    largerScaleDesc.scale =
-        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
+    largerScaleDesc.scale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
     const auto largerScaleDrawn =
         duct::editor_widgets::DrawInsetSurface(frame.Context(), canvas, largerScaleDesc);
     ASSERT_TRUE(largerScaleDrawn.IsOk()) << largerScaleDrawn.GetError().Message();

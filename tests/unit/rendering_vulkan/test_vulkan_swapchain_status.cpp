@@ -29,19 +29,19 @@ TEST(VulkanSwapchainAlpha, TransparentRequiresPremultipliedOrWindowSystemComposi
 using duct::rhi::PresentMode;
 using duct::rhi::vulkan::CreateDeviceFrameData;
 using duct::rhi::vulkan::MakeVkError;
+using duct::rhi::vulkan::detail::AcquireDisposition;
 using duct::rhi::vulkan::detail::ChooseSwapchainPresentMode;
 using duct::rhi::vulkan::detail::ChooseSwapchainRequestedImageCount;
 using duct::rhi::vulkan::detail::ClassifyAcquireResult;
 using duct::rhi::vulkan::detail::ClassifyPresentResult;
 using duct::rhi::vulkan::detail::ClassifySwapchainExtent;
+using duct::rhi::vulkan::detail::PresentCallQueuedOperations;
+using duct::rhi::vulkan::detail::PresentDisposition;
+using duct::rhi::vulkan::detail::PresentFenceSelectionDisposition;
 using duct::rhi::vulkan::detail::ResolvePresentationFrameSlotCount;
 using duct::rhi::vulkan::detail::ResolveSwapchainFrameSlotCount;
 using duct::rhi::vulkan::detail::ResolveTargetPresentResult;
 using duct::rhi::vulkan::detail::SelectPresentFence;
-using duct::rhi::vulkan::detail::AcquireDisposition;
-using duct::rhi::vulkan::detail::PresentCallQueuedOperations;
-using duct::rhi::vulkan::detail::PresentDisposition;
-using duct::rhi::vulkan::detail::PresentFenceSelectionDisposition;
 using duct::rhi::vulkan::detail::SwapchainExtentDisposition;
 
 TEST(VulkanError, PreservesNativeMetadataAndDistinguishesHostAndDeviceMemory) {

@@ -74,8 +74,7 @@ struct BootstrapPlan {
     std::optional<ProjectManagerWorkspaceLaunchRecovery> managerWorkspaceRecovery;
 };
 
-[[nodiscard]] auto ResolveBootstrap(const BootstrapDesc& desc)
-    -> Result<BootstrapPlan>;
+[[nodiscard]] auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan>;
 
 namespace detail {
 
@@ -83,14 +82,12 @@ struct BootstrapOperations {
     std::function<Result<ProjectManagerRunResult>(const ProjectManagerLaunchDesc&)>
         runProjectManager;
     std::function<Result<WorkspaceRunOutcome>(const WorkspaceLaunchDesc&)> runEditor;
-    std::function<Result<StartupSession>(std::vector<app::StartupGateSpec>,
-                                               StartupLaunchSource)>
+    std::function<Result<StartupSession>(std::vector<app::StartupGateSpec>, StartupLaunchSource)>
         createStartupSession;
 };
 
 [[nodiscard]] auto RunBootstrapCoordinator(const BootstrapDesc& desc,
-                                                 const BootstrapOperations& operations)
-    -> Result<void>;
+                                           const BootstrapOperations& operations) -> Result<void>;
 
 } // namespace detail
 

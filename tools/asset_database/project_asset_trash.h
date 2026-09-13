@@ -17,10 +17,9 @@ struct TrashRecord {
 };
 [[nodiscard]] auto SerializeTrashRecord(const TrashRecord& record)
     -> Result<std::vector<std::byte>>;
-[[nodiscard]] auto ParseTrashRecord(std::span<const std::byte> bytes)
+[[nodiscard]] auto ParseTrashRecord(std::span<const std::byte> bytes) -> Result<TrashRecord>;
+[[nodiscard]] auto LoadTrashRecord(const std::filesystem::path& projectRoot, core::AssetId sourceId)
     -> Result<TrashRecord>;
-[[nodiscard]] auto LoadTrashRecord(const std::filesystem::path& projectRoot,
-                                        core::AssetId sourceId) -> Result<TrashRecord>;
 [[nodiscard]] auto TrashRoot(const std::filesystem::path& projectRoot, core::AssetId sourceId)
     -> std::filesystem::path;
 } // namespace duct::asset_database

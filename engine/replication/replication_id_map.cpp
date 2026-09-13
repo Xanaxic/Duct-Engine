@@ -43,8 +43,7 @@ auto IdMap::Insert(networking::NetworkEntityId networkId, ecs::EntityHandle enti
     return Result<void>::Ok();
 }
 
-auto IdMap::Resolve(networking::NetworkEntityId networkId) const
-    -> Result<ecs::EntityHandle> {
+auto IdMap::Resolve(networking::NetworkEntityId networkId) const -> Result<ecs::EntityHandle> {
     auto it = networkToEntity_.find(networkId);
     if (it == networkToEntity_.end()) {
         return Result<ecs::EntityHandle>::Err(ErrorCode::EntityNotFound,
@@ -54,8 +53,7 @@ auto IdMap::Resolve(networking::NetworkEntityId networkId) const
     return Result<ecs::EntityHandle>::Ok(it->second);
 }
 
-auto IdMap::Resolve(ecs::EntityHandle entity) const
-    -> Result<networking::NetworkEntityId> {
+auto IdMap::Resolve(ecs::EntityHandle entity) const -> Result<networking::NetworkEntityId> {
     auto it = entityToNetwork_.find(entity);
     if (it == entityToNetwork_.end()) {
         return Result<networking::NetworkEntityId>::Err(ErrorCode::EntityNotFound,

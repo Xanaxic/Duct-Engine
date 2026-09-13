@@ -31,19 +31,17 @@ struct AppliedWindowLayout final {
     std::uint32_t dpi = 0;
 };
 
-[[nodiscard]] auto SelectInitialMonitor(SplashPlacement placement)
-    -> Result<MonitorSelection>;
+[[nodiscard]] auto SelectInitialMonitor(SplashPlacement placement) -> Result<MonitorSelection>;
 [[nodiscard]] auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds)
     -> Result<MonitorSelection>;
 [[nodiscard]] auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection>;
 [[nodiscard]] auto QueryWindowDpi(HWND window) -> Result<std::uint32_t>;
 [[nodiscard]] auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout,
-                                            HMONITOR expectedMonitor,
-                                            std::optional<std::uint32_t> expectedDpi)
-    -> Result<void>;
+                                       HMONITOR expectedMonitor,
+                                       std::optional<std::uint32_t> expectedDpi) -> Result<void>;
 [[nodiscard]] auto ApplyInitialPhysicalLayout(HWND window, const SplashSpec& spec,
-                                                   const MonitorSelection& monitor,
-                                                   std::optional<std::uint32_t> dpiOverride)
+                                              const MonitorSelection& monitor,
+                                              std::optional<std::uint32_t> dpiOverride)
     -> Result<AppliedWindowLayout>;
 
 } // namespace duct::startup_presentation::detail::win32

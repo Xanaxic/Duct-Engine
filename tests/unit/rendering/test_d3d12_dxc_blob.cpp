@@ -11,8 +11,8 @@
 namespace {
 
 [[nodiscard]] auto BlobBytes(duct::rhi::d3d12::IDxcBlob& blob) -> std::span<const std::byte> {
-    return std::span<const std::byte>(
-        static_cast<const std::byte*>(blob.GetBufferPointer()), blob.GetBufferSize());
+    return std::span<const std::byte>(static_cast<const std::byte*>(blob.GetBufferPointer()),
+                                      blob.GetBufferSize());
 }
 
 TEST(D3D12DxcBlob, OwnsCopiedBytecodeAfterSourceMutation) {

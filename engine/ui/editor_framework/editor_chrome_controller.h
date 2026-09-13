@@ -52,8 +52,7 @@ class IManagedWindowPlatform {
 class ChromeController {
   public:
     [[nodiscard]] auto Initialize(platform::Window& window,
-                                  const editor_framework::WindowSettings& settings)
-        -> Result<void>;
+                                  const editor_framework::WindowSettings& settings) -> Result<void>;
 
     [[nodiscard]] auto SubmitHitTestProvider(platform::Window& window,
                                              platform::WindowHitTestProvider provider)
@@ -65,8 +64,7 @@ class ChromeController {
     [[nodiscard]] auto SetLayoutTokens(const ChromeLayoutTokens& tokens) -> Result<void>;
     [[nodiscard]] auto LayoutTokens() const noexcept -> const ChromeLayoutTokens&;
 
-    [[nodiscard]] auto RegisterManagedWindow(const ManagedWindowChromeState& state)
-        -> Result<void>;
+    [[nodiscard]] auto RegisterManagedWindow(const ManagedWindowChromeState& state) -> Result<void>;
     [[nodiscard]] auto UnregisterManagedWindow(platform::WindowId window) -> Result<void>;
     [[nodiscard]] auto ManagedWindowState(platform::WindowId window) const
         -> Result<ManagedWindowChromeState>;

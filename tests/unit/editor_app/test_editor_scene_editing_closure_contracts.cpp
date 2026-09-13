@@ -78,9 +78,8 @@ class SupplementalWindowOwner final : public app::ISupplementalPresentationPath 
         return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
     }
 
-    [[nodiscard]] auto
-    OnSupplementalFrameOutcome(app::EngineContext&,
-                                          const app::SupplementalFrameOutcome&)
+    [[nodiscard]] auto OnSupplementalFrameOutcome(app::EngineContext&,
+                                                  const app::SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }

@@ -62,10 +62,8 @@ class InspectorProjection final {
     auto operator=(InspectorProjection&& other) noexcept -> InspectorProjection&;
 
     [[nodiscard]] auto Model() const noexcept -> const inspector::Model&;
-    [[nodiscard]] auto ResolveProperty(UiKey key) const
-        -> Result<InspectorPropertyAddress>;
-    [[nodiscard]] auto ResolveSection(UiKey key) const
-        -> Result<InspectorSectionAddress>;
+    [[nodiscard]] auto ResolveProperty(UiKey key) const -> Result<InspectorPropertyAddress>;
+    [[nodiscard]] auto ResolveSection(UiKey key) const -> Result<InspectorSectionAddress>;
 
   private:
     enum class StoredRowKind : std::uint8_t {
@@ -119,7 +117,6 @@ class InspectorProjection final {
     inspector::Model model_{};
 };
 
-[[nodiscard]] auto ValidateInspectorUiState(const InspectorUiState& state)
-    -> Result<void>;
+[[nodiscard]] auto ValidateInspectorUiState(const InspectorUiState& state) -> Result<void>;
 
 } // namespace duct::editor

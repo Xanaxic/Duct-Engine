@@ -13,8 +13,8 @@ constexpr std::size_t kMaxValidationMessageBytes = 4096;
 } // namespace
 
 ValidationDiagnosticsCollector::ValidationDiagnosticsCollector(Backend backend,
-                                                                     ValidationPolicy policy,
-                                                                     std::size_t messageCapacity)
+                                                               ValidationPolicy policy,
+                                                               std::size_t messageCapacity)
     : messageCapacity_(messageCapacity) {
     report_.backend = backend;
     report_.requestedPolicy = policy;
@@ -39,7 +39,7 @@ void ValidationDiagnosticsCollector::SetFacilityActive(ValidationFacility facili
 }
 
 void ValidationDiagnosticsCollector::RecordMessage(ValidationMessageSeverity severity,
-                                                      std::string_view message) noexcept {
+                                                   std::string_view message) noexcept {
     try {
         std::scoped_lock lock(mutex_);
         if (report_.finalized) {

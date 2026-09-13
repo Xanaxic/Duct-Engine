@@ -59,8 +59,8 @@ constexpr float kCommandButtonRounding = 1.5F;
     -> Result<dgui::Vec2> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
         return Result<dgui::Vec2>::Err(ErrorCode::InvalidData,
-                                           "Editor global toolbar requires valid fonts",
-                                           ErrorSubsystem::Editor);
+                                       "Editor global toolbar requires valid fonts",
+                                       ErrorSubsystem::Editor);
     }
     return canvas.MeasureText(font, fontSize * uiScale, text);
 }
@@ -89,8 +89,8 @@ constexpr float kCommandButtonRounding = 1.5F;
 }
 
 [[nodiscard]] auto DrawAtlasIcon(dgui::Canvas& canvas, const dgui::Context& context,
-                                 ui_theme::EditorIconRole role, const Rect& rect,
-                                 dgui::Color tint) -> Result<void> {
+                                 ui_theme::EditorIconRole role, const Rect& rect, dgui::Color tint)
+    -> Result<void> {
     DUCT_TRY(context.ValidateIconRole(role));
     return canvas.AddIcon(role, ToMin(rect), ToMax(rect), tint);
 }
@@ -105,9 +105,9 @@ constexpr float kCommandButtonRounding = 1.5F;
                  .baseColor = baseColor});
 }
 
-[[nodiscard]] auto DrawCommandButtonSurface(dgui::Canvas& canvas, const Rect& button,
-                                            bool hovered, bool pressed,
-                                            const GlobalToolbarStyle& style) -> Result<void> {
+[[nodiscard]] auto DrawCommandButtonSurface(dgui::Canvas& canvas, const Rect& button, bool hovered,
+                                            bool pressed, const GlobalToolbarStyle& style)
+    -> Result<void> {
     if (pressed) {
         return canvas.AddRectFilled(ToMin(button), ToMax(button), style.inset,
                                     kCommandButtonRounding);
@@ -145,8 +145,7 @@ constexpr float kCommandButtonRounding = 1.5F;
 
 } // namespace
 
-auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
-                             const GlobalToolbarDesc& desc)
+auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToolbarDesc& desc)
     -> Result<GlobalToolbarResult> {
     DUCT_TRY(ValidateDesc(desc));
 
@@ -155,12 +154,11 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
     const float scale = desc.uiScale.Value();
     const auto& context = frame.Context();
     const Rect toolbar = ToRect(desc.rect);
-    auto toolbarChrome =
-        editor_widgets::Toolbar(context, canvas,
-                                    {.id = {.value = "editor.global_toolbar.chrome"},
-                                     .rect = desc.rect,
-                                     .kind = editor_widgets::ToolbarKind::Global,
-                                     .scale = desc.uiScale});
+    auto toolbarChrome = editor_widgets::Toolbar(context, canvas,
+                                                 {.id = {.value = "editor.global_toolbar.chrome"},
+                                                  .rect = desc.rect,
+                                                  .kind = editor_widgets::ToolbarKind::Global,
+                                                  .scale = desc.uiScale});
     if (toolbarChrome.IsErr()) {
         return Result<GlobalToolbarResult>::Err(std::move(toolbarChrome).TakeError());
     }
@@ -174,8 +172,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
     const std::array fileRoles{ui_theme::EditorIconRole::EditorNew,
                                ui_theme::EditorIconRole::EditorOpen,
                                ui_theme::EditorIconRole::EditorSave};
-    constexpr std::array fileCommands{GlobalCommand::NewDocument,
-                                      GlobalCommand::OpenDocument,
+    constexpr std::array fileCommands{GlobalCommand::NewDocument, GlobalCommand::OpenDocument,
                                       GlobalCommand::SaveDocument};
     constexpr std::array<std::string_view, 3> kFileButtonIds{"editor.global_toolbar.file.new",
                                                              "editor.global_toolbar.file.open",
@@ -183,14 +180,14 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
     for (std::size_t index = 0; index < fileRoles.size(); ++index) {
         const bool available = index != 2U || model.saveDocumentAvailable;
         const Rect button{leftX, buttonY, buttonSize, buttonSize};
-        auto item = editor_widgets::ToolbarItem(
-            context, canvas,
-            {.id = {.value = kFileButtonIds[index]},
-             .rect = ToDguiRect(button),
-             .kind = editor_widgets::ToolbarItemKind::GlobalFileCommand,
-             .iconRole = fileRoles[index],
-             .disabled = !desc.interactionEnabled || !available,
-             .scale = desc.uiScale});
+        auto item =
+            editor_widgets::ToolbarItem(context, canvas,
+                                        {.id = {.value = kFileButtonIds[index]},
+                                         .rect = ToDguiRect(button),
+                                         .kind = editor_widgets::ToolbarItemKind::GlobalFileCommand,
+                                         .iconRole = fileRoles[index],
+                                         .disabled = !desc.interactionEnabled || !available,
+                                         .scale = desc.uiScale});
         if (item.IsErr()) {
             return Result<GlobalToolbarResult>::Err(std::move(item).TakeError());
         }
@@ -276,10 +273,9 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
         const bool pressed = interaction.Unwrap().active;
         const bool active = model.activePage == tab.page;
         const float pressedOffset = pressed ? scaled(1.0F) : 0.0F;
-        const auto surfaceState = pressed
-                                      ? editor_widgets::RaisedSurfaceState::Pressed
-                                      : (hovered ? editor_widgets::RaisedSurfaceState::Hovered
-                                                 : editor_widgets::RaisedSurfaceState::Rest);
+        const auto surfaceState = pressed ? editor_widgets::RaisedSurfaceState::Pressed
+                                          : (hovered ? editor_widgets::RaisedSurfaceState::Hovered
+                                                     : editor_widgets::RaisedSurfaceState::Rest);
         auto raised = editor_widgets::DrawRaisedSurface(
             canvas, {.rect = ToDguiRect(tabRect),
                      .baseColor = desc.style.raised,
@@ -362,8 +358,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
                           .rect = ToDguiRect(debugTarget),
                           .disabled = !desc.interactionEnabled});
     if (debugTargetInteraction.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(
-            std::move(debugTargetInteraction).TakeError());
+        return Result<GlobalToolbarResult>::Err(std::move(debugTargetInteraction).TakeError());
     }
     const bool debugHovered = debugTargetInteraction.Unwrap().hovered;
     const bool debugPressed = debugTargetInteraction.Unwrap().active;
@@ -412,12 +407,11 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
     if (debugPopupSize.IsErr()) {
         return Result<GlobalToolbarResult>::Err(std::move(debugPopupSize).TakeError());
     }
-    auto debugPopupStyle =
-        dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::Popup,
-                                              .padding = {5.0F, 5.0F},
-                                              .firstColor = desc.style.inset,
-                                              .secondColor = desc.style.border,
-                                              .popupRounding = 2.0F});
+    auto debugPopupStyle = dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::Popup,
+                                                             .padding = {5.0F, 5.0F},
+                                                             .firstColor = desc.style.inset,
+                                                             .secondColor = desc.style.border,
+                                                             .popupRounding = 2.0F});
     if (debugPopupStyle.IsErr()) {
         return Result<GlobalToolbarResult>::Err(std::move(debugPopupStyle).TakeError());
     }

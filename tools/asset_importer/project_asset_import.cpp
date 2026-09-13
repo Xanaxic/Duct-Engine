@@ -124,9 +124,8 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         return Result<ProjectAssetImportOutcome>::Err(
             ErrorCode::InvalidState, "Asset source identity changed before reimport",
             ErrorSubsystem::Tooling);
-    DUCT_TRY_ASSIGN(
-        auto databaseBefore,
-        writer->CaptureBeforeHash(PathForProject(root).lexically_relative(root)));
+    DUCT_TRY_ASSIGN(auto databaseBefore,
+                    writer->CaptureBeforeHash(PathForProject(root).lexically_relative(root)));
     DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
     DUCT_TRY_ASSIGN(
         auto meshId,

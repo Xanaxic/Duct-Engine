@@ -139,8 +139,7 @@ struct MeasuredPaneTab {
 }
 
 [[nodiscard]] auto DrawMeasuredPaneTab(const dgui::Context& context, dgui::Canvas& canvas,
-                                       const PaneTabStyle& style,
-                                       const PaneTabDesc& tabDesc,
+                                       const PaneTabStyle& style, const PaneTabDesc& tabDesc,
                                        const dgui::Rect& tabRect, float tabWidth,
                                        bool interactionEnabled, bool ghost,
                                        ui_runtime::LayoutScale scale) -> Result<TabResult> {
@@ -152,16 +151,16 @@ struct MeasuredPaneTab {
         label.text.empty() ? std::string_view{"…"} : std::string_view{label.text};
     DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = tabRect.min, .max = tabRect.max}));
     DUCT_TRY_ASSIGN(auto tab, Tab(context, canvas,
-                                      {.id = tabDesc.id,
-                                       .rect = tabRect,
-                                       .label = visibleLabel,
-                                       .kind = TabKind::Pane,
-                                       .fontRole = ui_theme::FontRole::Body,
-                                       .icon = tabDesc.icon,
-                                       .selected = tabDesc.selected,
-                                       .interactionEnabled = interactionEnabled,
-                                       .ghost = ghost,
-                                       .scale = scale}));
+                                  {.id = tabDesc.id,
+                                   .rect = tabRect,
+                                   .label = visibleLabel,
+                                   .kind = TabKind::Pane,
+                                   .fontRole = ui_theme::FontRole::Body,
+                                   .icon = tabDesc.icon,
+                                   .selected = tabDesc.selected,
+                                   .interactionEnabled = interactionEnabled,
+                                   .ghost = ghost,
+                                   .scale = scale}));
     DUCT_TRY(clip.End());
     return Result<TabResult>::Ok(std::move(tab));
 }
@@ -270,8 +269,8 @@ void FitMeasuredTabs(std::vector<MeasuredPaneTab>& measuredTabs, float stripWidt
 
 } // namespace
 
-auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
-                      const PaneTabStripDesc& desc) -> Result<PaneTabStripResult> {
+auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas, const PaneTabStripDesc& desc)
+    -> Result<PaneTabStripResult> {
     const auto& context = frame.Context();
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(detail::ValidateContext(context, "PaneTabStrip"));
@@ -319,9 +318,9 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
 
     const bool pointerOverDestinationStrip =
         desc.drop.has_value() && Contains(stripRect, desc.drop->pointer);
-    const bool occupyIncomingSlot =
-        desc.drop.has_value() && !desc.drop->incomingTabs.empty() &&
-        desc.drop->insertionIndex.has_value() && !pointerOverDestinationStrip;
+    const bool occupyIncomingSlot = desc.drop.has_value() && !desc.drop->incomingTabs.empty() &&
+                                    desc.drop->insertionIndex.has_value() &&
+                                    !pointerOverDestinationStrip;
     if (occupyIncomingSlot) {
         const auto incomingSlot = std::min(*desc.drop->insertionIndex, desc.tabs.size());
         for (std::size_t incomingIndex = 0; incomingIndex < desc.drop->incomingTabs.size();
@@ -357,12 +356,11 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
         tabX = handleRect.max.x + handleGap;
 
         const bool handleDisabled = !desc.interactionEnabled;
-        DUCT_TRY_ASSIGN(auto handleHit,
-                        canvas.HitTarget({
-                            .id = desc.groupDragHandleId,
-                            .rect = handleRect,
-                            .disabled = handleDisabled,
-                        }));
+        DUCT_TRY_ASSIGN(auto handleHit, canvas.HitTarget({
+                                            .id = desc.groupDragHandleId,
+                                            .rect = handleRect,
+                                            .disabled = handleDisabled,
+                                        }));
         const bool handlePressed = desc.groupDragHandlePressed || handleHit.active;
         DUCT_TRY_ASSIGN(auto raised, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
         DUCT_TRY_ASSIGN(auto raisedHover,
@@ -420,12 +418,11 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
         }
         const bool isSource = (desc.drag.has_value() && desc.drag->sourceIndex == index) ||
                               desc.groupDrag.has_value();
-        DUCT_TRY_ASSIGN(auto tab,
-                        DrawMeasuredPaneTab(context, canvas, style, tabDesc, tabRect,
-                                            measured.width,
-                                            desc.interactionEnabled && !isSource &&
-                                                !desc.groupDragHandlePressed,
-                                            isSource, desc.scale));
+        DUCT_TRY_ASSIGN(auto tab, DrawMeasuredPaneTab(context, canvas, style, tabDesc, tabRect,
+                                                      measured.width,
+                                                      desc.interactionEnabled && !isSource &&
+                                                          !desc.groupDragHandlePressed,
+                                                      isSource, desc.scale));
         if (desc.input.primaryPointerPressed && tab.interaction.active) {
             result.pressedTabIndex = index;
         }
@@ -503,16 +500,16 @@ auto PaneTabStrip(dgui::Frame& frame, dgui::Canvas& canvas,
                 const std::string ghostId = std::string(source.id.value) + ".drag-ghost";
                 DUCT_TRY_ASSIGN(auto ghost,
                                 Tab(context, previewCanvas,
-                                        {.id = {.value = ghostId},
-                                         .rect = rect,
-                                         .label = desc.groupDrag.has_value() ? " " : source.label,
-                                         .kind = TabKind::Pane,
-                                         .fontRole = ui_theme::FontRole::Body,
-                                         .icon = source.icon,
-                                         .selected = source.selected,
-                                         .interactionEnabled = false,
-                                         .ghost = true,
-                                         .scale = desc.scale}));
+                                    {.id = {.value = ghostId},
+                                     .rect = rect,
+                                     .label = desc.groupDrag.has_value() ? " " : source.label,
+                                     .kind = TabKind::Pane,
+                                     .fontRole = ui_theme::FontRole::Body,
+                                     .icon = source.icon,
+                                     .selected = source.selected,
+                                     .interactionEnabled = false,
+                                     .ghost = true,
+                                     .scale = desc.scale}));
                 (void)ghost;
             }
         }

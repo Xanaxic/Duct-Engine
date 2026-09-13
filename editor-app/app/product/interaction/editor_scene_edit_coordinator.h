@@ -44,8 +44,8 @@ struct MeshPlacementRequest {
 class SceneEditCoordinator final {
   public:
     SceneEditCoordinator(editor_framework::EditContext& editContext,
-                               SceneInteractionSession& interaction,
-                               SelectionController& selection) noexcept;
+                         SceneInteractionSession& interaction,
+                         SelectionController& selection) noexcept;
 
     void SetToolManager(ToolManager* tools) noexcept;
     void SetActiveDocument(editor_framework::IDocument* document) noexcept;

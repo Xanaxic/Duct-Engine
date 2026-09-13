@@ -91,8 +91,8 @@ class ProjectManagerLaunchRequestSink final {
 /// surface. An explicit root takes precedence; otherwise the product config is authoritative.
 [[nodiscard]] auto
 ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot = std::nullopt,
-                                 std::filesystem::path productConfigPath = std::filesystem::path{
-                                     "config/engine.toml"}) -> Result<std::filesystem::path>;
+                           std::filesystem::path productConfigPath = std::filesystem::path{
+                               "config/engine.toml"}) -> Result<std::filesystem::path>;
 
 struct WorkspaceLaunchDesc {
     std::optional<std::filesystem::path> projectPath;
@@ -116,8 +116,7 @@ struct WorkspaceStartupFailed {
     Error failure;
 };
 
-using WorkspaceRunOutcome =
-    std::variant<WorkspaceUserExit, WorkspaceStartupFailed>;
+using WorkspaceRunOutcome = std::variant<WorkspaceUserExit, WorkspaceStartupFailed>;
 
 struct ProjectManagerLaunchDesc {
     std::optional<project_manager::StartupError> startupError;

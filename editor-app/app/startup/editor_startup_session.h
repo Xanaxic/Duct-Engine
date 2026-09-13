@@ -30,8 +30,7 @@ class StartupSession final {
   public:
     [[nodiscard]] static auto Create(std::vector<app::StartupGateSpec> productPlan,
                                      startup_presentation::SplashSpec visualSpec,
-                                     StartupLaunchSource launchSource)
-        -> Result<StartupSession>;
+                                     StartupLaunchSource launchSource) -> Result<StartupSession>;
 
     StartupSession(StartupSession&&) noexcept = default;
     auto operator=(StartupSession&&) noexcept -> StartupSession& = default;
@@ -51,9 +50,9 @@ class StartupSession final {
 
   private:
     StartupSession(std::shared_ptr<app::StartupTransaction> transaction,
-                         std::weak_ptr<detail::StartupProductModelControl> productModel,
-                         std::optional<Error> presentationDiagnostic,
-                         std::thread::id ownerThread) noexcept;
+                   std::weak_ptr<detail::StartupProductModelControl> productModel,
+                   std::optional<Error> presentationDiagnostic,
+                   std::thread::id ownerThread) noexcept;
 
     std::shared_ptr<app::StartupTransaction> transaction_;
     std::weak_ptr<detail::StartupProductModelControl> productModel_;

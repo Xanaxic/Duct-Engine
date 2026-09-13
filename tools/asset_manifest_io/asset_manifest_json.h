@@ -31,10 +31,10 @@ namespace duct::asset_manifest_io {
 /// Load a .ductmanifest JSON file from the VFS, parse it, and mount it into an AssetRegistry.
 /// Derives virtualRoot from the manifest path unless overrideDesc provides one.
 /// Returns a ManifestMountResult with registration details on success.
-[[nodiscard]] auto LoadAndMountManifest(duct::io::VFS& vfs,
-                                        duct::resource::AssetRegistry& registry,
-                                        std::string_view manifestVfsPath,
-                                        const duct::resource::ManifestMountDesc* overrideDesc = nullptr)
+[[nodiscard]] auto
+LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& registry,
+                     std::string_view manifestVfsPath,
+                     const duct::resource::ManifestMountDesc* overrideDesc = nullptr)
     -> duct::Result<duct::resource::ManifestMountResult>;
 
 } // namespace duct::asset_manifest_io

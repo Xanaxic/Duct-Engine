@@ -389,8 +389,9 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
         return Result<UploadBatchCompletion>::Ok({});
     }
 
-    const auto alignment = (std::max)(
-        std::uint64_t{1}, state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
+    const auto alignment =
+        (std::max)(std::uint64_t{1},
+                   state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
     std::vector<std::uint64_t> offsets;
     offsets.reserve(batch.impl_->copies.size());
     std::uint64_t stagingSize = 0;
@@ -526,8 +527,9 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
         state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
             static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission = (std::max)(
-            state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission, operationCount);
+        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
+                       operationCount);
     }
     auto residentResult = MarkBatchUploadsResident(batch.impl_->tickets);
     if (residentResult.IsErr()) {
@@ -821,8 +823,9 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
         state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
             static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission = (std::max)(
-            state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission, std::uint64_t{1});
+        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
+                       std::uint64_t{1});
     }
 
     auto residentResult =
@@ -995,8 +998,9 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
         state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
             static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission = (std::max)(
-            state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission, std::uint64_t{1});
+        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
+                       std::uint64_t{1});
     }
 
     auto residentResult =

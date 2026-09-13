@@ -32,12 +32,12 @@ template <typename Value>
 
 } // namespace
 
-auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea,
-                                  std::uint32_t dpi) -> Result<PhysicalLayout> {
+auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std::uint32_t dpi)
+    -> Result<PhysicalLayout> {
     DUCT_TRY(ValidateSplashSpec(spec));
     if (dpi == 0) {
         return LayoutError<PhysicalLayout>(ErrorCode::InvalidData,
-                                                  "Startup monitor DPI must be non-zero");
+                                           "Startup monitor DPI must be non-zero");
     }
 
     const std::int64_t workWidth = static_cast<std::int64_t>(workArea.right) - workArea.left;
@@ -117,8 +117,7 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea,
     });
 }
 
-auto TransformDipRect(const DipRect& rect, const PhysicalLayout& layout) noexcept
-    -> PhysicalRect {
+auto TransformDipRect(const DipRect& rect, const PhysicalLayout& layout) noexcept -> PhysicalRect {
     const float scale =
         static_cast<float>(layout.designScaleGridQ) / static_cast<float>(kBaseDesignGridQ);
     return PhysicalRect{
@@ -129,9 +128,8 @@ auto TransformDipRect(const DipRect& rect, const PhysicalLayout& layout) noexcep
     };
 }
 
-auto ResolveClientHitRegion(const SplashLayout& designLayout,
-                                   const PhysicalLayout& physicalLayout,
-                                   std::int32_t clientX, std::int32_t clientY) noexcept
+auto ResolveClientHitRegion(const SplashLayout& designLayout, const PhysicalLayout& physicalLayout,
+                            std::int32_t clientX, std::int32_t clientY) noexcept
     -> ClientHitRegion {
     if (clientX < 0 || clientY < 0 ||
         static_cast<std::uint32_t>(clientX) >= physicalLayout.clientSize.width ||
@@ -156,9 +154,9 @@ auto ResolveClientHitRegion(const SplashLayout& designLayout,
 }
 
 auto ResolveMovedLayout(const PhysicalLayout& currentLayout,
-                               const PhysicalLayout& targetPolicyLayout,
-                               std::int32_t nativeWindowLeft, std::int32_t nativeWindowTop,
-                               PixelSize nativeClientSize) -> Result<MovedLayoutDecision> {
+                        const PhysicalLayout& targetPolicyLayout, std::int32_t nativeWindowLeft,
+                        std::int32_t nativeWindowTop, PixelSize nativeClientSize)
+    -> Result<MovedLayoutDecision> {
     if (currentLayout.clientSize.width == 0 || currentLayout.clientSize.height == 0 ||
         targetPolicyLayout.clientSize.width == 0 || targetPolicyLayout.clientSize.height == 0 ||
         currentLayout.designScaleGridQ == 0 || targetPolicyLayout.designScaleGridQ == 0) {

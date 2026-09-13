@@ -60,8 +60,7 @@ auto Registry::Find(const RegistryEntryId& entryId) const
             ErrorCode::InvalidData, "RenderRegistry: descriptor not found '" + entryId.value + "'",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<const RegistryDescriptor>>::Ok(
-        std::cref(it->second));
+    return Result<std::reference_wrapper<const RegistryDescriptor>>::Ok(std::cref(it->second));
 }
 
 } // namespace duct::render

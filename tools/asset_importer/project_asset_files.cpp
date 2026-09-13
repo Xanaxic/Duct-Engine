@@ -81,7 +81,8 @@ auto UnderTree(const std::filesystem::path& root, const std::filesystem::path& p
         return false;
     if (relative == ".")
         return true;
-    return std::ranges::none_of(relative, [](const auto& part) { return part == ".." || part == "."; });
+    return std::ranges::none_of(relative,
+                                [](const auto& part) { return part == ".." || part == "."; });
 }
 auto IsArtifactCacheLocator(std::string_view locator) -> bool {
     return locator == ".duct/artifacts" || locator.starts_with(".duct/artifacts/");
@@ -107,22 +108,22 @@ auto ContentReferenceKind(std::string_view extension) -> std::string_view {
         return "manifest";
     if (extension == ".ductmat")
         return "material";
-    constexpr std::array leaves{".bin",  ".png",     ".jpg",    ".jpeg",   ".tga",
-                                ".bmp",  ".hdr",     ".exr",    ".ductmesh", ".ducttex",
-                                ".ductenv"};
+    constexpr std::array leaves{".bin", ".png", ".jpg",      ".jpeg",    ".tga",    ".bmp",
+                                ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};
     if (std::ranges::find(leaves, extension) != leaves.end())
         return "leaf";
     return "unsupported";
 }
 auto RelocateRelativeLocator(const std::filesystem::path& parent, std::string_view locator,
                              const std::filesystem::path& fromFolder,
-                             const std::filesystem::path& toFolder) -> Result<std::optional<std::string>> {
+                             const std::filesystem::path& toFolder)
+    -> Result<std::optional<std::string>> {
     DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
     const auto resolved = (parent / relative).lexically_normal();
     if (!UnderTree(fromFolder, resolved))
         return Result<std::optional<std::string>>::Ok(std::nullopt);
-    const auto newParent = UnderTree(fromFolder, parent) ? RelocateUnder(parent, fromFolder, toFolder)
-                                                         : parent;
+    const auto newParent =
+        UnderTree(fromFolder, parent) ? RelocateUnder(parent, fromFolder, toFolder) : parent;
     const auto newTarget = RelocateUnder(resolved, fromFolder, toFolder);
     DUCT_TRY_ASSIGN(auto next, io::PathToGenericUtf8(newTarget.lexically_relative(newParent)));
     if (next == locator)
@@ -330,8 +331,10 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     prepared.updates.push_back(
         {(archive / "record.json").lexically_relative(root), std::move(recordBytes)});
     DUCT_TRY(budget.ConsumeCount());
-    prepared.updates.push_back({relativeSource, std::nullopt, {},
-                               core::FormatSha256Hex(core::Sha256(package.files.front().bytes))});
+    prepared.updates.push_back({relativeSource,
+                                std::nullopt,
+                                {},
+                                core::FormatSha256Hex(core::Sha256(package.files.front().bytes))});
     DUCT_TRY(budget.ConsumeCount());
     prepared.updates.push_back({SourceMetaPathFor(relativeSource), std::nullopt, {}, metadataHash});
     prepared.package = std::move(package);
@@ -358,8 +361,7 @@ auto PrepareRelocatedDefaultSceneUpdate(const std::filesystem::path& root,
             FileError("Project identity changed before default scene relocation"));
     project.defaultScene = relocatedDefaultScene;
     DUCT_TRY_ASSIGN(auto after, config::BuildProjectManifestBytes(project));
-    return Result<asset_database::FileUpdate>::Ok(
-        {manifestRelative, std::move(after), {}, digest});
+    return Result<asset_database::FileUpdate>::Ok({manifestRelative, std::move(after), {}, digest});
 }
 } // namespace
 
@@ -388,12 +390,10 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     const bool caseOnly = destinationExists && source.parent_path() == destination.parent_path() &&
                           std::filesystem::equivalent(source, destination, ec);
     if (ec || (destinationExists && !caseOnly))
-        return Result<CommitOutcome>::Err(
-            FileError("Asset destination already exists"));
+        return Result<CommitOutcome>::Err(FileError("Asset destination already exists"));
     const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(destination), ec);
     if (ec || (sidecarExists && !caseOnly))
-        return Result<CommitOutcome>::Err(
-            FileError("Asset destination identity already exists"));
+        return Result<CommitOutcome>::Err(FileError("Asset destination identity already exists"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
     DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
@@ -421,10 +421,13 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         updates.push_back(
             {target.lexically_relative(root), file.bytes,
              caseOnly && sourceFile ? std::optional{request.sourcePath} : std::nullopt,
-             caseOnly && sourceFile ? core::FormatSha256Hex(core::Sha256(file.bytes)) : std::string{}});
+             caseOnly && sourceFile ? core::FormatSha256Hex(core::Sha256(file.bytes))
+                                    : std::string{}});
     }
     if (!caseOnly) {
-        updates.push_back({request.sourcePath, std::nullopt, {},
+        updates.push_back({request.sourcePath,
+                           std::nullopt,
+                           {},
                            core::FormatSha256Hex(core::Sha256(package.files.front().bytes))});
         updates.push_back({SourceMetaPathFor(request.sourcePath), std::nullopt, {}, metadataHash});
     }
@@ -466,8 +469,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     DUCT_TRY_ASSIGN(auto currentMetadata, LoadSourceMeta(source));
     DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(currentMetadata));
     if (currentBytes != metadataBefore)
-        return Result<CommitOutcome>::Err(
-            FileError("Asset metadata changed during relocation"));
+        return Result<CommitOutcome>::Err(FileError("Asset metadata changed during relocation"));
     if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
         request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
         return Result<CommitOutcome>::Err(
@@ -475,8 +477,8 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     if (request.relocatedDefaultScene) {
         DUCT_TRY_ASSIGN(auto manifestUpdate,
                         PrepareRelocatedDefaultSceneUpdate(
-                            root, request.projectManifestRelativePath, *request.relocatedDefaultScene,
-                            *request.expectedProjectId, budget));
+                            root, request.projectManifestRelativePath,
+                            *request.relocatedDefaultScene, *request.expectedProjectId, budget));
         updates.push_back(std::move(manifestUpdate));
     }
     return writer->Commit(updates, cancelled);
@@ -486,12 +488,10 @@ auto RenameProjectFolder(
     const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
     const std::function<void()>& afterPrepared,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
-    const std::function<void()>& afterParsed)
-    -> Result<ProjectAssetFolderRenameOutcome> {
+    const std::function<void()>& afterParsed) -> Result<ProjectAssetFolderRenameOutcome> {
     using namespace asset_database;
     DUCT_TRY(ValidateContentName(request.newName));
-    if (request.folderPath.empty() ||
-        request.folderPath.is_absolute() || request.newName.empty())
+    if (request.folderPath.empty() || request.folderPath.is_absolute() || request.newName.empty())
         return Result<ProjectAssetFolderRenameOutcome>::Err(
             PathError("Folder rename requires a Content folder and a legal name"));
     DUCT_TRY_ASSIGN(auto namePath, io::PathFromUtf8(request.newName));
@@ -647,8 +647,8 @@ auto RenameProjectFolder(
                 const auto newFile =
                     UnderTree(folder, file) ? RelocateUnder(file, folder, destination) : file;
                 const auto newInput = RelocateUnder(input, folder, destination);
-                DUCT_TRY_ASSIGN(auto nextUri,
-                                io::PathToGenericUtf8(newInput.lexically_relative(newFile.parent_path())));
+                DUCT_TRY_ASSIGN(auto nextUri, io::PathToGenericUtf8(newInput.lexically_relative(
+                                                  newFile.parent_path())));
                 if (nextUri != uri)
                     rewrites.push_back({uri, std::move(nextUri)});
             }
@@ -665,8 +665,8 @@ auto RenameProjectFolder(
             }
             auto nextBytes = std::move(rewritten).Unwrap();
             const auto beforeHash = core::FormatSha256Hex(core::Sha256(bytes));
-            DUCT_TRY(appendUpdate({CommitRelativePath(file, root, folder, destination), nextBytes,
-                                   {}, beforeHash}));
+            DUCT_TRY(appendUpdate(
+                {CommitRelativePath(file, root, folder, destination), nextBytes, {}, beforeHash}));
             rewrittenSources.emplace(file, std::move(nextBytes));
             continue;
         }
@@ -709,13 +709,15 @@ auto RenameProjectFolder(
             referrers.push_back(file);
             continue;
         }
-        DUCT_TRY(appendUpdate({file.lexically_relative(root), std::move(written).Unwrap(), {},
+        DUCT_TRY(appendUpdate({file.lexically_relative(root),
+                               std::move(written).Unwrap(),
+                               {},
                                core::FormatSha256Hex(core::Sha256(bytes))}));
     }
     if (!referrers.empty()) {
-        DUCT_TRY_ASSIGN(auto message,
-                        ListingMessage("Unsupported path references prevent folder rename: ", root,
-                                       referrers));
+        DUCT_TRY_ASSIGN(
+            auto message,
+            ListingMessage("Unsupported path references prevent folder rename: ", root, referrers));
         return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(std::move(message)));
     }
     struct SidecarSnapshot {
@@ -788,12 +790,15 @@ auto RenameProjectFolder(
         if (!changed)
             continue;
         DUCT_TRY_ASSIGN(auto afterBytes, SerializeSourceMeta(metadata));
-        DUCT_TRY(appendUpdate(
-            {CommitRelativePath(SourceMetaPathFor(file), root, folder, destination),
-             std::move(afterBytes), {}, sidecar.digest}));
+        DUCT_TRY(
+            appendUpdate({CommitRelativePath(SourceMetaPathFor(file), root, folder, destination),
+                          std::move(afterBytes),
+                          {},
+                          sidecar.digest}));
     }
     const auto indexPath = PathForProject(root);
-    DUCT_TRY_ASSIGN(auto indexBefore, writer->CaptureBeforeHash(indexPath.lexically_relative(root)));
+    DUCT_TRY_ASSIGN(auto indexBefore,
+                    writer->CaptureBeforeHash(indexPath.lexically_relative(root)));
     const bool indexExists = std::filesystem::exists(indexPath, ec);
     if (ec)
         return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
@@ -852,16 +857,16 @@ auto RenameProjectFolder(
     if (request.relocatedDefaultScene) {
         DUCT_TRY_ASSIGN(auto manifestUpdate,
                         PrepareRelocatedDefaultSceneUpdate(
-                            root, request.projectManifestRelativePath, *request.relocatedDefaultScene,
-                            *request.expectedProjectId, budget));
+                            root, request.projectManifestRelativePath,
+                            *request.relocatedDefaultScene, *request.expectedProjectId, budget));
         DUCT_TRY(appendUpdate(std::move(manifestUpdate)));
     }
     if (afterPrepared)
         afterPrepared();
     DUCT_TRY_ASSIGN(auto committed,
                     writer->Commit(updates, cancelled, {},
-                                   DirectoryRelocation{
-                                       request.folderPath, destination.lexically_relative(root)},
+                                   DirectoryRelocation{request.folderPath,
+                                                       destination.lexically_relative(root)},
                                    observe));
     ProjectAssetFolderRenameOutcome outcome;
     outcome.unregisteredFileCount = unregistered;
@@ -1008,14 +1013,14 @@ auto TrashProjectFolder(
     std::set<std::filesystem::path> deleteTargets;
     for (std::size_t index = 0; index < plan.sources.size(); ++index) {
         if (cancelled.load())
-            return Result<CommitOutcome>::Err(
-                ErrorCode::OperationCancelled, "Folder trash cancelled", ErrorSubsystem::Tooling);
+            return Result<CommitOutcome>::Err(ErrorCode::OperationCancelled,
+                                              "Folder trash cancelled", ErrorSubsystem::Tooling);
         const auto& source = plan.sources[index];
         const auto absolute = root / source.sourcePath;
-        DUCT_TRY_ASSIGN(auto archive,
-                        PrepareTrashArchive(root, absolute, source.sourcePath, source.sourceId,
-                                            writer->StagingRoot() / "inputs" / std::to_string(index),
-                                            cancelled, budget));
+        DUCT_TRY_ASSIGN(auto archive, PrepareTrashArchive(
+                                          root, absolute, source.sourcePath, source.sourceId,
+                                          writer->StagingRoot() / "inputs" / std::to_string(index),
+                                          cancelled, budget));
         for (const auto id : archive.identities)
             identities.push_back(id);
         for (auto& update : archive.updates) {
@@ -1038,8 +1043,8 @@ auto TrashProjectFolder(
             if (captured == archive.package.files.end())
                 return Result<CommitOutcome>::Err(FileError("Missing captured dependency"));
             DUCT_TRY(budget.ConsumeCount());
-            updates.push_back({relative, std::nullopt, {},
-                               core::FormatSha256Hex(core::Sha256(captured->bytes))});
+            updates.push_back(
+                {relative, std::nullopt, {}, core::FormatSha256Hex(core::Sha256(captured->bytes))});
         }
     }
     const std::array deletion{plan.folder};
@@ -1085,8 +1090,7 @@ auto TrashProjectAsset(
     const auto source = root / request.sourcePath;
     if (request.sourcePath.is_absolute() || !IsContained(root, content) ||
         !IsContained(content, source))
-        return Result<CommitOutcome>::Err(
-            FileError("Trash source must belong to Content"));
+        return Result<CommitOutcome>::Err(FileError("Trash source must belong to Content"));
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{PrepareBudget{}};
     DUCT_TRY_ASSIGN(auto prepared,
@@ -1097,8 +1101,7 @@ auto TrashProjectAsset(
     DUCT_TRY_ASSIGN(auto current, LoadSourceMeta(source));
     DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(current));
     if (currentBytes != prepared.metadataBytes)
-        return Result<CommitOutcome>::Err(
-            FileError("Trash metadata changed before publication"));
+        return Result<CommitOutcome>::Err(FileError("Trash metadata changed before publication"));
     return writer->Commit(prepared.updates, cancelled);
 }
 
@@ -1122,37 +1125,33 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
     const auto source = root / relative;
     const auto content = contentRoot.is_absolute() ? contentRoot : root / contentRoot;
     if (!IsContained(root, content) || !IsContained(content, source))
-        return Result<CommitOutcome>::Err(
-            FileError("Restore destination must belong to Content"));
+        return Result<CommitOutcome>::Err(FileError("Restore destination must belong to Content"));
     for (const auto& target : {source, SourceMetaPathFor(source)}) {
         const bool exists = std::filesystem::exists(target, ec);
         if (ec || exists)
             return Result<CommitOutcome>::Err(
                 FileError("Restore destination conflicts with an existing file"));
     }
-    DUCT_TRY_ASSIGN(auto metadataBytes,
-                    ReadOperationFile(SourceMetaPathFor(archive / "package" / source.filename()),
-                                      budget));
+    DUCT_TRY_ASSIGN(
+        auto metadataBytes,
+        ReadOperationFile(SourceMetaPathFor(archive / "package" / source.filename()), budget));
     if (core::FormatSha256Hex(core::Sha256(metadataBytes)) != record.metadataHash)
-        return Result<CommitOutcome>::Err(
-            FileError("Trash metadata fingerprint is invalid"));
+        return Result<CommitOutcome>::Err(FileError("Trash metadata fingerprint is invalid"));
     DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(archive / "package" / source.filename()));
     if (metadata.assetId != sourceId)
-        return Result<CommitOutcome>::Err(
-            FileError("Trash identity does not match its record"));
+        return Result<CommitOutcome>::Err(FileError("Trash identity does not match its record"));
     const auto identitySource = archive / "package" / source.filename();
     DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     DUCT_TRY(ValidateMetadataIdentities(identityIndex, identitySource, metadata));
     DUCT_TRY_ASSIGN(auto sourceName, io::PathToGenericUtf8(source.filename()));
     if (!record.inputHashes.contains(sourceName))
-        return Result<CommitOutcome>::Err(
-            FileError("Trash record does not contain its source"));
+        return Result<CommitOutcome>::Err(FileError("Trash record does not contain its source"));
     std::vector<FileUpdate> updates;
     std::size_t total = 0;
     for (const auto& [locator, expected] : record.inputHashes) {
         if (cancelled.load())
-            return Result<CommitOutcome>::Err(
-                ErrorCode::OperationCancelled, "Restore cancelled", ErrorSubsystem::Tooling);
+            return Result<CommitOutcome>::Err(ErrorCode::OperationCancelled, "Restore cancelled",
+                                              ErrorSubsystem::Tooling);
         DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(locator));
         const auto archived = archive / "package" / path;
         DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(archived, budget));
@@ -1178,8 +1177,11 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
     updates.push_back({SourceMetaPathFor(relative), std::move(metadataBytes)});
     updates.push_back(
         {SourceMetaPathFor(archive / "package" / source.filename()).lexically_relative(root),
-         std::nullopt, {}, record.metadataHash});
-    updates.push_back({(archive / "record.json").lexically_relative(root), std::nullopt, {}, recordHash});
+         std::nullopt,
+         {},
+         record.metadataHash});
+    updates.push_back(
+        {(archive / "record.json").lexically_relative(root), std::nullopt, {}, recordHash});
     return writer->Commit(updates, cancelled);
 }
 } // namespace duct::asset_importer

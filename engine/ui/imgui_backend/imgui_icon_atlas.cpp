@@ -6,8 +6,7 @@ ImGuiIconAtlas::~ImGuiIconAtlas() {
     Shutdown();
 }
 
-auto ImGuiIconAtlas::Load(rhi::Device& device, const std::filesystem::path& path)
-    -> Result<void> {
+auto ImGuiIconAtlas::Load(rhi::Device& device, const std::filesystem::path& path) -> Result<void> {
     return asset_.LoadPngRgba8(device, path, "DuctEditorIconAtlas", rhi::Format::R8G8B8A8_SRGB);
 }
 

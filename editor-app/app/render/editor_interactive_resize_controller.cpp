@@ -70,8 +70,8 @@ void InteractiveResizeController::HandleEvent(const platform::Event& event) noex
     }
 }
 
-auto InteractiveResizeController::OnFramebufferResized(std::uint32_t width,
-                                                             std::uint32_t height) -> Result<void> {
+auto InteractiveResizeController::OnFramebufferResized(std::uint32_t width, std::uint32_t height)
+    -> Result<void> {
     if (width == 0 || height == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Interactive resize requires a non-empty framebuffer extent",
@@ -84,8 +84,7 @@ auto InteractiveResizeController::OnFramebufferResized(std::uint32_t width,
     return Result<void>::Ok();
 }
 
-auto InteractiveResizeController::DrawPresentation(dgui::Frame& frame) const
-    -> Result<void> {
+auto InteractiveResizeController::DrawPresentation(dgui::Frame& frame) const -> Result<void> {
     if (!initialized_ || !FreezesInteraction() ||
         presentationOwner_ != platform::InteractiveResizePresentationOwner::ProductUi) {
         return Result<void>::Ok();
@@ -98,7 +97,7 @@ auto InteractiveResizeController::DrawPresentation(dgui::Frame& frame) const
 }
 
 void InteractiveResizeController::NotifyPresentSucceeded(std::uint32_t width,
-                                                               std::uint32_t height) noexcept {
+                                                         std::uint32_t height) noexcept {
     if (state_ != InteractiveResizeState::AwaitingFinalPresent || !finalExtent_.IsValid()) {
         return;
     }

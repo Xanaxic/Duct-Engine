@@ -27,7 +27,7 @@ struct ManagedPhysicalizedFrameServices {
 };
 
 using FrameServices = std::variant<LabTestFrameServices, ManagedImportedFrameServices,
-                                         ManagedPhysicalizedFrameServices>;
+                                   ManagedPhysicalizedFrameServices>;
 
 // Move-only creation contract for one application render path and its closed frame-service
 // profile. The owned path keeps every borrowed service reference stable for the contract lifetime.
@@ -51,8 +51,7 @@ class RenderPathRuntimeContract final {
     }
 
     template <typename T>
-        requires std::derived_from<T, IRenderPath> &&
-                 std::derived_from<T, IFrameLifecyclePath>
+        requires std::derived_from<T, IRenderPath> && std::derived_from<T, IFrameLifecyclePath>
     [[nodiscard]] static auto CreateManagedImported(std::unique_ptr<T> path)
         -> Result<RenderPathRuntimeContract> {
         if (path == nullptr) {
@@ -72,8 +71,7 @@ class RenderPathRuntimeContract final {
     }
 
     template <typename T>
-        requires std::derived_from<T, IRenderPath> &&
-                 std::derived_from<T, IFrameLifecyclePath> &&
+        requires std::derived_from<T, IRenderPath> && std::derived_from<T, IFrameLifecyclePath> &&
                  std::derived_from<T, IFramePhysicalizationPath>
     [[nodiscard]] static auto CreateManagedPhysicalized(std::unique_ptr<T> path)
         -> Result<RenderPathRuntimeContract> {

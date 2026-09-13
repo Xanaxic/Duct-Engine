@@ -8,11 +8,11 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::editor_framework::ModifierFlag;
 using duct::editor_framework::FormatChord;
 using duct::editor_framework::InputAxisSource;
 using duct::editor_framework::InputChord;
 using duct::editor_framework::InputTriggerKind;
+using duct::editor_framework::ModifierFlag;
 using duct::editor_framework::ParseChord;
 using duct::platform::KeyCode;
 using duct::platform::MouseButton;
@@ -29,15 +29,15 @@ TEST(FormatChord, SingleKey) {
 }
 
 TEST(FormatChord, CtrlS) {
-    InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::S,
-                 .modifiers = ModifierFlag::Ctrl};
+    InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::S, .modifiers = ModifierFlag::Ctrl};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
     EXPECT_EQ(r.Unwrap(), "Ctrl+S");
 }
 
 TEST(FormatChord, CtrlShiftZ) {
-    InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::Z,
+    InputChord c{.kind = InputTriggerKind::Key,
+                 .key = KeyCode::Z,
                  .modifiers = ModifierFlag::Ctrl | ModifierFlag::Shift};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
@@ -59,9 +59,11 @@ TEST(FormatChord, AxisWheelY) {
 }
 
 TEST(FormatChord, HeldMouseButtonGate) {
-    InputChord c{.kind = InputTriggerKind::Key, .key = KeyCode::LShift,
+    InputChord c{.kind = InputTriggerKind::Key,
+                 .key = KeyCode::LShift,
                  .modifiers = ModifierFlag::None,
-                 .hasHeldMouseButton = true, .heldMouseButton = MouseButton::Right};
+                 .hasHeldMouseButton = true,
+                 .heldMouseButton = MouseButton::Right};
     auto r = FormatChord(c);
     ASSERT_TRUE(r.IsOk());
     EXPECT_EQ(r.Unwrap(), "MouseRight+LShift");
@@ -154,8 +156,8 @@ TEST(ParseChord, UnknownModifierReturnsErr) {
 // ---- Round-trip ----
 
 TEST(ChordRoundTrip, CtrlS) {
-    InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::S,
-                        .modifiers = ModifierFlag::Ctrl};
+    InputChord original{
+        .kind = InputTriggerKind::Key, .key = KeyCode::S, .modifiers = ModifierFlag::Ctrl};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
@@ -164,7 +166,8 @@ TEST(ChordRoundTrip, CtrlS) {
 }
 
 TEST(ChordRoundTrip, CtrlShiftY) {
-    InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::Y,
+    InputChord original{.kind = InputTriggerKind::Key,
+                        .key = KeyCode::Y,
                         .modifiers = ModifierFlag::Ctrl | ModifierFlag::Shift};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
@@ -174,8 +177,7 @@ TEST(ChordRoundTrip, CtrlShiftY) {
 }
 
 TEST(ChordRoundTrip, Axis) {
-    InputChord original{.kind = InputTriggerKind::Axis,
-                        .axisSource = InputAxisSource::MouseWheelX};
+    InputChord original{.kind = InputTriggerKind::Axis, .axisSource = InputAxisSource::MouseWheelX};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());
@@ -184,8 +186,10 @@ TEST(ChordRoundTrip, Axis) {
 }
 
 TEST(ChordRoundTrip, MouseButtonWithGate) {
-    InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::LShift,
-                        .hasHeldMouseButton = true, .heldMouseButton = MouseButton::Right};
+    InputChord original{.kind = InputTriggerKind::Key,
+                        .key = KeyCode::LShift,
+                        .hasHeldMouseButton = true,
+                        .heldMouseButton = MouseButton::Right};
     auto formatted = FormatChord(original);
     ASSERT_TRUE(formatted.IsOk());
     auto parsed = ParseChord(formatted.Unwrap());

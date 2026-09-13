@@ -117,8 +117,8 @@ TEST(UiUserScale, ResolvesEverySupportedPreference) {
 }
 
 TEST(UiUserScale, RejectsValuesOutsideTheClosedPreferenceSet) {
-    auto result = duct::ui_runtime::ResolveUserScaleMultiplier(
-        static_cast<duct::ui_runtime::UserScale>(255));
+    auto result =
+        duct::ui_runtime::ResolveUserScaleMultiplier(static_cast<duct::ui_runtime::UserScale>(255));
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -135,9 +135,9 @@ TEST(UiUserScale, ResolvesLayoutScaleFromSupportedPreference) {
 TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
     StubFontResolver fonts;
     duct::ui_runtime::RuntimeDesc desc{.fontResolver = &fonts,
-                                               .iconAtlases = kGeneratedTestAtlases,
-                                               .iconManifest =
-                                                   duct::ui_runtime::GeneratedEditorIconManifest()};
+                                       .iconAtlases = kGeneratedTestAtlases,
+                                       .iconManifest =
+                                           duct::ui_runtime::GeneratedEditorIconManifest()};
     duct::ui_runtime::Runtime runtime;
     ASSERT_TRUE(runtime.Initialize(desc).IsOk());
     ASSERT_NE(runtime.ThemeStore().Current(), nullptr);
@@ -157,9 +157,9 @@ TEST(EditorUiRuntime, GraphiteThemeAndDrawContextResolve) {
 TEST(EditorUiRuntime, ResetAllowsReinitialization) {
     StubFontResolver fonts;
     duct::ui_runtime::RuntimeDesc desc{.fontResolver = &fonts,
-                                               .iconAtlases = kGeneratedTestAtlases,
-                                               .iconManifest =
-                                                   duct::ui_runtime::GeneratedEditorIconManifest()};
+                                       .iconAtlases = kGeneratedTestAtlases,
+                                       .iconManifest =
+                                           duct::ui_runtime::GeneratedEditorIconManifest()};
     duct::ui_runtime::Runtime runtime;
     ASSERT_TRUE(runtime.Initialize(desc).IsOk());
     runtime.Reset();
@@ -223,8 +223,7 @@ TEST(UiTexturePolicy, DuplicateAvailabilityReturnsErr) {
         {.role = duct::ui_runtime::TextureRole::IconAtlas, .availableSlots = 1},
         {.role = duct::ui_runtime::TextureRole::IconAtlas, .availableSlots = 1},
     };
-    duct::ui_runtime::TexturePolicyDesc desc{.availability = availability,
-                                               .availabilityCount = 2};
+    duct::ui_runtime::TexturePolicyDesc desc{.availability = availability, .availabilityCount = 2};
     auto result = policy.Initialize(desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(result.GetError().Message().find("duplicate"), std::string_view::npos);

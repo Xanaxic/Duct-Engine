@@ -52,11 +52,9 @@ struct FrameEndContext {
 class PipelineInstance {
   public:
     virtual ~PipelineInstance() = default;
-    [[nodiscard]] virtual auto BeginFrame(const FrameBeginContext& context)
-        -> Result<void> = 0;
+    [[nodiscard]] virtual auto BeginFrame(const FrameBeginContext& context) -> Result<void> = 0;
     [[nodiscard]] virtual auto Extract(const ExtractContext& context) -> Result<void> = 0;
-    [[nodiscard]] virtual auto BuildGraph(const GraphBuildContext& context)
-        -> Result<void> = 0;
+    [[nodiscard]] virtual auto BuildGraph(const GraphBuildContext& context) -> Result<void> = 0;
     [[nodiscard]] virtual auto EndFrame(const FrameEndContext& context) -> Result<void> = 0;
 };
 

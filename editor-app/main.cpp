@@ -125,8 +125,7 @@ constexpr WORD kManifestResourceType = 24;
 #endif
 }
 
-auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc& outArgs)
-    -> bool {
+auto ParseLaunchArgs(int argc, NativeArgChar** argv, duct::editor::BootstrapDesc& outArgs) -> bool {
     for (int i = 1; i < argc; ++i) {
         const std::basic_string_view<NativeArgChar> arg{argv[i]};
         if (arg == DUCT_NATIVE_ARG("--project")) {

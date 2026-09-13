@@ -185,8 +185,8 @@ auto RunImporter(std::span<const std::string> args) -> int {
 
 auto RunImporter(const std::filesystem::path& input, const std::filesystem::path& output) -> int {
     const auto projectPath = duct::tests::CreateImporterProject(input.parent_path());
-    return RunImporter(std::vector<std::string>{"--input", input.string(), "--output",
-                                                output.string(), "--project", projectPath.string()});
+    return RunImporter(std::vector<std::string>{
+        "--input", input.string(), "--output", output.string(), "--project", projectPath.string()});
 }
 
 void WriteMinimalBmp(const std::filesystem::path& path, int width, int height, unsigned char red,
@@ -411,12 +411,12 @@ auto FindMountedAsset(const duct::resource::ManifestMountResult& mountInfo, Mani
 auto FindAlbedoDependency(const duct::resource::ManifestMountResult& mountInfo,
                           duct::core::AssetId materialId)
     -> const duct::resource::ManifestMountedDependency* {
-    auto iter =
-        std::find_if(mountInfo.dependencies.begin(), mountInfo.dependencies.end(),
-                     [materialId](const duct::resource::ManifestMountedDependency& dependency) {
-                         return dependency.fromAssetId == materialId &&
-                                dependency.usage == duct::resource::ManifestDependencyUsage::BaseColor;
-                     });
+    auto iter = std::find_if(
+        mountInfo.dependencies.begin(), mountInfo.dependencies.end(),
+        [materialId](const duct::resource::ManifestMountedDependency& dependency) {
+            return dependency.fromAssetId == materialId &&
+                   dependency.usage == duct::resource::ManifestDependencyUsage::BaseColor;
+        });
     return (iter == mountInfo.dependencies.end()) ? nullptr : &(*iter);
 }
 
@@ -691,7 +691,8 @@ void TestFullLifecycle() {
     EXPECT_TRUE(secondMount.alreadyPresentCount == firstMount.assets.size());
 
     auto secondLoaded = LoadAllTexturedResources(resources, assets, secondMount);
-    const auto* textureAsset = FindMountedAsset(secondMount, ManifestAssetKind::BaseColorTexture, 0);
+    const auto* textureAsset =
+        FindMountedAsset(secondMount, ManifestAssetKind::BaseColorTexture, 0);
     EXPECT_TRUE(textureAsset != nullptr);
     VerifyTexturedResourceData(resources, secondLoaded, textureAsset->assetId);
 }

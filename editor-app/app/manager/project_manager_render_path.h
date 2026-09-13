@@ -70,10 +70,8 @@ class RenderPath final : public app::IRenderPath, public app::IFrameLifecyclePat
         -> Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(app::EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(app::EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason)
-        -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason)
-        -> Result<void> override;
+    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason) -> Result<void> override;
+    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason) -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
     [[nodiscard]] auto PrepareFrameSubmission() -> Result<void> override;

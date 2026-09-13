@@ -66,7 +66,7 @@ struct Settings {
 /// Atomically write editor settings to path (temp→rename).
 /// On first write of a new file, logs a visible diagnostic.
 /// Returns Err on IO failure.
-[[nodiscard]] auto SaveSettingsAtomic(const Settings& settings,
-                                            const std::filesystem::path& path) -> Result<void>;
+[[nodiscard]] auto SaveSettingsAtomic(const Settings& settings, const std::filesystem::path& path)
+    -> Result<void>;
 
 } // namespace duct::editor_framework

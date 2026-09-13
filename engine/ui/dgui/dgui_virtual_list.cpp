@@ -77,8 +77,8 @@ auto VirtualList::Step() -> Result<VirtualListStep> {
     DUCT_TRY(ValidateImpl(impl_.get(), "VirtualList::Step"));
     if (!impl_->active) {
         return Result<VirtualListStep>::Err(ErrorCode::InvalidData,
-                                                "VirtualList::Step called before Begin",
-                                                duct::ErrorSubsystem::Editor);
+                                            "VirtualList::Step called before Begin",
+                                            duct::ErrorSubsystem::Editor);
     }
 
     const bool visible = impl_->clipper.Step();

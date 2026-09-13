@@ -34,8 +34,7 @@ constexpr std::array<ScreenDesc, 3> kScreens{{
 struct RenderPath::Impl {
     Screen activeScreen = Screen::ClearScreen;
 
-    [[nodiscard]] auto ActiveDesc() const
-        -> Result<std::reference_wrapper<const ScreenDesc>> {
+    [[nodiscard]] auto ActiveDesc() const -> Result<std::reference_wrapper<const ScreenDesc>> {
         return FindScreen(activeScreen);
     }
 };
@@ -44,12 +43,10 @@ auto Screens() noexcept -> std::span<const ScreenDesc> {
     return kScreens;
 }
 
-auto FindScreen(Screen screen)
-    -> Result<std::reference_wrapper<const ScreenDesc>> {
+auto FindScreen(Screen screen) -> Result<std::reference_wrapper<const ScreenDesc>> {
     for (const auto& desc : kScreens) {
         if (desc.screen == screen) {
-            return Result<std::reference_wrapper<const ScreenDesc>>::Ok(
-                std::cref(desc));
+            return Result<std::reference_wrapper<const ScreenDesc>>::Ok(std::cref(desc));
         }
     }
     return Result<std::reference_wrapper<const ScreenDesc>>::Err(
@@ -64,8 +61,7 @@ auto RenderPath::Create(app::EngineContext& context, const std::string&)
     -> Result<std::unique_ptr<RenderPath>> {
     auto contextResult = app::ValidateRenderDeviceContext(context);
     if (contextResult.IsErr()) {
-        return Result<std::unique_ptr<RenderPath>>::Err(
-            std::move(contextResult).TakeError());
+        return Result<std::unique_ptr<RenderPath>>::Err(std::move(contextResult).TakeError());
     }
 
     auto path = std::make_unique<RenderPath>();
@@ -73,8 +69,7 @@ auto RenderPath::Create(app::EngineContext& context, const std::string&)
 
     auto activeResult = path->impl_->ActiveDesc();
     if (activeResult.IsErr()) {
-        return Result<std::unique_ptr<RenderPath>>::Err(
-            std::move(activeResult).TakeError());
+        return Result<std::unique_ptr<RenderPath>>::Err(std::move(activeResult).TakeError());
     }
     const auto& active = activeResult.Unwrap().get();
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path created: %.*s",
@@ -171,8 +166,7 @@ auto RenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> Result
     return builder.SetColorAttachment(backbuffer, rhi::LoadOp::Clear, rhi::StoreOp::Store);
 }
 
-void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t,
-                                                  std::uint32_t) {}
+void RenderPath::OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) {}
 
 void RenderPath::Shutdown(app::RenderPathShutdownContext) {
     DUCT_LOG_INFO(kLogCategory, "Rendering Lab render path shut down");

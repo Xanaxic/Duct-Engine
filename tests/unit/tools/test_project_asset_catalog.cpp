@@ -45,7 +45,8 @@ class ProjectAssetQueryTest : public testing::Test {
         ASSERT_TRUE(metaBytes.IsOk());
         const auto content = std::span<const char>(bytes.data(), bytes.size());
         TrashRecord record{
-            id, std::string(relative),
+            id,
+            std::string(relative),
             {{fileName.string(), core::FormatSha256Hex(core::Sha256(std::as_bytes(content)))}},
             core::FormatSha256Hex(core::Sha256(metaBytes.Unwrap()))};
         auto serialized = SerializeTrashRecord(record);
@@ -53,8 +54,7 @@ class ProjectAssetQueryTest : public testing::Test {
         ASSERT_TRUE(io::WriteBinaryFileAtomic(archive / "record.json", serialized.Unwrap()).IsOk());
     }
     auto Read() -> Result<Catalog> { return QueryAssets(query, cancelled); }
-    auto Find(const Catalog& catalog, core::AssetId id) const
-        -> const CatalogRecord* {
+    auto Find(const Catalog& catalog, core::AssetId id) const -> const CatalogRecord* {
         const auto found =
             std::ranges::find(catalog.assets, std::optional{id}, &CatalogRecord::assetId);
         return found == catalog.assets.end() ? nullptr : &*found;
@@ -102,8 +102,8 @@ class ProjectAssetQueryTest : public testing::Test {
         ASSERT_TRUE(database.Unwrap()
                         .RecordSourceImport(query.contentRoot / "box.gltf", std::move(imported))
                         .IsOk());
-        auto artifact = database.Unwrap().RecordArtifact(
-            id, sourceContentHash, "gltf-default-v1", "pc", "ductmesh.v2", output);
+        auto artifact = database.Unwrap().RecordArtifact(id, sourceContentHash, "gltf-default-v1",
+                                                         "pc", "ductmesh.v2", output);
         ASSERT_TRUE(artifact.IsOk()) << artifact.GetError().Message();
         for (const auto& update : database.Unwrap().SourceMetadataUpdates()) {
             ASSERT_TRUE(WriteSourceMeta(update.sourcePath, update.metadata).IsOk());
@@ -346,8 +346,7 @@ TEST_F(ProjectAssetQueryTest, KeepsLiveAndMultipleTrashedIdentitiesAtTheSameLoca
         EXPECT_EQ(found->sourceAssetId, id);
         EXPECT_EQ(found->sourcePath, "Content/Main.ductscene");
         EXPECT_NE(found->diagnostic.find("restore conflict"), std::string::npos);
-        auto archived =
-            LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+        auto archived = LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
         ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
         EXPECT_EQ(archived.Unwrap().assetId, id);
     }
@@ -369,8 +368,7 @@ TEST_F(ProjectAssetQueryTest, VacatedLocatorKeepsMultipleTrashedIdentities) {
         EXPECT_EQ(found->sourceAssetId, id);
         EXPECT_EQ(found->sourcePath, "Content/Main.ductscene");
         EXPECT_EQ(found->diagnostic, "Asset is in Trash.");
-        auto archived =
-            LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+        auto archived = LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
         ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
         EXPECT_EQ(archived.Unwrap().assetId, id);
     }
@@ -400,8 +398,8 @@ TEST_F(ProjectAssetQueryTest, RestoreConflictLeavesOccupyingIdentityVisible) {
     auto liveMeta = LoadSourceMeta(query.contentRoot / "Main.ductscene");
     ASSERT_TRUE(liveMeta.IsOk()) << liveMeta.GetError().Message();
     EXPECT_EQ(liveMeta.Unwrap().assetId, liveId);
-    auto archived = LoadSourceMeta(TrashRoot(query.projectRoot, trashedId) /
-                                   "package/Main.ductscene");
+    auto archived =
+        LoadSourceMeta(TrashRoot(query.projectRoot, trashedId) / "package/Main.ductscene");
     ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
     EXPECT_EQ(archived.Unwrap().assetId, trashedId);
 }
@@ -464,8 +462,7 @@ TEST_F(ProjectAssetQueryTest, SubassetsStayBoundToSourceAssetIdAcrossLocatorReus
 TEST_F(ProjectAssetQueryTest, LiveAndTrashSidecarsWithTheSameAssetIdAreAnIdentityConflict) {
     Write("Main.ductscene", "live");
     const auto id = core::GenerateAssetIdV4();
-    ASSERT_TRUE(
-        WriteSourceMeta(query.contentRoot / "Main.ductscene", SourceMeta{id, {}}).IsOk());
+    ASSERT_TRUE(WriteSourceMeta(query.contentRoot / "Main.ductscene", SourceMeta{id, {}}).IsOk());
     Archive(id, "Content/Main.ductscene", "saved", SourceMeta{id, {}});
     auto read = Read();
     ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
@@ -482,8 +479,7 @@ TEST_F(ProjectAssetQueryTest, LiveAndTrashSidecarsWithTheSameAssetIdAreAnIdentit
     auto liveMeta = LoadSourceMeta(query.contentRoot / "Main.ductscene");
     ASSERT_TRUE(liveMeta.IsOk()) << liveMeta.GetError().Message();
     EXPECT_EQ(liveMeta.Unwrap().assetId, id);
-    auto archived =
-        LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
+    auto archived = LoadSourceMeta(TrashRoot(query.projectRoot, id) / "package/Main.ductscene");
     ASSERT_TRUE(archived.IsOk()) << archived.GetError().Message();
     EXPECT_EQ(archived.Unwrap().assetId, id);
 }
@@ -499,9 +495,8 @@ TEST_F(ProjectAssetQueryTest, UntrackedOccupantDoesNotHideTrashedIdentity) {
     ASSERT_NE(trashed, nullptr);
     EXPECT_EQ(trashed->presence, AssetSourcePresence::Trashed);
     EXPECT_NE(trashed->diagnostic.find("restore conflict"), std::string::npos);
-    const auto live = std::ranges::find_if(read.Unwrap().assets, [](const auto& asset) {
-        return !asset.assetId.has_value();
-    });
+    const auto live = std::ranges::find_if(
+        read.Unwrap().assets, [](const auto& asset) { return !asset.assetId.has_value(); });
     ASSERT_NE(live, read.Unwrap().assets.end());
     EXPECT_EQ(live->presence, AssetSourcePresence::Present);
     EXPECT_EQ(live->identity, AssetIdentityState::Untracked);
@@ -513,10 +508,10 @@ TEST_F(ProjectAssetQueryTest, ImportedInputFingerprintsReportCurrentAndChanged) 
     const std::string originalBytes = "original";
     Write("alpha.gltf", currentBytes);
     Write("beta.gltf", "changed");
-    const auto currentHash = core::FormatSha256Hex(
-        core::Sha256(std::as_bytes(std::span<const char>{currentBytes.data(), currentBytes.size()})));
-    const auto originalHash = core::FormatSha256Hex(
-        core::Sha256(std::as_bytes(std::span<const char>{originalBytes.data(), originalBytes.size()})));
+    const auto currentHash = core::FormatSha256Hex(core::Sha256(
+        std::as_bytes(std::span<const char>{currentBytes.data(), currentBytes.size()})));
+    const auto originalHash = core::FormatSha256Hex(core::Sha256(
+        std::as_bytes(std::span<const char>{originalBytes.data(), originalBytes.size()})));
     SourceMeta currentMeta{core::GenerateAssetIdV4(), {}};
     currentMeta.imported = SourceImportRecord{"gltf-default-v1", {{"alpha.gltf", currentHash}}, {}};
     SourceMeta changedMeta{core::GenerateAssetIdV4(), {}};

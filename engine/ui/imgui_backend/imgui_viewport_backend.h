@@ -52,11 +52,10 @@ class ImGuiViewportBackend {
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
     [[nodiscard]] auto SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
-                                                     platform::WindowHitTestProvider provider)
+                                             platform::WindowHitTestProvider provider)
         -> Result<void>;
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
-    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport)
-        -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     // Refreshes physical desktop position/hover after queued events, then applies the cursor to the
     // actual hovered Duct viewport. Required mode must call this immediately before
@@ -90,8 +89,7 @@ class ImGuiViewportBackend {
     friend struct detail::ImGuiBackendFaultInjectionAccess;
     friend struct detail::ImGuiViewportPointerStateAccess;
 
-    [[nodiscard]] auto ArmFailureInjection(SupplementalFaultStage stage)
-        -> Result<void>;
+    [[nodiscard]] auto ArmFailureInjection(SupplementalFaultStage stage) -> Result<void>;
     [[nodiscard]] auto PendingFailureInjection() const
         -> Result<std::optional<SupplementalFaultStage>>;
 

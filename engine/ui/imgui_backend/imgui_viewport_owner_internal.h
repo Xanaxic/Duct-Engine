@@ -37,11 +37,10 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
     [[nodiscard]] auto SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
-                                                     platform::WindowHitTestProvider provider)
+                                             platform::WindowHitTestProvider provider)
         -> Result<void>;
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
-    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport)
-        -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow) -> Result<void>;
@@ -67,8 +66,7 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] auto ServiceRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
 
-    [[nodiscard]] auto ArmFailureInjection(SupplementalFaultStage stage)
-        -> Result<void>;
+    [[nodiscard]] auto ArmFailureInjection(SupplementalFaultStage stage) -> Result<void>;
     [[nodiscard]] auto PendingFailureInjection() const
         -> Result<std::optional<SupplementalFaultStage>>;
 

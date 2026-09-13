@@ -1,7 +1,7 @@
 #pragma once
 
-#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/networking/network_ids.h"
 #include "engine/networking/packet_reader.h"
 #include "engine/networking/packet_writer.h"
@@ -21,8 +21,7 @@ inline constexpr std::uint16_t kReplicationWireVersion = 1;
 
 /// Write the shared replication header:
 /// `u8 packetKind`, `u16 replicationWireVersion`.
-[[nodiscard]] auto WriteHeader(networking::PacketWriter& writer, PacketKind kind)
-    -> Result<void>;
+[[nodiscard]] auto WriteHeader(networking::PacketWriter& writer, PacketKind kind) -> Result<void>;
 
 /// Read and validate the shared replication header.
 [[nodiscard]] auto ReadHeader(networking::PacketReader& reader) -> Result<PacketKind>;
@@ -37,8 +36,8 @@ inline constexpr std::uint16_t kReplicationWireVersion = 1;
 ///
 /// IDs are never raw-memcopied: the wire layout is independent of host struct
 /// padding and byte order.
-[[nodiscard]] auto WriteSceneEntityId(networking::PacketWriter& writer,
-                                      core::SceneEntityId id) -> Result<void>;
+[[nodiscard]] auto WriteSceneEntityId(networking::PacketWriter& writer, core::SceneEntityId id)
+    -> Result<void>;
 [[nodiscard]] auto ReadSceneEntityId(networking::PacketReader& reader)
     -> Result<core::SceneEntityId>;
 

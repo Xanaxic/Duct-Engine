@@ -175,8 +175,7 @@ auto StartupWindow::Close() -> Result<void> {
 namespace detail {
 
 auto StartupWindowFactory::Create(
-    SplashSpec spec, SplashSnapshot snapshot,
-    std::shared_ptr<IStartupWindowEventSink> eventSink,
+    SplashSpec spec, SplashSnapshot snapshot, std::shared_ptr<IStartupWindowEventSink> eventSink,
     std::optional<InjectedStartupWindowInitializationFailure> injectedFailure,
     std::optional<std::uint32_t> initialDpiOverride, bool suppressRevealForTest)
     -> Result<StartupWindow> {
@@ -241,16 +240,14 @@ auto StartupWindowTestAccess::CreateHidden(SplashSpec spec, SplashSnapshot snaps
 }
 
 auto StartupWindowTestAccess::CreateWithInitializationFailure(SplashSpec spec,
-                                                              SplashSnapshot snapshot,
-                                                              Error error)
+                                                              SplashSnapshot snapshot, Error error)
     -> Result<StartupWindow> {
     return StartupWindowFactory::Create(
         std::move(spec), std::move(snapshot), nullptr,
         InjectedStartupWindowInitializationFailure{.error = std::move(error)}, std::nullopt, true);
 }
 
-auto StartupWindowTestAccess::CreateWithInitialDpi(SplashSpec spec,
-                                                   SplashSnapshot snapshot,
+auto StartupWindowTestAccess::CreateWithInitialDpi(SplashSpec spec, SplashSnapshot snapshot,
                                                    std::uint32_t dpi) -> Result<StartupWindow> {
     if (dpi == 0) {
         return Result<StartupWindow>::Err(ErrorCode::InvalidData,
@@ -264,15 +261,15 @@ auto StartupWindowTestAccess::CreateWithInitialDpi(SplashSpec spec,
 auto StartupWindowTestAccess::CurrentPhysicalLayout(StartupWindow& window)
     -> Result<PhysicalLayout> {
     if (window.state_ == nullptr) {
-        return Result<PhysicalLayout>::Err(
-            ErrorCode::InvalidState, "StartupWindow is moved-from", ErrorSubsystem::Platform);
+        return Result<PhysicalLayout>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
+                                           ErrorSubsystem::Platform);
     }
     DUCT_TRY(window.state_->ValidateOwnerThread("StartupWindow physical-layout query"));
     std::scoped_lock lock(window.state_->physicalLayoutMutex);
     if (!window.state_->physicalLayout.has_value()) {
-        return Result<PhysicalLayout>::Err(
-            ErrorCode::InvalidState, "Startup native thread has no resolved physical layout",
-            ErrorSubsystem::Platform);
+        return Result<PhysicalLayout>::Err(ErrorCode::InvalidState,
+                                           "Startup native thread has no resolved physical layout",
+                                           ErrorSubsystem::Platform);
     }
     return Result<PhysicalLayout>::Ok(*window.state_->physicalLayout);
 }
@@ -443,8 +440,7 @@ auto StartupWindowTestAccess::RequestCompletedMoveForTest(StartupWindow& window,
 }
 
 auto StartupWindowTestAccess::RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
-                                                      MonitorWorkArea workArea)
-    -> Result<void> {
+                                                      MonitorWorkArea workArea) -> Result<void> {
     if (window.state_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState, "StartupWindow is moved-from",
                                  ErrorSubsystem::Platform);

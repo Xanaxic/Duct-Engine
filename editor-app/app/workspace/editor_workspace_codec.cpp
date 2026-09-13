@@ -68,8 +68,7 @@ struct JsonValue {
     return {.data = std::move(value)};
 }
 
-[[nodiscard]] auto BottomCoverageName(BottomStripCoverage coverage)
-    -> Result<std::string_view> {
+[[nodiscard]] auto BottomCoverageName(BottomStripCoverage coverage) -> Result<std::string_view> {
     switch (coverage) {
     case BottomStripCoverage::Main:
         return Result<std::string_view>::Ok("main");
@@ -96,8 +95,7 @@ struct JsonValue {
     if (name == "full") {
         return Result<BottomStripCoverage>::Ok(BottomStripCoverage::Full);
     }
-    return CodecError<BottomStripCoverage>(
-        "Editor Workspace Bottom Strip coverage is unsupported");
+    return CodecError<BottomStripCoverage>("Editor Workspace Bottom Strip coverage is unsupported");
 }
 
 [[nodiscard]] auto ContainerName(Container container) -> Result<std::string_view> {
@@ -650,8 +648,7 @@ template <typename Integer>
     return Result<LogicalRect>::Ok({.x = x, .y = y, .width = width, .height = height});
 }
 
-[[nodiscard]] auto FindNode(const NodeArena& arena, NodeId id)
-    -> const Node* {
+[[nodiscard]] auto FindNode(const NodeArena& arena, NodeId id) -> const Node* {
     const auto found = std::ranges::find(arena.Nodes(), id, &Node::id);
     return found == arena.Nodes().end() ? nullptr : &*found;
 }
@@ -669,13 +666,11 @@ struct EncodedGraph {
     return Result<std::size_t>::Ok(found->second);
 }
 
-[[nodiscard]] auto EncodeGraph(const NodeArena& arena,
-                               const std::vector<NodeId>& roots)
+[[nodiscard]] auto EncodeGraph(const NodeArena& arena, const std::vector<NodeId>& roots)
     -> Result<EncodedGraph> {
     std::vector<NodeId> ordered;
     std::unordered_set<std::uint32_t> visited;
-    std::function<Result<void>(NodeId)> collect =
-        [&](NodeId id) -> Result<void> {
+    std::function<Result<void>(NodeId)> collect = [&](NodeId id) -> Result<void> {
         if (!visited.insert(id.Value()).second) {
             return CodecError<void>("Editor Workspace graph contains a shared or cyclic node");
         }
@@ -733,7 +728,7 @@ struct EncodedGraph {
 }
 
 struct DecodedGraph {
-NodeArena arena;
+    NodeArena arena;
     std::vector<NodeId> nodesByLocalIndex;
 };
 
@@ -750,8 +745,7 @@ NodeArena arena;
     std::function<Result<NodeId>(std::size_t)> decodeNode =
         [&](std::size_t index) -> Result<NodeId> {
         if (index >= nodes.size()) {
-            return CodecError<NodeId>(
-                "Editor Workspace node reference is outside the node array");
+            return CodecError<NodeId>("Editor Workspace node reference is outside the node array");
         }
         if (states[index] == DecodeState::Visiting) {
             return CodecError<NodeId>("Editor Workspace graph contains a cycle");
@@ -771,7 +765,7 @@ NodeArena arena;
             DUCT_TRY(RequireFields(objectRef.get(), {"type", "tabs", "activePane"}));
             DUCT_TRY_ASSIGN(auto tabsField, Field(objectRef.get(), "tabs"));
             DUCT_TRY_ASSIGN(auto tabsRef, Array(tabsField.get(), "tabs"));
-PaneGroup group;
+            PaneGroup group;
             for (const auto& tab : tabsRef.get()) {
                 DUCT_TRY_ASSIGN(auto pane, String(tab, "tab"));
                 group.tabs.push_back(PaneStableKey{.value = std::string(pane)});
@@ -840,8 +834,7 @@ PaneGroup group;
     });
 }
 
-[[nodiscard]] auto DecodeToolStation(const JsonValue& value)
-    -> Result<ToolStationState> {
+[[nodiscard]] auto DecodeToolStation(const JsonValue& value) -> Result<ToolStationState> {
     DUCT_TRY_ASSIGN(auto objectRef, Object(value, "toolStation"));
     const auto& object = objectRef.get();
     DUCT_TRY(RequireFields(object, {"visible", "contextDeckExpanded"}));
@@ -849,8 +842,7 @@ PaneGroup group;
     DUCT_TRY_ASSIGN(auto expandedField, Field(object, "contextDeckExpanded"));
     DUCT_TRY_ASSIGN(auto visible, Boolean(visibleField.get(), "visible"));
     DUCT_TRY_ASSIGN(auto expanded, Boolean(expandedField.get(), "contextDeckExpanded"));
-    return Result<ToolStationState>::Ok(
-        {.visible = visible, .contextDeckExpanded = expanded});
+    return Result<ToolStationState>::Ok({.visible = visible, .contextDeckExpanded = expanded});
 }
 
 [[nodiscard]] auto EncodeAcceptedState(const AcceptedState& state) -> Result<JsonValue> {
@@ -905,8 +897,7 @@ PaneGroup group;
                         {"paneGroup", JsonNumber(static_cast<double>(paneGroup))},
                         {"tabIndex", JsonNumber(static_cast<double>(tab->tabIndex))},
                     }));
-                } else if (const auto* split =
-                               std::get_if<SplitRecoveryCandidate>(&candidate)) {
+                } else if (const auto* split = std::get_if<SplitRecoveryCandidate>(&candidate)) {
                     DUCT_TRY_ASSIGN(auto target, LocalIndex(graph, split->targetNode));
                     DUCT_TRY_ASSIGN(auto axisName, SplitAxisName(split->axis));
                     DUCT_TRY_ASSIGN(auto placementName, SplitPlacementName(split->placement));
@@ -918,8 +909,7 @@ PaneGroup group;
                         {"firstChildRatio", JsonNumber(split->firstChildRatio)},
                     }));
                 } else {
-                    const auto& container =
-                        std::get<ContainerRecoveryCandidate>(candidate);
+                    const auto& container = std::get<ContainerRecoveryCandidate>(candidate);
                     DUCT_TRY_ASSIGN(auto name, ContainerName(container.container));
                     candidates.push_back(JsonObjectValue({
                         {"kind", JsonString("container")},
@@ -947,13 +937,11 @@ PaneGroup group;
         DUCT_TRY_ASSIGN(auto blueprint, EncodeGraph(group.blueprint.nodes, {group.blueprint.root}));
         DUCT_TRY_ASSIGN(auto blueprintRoot, LocalIndex(blueprint, group.blueprint.root));
         JsonValue placement;
-        if (const auto* stored =
-                std::get_if<StoredFloatingRecoveryPlacement>(&group.placement)) {
+        if (const auto* stored = std::get_if<StoredFloatingRecoveryPlacement>(&group.placement)) {
             placement = JsonObjectValue(
                 {{"kind", JsonString("stored")}, {"logicalRect", RectJson(stored->logicalRect)}});
         } else {
-            const auto& visible =
-                std::get<VisibleFloatingRecoveryPlacement>(group.placement);
+            const auto& visible = std::get<VisibleFloatingRecoveryPlacement>(group.placement);
             DUCT_TRY_ASSIGN(auto root, LocalIndex(graph, visible.root));
             placement = JsonObjectValue({
                 {"kind", JsonString("visible")},
@@ -1005,7 +993,7 @@ PaneGroup group;
     DUCT_TRY_ASSIGN(auto graph, DecodeGraph(nodesField.get()));
     DUCT_TRY_ASSIGN(auto floatingRootsField, Field(layoutObject, "floatingRoots"));
     DUCT_TRY_ASSIGN(auto floatingRootsRef, Array(floatingRootsField.get(), "floatingRoots"));
-Layout layout{.nodes = std::move(graph.arena)};
+    Layout layout{.nodes = std::move(graph.arena)};
     for (const auto& floatingValue : floatingRootsRef.get()) {
         DUCT_TRY_ASSIGN(auto objectRef, Object(floatingValue, "floatingRoot"));
         DUCT_TRY(RequireFields(objectRef.get(), {"root", "logicalRect"}));
@@ -1061,7 +1049,7 @@ Layout layout{.nodes = std::move(graph.arena)};
 
     DUCT_TRY_ASSIGN(auto toolStationField, Field(stateObject, "toolStation"));
     DUCT_TRY_ASSIGN(auto toolStation, DecodeToolStation(toolStationField.get()));
-AcceptedState state{
+    AcceptedState state{
         .layout = std::move(layout),
         .anchors = {.viewportLeaf = viewport,
                     .mainWorkAreaRoot = mainWorkArea,
@@ -1093,12 +1081,12 @@ AcceptedState state{
         const auto& recoveryObject = recoveryObjectRef.get();
         DUCT_TRY_ASSIGN(auto kindField, Field(recoveryObject, "kind"));
         DUCT_TRY_ASSIGN(auto kind, String(kindField.get(), "kind"));
-PaneRecovery recovery;
+        PaneRecovery recovery;
         if (kind == "docked") {
             DUCT_TRY(RequireFields(recoveryObject, {"kind", "candidates"}));
             DUCT_TRY_ASSIGN(auto candidatesField, Field(recoveryObject, "candidates"));
             DUCT_TRY_ASSIGN(auto candidatesRef, Array(candidatesField.get(), "candidates"));
-DockedPaneRecovery docked;
+            DockedPaneRecovery docked;
             for (const auto& candidateValue : candidatesRef.get()) {
                 DUCT_TRY_ASSIGN(auto candidateObjectRef, Object(candidateValue, "candidate"));
                 const auto& candidateObject = candidateObjectRef.get();
@@ -1157,11 +1145,9 @@ DockedPaneRecovery docked;
             DUCT_TRY(RequireFields(recoveryObject, {"kind", "group"}));
             DUCT_TRY_ASSIGN(auto groupField, Field(recoveryObject, "group"));
             DUCT_TRY_ASSIGN(auto groupId, IntegerValue<std::uint32_t>(groupField.get(), "group"));
-            recovery =
-FloatingPaneRecovery{.group = RecoveryGroupId{groupId}};
+            recovery = FloatingPaneRecovery{.group = RecoveryGroupId{groupId}};
         } else {
-            return CodecError<AcceptedState>(
-                "Editor Workspace Pane recovery kind is unsupported");
+            return CodecError<AcceptedState>("Editor Workspace Pane recovery kind is unsupported");
         }
         state.hidden.panes.push_back({
             .pane = {.value = std::string(pane)},
@@ -1190,7 +1176,7 @@ FloatingPaneRecovery{.group = RecoveryGroupId{groupId}};
         const auto& placementObject = placementObjectRef.get();
         DUCT_TRY_ASSIGN(auto kindField, Field(placementObject, "kind"));
         DUCT_TRY_ASSIGN(auto kind, String(kindField.get(), "placement.kind"));
-FloatingRecoveryPlacement placement;
+        FloatingRecoveryPlacement placement;
         if (kind == "stored") {
             DUCT_TRY(RequireFields(placementObject, {"kind", "logicalRect"}));
             DUCT_TRY_ASSIGN(auto rectField, Field(placementObject, "logicalRect"));
@@ -1231,8 +1217,7 @@ auto Encode(const AcceptedState& state, const FrozenPaneRegistry& paneRegistry)
     return Result<std::string>::Ok(output.str());
 }
 
-auto Decode(std::string_view json, const CodecContext& context)
-    -> Result<AcceptedState> {
+auto Decode(std::string_view json, const CodecContext& context) -> Result<AcceptedState> {
     if (json.empty() || json.size() > kMaximumFileBytes) {
         return CodecError<AcceptedState>(
             "Editor Workspace JSON size is outside the supported range");
@@ -1250,8 +1235,8 @@ auto Decode(std::string_view json, const CodecContext& context)
     DUCT_TRY_ASSIGN(auto versionField, Field(rootObject, "version"));
     DUCT_TRY_ASSIGN(auto version, IntegerValue<std::uint32_t>(versionField.get(), "version"));
     if (version != kSchemaVersion) {
-        return CodecError<AcceptedState>(
-            "Editor Workspace schema version is unsupported", ErrorCode::SchemaVersionMismatch);
+        return CodecError<AcceptedState>("Editor Workspace schema version is unsupported",
+                                         ErrorCode::SchemaVersionMismatch);
     }
     DUCT_TRY_ASSIGN(auto stateField, Field(rootObject, "state"));
     DUCT_TRY_ASSIGN(auto state, DecodeAcceptedState(stateField.get()));
@@ -1278,8 +1263,7 @@ auto SaveAtomic(const AcceptedState& state, const std::filesystem::path& path,
     return io::WriteTextFileAtomic(path, json, "SaveEditorWorkspaceAtomic");
 }
 
-auto Load(const std::filesystem::path& path, const CodecContext& context)
-    -> Result<AcceptedState> {
+auto Load(const std::filesystem::path& path, const CodecContext& context) -> Result<AcceptedState> {
     if (path.empty()) {
         return CodecError<AcceptedState>("Editor Workspace path must not be empty",
                                          ErrorCode::InvalidPath);
@@ -1299,8 +1283,8 @@ auto Load(const std::filesystem::path& path, const CodecContext& context)
     std::string json(static_cast<std::size_t>(size), '\0');
     input.read(json.data(), static_cast<std::streamsize>(json.size()));
     if (!input || input.gcount() != static_cast<std::streamsize>(json.size())) {
-        return CodecError<AcceptedState>(
-            "Editor Workspace file cannot be read completely", ErrorCode::PlatformFailure);
+        return CodecError<AcceptedState>("Editor Workspace file cannot be read completely",
+                                         ErrorCode::PlatformFailure);
     }
     return Decode(json, context);
 }

@@ -217,14 +217,13 @@ struct ForwardTransparencyRuntimeFrame {
 
 [[nodiscard]] auto CreateFrameLifecycle()
     -> duct::Result<std::unique_ptr<duct::render::FrameLifecycle>> {
-    auto lifecycleResult =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kRenderOwner,
-        });
+    auto lifecycleResult = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kRenderOwner,
+    });
     if (lifecycleResult.IsErr()) {
         return duct::PropagateError(std::move(lifecycleResult).TakeError(),
                                     "RenderFrameLifecycle::Create");
@@ -370,8 +369,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     return nullptr;
 }
 
-[[nodiscard]] auto
-ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
+[[nodiscard]] auto ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
     const auto* sceneColor = FindPass(plan, "scene_color");
     if (sceneColor == nullptr) {
@@ -513,8 +511,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
             (void)runtime.EndFrame(frame.serial, false);
             runtimeFrameBegun = false;
         }
-        (void)frame.lifecycle->Abort(frame.token,
-                                     duct::render::FrameAbortReason::ValidationFailed);
+        (void)frame.lifecycle->Abort(frame.token, duct::render::FrameAbortReason::ValidationFailed);
         (void)frame.lifecycle->RetireFrame(frame.serial);
         (void)frame.lifecycle->MarkGpuFenceRetired(frame.serial);
         return duct::Result<ViewportReadback>::Err(code, std::move(message),
@@ -534,8 +531,7 @@ ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
             .outputId = duct::render::OutputId{"forward_transparency.viewport"},
             .frameKind = duct::render::FrameKind::Scene,
             .camera = duct::render_runtime::ViewExternalCamera{.view = cameraView},
-            .extent =
-                duct::render::Extent2D{.width = kCaptureWidth, .height = kCaptureHeight},
+            .extent = duct::render::Extent2D{.width = kCaptureWidth, .height = kCaptureHeight},
             .clearColor = duct::rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = selection,
@@ -1246,8 +1242,8 @@ void VerifyReadOnlyDepthPreservation() {
     ASSERT_TRUE(depth.IsOk());
     auto nearest = gpu.AcquireSampler(rhi::SamplerDesc{});
     ASSERT_TRUE(nearest.IsOk());
-    auto initialRetired = device.IssueCompletedRetirementToken(
-        rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
+    auto initialRetired =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
     ASSERT_TRUE(initialRetired.IsOk());
     ASSERT_TRUE(gpu.ReleaseSampler(resources.sceneColorSampler, initialRetired.Unwrap()).IsOk());
     resources.sceneColorSampler = nearest.Unwrap();
@@ -1409,8 +1405,8 @@ void VerifyReadOnlyDepthPreservation() {
         }
     }
     device.DestroyGraphicsPipeline(writingPipeline.Unwrap());
-    auto retired = device.IssueCompletedRetirementToken(
-        rhi::GpuQueueClass::Graphics, "depth_probe_retirement");
+    auto retired = device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                        "depth_probe_retirement");
     ASSERT_TRUE(retired.IsOk());
     EXPECT_TRUE(pp::DestroyTonemapPassResources(gpu, resources, retired.Unwrap()).IsOk());
     device.DestroyBuffer(buffer.Unwrap());

@@ -63,8 +63,8 @@ auto SceneDocument::Create(std::string projectRelativePath, std::filesystem::pat
         return duct::PropagateError(std::move(valid).TakeError(), "SceneDocument::Create");
     }
 
-    auto id = editor_framework::DocumentId::FromRelativePath(
-        editor_framework::DocumentType::Scene, projectRelativePath);
+    auto id = editor_framework::DocumentId::FromRelativePath(editor_framework::DocumentType::Scene,
+                                                             projectRelativePath);
 
     std::string displayName = ExtractDisplayName(projectRelativePath);
     auto doc = std::unique_ptr<SceneDocument>(

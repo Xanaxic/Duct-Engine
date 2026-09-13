@@ -119,8 +119,7 @@ struct ResolvedToolbarItemStyle {
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Toolbar requires finite ordered geometry",
+        return Result<void>::Err(ErrorCode::InvalidData, "Toolbar requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     if (!KindInRange(desc.kind)) {
@@ -129,8 +128,7 @@ struct ResolvedToolbarItemStyle {
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Toolbar requires a positive finite scale",
+        return Result<void>::Err(ErrorCode::InvalidData, "Toolbar requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -187,8 +185,7 @@ struct ResolvedToolbarItemStyle {
     case ToolbarKind::Console:
     case ToolbarKind::OutputLog: {
         DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceToolbar));
-        DUCT_TRY_ASSIGN(auto divider,
-                        ResolveColor(context, ui_theme::ColorRole::NavigationShadow));
+        DUCT_TRY_ASSIGN(auto divider, ResolveColor(context, ui_theme::ColorRole::NavigationShadow));
         return Result<ResolvedToolbarChrome>::Ok(
             {.fill = fill,
              .divider = dgui::WithAlpha(divider, kConsoleToolbarDividerAlpha),
@@ -227,8 +224,7 @@ struct ResolvedToolbarItemStyle {
     DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(context, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(context, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
     DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
     DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
@@ -352,8 +348,7 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
                           labelColor, desc.label);
 }
 
-[[nodiscard]] auto DrawContextLeadingIconText(dgui::Canvas& canvas,
-                                              const ToolbarItemDesc& desc,
+[[nodiscard]] auto DrawContextLeadingIconText(dgui::Canvas& canvas, const ToolbarItemDesc& desc,
                                               const dgui::InteractionResult& hit,
                                               const ResolvedToolbarItemStyle& style)
     -> Result<void> {
@@ -380,10 +375,9 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
                                          const dgui::InteractionResult& hit,
                                          const ResolvedToolbarItemStyle& style) -> Result<void> {
     DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
-    const dgui::Color restingColor =
-        desc.iconTone == ToolbarItemIconTone::Muted
-            ? dgui::WithAlpha(style.textMuted, kContextMutedIconAlpha)
-            : style.textSecondary;
+    const dgui::Color restingColor = desc.iconTone == ToolbarItemIconTone::Muted
+                                         ? dgui::WithAlpha(style.textMuted, kContextMutedIconAlpha)
+                                         : style.textSecondary;
     const dgui::Color iconColor =
         desc.selected
             ? style.text
@@ -398,8 +392,8 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
 
 } // namespace
 
-auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas,
-                 const ToolbarDesc& desc) -> Result<ToolbarResult> {
+auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas, const ToolbarDesc& desc)
+    -> Result<ToolbarResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY_ASSIGN(auto chrome, ResolveChrome(context, desc));
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, chrome.fill, chrome.rounding));
@@ -416,8 +410,8 @@ auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas,
     return Result<ToolbarResult>::Ok({});
 }
 
-auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas,
-                     const ToolbarItemDesc& desc) -> Result<ToolbarItemResult> {
+auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const ToolbarItemDesc& desc)
+    -> Result<ToolbarItemResult> {
     DUCT_TRY(ValidateItemDesc(desc));
     DUCT_TRY_ASSIGN(auto style, ResolveItemStyle(context));
     if (ItemHasIcon(desc.kind)) {
@@ -435,8 +429,8 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas,
         const dgui::Color rest = PackSrgb(154, 158, 157);
         const dgui::Color hovered = PackSrgb(218, 220, 216);
         const dgui::Color iconColor = desc.disabled
-                                              ? dgui::WithAlpha(rest, kGlobalDisabledIconAlpha)
-                                              : (hit.hovered ? hovered : rest);
+                                          ? dgui::WithAlpha(rest, kGlobalDisabledIconAlpha)
+                                          : (hit.hovered ? hovered : rest);
         const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
         const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
         DUCT_TRY(canvas.AddIcon(desc.iconRole, {.x = iconX, .y = iconY},
@@ -476,8 +470,7 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas,
 
     return Result<ToolbarItemResult>::Ok(
         {.interaction = hit,
-         .interactionState =
-             dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected),
+         .interactionState = dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected),
          .clicked = !desc.disabled && hit.pressed});
 }
 

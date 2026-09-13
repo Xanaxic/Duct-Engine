@@ -155,8 +155,7 @@ struct NamedRect final {
 } // namespace
 
 auto CompareProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
-                            std::uint64_t rightNumerator, std::uint64_t rightDenominator) noexcept
-    -> int {
+                     std::uint64_t rightNumerator, std::uint64_t rightDenominator) noexcept -> int {
     int direction = 1;
     while (true) {
         const std::uint64_t leftQuotient = leftNumerator / leftDenominator;
@@ -346,7 +345,7 @@ auto LatestStartupSnapshotMailbox::Publish(SplashSnapshot snapshot) -> Result<vo
     }
     if (lastPublishedSequence_.has_value() &&
         CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
-                               lastProgressNumerator_, lastProgressDenominator_) < 0) {
+                        lastProgressNumerator_, lastProgressDenominator_) < 0) {
         return PresentationError<void>("Startup snapshot progress must not regress");
     }
 

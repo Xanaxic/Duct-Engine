@@ -79,16 +79,14 @@ class DocumentController {
     [[nodiscard]] auto RequestOperatingSystemShutdown(app::EngineContext& engine)
         -> app::CloseDecision;
 
-    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
-                                            PendingCloseAction action) -> Result<void>;
+    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine, PendingCloseAction action)
+        -> Result<void>;
 
     [[nodiscard]] auto CompletePendingDirtyDecision(app::EngineContext& engine,
-                                                    DirtyDecisionAction action)
-        -> Result<void>;
+                                                    DirtyDecisionAction action) -> Result<void>;
     [[nodiscard]] auto AdvancePendingNativeDialog(app::EngineContext& engine) -> Result<void>;
 
-    [[nodiscard]] auto PendingClose() const noexcept
-        -> const std::optional<PendingCloseState>&;
+    [[nodiscard]] auto PendingClose() const noexcept -> const std::optional<PendingCloseState>&;
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<PendingDocumentActionState>&;
@@ -134,8 +132,7 @@ class DocumentController {
     [[nodiscard]] auto BeginOpenSceneDialog(platform::Window* ownerWindow,
                                             OpenSceneDirtyPolicy dirtyPolicy) -> Result<void>;
     [[nodiscard]] auto CompletePendingDocumentAction(platform::Window* ownerWindow,
-                                                     DirtyDecisionAction action)
-        -> Result<void>;
+                                                     DirtyDecisionAction action) -> Result<void>;
     [[nodiscard]] auto RequestApplicationQuit(app::EngineContext& engine, const char* operation)
         -> Result<void>;
 

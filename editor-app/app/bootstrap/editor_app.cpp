@@ -115,7 +115,7 @@ auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult
 }
 
 auto ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
-                                      std::filesystem::path productConfigPath)
+                                std::filesystem::path productConfigPath)
     -> Result<std::filesystem::path> {
     config::EngineConfig productConfig;
     if (!explicitRoot.has_value()) {

@@ -15,12 +15,12 @@ enum class Align : std::uint8_t {
 
 [[nodiscard]] auto IsFiniteRect(Rect rect) noexcept -> bool;
 [[nodiscard]] auto IsFiniteNonEmptyRect(Rect rect) noexcept -> bool;
-[[nodiscard]] auto InsetRect(Rect rect, float left, float top, float right,
-                             float bottom) noexcept -> Rect;
+[[nodiscard]] auto InsetRect(Rect rect, float left, float top, float right, float bottom) noexcept
+    -> Rect;
 [[nodiscard]] auto InsetRect(Rect rect, float horizontal, float vertical) noexcept -> Rect;
 [[nodiscard]] auto CenterInRect(Rect outer, Vec2 size) noexcept -> Rect;
-[[nodiscard]] auto AlignInRect(Rect outer, Vec2 size, Align horizontal,
-                               Align vertical) noexcept -> Rect;
+[[nodiscard]] auto AlignInRect(Rect outer, Vec2 size, Align horizontal, Align vertical) noexcept
+    -> Rect;
 
 class ColumnLayout final {
   public:
@@ -70,8 +70,7 @@ struct RowColumnsLayout {
 [[nodiscard]] auto SnapToPixel(float value) noexcept -> float;
 [[nodiscard]] auto SnapRectToPixelGrid(Rect rect) noexcept -> Rect;
 [[nodiscard]] auto SnapToFramebufferPixel(float value, float framebufferScale) noexcept -> float;
-[[nodiscard]] auto SnapToFramebufferPixelGrid(Vec2 value, float framebufferScale) noexcept
-    -> Vec2;
+[[nodiscard]] auto SnapToFramebufferPixelGrid(Vec2 value, float framebufferScale) noexcept -> Vec2;
 [[nodiscard]] auto SnapRectToFramebufferPixelGrid(Rect rect, float framebufferScale) noexcept
     -> Rect;
 [[nodiscard]] auto Split3(const Split3Desc& desc) -> Result<Split3Layout>;

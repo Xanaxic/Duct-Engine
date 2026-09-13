@@ -239,8 +239,7 @@ SolveGeometry(const ::duct::editor::workspace::AcceptedState& state,
     });
 }
 
-[[nodiscard]] constexpr auto ExpectedOuterCoverage(BottomStripCoverage coverage,
-                                                   SceneDockEdge edge)
+[[nodiscard]] constexpr auto ExpectedOuterCoverage(BottomStripCoverage coverage, SceneDockEdge edge)
     -> BottomStripCoverage {
     if (edge == SceneDockEdge::Left) {
         if (coverage == BottomStripCoverage::LeftAndMain) {
@@ -335,8 +334,7 @@ TEST(EditorWorkspaceSession, WholeGroupLocalDockKeepsBottomStripState) {
 
         EXPECT_EQ(session.Revision(), 1U);
         EXPECT_FALSE(session.AcceptedState().anchors.bottomStrip.root.has_value());
-        EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage,
-                  BottomStripCoverage::Full);
+        EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage, BottomStripCoverage::Full);
         EXPECT_FLOAT_EQ(session.AcceptedState().anchors.bottomStrip.rememberedHeight, stripHeight);
         EXPECT_TRUE(::duct::editor::workspace::SubtreeContainsNode(
                         session.AcceptedState().layout,
@@ -1051,8 +1049,7 @@ TEST(EditorWorkspaceSession, LocalSideResizePersistsAcrossOuterDock) {
             {.key = "test.scene.output", .category = PaneCategory::Utility},
         });
         auto state = BuildUtilityWorkspace();
-        const auto uiScale =
-            duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
+        const auto uiScale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150);
         auto geometry = SolveGeometry(
             state, registry, {.x = 0.0F, .y = 0.0F, .width = 2400.0F, .height = 1350.0F}, uiScale);
         ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
@@ -1306,8 +1303,7 @@ TEST(EditorWorkspaceSession, ExplicitCoverageGestureOverridesEarlierOuterDock) {
                     .IsOk());
     ASSERT_TRUE(session.ReleaseBottomStripSpanGrip({.baseRevision = 1}).IsOk());
 
-    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage,
-              BottomStripCoverage::Full);
+    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage, BottomStripCoverage::Full);
     EXPECT_TRUE(session.AcceptedState().anchors.leftSideRoot.has_value());
 }
 
@@ -2174,8 +2170,8 @@ TEST(EditorWorkspaceSession, FloatingPaneRecoveryRoundTrips) {
         {.key = "test.scene.output", .category = PaneCategory::Utility},
         {.key = plugin.value,
          .category = PaneCategory::Panel,
-         .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
-                         PaneCapabilities::Split | PaneCapabilities::Float},
+         .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab | PaneCapabilities::Split |
+                         PaneCapabilities::Float},
     });
     auto state = BuildDefaultWorkspace(registry);
     const auto floating =
@@ -2351,12 +2347,8 @@ TEST(EditorWorkspaceSession, FloatingTabRedocksThroughThePrimaryPaneTarget) {
         {.key = keys.assetBrowser.value,
          .category = PaneCategory::Utility,
          .capabilities = floating},
-        {.key = keys.console.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
-        {.key = keys.output.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
+        {.key = keys.console.value, .category = PaneCategory::Utility, .capabilities = floating},
+        {.key = keys.output.value, .category = PaneCategory::Utility, .capabilities = floating},
     });
     auto state = BuildUtilityWorkspace();
     auto geometry = SolveGeometry(state, registry);
@@ -2439,12 +2431,8 @@ TEST(EditorWorkspaceSession, FloatingGroupRedocksThroughThePrimaryViewportTarget
         {.key = keys.assetBrowser.value,
          .category = PaneCategory::Utility,
          .capabilities = floating},
-        {.key = keys.console.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
-        {.key = keys.output.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
+        {.key = keys.console.value, .category = PaneCategory::Utility, .capabilities = floating},
+        {.key = keys.output.value, .category = PaneCategory::Utility, .capabilities = floating},
     });
     auto state = BuildUtilityWorkspace();
     auto geometry = SolveGeometry(state, registry);
@@ -2515,9 +2503,7 @@ TEST(EditorWorkspaceSession, FloatingTabRedocksIntoAnotherFloatingWindow) {
                           PaneCapabilities::Split | PaneCapabilities::Float;
     auto registry = MakePaneRegistry({
         {.key = sourcePane.value, .category = PaneCategory::Panel, .capabilities = floating},
-        {.key = destinationPane.value,
-         .category = PaneCategory::Panel,
-         .capabilities = floating},
+        {.key = destinationPane.value, .category = PaneCategory::Panel, .capabilities = floating},
     });
     ::duct::editor::workspace::AcceptedState state;
     state.anchors.viewportLeaf =
@@ -2722,13 +2708,9 @@ TEST(EditorWorkspaceSession, FloatingChildGroupRedocksWithoutClosingItsSourceWin
                           PaneCapabilities::Split | PaneCapabilities::Float;
     auto registry = MakePaneRegistry({
         {.key = movingPane.value, .category = PaneCategory::Panel, .capabilities = floating},
-        {.key = movingCompanion.value,
-         .category = PaneCategory::Panel,
-         .capabilities = floating},
+        {.key = movingCompanion.value, .category = PaneCategory::Panel, .capabilities = floating},
         {.key = siblingPane.value, .category = PaneCategory::Panel, .capabilities = floating},
-        {.key = destinationPane.value,
-         .category = PaneCategory::Panel,
-         .capabilities = floating},
+        {.key = destinationPane.value, .category = PaneCategory::Panel, .capabilities = floating},
     });
     ::duct::editor::workspace::AcceptedState state;
     state.anchors.viewportLeaf =
@@ -2822,9 +2804,7 @@ TEST(EditorWorkspaceSession, FloatingChildGroupDetachesButSoleRootUsesTheNativeC
                           PaneCapabilities::Split | PaneCapabilities::Float;
     auto registry = MakePaneRegistry({
         {.key = movingPane.value, .category = PaneCategory::Panel, .capabilities = floating},
-        {.key = movingCompanion.value,
-         .category = PaneCategory::Panel,
-         .capabilities = floating},
+        {.key = movingCompanion.value, .category = PaneCategory::Panel, .capabilities = floating},
         {.key = siblingPane.value, .category = PaneCategory::Panel, .capabilities = floating},
     });
     ::duct::editor::workspace::AcceptedState state;
@@ -2948,12 +2928,8 @@ TEST(EditorWorkspaceSession, GroupDetachAndNativeCloseHideTheWholeFloatingWindow
         {.key = keys.assetBrowser.value,
          .category = PaneCategory::Utility,
          .capabilities = floating},
-        {.key = keys.console.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
-        {.key = keys.output.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
+        {.key = keys.console.value, .category = PaneCategory::Utility, .capabilities = floating},
+        {.key = keys.output.value, .category = PaneCategory::Utility, .capabilities = floating},
     });
     auto state = BuildUtilityWorkspace();
     auto geometry = SolveGeometry(state, registry);
@@ -3162,12 +3138,8 @@ TEST(EditorWorkspaceSession, DetachedFloatingRectClampsSourceContentToItsSizeCon
         {.key = keys.assetBrowser.value,
          .category = PaneCategory::Utility,
          .capabilities = floating},
-        {.key = keys.console.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
-        {.key = keys.output.value,
-         .category = PaneCategory::Utility,
-         .capabilities = floating},
+        {.key = keys.console.value, .category = PaneCategory::Utility, .capabilities = floating},
+        {.key = keys.output.value, .category = PaneCategory::Utility, .capabilities = floating},
     });
     auto state = BuildUtilityWorkspace();
     auto geometry = SolveGeometry(state, registry);
@@ -3244,8 +3216,7 @@ TEST(EditorWorkspaceSession, BottomStripCollapseRoundTripPreservesProductState) 
     ASSERT_TRUE(session.AcceptedState().anchors.bottomStrip.root.has_value());
     EXPECT_TRUE(session.AcceptedState().anchors.bottomStrip.collapsed);
     EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.root, bottom.root);
-    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage,
-              BottomStripCoverage::Full);
+    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage, BottomStripCoverage::Full);
     EXPECT_FLOAT_EQ(session.AcceptedState().anchors.bottomStrip.rememberedHeight, 340.0F);
     EXPECT_EQ(session.AcceptedState().layout.nodes.Nodes().size(), originalNodeCount);
     const auto collapsedGeometry = SolveGeometry(session.AcceptedState(), registry);
@@ -3328,8 +3299,7 @@ TEST(EditorWorkspaceSession, SpanGestureChangesOnlyCoverage) {
                     .IsOk());
     ASSERT_TRUE(session.ReleaseBottomStripSpanGrip({.baseRevision = 0}).IsOk());
 
-    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage,
-              BottomStripCoverage::Full);
+    EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.coverage, BottomStripCoverage::Full);
     EXPECT_EQ(session.AcceptedState().anchors.bottomStrip.root, bottomRoot);
     EXPECT_EQ(session.AcceptedState().anchors.mainWorkAreaRoot, mainRoot);
     EXPECT_FLOAT_EQ(session.AcceptedState().anchors.bottomStrip.rememberedHeight, bottomHeight);
@@ -3603,10 +3573,9 @@ TEST(EditorWorkspaceSession, OlderPersistenceAcknowledgementKeepsDirtyState) {
 
 TEST(EditorWorkspaceSession, ApplyShowPaneWithoutGeometryFails) {
     auto registry = MakeScenePaneRegistry();
-    auto session =
-        std::move(::duct::editor::workspace::Session::Create(BuildDefaultWorkspace(registry),
-                                                             registry))
-            .Unwrap();
+    auto session = std::move(::duct::editor::workspace::Session::Create(
+                                 BuildDefaultWorkspace(registry), registry))
+                       .Unwrap();
     const auto keys = ScenePaneKeys();
     const auto shown = session.Apply(
         ::duct::editor::workspace::ShowPaneIntent{.pane = keys.hierarchy, .baseRevision = 0},
@@ -3629,12 +3598,11 @@ TEST(EditorWorkspaceSession, ApplyDispatchesActivatePaneTab) {
 
 TEST(EditorWorkspaceSession, ApplyRoutesUnknownFloatingWindowClose) {
     auto registry = MakeScenePaneRegistry();
-    auto session =
-        std::move(::duct::editor::workspace::Session::Create(BuildDefaultWorkspace(registry),
-                                                             registry))
-            .Unwrap();
-    const auto closed = session.Apply(::duct::editor::workspace::CloseFloatingWindowIntent{
-        .window = {}, .baseRevision = 0});
+    auto session = std::move(::duct::editor::workspace::Session::Create(
+                                 BuildDefaultWorkspace(registry), registry))
+                       .Unwrap();
+    const auto closed = session.Apply(
+        ::duct::editor::workspace::CloseFloatingWindowIntent{.window = {}, .baseRevision = 0});
     ASSERT_TRUE(closed.IsErr());
     EXPECT_EQ(closed.GetError().Message(),
               "Floating Window close requires an idle initialized Workspace Session");
@@ -3650,38 +3618,39 @@ TEST(EditorWorkspaceSession, CreateRejectsCyclicFloatingRecoveryBlueprint) {
         {.key = ScenePaneKeys().output.value, .category = PaneCategory::Utility},
         {.key = pane.value,
          .category = PaneCategory::Panel,
-         .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
-                         PaneCapabilities::Split | PaneCapabilities::Float},
+         .capabilities = PaneCapabilities::Close | PaneCapabilities::Tab | PaneCapabilities::Split |
+                         PaneCapabilities::Float},
     });
     auto state = BuildDefaultWorkspace(registry);
 
     ::duct::editor::workspace::NodeArena blueprintNodes;
-    const auto group = AddNode(blueprintNodes,
-                               ::duct::editor::workspace::PaneGroup{.tabs = {pane},
-                                                                    .activePane = pane});
-    const auto cyclicSplit = AddNode(
-        blueprintNodes,
-        ::duct::editor::workspace::BinarySplit{
-            .axis = ::duct::editor::workspace::SplitAxis::LeftRight,
-            .first = group,
-            .second = ::duct::editor::workspace::NodeId{2},
-            .ratio = 0.5F,
-        });
+    const auto group = AddNode(
+        blueprintNodes, ::duct::editor::workspace::PaneGroup{.tabs = {pane}, .activePane = pane});
+    const auto cyclicSplit =
+        AddNode(blueprintNodes, ::duct::editor::workspace::BinarySplit{
+                                    .axis = ::duct::editor::workspace::SplitAxis::LeftRight,
+                                    .first = group,
+                                    .second = ::duct::editor::workspace::NodeId{2},
+                                    .ratio = 0.5F,
+                                });
     state.hidden.floatingGroups.push_back({
         .id = ::duct::editor::workspace::RecoveryGroupId{1},
-        .blueprint = ::duct::editor::workspace::RecoveryTreeBlueprint{
-            .root = cyclicSplit,
-            .nodes = std::move(blueprintNodes),
-        },
-        .placement = ::duct::editor::workspace::StoredFloatingRecoveryPlacement{
-            .logicalRect = {.x = 80.0F, .y = 90.0F, .width = 320.0F, .height = 280.0F},
-        },
+        .blueprint =
+            ::duct::editor::workspace::RecoveryTreeBlueprint{
+                .root = cyclicSplit,
+                .nodes = std::move(blueprintNodes),
+            },
+        .placement =
+            ::duct::editor::workspace::StoredFloatingRecoveryPlacement{
+                .logicalRect = {.x = 80.0F, .y = 90.0F, .width = 320.0F, .height = 280.0F},
+            },
     });
     state.hidden.panes.push_back({
         .pane = pane,
-        .recovery = ::duct::editor::workspace::FloatingPaneRecovery{
-            .group = ::duct::editor::workspace::RecoveryGroupId{1},
-        },
+        .recovery =
+            ::duct::editor::workspace::FloatingPaneRecovery{
+                .group = ::duct::editor::workspace::RecoveryGroupId{1},
+            },
     });
 
     const auto created = ::duct::editor::workspace::Session::Create(std::move(state), registry);
@@ -3703,15 +3672,16 @@ TEST(EditorWorkspaceSession, ShowPaneFallsThroughWhenTabRecoveryTargetIsUnavaila
     const auto utilityGroup = *state.anchors.bottomStrip.root;
     state.hidden.panes.push_back({
         .pane = pane,
-        .recovery = ::duct::editor::workspace::DockedPaneRecovery{
-            .candidates =
-                {
-                    ::duct::editor::workspace::TabRecoveryCandidate{
-                        .paneGroup = utilityGroup,
-                        .tabIndex = 0,
+        .recovery =
+            ::duct::editor::workspace::DockedPaneRecovery{
+                .candidates =
+                    {
+                        ::duct::editor::workspace::TabRecoveryCandidate{
+                            .paneGroup = utilityGroup,
+                            .tabIndex = 0,
+                        },
                     },
-                },
-        },
+            },
     });
     const auto geometry = SolveGeometry(state, registry);
     ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
@@ -3719,16 +3689,15 @@ TEST(EditorWorkspaceSession, ShowPaneFallsThroughWhenTabRecoveryTargetIsUnavaila
     ASSERT_TRUE(sessionResult.IsOk()) << sessionResult.GetError().Message();
     auto session = std::move(sessionResult).Unwrap();
 
-    const auto shown =
-        session.ShowPane({.pane = pane, .baseRevision = 0, .geometryGeneration = 1},
-                         geometry.Unwrap(), ScenePaneKeys());
+    const auto shown = session.ShowPane({.pane = pane, .baseRevision = 0, .geometryGeneration = 1},
+                                        geometry.Unwrap(), ScenePaneKeys());
     ASSERT_TRUE(shown.IsOk()) << shown.GetError().Message();
     ASSERT_TRUE(session.AcceptedState().anchors.rightSideRoot.has_value());
     const auto recoveredGroup = FindPaneGroupContaining(session.AcceptedState().layout, pane);
     ASSERT_TRUE(recoveredGroup.has_value());
     EXPECT_TRUE(::duct::editor::workspace::SubtreeContainsNode(
-                    session.AcceptedState().layout,
-                    *session.AcceptedState().anchors.rightSideRoot, *recoveredGroup)
+                    session.AcceptedState().layout, *session.AcceptedState().anchors.rightSideRoot,
+                    *recoveredGroup)
                     .Unwrap());
 }
 

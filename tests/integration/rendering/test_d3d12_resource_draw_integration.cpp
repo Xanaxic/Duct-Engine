@@ -343,8 +343,7 @@ MakePresentationRenderingInfo(const duct::rhi::AcquiredPresentationTarget& acqui
 [[nodiscard]] auto MakeBackingDesc(const duct::rhi::PlacedResourceRequirements& requirements,
                                    duct::rhi::PlacedResourceKind allowedKinds)
     -> duct::Result<duct::rhi::BackingBlockDesc> {
-    auto backing = duct::rhi::MakeBackingBlockDesc(requirements, 65536,
-                                                                       "phase3 backing block");
+    auto backing = duct::rhi::MakeBackingBlockDesc(requirements, 65536, "phase3 backing block");
     if (backing.IsErr()) {
         return backing;
     }

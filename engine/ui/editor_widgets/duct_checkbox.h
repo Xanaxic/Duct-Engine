@@ -23,6 +23,6 @@ struct CheckboxDesc {
 
 /// Draws the catalog Checkbox state without owning product value or row interaction.
 [[nodiscard]] auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas,
-                                    const CheckboxDesc& desc) -> Result<void>;
+                                const CheckboxDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

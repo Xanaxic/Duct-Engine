@@ -44,8 +44,7 @@ struct HideWorkspacePaneIntent {
 struct ResetWorkspaceIntent {};
 
 using MainMenuIntent =
-    std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent,
-                 ResetWorkspaceIntent>;
+    std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ResetWorkspaceIntent>;
 
 struct MainMenuDrawDesc {
     dgui::Rect triggerRect{};
@@ -63,10 +62,8 @@ struct MainMenuResult {
                                       const workspace::AcceptedState& acceptedState)
     -> Result<MainMenuModel>;
 
-[[nodiscard]] auto DrawMainMenu(const dgui::Context& context,
-                                             dgui::Canvas& canvas,
-                                             const MainMenuModel& model,
-                                             const MainMenuDrawDesc& desc)
+[[nodiscard]] auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas,
+                                const MainMenuModel& model, const MainMenuDrawDesc& desc)
     -> Result<MainMenuResult>;
 
 } // namespace duct::editor

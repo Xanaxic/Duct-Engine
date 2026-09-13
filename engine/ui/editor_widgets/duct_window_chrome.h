@@ -79,13 +79,11 @@ struct WindowChromeResult {
 [[nodiscard]] auto WindowChromeButtonStrip(const WindowChromeButtonStripDesc& desc)
     -> Result<WindowChromeButtonStripResult>;
 
-[[nodiscard]] auto WindowChromeButton(const dgui::Context& context,
-                                          dgui::Canvas& canvas,
-                                          const WindowChromeButtonDesc& desc)
+[[nodiscard]] auto WindowChromeButton(const dgui::Context& context, dgui::Canvas& canvas,
+                                      const WindowChromeButtonDesc& desc)
     -> Result<WindowChromeButtonResult>;
 
 [[nodiscard]] auto WindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
-                                    const WindowChromeDesc& desc)
-    -> Result<WindowChromeResult>;
+                                const WindowChromeDesc& desc) -> Result<WindowChromeResult>;
 
 } // namespace duct::editor_widgets

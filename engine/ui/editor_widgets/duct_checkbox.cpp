@@ -64,13 +64,13 @@ constexpr float kGeometryTolerance = 0.01F;
 
 } // namespace
 
-auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas,
-                      const CheckboxDesc& desc) -> Result<void> {
+auto DrawCheckbox(const dgui::Context& context, dgui::Canvas& canvas, const CheckboxDesc& desc)
+    -> Result<void> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY(DrawInsetSurface(context, canvas,
-                                  {.rect = desc.rect,
-                                   .rounding = kCheckboxRounding * desc.scale.Value(),
-                                   .scale = desc.scale}));
+                              {.rect = desc.rect,
+                               .rounding = kCheckboxRounding * desc.scale.Value(),
+                               .scale = desc.scale}));
     if (desc.state == CheckboxState::Unchecked) {
         return Result<void>::Ok();
     }

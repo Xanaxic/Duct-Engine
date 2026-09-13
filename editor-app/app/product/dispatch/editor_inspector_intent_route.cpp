@@ -37,10 +37,9 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
 
     if (desc.sceneEdit == nullptr || desc.reflection == nullptr) {
         if (!propertyIntents.empty() || (desc.owner != nullptr && desc.owner->paneDrawn)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Inspector property route requires a scene edit coordinator",
-                ErrorSubsystem::Editor);
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Inspector property route requires a scene edit coordinator",
+                                     ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     }

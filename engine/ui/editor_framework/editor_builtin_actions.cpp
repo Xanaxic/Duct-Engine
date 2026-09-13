@@ -11,8 +11,8 @@ namespace duct::editor_framework {
 
 namespace {
 
-[[nodiscard]] auto RegAction(ActionRegistry& r, std::string_view name,
-                             std::string_view display, ActionKind kind) -> Result<void> {
+[[nodiscard]] auto RegAction(ActionRegistry& r, std::string_view name, std::string_view display,
+                             ActionKind kind) -> Result<void> {
     auto res = r.Register(ActionDesc{name, display, kind});
     if (res.IsErr()) {
         return duct::PropagateError(std::move(res).TakeError(), "RegisterBuiltinActions");
@@ -20,8 +20,8 @@ namespace {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto BindChord(BindingRegistry& b, std::string_view name,
-                             InputContext ctx, InputChord chord) -> Result<void> {
+[[nodiscard]] auto BindChord(BindingRegistry& b, std::string_view name, InputContext ctx,
+                             InputChord chord) -> Result<void> {
     ActionBindingDesc desc;
     desc.actionName = name;
     desc.context = ctx;
@@ -32,8 +32,8 @@ namespace {
 
 } // namespace
 
-auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions,
-                                       BindingRegistry& bindings) -> Result<void> {
+auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry& bindings)
+    -> Result<void> {
     using K = ActionKind;
     using KC = platform::KeyCode;
     using MB = platform::MouseButton;

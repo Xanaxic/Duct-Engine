@@ -108,7 +108,7 @@ template <typename T> auto MakeEntry() -> ComponentPersistenceEntry {
 } // namespace
 
 auto RegisterComponentPersistence(ComponentPersistenceEntry entry,
-                                       duct::core::TypeRegistry& registry) -> duct::Result<void> {
+                                  duct::core::TypeRegistry& registry) -> duct::Result<void> {
     if (entry.typeHash == 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Scene persistence entry requires a non-zero type hash",

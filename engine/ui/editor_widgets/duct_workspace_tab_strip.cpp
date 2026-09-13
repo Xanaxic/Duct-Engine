@@ -36,8 +36,8 @@ namespace {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto FindTabIndex(std::span<const WorkspaceTabItemDesc> tabs,
-                                WorkspaceTabId id) -> std::optional<std::size_t> {
+[[nodiscard]] auto FindTabIndex(std::span<const WorkspaceTabItemDesc> tabs, WorkspaceTabId id)
+    -> std::optional<std::size_t> {
     const auto found =
         std::find_if(tabs.begin(), tabs.end(), [id](const auto& tab) { return tab.id == id; });
     if (found == tabs.end()) {
@@ -126,8 +126,7 @@ namespace {
     return std::string(desc.id.value) + ".context";
 }
 
-[[nodiscard]] auto ContextActionId(WorkspaceTabContextAction action) noexcept
-    -> std::string_view {
+[[nodiscard]] auto ContextActionId(WorkspaceTabContextAction action) noexcept -> std::string_view {
     switch (action) {
     case WorkspaceTabContextAction::ReturnToMainWindow:
         return "return_to_main_window";
@@ -268,8 +267,7 @@ auto BuildWorkspaceTabContextActions(bool primaryHost, std::size_t otherHostCoun
 }
 
 auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
-                           const WorkspaceTabStripDesc& desc)
-    -> Result<WorkspaceTabStripResult> {
+                       const WorkspaceTabStripDesc& desc) -> Result<WorkspaceTabStripResult> {
     auto validContext = detail::ValidateContext(context, "WorkspaceTabStrip");
     if (validContext.IsErr() || canvas.Layer() != dgui::CanvasLayer::Window ||
         canvas.HostFrameSerial() != context.HostFrameSerial()) {
@@ -285,9 +283,9 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
     WorkspaceTabStripResult result{.layout = std::move(layoutResult).Unwrap()};
     DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::FontRole::Ui));
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
-        return Result<WorkspaceTabStripResult>::Err(
-            ErrorCode::InvalidData, "Duct workspace tab strip requires the UI font",
-            ErrorSubsystem::Editor);
+        return Result<WorkspaceTabStripResult>::Err(ErrorCode::InvalidData,
+                                                    "Duct workspace tab strip requires the UI font",
+                                                    ErrorSubsystem::Editor);
     }
     if (result.layout.stripRect.Width() <= 0.0F || result.layout.stripRect.Height() <= 0.0F) {
         return Result<WorkspaceTabStripResult>::Ok(std::move(result));
@@ -308,24 +306,23 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
         const bool ghost = result.layout.ghostPlaceholderRect.has_value() &&
                            result.layout.ghostPlaceholderRect->min.x == itemLayout.rect.min.x;
         auto drawn = Tab(context, canvas,
-                             TabDesc{
-                                 .id = {.value = nativeId},
-                                 .rect = itemLayout.rect,
-                                 .label = tab.label,
-                                 .kind = TabKind::Workspace,
-                                 .fontRole = ui_theme::FontRole::Ui,
-                                 .selected = selected,
-                                 .disabled = tab.disabled,
-                                 .interactionEnabled = desc.interactionEnabled,
-                                 .ghost = ghost,
-                                 .scale = desc.scale,
-                             });
+                         TabDesc{
+                             .id = {.value = nativeId},
+                             .rect = itemLayout.rect,
+                             .label = tab.label,
+                             .kind = TabKind::Workspace,
+                             .fontRole = ui_theme::FontRole::Ui,
+                             .selected = selected,
+                             .disabled = tab.disabled,
+                             .interactionEnabled = desc.interactionEnabled,
+                             .ghost = ghost,
+                             .scale = desc.scale,
+                         });
         if (drawn.IsErr()) {
             return Result<WorkspaceTabStripResult>::Err(std::move(drawn).TakeError());
         }
         if (ghost) {
-            DUCT_TRY_ASSIGN(const auto outlineColor,
-                            Color(context, ui_theme::ColorRole::Divider));
+            DUCT_TRY_ASSIGN(const auto outlineColor, Color(context, ui_theme::ColorRole::Divider));
             DUCT_TRY(canvas.AddRect(itemLayout.rect.min, itemLayout.rect.max, outlineColor));
         }
         const TabResult tabResult = std::move(drawn).Unwrap();
@@ -347,8 +344,7 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
             .disabled = !desc.interactionEnabled,
         });
         if (overflowInteraction.IsErr()) {
-            return Result<WorkspaceTabStripResult>::Err(
-                std::move(overflowInteraction).TakeError());
+            return Result<WorkspaceTabStripResult>::Err(std::move(overflowInteraction).TakeError());
         }
         const auto& rect = *result.layout.overflowButtonRect;
         DUCT_TRY_ASSIGN(const auto overflowColor,
@@ -392,8 +388,7 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
     }
     const auto menuTarget = contextRequest.has_value() ? contextRequest : desc.contextMenuTab;
     if (menuTarget.has_value()) {
-        const auto actions =
-            BuildWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount);
+        const auto actions = BuildWorkspaceTabContextActions(desc.primaryHost, desc.otherHostCount);
         std::vector<CommandMenuItem> items;
         items.reserve(actions.size());
         for (const auto& action : actions) {
@@ -405,11 +400,11 @@ auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
             });
         }
         auto menu = CommandMenu(context, canvas,
-                                    {.popupId = popupId,
-                                     .origin = desc.input.pointerPosition,
-                                     .items = items,
-                                     .openRequested = contextRequest.has_value(),
-                                     .interactionEnabled = desc.interactionEnabled});
+                                {.popupId = popupId,
+                                 .origin = desc.input.pointerPosition,
+                                 .items = items,
+                                 .openRequested = contextRequest.has_value(),
+                                 .interactionEnabled = desc.interactionEnabled});
         if (menu.IsErr()) {
             return Result<WorkspaceTabStripResult>::Err(std::move(menu).TakeError());
         }

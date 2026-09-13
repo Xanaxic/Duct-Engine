@@ -73,16 +73,14 @@ void WriteTextFile(const std::filesystem::path& path, std::string_view text) {
 }
 
 auto WorkspaceUserExitResult() -> duct::Result<duct::editor::WorkspaceRunOutcome> {
-    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(
-        duct::editor::WorkspaceUserExit{});
+    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(duct::editor::WorkspaceUserExit{});
 }
 
 auto CreateHeadlessStartupSession(std::vector<duct::app::StartupGateSpec> productPlan,
                                   duct::editor::StartupLaunchSource launchSource)
     -> duct::Result<duct::editor::StartupSession> {
     const duct::editor::detail::StartupPresentationFactory unavailablePresentation =
-        [](duct::startup_presentation::SplashSpec,
-           duct::startup_presentation::SplashSnapshot,
+        [](duct::startup_presentation::SplashSpec, duct::startup_presentation::SplashSnapshot,
            std::shared_ptr<duct::startup_presentation::IStartupWindowEventSink>)
         -> duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>> {
         return duct::Result<std::unique_ptr<duct::editor::detail::IStartupPresentation>>::Err(
@@ -100,8 +98,7 @@ struct BootstrapPresentationState final {
     std::size_t closeCalls = 0;
 };
 
-class BootstrapRecordingPresentation final
-    : public duct::editor::detail::IStartupPresentation {
+class BootstrapRecordingPresentation final : public duct::editor::detail::IStartupPresentation {
   public:
     explicit BootstrapRecordingPresentation(std::shared_ptr<BootstrapPresentationState> state)
         : state_(std::move(state)) {}
@@ -175,14 +172,12 @@ auto WorkspaceStartupFailureResult(const duct::editor::WorkspaceLaunchDesc& desc
     }
     auto begin = writer.BeginGate(gates[applicationGateIndex].id);
     if (begin.IsErr()) {
-        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(
-            std::move(begin).TakeError());
+        return duct::Result<duct::editor::WorkspaceRunOutcome>::Err(std::move(begin).TakeError());
     }
-    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(
-        duct::editor::WorkspaceStartupFailed{
-            .gateId = gates[applicationGateIndex].id,
-            .failure = std::move(failure),
-        });
+    return duct::Result<duct::editor::WorkspaceRunOutcome>::Ok(duct::editor::WorkspaceStartupFailed{
+        .gateId = gates[applicationGateIndex].id,
+        .failure = std::move(failure),
+    });
 }
 } // namespace
 

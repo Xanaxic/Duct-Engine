@@ -96,12 +96,11 @@ TEST(EditorStartupVisualSpecTest, BuildsFrozenProductLayoutPaletteAndTypography)
                                                .minimumFontSize = 10.0F,
                                                .alignment = startup::TextAlignment::Leading,
                                            }));
-    EXPECT_EQ(spec.style.versionTypography,
-              (startup::DipTypography{
-                  .fontSize = 9.0F,
-                  .minimumFontSize = 9.0F,
-                  .alignment = startup::TextAlignment::Trailing,
-              }));
+    EXPECT_EQ(spec.style.versionTypography, (startup::DipTypography{
+                                                .fontSize = 9.0F,
+                                                .minimumFontSize = 9.0F,
+                                                .alignment = startup::TextAlignment::Trailing,
+                                            }));
     EXPECT_EQ(spec.placement, startup::SplashPlacement::CursorMonitorWithPrimaryFallback);
     EXPECT_EQ(spec.revealDelay, std::chrono::milliseconds{120});
 }

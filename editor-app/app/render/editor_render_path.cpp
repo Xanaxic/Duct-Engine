@@ -63,11 +63,9 @@ auto ResolveWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition dispositi
     switch (disposition) {
     case app::RenderPathShutdownDisposition::NormalExit:
     case app::RenderPathShutdownDisposition::RuntimeFailure:
-        return Result<WorkbenchShutdownPolicy>::Ok(
-            WorkbenchShutdownPolicy::PersistUserState);
+        return Result<WorkbenchShutdownPolicy>::Ok(WorkbenchShutdownPolicy::PersistUserState);
     case app::RenderPathShutdownDisposition::StartupFailed:
-        return Result<WorkbenchShutdownPolicy>::Ok(
-            WorkbenchShutdownPolicy::DiscardTransientState);
+        return Result<WorkbenchShutdownPolicy>::Ok(WorkbenchShutdownPolicy::DiscardTransientState);
     }
     return Result<WorkbenchShutdownPolicy>::Err(
         ErrorCode::InvalidData, "Editor render path shutdown disposition is invalid",
@@ -94,8 +92,7 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     return writer->CompleteGate();
 }
 
-[[nodiscard]] auto
-SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
+[[nodiscard]] auto SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
     -> const char* {
     using Stage = imgui_backend::SupplementalFaultStage;
     switch (stage) {
@@ -150,8 +147,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
     };
 }
 
-[[nodiscard]] auto ToRenderRuntimeContext(app::EngineContext& context)
-    -> render_runtime::Context {
+[[nodiscard]] auto ToRenderRuntimeContext(app::EngineContext& context) -> render_runtime::Context {
     return render_runtime::Context{
         .rhiDevice = context.rhiDevice,
         .primaryPresentationTarget = context.primaryPresentationTarget,
@@ -171,8 +167,8 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
     -> Result<render::Extent2D> {
     if (engine.rhiDevice == nullptr) {
         return Result<render::Extent2D>::Err(ErrorCode::InvalidData,
-                                                   "Editor composite setup requires an RHI device",
-                                                   duct::ErrorSubsystem::Editor);
+                                             "Editor composite setup requires an RHI device",
+                                             duct::ErrorSubsystem::Editor);
     }
     auto targetInfoResult =
         engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
@@ -190,9 +186,9 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
                                                  render::Extent2D viewportExtent)
     -> Result<render::OutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::OutputSetDesc>::Err(
-            ErrorCode::InvalidData, "Editor composite setup requires an RHI device",
-            duct::ErrorSubsystem::Editor);
+        return Result<render::OutputSetDesc>::Err(ErrorCode::InvalidData,
+                                                  "Editor composite setup requires an RHI device",
+                                                  duct::ErrorSubsystem::Editor);
     }
     if (viewportExtent.width == 0 || viewportExtent.height == 0) {
         return Result<render::OutputSetDesc>::Err(
@@ -264,8 +260,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
 }
 
 [[nodiscard]] auto ValidateEditorCompositePhaseOrder() -> Result<void> {
-    auto orderResult =
-        render::BuildFrameParticipantOrder(render::FrameKind::SceneWithUiComposite);
+    auto orderResult = render::BuildFrameParticipantOrder(render::FrameKind::SceneWithUiComposite);
     if (orderResult.IsErr()) {
         return Result<void>::Err(std::move(orderResult).TakeError());
     }
@@ -282,8 +277,7 @@ SupplementalFaultStageName(imgui_backend::SupplementalFaultStage stage) noexcept
 }
 
 [[nodiscard]] auto ApplyEditorWindowSizePolicy(platform::Window& window,
-                                               ui_runtime::UserScale scaleChoice)
-    -> Result<void> {
+                                               ui_runtime::UserScale scaleChoice) -> Result<void> {
     DUCT_TRY_ASSIGN(const auto constraints, ResolveEditorWindowSizeConstraints(scaleChoice));
     DUCT_TRY(window.SetSizeConstraints(constraints));
     DUCT_TRY_ASSIGN(auto placement, window.GetPlacement());
@@ -399,11 +393,10 @@ struct EditorRenderPath::Impl {
             .max = {std::max(margin, width - margin),
                     std::max(top, std::min(height - margin, top + 190.0F))},
         };
-        DUCT_TRY(
-            editor_widgets::FeedbackBanner(frame.Context(), canvas,
-                                               {.id = {.value = "editor.ui_frame_error.banner"},
-                                                .rect = banner,
-                                                .diagnostic = *pendingUiFrameErrorBanner}));
+        DUCT_TRY(editor_widgets::FeedbackBanner(frame.Context(), canvas,
+                                                {.id = {.value = "editor.ui_frame_error.banner"},
+                                                 .rect = banner,
+                                                 .diagnostic = *pendingUiFrameErrorBanner}));
         return root.End();
     }
 
@@ -463,8 +456,8 @@ struct EditorRenderPath::Impl {
         }
         DUCT_TRY(ApplyEditorWindowSizePolicy(*engine.window, scaleChoice));
         windowSizeScaleChoice = scaleChoice;
-        auto hostDesc = BuildProductUiHostDesc(
-            shaderDir, setupDesc.framesInFlight.maxFramesInFlight);
+        auto hostDesc =
+            BuildProductUiHostDesc(shaderDir, setupDesc.framesInFlight.maxFramesInFlight);
         hostDesc.initialUserScale = initialUserScale;
         auto initialized = uiHost->Initialize(engine, hostDesc);
         if (initialized.IsErr()) {
@@ -514,8 +507,7 @@ struct EditorRenderPath::Impl {
     }
 
     [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
-        if (!lifecycle.has_value() ||
-            lifecycle->State() != render::FrameLifecycleState::Idle) {
+        if (!lifecycle.has_value() || lifecycle->State() != render::FrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "EditorRenderPath UI transition requires an idle render lifecycle",
@@ -548,8 +540,7 @@ struct EditorRenderPath::Impl {
                                      duct::ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(const auto scaleChoice, workbench->UiScale());
-        DUCT_TRY_ASSIGN(const float userScale,
-                        ui_runtime::ResolveUserScaleMultiplier(scaleChoice));
+        DUCT_TRY_ASSIGN(const float userScale, ui_runtime::ResolveUserScaleMultiplier(scaleChoice));
 
         const bool rebuildPending = uiHost->State() == UiHostState::RebuildPending;
         bool scaleChanged = rebuildPending;
@@ -659,9 +650,8 @@ struct EditorRenderPath::Impl {
             return Result<void>::Err(std::move(serial).TakeError());
         }
         activeSerial = serial.Unwrap();
-        auto snapshot =
-            render::CreateFrameSnapshot(render::FrameKind::SceneWithUiComposite,
-                                              activeSerial, setupDesc.outputSet, 0.0, 0.0);
+        auto snapshot = render::CreateFrameSnapshot(render::FrameKind::SceneWithUiComposite,
+                                                    activeSerial, setupDesc.outputSet, 0.0, 0.0);
         if (snapshot.IsErr()) {
             return duct::PropagateError(std::move(snapshot).TakeError(),
                                         "EditorRenderPath frame snapshot creation failed");
@@ -742,8 +732,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath RenderSetup");
     }
     auto setupDesc = std::move(setupDescResult).Unwrap();
-    auto setupValidation =
-        render::ValidateSetupDesc(setupDesc, EditorCompositeCapabilities());
+    auto setupValidation = render::ValidateSetupDesc(setupDesc, EditorCompositeCapabilities());
     if (setupValidation.IsErr()) {
         return duct::PropagateError(std::move(setupValidation).TakeError(),
                                     "EditorRenderPath RenderSetup validation");
@@ -770,8 +759,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     auto scene = std::move(sceneResult).Unwrap();
-    auto gridOverlay = render_overlays::AnalyticGridPass::Create(
-        render_overlays::AnalyticGridPassCreateDesc{
+    auto gridOverlay =
+        render_overlays::AnalyticGridPass::Create(render_overlays::AnalyticGridPassCreateDesc{
             .device = context.rhiDevice,
             .shaderLibrary = &shaderService,
         });
@@ -951,8 +940,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         if (dguiFrame.IsErr()) {
             return Result<void>::Err(std::move(dguiFrame).TakeError());
         }
-        DUCT_TRY_ASSIGN(const auto paneTabStyle, editor_widgets::ResolvePaneTabStyle(
-                                                     dguiFrame.Unwrap().get().Context()));
+        DUCT_TRY_ASSIGN(const auto paneTabStyle,
+                        editor_widgets::ResolvePaneTabStyle(dguiFrame.Unwrap().get().Context()));
         DUCT_TRY(impl_->workbench->LoadWorkspaceIfNeeded(*engine.window, paneTabStyle.tabHeight));
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.theme = &impl_->uiHost->UiRuntime().ThemeStore();
@@ -1128,8 +1117,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             .outputId = render::OutputId{"editor.viewport"},
             .frameKind = render::FrameKind::SceneWithUiComposite,
             .camera = render_runtime::ViewExternalCamera{.view = camera.Unwrap()},
-            .extent =
-                render::Extent2D{.width = viewportSize.width, .height = viewportSize.height},
+            .extent = render::Extent2D{.width = viewportSize.width, .height = viewportSize.height},
             .clearColor = impl_->previewClearColor,
             .environmentFallback = impl_->previewEnvironment,
             .objectMask = std::move(objectMask),
@@ -1490,15 +1478,13 @@ auto EditorRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto EditorRenderPath::BindFrameResourceContext(app::FrameResourceContext context)
-    -> Result<void> {
-    const auto validation =
-        app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
-            .ownerName = "EditorRenderPath",
-            .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
-            .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
-            .context = context,
-        });
+auto EditorRenderPath::BindFrameResourceContext(app::FrameResourceContext context) -> Result<void> {
+    const auto validation = app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
+        .ownerName = "EditorRenderPath",
+        .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
+        .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
+        .context = context,
+    });
     if (validation.IsErr()) {
         return validation;
     }
@@ -1559,8 +1545,7 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
     return cancellation;
 }
 
-auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason)
-    -> Result<void> {
+auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Result<void> {
     (void)reason;
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (!impl_->activeToken.has_value()) {
@@ -1592,8 +1577,7 @@ auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason)
     return cleanup;
 }
 
-auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message)
-    -> Result<void> {
+auto EditorRenderPath::NotifySubmittedFrameDeviceLost(std::string_view message) -> Result<void> {
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (impl_->workbench) {
         impl_->workbench->RecordPreviewDeviceLost(message);
@@ -1709,8 +1693,8 @@ auto EditorRenderPath::CollectPresentationTargets(app::EngineContext& engine)
     return impl_->uiHost->CollectSupplementalTargets();
 }
 
-auto EditorRenderPath::OnSupplementalFrameOutcome(
-    app::EngineContext& engine, const app::SupplementalFrameOutcome& result)
+auto EditorRenderPath::OnSupplementalFrameOutcome(app::EngineContext& engine,
+                                                  const app::SupplementalFrameOutcome& result)
     -> Result<void> {
     (void)engine;
     if (impl_ == nullptr || impl_->uiHost == nullptr) {
@@ -1728,8 +1712,7 @@ auto EditorRenderPath::OnSupplementalFrameOutcome(
         report.unavailable = inactive->unavailable;
         report.failedAcquires = inactive->failedAcquires;
         report.submitted = false;
-    } else if (const auto* submitted =
-                   std::get_if<app::SupplementalFrameSubmitted>(&result)) {
+    } else if (const auto* submitted = std::get_if<app::SupplementalFrameSubmitted>(&result)) {
         report.progress = submitted->progress;
         report.unavailable = submitted->unavailable;
         report.failedAcquires = submitted->failedAcquires;
@@ -1757,8 +1740,7 @@ auto EditorRenderPath::OnSupplementalFrameOutcome(
     return Result<void>::Ok();
 }
 
-auto EditorRenderPath::ServiceSupplementalRetirements(
-    app::EngineContext& engine) -> Result<void> {
+auto EditorRenderPath::ServiceSupplementalRetirements(app::EngineContext& engine) -> Result<void> {
     (void)engine;
     if (impl_ == nullptr || impl_->uiHost == nullptr) {
         return Result<void>::Err(
@@ -1849,8 +1831,7 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::FrameResourceContext frameRe
 }
 
 auto EditorRenderPath::AbortPhysicalizedFrame(app::FrameResourceContext frameResource,
-                                              rhi::GpuRetirementToken token)
-    -> Result<void> {
+                                              rhi::GpuRetirementToken token) -> Result<void> {
     return impl_->scene->AbortPhysicalizedFrame(
         rhi::FrameResourceContext{
             .frameSlot = frameResource.frameSlot,

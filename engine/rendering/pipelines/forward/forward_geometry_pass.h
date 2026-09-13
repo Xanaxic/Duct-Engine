@@ -69,8 +69,7 @@ class GeometryPass final {
     [[nodiscard]] auto HasTransparentDraws() const noexcept -> bool {
         return !transparentDrawCommands_.empty();
     }
-    [[nodiscard]] auto PreparedGeometry() const noexcept
-        -> std::span<const IndexedGeometryRecord> {
+    [[nodiscard]] auto PreparedGeometry() const noexcept -> std::span<const IndexedGeometryRecord> {
         return preparedGeometry_;
     }
 

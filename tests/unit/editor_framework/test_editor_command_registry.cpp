@@ -11,8 +11,7 @@ class RecordingCommandHandler final : public ICommandHandler {
   public:
     explicit RecordingCommandHandler(bool executable) : executable_(executable) {}
 
-    [[nodiscard]] auto CanExecute(const CommandInvokeContext&) const
-        -> Result<bool> override {
+    [[nodiscard]] auto CanExecute(const CommandInvokeContext&) const -> Result<bool> override {
         return Result<bool>::Ok(executable_);
     }
 

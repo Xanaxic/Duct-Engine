@@ -20,8 +20,7 @@ struct SurfaceAvailability {
     std::string_view reason{};
 };
 
-[[nodiscard]] constexpr auto SurfaceIsReady(SurfaceAvailability availability) noexcept
-    -> bool {
+[[nodiscard]] constexpr auto SurfaceIsReady(SurfaceAvailability availability) noexcept -> bool {
     return availability.state == SurfaceAvailabilityState::Ready;
 }
 
@@ -36,10 +35,8 @@ struct UnavailableSurfaceDesc {
     ui_runtime::LayoutScale uiScale;
 };
 
-[[nodiscard]] auto ValidateSurfaceAvailability(SurfaceAvailability availability)
-    -> Result<void>;
-[[nodiscard]] auto DrawUnavailableSurface(dgui::Canvas& canvas,
-                                                const UnavailableSurfaceDesc& desc)
+[[nodiscard]] auto ValidateSurfaceAvailability(SurfaceAvailability availability) -> Result<void>;
+[[nodiscard]] auto DrawUnavailableSurface(dgui::Canvas& canvas, const UnavailableSurfaceDesc& desc)
     -> Result<void>;
 
 } // namespace duct::editor

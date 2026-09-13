@@ -100,9 +100,9 @@ auto ResolveProductLayout(float width, float height, ui_runtime::LayoutScale lay
 auto PlaceProductLayout(ProductLayout layout, workspace::LogicalPoint origin)
     -> Result<ProductLayout> {
     if (!std::isfinite(origin.x) || !std::isfinite(origin.y)) {
-        return Result<ProductLayout>::Err(
-            ErrorCode::InvalidData, "Editor product layout requires a finite desktop origin",
-            ErrorSubsystem::Editor);
+        return Result<ProductLayout>::Err(ErrorCode::InvalidData,
+                                          "Editor product layout requires a finite desktop origin",
+                                          ErrorSubsystem::Editor);
     }
 
     const auto place = [origin](workspace::LogicalRect& rect) {
@@ -119,7 +119,7 @@ auto PlaceProductLayout(ProductLayout layout, workspace::LogicalPoint origin)
 }
 
 auto ResolveResetConfirmationLayout(float originX, float originY,
-                                          ui_runtime::LayoutScale layoutScale)
+                                    ui_runtime::LayoutScale layoutScale)
     -> Result<ResetConfirmationLayout> {
     if (!std::isfinite(originX) || !std::isfinite(originY)) {
         return Result<ResetConfirmationLayout>::Err(

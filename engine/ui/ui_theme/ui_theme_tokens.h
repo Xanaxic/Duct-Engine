@@ -100,8 +100,7 @@ enum class ColorRole {
     GizmoZ,
     SelectionOutline,
 };
-constexpr std::size_t kColorRoleCount =
-    static_cast<std::size_t>(ColorRole::SelectionOutline) + 1;
+constexpr std::size_t kColorRoleCount = static_cast<std::size_t>(ColorRole::SelectionOutline) + 1;
 
 enum class MetricRole {
     PanelPadding,

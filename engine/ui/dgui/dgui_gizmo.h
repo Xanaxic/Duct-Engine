@@ -41,8 +41,8 @@ struct GizmoResult {
     bool changed = false;
 };
 
-[[nodiscard]] auto DrawGizmo(Canvas& targetCanvas, const Context& ctx,
-                             const GizmoDesc& desc) -> Result<GizmoResult>;
+[[nodiscard]] auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
+    -> Result<GizmoResult>;
 
 struct ViewGizmoDesc {
     math::float4x4 view{};

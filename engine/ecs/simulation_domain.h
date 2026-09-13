@@ -17,7 +17,7 @@ class World;
 /// Publishes the authoritative SimulationStep dt/tick into the World, executes
 /// the existing Scheduler, then aggregates recoverable system errors.
 class SimulationDomain {
-public:
+  public:
     explicit SimulationDomain(World& world);
     ~SimulationDomain();
 
@@ -28,7 +28,7 @@ public:
     [[nodiscard]] auto Build() -> Result<void>;
     [[nodiscard]] auto Step(float fixedDeltaSeconds, std::uint64_t tick) -> Result<void>;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

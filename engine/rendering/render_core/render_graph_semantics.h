@@ -77,38 +77,33 @@ struct DepthGraphBinding {
 }
 
 [[nodiscard]] auto ColorDomainName(ColorDomain domain) noexcept -> std::string_view;
-[[nodiscard]] auto DepthConventionName(DepthConvention convention) noexcept
-    -> std::string_view;
+[[nodiscard]] auto DepthConventionName(DepthConvention convention) noexcept -> std::string_view;
 
 [[nodiscard]] auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
                                        const GraphBindingIdentity& expectedIdentity,
-                                       ColorDomain expectedDomain,
-                                       std::string_view semanticName)
+                                       ColorDomain expectedDomain, std::string_view semanticName)
     -> Result<ColorGraphBinding>;
 
 [[nodiscard]] auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
                                        const GraphBindingIdentity& expectedIdentity,
                                        DepthConvention expectedConvention,
-                                       std::string_view semanticName)
-    -> Result<DepthGraphBinding>;
+                                       std::string_view semanticName) -> Result<DepthGraphBinding>;
 
 [[nodiscard]] auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
                                        const GraphBindingIdentity& expectedIdentity,
                                        ColorDomain expectedDomain, rhi::Format expectedFormat,
                                        std::uint32_t expectedSampleCount,
-                                       std::string_view semanticName)
-    -> Result<ColorGraphBinding>;
+                                       std::string_view semanticName) -> Result<ColorGraphBinding>;
 
-[[nodiscard]] auto
-RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
-                    const GraphBindingIdentity& expectedIdentity,
-                    DepthConvention expectedConvention, rhi::Format expectedFormat,
-                    std::uint32_t expectedSampleCount, std::string_view semanticName)
-    -> Result<DepthGraphBinding>;
+[[nodiscard]] auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
+                                       const GraphBindingIdentity& expectedIdentity,
+                                       DepthConvention expectedConvention,
+                                       rhi::Format expectedFormat,
+                                       std::uint32_t expectedSampleCount,
+                                       std::string_view semanticName) -> Result<DepthGraphBinding>;
 
 [[nodiscard]] auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
-                                                      const GraphTextureBinding& binding,
-                                                      std::string_view semanticName)
-    -> Result<void>;
+                                               const GraphTextureBinding& binding,
+                                               std::string_view semanticName) -> Result<void>;
 
 } // namespace duct::render

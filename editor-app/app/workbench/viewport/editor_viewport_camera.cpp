@@ -50,8 +50,8 @@ auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewp
         static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight);
     const float verticalFovRadians =
         VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
-    auto projectionResult = duct::math::float4x4::TryPerspective(
-        verticalFovRadians, aspectRatio, camera.nearPlane, camera.farPlane);
+    auto projectionResult = duct::math::float4x4::TryPerspective(verticalFovRadians, aspectRatio,
+                                                                 camera.nearPlane, camera.farPlane);
     if (projectionResult.IsErr()) {
         return Result<scene::CameraView>::Err(std::move(projectionResult).TakeError());
     }

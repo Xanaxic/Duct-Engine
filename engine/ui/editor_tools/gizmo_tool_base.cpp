@@ -29,8 +29,7 @@ void WriteObservation(const ToolFrameDesc& desc, GizmoObservation observation) {
 
 } // namespace
 
-GizmoToolBase::GizmoToolBase(editor_widgets::GizmoOperation operation)
-    : operation_(operation) {}
+GizmoToolBase::GizmoToolBase(editor_widgets::GizmoOperation operation) : operation_(operation) {}
 
 void GizmoToolBase::OnDeactivate() noexcept {}
 

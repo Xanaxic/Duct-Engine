@@ -625,8 +625,8 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto Device::Impl::CommandList::TransitionResources(
-    std::span<const ResourceBarrierDesc> barriers) -> Result<void> {
+auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
+    -> Result<void> {
     auto recording = RequireRecording("TransitionResources");
     if (recording.IsErr()) {
         return recording;
@@ -880,9 +880,8 @@ auto Device::Impl::CommandList::TransitionResources(
 }
 
 auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
-                                                       TextureHandle destination,
-                                                       const TextureCopyRegion& region)
-    -> Result<void> {
+                                                  TextureHandle destination,
+                                                  const TextureCopyRegion& region) -> Result<void> {
     auto recording = RequireRecording("CopyTextureRegion");
     if (recording.IsErr()) {
         return recording;
@@ -1233,8 +1232,8 @@ auto Device::Impl::CommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_
 }
 
 auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
-                                                  PipelineHandle pipelineLayout,
-                                                  BindGroupHandle bindGroup) -> Result<void> {
+                                             PipelineHandle pipelineLayout,
+                                             BindGroupHandle bindGroup) -> Result<void> {
     auto recording = RequireRecording("SetBindGroup");
     if (recording.IsErr()) {
         return recording;
@@ -1355,7 +1354,7 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
 }
 
 auto Device::Impl::CommandList::Draw(std::uint32_t vertexCount, std::uint32_t instanceCount,
-                                          std::uint32_t firstVertex, std::uint32_t firstInstance)
+                                     std::uint32_t firstVertex, std::uint32_t firstInstance)
     -> Result<void> {
     auto rendering = RequireRendering("Draw");
     if (rendering.IsErr()) {
@@ -1379,11 +1378,9 @@ auto Device::Impl::CommandList::Draw(std::uint32_t vertexCount, std::uint32_t in
     return Result<void>::Ok();
 }
 
-auto Device::Impl::CommandList::DrawIndexed(std::uint32_t indexCount,
-                                                 std::uint32_t instanceCount,
-                                                 std::uint32_t firstIndex,
-                                                 std::int32_t vertexOffset,
-                                                 std::uint32_t firstInstance) -> Result<void> {
+auto Device::Impl::CommandList::DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount,
+                                            std::uint32_t firstIndex, std::int32_t vertexOffset,
+                                            std::uint32_t firstInstance) -> Result<void> {
     auto rendering = RequireRendering("DrawIndexed");
     if (rendering.IsErr()) {
         return rendering;
@@ -1410,9 +1407,8 @@ auto Device::Impl::CommandList::DrawIndexed(std::uint32_t indexCount,
     return Result<void>::Ok();
 }
 
-auto Device::Impl::CommandList::PushConstants(PipelineHandle pipelineLayout,
-                                                   ShaderStageMask stages, std::uint32_t offset,
-                                                   std::span<const std::byte> data)
+auto Device::Impl::CommandList::PushConstants(PipelineHandle pipelineLayout, ShaderStageMask stages,
+                                              std::uint32_t offset, std::span<const std::byte> data)
     -> Result<void> {
     auto recording = RequireRecording("PushConstants");
     if (recording.IsErr()) {

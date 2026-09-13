@@ -31,8 +31,8 @@ class SceneEditDocument final : public editor_framework::IDocument {
     explicit SceneEditDocument(scene::World& world) : context_(world) {}
 
     [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
-        return editor_framework::DocumentId::FromTransient(
-            editor_framework::DocumentType::Scene, 1);
+        return editor_framework::DocumentId::FromTransient(editor_framework::DocumentType::Scene,
+                                                           1);
     }
     [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
         return editor_framework::DocumentType::Scene;
@@ -47,8 +47,7 @@ class SceneEditDocument final : public editor_framework::IDocument {
     [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return commandStack_;
     }
-    [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::ICommandContext& override {
+    [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
         return context_;
     }
 
@@ -107,14 +106,14 @@ TEST(EditorSceneEditingClosure, RepeatedBoxPlacementUsesAFreshEntityId) {
 TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
     BoxPlacementHarness harness;
     ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
-    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {1.0F, 0.0F, 0.0F}})
-                    .IsOk());
-    const auto firstId =
-        *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
-    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {2.0F, 0.0F, 0.0F}})
-                    .IsOk());
-    const auto secondId =
-        *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
+    ASSERT_TRUE(
+        harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {1.0F, 0.0F, 0.0F}})
+            .IsOk());
+    const auto firstId = *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
+    ASSERT_TRUE(
+        harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {2.0F, 0.0F, 0.0F}})
+            .IsOk());
+    const auto secondId = *harness.sceneWorld.GetSceneId(*harness.editContext.selection.primary);
 
     ASSERT_TRUE(harness.document.CommandStack().Undo(harness.document.CommandContext()).IsOk());
     ASSERT_TRUE(harness.coordinator.ReconcileSelection().IsOk());
@@ -138,8 +137,9 @@ TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
 TEST(EditorBoxPlacement, PlaceBoxDoesNotReadContextDeckExpanded) {
     BoxPlacementHarness harness;
     ASSERT_TRUE(harness.coordinator.RequestTool(ToolId::Create).IsOk());
-    ASSERT_TRUE(harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {0.0F, 0.0F, 0.0F}})
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.coordinator.PlaceBox(BoxPlacementRequest{.worldPosition = {0.0F, 0.0F, 0.0F}})
+            .IsOk());
     EXPECT_EQ(harness.sceneWorld.EntityCount(), 1U);
     EXPECT_EQ(harness.tools.ActiveToolName(), "create");
 }

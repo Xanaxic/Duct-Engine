@@ -53,7 +53,6 @@ struct Project {
 [[nodiscard]] auto ResolveContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path>;
 
-[[nodiscard]] auto ResolveDefaultScenePath(const Project& project)
-    -> Result<std::filesystem::path>;
+[[nodiscard]] auto ResolveDefaultScenePath(const Project& project) -> Result<std::filesystem::path>;
 
 } // namespace duct::config

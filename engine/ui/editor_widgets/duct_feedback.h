@@ -16,6 +16,6 @@ struct FeedbackBannerDesc {
 };
 
 [[nodiscard]] auto FeedbackBanner(const dgui::Context& context, dgui::Canvas& canvas,
-                                      const FeedbackBannerDesc& desc) -> Result<void>;
+                                  const FeedbackBannerDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

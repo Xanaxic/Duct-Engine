@@ -6,7 +6,7 @@
 namespace duct::editor {
 
 class ScaleTool final : public GizmoToolBase {
-public:
+  public:
     ScaleTool() : GizmoToolBase(editor_widgets::GizmoOperation::Scale) {}
     [[nodiscard]] auto Name() const noexcept -> std::string_view override { return "scale"; }
 };

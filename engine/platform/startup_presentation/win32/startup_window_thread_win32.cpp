@@ -389,8 +389,8 @@ auto RegisterStartupWindowClass(HINSTANCE instance) -> Result<void> {
         return Result<void>::Err(MakeWin32Error("CreateWindowExW", GetLastError()));
     }
 
-    auto physicalLayout = ApplyInitialPhysicalLayout(
-        state.window, state.spec, monitorSelection, state.initialDpiOverride);
+    auto physicalLayout = ApplyInitialPhysicalLayout(state.window, state.spec, monitorSelection,
+                                                     state.initialDpiOverride);
     if (physicalLayout.IsErr()) {
         return Result<void>::Err(std::move(physicalLayout).TakeError());
     }

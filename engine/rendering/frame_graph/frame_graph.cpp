@@ -13,8 +13,7 @@ namespace duct::frame_graph {
 
 namespace {
 
-[[nodiscard]] bool PassHasUseKind(const Builder::PassDeclaration& pass,
-                                  UseKind kind) noexcept {
+[[nodiscard]] bool PassHasUseKind(const Builder::PassDeclaration& pass, UseKind kind) noexcept {
     for (const auto& use : pass.uses) {
         if (use.kind == kind) {
             return true;
@@ -23,8 +22,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool
-PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
+[[nodiscard]] bool PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
     return PassHasUseKind(pass, UseKind::DepthAttachment) ||
            PassHasUseKind(pass, UseKind::DepthReadAttachment);
 }
@@ -143,8 +141,7 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 
 [[nodiscard]] auto ResolveBarrierDesc(const CompilePlan& plan,
                                       const Physicalization& physicalization,
-                                      const Barrier& barrier)
-    -> Result<rhi::ResourceBarrierDesc> {
+                                      const Barrier& barrier) -> Result<rhi::ResourceBarrierDesc> {
     const auto* record = FindResourceRecord(plan, barrier.resource);
     if (record == nullptr) {
         return Result<rhi::ResourceBarrierDesc>::Err(
@@ -250,8 +247,7 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 [[nodiscard]] auto ExecuteBarrierBatch(const CompilePlan& plan,
                                        const Physicalization& physicalization,
                                        rhi::CommandList& commandList,
-                                       std::span<const Barrier> barriers)
-    -> Result<void> {
+                                       std::span<const Barrier> barriers) -> Result<void> {
     if (barriers.empty()) {
         return Result<void>::Ok();
     }
@@ -276,8 +272,8 @@ PassHasDepthAttachmentUse(const Builder::PassDeclaration& pass) noexcept {
 
 [[nodiscard]] auto ExecuteBarriersBeforePass(const CompilePlan& plan,
                                              const Physicalization& physicalization,
-                                             rhi::CommandList& commandList,
-                                             std::uint32_t passIndex) -> Result<void> {
+                                             rhi::CommandList& commandList, std::uint32_t passIndex)
+    -> Result<void> {
     std::vector<Barrier> barriers;
     for (const auto& barrier : plan.barriers) {
         if (barrier.beforePassIndex != passIndex) {
@@ -507,12 +503,10 @@ auto Builder::CreateAccelerationStructure(const AccelerationStructureResourceDes
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto Builder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
-    -> Result<ResourceHandle> {
+auto Builder::CreateScratchBuffer(const ScratchBufferLifetime& desc) -> Result<ResourceHandle> {
     if (desc.sizeBytes == 0) {
         return Result<ResourceHandle>::Err(
-            ErrorCode::InvalidData,
-            "Builder::CreateScratchBuffer: sizeBytes must be non-zero",
+            ErrorCode::InvalidData, "Builder::CreateScratchBuffer: sizeBytes must be non-zero",
             duct::ErrorSubsystem::Rendering);
     }
     const auto handle = NextResourceHandle();
@@ -526,15 +520,13 @@ auto Builder::CreateScratchBuffer(const ScratchBufferLifetime& desc)
     return Result<ResourceHandle>::Ok(handle);
 }
 
-auto Builder::ImportPresentationTarget(const char* name,
-                                                 rhi::PresentationTargetHandle target,
-                                                 const rhi::PresentationTargetInfo& acquiredInfo,
-                                                 rhi::FrameResourceContext frameResource)
+auto Builder::ImportPresentationTarget(const char* name, rhi::PresentationTargetHandle target,
+                                       const rhi::PresentationTargetInfo& acquiredInfo,
+                                       rhi::FrameResourceContext frameResource)
     -> Result<ResourceHandle> {
     if (!target.IsValid()) {
         return Result<ResourceHandle>::Err(
-            ErrorCode::InvalidData,
-            "Builder::ImportPresentationTarget requires a valid target",
+            ErrorCode::InvalidData, "Builder::ImportPresentationTarget requires a valid target",
             duct::ErrorSubsystem::Rendering);
     }
     if (!acquiredInfo.windowId.IsValid() || acquiredInfo.width == 0 || acquiredInfo.height == 0 ||
@@ -615,8 +607,8 @@ auto ExecuteContext::ResolvePresentationTarget(ResourceHandle resource,
     return Result<rhi::PresentationTargetHandle>::Ok(record->presentationTarget);
 }
 
-auto Builder::ImportTexture(const char* name, rhi::TextureHandle texture,
-                                      const TextureDesc& desc) -> ResourceHandle {
+auto Builder::ImportTexture(const char* name, rhi::TextureHandle texture, const TextureDesc& desc)
+    -> ResourceHandle {
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -629,8 +621,8 @@ auto Builder::ImportTexture(const char* name, rhi::TextureHandle texture,
     return handle;
 }
 
-auto Builder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
-                                     const BufferDesc& desc) -> ResourceHandle {
+auto Builder::ImportBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc)
+    -> ResourceHandle {
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,
@@ -644,8 +636,8 @@ auto Builder::ImportBuffer(const char* name, rhi::BufferHandle buffer,
 }
 
 auto Builder::ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
-                                             const TextureDesc& desc,
-                                             const HistoryResourceDesc& history) -> ResourceHandle {
+                                   const TextureDesc& desc, const HistoryResourceDesc& history)
+    -> ResourceHandle {
     auto historyDesc = desc;
     historyDesc.lifetime = FrameResourceLifetime::HistoryPersistent;
     const auto handle = NextResourceHandle();
@@ -662,8 +654,8 @@ auto Builder::ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
 }
 
 auto Builder::ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
-                                            const BufferDesc& desc,
-                                            const HistoryResourceDesc& history) -> ResourceHandle {
+                                  const BufferDesc& desc, const HistoryResourceDesc& history)
+    -> ResourceHandle {
     auto historyDesc = desc;
     historyDesc.lifetime = FrameResourceLifetime::HistoryPersistent;
     const auto handle = NextResourceHandle();
@@ -679,13 +671,13 @@ auto Builder::ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
     return handle;
 }
 
-auto Builder::Read(ResourceHandle resource, rhi::ResourceState state,
-                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+auto Builder::Read(ResourceHandle resource, rhi::ResourceState state, FrameAccessStage stage,
+                   FrameQueueIntent queue) -> Result<void> {
     return Read(resource, ToFrameResourceState(state), stage, queue);
 }
 
-auto Builder::Read(ResourceHandle resource, FrameResourceState state,
-                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+auto Builder::Read(ResourceHandle resource, FrameResourceState state, FrameAccessStage stage,
+                   FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Read", stage, queue);
     if (validation.IsErr()) {
         return validation;
@@ -702,13 +694,13 @@ auto Builder::Read(ResourceHandle resource, FrameResourceState state,
     return Result<void>::Ok();
 }
 
-auto Builder::Write(ResourceHandle resource, rhi::ResourceState state,
-                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAccessStage stage,
+                    FrameQueueIntent queue) -> Result<void> {
     return Write(resource, ToFrameResourceState(state), stage, queue);
 }
 
-auto Builder::Write(ResourceHandle resource, FrameResourceState state,
-                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void> {
+auto Builder::Write(ResourceHandle resource, FrameResourceState state, FrameAccessStage stage,
+                    FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Write", stage, queue);
     if (validation.IsErr()) {
         return validation;
@@ -726,7 +718,7 @@ auto Builder::Write(ResourceHandle resource, FrameResourceState state,
 }
 
 auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
-                                                   ResourceHandle scratch) -> Result<void> {
+                                         ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
         accelerationStructure, FrameResourceState::AccelerationStructureBuild,
         "BuildAccelerationStructure", FrameAccessStage::ComputeShader, FrameQueueIntent::Compute);
@@ -751,7 +743,7 @@ auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
 }
 
 auto Builder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
-                                                    ResourceHandle scratch) -> Result<void> {
+                                          ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
         accelerationStructure, FrameResourceState::AccelerationStructureBuild,
         "UpdateAccelerationStructure", FrameAccessStage::ComputeShader, FrameQueueIntent::Compute);
@@ -776,7 +768,7 @@ auto Builder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
 }
 
 auto Builder::ReadAccelerationStructure(ResourceHandle accelerationStructure,
-                                                  FrameAccessStage stage, FrameQueueIntent queue)
+                                        FrameAccessStage stage, FrameQueueIntent queue)
     -> Result<void> {
     auto validation =
         ValidateAccess(accelerationStructure, FrameResourceState::AccelerationStructureRead,
@@ -796,14 +788,13 @@ auto Builder::ReadAccelerationStructure(ResourceHandle accelerationStructure,
     return Result<void>::Ok();
 }
 
-auto Builder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
-                                           rhi::StoreOp storeOp) -> Result<void> {
+auto Builder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp, rhi::StoreOp storeOp)
+    -> Result<void> {
     if (declarations_.empty()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Builder::SetColorAttachment: no active pass for resource " +
-                std::to_string(resource),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Builder::SetColorAttachment: no active pass for resource " +
+                                     std::to_string(resource),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto& pass = declarations_.back();
     if (PassHasUseKind(pass, UseKind::ColorAttachment)) {
@@ -834,14 +825,13 @@ auto Builder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
     return Result<void>::Ok();
 }
 
-auto Builder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
-                                           rhi::StoreOp storeOp) -> Result<void> {
+auto Builder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp, rhi::StoreOp storeOp)
+    -> Result<void> {
     if (declarations_.empty()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Builder::SetDepthAttachment: no active pass for resource " +
-                std::to_string(resource),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Builder::SetDepthAttachment: no active pass for resource " +
+                                     std::to_string(resource),
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto& pass = declarations_.back();
     if (PassHasDepthAttachmentUse(pass)) {
@@ -873,19 +863,17 @@ auto Builder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
 }
 
 auto Builder::SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp,
-                                               rhi::StoreOp storeOp) -> Result<void> {
+                                     rhi::StoreOp storeOp) -> Result<void> {
     if (declarations_.empty()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Builder::SetDepthReadAttachment: no active pass for resource " +
-                std::to_string(resource),
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Builder::SetDepthReadAttachment: no active pass for resource " +
+                                     std::to_string(resource),
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (loadOp != rhi::LoadOp::Load) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Builder::SetDepthReadAttachment: read-only depth requires Load",
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Builder::SetDepthReadAttachment: read-only depth requires Load",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (storeOp != rhi::StoreOp::None) {
         return Result<void>::Err(
@@ -929,7 +917,7 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
 }
 
 auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
-                                  PassOptions options) -> Result<void> {
+                        PassOptions options) -> Result<void> {
     if (name.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Builder::BeginPass: pass name must not be empty",
@@ -937,8 +925,7 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
     }
     if (!execute) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::BeginPass: pass '" + name +
-                                     "' has null callback",
+                                 "Builder::BeginPass: pass '" + name + "' has null callback",
                                  duct::ErrorSubsystem::Rendering);
     }
 
@@ -988,19 +975,19 @@ auto Builder::FindResourceDeclarationFor(ResourceHandle resource) const noexcept
     return FindResourceDeclaration(resource);
 }
 
-auto Builder::ValidateResourceHandle(ResourceHandle resource,
-                                               const char* accessKind) const -> Result<void> {
+auto Builder::ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
+    -> Result<void> {
     const auto passName = declarations_.empty() ? std::string{} : declarations_.back().name;
     if (resource == kInvalidResourceHandle) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     passName + "' references invalid resource handle",
+                                 "Builder::" + std::string(accessKind) + ": pass '" + passName +
+                                     "' references invalid resource handle",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (FindResourceDeclaration(resource) == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     passName + "' references unknown resource handle " +
+                                 "Builder::" + std::string(accessKind) + ": pass '" + passName +
+                                     "' references unknown resource handle " +
                                      std::to_string(resource),
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -1008,8 +995,8 @@ auto Builder::ValidateResourceHandle(ResourceHandle resource,
 }
 
 auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
-                                       const char* accessKind, FrameAccessStage stage,
-                                       FrameQueueIntent queue) const -> Result<void> {
+                             const char* accessKind, FrameAccessStage stage,
+                             FrameQueueIntent queue) const -> Result<void> {
     if (declarations_.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Builder::" + std::string(accessKind) +
@@ -1017,28 +1004,25 @@ auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
                                  duct::ErrorSubsystem::Rendering);
     }
     if (state == FrameResourceState::Undefined) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     declarations_.back().name +
-                                     "' uses undefined resource state for resource " +
-                                     std::to_string(resource),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Builder::" + std::string(accessKind) + ": pass '" + declarations_.back().name +
+                "' uses undefined resource state for resource " + std::to_string(resource),
+            duct::ErrorSubsystem::Rendering);
     }
     if (stage == FrameAccessStage::Unknown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     declarations_.back().name +
-                                     "' must declare a concrete access stage for resource " +
-                                     std::to_string(resource),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Builder::" + std::string(accessKind) + ": pass '" + declarations_.back().name +
+                "' must declare a concrete access stage for resource " + std::to_string(resource),
+            duct::ErrorSubsystem::Rendering);
     }
     if (queue == FrameQueueIntent::Unknown) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     declarations_.back().name +
-                                     "' must declare a concrete queue intent for resource " +
-                                     std::to_string(resource),
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Builder::" + std::string(accessKind) + ": pass '" + declarations_.back().name +
+                "' must declare a concrete queue intent for resource " + std::to_string(resource),
+            duct::ErrorSubsystem::Rendering);
     }
     auto handleValidation = ValidateResourceHandle(resource, accessKind);
     if (handleValidation.IsErr()) {
@@ -1048,7 +1032,7 @@ auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
 }
 
 auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,
-                                               const char* accessKind) const -> Result<void> {
+                                     const char* accessKind) const -> Result<void> {
     for (const auto& use : pass.uses) {
         if (use.resource != resource) {
             continue;
@@ -1081,9 +1065,9 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
             break;
         }
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Builder::" + std::string(accessKind) + ": pass '" +
-                                     pass.name + "' already declares resource " +
-                                     std::to_string(resource) + " as " + existingKind,
+                                 "Builder::" + std::string(accessKind) + ": pass '" + pass.name +
+                                     "' already declares resource " + std::to_string(resource) +
+                                     " as " + existingKind,
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
@@ -1097,8 +1081,7 @@ auto Graph::Compile() -> Result<void> {
         compiled_ = false;
         CompilePlan failedPlan;
         failedPlan.debugDump = DebugDump{
-            .text =
-                "DebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
+            .text = "DebugDump\nfailure: " + std::string(plan.GetError().Message()) + "\n"};
         compilePlan_ = failedPlan;
         lastDebugDump_ = failedPlan.debugDump;
         return Result<void>::Err(std::move(plan).TakeError());

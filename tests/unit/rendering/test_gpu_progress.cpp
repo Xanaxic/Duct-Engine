@@ -54,20 +54,19 @@ TEST(GpuProgress, DeviceReportsSubmittedAndCompletedProgressSeparately) {
 TEST(GpuProgress, AlreadyCompletedTokenRequiresNoCurrentFrameInProgress) {
     MockDevice device;
 
-    auto beforeFrame = device.IssueCompletedRetirementToken(
-        GpuQueueClass::Graphics, "before_frame");
+    auto beforeFrame =
+        device.IssueCompletedRetirementToken(GpuQueueClass::Graphics, "before_frame");
     ASSERT_TRUE(beforeFrame.IsOk()) << beforeFrame.GetError().Message();
 
     auto begin = device.BeginPrimaryPresentationBatchForTest();
     ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
     auto active = std::move(begin).Unwrap();
-    auto duringFrame = device.IssueCompletedRetirementToken(
-        GpuQueueClass::Graphics, "during_frame");
+    auto duringFrame =
+        device.IssueCompletedRetirementToken(GpuQueueClass::Graphics, "during_frame");
     EXPECT_TRUE(duringFrame.IsErr());
     ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
 
-    auto afterAbort = device.IssueCompletedRetirementToken(
-        GpuQueueClass::Graphics, "after_abort");
+    auto afterAbort = device.IssueCompletedRetirementToken(GpuQueueClass::Graphics, "after_abort");
     EXPECT_TRUE(afterAbort.IsOk()) << afterAbort.GetError().Message();
 }
 

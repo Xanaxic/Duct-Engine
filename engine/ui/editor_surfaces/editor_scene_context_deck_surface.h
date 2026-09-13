@@ -118,8 +118,7 @@ struct SceneCreateCapabilities {
     SurfaceAvailability surfaceSnap{};
 };
 
-[[nodiscard]] inline auto MakeProductSceneCreateCapabilities()
-    -> SceneCreateCapabilities {
+[[nodiscard]] inline auto MakeProductSceneCreateCapabilities() -> SceneCreateCapabilities {
     constexpr SurfaceAvailability kUnavailableCategory{
         .state = SurfaceAvailabilityState::Unavailable,
         .reason = "Create category is not available",
@@ -153,8 +152,8 @@ struct SceneCreateCapabilities {
         .reason = "Created entities are always selected",
     };
     SceneCreateCapabilities capabilities{};
-    capabilities.categories = {SurfaceAvailability{}, kUnavailableCategory,
-                               kUnavailableCategory, kUnavailableCategory, kUnavailableCategory};
+    capabilities.categories = {SurfaceAvailability{}, kUnavailableCategory, kUnavailableCategory,
+                               kUnavailableCategory, kUnavailableCategory};
     capabilities.types = {SurfaceAvailability{}, kUnavailableType, kUnavailableType,
                           kUnavailableType};
     capabilities.placement = kUnavailablePlacement;
@@ -184,8 +183,7 @@ struct SceneCreateDeckModel {
 };
 
 using SceneContextDeckContent =
-    std::variant<SceneSelectDeckModel, SceneTransformDeckModel,
-                 SceneCreateDeckModel>;
+    std::variant<SceneSelectDeckModel, SceneTransformDeckModel, SceneCreateDeckModel>;
 
 struct SceneContextDeckModel {
     SceneContextDeckContent content = SceneSelectDeckModel{};
@@ -289,17 +287,15 @@ struct SceneContextDeckResult {
     std::vector<SceneContextDeckIntent> intents;
 };
 
-[[nodiscard]] auto MakeDefaultSceneContextDeckModels(
-    SceneCreateCapabilities createCapabilities = {})
+[[nodiscard]] auto
+MakeDefaultSceneContextDeckModels(SceneCreateCapabilities createCapabilities = {})
     -> std::array<SceneContextDeckModel, kSceneToolCount>;
 
-[[nodiscard]] auto SceneContextDeckTool(const SceneContextDeckModel& model)
-    -> Result<SceneTool>;
+[[nodiscard]] auto SceneContextDeckTool(const SceneContextDeckModel& model) -> Result<SceneTool>;
 [[nodiscard]] auto ValidateSceneContextDeckModel(const SceneContextDeckModel& model)
     -> Result<void>;
-[[nodiscard]] auto DrawSceneContextDeck(dgui::Canvas& canvas,
-                                              const dgui::Context& dguiContext,
-                                              const SceneContextDeckDesc& desc)
+[[nodiscard]] auto DrawSceneContextDeck(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                        const SceneContextDeckDesc& desc)
     -> Result<SceneContextDeckResult>;
 
 } // namespace duct::editor

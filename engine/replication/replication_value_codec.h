@@ -21,15 +21,12 @@ namespace duct::replication {
 
 /// Encode one reflected property value from local storage bytes into the
 /// little-endian replication wire stream.
-[[nodiscard]] auto EncodeValue(networking::PacketWriter& writer,
-                                         core::PropertyType type,
-                                         std::span<const std::byte> storage) -> Result<void>;
+[[nodiscard]] auto EncodeValue(networking::PacketWriter& writer, core::PropertyType type,
+                               std::span<const std::byte> storage) -> Result<void>;
 
 /// Decode one reflected property value from the wire into a local storage buffer
 /// suitable for PropertyInfo::SetRawValue.
-[[nodiscard]] auto DecodeValue(networking::PacketReader& reader,
-                                         core::PropertyType type,
-                                         std::size_t storageSize)
-    -> Result<std::vector<std::byte>>;
+[[nodiscard]] auto DecodeValue(networking::PacketReader& reader, core::PropertyType type,
+                               std::size_t storageSize) -> Result<std::vector<std::byte>>;
 
 } // namespace duct::replication

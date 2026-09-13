@@ -19,8 +19,8 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::frame_graph::Graph;
 using duct::frame_graph::FrameResourceState;
+using duct::frame_graph::Graph;
 using duct::frame_graph::kInvalidResourceHandle;
 using duct::postprocess::AddTonemapPass;
 using duct::postprocess::BindTonemapPassInput;
@@ -32,12 +32,12 @@ using duct::postprocess::TonemapPassDesc;
 using duct::postprocess::TonemapPassResources;
 using duct::rhi::Backend;
 using duct::rhi::BindGroupHandle;
+using duct::rhi::CommandList;
 using duct::rhi::Format;
 using duct::rhi::PipelineHandle;
 using duct::rhi::RenderingAttachmentTargetKind;
 using duct::rhi::RenderingInfo;
 using duct::rhi::ResourceState;
-using duct::rhi::CommandList;
 using duct::rhi::SamplerHandle;
 using duct::rhi::ShaderBytecodeFormat;
 using duct::rhi::ShaderStageMask;
@@ -268,9 +268,8 @@ void DeclarePresentationOutput(Graph& graph, TonemapPassDesc& desc) {
 }
 
 void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime, TonemapPassResources& resources) {
-    auto token =
-        runtime.GetDevice().IssueCompletedRetirementToken(
-            duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
+    auto token = runtime.GetDevice().IssueCompletedRetirementToken(
+        duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
     auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
     EXPECT_TRUE(destroy.IsOk()) << destroy.GetError().Message();

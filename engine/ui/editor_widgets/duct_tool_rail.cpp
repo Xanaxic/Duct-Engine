@@ -24,8 +24,7 @@ namespace {
     return value * desc.scale.Value();
 }
 
-[[nodiscard]] auto Intersects(const dgui::Rect& first, const dgui::Rect& second) noexcept
-    -> bool {
+[[nodiscard]] auto Intersects(const dgui::Rect& first, const dgui::Rect& second) noexcept -> bool {
     return first.max.x > second.min.x && first.min.x < second.max.x && first.max.y > second.min.y &&
            first.min.y < second.max.y;
 }
@@ -142,13 +141,12 @@ namespace {
                                      ErrorSubsystem::Editor);
         }
     }
-    auto inactive = detail::ValidateIconRole(context, auxiliary.inactiveIconRole,
-                                             "ToolRail auxiliary action");
+    auto inactive =
+        detail::ValidateIconRole(context, auxiliary.inactiveIconRole, "ToolRail auxiliary action");
     if (inactive.IsErr()) {
         return inactive;
     }
-    return detail::ValidateIconRole(context, auxiliary.activeIconRole,
-                                    "ToolRail auxiliary action");
+    return detail::ValidateIconRole(context, auxiliary.activeIconRole, "ToolRail auxiliary action");
 }
 
 [[nodiscard]] auto AddTooltipText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
@@ -161,8 +159,8 @@ namespace {
 
 auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
     if (!desc.id.IsValid()) {
-        return Result<ToolRailLayout>::Err(
-            ErrorCode::InvalidData, "ToolRail requires a stable ID", ErrorSubsystem::Editor);
+        return Result<ToolRailLayout>::Err(ErrorCode::InvalidData, "ToolRail requires a stable ID",
+                                           ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
@@ -174,9 +172,9 @@ auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
             ErrorSubsystem::Editor);
     }
     if (desc.items.empty() || desc.selectedIndex >= desc.items.size()) {
-        return Result<ToolRailLayout>::Err(
-            ErrorCode::InvalidData, "ToolRail requires items and a valid selected index",
-            ErrorSubsystem::Editor);
+        return Result<ToolRailLayout>::Err(ErrorCode::InvalidData,
+                                           "ToolRail requires items and a valid selected index",
+                                           ErrorSubsystem::Editor);
     }
     if ((!desc.itemEnabled.empty() && desc.itemEnabled.size() != desc.items.size()) ||
         (!desc.itemEnabled.empty() && !desc.itemEnabled[desc.selectedIndex])) {
@@ -257,9 +255,8 @@ auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
     return Result<ToolRailLayout>::Ok(std::move(layout));
 }
 
-auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
-                  dgui::Canvas& foregroundCanvas, const ToolRailDesc& desc)
-    -> Result<ToolRailResult> {
+auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
+              const ToolRailDesc& desc) -> Result<ToolRailResult> {
     DUCT_TRY(detail::ValidateContext(context, "ToolRail"));
     if (canvas.Layer() != dgui::CanvasLayer::Window ||
         foregroundCanvas.Layer() != dgui::CanvasLayer::Foreground ||
@@ -325,8 +322,8 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
     }
 
     for (float position : layout.separatorPositions) {
-        if (layout.mode == ToolRailLayoutMode::Empty ||
-            position < layout.mainContentRect.min.y || position >= layout.mainContentRect.max.y) {
+        if (layout.mode == ToolRailLayoutMode::Empty || position < layout.mainContentRect.min.y ||
+            position >= layout.mainContentRect.max.y) {
             continue;
         }
         auto divider = DrawCompactDivider(
@@ -485,7 +482,7 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
             return Result<ToolRailResult>::Err(std::move(interaction).TakeError());
         }
         const auto state = dgui::ResolveButtonInteractionState(interaction.Unwrap(),
-                                                                   !desc.interactionEnabled, false);
+                                                               !desc.interactionEnabled, false);
         if (state == dgui::ButtonInteractionState::Pressed) {
             auto pressedFill = canvas.AddRectFilled(
                 button.min, button.max, PackedSurface(context, dgui::SurfaceRole::Inset),

@@ -10,15 +10,14 @@
 
 namespace duct::app {
 
-[[nodiscard]] auto BuildSceneRenderSetupDesc(EngineContext& context)
-    -> Result<render::SetupDesc>;
+[[nodiscard]] auto BuildSceneRenderSetupDesc(EngineContext& context) -> Result<render::SetupDesc>;
 
 [[nodiscard]] auto ValidateSceneRenderSetup(EngineContext& context)
     -> Result<render::SetupValidationReport>;
 
 class SceneRenderPathAdapter final : public IRenderPath,
-                                        public IFrameLifecyclePath,
-                                        public IFramePhysicalizationPath {
+                                     public IFrameLifecyclePath,
+                                     public IFramePhysicalizationPath {
   public:
     [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir)
         -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
@@ -41,10 +40,8 @@ class SceneRenderPathAdapter final : public IRenderPath,
         -> Result<void> override;
     [[nodiscard]] auto AcquireFrameOutputs(EngineContext& engine) -> Result<void> override;
     [[nodiscard]] auto BeginFrameGraphBuild(EngineContext& engine) -> Result<void> override;
-    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason)
-        -> Result<void> override;
-    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason)
-        -> Result<void> override;
+    [[nodiscard]] auto AbortFrame(render::FrameAbortReason reason) -> Result<void> override;
+    [[nodiscard]] auto AbortPreparedFrame(render::FrameAbortReason reason) -> Result<void> override;
     [[nodiscard]] auto NotifySubmittedFrameDeviceLost(std::string_view message)
         -> Result<void> override;
     [[nodiscard]] auto PrepareFrameSubmission() -> Result<void> override;

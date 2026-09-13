@@ -38,7 +38,7 @@ InputSystem::InputSystem(ActionRegistry& actions, BindingRegistry& bindings)
 // ── Helper: is the chord's trigger key/button currently held ─────────────────
 
 auto InputSystem::IsChordTriggerHeld(const InputChord& chord,
-                                           const platform::Input& input) const noexcept -> bool {
+                                     const platform::Input& input) const noexcept -> bool {
     switch (chord.kind) {
     case InputTriggerKind::Key:
         return input.IsKeyDown(chord.key);
@@ -53,7 +53,7 @@ auto InputSystem::IsChordTriggerHeld(const InputChord& chord,
 // ── Helper: are all required modifiers currently held ────────────────────────
 
 auto InputSystem::IsChordModifiersHeld(const InputChord& chord,
-                                             const platform::Input& input) const noexcept -> bool {
+                                       const platform::Input& input) const noexcept -> bool {
     using F = ModifierFlag;
     if ((chord.modifiers & F::Ctrl) != F::None && !input.IsCtrlDown()) {
         return false;
@@ -73,7 +73,7 @@ auto InputSystem::IsChordModifiersHeld(const InputChord& chord,
 // ── Helper: is the optional held-mouse-button gate satisfied ─────────────────
 
 auto InputSystem::IsChordGateHeld(const InputChord& chord,
-                                        const platform::Input& input) const noexcept -> bool {
+                                  const platform::Input& input) const noexcept -> bool {
     if (!chord.hasHeldMouseButton) {
         return true; // no gate → always satisfied
     }
@@ -92,8 +92,7 @@ auto InputSystem::ResolveTriggerEvent(const TriggerEventDesc& desc) const
     eventChord.key = static_cast<platform::KeyCode>(desc.event.data.key.key);
     eventChord.modifiers = ToEditorModifiers(desc.event.data.key.modifiers);
 
-    std::vector<InputContext> contexts(desc.activeContexts.begin(),
-                                             desc.activeContexts.end());
+    std::vector<InputContext> contexts(desc.activeContexts.begin(), desc.activeContexts.end());
     std::sort(contexts.begin(), contexts.end(), [](InputContext a, InputContext b) {
         return ContextPriority(a) > ContextPriority(b);
     });
@@ -118,14 +117,12 @@ auto InputSystem::ResolveTriggerEvent(const TriggerEventDesc& desc) const
 
 // ── ResolveFrame ─────────────────────────────────────────────────────────────
 
-auto InputSystem::ResolveFrame(const InputFrameDesc& desc)
-    -> Result<std::vector<ActionState>> {
+auto InputSystem::ResolveFrame(const InputFrameDesc& desc) -> Result<std::vector<ActionState>> {
     std::vector<ActionState> states;
     std::optional<Error> resolveError;
 
     // Build sorted context list (high priority first) from the active contexts.
-    std::vector<InputContext> contexts(desc.activeContexts.begin(),
-                                             desc.activeContexts.end());
+    std::vector<InputContext> contexts(desc.activeContexts.begin(), desc.activeContexts.end());
     std::sort(contexts.begin(), contexts.end(), [](InputContext a, InputContext b) {
         return ContextPriority(a) > ContextPriority(b);
     });

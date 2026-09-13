@@ -1,6 +1,6 @@
-#include "engine/replication/snapshot.h"
 #include "engine/networking/packet_writer.h"
 #include "engine/replication/replication_wire.h"
+#include "engine/replication/snapshot.h"
 
 #include <gtest/gtest.h>
 
@@ -61,8 +61,8 @@ TEST(ReplicationSnapshot, TruncatedOrTrailingBytesFail) {
 
 TEST(ReplicationSnapshot, ExcessiveEntityCountFailsBeforeReserve) {
     PacketWriter writer;
-    ASSERT_TRUE(duct::replication::WriteHeader(writer, duct::replication::PacketKind::Snapshot)
-                    .IsOk());
+    ASSERT_TRUE(
+        duct::replication::WriteHeader(writer, duct::replication::PacketKind::Snapshot).IsOk());
     ASSERT_TRUE(writer.WriteU64(1).IsOk());
     ASSERT_TRUE(writer.WriteU32(std::numeric_limits<std::uint32_t>::max()).IsOk());
 
@@ -73,8 +73,8 @@ TEST(ReplicationSnapshot, ExcessiveEntityCountFailsBeforeReserve) {
 
 TEST(ReplicationSnapshot, ExcessiveComponentCountFailsBeforeReserve) {
     PacketWriter writer;
-    ASSERT_TRUE(duct::replication::WriteHeader(writer, duct::replication::PacketKind::Snapshot)
-                    .IsOk());
+    ASSERT_TRUE(
+        duct::replication::WriteHeader(writer, duct::replication::PacketKind::Snapshot).IsOk());
     ASSERT_TRUE(writer.WriteU64(1).IsOk());
     ASSERT_TRUE(writer.WriteU32(1).IsOk());
     ASSERT_TRUE(duct::replication::WriteNetworkEntityId(writer, NetworkEntityId{7}).IsOk());

@@ -18,8 +18,7 @@ using duct::replication::DecodeValue;
 using duct::replication::EncodeValue;
 using duct::replication::GetWireSize;
 
-template <typename T>
-auto StorageFor(const T& value) -> std::array<std::byte, sizeof(T)> {
+template <typename T> auto StorageFor(const T& value) -> std::array<std::byte, sizeof(T)> {
     std::array<std::byte, sizeof(T)> storage{};
     std::memcpy(storage.data(), &value, sizeof(T));
     return storage;

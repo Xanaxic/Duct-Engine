@@ -375,9 +375,8 @@ struct DecodedLayout {
                     ErrorCode::InvalidData,
                     "DGUI scoped dock node bindings are invalid or duplicated");
             }
-            decoded.nodes.push_back(
-                {.nativeNode = nativeNode.Unwrap(),
-                 .semanticNode = DockSemanticNodeId{semanticNode.Unwrap()}});
+            decoded.nodes.push_back({.nativeNode = nativeNode.Unwrap(),
+                                     .semanticNode = DockSemanticNodeId{semanticNode.Unwrap()}});
             continue;
         }
         if (line->starts_with(kPanePrefix)) {
@@ -540,7 +539,7 @@ auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     }
     payload << kIniSizePrefix << ini.Unwrap().size() << '\n' << ini.Unwrap();
     ScopedDockLayoutBlob blob{.hostStableId = std::string(desc.hostStableId),
-                                  .nativePayload = payload.str()};
+                              .nativePayload = payload.str()};
     auto valid = ValidateScopedDockLayoutBlob(blob);
     if (valid.IsErr()) {
         return Result<ScopedDockLayoutBlob>::Err(std::move(valid).TakeError());

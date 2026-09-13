@@ -138,8 +138,8 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
             ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
             auto frame = std::move(frameResult).Unwrap();
             const duct::dgui::Rect rect{{pointerX, 80.0F}, {pointerX + 60.0F, 100.0F}};
-            auto previewResult = duct::dgui::WindowScope::BeginPointerPreview(
-                frame, "test.pointer-preview", rect);
+            auto previewResult =
+                duct::dgui::WindowScope::BeginPointerPreview(frame, "test.pointer-preview", rect);
             ASSERT_TRUE(previewResult.IsOk()) << previewResult.GetError().Message();
             auto preview = std::move(previewResult).Unwrap();
             ASSERT_TRUE(preview.IsVisible());
@@ -182,8 +182,8 @@ TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     const auto* source = ImGui::GetCurrentWindow();
-    auto preview = duct::dgui::WindowScope::BeginPointerPreview(
-        frame, "test.pointer-preview", {{10.0F, 20.0F}, {10.0F, 40.0F}});
+    auto preview = duct::dgui::WindowScope::BeginPointerPreview(frame, "test.pointer-preview",
+                                                                {{10.0F, 20.0F}, {10.0F, 40.0F}});
     ASSERT_TRUE(preview.IsErr());
     EXPECT_EQ(preview.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(ImGui::GetCurrentWindow(), source);

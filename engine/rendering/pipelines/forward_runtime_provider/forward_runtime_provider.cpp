@@ -151,13 +151,11 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
         return render_pipeline_forward::kRenderPipelineId;
     }
 
-    [[nodiscard]] auto Descriptor() const noexcept
-        -> const render::RegistryDescriptor& override {
+    [[nodiscard]] auto Descriptor() const noexcept -> const render::RegistryDescriptor& override {
         return descriptor_;
     }
 
-    [[nodiscard]] auto
-    Create(const render_runtime::PipelineCreateRequest& request) const
+    [[nodiscard]] auto Create(const render_runtime::PipelineCreateRequest& request) const
         -> Result<render_runtime::PipelineCreation> override {
         if (request.pipelineId != render_pipeline_forward::kRenderPipelineId) {
             return Result<render_runtime::PipelineCreation>::Err(
@@ -194,11 +192,10 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
                 "ForwardRenderRuntimeProvider pipeline did not expose ForwardRuntimeControls",
                 duct::ErrorSubsystem::Rendering);
         }
-        return Result<render_runtime::PipelineCreation>::Ok(
-            render_runtime::PipelineCreation{
-                .instance = std::move(baseInstance),
-                .controls = std::make_unique<ForwardRuntimeControlAdapter>(*controls),
-            });
+        return Result<render_runtime::PipelineCreation>::Ok(render_runtime::PipelineCreation{
+            .instance = std::move(baseInstance),
+            .controls = std::make_unique<ForwardRuntimeControlAdapter>(*controls),
+        });
     }
 
   private:
@@ -207,8 +204,7 @@ class ForwardRuntimeProvider final : public render_runtime::PipelineProvider {
 
 } // namespace
 
-auto CreateForwardRuntimeProvider()
-    -> std::unique_ptr<render_runtime::PipelineProvider> {
+auto CreateForwardRuntimeProvider() -> std::unique_ptr<render_runtime::PipelineProvider> {
     return std::make_unique<ForwardRuntimeProvider>();
 }
 

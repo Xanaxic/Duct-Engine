@@ -95,8 +95,8 @@ TEST(TransformUtils, ParentedWithScaleRoundTrip) {
     local.rotation = Quat::FromEuler(0.5F, 0.0F, 0.5F);
     local.scale = {1.0F, 2.0F, 1.0F};
 
-    auto decompResult = DecomposeWorldMatrixToLocal(ComposeWorldMatrix(local, parentWorld),
-                                                    parentWorld);
+    auto decompResult =
+        DecomposeWorldMatrixToLocal(ComposeWorldMatrix(local, parentWorld), parentWorld);
     ASSERT_TRUE(decompResult.IsOk()) << decompResult.GetError().Message();
 
     EXPECT_TRUE(TransformNear(decompResult.Unwrap(), local))

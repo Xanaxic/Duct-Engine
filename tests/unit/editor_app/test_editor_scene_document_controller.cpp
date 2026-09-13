@@ -55,16 +55,15 @@ struct ControllerHarness {
     ControllerHarness() { sceneEdit.emplace(editContext, interaction, selectionController); }
 
     [[nodiscard]] auto Controller() -> duct::editor::SceneDocumentController {
-        return duct::editor::SceneDocumentController(
-            duct::editor::SceneDocumentControllerDesc{
-                .documents = &documents,
-                .sceneWorld = &sceneWorld,
-                .serializer = &serializer,
-                .commandStack = &commandStack,
-                .sceneEdit = &*sceneEdit,
-                .binding = &binding,
-                .projectSession = &projectSession,
-            });
+        return duct::editor::SceneDocumentController(duct::editor::SceneDocumentControllerDesc{
+            .documents = &documents,
+            .sceneWorld = &sceneWorld,
+            .serializer = &serializer,
+            .commandStack = &commandStack,
+            .sceneEdit = &*sceneEdit,
+            .binding = &binding,
+            .projectSession = &projectSession,
+        });
     }
 
     void SetProject(std::filesystem::path projectRoot, std::filesystem::path contentRoot) {
@@ -84,7 +83,8 @@ struct ControllerHarness {
         auto doc = duct::editor::SceneDocument::Create(
             duct::editor::SceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
             serializer, commandStack, ProjectContentRoot(), 41, requiresInitialSave,
-            projectSession.HasProject() ? std::optional{projectSession.project->projectRoot} : std::nullopt);
+            projectSession.HasProject() ? std::optional{projectSession.project->projectRoot}
+                                        : std::nullopt);
         EXPECT_TRUE(doc.IsOk()) << doc.GetError().Message();
         auto handle = documents.Register(std::move(doc).Unwrap());
         EXPECT_TRUE(handle.IsOk()) << handle.GetError().Message();

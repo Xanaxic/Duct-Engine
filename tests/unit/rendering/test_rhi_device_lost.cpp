@@ -50,9 +50,8 @@ TEST(RhiDeviceLost, UnregisteredObserverIsNotNotified) {
     duct::rhi::DeviceLostObserverRegistry registry;
     bool called = false;
 
-    auto observer = registry.Register([&called](const duct::rhi::DeviceLostInfo&) {
-        called = true;
-    });
+    auto observer =
+        registry.Register([&called](const duct::rhi::DeviceLostInfo&) { called = true; });
     ASSERT_TRUE(observer.IsOk());
 
     registry.Unregister(observer.Unwrap());
@@ -99,13 +98,13 @@ TEST(RhiDeviceLost, LateObserverCanRegisterNestedObserverWithoutDuplicateNotify)
         .message = "lost before registration",
     });
 
-    auto first = registry.Register([&registry, &firstCalls, &nestedCalls](
-                                       const duct::rhi::DeviceLostInfo&) {
-        ++firstCalls;
-        auto nested = registry.Register(
-            [&nestedCalls](const duct::rhi::DeviceLostInfo&) { ++nestedCalls; });
-        ASSERT_TRUE(nested.IsOk());
-    });
+    auto first =
+        registry.Register([&registry, &firstCalls, &nestedCalls](const duct::rhi::DeviceLostInfo&) {
+            ++firstCalls;
+            auto nested = registry.Register(
+                [&nestedCalls](const duct::rhi::DeviceLostInfo&) { ++nestedCalls; });
+            ASSERT_TRUE(nested.IsOk());
+        });
 
     ASSERT_TRUE(first.IsOk());
     registry.NotifyOnce(duct::rhi::DeviceLostInfo{
@@ -122,14 +121,13 @@ TEST(RhiDeviceLost, ObserverMayUnregisterDuringNotification) {
     duct::rhi::DeviceLostObserverId firstId{};
     std::string notifications;
 
-    auto first = registry.Register([&registry, &firstId, &notifications](
-                                       const duct::rhi::DeviceLostInfo&) {
-        notifications += "A";
-        registry.Unregister(firstId);
-    });
-    auto second = registry.Register([&notifications](const duct::rhi::DeviceLostInfo&) {
-        notifications += "B";
-    });
+    auto first =
+        registry.Register([&registry, &firstId, &notifications](const duct::rhi::DeviceLostInfo&) {
+            notifications += "A";
+            registry.Unregister(firstId);
+        });
+    auto second = registry.Register(
+        [&notifications](const duct::rhi::DeviceLostInfo&) { notifications += "B"; });
 
     ASSERT_TRUE(first.IsOk());
     ASSERT_TRUE(second.IsOk());

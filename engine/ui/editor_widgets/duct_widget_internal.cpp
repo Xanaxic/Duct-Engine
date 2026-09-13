@@ -76,8 +76,8 @@ auto ValidateIconRole(const dgui::Context& context, ui_theme::EditorIconRole rol
     return Result<void>::Ok();
 }
 
-auto ValidateAction(const dgui::Context& context, const WidgetActionDesc& action,
-                    const char* owner) -> Result<void> {
+auto ValidateAction(const dgui::Context& context, const WidgetActionDesc& action, const char* owner)
+    -> Result<void> {
     if (!IsValid(action.actionId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(owner) + " action requires a non-zero action id",
@@ -122,8 +122,7 @@ auto MeasureActionButtonWidth(const dgui::Context& context, const WidgetActionDe
     return Result<float>::Ok(textWidth + iconWidth + contentGap + pad * 2.0F);
 }
 
-[[nodiscard]] auto ToDguiVariant(ActionSemantics semantics) noexcept
-    -> dgui::ButtonVariant {
+[[nodiscard]] auto ToDguiVariant(ActionSemantics semantics) noexcept -> dgui::ButtonVariant {
     switch (semantics.effect) {
     case ActionEffect::DestructiveEntry:
         return dgui::ButtonVariant::Danger;
@@ -170,8 +169,8 @@ auto DrawActionButton(const dgui::Context& context, const WidgetActionDesc& acti
 
 auto DrawProjectManagerSelectableChrome(const dgui::Context& context, dgui::Canvas& canvas,
                                         const dgui::Rect& rect,
-                                        const dgui::InteractionResult& interaction,
-                                        bool selected, float scale) -> Result<void> {
+                                        const dgui::InteractionResult& interaction, bool selected,
+                                        float scale) -> Result<void> {
     DUCT_TRY_ASSIGN(const auto raised, ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
     DUCT_TRY_ASSIGN(const auto raisedHover,
                     ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));

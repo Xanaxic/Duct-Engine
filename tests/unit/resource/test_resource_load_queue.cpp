@@ -13,10 +13,10 @@
 #include <vector>
 
 using duct::resource::AssetRegistry;
-using duct::resource::RawData;
 using duct::resource::LoadQueue;
 using duct::resource::LoadState;
 using duct::resource::LoadTicket;
+using duct::resource::RawData;
 using duct::resource::Registry;
 
 // Helpers

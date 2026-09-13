@@ -43,17 +43,15 @@ class ISupplementalPresentationPath {
     [[nodiscard]] virtual auto CollectPresentationTargets(EngineContext& engine)
         -> Result<std::vector<rhi::PresentationTargetHandle>> = 0;
 
-    [[nodiscard]] virtual auto
-    OnSupplementalFrameOutcome(EngineContext& engine,
-                                          const SupplementalFrameOutcome& result)
+    [[nodiscard]] virtual auto OnSupplementalFrameOutcome(EngineContext& engine,
+                                                          const SupplementalFrameOutcome& result)
         -> Result<void> = 0;
 
     // Called by the Application only after the frame transaction has ended command recording,
     // consumed or aborted its presentation batch, and retired or aborted its lifecycle token.
     // Supplemental owners may authorize a blocking WSI retirement drain here when polling alone
     // cannot complete a pending Window/presentation-target retirement.
-    [[nodiscard]] virtual auto
-    ServiceSupplementalRetirements(EngineContext& engine)
+    [[nodiscard]] virtual auto ServiceSupplementalRetirements(EngineContext& engine)
         -> Result<void> = 0;
 };
 

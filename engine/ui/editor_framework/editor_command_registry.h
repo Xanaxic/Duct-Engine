@@ -66,14 +66,12 @@ class CommandRegistry {
 
     CommandRegistry(const CommandRegistry&) = delete;
     auto operator=(const CommandRegistry&) -> CommandRegistry& = delete;
-    CommandRegistry(
-        CommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
+    CommandRegistry(CommandRegistry&&) noexcept; // defined in .cpp (Impl incomplete here)
     auto operator=(CommandRegistry&&) noexcept -> CommandRegistry&; // defined in .cpp
 
     /// Register a command + handler. Duplicate stableName or non-empty defaultActionName
     /// returns Err.
-    [[nodiscard]] auto Register(CommandDesc desc,
-                                std::unique_ptr<ICommandHandler> handler)
+    [[nodiscard]] auto Register(CommandDesc desc, std::unique_ptr<ICommandHandler> handler)
         -> Result<CommandId>;
 
     /// Resolve a stable name to its handle. Unknown name returns Err.

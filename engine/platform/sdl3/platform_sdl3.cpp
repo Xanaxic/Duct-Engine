@@ -1155,10 +1155,9 @@ auto Platform::PollEvents() -> Result<void> {
                 }
                 auto& record = recordResult.Unwrap().get();
                 auto& policy = record.resizePolicy;
-                const auto action =
-                    policy.Observe(detail::SdlResizeSignal::SizeChanged,
-                                   detail::SdlResizeEventPolicy::Clock::now(),
-                                   IsPrimaryPointerButtonPressed(record.window));
+                const auto action = policy.Observe(detail::SdlResizeSignal::SizeChanged,
+                                                   detail::SdlResizeEventPolicy::Clock::now(),
+                                                   IsPrimaryPointerButtonPressed(record.window));
                 if (action == detail::SdlResizeAction::BeginInteractive) {
                     Event resizeBegin{};
                     resizeBegin.type = EventType::WindowInteractiveResizeBegin;

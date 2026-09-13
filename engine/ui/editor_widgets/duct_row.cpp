@@ -38,8 +38,8 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
                                  "Row requires finite primary action geometry within its row",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != RowKind::Tree && desc.kind != RowKind::Property &&
-        desc.kind != RowKind::Log && desc.kind != RowKind::ProjectManagerProject) {
+    if (desc.kind != RowKind::Tree && desc.kind != RowKind::Property && desc.kind != RowKind::Log &&
+        desc.kind != RowKind::ProjectManagerProject) {
         return Result<void>::Err(ErrorCode::InvalidData, "Row kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -64,8 +64,8 @@ auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc
     DUCT_TRY(detail::ValidateContext(context, "Row"));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<RowResult>::Err(ErrorCode::InvalidData,
-                                          "Row requires a canvas from the active DGUI frame",
-                                          ErrorSubsystem::Editor);
+                                      "Row requires a canvas from the active DGUI frame",
+                                      ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto interaction,

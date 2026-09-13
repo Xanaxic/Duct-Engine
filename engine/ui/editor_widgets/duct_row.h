@@ -44,7 +44,7 @@ struct RowResult {
 /// field hit area. Log rows preserve their existing alternating and hover fill alpha while their
 /// surfaces retain severity rails, text, and expanded details. Catalog Row is pending, so this
 /// recipe preserves the existing product pixels.
-[[nodiscard]] auto Row(const dgui::Context& context, dgui::Canvas& canvas,
-                           const RowDesc& desc) -> Result<RowResult>;
+[[nodiscard]] auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc)
+    -> Result<RowResult>;
 
 } // namespace duct::editor_widgets

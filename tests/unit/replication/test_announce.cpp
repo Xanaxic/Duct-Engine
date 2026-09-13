@@ -1,6 +1,6 @@
-#include "engine/replication/announce.h"
 #include "engine/ecs/world.h"
 #include "engine/networking/packet_writer.h"
+#include "engine/replication/announce.h"
 #include "engine/replication/replication_wire.h"
 
 #include <gtest/gtest.h>
@@ -16,8 +16,8 @@ using duct::replication::IdMap;
 
 TEST(ReplicationAnnounce, EncodeDecodeRoundTripAndGoldenBytes) {
     const AnnounceEntry entry{.networkId = NetworkEntityId{0x11223344U},
-                              .sceneId = SceneEntityId{0x0102030405060708ULL,
-                                                       0x1112131415161718ULL}};
+                              .sceneId =
+                                  SceneEntityId{0x0102030405060708ULL, 0x1112131415161718ULL}};
     auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
     ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
 
@@ -90,8 +90,8 @@ TEST(ReplicationAnnounce, ApplyIsAtomicWhenLaterEntryFails) {
 
 TEST(ReplicationAnnounce, ExcessiveEntryCountFailsBeforeReserve) {
     PacketWriter writer;
-    ASSERT_TRUE(duct::replication::WriteHeader(writer, duct::replication::PacketKind::Announce)
-                    .IsOk());
+    ASSERT_TRUE(
+        duct::replication::WriteHeader(writer, duct::replication::PacketKind::Announce).IsOk());
     ASSERT_TRUE(writer.WriteU32(std::numeric_limits<std::uint32_t>::max()).IsOk());
 
     auto result = duct::replication::DecodeAnnounce(writer.Bytes());

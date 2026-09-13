@@ -23,12 +23,9 @@ inline constexpr std::array kBottomStripCoverages{
     BottomStripCoverage::Full,
 };
 
-[[nodiscard]] constexpr auto IsBottomStripCoverage(BottomStripCoverage coverage) noexcept
-    -> bool {
-    return coverage == BottomStripCoverage::Main ||
-           coverage == BottomStripCoverage::LeftAndMain ||
-           coverage == BottomStripCoverage::MainAndRight ||
-           coverage == BottomStripCoverage::Full;
+[[nodiscard]] constexpr auto IsBottomStripCoverage(BottomStripCoverage coverage) noexcept -> bool {
+    return coverage == BottomStripCoverage::Main || coverage == BottomStripCoverage::LeftAndMain ||
+           coverage == BottomStripCoverage::MainAndRight || coverage == BottomStripCoverage::Full;
 }
 
 struct SceneWorkspaceBottomStrip {

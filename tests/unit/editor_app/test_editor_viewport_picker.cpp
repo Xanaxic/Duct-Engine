@@ -47,8 +47,8 @@ namespace duct::editor {
 namespace {
 
 using resource::MeshResource;
-using resource::Traits;
 using resource::StaticMeshVertex;
+using resource::Traits;
 
 [[nodiscard]] auto MakeUnitCubeMesh() -> MeshResource {
     const math::float3 normal{0.0F, 1.0F, 0.0F};
@@ -146,41 +146,41 @@ struct PickerScene {
 
 TEST(EditorViewportLmbOwner, ModalDisablesViewportPointer) {
     EXPECT_EQ(ResolveViewportLmbOwner({.interactionEnabled = false,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::None);
 }
 
 TEST(EditorViewportLmbOwner, GizmoUsingBeatsPicking) {
     EXPECT_EQ(ResolveViewportLmbOwner({.gizmoUsing = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Gizmo);
 }
 
 TEST(EditorViewportLmbOwner, GizmoHoverBeatsPicking) {
     EXPECT_EQ(ResolveViewportLmbOwner({.gizmoHovered = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Gizmo);
 }
 
 TEST(EditorViewportLmbOwner, NavigationCaptureBlocksSceneClick) {
     EXPECT_EQ(ResolveViewportLmbOwner({.navigationCaptured = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Navigation);
 }
 
 TEST(EditorViewportLmbOwner, CreateToolClaimsClickWithoutPicking) {
     EXPECT_EQ(ResolveViewportLmbOwner({.createToolActive = true,
-                                             .pickToolActive = false,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = false,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Create);
 }
 
@@ -192,35 +192,35 @@ TEST(EditorViewportLmbOwner, SelectToolClickOwnsPicker) {
 
 TEST(EditorViewportLmbOwner, ChromeClickBeatsPicking) {
     EXPECT_EQ(ResolveViewportLmbOwner({.chromeClaimed = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Chrome);
 }
 
 TEST(EditorViewportLmbOwner, GizmoUsingBeatsChrome) {
     EXPECT_EQ(ResolveViewportLmbOwner({.gizmoUsing = true,
-                                             .chromeClaimed = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .chromeClaimed = true,
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Gizmo);
 }
 
 TEST(EditorViewportLmbOwner, ChromeClickBeatsGizmoHover) {
     EXPECT_EQ(ResolveViewportLmbOwner({.gizmoHovered = true,
-                                             .chromeClaimed = true,
-                                             .pickToolActive = true,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .chromeClaimed = true,
+                                       .pickToolActive = true,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::Chrome);
 }
 
 TEST(EditorViewportLmbOwner, UnavailablePreviewDoesNotPick) {
     EXPECT_EQ(ResolveViewportLmbOwner({.pickToolActive = true,
-                                             .scenePreviewAvailable = false,
-                                             .primaryPointerPressed = true,
-                                             .pointerInImage = true}),
+                                       .scenePreviewAvailable = false,
+                                       .primaryPointerPressed = true,
+                                       .pointerInImage = true}),
               ViewportLmbOwner::None);
 }
 
@@ -378,8 +378,8 @@ TEST(EditorViewportPicker, BehindCameraMeshIsNotAHit) {
 class EditorViewportPointerSelectionTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        auto engineResources = app::InitializeEngineResources(
-            assets_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
+        auto engineResources =
+            app::InitializeEngineResources(assets_, vfs_, DUCT_ENGINE_RESOURCE_DIR);
         ASSERT_TRUE(engineResources.IsOk()) << engineResources.GetError().Message();
         engine_.assetRegistry = &assets_;
         engine_.resourceRegistry = &resources_;
@@ -420,12 +420,12 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
 
     [[nodiscard]] auto PointerForWorld(const dgui::Rect& imageRect, float dpiScale,
                                        math::float3 worldPosition) const -> dgui::Vec2 {
-        auto renderSizeResult = ViewportController::MakeRenderSize(
-            imageRect.Width(), imageRect.Height(), dpiScale);
+        auto renderSizeResult =
+            ViewportController::MakeRenderSize(imageRect.Width(), imageRect.Height(), dpiScale);
         EXPECT_TRUE(renderSizeResult.IsOk()) << renderSizeResult.GetError().Message();
         const auto renderSize = renderSizeResult.Unwrap();
-        auto viewResult = BuildSceneCameraView(session_.Viewport().Camera(), renderSize.width,
-                                                     renderSize.height);
+        auto viewResult =
+            BuildSceneCameraView(session_.Viewport().Camera(), renderSize.width, renderSize.height);
         EXPECT_TRUE(viewResult.IsOk()) << viewResult.GetError().Message();
         const auto view = viewResult.Unwrap();
         auto screenResult = math::TryProjectWorldToScreen(worldPosition, view.viewProjectionMatrix,
@@ -492,8 +492,7 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
     SpawnCube();
     platform::Input platformInput;
     platformInput.BeginFrame();
-    auto resolved = session_.ResolveInput(
-        platformInput, {.navigationCaptured = true}, true, false);
+    auto resolved = session_.ResolveInput(platformInput, {.navigationCaptured = true}, true, false);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
@@ -639,8 +638,7 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
 
 TEST_F(EditorViewportPointerSelectionTest, DpiScaleAndRectOffsetSelectTheSameMesh) {
     const auto entity = SpawnCube();
-    const dgui::Rect offsetRect{.min = {.x = 40.0F, .y = 80.0F},
-                                    .max = {.x = 680.0F, .y = 560.0F}};
+    const dgui::Rect offsetRect{.min = {.x = 40.0F, .y = 80.0F}, .max = {.x = 680.0F, .y = 560.0F}};
     constexpr float kDpi = 1.25F;
     const auto pointer = PointerForWorld(offsetRect, kDpi, {});
     const dgui::InputState input{

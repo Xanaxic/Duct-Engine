@@ -35,8 +35,7 @@ UiFrameSession::UiFrameSession(UiFrameSession&& other) noexcept
     other.active_ = false;
 }
 
-auto UiFrameSession::operator=(UiFrameSession&& other) noexcept
-    -> UiFrameSession& {
+auto UiFrameSession::operator=(UiFrameSession&& other) noexcept -> UiFrameSession& {
     if (this == &other) {
         return *this;
     }
@@ -61,8 +60,8 @@ auto UiFrameSession::operator=(UiFrameSession&& other) noexcept
 }
 
 auto UiFrameSession::Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
-                                 platform::Window& window, dgui::Runtime& dguiRuntime,
-                                 ui_runtime::Runtime& uiRuntime, float deltaSeconds)
+                           platform::Window& window, dgui::Runtime& dguiRuntime,
+                           ui_runtime::Runtime& uiRuntime, float deltaSeconds)
     -> Result<UiFrameSession> {
     auto begun = backend.BeginFrame(window, deltaSeconds);
     if (begun.IsErr()) {
@@ -154,8 +153,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
         dguiRuntime_ = nullptr;
         hostToken_ = ui_runtime::HostFrameToken{};
         dguiFrame_.reset();
-        return Result<imgui_backend::FinalizedFrameToken>::Err(
-            std::move(ended).TakeError());
+        return Result<imgui_backend::FinalizedFrameToken>::Err(std::move(ended).TakeError());
     }
     active_ = false;
     owner_ = nullptr;

@@ -26,8 +26,7 @@ namespace duct::editor {
 
 namespace {
 
-[[nodiscard]] auto ContainsImagePoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept
-    -> bool {
+[[nodiscard]] auto ContainsImagePoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(rect.min.x) &&
            std::isfinite(rect.min.y) && std::isfinite(rect.max.x) && std::isfinite(rect.max.y) &&
            point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y &&
@@ -116,8 +115,7 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
 
 } // namespace
 
-auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept
-    -> ViewportLmbOwner {
+auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept -> ViewportLmbOwner {
     if (!facts.interactionEnabled) {
         return ViewportLmbOwner::None;
     }

@@ -44,11 +44,9 @@ class LayoutScale final {
 [[nodiscard]] auto MakeScaleEnvironment(float framebufferScale, float userScale)
     -> Result<ScaleEnvironment>;
 
-[[nodiscard]] auto ValidateScaleEnvironment(const ScaleEnvironment& environment)
-    -> Result<void>;
+[[nodiscard]] auto ValidateScaleEnvironment(const ScaleEnvironment& environment) -> Result<void>;
 
-[[nodiscard]] auto ResolveLayoutScale(const ScaleEnvironment& environment)
-    -> Result<LayoutScale>;
+[[nodiscard]] auto ResolveLayoutScale(const ScaleEnvironment& environment) -> Result<LayoutScale>;
 
 [[nodiscard]] auto ResolveLayoutScale(UserScale scale) -> Result<LayoutScale>;
 

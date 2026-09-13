@@ -28,7 +28,6 @@ struct InspectorIntentRouteDesc {
     const editor_framework::ReflectionContext* reflection = nullptr;
 };
 
-[[nodiscard]] auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc)
-    -> Result<void>;
+[[nodiscard]] auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>;
 
 } // namespace duct::editor

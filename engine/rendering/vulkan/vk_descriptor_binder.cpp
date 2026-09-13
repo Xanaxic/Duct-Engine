@@ -4,8 +4,8 @@
 #include "vk_sampler.h"
 #include "vk_texture.h"
 
-#include "engine/core/log/log.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/log/log.h"
 
 #include <cassert>
 #include <utility>
@@ -231,8 +231,8 @@ auto DescriptorBinder::ValidateBindGroupBinding(
         return Result<VkDescriptorSet>::Err(std::move(layoutEntryResult).TakeError());
     }
 
-    auto compatibility = detail::ValidateBindGroupLayoutSlot(
-        pipelineLayoutSlots, groupIndex, bindGroupEntry.layout);
+    auto compatibility =
+        detail::ValidateBindGroupLayoutSlot(pipelineLayoutSlots, groupIndex, bindGroupEntry.layout);
     if (compatibility.IsErr()) {
         return Result<VkDescriptorSet>::Err(std::move(compatibility).TakeError());
     }

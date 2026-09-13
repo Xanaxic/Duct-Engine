@@ -40,8 +40,7 @@ class OutputLogProjection final {
     [[nodiscard]] auto LatestSequence() const noexcept -> std::uint64_t;
     [[nodiscard]] auto HasChannel(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto ResolveEntry(std::string_view stableId) const -> Result<std::uint64_t>;
-    [[nodiscard]] auto EntryAction(std::uint64_t sequence) const
-        -> Result<OutputLogEntryAction>;
+    [[nodiscard]] auto EntryAction(std::uint64_t sequence) const -> Result<OutputLogEntryAction>;
 
   private:
     friend class OutputLogStore;
@@ -62,7 +61,6 @@ class OutputLogProjection final {
     OutputLogModel model_{};
 };
 
-[[nodiscard]] auto ValidateOutputLogUiState(const OutputLogUiState& state)
-    -> Result<void>;
+[[nodiscard]] auto ValidateOutputLogUiState(const OutputLogUiState& state) -> Result<void>;
 
 } // namespace duct::editor

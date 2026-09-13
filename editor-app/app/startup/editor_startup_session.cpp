@@ -53,8 +53,7 @@ struct StartupGateText final {
     -> Result<std::vector<StartupGateText>> {
     auto catalogValidation = ValidateStartupTextCatalog(productPlan);
     if (catalogValidation.IsErr()) {
-        return Result<std::vector<StartupGateText>>::Err(
-            std::move(catalogValidation).TakeError());
+        return Result<std::vector<StartupGateText>>::Err(std::move(catalogValidation).TakeError());
     }
     if (productPlan.size() > std::numeric_limits<std::uint32_t>::max()) {
         return Result<std::vector<StartupGateText>>::Err(SessionError(
@@ -203,10 +202,9 @@ struct PresentationProgress final {
 
 class StartupPresentationObserver final : public app::IStartupProgressObserver {
   public:
-    StartupPresentationObserver(
-        std::unique_ptr<IStartupPresentation> presentation,
-        std::shared_ptr<StartupProductModelControl> productModel,
-        std::vector<StartupGateText> gateTexts, std::thread::id ownerThread)
+    StartupPresentationObserver(std::unique_ptr<IStartupPresentation> presentation,
+                                std::shared_ptr<StartupProductModelControl> productModel,
+                                std::vector<StartupGateText> gateTexts, std::thread::id ownerThread)
         : presentation_(std::move(presentation)), productModel_(std::move(productModel)),
           gateTexts_(std::move(gateTexts)), ownerThread_(ownerThread) {}
 
@@ -383,8 +381,7 @@ CreateNativePresentation(startup_presentation::SplashSpec visualSpec,
     auto window = startup_presentation::StartupWindow::Create(
         std::move(visualSpec), std::move(initialSnapshot), std::move(eventSink));
     if (window.IsErr()) {
-        return Result<std::unique_ptr<IStartupPresentation>>::Err(
-            std::move(window).TakeError());
+        return Result<std::unique_ptr<IStartupPresentation>>::Err(std::move(window).TakeError());
     }
     try {
         std::unique_ptr<IStartupPresentation> presentation =
@@ -398,10 +395,11 @@ CreateNativePresentation(startup_presentation::SplashSpec visualSpec,
 
 } // namespace
 
-auto StartupSessionFactory::CreateWithFactory(
-    std::vector<app::StartupGateSpec> productPlan,
-    startup_presentation::SplashSpec visualSpec, StartupLaunchSource launchSource,
-    const StartupPresentationFactory& presentationFactory) -> Result<StartupSession> {
+auto StartupSessionFactory::CreateWithFactory(std::vector<app::StartupGateSpec> productPlan,
+                                              startup_presentation::SplashSpec visualSpec,
+                                              StartupLaunchSource launchSource,
+                                              const StartupPresentationFactory& presentationFactory)
+    -> Result<StartupSession> {
     if (!presentationFactory) {
         return Result<StartupSession>::Err(
             SessionError(ErrorCode::InvalidData, "Editor startup presentation factory is empty"));
@@ -417,13 +415,12 @@ auto StartupSessionFactory::CreateWithFactory(
     }
 
     const std::thread::id ownerThread = std::this_thread::get_id();
-    auto productModel =
-        std::make_shared<StartupProductModelControl>(StartupProductModelControl{
-            .brand = "DUCT ENGINE",
-            .action = std::move(action).Unwrap(),
-            .subject = "Resolving project",
-            .version = std::string("DUCT EDITOR ") + core::VersionString(),
-        });
+    auto productModel = std::make_shared<StartupProductModelControl>(StartupProductModelControl{
+        .brand = "DUCT ENGINE",
+        .action = std::move(action).Unwrap(),
+        .subject = "Resolving project",
+        .version = std::string("DUCT EDITOR ") + core::VersionString(),
+    });
     const auto& resolvedGateTexts = gateTexts.Unwrap();
     startup_presentation::SplashSnapshot initialSnapshot{
         .sequence = 0,
@@ -448,8 +445,7 @@ auto StartupSessionFactory::CreateWithFactory(
         presentationDiagnostic.emplace(std::move(presentation).TakeError());
         productModel.reset();
     } else {
-        std::unique_ptr<IStartupPresentation> presentationOwner =
-            std::move(presentation).Unwrap();
+        std::unique_ptr<IStartupPresentation> presentationOwner = std::move(presentation).Unwrap();
         if (presentationOwner == nullptr) {
             return Result<StartupSession>::Err(
                 SessionError(ErrorCode::InvalidState,
@@ -471,28 +467,26 @@ auto StartupSessionFactory::CreateWithFactory(
 
 } // namespace detail
 
-StartupSession::StartupSession(
-    std::shared_ptr<app::StartupTransaction> transaction,
-    std::weak_ptr<detail::StartupProductModelControl> productModel,
-    std::optional<Error> presentationDiagnostic, std::thread::id ownerThread) noexcept
+StartupSession::StartupSession(std::shared_ptr<app::StartupTransaction> transaction,
+                               std::weak_ptr<detail::StartupProductModelControl> productModel,
+                               std::optional<Error> presentationDiagnostic,
+                               std::thread::id ownerThread) noexcept
     : transaction_(std::move(transaction)), productModel_(std::move(productModel)),
       presentationDiagnostic_(std::move(presentationDiagnostic)), ownerThread_(ownerThread) {}
 
 auto StartupSession::Create(std::vector<app::StartupGateSpec> productPlan,
-                                  startup_presentation::SplashSpec visualSpec,
-                                  StartupLaunchSource launchSource)
-    -> Result<StartupSession> {
-    return detail::StartupSessionFactory::CreateWithFactory(
-        std::move(productPlan), std::move(visualSpec), launchSource,
-        detail::CreateNativePresentation);
+                            startup_presentation::SplashSpec visualSpec,
+                            StartupLaunchSource launchSource) -> Result<StartupSession> {
+    return detail::StartupSessionFactory::CreateWithFactory(std::move(productPlan),
+                                                            std::move(visualSpec), launchSource,
+                                                            detail::CreateNativePresentation);
 }
 
 auto StartupSession::ShareTransaction() const -> std::shared_ptr<app::StartupTransaction> {
     return transaction_;
 }
 
-auto StartupSession::UpdateProjectSubject(std::string_view validatedProjectName)
-    -> Result<void> {
+auto StartupSession::UpdateProjectSubject(std::string_view validatedProjectName) -> Result<void> {
     if (std::this_thread::get_id() != ownerThread_) {
         return Result<void>::Err(
             ErrorCode::InvalidState,

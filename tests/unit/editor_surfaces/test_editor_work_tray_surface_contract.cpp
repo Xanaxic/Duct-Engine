@@ -198,8 +198,7 @@ struct OutputLogFixture {
 }
 
 TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
-    const auto layoutScale =
-        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
+    const auto layoutScale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
     auto fitting = ComputeWorkTrayScrollMetrics(180.0F, 180.0F, layoutScale);
     auto overflowing = ComputeWorkTrayScrollMetrics(180.0F, 224.0F, layoutScale);
 
@@ -210,8 +209,7 @@ TEST(EditorWorkTrayLayout, ReservesANonOverlayGutterOnlyForOverflow) {
     EXPECT_TRUE(overflowing.Unwrap().visible);
     EXPECT_FLOAT_EQ(overflowing.Unwrap().gutterWidth, 13.75F);
     EXPECT_FLOAT_EQ(overflowing.Unwrap().maximumOffset, 44.0F);
-    EXPECT_TRUE(
-        ComputeWorkTrayScrollMetrics(0.0F, 10.0F, duct::test::MakeLayoutScale()).IsErr());
+    EXPECT_TRUE(ComputeWorkTrayScrollMetrics(0.0F, 10.0F, duct::test::MakeLayoutScale()).IsErr());
 }
 
 TEST(EditorConsoleContract, RequiresStableUniqueContextsAndTranscriptEntries) {
@@ -236,14 +234,13 @@ TEST(EditorConsoleContract, RequiresStableUniqueContextsAndTranscriptEntries) {
 TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     constexpr std::array channels{OutputLogChannelModel{"all", "All Channels", true},
                                   OutputLogChannelModel{"compiler", "Compiler"}};
-    constexpr std::array entries{
-        OutputLogEntryModel{"shader", "22:41:06", OutputLogSeverity::Error, "compiler",
-                                  "Compiler", "Shader compilation failed", "duct_surface.glsl:128",
-                                  OutputLogEntryAction::OpenSource}};
+    constexpr std::array entries{OutputLogEntryModel{
+        "shader", "22:41:06", OutputLogSeverity::Error, "compiler", "Compiler",
+        "Shader compilation failed", "duct_surface.glsl:128", OutputLogEntryAction::OpenSource}};
     const OutputLogModel valid{.channels = channels,
-                                     .entries = entries,
-                                     .activeChannelId = "all",
-                                     .expandedEntryId = "shader"};
+                               .entries = entries,
+                               .activeChannelId = "all",
+                               .expandedEntryId = "shader"};
     EXPECT_TRUE(ValidateOutputLogModel(valid).IsOk());
 
     auto missingChannel = valid;
@@ -252,23 +249,21 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     auto missingExpansion = valid;
     missingExpansion.expandedEntryId = "missing";
     EXPECT_TRUE(ValidateOutputLogModel(missingExpansion).IsErr());
-    constexpr std::array missingEntryChannel{
-        OutputLogEntryModel{"shader", "22:41:06", OutputLogSeverity::Error, "renderer",
-                                  "Renderer", "Shader compilation failed", "duct_surface.glsl:128",
-                                  OutputLogEntryAction::OpenSource}};
+    constexpr std::array missingEntryChannel{OutputLogEntryModel{
+        "shader", "22:41:06", OutputLogSeverity::Error, "renderer", "Renderer",
+        "Shader compilation failed", "duct_surface.glsl:128", OutputLogEntryAction::OpenSource}};
     auto invalidEntryChannel = valid;
     invalidEntryChannel.entries = missingEntryChannel;
     EXPECT_TRUE(ValidateOutputLogModel(invalidEntryChannel).IsErr());
-    constexpr std::array duplicateAggregate{
-        OutputLogChannelModel{"all", "All Channels", true},
-        OutputLogChannelModel{"everything", "Everything", true},
-        OutputLogChannelModel{"compiler", "Compiler"}};
+    constexpr std::array duplicateAggregate{OutputLogChannelModel{"all", "All Channels", true},
+                                            OutputLogChannelModel{"everything", "Everything", true},
+                                            OutputLogChannelModel{"compiler", "Compiler"}};
     auto invalidAggregate = valid;
     invalidAggregate.channels = duplicateAggregate;
     EXPECT_TRUE(ValidateOutputLogModel(invalidAggregate).IsErr());
     constexpr std::array nonSourceEntries{
-        OutputLogEntryModel{"script", "22:41:06", OutputLogSeverity::Warning,
-                                  "compiler", "Compiler", "Deprecated API used", "script.lua:14"}};
+        OutputLogEntryModel{"script", "22:41:06", OutputLogSeverity::Warning, "compiler",
+                            "Compiler", "Deprecated API used", "script.lua:14"}};
     auto invalidExpansionTarget = valid;
     invalidExpansionTarget.entries = nonSourceEntries;
     invalidExpansionTarget.expandedEntryId = "script";
@@ -284,13 +279,11 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
 
 TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisible) {
     const OutputLogCounts counts{.errors = 12, .warnings = 7, .messages = 31};
-    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Error, counts),
-              "Error 12");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Error, counts), "Error 12");
     EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Warning, counts),
               "Warning 7");
     EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Info, counts), "Info");
-    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Debug, counts),
-              "Debug");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Debug, counts), "Debug");
 
     constexpr std::string_view diagnostic =
         "[Rendering/InvalidState] resource state mismatch @ frame_graph.cpp:42\n"
@@ -301,8 +294,8 @@ TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisi
 }
 
 TEST(EditorOutputLogPresentation, VisibleRowWindowCoversTheViewportPlusOverscan) {
-    const auto window = detail::ResolveOutputLogVisibleRowWindow(
-        4096, std::nullopt, 27.0F, 51.0F, 27.0F * 100.0F, 27.0F * 10.0F, 1);
+    const auto window = detail::ResolveOutputLogVisibleRowWindow(4096, std::nullopt, 27.0F, 51.0F,
+                                                                 27.0F * 100.0F, 27.0F * 10.0F, 1);
     EXPECT_EQ(window.first, 99U);
     EXPECT_EQ(window.last, 111U);
     EXPECT_LT(window.last - window.first, 4096U);
@@ -383,8 +376,7 @@ TEST(EditorConsoleInteraction, ContextDropdownOpensWithoutCyclingAndCommitsChose
 
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     ASSERT_EQ(selected.Unwrap().intents.size(), 1U);
-    const auto* context =
-        std::get_if<SetConsoleContextIntent>(&selected.Unwrap().intents.front());
+    const auto* context = std::get_if<SetConsoleContextIntent>(&selected.Unwrap().intents.front());
     ASSERT_NE(context, nullptr);
     EXPECT_EQ(context->stableId, "game");
 }

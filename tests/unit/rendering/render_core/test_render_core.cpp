@@ -13,8 +13,7 @@ namespace {
 using namespace duct;
 using namespace duct::render;
 
-[[nodiscard]] auto MakeOutput(OutputKind kind = OutputKind::Swapchain)
-    -> OutputDesc {
+[[nodiscard]] auto MakeOutput(OutputKind kind = OutputKind::Swapchain) -> OutputDesc {
     OutputDesc output;
     output.outputId = OutputId{"main"};
     output.surfaceId = SurfaceId{"surface"};
@@ -25,8 +24,7 @@ using namespace duct::render;
     return output;
 }
 
-[[nodiscard]] auto MakeOutputSet(OutputKind kind = OutputKind::Swapchain)
-    -> OutputSetDesc {
+[[nodiscard]] auto MakeOutputSet(OutputKind kind = OutputKind::Swapchain) -> OutputSetDesc {
     OutputSetDesc outputSet;
     outputSet.outputs.push_back(MakeOutput(kind));
     return outputSet;
@@ -79,8 +77,7 @@ class RecordingRetirementWaiter final : public IFrameRetirementWaiter {
 
 class FrontierRecordingSubscriber final : public IFrameRetirementSubscriber {
   public:
-    explicit FrontierRecordingSubscriber(const FrameLifecycle& lifecycle)
-        : lifecycle_(lifecycle) {}
+    explicit FrontierRecordingSubscriber(const FrameLifecycle& lifecycle) : lifecycle_(lifecycle) {}
 
     void OnFrameSlotRetired(FrameSlot, FrameSerial serial) override {
         observedSerials.push_back(serial.value);
@@ -183,8 +180,7 @@ TEST(RenderCoreOutput, ViewportPolicyAndXRViewArrayAreValidated) {
     OutputDesc xr = MakeOutput(OutputKind::XRViewArray);
     xr.surfaceId = SurfaceId{};
     xr.viewArray.requiresMultiview = true;
-    xr.viewArray.views = {ViewDesc{ViewportId{"left"}},
-                          ViewDesc{ViewportId{"right"}}};
+    xr.viewArray.views = {ViewDesc{ViewportId{"left"}}, ViewDesc{ViewportId{"right"}}};
     EXPECT_TRUE(ValidateOutput(xr, &xrCapabilities).IsOk());
 
     xr.viewArray.views.resize(1);
@@ -192,8 +188,7 @@ TEST(RenderCoreOutput, ViewportPolicyAndXRViewArrayAreValidated) {
 
     OutputDesc nonXr = MakeOutput(OutputKind::ViewportTexture);
     nonXr.surfaceId = SurfaceId{};
-    nonXr.viewArray.views = {ViewDesc{ViewportId{"left"}},
-                             ViewDesc{ViewportId{"right"}}};
+    nonXr.viewArray.views = {ViewDesc{ViewportId{"left"}}, ViewDesc{ViewportId{"right"}}};
     EXPECT_TRUE(ValidateOutput(nonXr, nullptr).IsErr());
 }
 
@@ -620,9 +615,8 @@ TEST(RenderCoreRegistry, RejectsDuplicatesVersionMismatchAndMissingPluginIdentit
     ASSERT_TRUE(registry.Register(descriptor).IsOk());
     EXPECT_TRUE(registry.Register(descriptor).IsErr());
     ASSERT_TRUE(registry.Find(RegistryEntryId{"pipeline.scene"}).IsOk());
-    EXPECT_EQ(
-        registry.Find(RegistryEntryId{"pipeline.scene"}).Unwrap().get().declaringPluginId,
-        "builtin");
+    EXPECT_EQ(registry.Find(RegistryEntryId{"pipeline.scene"}).Unwrap().get().declaringPluginId,
+              "builtin");
 
     RegistryDescriptor badVersion = descriptor;
     badVersion.entryId = RegistryEntryId{"pipeline.bad_version"};
@@ -789,8 +783,8 @@ TEST(RenderCoreSnapshot, EditorCompositeOrderAndSnapshotImmutabilityAreExplicit)
 
     OutputSetDesc outputSet = MakeOutputSet(OutputKind::ViewportTexture);
     outputSet.outputs[0].surfaceId = SurfaceId{};
-    auto snapshot = CreateFrameSnapshot(FrameKind::SceneWithUiComposite,
-                                              FrameSerial{77}, outputSet, 0.016, 0.5);
+    auto snapshot = CreateFrameSnapshot(FrameKind::SceneWithUiComposite, FrameSerial{77}, outputSet,
+                                        0.016, 0.5);
     ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetError().Message();
 
     outputSet.outputs[0].extent.width = 64;

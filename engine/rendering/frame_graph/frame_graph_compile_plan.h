@@ -446,24 +446,19 @@ struct CompilePlan {
 
 [[nodiscard]] auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState;
 [[nodiscard]] auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState;
-[[nodiscard]] auto BuildDebugDump(const CompilePlan& plan,
-                                            const std::string& failureReason = {})
+[[nodiscard]] auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason = {})
     -> DebugDump;
 
-[[nodiscard]] auto BuildCompilePlan(const Builder& builder)
-    -> Result<CompilePlan>;
+[[nodiscard]] auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan>;
 [[nodiscard]] auto FindResourceRecord(CompilePlan& plan, ResourceHandle resource)
     -> ResourceRecord*;
 [[nodiscard]] auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource)
     -> const ResourceRecord*;
 
 [[nodiscard]] auto GetReads(const PassRecord& pass) -> std::vector<ResourceUse>;
-[[nodiscard]] auto GetWrites(const PassRecord& pass)
-    -> std::vector<ResourceUse>;
-[[nodiscard]] auto GetColorAttachments(const PassRecord& pass)
-    -> std::vector<ResourceUse>;
-[[nodiscard]] auto GetDepthAttachments(const PassRecord& pass)
-    -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetWrites(const PassRecord& pass) -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetColorAttachments(const PassRecord& pass) -> std::vector<ResourceUse>;
+[[nodiscard]] auto GetDepthAttachments(const PassRecord& pass) -> std::vector<ResourceUse>;
 // Query resource uses in the live execution plan. Culled passes are intentionally ignored so
 // post-cull lifetime and physicalization decisions cannot be extended by dead work.
 [[nodiscard]] auto FindFirstUse(const CompilePlan& plan, ResourceHandle resource)

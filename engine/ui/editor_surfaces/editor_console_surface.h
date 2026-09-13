@@ -64,9 +64,8 @@ struct SetConsoleScrollIntent {
 };
 
 using ConsoleIntent =
-    std::variant<SetConsoleContextIntent, ClearConsoleIntent,
-                 SetConsolePausedIntent, SetConsoleWrapIntent,
-                 SetConsoleSearchIntent, SetConsoleDraftIntent,
+    std::variant<SetConsoleContextIntent, ClearConsoleIntent, SetConsolePausedIntent,
+                 SetConsoleWrapIntent, SetConsoleSearchIntent, SetConsoleDraftIntent,
                  RequestConsoleHistoryIntent, RequestConsoleCompletionIntent,
                  ExecuteConsoleCommandIntent, SetConsoleScrollIntent>;
 
@@ -86,6 +85,6 @@ struct ConsoleResult {
 
 [[nodiscard]] auto ValidateConsoleModel(const ConsoleModel& model) -> Result<void>;
 [[nodiscard]] auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext,
-                                     const ConsoleDesc& desc) -> Result<ConsoleResult>;
+                               const ConsoleDesc& desc) -> Result<ConsoleResult>;
 
 } // namespace duct::editor

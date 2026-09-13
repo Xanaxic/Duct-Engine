@@ -31,9 +31,7 @@ struct Selection {
     std::vector<ecs::EntityHandle> selected;
 
     // True iff at least one entity is selected (primary has value).
-    [[nodiscard]] auto HasSelection() const noexcept -> bool {
-        return primary.has_value();
-    }
+    [[nodiscard]] auto HasSelection() const noexcept -> bool { return primary.has_value(); }
 
     // Select a single entity (replaces any previous selection).
     // Sets primary and replaces the selected set with just this entity.
@@ -59,10 +57,9 @@ struct Selection {
     // Remove an entity from the selection set. If it was primary, primary is
     // cleared (or set to the first remaining entity if any).
     void Remove(ecs::EntityHandle entity) {
-        selected.erase(
-            std::remove_if(selected.begin(), selected.end(),
-                           [&](const ecs::EntityHandle& e) { return e == entity; }),
-            selected.end());
+        selected.erase(std::remove_if(selected.begin(), selected.end(),
+                                      [&](const ecs::EntityHandle& e) { return e == entity; }),
+                       selected.end());
         if (primary.has_value() && *primary == entity) {
             primary = selected.empty() ? std::optional<ecs::EntityHandle>{} : selected.front();
         }

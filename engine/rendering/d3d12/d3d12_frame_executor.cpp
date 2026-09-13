@@ -524,8 +524,7 @@ void FrameExecutor::MarkCompletedProgress(GpuProgressValue progress) noexcept {
 
 auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
     -> Result<GpuRetirementToken> {
-    auto init =
-        RequireInitialized("D3D12 IssueCompletedRetirementToken");
+    auto init = RequireInitialized("D3D12 IssueCompletedRetirementToken");
     if (init.IsErr()) {
         return Result<GpuRetirementToken>::Err(std::move(init).TakeError());
     }

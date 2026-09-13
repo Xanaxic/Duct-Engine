@@ -41,7 +41,7 @@ inline constexpr std::size_t kStageCount = 5;
 /// the end of execution). Systems that mutate World directly simply leave the
 /// ECB empty.
 class Scheduler {
-public:
+  public:
     explicit Scheduler(World& world);
     ~Scheduler();
 
@@ -81,7 +81,7 @@ public:
     [[nodiscard]] auto BucketSystems(Stage stage, std::size_t bucketIndex) const
         -> std::vector<SystemId>;
 
-private:
+  private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

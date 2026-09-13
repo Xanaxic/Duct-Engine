@@ -18,8 +18,7 @@ namespace {
 
 void RetireBufferOrFatal(duct::gpu_runtime::Runtime& gpuRuntime, duct::rhi::BufferHandle handle,
                          const char* debugName) noexcept {
-    auto retireResult =
-        duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
+    auto retireResult = duct::gpu_runtime::RetireAfterCompletedWork(gpuRuntime, handle, debugName);
     if (retireResult.IsErr()) {
         Fatal("GpuMeshUpload", retireResult.GetError().Message());
     }

@@ -69,8 +69,7 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::RuntimeStore& store)
-    -> duct::Result<void> {
+[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::RuntimeStore& store) -> duct::Result<void> {
     StubFontResolver fonts;
     auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
     if (source.IsErr()) {
@@ -165,13 +164,13 @@ struct DuplicateButtonResults {
 [[nodiscard]] auto DrawDuplicateLabelButtons(const duct::dgui::Context& context)
     -> duct::Result<DuplicateButtonResults> {
     ImGui::SetCursorScreenPos(ImVec2{24.0F, 40.0F});
-    auto first = duct::dgui::Button(
-        context, duct::dgui::ButtonDesc{
-                     .id = duct::dgui::Id{.value = "test.duplicate_label.first"},
-                     .label = "Open",
-                     .width = 100.0F,
-                     .height = 30.0F,
-                 });
+    auto first =
+        duct::dgui::Button(context, duct::dgui::ButtonDesc{
+                                        .id = duct::dgui::Id{.value = "test.duplicate_label.first"},
+                                        .label = "Open",
+                                        .width = 100.0F,
+                                        .height = 30.0F,
+                                    });
     if (first.IsErr()) {
         return duct::Result<DuplicateButtonResults>::Err(std::move(first).TakeError());
     }
@@ -288,8 +287,7 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
         auto frameResult = BeginFrame(runtime, fixture);
         if (frameResult.IsErr()) {
             EndWindow();
-            return duct::Result<duct::dgui::ButtonResult>::Err(
-                std::move(frameResult).TakeError());
+            return duct::Result<duct::dgui::ButtonResult>::Err(std::move(frameResult).TakeError());
         }
         auto frame = std::move(frameResult).Unwrap();
         auto drawn = DrawDoubleClickButton(frame.Context());
@@ -380,8 +378,8 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
     auto frame = std::move(frameResult).Unwrap();
 
     auto result = duct::dgui::Button(
-        frame.Context(), duct::dgui::ButtonDesc{
-                             .id = duct::dgui::Id{.value = "test.no_window"}, .label = "Run"});
+        frame.Context(),
+        duct::dgui::ButtonDesc{.id = duct::dgui::Id{.value = "test.no_window"}, .label = "Run"});
     auto aborted = frame.Abort();
 
     EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();

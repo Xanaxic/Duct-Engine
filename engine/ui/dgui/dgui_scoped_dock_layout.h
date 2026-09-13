@@ -19,7 +19,6 @@ struct ScopedDockLayoutBlob {
     auto operator==(const ScopedDockLayoutBlob&) const noexcept -> bool = default;
 };
 
-[[nodiscard]] auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob)
-    -> Result<void>;
+[[nodiscard]] auto ValidateScopedDockLayoutBlob(const ScopedDockLayoutBlob& blob) -> Result<void>;
 
 } // namespace duct::dgui

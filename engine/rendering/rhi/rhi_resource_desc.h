@@ -115,17 +115,17 @@ enum class PlacedResourceKind : std::uint32_t {
 [[nodiscard]] constexpr auto operator|(PlacedResourceKind a, PlacedResourceKind b) noexcept
     -> PlacedResourceKind {
     return static_cast<PlacedResourceKind>(static_cast<std::uint32_t>(a) |
-                                              static_cast<std::uint32_t>(b));
+                                           static_cast<std::uint32_t>(b));
 }
 
 [[nodiscard]] constexpr auto operator&(PlacedResourceKind a, PlacedResourceKind b) noexcept
     -> PlacedResourceKind {
     return static_cast<PlacedResourceKind>(static_cast<std::uint32_t>(a) &
-                                              static_cast<std::uint32_t>(b));
+                                           static_cast<std::uint32_t>(b));
 }
 
-[[nodiscard]] constexpr auto HasAnyFlag(PlacedResourceKind value,
-                                        PlacedResourceKind flag) noexcept -> bool {
+[[nodiscard]] constexpr auto HasAnyFlag(PlacedResourceKind value, PlacedResourceKind flag) noexcept
+    -> bool {
     return (value & flag) != PlacedResourceKind::None;
 }
 
@@ -137,8 +137,7 @@ enum class PlacedResourceKind : std::uint32_t {
     return bits != 0 && (bits & ~kKnownMask) == 0;
 }
 
-[[nodiscard]] constexpr auto IsSinglePlacedResourceKind(PlacedResourceKind value) noexcept
-    -> bool {
+[[nodiscard]] constexpr auto IsSinglePlacedResourceKind(PlacedResourceKind value) noexcept -> bool {
     return value == PlacedResourceKind::Buffer || value == PlacedResourceKind::Texture;
 }
 
@@ -647,8 +646,7 @@ struct TextureCopyRegion {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto Validate(const PlacedResourceRequirements& requirements)
-    -> Result<void> {
+[[nodiscard]] inline auto Validate(const PlacedResourceRequirements& requirements) -> Result<void> {
     if (!IsSinglePlacedResourceKind(requirements.resourceKind)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -778,9 +776,8 @@ struct TextureCopyRegion {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] inline auto
-MakeBackingBlockDesc(const PlacedResourceRequirements& requirements,
-                                         std::uint64_t blockSize, const char* debugName)
+[[nodiscard]] inline auto MakeBackingBlockDesc(const PlacedResourceRequirements& requirements,
+                                               std::uint64_t blockSize, const char* debugName)
     -> Result<BackingBlockDesc> {
     auto validation = Validate(requirements);
     if (validation.IsErr()) {
@@ -1005,8 +1002,7 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
                                      ": required allocation exceeds backing block range",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (physicalAliasingEnabled &&
-        initialization == PlacedResourceInitialization::Uninitialized) {
+    if (physicalAliasingEnabled && initialization == PlacedResourceInitialization::Uninitialized) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             std::string(label) +

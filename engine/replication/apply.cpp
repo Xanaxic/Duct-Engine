@@ -62,9 +62,8 @@ struct DecodedPropertyValue {
 
 } // namespace
 
-auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
-                   const Schema& schema, const ComponentSet& componentSet,
-                   const IdMap& idMap) -> Result<void> {
+auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld, const Schema& schema,
+                   const ComponentSet& componentSet, const IdMap& idMap) -> Result<void> {
     auto snapshotResult = DecodeSnapshot(bytes);
     if (snapshotResult.IsErr()) {
         return Result<void>::Err(std::move(snapshotResult).TakeError());

@@ -33,11 +33,9 @@ constexpr log::Category kLogCategory{"Platform"};
     return driver != nullptr ? std::string(driver) : std::string{};
 }
 
-[[nodiscard]] auto ValidateAbsolutePositionSupport(std::string_view operation)
-    -> Result<void> {
+[[nodiscard]] auto ValidateAbsolutePositionSupport(std::string_view operation) -> Result<void> {
     const char* driver = SDL_GetCurrentVideoDriver();
-    if (driver != nullptr &&
-        detail::SupportsAbsoluteWindowPosition(std::string_view{driver})) {
+    if (driver != nullptr && detail::SupportsAbsoluteWindowPosition(std::string_view{driver})) {
         return Result<void>::Ok();
     }
     return Result<void>::Err(ErrorCode::InvalidData,

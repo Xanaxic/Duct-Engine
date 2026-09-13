@@ -372,26 +372,24 @@ namespace {
 } // namespace
 
 auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
-                                  const duct::core::PropertyInfo& property,
-                                  SchemaKind schemaKind) -> duct::Result<void> {
+                      const duct::core::PropertyInfo& property, SchemaKind schemaKind)
+    -> duct::Result<void> {
     return ValidateSerializablePropertyImpl(desc, property, schemaKind, nullptr);
 }
 
 auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
-                                  const duct::core::PropertyInfo& property,
-                                  SchemaKind schemaKind,
-                                  const duct::core::TypeRegistry& registry) -> duct::Result<void> {
+                      const duct::core::PropertyInfo& property, SchemaKind schemaKind,
+                      const duct::core::TypeRegistry& registry) -> duct::Result<void> {
     return ValidateSerializablePropertyImpl(desc, property, schemaKind, &registry);
 }
 
-auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
-                                 SchemaKind schemaKind) -> duct::Result<void> {
+auto ValidateSchema(const duct::core::ComponentTypeDesc& desc, SchemaKind schemaKind)
+    -> duct::Result<void> {
     return ValidateSerializationSchemaImpl(desc, schemaKind, nullptr);
 }
 
-auto ValidateSchema(const duct::core::ComponentTypeDesc& desc,
-                                 SchemaKind schemaKind,
-                                 const duct::core::TypeRegistry& registry) -> duct::Result<void> {
+auto ValidateSchema(const duct::core::ComponentTypeDesc& desc, SchemaKind schemaKind,
+                    const duct::core::TypeRegistry& registry) -> duct::Result<void> {
     return ValidateSerializationSchemaImpl(desc, schemaKind, &registry);
 }
 

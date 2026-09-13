@@ -293,8 +293,8 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
     -> Result<ui_runtime::HostFrameToken> {
     if (!impl_->initialized_) {
         return Result<ui_runtime::HostFrameToken>::Err(ErrorCode::NotInitialized,
-                                                         "ImGuiBackend not initialized",
-                                                         duct::ErrorSubsystem::Editor);
+                                                       "ImGuiBackend not initialized",
+                                                       duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameStarted_ || impl_->activeFrame_.IsValid() || impl_->finalizedFrame_.IsValid()) {
         return Result<ui_runtime::HostFrameToken>::Err(
@@ -319,8 +319,8 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken
     -> Result<FinalizedFrameToken> {
     if (!impl_->initialized_) {
         return Result<FinalizedFrameToken>::Err(ErrorCode::NotInitialized,
-                                                         "ImGuiBackend not initialized",
-                                                         duct::ErrorSubsystem::Editor);
+                                                "ImGuiBackend not initialized",
+                                                duct::ErrorSubsystem::Editor);
     }
     if (!impl_->frameStarted_ || token != impl_->activeFrame_) {
         return Result<FinalizedFrameToken>::Err(
@@ -504,14 +504,14 @@ void ImGuiBackend::NotifyRenderFrameCanceled(std::uint64_t renderFrameSerial) no
 auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<IconAtlasInfo>> {
     if (!impl_->initialized_) {
         return Result<std::vector<IconAtlasInfo>>::Err(ErrorCode::NotInitialized,
-                                                         "ImGuiBackend not initialized",
-                                                         duct::ErrorSubsystem::Editor);
+                                                       "ImGuiBackend not initialized",
+                                                       duct::ErrorSubsystem::Editor);
     }
     if (impl_->iconAtlases_.empty() ||
         impl_->iconAtlases_.size() != impl_->iconAtlasTextureIds_.size()) {
         return Result<std::vector<IconAtlasInfo>>::Err(ErrorCode::InvalidData,
-                                                         "ImGuiBackend icon atlases are not loaded",
-                                                         duct::ErrorSubsystem::Editor);
+                                                       "ImGuiBackend icon atlases are not loaded",
+                                                       duct::ErrorSubsystem::Editor);
     }
 
     std::vector<IconAtlasInfo> infos;
@@ -529,8 +529,8 @@ auto ImGuiBackend::GetIconAtlasInfos() const -> Result<std::vector<IconAtlasInfo
 auto ImGuiBackend::InputCaptureState() const -> Result<imgui_backend::InputCaptureState> {
     if (!impl_->initialized_) {
         return Result<imgui_backend::InputCaptureState>::Err(ErrorCode::NotInitialized,
-                                                "ImGuiBackend not initialized",
-                                                duct::ErrorSubsystem::Editor);
+                                                             "ImGuiBackend not initialized",
+                                                             duct::ErrorSubsystem::Editor);
     }
     return Result<imgui_backend::InputCaptureState>::Ok(imgui_backend::InputCaptureState{
         .wantCaptureMouse = impl_->input_.WantCaptureMouse(),
@@ -559,8 +559,7 @@ auto ImGuiBackend::ConfigureToolWindow(ImGuiPlatformViewportId viewport,
 }
 
 auto ImGuiBackend::SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
-                                                 platform::WindowHitTestProvider provider)
-    -> Result<void> {
+                                         platform::WindowHitTestProvider provider) -> Result<void> {
     return impl_->viewports_.SubmitHitTestProvider(viewport, std::move(provider));
 }
 
@@ -568,8 +567,7 @@ auto ImGuiBackend::Minimize(ImGuiPlatformViewportId viewport) -> Result<void> {
     return impl_->viewports_.Minimize(viewport);
 }
 
-auto ImGuiBackend::ToggleMaximize(ImGuiPlatformViewportId viewport)
-    -> Result<void> {
+auto ImGuiBackend::ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void> {
     return impl_->viewports_.ToggleMaximize(viewport);
 }
 
@@ -582,8 +580,8 @@ auto ImGuiBackend::CollectSupplementalTargets() const
     return impl_->viewports_.CollectPresentationTargets();
 }
 
-auto ImGuiBackend::ProcessSupplementalFrameReport(
-    const SupplementalFrameReportView& report) -> Result<void> {
+auto ImGuiBackend::ProcessSupplementalFrameReport(const SupplementalFrameReportView& report)
+    -> Result<void> {
     auto processed = impl_->viewports_.ProcessFrameReport(report);
     if (processed.IsErr()) {
         return processed;
@@ -594,18 +592,16 @@ auto ImGuiBackend::ProcessSupplementalFrameReport(
     return Result<void>::Ok();
 }
 
-auto ImGuiBackend::TakeSupplementalFaults()
-    -> Result<std::vector<SupplementalFault>> {
+auto ImGuiBackend::TakeSupplementalFaults() -> Result<std::vector<SupplementalFault>> {
     return impl_->viewports_.TakeFaults();
 }
 
-auto ImGuiBackend::GetSupplementalDiagnostics() const
-    -> Result<SupplementalDiagnostics> {
+auto ImGuiBackend::GetSupplementalDiagnostics() const -> Result<SupplementalDiagnostics> {
     return impl_->viewports_.GetDiagnostics();
 }
 
-auto ImGuiBackend::ServiceSupplementalRetirements(
-    rhi::PresentationRetirementServiceMode mode) -> Result<void> {
+auto ImGuiBackend::ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
+    -> Result<void> {
     return impl_->viewports_.ServiceRetirements(mode);
 }
 

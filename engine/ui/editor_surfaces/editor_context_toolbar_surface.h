@@ -121,22 +121,20 @@ struct SelectPageModeIntent {
 };
 
 using ContextToolbarIntent =
-    std::variant<ActivateObjectModeIntent, SelectCoordinateSpaceIntent,
-                 SelectPivotModeIntent, SetGridSizeIntent, SetAngleStepIntent,
-                 ToggleSceneContextOptionIntent, SelectPageModeIntent>;
+    std::variant<ActivateObjectModeIntent, SelectCoordinateSpaceIntent, SelectPivotModeIntent,
+                 SetGridSizeIntent, SetAngleStepIntent, ToggleSceneContextOptionIntent,
+                 SelectPageModeIntent>;
 
 struct ContextToolbarResult {
     std::vector<ContextToolbarIntent> intents;
 };
 
-[[nodiscard]] auto DrawSceneContextToolbar(dgui::Canvas& canvas,
-                                                 const dgui::Context& dguiContext,
-                                                 const SceneContextToolbarDesc& desc)
+[[nodiscard]] auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                           const SceneContextToolbarDesc& desc)
     -> Result<ContextToolbarResult>;
 
-[[nodiscard]] auto DrawPageContextToolbar(dgui::Canvas& canvas,
-                                                const dgui::Context& dguiContext,
-                                                const PageContextToolbarDesc& desc)
+[[nodiscard]] auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                          const PageContextToolbarDesc& desc)
     -> Result<ContextToolbarResult>;
 
 } // namespace duct::editor

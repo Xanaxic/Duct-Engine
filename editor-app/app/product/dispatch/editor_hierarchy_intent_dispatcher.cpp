@@ -76,8 +76,8 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                                          "Hierarchy scene root is not selectable",
                                          ErrorSubsystem::Editor);
             }
-            DUCT_TRY(sceneEdit.RequestSelection(SelectionRequest{
-                .source = SelectionSource::Hierarchy, .target = address.entity}));
+            DUCT_TRY(sceneEdit.RequestSelection(
+                SelectionRequest{.source = SelectionSource::Hierarchy, .target = address.entity}));
             continue;
         }
         if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {

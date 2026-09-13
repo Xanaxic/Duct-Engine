@@ -272,7 +272,8 @@ TEST(EnumReflection, EnumRegistrationRejectsSameNameDifferentValues) {
     auto result = refReg.RegisterEnum(std::move(second));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::AlreadyExists);
-    EXPECT_NE(std::string(result.GetError().Message()).find("metadata mismatch"), std::string::npos);
+    EXPECT_NE(std::string(result.GetError().Message()).find("metadata mismatch"),
+              std::string::npos);
 }
 
 TEST(EnumReflection, EnumWriterRejectsUnknownRawValue) {

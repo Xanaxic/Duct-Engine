@@ -45,8 +45,8 @@ TEST(ProjectManagerVisualTarget, ParsesEverySupportedTarget) {
 TEST(ProjectManagerPreviewScenario, RecentIndexErrorOpensOperationFeedback) {
     project_manager::SurfaceState state;
 
-    project_manager::InitializePreviewScenario(
-        project_manager::PreviewScenario::RecentIndexError, state);
+    project_manager::InitializePreviewScenario(project_manager::PreviewScenario::RecentIndexError,
+                                               state);
 
     EXPECT_TRUE(state.operationFeedbackOpen);
     EXPECT_FALSE(state.startupErrorOpen);
@@ -69,8 +69,7 @@ TEST(ProjectManagerPreviewScenario, ProjectsPreservesApprovedDefaultState) {
     state.settingsOpen = true;
     state.startupErrorOpen = true;
 
-    project_manager::InitializePreviewScenario(
-        project_manager::PreviewScenario::Projects, state);
+    project_manager::InitializePreviewScenario(project_manager::PreviewScenario::Projects, state);
 
     EXPECT_EQ(state.activeTab, 0);
     EXPECT_FALSE(state.settingsOpen);

@@ -30,8 +30,7 @@ struct AnalyticGridColor {
     float w = 1.0F;
 };
 
-[[nodiscard]] constexpr auto ToAnalyticGridColor(math::float4 color) noexcept
-    -> AnalyticGridColor {
+[[nodiscard]] constexpr auto ToAnalyticGridColor(math::float4 color) noexcept -> AnalyticGridColor {
     return AnalyticGridColor{.x = color.x, .y = color.y, .z = color.z, .w = color.w};
 }
 
@@ -54,8 +53,7 @@ struct AnalyticGridPassCreateDesc {
     const shader::Library* shaderLibrary = nullptr;
 };
 
-[[nodiscard]] auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config)
-    -> Result<void>;
+[[nodiscard]] auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config) -> Result<void>;
 
 class AnalyticGridPass final : public render::OverlayPass {
   public:
@@ -68,14 +66,12 @@ class AnalyticGridPass final : public render::OverlayPass {
     auto operator=(const AnalyticGridPass&) -> AnalyticGridPass& = delete;
 
     [[nodiscard]] auto SetConfig(const AnalyticGridConfig& config) -> Result<void>;
-    [[nodiscard]] auto GetConfig() const noexcept -> const AnalyticGridConfig& {
-        return config_;
-    }
+    [[nodiscard]] auto GetConfig() const noexcept -> const AnalyticGridConfig& { return config_; }
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::OverlayFrameContext& context,
-                             render::OverlayPhase phase) -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
+        -> Result<void> override;
 
   private:
     AnalyticGridPass() = default;

@@ -34,10 +34,9 @@ auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
             continue;
         }
         if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidState,
-                "Inspector property edits require EditorSceneEditCoordinator",
-                ErrorSubsystem::Editor);
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Inspector property edits require EditorSceneEditCoordinator",
+                                     ErrorSubsystem::Editor);
         }
         return Result<void>::Err(ErrorCode::InvalidData, "Unknown Inspector intent",
                                  ErrorSubsystem::Editor);

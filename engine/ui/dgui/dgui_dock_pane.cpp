@@ -45,9 +45,9 @@ auto DockPaneScope::operator=(DockPaneScope&& other) noexcept -> DockPaneScope& 
 
 auto DockPaneScope::End() -> Result<DockPaneResult> {
     if (!active_ || runtime_ == nullptr) {
-        return Result<DockPaneResult>::Err(
-            ErrorCode::InvalidState, "DockPaneScope::End called without an active scope",
-            ErrorSubsystem::Editor);
+        return Result<DockPaneResult>::Err(ErrorCode::InvalidState,
+                                           "DockPaneScope::End called without an active scope",
+                                           ErrorSubsystem::Editor);
     }
     auto ended = runtime_->EndPane(pane_, hostFrameSerial_);
     if (ended.IsOk()) {

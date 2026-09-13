@@ -42,23 +42,20 @@ auto ImGuiViewportBackend::ConfigureToolWindow(
 }
 
 auto ImGuiViewportBackend::SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
-                                                         platform::WindowHitTestProvider provider)
+                                                 platform::WindowHitTestProvider provider)
     -> Result<void> {
     return owner_->SubmitHitTestProvider(viewport, std::move(provider));
 }
 
-auto ImGuiViewportBackend::Minimize(ImGuiPlatformViewportId viewport)
-    -> Result<void> {
+auto ImGuiViewportBackend::Minimize(ImGuiPlatformViewportId viewport) -> Result<void> {
     return owner_->Minimize(viewport);
 }
 
-auto ImGuiViewportBackend::ToggleMaximize(ImGuiPlatformViewportId viewport)
-    -> Result<void> {
+auto ImGuiViewportBackend::ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void> {
     return owner_->ToggleMaximize(viewport);
 }
 
-auto ImGuiViewportBackend::ArmFailureInjection(SupplementalFaultStage stage)
-    -> Result<void> {
+auto ImGuiViewportBackend::ArmFailureInjection(SupplementalFaultStage stage) -> Result<void> {
     return owner_->ArmFailureInjection(stage);
 }
 

@@ -29,9 +29,9 @@ struct InsetSurfaceDesc {
     ui_runtime::LayoutScale scale;
 };
 
-[[nodiscard]] auto DrawRaisedSurface(dgui::Canvas& canvas,
-                                         const RaisedSurfaceDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc)
+    -> Result<void>;
 [[nodiscard]] auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
-                                        const InsetSurfaceDesc& desc) -> Result<void>;
+                                    const InsetSurfaceDesc& desc) -> Result<void>;
 
 } // namespace duct::editor_widgets

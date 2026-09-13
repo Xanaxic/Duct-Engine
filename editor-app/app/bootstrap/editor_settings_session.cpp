@@ -40,8 +40,7 @@ auto SettingsSession::Persist() const -> Result<void> {
     return editor_framework::SaveSettingsAtomic(settings_, settingsPath_);
 }
 
-auto SettingsSession::Settings() const noexcept
-    -> const editor_framework::Settings& {
+auto SettingsSession::Settings() const noexcept -> const editor_framework::Settings& {
     return settings_;
 }
 
@@ -53,8 +52,7 @@ void SettingsSession::SetViewportCamera(ViewportCameraTuning tuning) noexcept {
     settings_.viewportCamera = tuning;
 }
 
-void SettingsSession::SetWindowSettings(
-    editor_framework::WindowSettings settings) noexcept {
+void SettingsSession::SetWindowSettings(editor_framework::WindowSettings settings) noexcept {
     settings_.window = std::move(settings);
 }
 

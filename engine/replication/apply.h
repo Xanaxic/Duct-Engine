@@ -15,10 +15,8 @@ namespace duct::replication {
 ///
 /// Transform writes are followed by scene::MarkTransformDirty so the render
 /// domain recomputes LocalToWorld from the replicated local Transform.
-[[nodiscard]] auto ApplySnapshot(std::span<const std::byte> bytes,
-                                 ecs::World& clientWorld,
-                                 const Schema& schema,
-                                 const ComponentSet& componentSet,
+[[nodiscard]] auto ApplySnapshot(std::span<const std::byte> bytes, ecs::World& clientWorld,
+                                 const Schema& schema, const ComponentSet& componentSet,
                                  const IdMap& idMap) -> Result<void>;
 
 } // namespace duct::replication

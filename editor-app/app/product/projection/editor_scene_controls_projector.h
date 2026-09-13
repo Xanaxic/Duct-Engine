@@ -27,8 +27,7 @@ struct SceneControlsProjection {
                                         const workspace::ToolStationState& toolStation,
                                         const SceneControlsUiState& uiState)
     -> Result<SceneControlsProjection>;
-[[nodiscard]] auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
-    -> Result<void>;
+[[nodiscard]] auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<void>;
 [[nodiscard]] auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool>;
 [[nodiscard]] auto ProductToolName(SceneTool tool) -> Result<std::string_view>;
 

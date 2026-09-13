@@ -29,9 +29,9 @@ namespace {
 auto DialogButtonRow(const dgui::Context& context, const DialogButtonRowDesc& desc)
     -> Result<DialogButtonRowResult> {
     if (!desc.id.IsValid()) {
-        return Result<DialogButtonRowResult>::Err(
-            ErrorCode::InvalidData, "DialogButtonRow requires a stable DGUI id",
-            ErrorSubsystem::Editor);
+        return Result<DialogButtonRowResult>::Err(ErrorCode::InvalidData,
+                                                  "DialogButtonRow requires a stable DGUI id",
+                                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY(detail::ValidateContext(context, "DialogButtonRow"));
 

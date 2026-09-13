@@ -1,8 +1,8 @@
 #include "render_camera_system.h"
-#include "render_camera.h"
+#include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/camera_view.h"
-#include "engine/core/log/log.h"
+#include "render_camera.h"
 
 #include <utility>
 
@@ -10,8 +10,7 @@ namespace duct::scene_renderer {
 
 static constexpr log::Category kLogCategory{"RenderCameraSystem"};
 
-RenderCameraSystem::RenderCameraSystem(duct::ecs::World& world)
-    : duct::ecs::System(world) {}
+RenderCameraSystem::RenderCameraSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
 auto RenderCameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     // Converts the scene camera view resource into renderer-facing view data.

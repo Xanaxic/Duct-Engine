@@ -10,8 +10,7 @@ using namespace duct::editor;
 
 TEST(EditorStatusBarContract, AcceptsStableSegmentsAndReadiness) {
     constexpr std::array left{
-        StatusBarSegmentModel{"selection", "1 Object Selected",
-                                    StatusBarTextTone::Secondary},
+        StatusBarSegmentModel{"selection", "1 Object Selected", StatusBarTextTone::Secondary},
         StatusBarSegmentModel{"tool", "Select", StatusBarTextTone::Muted},
     };
     constexpr std::array right{
@@ -19,9 +18,9 @@ TEST(EditorStatusBarContract, AcceptsStableSegmentsAndReadiness) {
     };
 
     EXPECT_TRUE(ValidateStatusBarModel({.leftSegments = left,
-                                              .rightSegments = right,
-                                              .readinessLabel = "Editor Ready",
-                                              .readinessTone = StatusBarReadinessTone::Ready})
+                                        .rightSegments = right,
+                                        .readinessLabel = "Editor Ready",
+                                        .readinessTone = StatusBarReadinessTone::Ready})
                     .IsOk());
 }
 
@@ -50,12 +49,10 @@ TEST(EditorStatusBarContract, RejectsUnknownToneValues) {
     constexpr std::array segments{
         StatusBarSegmentModel{"status", "Status", static_cast<StatusBarTextTone>(255)},
     };
-    EXPECT_TRUE(
-        ValidateStatusBarModel({.leftSegments = segments, .readinessLabel = "Editor Ready"})
-            .IsErr());
-    EXPECT_TRUE(ValidateStatusBarModel(
-                    {.readinessLabel = "Editor Ready",
-                     .readinessTone = static_cast<StatusBarReadinessTone>(255)})
+    EXPECT_TRUE(ValidateStatusBarModel({.leftSegments = segments, .readinessLabel = "Editor Ready"})
+                    .IsErr());
+    EXPECT_TRUE(ValidateStatusBarModel({.readinessLabel = "Editor Ready",
+                                        .readinessTone = static_cast<StatusBarReadinessTone>(255)})
                     .IsErr());
 }
 

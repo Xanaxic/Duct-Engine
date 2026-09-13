@@ -284,8 +284,7 @@ TEST(EditorAssetBrowserLayoutContract, TransientNarrowWidthDoesNotChangePreferre
 }
 
 TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
-    const auto layoutScale =
-        duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
+    const auto layoutScale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
     const auto toolbar = asset_browser::ComputeToolbarLayout(
         {.min = {.x = 100.0F, .y = 40.0F}, .max = {.x = 1350.0F, .y = 76.25F}}, layoutScale);
     const auto sources = asset_browser::ComputeSplitLayout(1200.0F, 290.0F, true, layoutScale);

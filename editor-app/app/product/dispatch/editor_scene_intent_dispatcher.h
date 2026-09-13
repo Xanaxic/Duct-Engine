@@ -29,9 +29,8 @@ struct SceneViewportIntentDispatchDesc {
                                                 const SceneViewportIntentDispatchDesc& desc)
     -> Result<void>;
 
-[[nodiscard]] auto
-ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
-                                      const platform::Event& event)
+[[nodiscard]] auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
+                                                   const platform::Event& event)
     -> Result<SceneViewportEventTarget>;
 
 } // namespace duct::editor

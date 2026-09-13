@@ -27,8 +27,7 @@ constexpr float kGeometryTolerance = 0.5F;
     return std::abs(left - right) <= kGeometryTolerance;
 }
 
-[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept
-    -> bool {
+[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept -> bool {
     return inner.min.x >= outer.min.x - kGeometryTolerance &&
            inner.min.y >= outer.min.y - kGeometryTolerance &&
            inner.max.x <= outer.max.x + kGeometryTolerance &&
@@ -95,8 +94,8 @@ constexpr float kGeometryTolerance = 0.5F;
 
 } // namespace
 
-auto ResolveStructuredModalRegions(dgui::Rect modalRect, float headerHeight,
-                                       float footerHeight) -> Result<StructuredModalRegions> {
+auto ResolveStructuredModalRegions(dgui::Rect modalRect, float headerHeight, float footerHeight)
+    -> Result<StructuredModalRegions> {
     if (!dgui::IsFiniteNonEmptyRect(modalRect) || !std::isfinite(headerHeight) ||
         !std::isfinite(footerHeight) || headerHeight <= 0.0F || footerHeight <= 0.0F) {
         return Result<StructuredModalRegions>::Err(
@@ -129,8 +128,7 @@ auto ResolveStructuredModalRegions(dgui::Rect modalRect, float headerHeight,
     if (!dgui::IsFiniteNonEmptyRect(headerRect) || !dgui::IsFiniteNonEmptyRect(bodyRect) ||
         !dgui::IsFiniteNonEmptyRect(footerRect)) {
         return Result<StructuredModalRegions>::Err(
-            ErrorCode::InvalidData,
-            "StructuredModal tiled regions must be finite and non-empty",
+            ErrorCode::InvalidData, "StructuredModal tiled regions must be finite and non-empty",
             ErrorSubsystem::Editor);
     }
     return Result<StructuredModalRegions>::Ok({
@@ -167,7 +165,7 @@ auto ResolveStructuredModalGeometry(const StructuredModalDesc& desc)
 }
 
 auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
-                         const StructuredModalDesc& desc) -> Result<StructuredModalResult> {
+                     const StructuredModalDesc& desc) -> Result<StructuredModalResult> {
     DUCT_TRY(detail::ValidateContext(context, "StructuredModal"));
     DUCT_TRY_ASSIGN(auto geometry, ResolveStructuredModalGeometry(desc));
     DUCT_TRY_ASSIGN(auto modal, ResolveColor(context, ui_theme::ColorRole::SurfaceModal));
@@ -213,15 +211,15 @@ auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
     static_assert(IsValid(kCloseSemantics));
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     DUCT_TRY_ASSIGN(auto close, Button(context, canvas,
-                                           {
-                                               .id = desc.id,
-                                               .rect = geometry.closeButtonRect,
-                                               .kind = ButtonKind::ModalClose,
-                                               .semantics = kCloseSemantics,
-                                               .presentation = ButtonPresentation::Icon,
-                                               .iconRole = ui_theme::EditorIconRole::ChromeClose,
-                                               .scale = layoutScale,
-                                           }));
+                                       {
+                                           .id = desc.id,
+                                           .rect = geometry.closeButtonRect,
+                                           .kind = ButtonKind::ModalClose,
+                                           .semantics = kCloseSemantics,
+                                           .presentation = ButtonPresentation::Icon,
+                                           .iconRole = ui_theme::EditorIconRole::ChromeClose,
+                                           .scale = layoutScale,
+                                       }));
     return Result<StructuredModalResult>::Ok({
         .geometry = geometry,
         .closeClicked = close.clicked,

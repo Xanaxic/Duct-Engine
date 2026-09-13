@@ -92,7 +92,6 @@ class ViewportNavigationTool {
 
 /// Resolve ViewportNavIds from a registry.
 /// Missing action names return Err so startup cannot silently disable navigation.
-[[nodiscard]] auto ResolveViewportNavIds(const ActionRegistry& registry)
-    -> Result<ViewportNavIds>;
+[[nodiscard]] auto ResolveViewportNavIds(const ActionRegistry& registry) -> Result<ViewportNavIds>;
 
 } // namespace duct::editor_framework

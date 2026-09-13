@@ -52,8 +52,8 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto GetLastSubmittedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto GetCompletedGpuProgress() const noexcept -> GpuProgressValue override;
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool override;
-    [[nodiscard]] auto IssueCompletedRetirementToken(
-        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> override;
+    [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+        -> Result<GpuRetirementToken> override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
     [[nodiscard]] auto BeginCommandList() -> Result<CommandList*> override;
 

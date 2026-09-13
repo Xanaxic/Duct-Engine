@@ -15,7 +15,6 @@ using Color = std::uint32_t;
 /// Builds a packed linear-color overlay whose composited result changes the
 /// authored sRGB tone by `srgbDelta`. The packed channel order matches DGUI
 /// canvas colors: R in the least-significant byte and A in the most-significant.
-[[nodiscard]] auto MakeSrgbDeltaOverlay(Color packedLinearBase, int srgbDelta) noexcept
-    -> Color;
+[[nodiscard]] auto MakeSrgbDeltaOverlay(Color packedLinearBase, int srgbDelta) noexcept -> Color;
 
 } // namespace duct::dgui

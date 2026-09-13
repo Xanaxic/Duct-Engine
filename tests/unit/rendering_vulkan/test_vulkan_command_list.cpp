@@ -26,8 +26,8 @@ using duct::rhi::vulkan::detail::DepthAspectForFormat;
 using duct::rhi::vulkan::detail::FindLatestPendingTextureLayout;
 using duct::rhi::vulkan::detail::ValidateBindGroupLayoutSlot;
 using duct::rhi::vulkan::detail::ValidateDepthAttachment;
-using duct::rhi::vulkan::detail::ValidateRenderingInfo;
 using duct::rhi::vulkan::detail::ValidatePipelineAttachmentFormats;
+using duct::rhi::vulkan::detail::ValidateRenderingInfo;
 
 // ── Pending layout tests ─────────────────────────────────────
 
@@ -279,45 +279,45 @@ TEST(VulkanCommandList, ValidateDepthAttachment_ValidPasses) {
 // ── ValidateRenderingPipelineCompatibility tests ─────────────────
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorOnlyPasses) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
-                    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
-                    .IsOk());
+    EXPECT_TRUE(
+        ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
+                                          VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
+            .IsOk());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorMismatchFails) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
-                    VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_UNDEFINED)
+    EXPECT_TRUE(ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, false,
+                                                  VK_FORMAT_UNDEFINED, VK_FORMAT_B8G8R8A8_UNORM,
+                                                  VK_FORMAT_UNDEFINED)
                     .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthPassWithDepthPipelinePasses) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
-                    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
-                    .IsOk());
+    EXPECT_TRUE(
+        ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
+                                          VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
+            .IsOk());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthPassWithColorOnlyPipelineFails) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
-                    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
-                    .IsErr());
+    EXPECT_TRUE(
+        ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
+                                          VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED)
+            .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_ColorPassWithDepthPipelineFails) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
-                    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
-                    .IsErr());
+    EXPECT_TRUE(
+        ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, false, VK_FORMAT_UNDEFINED,
+                                          VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D32_SFLOAT)
+            .IsErr());
 }
 
 TEST(VulkanCommandList, ValidatePipelineCompatibility_DepthFormatMismatchFails) {
-    EXPECT_TRUE(ValidatePipelineAttachmentFormats(
-                    VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
-                    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D16_UNORM)
-                    .IsErr());
+    EXPECT_TRUE(
+        ValidatePipelineAttachmentFormats(VK_FORMAT_R16G16B16A16_SFLOAT, true, VK_FORMAT_D32_SFLOAT,
+                                          VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_D16_UNORM)
+            .IsErr());
 }
 
 } // namespace

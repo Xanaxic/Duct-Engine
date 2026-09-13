@@ -40,8 +40,7 @@ struct TransientPlanKey {
     // footprint), so we round-trip only the placed requirement + FrameGraph record fields — not
     // raw RHI texture desc fields that the compile plan does not expose.
     struct MemberSignature {
-        frame_graph::ResourceKind kind =
-            frame_graph::ResourceKind::TransientTexture;
+        frame_graph::ResourceKind kind = frame_graph::ResourceKind::TransientTexture;
         std::uint64_t placedSize = 0;
         std::uint64_t placedAlignment = 1;
         std::uint64_t backingOffset = 0;
@@ -71,8 +70,7 @@ struct TransientPlanKey {
 // Placed resource cached for one member of a slot entry.
 struct TransientPlacedResource {
     frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
-    frame_graph::ResourceKind kind =
-        frame_graph::ResourceKind::TransientTexture;
+    frame_graph::ResourceKind kind = frame_graph::ResourceKind::TransientTexture;
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
     // committedState is the state reached by the last successfully submitted use of this
@@ -240,10 +238,8 @@ class TransientResourcePool final : public render::IFrameRetirementSubscriber {
   private:
     // IFrameRetirementSubscriber: lifecycle pushes slot retirement. Backing/placed resources stay
     // cached for reuse; ledger records are released by Submit or by explicit teardown/abort.
-    void OnFrameSlotRetired(render::FrameSlot slot,
-                            render::FrameSerial serial) override;
-    void OnFrameSlotCanceled(render::FrameSlot slot,
-                             render::FrameSerial serial) override;
+    void OnFrameSlotRetired(render::FrameSlot slot, render::FrameSerial serial) override;
+    void OnFrameSlotCanceled(render::FrameSlot slot, render::FrameSerial serial) override;
 
     [[nodiscard]] auto ValidateSlot(render::FrameSlot slot) const noexcept -> bool;
     [[nodiscard]] static auto IsActiveState(TransientSlotState state) noexcept -> bool;

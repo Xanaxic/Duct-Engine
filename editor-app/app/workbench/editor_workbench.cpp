@@ -389,7 +389,7 @@ Workbench::Workbench(Workbench&&) noexcept = default;
 auto Workbench::operator=(Workbench&&) noexcept -> Workbench& = default;
 
 auto Workbench::Initialize(app::EngineContext& engine, const WorkbenchDesc& desc,
-                                 app::StartupGateWriter* startupGates) -> Result<void> {
+                           app::StartupGateWriter* startupGates) -> Result<void> {
     if (impl_ && impl_->initialized) {
         return Result<void>::Err(ErrorCode::InvalidState, "EditorWorkbench already initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -454,9 +454,9 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
     DUCT_TRY_ASSIGN(const auto layoutScale,
                     ui_runtime::ResolveLayoutScale(impl_->settings->Settings().uiScale));
     DUCT_TRY_ASSIGN(auto logicalSize, window.GetLogicalSize());
-    DUCT_TRY_ASSIGN(auto productLayout, ResolveProductLayout(
-                                            static_cast<float>(logicalSize.first),
-                                            static_cast<float>(logicalSize.second), layoutScale));
+    DUCT_TRY_ASSIGN(auto productLayout,
+                    ResolveProductLayout(static_cast<float>(logicalSize.first),
+                                         static_cast<float>(logicalSize.second), layoutScale));
     const workspace::CodecContext codecContext{
         .paneRegistry = *impl_->paneRegistry,
         .workspaceRect = productLayout.workspace,
@@ -503,28 +503,28 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
     DUCT_TRY_ASSIGN(auto workspaceSession,
                     workspace::Session::Create(std::move(*accepted), *impl_->paneRegistry));
     impl_->workspaceSession.emplace(std::move(workspaceSession));
-    DUCT_TRY_ASSIGN(auto productSurface,
-                    ProductSurface::Create(
-                        {.consoleVisualReview = impl_->desc.consoleVisualReview,
-                         .sceneVisualReview = impl_->desc.sceneVisualReview,
-                         .assetBrowserVisualReview = impl_->desc.assetBrowserVisualReview,
-                         .initialUiScale = impl_->settings->Settings().uiScale,
-                         .paneRegistry = &*impl_->paneRegistry,
-                         .workspaceSession = &*impl_->workspaceSession,
-                         .paneFrameContext = &impl_->paneFrameContext,
-                         .paneKeys = impl_->paneKeys}));
+    DUCT_TRY_ASSIGN(
+        auto productSurface,
+        ProductSurface::Create({.consoleVisualReview = impl_->desc.consoleVisualReview,
+                                .sceneVisualReview = impl_->desc.sceneVisualReview,
+                                .assetBrowserVisualReview = impl_->desc.assetBrowserVisualReview,
+                                .initialUiScale = impl_->settings->Settings().uiScale,
+                                .paneRegistry = &*impl_->paneRegistry,
+                                .workspaceSession = &*impl_->workspaceSession,
+                                .paneFrameContext = &impl_->paneFrameContext,
+                                .paneKeys = impl_->paneKeys}));
     impl_->productSurface.emplace(std::move(productSurface));
     impl_->workspaceLoaded = true;
     return Result<void>::Ok();
 }
 
 auto Workbench::PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
-                                               std::uint32_t fallbackViewportHeight)
+                                         std::uint32_t fallbackViewportHeight)
     -> Result<ViewportSize> {
     if (!impl_ || !impl_->initialized) {
         return Result<ViewportSize>::Err(ErrorCode::NotInitialized,
-                                               "EditorWorkbench is not initialized",
-                                               duct::ErrorSubsystem::Editor);
+                                         "EditorWorkbench is not initialized",
+                                         duct::ErrorSubsystem::Editor);
     }
     return impl_->domainSession.Viewport().ApplyViewportRenderSize(fallbackViewportWidth,
                                                                    fallbackViewportHeight);
@@ -762,18 +762,18 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
         auto anchorResult = dgui::WindowScope::Begin(
             *servicesValue.dguiFrame,
             dgui::WindowDesc{.stableId = "duct.editor.pending_close.modal_anchor",
-                                 .title = "Pending Close Modal Anchor",
-                                 .placement = dgui::WindowPlacement::MainWorkArea,
-                                 .noSavedState = true,
-                                 .noBackground = true,
-                                 .noTitleBar = true,
-                                 .noCollapse = true,
-                                 .noResize = true,
-                                 .noMove = true,
-                                 .noBringToFront = true,
-                                 .noScrollbar = true,
-                                 .noScrollWithMouse = true,
-                                 .noWindowPadding = true});
+                             .title = "Pending Close Modal Anchor",
+                             .placement = dgui::WindowPlacement::MainWorkArea,
+                             .noSavedState = true,
+                             .noBackground = true,
+                             .noTitleBar = true,
+                             .noCollapse = true,
+                             .noResize = true,
+                             .noMove = true,
+                             .noBringToFront = true,
+                             .noScrollbar = true,
+                             .noScrollWithMouse = true,
+                             .noWindowPadding = true});
         if (anchorResult.IsErr()) {
             return duct::PropagateError(std::move(anchorResult).TakeError(),
                                         "EditorWorkbench pending-close modal anchor");
@@ -881,13 +881,13 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     switch (event.type) {
     case ET::Quit:
         impl_->SyncPointerMode(engine.window);
-        DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
-            InteractionCancelReason::FrameAborted));
+        DUCT_TRY(
+            impl_->domainSession.SceneEdit().CancelActive(InteractionCancelReason::FrameAborted));
         return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowClose:
         impl_->SyncPointerMode(engine.window);
-        DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
-            InteractionCancelReason::FrameAborted));
+        DUCT_TRY(
+            impl_->domainSession.SceneEdit().CancelActive(InteractionCancelReason::FrameAborted));
         return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowFocus:
         impl_->SyncPointerMode(engine.window);
@@ -952,9 +952,8 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     case ET::MouseButtonDown:
     case ET::MouseButtonUp:
     case ET::MouseWheel:
-        return Result<ER>::Ok(viewportRoute.route == ViewportInputRoute::Engine
-                                  ? ER::PassThrough
-                                  : ER::Consumed);
+        return Result<ER>::Ok(viewportRoute.route == ViewportInputRoute::Engine ? ER::PassThrough
+                                                                                : ER::Consumed);
 
     case ET::KeyDown:
     case ET::KeyUp:
@@ -1011,8 +1010,8 @@ auto Workbench::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOr
         impl_->domainSession.DocumentController().RequestClose(CloseRequestSource::PlatformClose));
 }
 
-auto Workbench::CompletePendingClose(app::EngineContext& engine,
-                                           PendingCloseAction action) -> Result<void> {
+auto Workbench::CompletePendingClose(app::EngineContext& engine, PendingCloseAction action)
+    -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -1020,8 +1019,7 @@ auto Workbench::CompletePendingClose(app::EngineContext& engine,
     return impl_->domainSession.DocumentController().CompletePendingClose(engine, action);
 }
 
-auto Workbench::PendingClose() const noexcept
-    -> const std::optional<PendingCloseState>& {
+auto Workbench::PendingClose() const noexcept -> const std::optional<PendingCloseState>& {
     static const std::optional<PendingCloseState> kNoPendingClose;
     if (!impl_) {
         return kNoPendingClose;
@@ -1038,8 +1036,7 @@ auto Workbench::PendingDocumentAction() const noexcept
     return impl_->domainSession.DocumentController().PendingDocumentAction();
 }
 
-void Workbench::Shutdown(app::EngineContext& engine,
-                               WorkbenchShutdownPolicy policy) noexcept {
+void Workbench::Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy policy) noexcept {
     if (!impl_) {
         return;
     }
@@ -1108,8 +1105,8 @@ void Workbench::SetInputCaptureState(InputCaptureState state) noexcept {
 auto Workbench::Services() -> Result<editor_framework::Services> {
     if (!impl_) {
         return Result<editor_framework::Services>::Err(ErrorCode::NotInitialized,
-                                                             "EditorWorkbench is not initialized",
-                                                             duct::ErrorSubsystem::Editor);
+                                                       "EditorWorkbench is not initialized",
+                                                       duct::ErrorSubsystem::Editor);
     }
     if (impl_->frameServices.has_value()) {
         return Result<editor_framework::Services>::Ok(*impl_->frameServices);
@@ -1153,8 +1150,7 @@ auto Workbench::BuildSelectionOutlineConfig() const
     return impl_->domainSession.Viewport().BuildSelectionOutlineConfig(*impl_->theme);
 }
 
-auto Workbench::SnapshotSelectedSceneEntities() const
-    -> Result<std::vector<core::SceneEntityId>> {
+auto Workbench::SnapshotSelectedSceneEntities() const -> Result<std::vector<core::SceneEntityId>> {
     if (!impl_ || !impl_->initialized) {
         return Result<std::vector<core::SceneEntityId>>::Err(ErrorCode::NotInitialized,
                                                              "EditorWorkbench is not initialized",

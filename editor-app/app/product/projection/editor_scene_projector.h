@@ -42,8 +42,7 @@ struct SceneProjectionView {
 
 class SceneProjection final {
   public:
-    [[nodiscard]] static auto Project(const SceneProjectorInput& input)
-        -> Result<SceneProjection>;
+    [[nodiscard]] static auto Project(const SceneProjectorInput& input) -> Result<SceneProjection>;
 
     SceneProjection(const SceneProjection&) = delete;
     auto operator=(const SceneProjection&) -> SceneProjection& = delete;
@@ -68,7 +67,6 @@ class SceneProjection final {
 };
 
 [[nodiscard]] auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool;
-[[nodiscard]] auto ValidateSceneViewportUiState(const SceneViewportUiState& state)
-    -> Result<void>;
+[[nodiscard]] auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<void>;
 
 } // namespace duct::editor

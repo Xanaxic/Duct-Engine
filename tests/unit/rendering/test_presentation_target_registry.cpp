@@ -11,9 +11,9 @@ namespace {
 
 using duct::ErrorCode;
 using duct::platform::WindowId;
-using duct::rhi::detail::PresentationTargetRegistryHandle;
 using duct::rhi::detail::PresentationTargetPacingRole;
 using duct::rhi::detail::PresentationTargetRegistry;
+using duct::rhi::detail::PresentationTargetRegistryHandle;
 using duct::rhi::detail::PresentationTargetRegistryState;
 using duct::rhi::detail::PresentationTargetRegistryTestAccess;
 using duct::rhi::detail::PresentationTargetRetirementKey;
@@ -35,8 +35,8 @@ auto CommitPrimary(PresentationTargetRegistry& registry, WindowId windowId)
 
 auto CommitFollower(PresentationTargetRegistry& registry, WindowId windowId,
                     std::string debugName = "follower") -> PresentationTargetRegistryHandle {
-    auto reserved = registry.ReserveCreation(
-        windowId, PresentationTargetPacingRole::Follower, std::move(debugName));
+    auto reserved = registry.ReserveCreation(windowId, PresentationTargetPacingRole::Follower,
+                                             std::move(debugName));
     EXPECT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
     const PresentationTargetRegistryHandle handle = reserved.Unwrap();
     auto committed = registry.CommitCreation(handle);
@@ -60,8 +60,8 @@ TEST(PresentationTargetRegistry, RejectsInvalidWindowAndFollowerBeforePrimary) {
     ASSERT_TRUE(invalid.IsErr());
     EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
 
-    auto follower = registry.ReserveCreation(
-        MakeWindowId(2), PresentationTargetPacingRole::Follower, "orphan");
+    auto follower =
+        registry.ReserveCreation(MakeWindowId(2), PresentationTargetPacingRole::Follower, "orphan");
     ASSERT_TRUE(follower.IsErr());
     EXPECT_EQ(follower.GetError().Code(), ErrorCode::InvalidState);
     EXPECT_NE(follower.GetError().Message().find("live primary"), std::string_view::npos);
@@ -100,8 +100,7 @@ TEST(PresentationTargetRegistry, TwoPhaseCommitEnforcesWindowAndPrimaryUniquenes
     EXPECT_EQ(duplicateWindow.GetError().Code(), ErrorCode::AlreadyExists);
 
     auto competingPrimary = registry.ReserveCreation(
-        MakeWindowId(3), PresentationTargetPacingRole::PrimaryFramePacer,
-        "competing-primary");
+        MakeWindowId(3), PresentationTargetPacingRole::PrimaryFramePacer, "competing-primary");
     ASSERT_TRUE(competingPrimary.IsErr());
     EXPECT_EQ(competingPrimary.GetError().Code(), ErrorCode::AlreadyExists);
 
@@ -205,8 +204,7 @@ TEST(PresentationTargetRegistry, CommittedPrimaryCannotBeReplacedDuringDeviceLif
     RetireAndComplete(registry, primary);
 
     auto replacementPrimary = registry.ReserveCreation(
-        MakeWindowId(2), PresentationTargetPacingRole::PrimaryFramePacer,
-        "replacement-primary");
+        MakeWindowId(2), PresentationTargetPacingRole::PrimaryFramePacer, "replacement-primary");
     ASSERT_TRUE(replacementPrimary.IsErr());
     EXPECT_EQ(replacementPrimary.GetError().Code(), ErrorCode::AlreadyExists);
 
@@ -249,8 +247,8 @@ TEST(PresentationTargetRegistry, GenerationExhaustionPermanentlyRetiresSlot) {
     const PresentationTargetRegistryHandle primary = CommitPrimary(registry, MakeWindowId(1));
     const WindowId followerWindow = MakeWindowId(2);
 
-    auto reserved = registry.ReserveCreation(
-        followerWindow, PresentationTargetPacingRole::Follower, "max-generation");
+    auto reserved = registry.ReserveCreation(followerWindow, PresentationTargetPacingRole::Follower,
+                                             "max-generation");
     ASSERT_TRUE(reserved.IsOk()) << reserved.GetError().Message();
     auto maxGeneration = PresentationTargetRegistryTestAccess::SetGeneration(
         registry, reserved.Unwrap(), std::numeric_limits<std::uint32_t>::max());
@@ -258,8 +256,8 @@ TEST(PresentationTargetRegistry, GenerationExhaustionPermanentlyRetiresSlot) {
     const PresentationTargetRegistryHandle exhausted = maxGeneration.Unwrap();
 
     ASSERT_TRUE(registry.RollbackCreation(exhausted).IsOk());
-    auto replacement = registry.ReserveCreation(
-        followerWindow, PresentationTargetPacingRole::Follower, "new-slot");
+    auto replacement = registry.ReserveCreation(followerWindow,
+                                                PresentationTargetPacingRole::Follower, "new-slot");
     ASSERT_TRUE(replacement.IsOk()) << replacement.GetError().Message();
     EXPECT_NE(replacement.Unwrap().index, exhausted.index);
     EXPECT_NE(replacement.Unwrap().generation, 0U);

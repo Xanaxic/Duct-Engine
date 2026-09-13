@@ -40,8 +40,7 @@ struct ResolvedSelectStyle {
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Select requires finite ordered geometry",
+        return Result<void>::Err(ErrorCode::InvalidData, "Select requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     if (desc.options.empty()) {
@@ -91,8 +90,8 @@ struct ResolvedSelectStyle {
 [[nodiscard]] auto ResolveStyle(const dgui::Context& context, ui_theme::FontRole fontRole)
     -> Result<ResolvedSelectStyle> {
     DUCT_TRY(detail::ValidateContext(context, "Select"));
-    DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown,
-                                      "Select"));
+    DUCT_TRY(
+        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown, "Select"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(fontRole));
     DUCT_TRY_ASSIGN(auto surface, ResolveColor(context, ui_theme::ColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto surfaceHover,
@@ -100,8 +99,7 @@ struct ResolvedSelectStyle {
     DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::ColorRole::BorderStrong));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(context, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(context, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto textDisabled, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
     DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto popupBorder,
@@ -127,8 +125,8 @@ struct ResolvedSelectStyle {
 }
 
 [[nodiscard]] auto DrawTrigger(dgui::Canvas& canvas, const dgui::Context& context,
-                               const SelectDesc& desc, const ResolvedSelectStyle& style,
-                               bool open) -> Result<dgui::InteractionResult> {
+                               const SelectDesc& desc, const ResolvedSelectStyle& style, bool open)
+    -> Result<dgui::InteractionResult> {
     DUCT_TRY_ASSIGN(
         auto interaction,
         canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
@@ -155,7 +153,7 @@ struct ResolvedSelectStyle {
         .y = desc.rect.min.y + (desc.rect.Height() - style.font.sizePx) * 0.5F,
     };
     const dgui::Vec2 textMax{.x = iconRect.min.x - context.Style().metrics.gapXs,
-                                 .y = desc.rect.max.y};
+                             .y = desc.rect.max.y};
     const auto textColor = desc.disabled ? style.textDisabled : style.text;
     const auto iconColor = desc.disabled ? style.textDisabled : style.textSecondary;
     DUCT_TRY(canvas.AddTextClipped(style.font, textMin, textColor, SelectedLabel(desc), textMin,
@@ -167,13 +165,13 @@ struct ResolvedSelectStyle {
 
 } // namespace
 
-auto Select(const dgui::Context& context, dgui::Canvas& canvas,
-                const SelectDesc& desc) -> Result<SelectResult> {
+auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc& desc)
+    -> Result<SelectResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
-        return Result<SelectResult>::Err(
-            ErrorCode::InvalidData, "Select requires a canvas from the active DGUI frame",
-            ErrorSubsystem::Editor);
+        return Result<SelectResult>::Err(ErrorCode::InvalidData,
+                                         "Select requires a canvas from the active DGUI frame",
+                                         ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto style, ResolveStyle(context, desc.fontRole));
 
@@ -198,8 +196,8 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas,
              .firstColor = style.popup,
              .secondColor = style.popupBorder,
              .popupRounding = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio}));
-    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(
-                                    context, {.stableId = popupId, .autoResize = true}));
+    DUCT_TRY_ASSIGN(auto popup,
+                    dgui::PopupScope::Begin(context, {.stableId = popupId, .autoResize = true}));
     if (popup.IsVisible()) {
         result.popupVisible = !closeRequested && !desc.disabled;
         if (closeRequested || desc.disabled) {

@@ -399,10 +399,10 @@ struct ProjectFields {
 
         const auto eqPos = line.find('=');
         if (eqPos == std::string::npos) {
-            return Result<ProjectFields>::Err(
-                ErrorCode::FileCorrupted,
-                "Expected key=value at line " + std::to_string(lineNumber) + ": " + line,
-                duct::ErrorSubsystem::Core);
+            return Result<ProjectFields>::Err(ErrorCode::FileCorrupted,
+                                              "Expected key=value at line " +
+                                                  std::to_string(lineNumber) + ": " + line,
+                                              duct::ErrorSubsystem::Core);
         }
 
         const auto key = parse::Trim(std::string_view(line).substr(0, eqPos));

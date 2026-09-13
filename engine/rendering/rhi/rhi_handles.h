@@ -21,22 +21,14 @@ namespace duct::rhi {
         Type() noexcept = default;                                                                 \
         Type(std::uint32_t idx, std::uint32_t gen) noexcept : index(idx), generation(gen) {}       \
                                                                                                    \
-        [[nodiscard]] bool IsValid() const noexcept {                                              \
-            return index != kInvalidIndex;                                                         \
-        }                                                                                          \
-        void Reset() noexcept {                                                                    \
-            index = kInvalidIndex;                                                                 \
-        }                                                                                          \
-        explicit operator bool() const noexcept {                                                  \
-            return IsValid();                                                                      \
-        }                                                                                          \
+        [[nodiscard]] bool IsValid() const noexcept { return index != kInvalidIndex; }             \
+        void Reset() noexcept { index = kInvalidIndex; }                                           \
+        explicit operator bool() const noexcept { return IsValid(); }                              \
                                                                                                    \
         auto operator==(const Type& other) const noexcept -> bool {                                \
             return index == other.index && generation == other.generation;                         \
         }                                                                                          \
-        auto operator!=(const Type& other) const noexcept -> bool {                                \
-            return !(*this == other);                                                              \
-        }                                                                                          \
+        auto operator!=(const Type& other) const noexcept -> bool { return !(*this == other); }    \
     };                                                                                             \
                                                                                                    \
     [[nodiscard]] inline std::size_t Hash(const Type& h) noexcept {                                \

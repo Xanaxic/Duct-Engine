@@ -26,8 +26,7 @@ struct ResolvedAdapter {
     AdapterInfo info;
 };
 
-[[nodiscard]] auto EnumerateAdapterInfos(const Config& config)
-    -> Result<std::vector<AdapterInfo>>;
+[[nodiscard]] auto EnumerateAdapterInfos(const Config& config) -> Result<std::vector<AdapterInfo>>;
 [[nodiscard]] auto AdapterSupportsPresentation(const AdapterInfo& adapter) -> Result<bool>;
 [[nodiscard]] auto ValidateSelectedAdapter(const AdapterInfo& adapter) -> Result<void>;
 [[nodiscard]] auto FindAdapterWithInfo(const AdapterInfo& adapter) -> Result<ResolvedAdapter>;

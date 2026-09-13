@@ -394,7 +394,7 @@ namespace {
 }
 
 [[nodiscard]] auto CleanupOwnedEntries(const config::Project& project,
-                                        const detail::CreationFaultInjector& injector)
+                                       const detail::CreationFaultInjector& injector)
     -> Result<void> {
     auto phase = RunPhase(injector, detail::CreationPhase::Cleanup);
     if (phase.IsErr()) {
@@ -433,9 +433,8 @@ namespace {
     return primary;
 }
 
-[[nodiscard]] auto
-CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
-                        const detail::CreationFaultInjector& injector)
+[[nodiscard]] auto CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
+                                           const detail::CreationFaultInjector& injector)
     -> Result<config::Project> {
     const auto staging =
         preflight.canonicalParent / (std::string(detail::kProjectTemplateStagingPrefix) +
@@ -479,9 +478,8 @@ CreateUsingOwnedStaging(ProjectTemplatePreflight preflight,
     return Result<config::Project>::Ok(std::move(preflight.project));
 }
 
-[[nodiscard]] auto
-CreateInExistingEmptyDirectory(ProjectTemplatePreflight preflight,
-                                     const detail::CreationFaultInjector& injector)
+[[nodiscard]] auto CreateInExistingEmptyDirectory(ProjectTemplatePreflight preflight,
+                                                  const detail::CreationFaultInjector& injector)
     -> Result<config::Project> {
     const auto rootText = preflight.project.projectRoot.string();
     DUCT_LOG_WARN(kLogCategory,
@@ -492,9 +490,9 @@ CreateInExistingEmptyDirectory(ProjectTemplatePreflight preflight,
                                           preflight.sceneBlob, injector);
     if (generated.IsErr()) {
         auto primary = std::move(generated).TakeError();
-        return Result<config::Project>::Err(AttachCleanupError(
-            std::move(primary), CleanupOwnedEntries(preflight.project, injector),
-            "CreateProjectFromTemplate: legacy cleanup"));
+        return Result<config::Project>::Err(
+            AttachCleanupError(std::move(primary), CleanupOwnedEntries(preflight.project, injector),
+                               "CreateProjectFromTemplate: legacy cleanup"));
     }
     return Result<config::Project>::Ok(std::move(preflight.project));
 }
@@ -503,8 +501,8 @@ CreateInExistingEmptyDirectory(ProjectTemplatePreflight preflight,
 
 namespace detail {
 
-auto CreateFromTemplateWithFaultInjection(
-    const ProjectCreateDesc& desc, const CreationFaultInjector& faultInjector)
+auto CreateFromTemplateWithFaultInjection(const ProjectCreateDesc& desc,
+                                          const CreationFaultInjector& faultInjector)
     -> Result<config::Project> {
     DUCT_TRY_ASSIGN(auto value, PreflightProjectTemplate(desc));
     if (value.targetExists) {

@@ -135,14 +135,12 @@ class ControlledSupplementalRenderPath final : public IRenderPath,
         return Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok({});
     }
 
-    auto OnSupplementalFrameOutcome(EngineContext&,
-                                               const SupplementalFrameOutcome&)
+    auto OnSupplementalFrameOutcome(EngineContext&, const SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
 
-    auto ServiceSupplementalRetirements(EngineContext&)
-        -> Result<void> override {
+    auto ServiceSupplementalRetirements(EngineContext&) -> Result<void> override {
         return Result<void>::Ok();
     }
 

@@ -48,10 +48,10 @@ struct CameraComponent {
 /// `inspectorRegistry` plus a mutable editor accessor into `editorRegistry`.
 /// Idempotent: safe to call once at editor startup. Returns the first error
 /// encountered (reflection or accessor registration).
-[[nodiscard]] auto
-RegisterReflection(duct::core::TypeRegistry& typeRegistry,
-                         duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
-                         duct::ecs::ComponentEditorRegistry& editorRegistry) -> duct::Result<void>;
+[[nodiscard]] auto RegisterReflection(duct::core::TypeRegistry& typeRegistry,
+                                      duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
+                                      duct::ecs::ComponentEditorRegistry& editorRegistry)
+    -> duct::Result<void>;
 
 /// Classifies CameraComponent as Forbidden for scene persistence: an entity
 /// carrying it makes Serializer::Save Err. Call next to the reflection

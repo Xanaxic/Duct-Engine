@@ -113,8 +113,8 @@ struct WidgetFixture {
         duct::editor_widgets::WindowChromeDesc{
             .id = duct::dgui::Id{.value = "test.window_chrome"},
             .rect = duct::dgui::Rect{.min = origin,
-                                         .max = duct::dgui::Vec2{.x = origin.x + 320.0F,
-                                                                     .y = origin.y + 32.0F}},
+                                     .max = duct::dgui::Vec2{.x = origin.x + 320.0F,
+                                                             .y = origin.y + 32.0F}},
             .strip = duct::editor_widgets::WindowChromeButtonStripDesc{
                 .logicalWidth = 320,
                 .titleBarHeight = 32,
@@ -133,11 +133,11 @@ struct WidgetFixture {
         return duct::editor_widgets::WindowChromeAction::None;
     }
     auto frame = std::move(frameResult).Unwrap();
-    auto positioned = duct::dgui::SetNextWindowPosition(frame.Context(),
-                                                        duct::dgui::Vec2{.x = 0.0F, .y = 0.0F});
+    auto positioned =
+        duct::dgui::SetNextWindowPosition(frame.Context(), duct::dgui::Vec2{.x = 0.0F, .y = 0.0F});
     EXPECT_TRUE(positioned.IsOk()) << positioned.GetError().Message();
-    auto sized = duct::dgui::SetNextWindowSize(frame.Context(),
-                                               duct::dgui::Vec2{.x = 320.0F, .y = 32.0F});
+    auto sized =
+        duct::dgui::SetNextWindowSize(frame.Context(), duct::dgui::Vec2{.x = 320.0F, .y = 32.0F});
     EXPECT_TRUE(sized.IsOk()) << sized.GetError().Message();
     if (positioned.IsErr() || sized.IsErr()) {
         EXPECT_TRUE(frame.Abort().IsOk());
@@ -147,16 +147,16 @@ struct WidgetFixture {
 
     auto windowResult = duct::dgui::WindowScope::Begin(
         frame, duct::dgui::WindowDesc{.stableId = "duct.test.window_chrome",
-                                          .title = "Window Chrome",
-                                          .noSavedState = true,
-                                          .noBackground = true,
-                                          .noTitleBar = true,
-                                          .noCollapse = true,
-                                          .noResize = true,
-                                          .noMove = true,
-                                          .noScrollbar = true,
-                                          .noScrollWithMouse = true,
-                                          .noWindowPadding = true});
+                                      .title = "Window Chrome",
+                                      .noSavedState = true,
+                                      .noBackground = true,
+                                      .noTitleBar = true,
+                                      .noCollapse = true,
+                                      .noResize = true,
+                                      .noMove = true,
+                                      .noScrollbar = true,
+                                      .noScrollWithMouse = true,
+                                      .noWindowPadding = true});
     EXPECT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
     if (windowResult.IsErr()) {
         EXPECT_TRUE(frame.Abort().IsOk());
@@ -172,8 +172,7 @@ struct WidgetFixture {
     EXPECT_TRUE(chrome.IsOk()) << chrome.GetError().Message();
     EXPECT_TRUE(closed.IsOk()) << closed.GetError().Message();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
-    return chrome.IsOk() ? chrome.Unwrap().action
-                         : duct::editor_widgets::WindowChromeAction::None;
+    return chrome.IsOk() ? chrome.Unwrap().action : duct::editor_widgets::WindowChromeAction::None;
 }
 
 [[nodiscard]] auto ClickWindowChromeButton(duct::editor_widgets::WindowChromeRect rect)
@@ -276,8 +275,8 @@ TEST(DuctFeedbackBanner, RejectsInvalidCanvasContractBeforeDrawing) {
 
     auto missingDiagnostic = desc;
     missingDiagnostic.diagnostic = {};
-    auto missingDiagnosticResult = duct::editor_widgets::FeedbackBanner(
-        inactiveContext, inactiveCanvas, missingDiagnostic);
+    auto missingDiagnosticResult =
+        duct::editor_widgets::FeedbackBanner(inactiveContext, inactiveCanvas, missingDiagnostic);
     ASSERT_TRUE(missingDiagnosticResult.IsErr());
     EXPECT_EQ(missingDiagnosticResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -300,15 +299,13 @@ TEST(DuctButton, RejectsInvalidStaticContractsBeforeDrawing) {
 
     auto missingId = MakeDialogButtonDesc();
     missingId.id = {};
-    auto missingIdResult =
-        duct::editor_widgets::Button(inactiveContext, inactiveCanvas, missingId);
+    auto missingIdResult = duct::editor_widgets::Button(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = MakeDialogButtonDesc();
     emptyRect.rect = {};
-    auto emptyRectResult =
-        duct::editor_widgets::Button(inactiveContext, inactiveCanvas, emptyRect);
+    auto emptyRectResult = duct::editor_widgets::Button(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 

@@ -119,8 +119,7 @@ auto ResolveDefaultSceneSavePath(const app::EngineContext& engine)
     });
 }
 
-auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine)
-    -> Result<DefaultSceneLoadPath> {
+auto ResolveDefaultSceneLoadPath(const app::EngineContext& engine) -> Result<DefaultSceneLoadPath> {
     DUCT_TRY_ASSIGN(auto value, ResolveEditorDefaultScenePath(engine, "load"));
     return Result<DefaultSceneLoadPath>::Ok(DefaultSceneLoadPath{
         .path = std::move(value.physicalPath), .exists = engine.vfs->Exists(value.virtualPath)});
@@ -152,8 +151,7 @@ auto ResolveUserProjectConfigDir(core::ProjectId projectId) -> Result<std::files
     });
 }
 
-auto ResolveUserProjectWorkspacePath(core::ProjectId projectId)
-    -> Result<std::filesystem::path> {
+auto ResolveUserProjectWorkspacePath(core::ProjectId projectId) -> Result<std::filesystem::path> {
     return ResolveUserProjectConfigDir(projectId).Map(
         [&](auto projectDir) { return std::move(projectDir) / "editor_workspace.json"; });
 }

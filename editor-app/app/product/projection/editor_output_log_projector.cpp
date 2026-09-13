@@ -59,8 +59,7 @@ auto OutputLogProjection::HasChannel(std::string_view stableId) const noexcept -
     return std::ranges::any_of(
         channels_, [stableId](const auto& channel) { return channel.stableId == stableId; });
 }
-auto OutputLogProjection::ResolveEntry(std::string_view stableId) const
-    -> Result<std::uint64_t> {
+auto OutputLogProjection::ResolveEntry(std::string_view stableId) const -> Result<std::uint64_t> {
     const auto entry = std::ranges::find(entries_, stableId, &OutputLogEntryModel::stableId);
     const auto sequence = ParseEntrySequence(stableId);
     if (entry == entries_.end() || !sequence.has_value()) {

@@ -11,9 +11,8 @@
 
 namespace duct::app::product_render_runtime {
 
-auto detail::RunFrame(rhi::Device& device,
-                                   RenderPathRuntimeContract& renderPathRuntime,
-                                   EngineContext& context) -> Result<FrameOutcome> {
+auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime,
+                      EngineContext& context) -> Result<FrameOutcome> {
     if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
         context.gpuRuntime->CollectRetired();
     }
@@ -28,8 +27,7 @@ auto detail::RunFrame(rhi::Device& device,
 
     if (auto* supplemental = renderPathRuntime.SupplementalPresentation();
         supplemental != nullptr) {
-        auto retirement =
-            supplemental->ServiceSupplementalRetirements(context);
+        auto retirement = supplemental->ServiceSupplementalRetirements(context);
         if (retirement.IsErr()) {
             return Result<FrameOutcome>::Err(
                 std::move(retirement)
@@ -46,9 +44,9 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
         return Result<FrameOutcome>::Ok(FrameNoDevice{});
     }
     if (!impl.renderPathRuntime_) {
-        return Result<FrameOutcome>::Err(
-            ErrorCode::InvalidData, "Product render frame requires an explicit render path",
-            ErrorSubsystem::Application);
+        return Result<FrameOutcome>::Err(ErrorCode::InvalidData,
+                                         "Product render frame requires an explicit render path",
+                                         ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
     return detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);

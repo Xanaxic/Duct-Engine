@@ -9,8 +9,8 @@
 #include "engine/ui/editor_framework/editor_document_id.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
 
-#include <utility>
 #include "tools/asset_database/asset_database.h"
+#include <utility>
 
 namespace duct::editor {
 
@@ -32,7 +32,7 @@ namespace {
 } // namespace
 
 auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
-                                                   std::uint64_t transientHandle)
+                                             std::uint64_t transientHandle)
     -> Result<editor_framework::DocumentId> {
     using editor_framework::DocumentId;
     using editor_framework::DocumentType;
@@ -58,8 +58,7 @@ auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
     }
 
     case SceneDocumentSourceKind::ExternalSceneFile: {
-        auto id = DocumentId::FromExternalPath(DocumentType::Scene,
-                                                     source.absolutePath.string());
+        auto id = DocumentId::FromExternalPath(DocumentType::Scene, source.absolutePath.string());
         if (auto valid = id.Validate(); valid.IsErr()) {
             return duct::PropagateError(std::move(valid).TakeError(),
                                         "EditorSceneDocument external id");
@@ -69,8 +68,8 @@ auto SceneDocument::BuildDocumentIdForSource(const SceneDocumentSource& source,
     }
 
     return Result<DocumentId>::Err(ErrorCode::InvalidData,
-                                         "EditorSceneDocument: unknown source kind",
-                                         duct::ErrorSubsystem::Editor);
+                                   "EditorSceneDocument: unknown source kind",
+                                   duct::ErrorSubsystem::Editor);
 }
 
 auto SceneDocument::Create(SceneDocumentSource source, scene::World& world,
@@ -82,10 +81,11 @@ auto SceneDocument::Create(SceneDocumentSource source, scene::World& world,
                            ProjectAssets* projectAssets) -> Result<std::unique_ptr<SceneDocument>> {
     if (source.kind == SceneDocumentSourceKind::ProjectSceneFile) {
         std::error_code ec;
-        const bool exists = std::filesystem::exists(asset_database::SourceMetaPathFor(source.absolutePath), ec);
+        const bool exists =
+            std::filesystem::exists(asset_database::SourceMetaPathFor(source.absolutePath), ec);
         if (ec)
-            return Result<std::unique_ptr<SceneDocument>>::Err(ErrorCode::InvalidPath,
-                ec.message(), ErrorSubsystem::Editor);
+            return Result<std::unique_ptr<SceneDocument>>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                               ErrorSubsystem::Editor);
         if (exists) {
             DUCT_TRY_ASSIGN(auto metadata, asset_database::LoadSourceMeta(source.absolutePath));
             source.sourceAssetId = metadata.assetId;
@@ -166,7 +166,7 @@ auto SceneDocument::SourceRevision() const -> Result<std::string> {
 }
 
 auto SceneDocument::RelocateProjectSource(std::filesystem::path absolutePath,
-                                                std::filesystem::path projectRelativePath)
+                                          std::filesystem::path projectRelativePath)
     -> Result<void> {
     if (source_.kind != SceneDocumentSourceKind::ProjectSceneFile) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -174,7 +174,7 @@ auto SceneDocument::RelocateProjectSource(std::filesystem::path absolutePath,
                                  duct::ErrorSubsystem::Editor);
     }
     auto source = SceneDocumentSource::ProjectSceneFile(std::move(absolutePath),
-                                                              std::move(projectRelativePath));
+                                                        std::move(projectRelativePath));
     source.sourceAssetId = source_.sourceAssetId;
     DUCT_TRY_ASSIGN(auto id, BuildDocumentIdForSource(source, id_.transientHandle));
     ApplyCommittedSource(source);
@@ -258,8 +258,7 @@ auto SceneDocument::SaveAs(const std::optional<std::filesystem::path>& selectedP
             .source = source_,
         });
     }
-    DUCT_TRY_ASSIGN(auto classified,
-                    ClassifySceneDocumentPath(*selectedPath, projectContentRoot_));
+    DUCT_TRY_ASSIGN(auto classified, ClassifySceneDocumentPath(*selectedPath, projectContentRoot_));
     if (classified.absolutePath == source_.absolutePath) {
         classified.sourceAssetId = source_.sourceAssetId;
     }

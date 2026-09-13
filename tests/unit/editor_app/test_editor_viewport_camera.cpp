@@ -101,14 +101,12 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     const auto options = duct::editor::ViewportController::BuildScenePreviewCreateOptions();
 
     EXPECT_EQ(options.output, duct::render_runtime::ViewportOutput::ViewportTexture);
-    EXPECT_EQ(options.cameraSource,
-              duct::render_runtime::CameraSource::ExternalSceneCameraView);
+    EXPECT_EQ(options.cameraSource, duct::render_runtime::CameraSource::ExternalSceneCameraView);
     EXPECT_EQ(options.environmentPolicy,
               duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment);
     EXPECT_TRUE(options.preserveSceneDepth);
 
-    const auto environment =
-        duct::editor::ViewportController::BuildPreviewEnvironmentOverride();
+    const auto environment = duct::editor::ViewportController::BuildPreviewEnvironmentOverride();
     EXPECT_FALSE(environment.drawSkybox);
     EXPECT_FALSE(environment.environmentAssetId.IsNull());
 

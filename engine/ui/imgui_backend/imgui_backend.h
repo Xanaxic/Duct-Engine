@@ -134,8 +134,7 @@ enum class SupplementalFaultStage : std::uint8_t {
 };
 
 struct SupplementalFault {
-    SupplementalFaultStage stage =
-        SupplementalFaultStage::PlatformWindowCreate;
+    SupplementalFaultStage stage = SupplementalFaultStage::PlatformWindowCreate;
     std::optional<platform::WindowId> windowId;
     std::optional<rhi::PresentationTargetHandle> presentationTarget;
     Error failure;
@@ -171,8 +170,8 @@ struct FinalizedFrameToken {
     std::uint64_t serial = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial != 0; }
-    friend constexpr auto operator==(FinalizedFrameToken,
-                                     FinalizedFrameToken) noexcept -> bool = default;
+    friend constexpr auto operator==(FinalizedFrameToken, FinalizedFrameToken) noexcept
+        -> bool = default;
 };
 
 struct InputCaptureState {
@@ -213,22 +212,18 @@ class ImGuiBackend {
                                            const platform::WindowSizeConstraints& sizeConstraints)
         -> Result<platform::WindowChromeCapabilities>;
     [[nodiscard]] auto SubmitHitTestProvider(ImGuiPlatformViewportId viewport,
-                                                     platform::WindowHitTestProvider provider)
+                                             platform::WindowHitTestProvider provider)
         -> Result<void>;
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
-    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport)
-        -> Result<void>;
+    [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
     [[nodiscard]] auto CollectSupplementalTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;
-    [[nodiscard]] auto ProcessSupplementalFrameReport(
-        const SupplementalFrameReportView& report) -> Result<void>;
-    [[nodiscard]] auto TakeSupplementalFaults()
-        -> Result<std::vector<SupplementalFault>>;
-    [[nodiscard]] auto GetSupplementalDiagnostics() const
-        -> Result<SupplementalDiagnostics>;
-    [[nodiscard]] auto
-    ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
+    [[nodiscard]] auto ProcessSupplementalFrameReport(const SupplementalFrameReportView& report)
+        -> Result<void>;
+    [[nodiscard]] auto TakeSupplementalFaults() -> Result<std::vector<SupplementalFault>>;
+    [[nodiscard]] auto GetSupplementalDiagnostics() const -> Result<SupplementalDiagnostics>;
+    [[nodiscard]] auto ServiceSupplementalRetirements(rhi::PresentationRetirementServiceMode mode)
         -> Result<void>;
     [[nodiscard]] auto BuildMultiViewportFrameGraph(
         frame_graph::Graph& frameGraph,

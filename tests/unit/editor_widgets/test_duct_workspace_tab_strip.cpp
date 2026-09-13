@@ -19,8 +19,7 @@ auto BaseDesc(std::span<const WorkspaceTabItemDesc> tabs) -> WorkspaceTabStripDe
         .id = {.value = "workspace-tabs"},
         .rect = {.min = {.x = 10.0F, .y = 20.0F}, .max = {.x = 610.0F, .y = 54.0F}},
         .tabs = tabs,
-        .activeTab =
-            tabs.empty() ? std::nullopt : std::optional<WorkspaceTabId>{tabs.front().id},
+        .activeTab = tabs.empty() ? std::nullopt : std::optional<WorkspaceTabId>{tabs.front().id},
         .scale = duct::test::MakeLayoutScale(),
     };
 }

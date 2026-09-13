@@ -30,8 +30,8 @@ auto IconRegistry::ApplyAtlas(const IconAtlasDesc& atlas, const IconManifestDesc
     return ApplyAtlases(atlases, manifest);
 }
 
-auto ValidateIconManifest(std::span<const IconAtlasDesc> atlases,
-                          const IconManifestDesc& manifest) -> Result<void> {
+auto ValidateIconManifest(std::span<const IconAtlasDesc> atlases, const IconManifestDesc& manifest)
+    -> Result<void> {
     if (atlases.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "UiIconRegistry requires at least one atlas",
@@ -117,7 +117,7 @@ auto ValidateIconManifest(std::span<const IconAtlasDesc> atlases,
 }
 
 auto IconRegistry::ApplyAtlases(std::span<const IconAtlasDesc> atlases,
-                                  const IconManifestDesc& manifest) -> Result<void> {
+                                const IconManifestDesc& manifest) -> Result<void> {
     auto validated = ValidateIconManifest(atlases, manifest);
     if (validated.IsErr()) {
         return validated;
@@ -168,13 +168,13 @@ auto IconRegistry::IsInitialized() const noexcept -> bool {
 auto IconRegistry::AtlasInfo(std::size_t atlasIndex) const -> Result<IconAtlasDesc> {
     if (!hasValue_) {
         return Result<IconAtlasDesc>::Err(ErrorCode::NotInitialized,
-                                            "UiIconRegistry is not initialized",
-                                            duct::ErrorSubsystem::Editor);
+                                          "UiIconRegistry is not initialized",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (atlasIndex >= atlases_.size()) {
         return Result<IconAtlasDesc>::Err(ErrorCode::InvalidData,
-                                            "UiIconRegistry atlas index out of range",
-                                            duct::ErrorSubsystem::Editor);
+                                          "UiIconRegistry atlas index out of range",
+                                          duct::ErrorSubsystem::Editor);
     }
     return Result<IconAtlasDesc>::Ok(atlases_[atlasIndex]);
 }
@@ -187,26 +187,26 @@ auto IconRegistry::Icon(ui_theme::EditorIconRole role, float rasterScale) const
     -> Result<IconDesc> {
     if (!hasValue_) {
         return Result<IconDesc>::Err(ErrorCode::InvalidData, "UiIconRegistry is empty",
-                                       duct::ErrorSubsystem::Editor);
+                                     duct::ErrorSubsystem::Editor);
     }
     if (!std::isfinite(rasterScale) || rasterScale <= 0.0F) {
         return Result<IconDesc>::Err(ErrorCode::InvalidData,
-                                       "UiIconRegistry: raster scale must be positive",
-                                       duct::ErrorSubsystem::Editor);
+                                     "UiIconRegistry: raster scale must be positive",
+                                     duct::ErrorSubsystem::Editor);
     }
 
     const auto index = static_cast<std::size_t>(role);
     if (index >= iconVariants_.size()) {
         return Result<IconDesc>::Err(ErrorCode::InvalidData,
-                                       "UiIconRegistry: icon role out of range",
-                                       duct::ErrorSubsystem::Editor);
+                                     "UiIconRegistry: icon role out of range",
+                                     duct::ErrorSubsystem::Editor);
     }
 
     const auto& variants = iconVariants_[index];
     if (variants.empty()) {
         return Result<IconDesc>::Err(ErrorCode::InvalidData,
-                                       "UiIconRegistry: icon role is unmapped",
-                                       duct::ErrorSubsystem::Editor);
+                                     "UiIconRegistry: icon role is unmapped",
+                                     duct::ErrorSubsystem::Editor);
     }
 
     const auto selected =
@@ -214,12 +214,11 @@ auto IconRegistry::Icon(ui_theme::EditorIconRole role, float rasterScale) const
                          [](const IconVariantDesc& variant, float requestedScale) {
                              return variant.scale < requestedScale;
                          });
-    const IconDesc icon =
-        (selected != variants.end() ? selected : std::prev(variants.end()))->icon;
+    const IconDesc icon = (selected != variants.end() ? selected : std::prev(variants.end()))->icon;
     if (!icon.texture.IsValid() || icon.pixelWidth == 0 || icon.pixelHeight == 0) {
         return Result<IconDesc>::Err(ErrorCode::InvalidData,
-                                       "UiIconRegistry: icon role is unmapped",
-                                       duct::ErrorSubsystem::Editor);
+                                     "UiIconRegistry: icon role is unmapped",
+                                     duct::ErrorSubsystem::Editor);
     }
 
     return Result<IconDesc>::Ok(icon);

@@ -43,8 +43,9 @@ auto DecideDialogBegin(bool hasPending) noexcept -> DialogBeginDecision {
     return hasPending ? DialogBeginDecision::Busy : DialogBeginDecision::Start;
 }
 
-auto ApplyProjectManagerWorkspaceLaunchRecovery(
-    Controller& controller, ProjectManagerWorkspaceLaunchRecovery recovery) -> Result<void> {
+auto ApplyProjectManagerWorkspaceLaunchRecovery(Controller& controller,
+                                                ProjectManagerWorkspaceLaunchRecovery recovery)
+    -> Result<void> {
     auto valid = ValidateProjectManagerWorkspaceLaunchRecovery(recovery);
     if (valid.IsErr()) {
         return valid;
@@ -70,8 +71,8 @@ auto ProductSession::Create(std::filesystem::path indexPath,
     }
     std::optional<Error> recoveryUpdateFailure;
     if (workspaceRecovery.has_value()) {
-        auto applied = ApplyProjectManagerWorkspaceLaunchRecovery(
-            session.controller_, std::move(*workspaceRecovery));
+        auto applied = ApplyProjectManagerWorkspaceLaunchRecovery(session.controller_,
+                                                                  std::move(*workspaceRecovery));
         if (applied.IsErr()) {
             recoveryUpdateFailure = std::move(applied).TakeError();
         }
@@ -94,8 +95,7 @@ auto ProductSession::Create(std::filesystem::path indexPath,
 
 auto ProductSession::ContentView() -> project_manager::ContentView {
     auto content = content_.View();
-    const bool workspaceLaunchAvailable =
-        controller_.IndexState() != IndexState::IndexError;
+    const bool workspaceLaunchAvailable = controller_.IndexState() != IndexState::IndexError;
     content.capabilities.openProject = workspaceLaunchAvailable;
     content.capabilities.createProject = workspaceLaunchAvailable;
     content.scanInProgress = scanPhase_ == ScanPhase::Scanning;

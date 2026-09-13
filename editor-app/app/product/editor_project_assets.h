@@ -113,10 +113,10 @@ class ProjectAssets final {
         -> Result<void>;
     [[nodiscard]] auto CreateFolder(const std::filesystem::path& contentRelativePath)
         -> Result<void>;
-    [[nodiscard]] auto RenameFolder(
-        const std::filesystem::path& contentRelativeFolder, std::string_view newName,
-        const std::function<void(asset_database::CommitStage, std::size_t)>& observe =
-            {}) -> Result<void>;
+    [[nodiscard]] auto
+    RenameFolder(const std::filesystem::path& contentRelativeFolder, std::string_view newName,
+                 const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {})
+        -> Result<void>;
     [[nodiscard]] auto RegisterAuthoredSource(const std::filesystem::path& source) -> Result<void>;
     [[nodiscard]] auto PrepareMeshPlacement(const AssetDragPayload& payload,
                                             resource::Registry& resources)
@@ -129,7 +129,9 @@ class ProjectAssets final {
         -> Result<std::uint64_t>;
     void CancelTrashPreview(std::uint64_t requestId) noexcept;
     [[nodiscard]] auto TrashPreview() const noexcept
-        -> const std::optional<FolderTrashPreviewResult>& { return trashPreview_; }
+        -> const std::optional<FolderTrashPreviewResult>& {
+        return trashPreview_;
+    }
     [[nodiscard]] auto TrashFolder(const std::filesystem::path& contentRelativeFolder,
                                    const scene::World& scene, core::TypeRegistry& types,
                                    const std::filesystem::path& activeSceneSource = {})

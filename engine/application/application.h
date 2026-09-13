@@ -117,8 +117,7 @@ class Application {
     std::unique_ptr<Impl> impl_;
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
-    friend auto product_render_runtime::RenderOneFrame(Application& app)
-        -> Result<FrameOutcome>;
+    friend auto product_render_runtime::RenderOneFrame(Application& app) -> Result<FrameOutcome>;
 };
 
 } // namespace duct::app

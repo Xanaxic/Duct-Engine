@@ -28,13 +28,11 @@ namespace {
     case SceneTool::Pivot:
         break;
     }
-    return Result<ToolId>::Err(ErrorCode::InvalidData,
-                                     "Scene Toolbox tool has no product backend",
-                                     ErrorSubsystem::Editor);
+    return Result<ToolId>::Err(ErrorCode::InvalidData, "Scene Toolbox tool has no product backend",
+                               ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto DeckOwnerIndex(std::optional<SceneTool> deckTool)
-    -> Result<std::size_t> {
+[[nodiscard]] auto DeckOwnerIndex(std::optional<SceneTool> deckTool) -> Result<std::size_t> {
     if (!deckTool.has_value() || !IsValidSceneTool(*deckTool)) {
         return Result<std::size_t>::Err(
             ErrorCode::InvalidState,
@@ -45,8 +43,8 @@ namespace {
 }
 
 [[nodiscard]] auto ApplyDeckIntent(const SceneContextDeckIntent& deck,
-                                           std::optional<SceneTool> deckTool,
-                                           SceneControlsUiState& next) -> Result<void> {
+                                   std::optional<SceneTool> deckTool, SceneControlsUiState& next)
+    -> Result<void> {
     if (std::holds_alternative<CollapseSceneContextDeckIntent>(deck)) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
@@ -81,16 +79,14 @@ namespace {
         if (type->type == 0) {
             return Result<void>::Ok();
         }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene Create type is not available",
+        return Result<void>::Err(ErrorCode::InvalidData, "Scene Create type is not available",
                                  ErrorSubsystem::Editor);
     }
     if (const auto* category = std::get_if<SelectSceneCreateCategoryIntent>(&deck)) {
         if (category->category == SceneCreateCategory::Primitive) {
             return Result<void>::Ok();
         }
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene Create category is not available",
+        return Result<void>::Err(ErrorCode::InvalidData, "Scene Create category is not available",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Err(
@@ -101,10 +97,9 @@ namespace {
 
 } // namespace
 
-auto DispatchToolboxIntents(SceneControlsUiState& state,
-                                  std::span<const ToolboxIntent> intents,
-                                  SceneEditCoordinator& sceneEdit,
-                                  std::optional<SceneTool> deckTool) -> Result<void> {
+auto DispatchToolboxIntents(SceneControlsUiState& state, std::span<const ToolboxIntent> intents,
+                            SceneEditCoordinator& sceneEdit, std::optional<SceneTool> deckTool)
+    -> Result<void> {
     SceneControlsUiState next = state;
     std::optional<ToolId> pendingTool{std::nullopt};
     for (const ToolboxIntent& intent : intents) {
@@ -138,8 +133,7 @@ auto DispatchToolboxIntents(SceneControlsUiState& state,
     return Result<void>::Ok();
 }
 
-auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
-    -> Result<void> {
+auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents) -> Result<void> {
     if (!intents.empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

@@ -30,8 +30,7 @@ class CountingFontResolver final : public ui_theme::IFontResolver {
     }
 };
 
-[[nodiscard]] auto BuildRuntimeTheme(ui_theme::RuntimeStore& store,
-                                     CountingFontResolver& resolver)
+[[nodiscard]] auto BuildRuntimeTheme(ui_theme::RuntimeStore& store, CountingFontResolver& resolver)
     -> Result<ui_theme::RuntimeTokens> {
     DUCT_TRY_ASSIGN(auto tokens, ui_theme::ResolveThemeTokens(ui_theme::MakeEditorGraphiteSource(),
                                                               resolver, 1.0F, 1.0F));
@@ -74,8 +73,7 @@ TEST(EditorProductStyleSheet, ProjectsOnlyThemeOwnedBindingsAndCachesByGeneratio
     ASSERT_TRUE(resetTheme.IsErr());
     EXPECT_EQ(resetTheme.GetError().Code(), ErrorCode::InvalidData);
 
-    changedTokens.colors[static_cast<std::size_t>(ui_theme::ColorRole::SurfaceCanvas)].x +=
-        0.001F;
+    changedTokens.colors[static_cast<std::size_t>(ui_theme::ColorRole::SurfaceCanvas)].x += 0.001F;
     ASSERT_TRUE(theme.Apply(changedTokens).IsOk());
     EXPECT_EQ(theme.Revision(), 2U);
     const auto themeChanged = sheet.Resolve(desc);

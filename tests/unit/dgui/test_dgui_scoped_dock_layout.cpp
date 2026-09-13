@@ -92,13 +92,13 @@ auto HostATopology() -> DockTopologySnapshot {
             {
                 {.id = Node(10),
                  .content = DockSplitNode{.axis = DockSplitAxis::Horizontal,
-                                              .firstChild = Node(11),
-                                              .secondChild = Node(12),
-                                              .splitRatio = 0.6F}},
+                                          .firstChild = Node(11),
+                                          .secondChild = Node(12),
+                                          .splitRatio = 0.6F}},
                 {.id = Node(11),
                  .content = DockLeafNode{.tabs = {Pane(101)},
-                                             .activeTab = Pane(101),
-                                             .persistent = false}},
+                                         .activeTab = Pane(101),
+                                         .persistent = false}},
                 {.id = Node(12),
                  .content =
                      DockLeafNode{.tabs = {}, .activeTab = std::nullopt, .persistent = true}},
@@ -113,8 +113,8 @@ auto HostBTopology() -> DockTopologySnapshot {
         .root = Node(20),
         .nodes = {{.id = Node(20),
                    .content = DockLeafNode{.tabs = {Pane(201)},
-                                               .activeTab = Pane(201),
-                                               .persistent = true}}},
+                                           .activeTab = Pane(201),
+                                           .persistent = true}}},
         .panes = {{.id = Pane(201), .semanticNode = Node(20), .docked = true}},
     };
 }
@@ -125,8 +125,8 @@ auto HostCTopology() -> DockTopologySnapshot {
         .root = Node(30),
         .nodes = {{.id = Node(30),
                    .content = DockLeafNode{.tabs = {Pane(301)},
-                                               .activeTab = Pane(301),
-                                               .persistent = true}}},
+                                           .activeTab = Pane(301),
+                                           .persistent = true}}},
         .panes = {{.id = Pane(301), .semanticNode = Node(30), .docked = true}},
     };
 }
@@ -323,8 +323,8 @@ TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent)
 
     auto topology = docks.Topology(Host(1));
     ASSERT_TRUE(topology.IsOk()) << topology.GetError().Message();
-    const auto root = std::ranges::find(topology.Unwrap().nodes, topology.Unwrap().root,
-                                        &DockSemanticNode::id);
+    const auto root =
+        std::ranges::find(topology.Unwrap().nodes, topology.Unwrap().root, &DockSemanticNode::id);
     ASSERT_NE(root, topology.Unwrap().nodes.end());
     EXPECT_NEAR(root->rect.Width(), 600.0F, 1.0F);
     EXPECT_NEAR(root->rect.Height(), 360.0F, 1.0F);
@@ -407,9 +407,8 @@ TEST(DguiScopedDockLayout, RestoredHostsRemainDockedAcrossScaleSizedContextCycle
         SubmitHost(frames, fixture, docks, HostCTopology(), "duct.test.host.c", Pane(301), Node(30),
                    "duct.test.host.c.pane", hostSize, {windowWidth, windowHeight});
 
-        for (const std::string_view stableId : {"duct.test.host.a.pane",
-                                                "duct.test.host.b.pane",
-                                                "duct.test.host.c.pane"}) {
+        for (const std::string_view stableId :
+             {"duct.test.host.a.pane", "duct.test.host.b.pane", "duct.test.host.c.pane"}) {
             const std::string nativeName = "Pane###" + std::string(stableId);
             const ImGuiWindow* window = ImGui::FindWindowByName(nativeName.c_str());
             ASSERT_NE(window, nullptr);

@@ -42,21 +42,19 @@ struct CommandRegistry::Impl {
 CommandRegistry::CommandRegistry() = default;
 CommandRegistry::~CommandRegistry() = default;
 CommandRegistry::CommandRegistry(CommandRegistry&&) noexcept = default;
-auto CommandRegistry::operator=(CommandRegistry&&) noexcept
-    -> CommandRegistry& = default;
+auto CommandRegistry::operator=(CommandRegistry&&) noexcept -> CommandRegistry& = default;
 
-auto CommandRegistry::Register(CommandDesc desc,
-                                     std::unique_ptr<ICommandHandler> handler)
+auto CommandRegistry::Register(CommandDesc desc, std::unique_ptr<ICommandHandler> handler)
     -> Result<CommandId> {
     if (desc.stableName.empty()) {
         return Result<CommandId>::Err(ErrorCode::InvalidData,
-                                            "EditorCommandRegistry::Register: empty stableName",
-                                            duct::ErrorSubsystem::Editor);
+                                      "EditorCommandRegistry::Register: empty stableName",
+                                      duct::ErrorSubsystem::Editor);
     }
     if (!handler) {
         return Result<CommandId>::Err(ErrorCode::InvalidData,
-                                            "EditorCommandRegistry::Register: null handler",
-                                            duct::ErrorSubsystem::Editor);
+                                      "EditorCommandRegistry::Register: null handler",
+                                      duct::ErrorSubsystem::Editor);
     }
 
     if (!impl_) {
@@ -65,10 +63,10 @@ auto CommandRegistry::Register(CommandDesc desc,
 
     const auto name = std::string(desc.stableName);
     if (impl_->nameToRecord.find(name) != impl_->nameToRecord.end()) {
-        return Result<CommandId>::Err(
-            ErrorCode::AlreadyExists,
-            "EditorCommandRegistry::Register: duplicate stableName '" + name + "'",
-            duct::ErrorSubsystem::Editor);
+        return Result<CommandId>::Err(ErrorCode::AlreadyExists,
+                                      "EditorCommandRegistry::Register: duplicate stableName '" +
+                                          name + "'",
+                                      duct::ErrorSubsystem::Editor);
     }
     const auto actionName = std::string(desc.defaultActionName);
     if (!actionName.empty() &&
@@ -81,9 +79,9 @@ auto CommandRegistry::Register(CommandDesc desc,
 
     const auto handle = CommandId{core::StableTypeHash(desc.stableName)};
     if (handle.value == 0) {
-        return Result<CommandId>::Err(
-            ErrorCode::InvalidData, "EditorCommandRegistry::Register: stableName hashed to 0",
-            duct::ErrorSubsystem::Editor);
+        return Result<CommandId>::Err(ErrorCode::InvalidData,
+                                      "EditorCommandRegistry::Register: stableName hashed to 0",
+                                      duct::ErrorSubsystem::Editor);
     }
     if (impl_->handleToRecord.find(handle.value) != impl_->handleToRecord.end()) {
         return Result<CommandId>::Err(
@@ -116,15 +114,15 @@ auto CommandRegistry::Register(CommandDesc desc,
 auto CommandRegistry::Find(std::string_view stableName) const -> Result<CommandId> {
     if (!impl_) {
         return Result<CommandId>::Err(ErrorCode::InvalidData,
-                                            "EditorCommandRegistry::Find: unknown stableName",
-                                            duct::ErrorSubsystem::Editor);
+                                      "EditorCommandRegistry::Find: unknown stableName",
+                                      duct::ErrorSubsystem::Editor);
     }
     const auto it = impl_->nameToRecord.find(std::string(stableName));
     if (it == impl_->nameToRecord.end()) {
         return Result<CommandId>::Err(ErrorCode::InvalidData,
-                                            "EditorCommandRegistry::Find: unknown stableName '" +
-                                                std::string(stableName) + "'",
-                                            duct::ErrorSubsystem::Editor);
+                                      "EditorCommandRegistry::Find: unknown stableName '" +
+                                          std::string(stableName) + "'",
+                                      duct::ErrorSubsystem::Editor);
     }
     return Result<CommandId>::Ok(it->second->id);
 }
@@ -147,8 +145,7 @@ auto CommandRegistry::FindByDefaultActionName(std::string_view actionName) const
     return Result<std::optional<CommandId>>::Ok(it->second->id);
 }
 
-auto CommandRegistry::CanExecute(CommandId id,
-                                       const CommandInvokeContext& ctx) const
+auto CommandRegistry::CanExecute(CommandId id, const CommandInvokeContext& ctx) const
     -> Result<bool> {
     if (!impl_) {
         return Result<bool>::Err(ErrorCode::InvalidData,
@@ -164,8 +161,7 @@ auto CommandRegistry::CanExecute(CommandId id,
     return record->handler->CanExecute(ctx);
 }
 
-auto CommandRegistry::Execute(CommandId id, CommandInvokeContext& ctx)
-    -> Result<void> {
+auto CommandRegistry::Execute(CommandId id, CommandInvokeContext& ctx) -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorCommandRegistry::Execute: unknown command id",

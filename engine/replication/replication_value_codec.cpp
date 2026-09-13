@@ -53,7 +53,7 @@ auto GetWireSize(core::PropertyType type) -> Result<std::uint32_t> {
 }
 
 auto EncodeValue(networking::PacketWriter& writer, core::PropertyType type,
-                           std::span<const std::byte> storage) -> Result<void> {
+                 std::span<const std::byte> storage) -> Result<void> {
     switch (type) {
     case core::PropertyType::Float3: {
         // The buffer comes from PropertyInfo::CopyValue; wire output is still
@@ -92,8 +92,8 @@ auto EncodeValue(networking::PacketWriter& writer, core::PropertyType type,
     }
 }
 
-auto DecodeValue(networking::PacketReader& reader, core::PropertyType type,
-                           std::size_t storageSize) -> Result<std::vector<std::byte>> {
+auto DecodeValue(networking::PacketReader& reader, core::PropertyType type, std::size_t storageSize)
+    -> Result<std::vector<std::byte>> {
     switch (type) {
     case core::PropertyType::Float3: {
         auto x = reader.ReadF32();

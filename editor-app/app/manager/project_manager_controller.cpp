@@ -53,8 +53,7 @@ auto Controller::Initialize(Desc desc) -> Result<void> {
     }
 
     index_ = std::move(loaded).Unwrap();
-    state_ = index_.entries.empty() ? IndexState::ReadyEmpty
-                                    : IndexState::ReadyList;
+    state_ = index_.entries.empty() ? IndexState::ReadyEmpty : IndexState::ReadyList;
     return Result<void>::Ok();
 }
 
@@ -161,15 +160,14 @@ auto Controller::LoadProjectForManager(const std::filesystem::path& projectPath,
 auto Controller::CreateProject(std::string projectName,
                                const std::filesystem::path& targetParentDir)
     -> Result<ActionResult> {
-    auto created =
-        editor_project::CreateProjectFromTemplate(editor_project::ProjectCreateDesc{
-            .projectName = std::move(projectName),
-            .targetParentDir = targetParentDir,
-            .targetPolicy = editor_project::TargetPolicy::RequireMissingTarget,
-        });
+    auto created = editor_project::CreateProjectFromTemplate(editor_project::ProjectCreateDesc{
+        .projectName = std::move(projectName),
+        .targetParentDir = targetParentDir,
+        .targetPolicy = editor_project::TargetPolicy::RequireMissingTarget,
+    });
     if (created.IsErr()) {
-        auto error =
-            std::move(created).TakeError().WithContext("project_manager::Controller::CreateProject");
+        auto error = std::move(created).TakeError().WithContext(
+            "project_manager::Controller::CreateProject");
         lastError_ = "Create project failed: " + FormatError(error);
         return Result<ActionResult>::Err(std::move(error));
     }
@@ -197,13 +195,13 @@ auto Controller::RecordRecentOpenFailure(core::ProjectId projectId, ErrorCode er
 
     lastError_ = std::move(diagnostic);
     if (error == ErrorCode::FileNotFound) {
-        return SetRecentStateAndSave(
-            projectId, editor_project::ProjectIndexEntryState::Missing, lastError_, true);
+        return SetRecentStateAndSave(projectId, editor_project::ProjectIndexEntryState::Missing,
+                                     lastError_, true);
     }
     if (error == ErrorCode::FileCorrupted || error == ErrorCode::InvalidData ||
         error == ErrorCode::InvalidPath || error == ErrorCode::SchemaVersionMismatch) {
-        return SetRecentStateAndSave(
-            projectId, editor_project::ProjectIndexEntryState::Corrupt, lastError_, true);
+        return SetRecentStateAndSave(projectId, editor_project::ProjectIndexEntryState::Corrupt,
+                                     lastError_, true);
     }
 
     return Result<void>::Ok();
@@ -393,8 +391,7 @@ auto Controller::CommitIndex(editor_project::ProjectIndex nextIndex) -> Result<v
         return saved;
     }
     index_ = std::move(nextIndex);
-    state_ = index_.entries.empty() ? IndexState::ReadyEmpty
-                                    : IndexState::ReadyList;
+    state_ = index_.entries.empty() ? IndexState::ReadyEmpty : IndexState::ReadyList;
     ++indexRevision_;
     if (indexRevision_ == 0) {
         indexRevision_ = 1;

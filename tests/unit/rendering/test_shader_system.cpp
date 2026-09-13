@@ -211,8 +211,9 @@ TEST(ShaderLibrary, BackendBytecodeFormatMismatchFailsWithoutFallback) {
     auto unsupportedBackendResult =
         ValidatePackageForBackend(dxilPackage, static_cast<rhi::Backend>(0xFF));
     EXPECT_TRUE(unsupportedBackendResult.IsErr());
-    EXPECT_NE(std::string(unsupportedBackendResult.GetError().Message()).find("unsupported RHI backend"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string(unsupportedBackendResult.GetError().Message()).find("unsupported RHI backend"),
+        std::string::npos);
 }
 
 TEST(ShaderReflection, RejectsPipelineLayoutMismatch) {
@@ -337,7 +338,8 @@ TEST(RayTracingShaderSchema, ValidatesStageAndUnsupportedBackendDiagnostics) {
     auto setup = ValidateRayTracingPipelineSetup(desc, rhi::Backend::Vulkan,
                                                  FeatureSet{.rayTracing = false});
     EXPECT_TRUE(setup.IsErr());
-    EXPECT_NE(std::string(setup.GetError().Message()).find("ray tracing unsupported"), std::string::npos);
+    EXPECT_NE(std::string(setup.GetError().Message()).find("ray tracing unsupported"),
+              std::string::npos);
 
     auto supported =
         ValidateRayTracingPipelineSetup(desc, rhi::Backend::D3D12, FeatureSet{.rayTracing = true});

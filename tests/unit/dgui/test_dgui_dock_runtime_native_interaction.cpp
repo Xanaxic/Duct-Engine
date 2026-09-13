@@ -34,7 +34,7 @@ struct SameHostMaterialization {
 DrawSameHost(Runtime& frameRuntime, DockRuntime& dockRuntime, NativeDockFixture& fixture,
              const DockTopologySnapshot& topology,
              DockHostCapability capabilities = DockHostCapability::UserSplit |
-                                                   DockHostCapability::NativeTabExtraction,
+                                               DockHostCapability::NativeTabExtraction,
              DockSemanticNodeId firstNode = NodeId(4010),
              DockSemanticNodeId secondNode = NodeId(4020),
              std::optional<DockSplitResizePolicy> splitResize = std::nullopt,
@@ -101,12 +101,12 @@ TEST(DguiDockRuntimeNativeInteraction, SameHostTabsRemainVisibleAndReorderableWi
         auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
-        auto host = dockRuntime.BeginHost(frame.Context(),
-                                          {.id = hostId,
-                                           .stableId = "duct.test.tab-host",
-                                           .size = {560.0F, 340.0F},
-                                           .topology = topology,
-                                           .capabilities = DockHostCapability::UserSplit});
+        auto host =
+            dockRuntime.BeginHost(frame.Context(), {.id = hostId,
+                                                    .stableId = "duct.test.tab-host",
+                                                    .size = {560.0F, 340.0F},
+                                                    .topology = topology,
+                                                    .capabilities = DockHostCapability::UserSplit});
         ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
         for (const auto& [pane, title, stable] :
              std::array{std::tuple{firstPane, "First", "duct.test.tab.first"},
@@ -162,8 +162,8 @@ TEST(DguiDockRuntimeNativeInteraction, SameHostTabsRemainVisibleAndReorderableWi
     auto captured = dockRuntime.Topology(hostId);
     ASSERT_TRUE(captured.IsOk()) << captured.GetError().Message();
     ASSERT_TRUE(captured.Unwrap().root.has_value());
-    const auto root = std::ranges::find(captured.Unwrap().nodes, *captured.Unwrap().root,
-                                        &DockSemanticNode::id);
+    const auto root =
+        std::ranges::find(captured.Unwrap().nodes, *captured.Unwrap().root, &DockSemanticNode::id);
     ASSERT_NE(root, captured.Unwrap().nodes.end());
     const auto* leaf = std::get_if<DockLeafNode>(&root->content);
     ASSERT_NE(leaf, nullptr);
@@ -195,7 +195,7 @@ TEST(DguiDockRuntimeNativeInteraction, SplitResizeFloorStopsLiveDragAtScaledMini
             auto drawn = DrawSameHost(frameRuntime, dockRuntime, fixture, topology,
                                       DockHostCapability::UserSplit, firstNode, secondNode,
                                       DockSplitResizePolicy{.axis = DockSplitAxis::Vertical,
-                                                                .minimumPaneExtentLogical = 120.0F},
+                                                            .minimumPaneExtentLogical = 120.0F},
                                       {680.0F, 600.0F});
             ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
             materialized = drawn.Unwrap();
@@ -363,10 +363,8 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
     auto topology = ExtractionTopology();
     SameHostMaterialization materialized;
     const auto drawFrame = [&] {
-        const auto first =
-            std::ranges::find(topology.panes, PaneId(401), &DockPaneTopology::id);
-        const auto second =
-            std::ranges::find(topology.panes, PaneId(402), &DockPaneTopology::id);
+        const auto first = std::ranges::find(topology.panes, PaneId(401), &DockPaneTopology::id);
+        const auto second = std::ranges::find(topology.panes, PaneId(402), &DockPaneTopology::id);
         ASSERT_NE(first, topology.panes.end());
         ASSERT_NE(second, topology.panes.end());
         ASSERT_TRUE(first->semanticNode.has_value());
@@ -521,11 +519,10 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabMergePreservesOuterTargetLeafIde
     auto canonical = dockRuntime.Topology(topology.host);
     ASSERT_TRUE(canonical.IsOk()) << canonical.GetError().Message();
     for (int frame = 0;
-         frame < 3 && std::ranges::any_of(
-                          canonical.Unwrap().nodes,
-                          [](const auto& node) {
-                              return std::holds_alternative<DockSplitNode>(node.content);
-                          });
+         frame < 3 &&
+         std::ranges::any_of(
+             canonical.Unwrap().nodes,
+             [](const auto& node) { return std::holds_alternative<DockSplitNode>(node.content); });
          ++frame) {
         inputFrame(target, std::nullopt);
         canonical = dockRuntime.Topology(topology.host);
@@ -565,12 +562,12 @@ TEST(DguiDockRuntimeNativeInteraction, ResizeAndRepeatedCaptureKeepAValidStableS
         auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
-        auto host = dockRuntime.BeginHost(frame.Context(),
-                                          {.id = hostId,
-                                           .stableId = "duct.test.resize-host",
-                                           .size = size,
-                                           .topology = topology,
-                                           .capabilities = DockHostCapability::UserSplit});
+        auto host =
+            dockRuntime.BeginHost(frame.Context(), {.id = hostId,
+                                                    .stableId = "duct.test.resize-host",
+                                                    .size = size,
+                                                    .topology = topology,
+                                                    .capabilities = DockHostCapability::UserSplit});
         ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
         auto first = SubmitPane(dockRuntime, frame.Context(), hostId, firstPane, firstLeaf, "First",
                                 "duct.test.resize.first");

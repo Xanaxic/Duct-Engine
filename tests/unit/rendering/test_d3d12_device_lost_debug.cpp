@@ -254,10 +254,10 @@ TEST(D3D12DeviceLost, CloseDeviceRemovedSkipsRecoveryAndMarksDeviceLost) {
     bool recreateCalled = false;
 
     auto result = HandleCommandListCloseFailure(tracker, DXGI_ERROR_DEVICE_REMOVED, nullptr,
-                                                     [&recreateCalled]() {
-                                                         recreateCalled = true;
-                                                         return duct::Result<void>::Ok();
-                                                     });
+                                                [&recreateCalled]() {
+                                                    recreateCalled = true;
+                                                    return duct::Result<void>::Ok();
+                                                });
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::DeviceLost);

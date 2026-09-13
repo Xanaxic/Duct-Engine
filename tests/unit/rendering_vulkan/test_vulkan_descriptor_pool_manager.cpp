@@ -11,15 +11,15 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::rhi::vulkan::FormatDescriptorPoolBudget;
-using duct::rhi::vulkan::ValidateDescriptorPoolBudget;
-using duct::rhi::vulkan::ValidateBindlessBaseline;
 using duct::rhi::vulkan::BindlessFeatureSupport;
 using duct::rhi::vulkan::BindlessRequirement;
 using duct::rhi::vulkan::BindlessTableKind;
 using duct::rhi::vulkan::DescriptorPoolBudget;
 using duct::rhi::vulkan::DescriptorPoolCallbacks;
 using duct::rhi::vulkan::DescriptorPoolManager;
+using duct::rhi::vulkan::FormatDescriptorPoolBudget;
+using duct::rhi::vulkan::ValidateBindlessBaseline;
+using duct::rhi::vulkan::ValidateDescriptorPoolBudget;
 
 const VkDevice kFakeDevice = reinterpret_cast<VkDevice>(0x1000);
 const VkDescriptorSetLayout kFakeLayout = reinterpret_cast<VkDescriptorSetLayout>(0x2000);

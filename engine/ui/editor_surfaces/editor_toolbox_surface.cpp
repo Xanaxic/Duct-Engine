@@ -21,45 +21,42 @@ using editor_widgets::ToolRailItemDesc;
 using editor_widgets::ToolRailTooltipDesc;
 
 constexpr std::array kSceneTools{
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-select"},
-        .iconRole = ui_theme::EditorIconRole::EditorSelect,
-        .label = "Select",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-move"},
-        .iconRole = ui_theme::EditorIconRole::EditorMove,
-        .label = "Move",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-rotate"},
-        .iconRole = ui_theme::EditorIconRole::EditorRotate,
-        .label = "Rotate",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-select"},
+                     .iconRole = ui_theme::EditorIconRole::EditorSelect,
+                     .label = "Select",
+                     .tooltip =
+                         ToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-move"},
+                     .iconRole = ui_theme::EditorIconRole::EditorMove,
+                     .label = "Move",
+                     .tooltip =
+                         ToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-rotate"},
+                     .iconRole = ui_theme::EditorIconRole::EditorRotate,
+                     .label = "Rotate",
+                     .tooltip =
+                         ToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
     ToolRailItemDesc{
         .id = {.value = "scene-tool-scale"},
         .iconRole = ui_theme::EditorIconRole::EditorScale,
         .label = "Scale",
-        .tooltip =
-            ToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-transform"},
-        .iconRole = ui_theme::EditorIconRole::EditorTransform,
-        .label = "Transform",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "T",
-                                           .hint = "Move, rotate and scale on one gizmo"}},
+        .tooltip = ToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-transform"},
+                     .iconRole = ui_theme::EditorIconRole::EditorTransform,
+                     .label = "Transform",
+                     .tooltip = ToolRailTooltipDesc{.shortcut = "T",
+                                                    .hint = "Move, rotate and scale on one gizmo"}},
     ToolRailItemDesc{
         .id = {.value = "scene-tool-pivot"},
         .iconRole = ui_theme::EditorIconRole::EditorPivot,
         .label = "Pivot",
         .tooltip = ToolRailTooltipDesc{.shortcut = "Insert", .hint = "Edit the object pivot"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-create"},
-        .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
-        .label = "Create",
-        .tooltip =
-            ToolRailTooltipDesc{.shortcut = "Shift+C", .hint = "Choose an object and place it"},
-        .separatorBefore = true},
+    ToolRailItemDesc{.id = {.value = "scene-tool-create"},
+                     .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
+                     .label = "Create",
+                     .tooltip = ToolRailTooltipDesc{.shortcut = "Shift+C",
+                                                    .hint = "Choose an object and place it"},
+                     .separatorBefore = true},
 };
 static_assert(kSceneTools.size() == kSceneToolCount);
 
@@ -149,7 +146,7 @@ auto ValidateToolbox(const ToolboxSurfaceDesc& desc) -> Result<void> {
 }
 
 auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                       const dgui::Context& dguiContext, const ToolboxSurfaceDesc& desc)
+                 const dgui::Context& dguiContext, const ToolboxSurfaceDesc& desc)
     -> Result<ToolboxSurfaceResult> {
     DUCT_TRY(ValidateToolbox(desc));
     ToolboxSurfaceResult result{
@@ -188,9 +185,9 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     if (rail.activatedIndex.has_value()) {
         const auto activated = SceneToolFromIndex(*rail.activatedIndex);
         if (!activated.has_value()) {
-            return Result<ToolboxSurfaceResult>::Err(
-                ErrorCode::InvalidState, "Toolbox tool rail returned an invalid index",
-                ErrorSubsystem::Editor);
+            return Result<ToolboxSurfaceResult>::Err(ErrorCode::InvalidState,
+                                                     "Toolbox tool rail returned an invalid index",
+                                                     ErrorSubsystem::Editor);
         }
         if (desc.model.toolEnabled[*rail.activatedIndex] && *activated != effectiveTool) {
             effectiveTool = *activated;
@@ -198,8 +195,7 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
         }
     }
     if (rail.auxiliaryPressed) {
-        result.intents.emplace_back(
-            SetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
+        result.intents.emplace_back(SetToolboxContextDeckOpenIntent{!desc.model.contextDeckOpen});
     }
 
     const dgui::Rect contextDeckRect = ToolboxContextDeckRect(desc);

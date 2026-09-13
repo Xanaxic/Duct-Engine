@@ -127,8 +127,7 @@ auto SceneInteractionSession::InspectorKey() const noexcept -> const UiKey* {
     return inspector_.has_value() ? &inspector_->key : nullptr;
 }
 
-auto SceneInteractionSession::InspectorAddress() const noexcept
-    -> const InspectorPropertyAddress* {
+auto SceneInteractionSession::InspectorAddress() const noexcept -> const InspectorPropertyAddress* {
     return inspector_.has_value() ? &inspector_->address : nullptr;
 }
 
@@ -149,10 +148,9 @@ void SceneInteractionSession::NotePointerReleased() noexcept {
 }
 
 auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
-                                               editor_widgets::GizmoOperation operation,
-                                               scene::Transform before,
-                                               editor_framework::IDocument& document)
-    -> Result<void> {
+                                         editor_widgets::GizmoOperation operation,
+                                         scene::Transform before,
+                                         editor_framework::IDocument& document) -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SceneInteractionSession already has an active interaction",
@@ -194,9 +192,8 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
                                  "SceneInteractionSession has no active gizmo to preview",
                                  ErrorSubsystem::Editor);
     }
-    auto previewed =
-        gizmo_->transaction.Preview(std::make_unique<TransformPreviewMutation>(
-            world, gizmo_->identity.entityId, gizmo_->before, candidate));
+    auto previewed = gizmo_->transaction.Preview(std::make_unique<TransformPreviewMutation>(
+        world, gizmo_->identity.entityId, gizmo_->before, candidate));
     if (previewed.IsErr()) {
         return previewed;
     }
@@ -223,10 +220,9 @@ auto SceneInteractionSession::CommitGizmo(const scene::Transform& after) -> Resu
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::BeginInspector(InteractionIdentity identity,
-                                                   UiKey key,
-                                                   InspectorPropertyAddress address,
-                                                   editor_framework::IDocument& document)
+auto SceneInteractionSession::BeginInspector(InteractionIdentity identity, UiKey key,
+                                             InspectorPropertyAddress address,
+                                             editor_framework::IDocument& document)
     -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -265,8 +261,8 @@ auto SceneInteractionSession::BeginInspector(InteractionIdentity identity,
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::UpdateInspector(
-    std::unique_ptr<editor_framework::ICommand> command) -> Result<void> {
+auto SceneInteractionSession::UpdateInspector(std::unique_ptr<editor_framework::ICommand> command)
+    -> Result<void> {
     if (!inspector_.has_value() || inspector_->document == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SceneInteractionSession has no active Inspector edit",

@@ -69,8 +69,8 @@ class IdentityIndex {
   public:
     [[nodiscard]] static auto Build(const std::filesystem::path& projectRoot)
         -> Result<IdentityIndex>;
-    [[nodiscard]] auto Validate(const std::filesystem::path& sourcePath, core::AssetId assetId) const
-        -> Result<void>;
+    [[nodiscard]] auto Validate(const std::filesystem::path& sourcePath,
+                                core::AssetId assetId) const -> Result<void>;
     [[nodiscard]] auto VisitedEntryCount() const noexcept -> std::size_t {
         return visitedEntryCount_;
     }
@@ -134,19 +134,17 @@ class AssetDatabase {
     -> std::filesystem::path;
 [[nodiscard]] auto LoadOrCreateDatabase(const std::filesystem::path& projectRoot)
     -> Result<AssetDatabase>;
-[[nodiscard]] auto ParseDatabaseFromJson(std::span<const std::byte> bytes)
-    -> Result<AssetDatabase>;
+[[nodiscard]] auto ParseDatabaseFromJson(std::span<const std::byte> bytes) -> Result<AssetDatabase>;
 [[nodiscard]] auto WriteDatabaseToJson(const AssetDatabase& database)
     -> Result<std::vector<std::byte>>;
 
 /// Builds one identity index and validates every claim against it.
 [[nodiscard]] auto ValidateIdentities(const std::filesystem::path& projectRoot,
-                                                  std::span<const IdentityClaim> claims)
-    -> Result<void>;
+                                      std::span<const IdentityClaim> claims) -> Result<void>;
 /// Builds a project identity index and validates one source or subasset identity.
 [[nodiscard]] auto ValidateIdentity(const std::filesystem::path& projectRoot,
-                                                const std::filesystem::path& sourcePath,
-                                                core::AssetId assetId) -> Result<void>;
+                                    const std::filesystem::path& sourcePath, core::AssetId assetId)
+    -> Result<void>;
 [[nodiscard]] auto ParseSourceMeta(std::span<const std::byte> bytes) -> Result<SourceMeta>;
 [[nodiscard]] auto LoadSourceMeta(const std::filesystem::path& sourcePath) -> Result<SourceMeta>;
 [[nodiscard]] auto SerializeSourceMeta(const SourceMeta& meta) -> Result<std::vector<std::byte>>;

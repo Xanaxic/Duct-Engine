@@ -4,8 +4,7 @@
 
 namespace duct::ecs {
 
-template <typename T>
-struct ComponentTraits {
+template <typename T> struct ComponentTraits {
     static constexpr bool IsZeroable = false;
     static constexpr bool IsTrivial = std::is_trivially_copyable_v<T>;
     static constexpr bool IsBlittable = IsTrivial;

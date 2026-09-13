@@ -33,9 +33,8 @@ struct WorkspaceHostSurfaceResult {
 [[nodiscard]] auto BuildWorkspaceHostSurfaceLayout(const WorkspaceHostSurfaceDesc& desc)
     -> Result<WorkspaceHostSurfaceLayout>;
 
-[[nodiscard]] auto DrawWorkspaceHostSurface(const dgui::Context& context,
-                                                  dgui::Canvas& canvas,
-                                                  const WorkspaceHostSurfaceDesc& desc)
+[[nodiscard]] auto DrawWorkspaceHostSurface(const dgui::Context& context, dgui::Canvas& canvas,
+                                            const WorkspaceHostSurfaceDesc& desc)
     -> Result<WorkspaceHostSurfaceResult>;
 
 } // namespace duct::editor

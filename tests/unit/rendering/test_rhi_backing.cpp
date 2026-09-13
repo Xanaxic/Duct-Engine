@@ -7,19 +7,19 @@
 
 namespace {
 
+using duct::rhi::BackingBlockDesc;
 using duct::rhi::BufferDesc;
 using duct::rhi::BufferUsage;
 using duct::rhi::Format;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::MemoryUsage;
-using duct::rhi::ResourceState;
-using duct::rhi::BackingBlockDesc;
 using duct::rhi::PlacedBufferDesc;
 using duct::rhi::PlacedResourceInitialization;
 using duct::rhi::PlacedResourceKind;
 using duct::rhi::PlacedResourceRequirements;
 using duct::rhi::PlacedTextureDesc;
+using duct::rhi::ResourceState;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
@@ -116,8 +116,7 @@ TEST(RhiBacking, RequirementsBuildBackingBlockDescWithoutCallerGuessing) {
 
     PlacedResourceRequirements invalidKind = requirements;
     invalidKind.resourceKind = PlacedResourceKind::Buffer | PlacedResourceKind::Texture;
-    EXPECT_TRUE(
-        MakeBackingBlockDesc(invalidKind, 4096, "invalid kind").IsErr());
+    EXPECT_TRUE(MakeBackingBlockDesc(invalidKind, 4096, "invalid kind").IsErr());
 }
 
 TEST(RhiBacking, MockDeviceQueriesPlacedRequirementsFromDeviceLimits) {
@@ -183,8 +182,7 @@ TEST(RhiBacking, MockDeviceAllocatesPlacedBuffersWithoutNativeAllocatorExposure)
     ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
     const PlacedResourceRequirements requirementDesc = requirements.Unwrap();
 
-    auto backingDesc =
-        MakeBackingBlockDesc(requirementDesc, 4096, "mock backing block");
+    auto backingDesc = MakeBackingBlockDesc(requirementDesc, 4096, "mock backing block");
     ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
     const BackingBlockDesc block = backingDesc.Unwrap();
 
@@ -353,8 +351,10 @@ TEST(RhiMergePlacedRequirements, MixedResourceKindsRejected) {
     device.SetPlacedResourceCompatibilityMask(0x1);
 
     BufferDesc bufferDesc{.size = 1024, .usage = BufferUsage::Vertex};
-    TextureDesc textureDesc{
-        .width = 32, .height = 32, .format = Format::R8G8B8A8_UNorm, .usage = TextureUsage::Sampled};
+    TextureDesc textureDesc{.width = 32,
+                            .height = 32,
+                            .format = Format::R8G8B8A8_UNorm,
+                            .usage = TextureUsage::Sampled};
     auto reqBuffer =
         device.GetPlacedBufferRequirements(bufferDesc, GpuMemoryDomain::TransientFrame).Unwrap();
     auto reqTexture =

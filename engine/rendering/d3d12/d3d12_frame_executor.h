@@ -81,8 +81,8 @@ class FrameExecutor {
     [[nodiscard]] auto WaitForLastSubmittedGpuProgress(const char* operation) -> Result<void>;
     void MarkSubmittedProgress(GpuProgressValue progress) noexcept;
     void MarkCompletedProgress(GpuProgressValue progress) noexcept;
-    [[nodiscard]] auto IssueCompletedRetirementToken(
-        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken>;
+    [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
+        -> Result<GpuRetirementToken>;
 
     [[nodiscard]] auto BeginInternalCopyCommandList(const char* operation)
         -> Result<InternalCopyCommandList>;

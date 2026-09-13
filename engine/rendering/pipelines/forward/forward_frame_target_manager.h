@@ -61,11 +61,9 @@ class FrameTargets final {
 
     [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
     [[nodiscard]] auto DeclareSceneTargets(frame_graph::Builder& builder,
-                                           render::GraphBindingIdentity identity)
-        -> Result<void>;
+                                           render::GraphBindingIdentity identity) -> Result<void>;
     [[nodiscard]] auto
-    ImportDisplayOutput(frame_graph::Builder& builder,
-                        render::GraphBindingIdentity identity,
+    ImportDisplayOutput(frame_graph::Builder& builder, render::GraphBindingIdentity identity,
                         rhi::FrameResourceContext frameResource,
                         const rhi::AcquiredPresentationTarget* presentationTarget)
         -> Result<render::ColorGraphBinding>;
@@ -85,8 +83,7 @@ class FrameTargets final {
     [[nodiscard]] auto ViewportColorFormat() const noexcept -> rhi::Format;
     [[nodiscard]] auto DisplayOutputFormat() const noexcept -> rhi::Format;
 
-    [[nodiscard]] auto PersistentOutput() const noexcept
-        -> std::optional<render::OutputTexture>;
+    [[nodiscard]] auto PersistentOutput() const noexcept -> std::optional<render::OutputTexture>;
     [[nodiscard]] auto HasCommittedContent() const noexcept -> bool;
     [[nodiscard]] auto HasPendingContent() const noexcept -> bool;
 

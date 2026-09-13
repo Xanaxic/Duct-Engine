@@ -80,8 +80,8 @@ struct ResolvedControlFont {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ValidateTextInputFont(const TextInputFontSource& source,
-                                         std::string_view owner) -> Result<void> {
+[[nodiscard]] auto ValidateTextInputFont(const TextInputFontSource& source, std::string_view owner)
+    -> Result<void> {
     if (const auto* role = std::get_if<ui_theme::FontRole>(&source)) {
         if (static_cast<std::size_t>(*role) >= ui_theme::kFontRoleCount) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -181,8 +181,7 @@ int ResizeDynamicTextInput(ImGuiInputTextCallbackData* callback) {
     });
 }
 
-[[nodiscard]] auto ResolveTextInputFont(const Context& context,
-                                        const TextInputFontSource& source,
+[[nodiscard]] auto ResolveTextInputFont(const Context& context, const TextInputFontSource& source,
                                         std::string_view owner) -> Result<ResolvedControlFont> {
     if (const auto* role = std::get_if<ui_theme::FontRole>(&source)) {
         return ResolveControlFont(context, *role, owner);
@@ -482,8 +481,7 @@ auto SetCursorScreenPosition(const Context& context, Vec2 position) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto SetPointerCursorShape(const Context& context, PointerCursorShape shape)
-    -> Result<void> {
+auto SetPointerCursorShape(const Context& context, PointerCursorShape shape) -> Result<void> {
     auto valid = ValidateContext(context, false);
     if (valid.IsErr()) {
         return valid;
@@ -745,16 +743,14 @@ auto StyleScope::operator=(StyleScope&& other) noexcept -> StyleScope& {
     other.active_ = false;
     return *this;
 }
-auto StyleScope::Begin(const Context& context, const StyleScopeDesc& desc)
-    -> Result<StyleScope> {
+auto StyleScope::Begin(const Context& context, const StyleScopeDesc& desc) -> Result<StyleScope> {
     DUCT_TRY(ValidateContext(context, true));
     auto nativeStyle = detail::PushNativeStylePreset(context, desc);
     if (nativeStyle.IsErr()) {
         return Result<StyleScope>::Err(std::move(nativeStyle).TakeError());
     }
     const std::uint8_t nativeStyleToken = nativeStyle.Unwrap();
-    auto scopeId =
-        context.RegisterSemanticScope(SemanticScopeKind::Style, true, nativeStyleToken);
+    auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::Style, true, nativeStyleToken);
     if (scopeId.IsErr()) {
         detail::PopNativeStyle(nativeStyleToken);
         return Result<StyleScope>::Err(std::move(scopeId).TakeError());
@@ -775,8 +771,8 @@ auto StyleScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    auto closed = context_->CloseSemanticScope(scopeId_, SemanticScopeKind::Style, true,
-                                               nativeStyleToken_);
+    auto closed =
+        context_->CloseSemanticScope(scopeId_, SemanticScopeKind::Style, true, nativeStyleToken_);
     if (closed.IsErr())
         return closed;
     context_ = nullptr;
@@ -838,8 +834,7 @@ auto PopupScope::operator=(PopupScope&& other) noexcept -> PopupScope& {
     other.interaction_ = {};
     return *this;
 }
-auto PopupScope::Begin(const Context& context, const PopupDesc& desc)
-    -> Result<PopupScope> {
+auto PopupScope::Begin(const Context& context, const PopupDesc& desc) -> Result<PopupScope> {
     DUCT_TRY(ValidateStableId(desc.stableId, "DGUI popup scope"));
     DUCT_TRY(ValidatePopupDesc(desc));
     DUCT_TRY(ValidateContext(context, true));
@@ -885,8 +880,7 @@ auto PopupScope::Begin(const Context& context, const PopupDesc& desc)
     }
     return Result<PopupScope>::Ok(std::move(scope));
 }
-auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc)
-    -> Result<PopupScope> {
+auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc) -> Result<PopupScope> {
     DUCT_TRY(ValidateStableId(desc.stableId, "DGUI modal popup scope"));
     DUCT_TRY(ValidatePopupDesc(desc));
     DUCT_TRY(ValidateContext(context, true));
@@ -940,8 +934,8 @@ auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc)
             detail::PopNativeStyle(nativeStyleToken);
             return Result<PopupScope>::Err(std::move(registered).TakeError());
         }
-        auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::ModalPopup, true,
-                                                     scope.scopeVariant_);
+        auto scopeId =
+            context.RegisterSemanticScope(SemanticScopeKind::ModalPopup, true, scope.scopeVariant_);
         if (scopeId.IsErr()) {
             ImGui::EndPopup();
             detail::PopNativeStyle(nativeStyleToken);
@@ -1028,8 +1022,7 @@ auto ChildScope::operator=(ChildScope&& other) noexcept -> ChildScope& {
     other.visible_ = false;
     return *this;
 }
-auto ChildScope::Begin(const Context& context, const ChildDesc& desc)
-    -> Result<ChildScope> {
+auto ChildScope::Begin(const Context& context, const ChildDesc& desc) -> Result<ChildScope> {
     DUCT_TRY(ValidateChildDesc(desc));
     DUCT_TRY(ValidateContext(context, true));
     auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::Child, true);
@@ -1052,14 +1045,13 @@ auto ChildScope::Begin(const Context& context, const ChildDesc& desc)
         auto scrollbarThumb = ResolveVerticalScrollbarThumb();
         if (scrollbarThumb.has_value()) {
             recordedScrollbar = context.RecordSemanticTarget(
-                desc.verticalScrollbarSemanticTarget,
-                SemanticTargetKind::VerticalScrollbarThumb, *scrollbarThumb);
+                desc.verticalScrollbarSemanticTarget, SemanticTargetKind::VerticalScrollbarThumb,
+                *scrollbarThumb);
         }
     }
     if (recordedScrollbar.IsErr()) {
         ImGui::EndChild();
-        auto closed =
-            context.CloseSemanticScope(scope.scopeId_, SemanticScopeKind::Child, true);
+        auto closed = context.CloseSemanticScope(scope.scopeId_, SemanticScopeKind::Child, true);
         scope.context_ = nullptr;
         scope.scopeId_ = 0;
         scope.active_ = false;
@@ -1223,8 +1215,8 @@ auto MenuScope::operator=(MenuScope&& other) noexcept -> MenuScope& {
     return *this;
 }
 
-auto MenuScope::Begin(const Context& context, std::string_view label,
-                          ui_theme::FontRole fontRole) -> Result<MenuScope> {
+auto MenuScope::Begin(const Context& context, std::string_view label, ui_theme::FontRole fontRole)
+    -> Result<MenuScope> {
     DUCT_TRY(ValidateMenuLabel(label, "DGUI menu"));
     DUCT_TRY(ValidateContext(context, true));
     auto font = ResolveControlFont(context, fontRole, "DGUI menu");
@@ -1268,8 +1260,7 @@ auto MenuScope::End() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto MenuItem(const Context& context, const MenuItemDesc& desc)
-    -> Result<MenuItemResult> {
+auto MenuItem(const Context& context, const MenuItemDesc& desc) -> Result<MenuItemResult> {
     DUCT_TRY(ValidateMenuLabel(desc.label, "DGUI menu item"));
     DUCT_TRY(ValidateContext(context, true));
     auto font = ResolveControlFont(context, desc.fontRole, "DGUI menu item");
@@ -1311,8 +1302,7 @@ auto MenuItem(const Context& context, const MenuItemDesc& desc)
     });
 }
 
-auto TextInput(const Context& context, const TextInputDesc& desc)
-    -> Result<TextInputResult> {
+auto TextInput(const Context& context, const TextInputDesc& desc) -> Result<TextInputResult> {
     // Known ImGui host lock: selection, clipboard, IME, and cursor state stay native; see dgui.md.
     auto validDesc = ValidateTextInputDesc(desc);
     if (validDesc.IsErr()) {
@@ -1387,13 +1377,13 @@ auto SelectOption(const Context& context, const SelectOptionDesc& desc)
     DUCT_TRY(ValidateId(desc.id, "DGUI select option"));
     if (desc.label.empty()) {
         return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
-                                                   "DGUI select option requires a display label",
-                                                   duct::ErrorSubsystem::Editor);
+                                               "DGUI select option requires a display label",
+                                               duct::ErrorSubsystem::Editor);
     }
     if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
         return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
-                                                   "DGUI select option font role is out of range",
-                                                   duct::ErrorSubsystem::Editor);
+                                               "DGUI select option font role is out of range",
+                                               duct::ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateContext(context, true));
     DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
@@ -1413,8 +1403,7 @@ auto SelectOption(const Context& context, const SelectOptionDesc& desc)
     });
 }
 
-auto KeyPressed(const Context& context, Key key, bool repeat)
-    -> Result<KeyPressResult> {
+auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPressResult> {
     DUCT_TRY(ValidateContext(context, true));
     ImGuiKey nativeKey = ImGuiKey_None;
     switch (key) {
@@ -1448,7 +1437,7 @@ auto KeyPressed(const Context& context, Key key, bool repeat)
     case Key::Enter:
         return Result<KeyPressResult>::Ok(
             KeyPressResult{.pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, repeat) ||
-                                          ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
+                                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, repeat)});
     case Key::Tab:
         nativeKey = ImGuiKey_Tab;
         break;
@@ -1469,8 +1458,8 @@ auto KeyPressed(const Context& context, Key key, bool repeat)
         break;
     default:
         return Result<KeyPressResult>::Err(ErrorCode::InvalidData,
-                                               "DGUI key query received an unknown key",
-                                               duct::ErrorSubsystem::Editor);
+                                           "DGUI key query received an unknown key",
+                                           duct::ErrorSubsystem::Editor);
     }
     return Result<KeyPressResult>::Ok(
         KeyPressResult{.pressed = ImGui::IsKeyPressed(nativeKey, repeat)});
@@ -1548,8 +1537,7 @@ auto IsPopupOpen(const Context& context, std::string_view id) -> Result<bool> {
     return Result<bool>::Ok(ImGui::IsPopupOpen(std::string(id).c_str()));
 }
 
-auto BoolEdit(const Context& context, const BoolEditDesc& desc)
-    -> Result<EditResult<bool>> {
+auto BoolEdit(const Context& context, const BoolEditDesc& desc) -> Result<EditResult<bool>> {
     DUCT_TRY(ValidateEditIdentity(desc.id, desc.label, "DGUI bool edit"));
     DUCT_TRY(ValidateContext(context, true));
     DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
@@ -1579,8 +1567,7 @@ auto Int32Edit(const Context& context, const Int32EditDesc& desc)
     });
 }
 
-auto FloatEdit(const Context& context, const FloatEditDesc& desc)
-    -> Result<EditResult<float>> {
+auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<EditResult<float>> {
     DUCT_TRY(ValidateEditIdentity(desc.id, desc.label, "DGUI float edit"));
     DUCT_TRY(ValidateContext(context, true));
     DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
@@ -1696,8 +1683,7 @@ auto TreeNodeScope::Begin(const Context& context, const TreeNodeDesc& desc)
     scope.open_ = ImGui::TreeNodeEx(nativeLabel.c_str(), flags);
     scope.clicked_ = ImGui::IsItemClicked();
     scope.popRequired_ = scope.open_ && !desc.leaf;
-    auto scopeId =
-        context.RegisterSemanticScope(SemanticScopeKind::TreeNode, scope.popRequired_);
+    auto scopeId = context.RegisterSemanticScope(SemanticScopeKind::TreeNode, scope.popRequired_);
     if (scopeId.IsErr()) {
         if (scope.popRequired_) {
             ImGui::TreePop();
@@ -1719,8 +1705,7 @@ auto TreeNodeScope::End() -> Result<void> {
     auto valid = ValidateContext(*context_, true);
     if (valid.IsErr())
         return valid;
-    auto closed =
-        context_->CloseSemanticScope(scopeId_, SemanticScopeKind::TreeNode, popRequired_);
+    auto closed = context_->CloseSemanticScope(scopeId_, SemanticScopeKind::TreeNode, popRequired_);
     if (closed.IsErr())
         return closed;
     auto closedId = idScope_.End();

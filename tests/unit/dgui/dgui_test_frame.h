@@ -19,8 +19,7 @@ namespace duct::ui_runtime::detail {
 
 class FrameContractTestAccess final {
   public:
-    [[nodiscard]] static constexpr auto MakeHost(std::uint64_t serial) noexcept
-        -> HostFrameToken {
+    [[nodiscard]] static constexpr auto MakeHost(std::uint64_t serial) noexcept -> HostFrameToken {
         return HostFrameToken{serial};
     }
 };
@@ -217,8 +216,8 @@ inline void EndNativeFrame() {
     }
     return Rect{
         .min = Vec2{.x = window->DC.CursorStartPos.x, .y = window->DC.CursorStartPos.y},
-        .max = Vec2{.x = window->WorkRect.Max.x,
-                        .y = window->DC.CursorStartPos.y + GImGui->FontSize},
+        .max =
+            Vec2{.x = window->WorkRect.Max.x, .y = window->DC.CursorStartPos.y + GImGui->FontSize},
     };
 }
 

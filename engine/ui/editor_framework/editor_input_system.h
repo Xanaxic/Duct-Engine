@@ -92,8 +92,7 @@ class InputSystem {
     ///  - imguiWantsTextInput suppresses all non-TextEditing context actions.
     ///  - Chords with a held-mouse-button gate and viewportHovered=false do not
     ///    fire when the binding context is Viewport.
-    [[nodiscard]] auto ResolveFrame(const InputFrameDesc& desc)
-        -> Result<std::vector<ActionState>>;
+    [[nodiscard]] auto ResolveFrame(const InputFrameDesc& desc) -> Result<std::vector<ActionState>>;
 
   private:
     ActionRegistry* actions_;   // borrowed; outlives this system

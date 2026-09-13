@@ -9,8 +9,8 @@ namespace duct::ui_runtime {
 
 namespace {
 
-void UpsertAvailability(std::vector<TextureRoleAvailabilityDesc>& availability,
-                        TextureRole role, std::uint32_t availableSlots) {
+void UpsertAvailability(std::vector<TextureRoleAvailabilityDesc>& availability, TextureRole role,
+                        std::uint32_t availableSlots) {
     for (TextureRoleAvailabilityDesc& existing : availability) {
         if (existing.role == role) {
             existing.availableSlots = availableSlots;

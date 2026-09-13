@@ -82,9 +82,9 @@ constexpr std::uint32_t kFramesInFlight = 2;
 
 [[nodiscard]] auto BuildOutputSet(app::EngineContext& engine) -> Result<render::OutputSetDesc> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::OutputSetDesc>::Err(
-            ErrorCode::InvalidData, "ProjectManager setup requires an RHI device",
-            duct::ErrorSubsystem::Editor);
+        return Result<render::OutputSetDesc>::Err(ErrorCode::InvalidData,
+                                                  "ProjectManager setup requires an RHI device",
+                                                  duct::ErrorSubsystem::Editor);
     }
     auto targetInfoResult =
         engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
@@ -151,8 +151,7 @@ auto NativeDialogCloseGuard::TakeDeferredQuitRequest(bool hasPendingNativeDialog
     return true;
 }
 
-auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept
-    -> bool {
+auto ShouldConsumeUiInteractionEvent(platform::EventType eventType) noexcept -> bool {
     using ET = platform::EventType;
     switch (eventType) {
     case ET::Quit:
@@ -320,8 +319,7 @@ struct RenderPath::Impl {
     }
 
     [[nodiscard]] auto DrainUiFramesForTransition(app::EngineContext& engine) -> Result<void> {
-        if (!lifecycle.has_value() ||
-            lifecycle->State() != render::FrameLifecycleState::Idle) {
+        if (!lifecycle.has_value() || lifecycle->State() != render::FrameLifecycleState::Idle) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "ProjectManager UI transition requires an idle render lifecycle",
@@ -874,13 +872,12 @@ auto RenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
 }
 
 auto RenderPath::BindFrameResourceContext(app::FrameResourceContext context) -> Result<void> {
-    const auto validation =
-        app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
-            .ownerName = "ProjectManager",
-            .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
-            .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
-            .context = context,
-        });
+    const auto validation = app::ValidateFrameResourceBinding(app::FrameResourceBindingDesc{
+        .ownerName = "ProjectManager",
+        .activeToken = impl_->activeToken.has_value() ? &*impl_->activeToken : nullptr,
+        .expectedFramesInFlight = impl_->setupDesc.framesInFlight.maxFramesInFlight,
+        .context = context,
+    });
     if (validation.IsErr()) {
         return validation;
     }

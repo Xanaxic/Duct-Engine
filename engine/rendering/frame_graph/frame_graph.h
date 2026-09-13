@@ -124,16 +124,14 @@ class Builder {
         -> Result<ResourceHandle>;
 
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
-    auto ImportTexture(const char* name, rhi::TextureHandle texture,
-                       const TextureDesc& desc) -> ResourceHandle;
+    auto ImportTexture(const char* name, rhi::TextureHandle texture, const TextureDesc& desc)
+        -> ResourceHandle;
     auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc)
         -> ResourceHandle;
-    auto ImportHistoryTexture(const char* name, rhi::TextureHandle texture,
-                              const TextureDesc& desc, const HistoryResourceDesc& history)
-        -> ResourceHandle;
-    auto ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
-                             const BufferDesc& desc, const HistoryResourceDesc& history)
-        -> ResourceHandle;
+    auto ImportHistoryTexture(const char* name, rhi::TextureHandle texture, const TextureDesc& desc,
+                              const HistoryResourceDesc& history) -> ResourceHandle;
+    auto ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc,
+                             const HistoryResourceDesc& history) -> ResourceHandle;
 
     // Declare that a pass reads from a resource in the given state.
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
@@ -249,8 +247,7 @@ class Graph {
     // or if resource handles are invalid.
     auto Compile() -> Result<void>;
 
-    [[nodiscard]] auto GetCompilePlan() const
-        -> Result<std::reference_wrapper<const CompilePlan>>;
+    [[nodiscard]] auto GetCompilePlan() const -> Result<std::reference_wrapper<const CompilePlan>>;
     // Query the compiled graph's live transient-resource demand without exposing alias-plan
     // internals to frame drivers. Imported/history-only graphs return false.
     [[nodiscard]] auto RequiresTransientPhysicalization() const -> Result<bool>;

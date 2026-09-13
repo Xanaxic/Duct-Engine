@@ -8,8 +8,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "tests/shared/temp_dir.h"
-#include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/project_asset_write_session.h"
 
 #include <gtest/gtest.h>
 
@@ -62,8 +62,7 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
 
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_EQ(saved.Unwrap().status, duct::editor::SaveSceneDocumentStatus::Saved);
-    EXPECT_EQ(doc.Unwrap()->Source().kind,
-              duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
+    EXPECT_EQ(doc.Unwrap()->Source().kind, duct::editor::SceneDocumentSourceKind::ProjectSceneFile);
     EXPECT_EQ(doc.Unwrap()->Source().projectRelativePath.generic_string(),
               "Scenes/Saved.ductscene");
     EXPECT_EQ(doc.Unwrap()->DisplayName(), "Saved.ductscene");
@@ -171,7 +170,8 @@ TEST(EditorSceneDocument, DiskWriteFailureKeepsDirtyDocument) {
     SceneDocumentHarness harness;
     auto doc = duct::editor::SceneDocument::Create(
         duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
+        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true,
+        temp.Path());
     ASSERT_TRUE(doc.IsOk());
     const auto previousId = doc.Unwrap()->Id();
     auto saved = doc.Unwrap()->Save();
@@ -190,7 +190,8 @@ TEST(EditorSceneDocument, SidecarIdentityConflictDoesNotSwapAssetId) {
     SceneDocumentHarness harness;
     auto doc = duct::editor::SceneDocument::Create(
         duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
+        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true,
+        temp.Path());
     ASSERT_TRUE(doc.IsOk());
     ASSERT_TRUE(doc.Unwrap()->Save().IsOk());
     const auto original = doc.Unwrap()->Source().sourceAssetId;
@@ -216,7 +217,8 @@ TEST(EditorSceneDocument, EditAfterCapturedRevisionDoesNotMarkSaved) {
     SceneDocumentHarness harness;
     auto doc = duct::editor::SceneDocument::Create(
         duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
+        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true,
+        temp.Path());
     ASSERT_TRUE(doc.IsOk());
     auto request = doc.Unwrap()->CaptureSaveRequest();
     ASSERT_TRUE(request.IsOk()) << request.GetError().Message();
@@ -238,7 +240,8 @@ TEST(EditorSceneDocument, DirectSavePublishesSceneAndIdentityTogether) {
     SceneDocumentHarness harness;
     auto doc = duct::editor::SceneDocument::Create(
         duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Main.ductscene"),
-        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true, temp.Path());
+        harness.sceneWorld, harness.serializer, harness.commandStack, content, 0, true,
+        temp.Path());
     ASSERT_TRUE(doc.IsOk());
     auto saved = doc.Unwrap()->Save();
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();

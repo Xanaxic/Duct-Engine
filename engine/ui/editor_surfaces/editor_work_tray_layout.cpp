@@ -7,7 +7,7 @@
 namespace duct::editor {
 
 auto ComputeWorkTrayScrollMetrics(float viewportHeight, float contentHeight,
-                                        ui_runtime::LayoutScale uiScale)
+                                  ui_runtime::LayoutScale uiScale)
     -> Result<WorkTrayScrollMetrics> {
     if (!std::isfinite(viewportHeight) || viewportHeight <= 0.0F || !std::isfinite(contentHeight) ||
         contentHeight < 0.0F || !std::isfinite(uiScale.Value()) || uiScale.Value() <= 0.0F) {

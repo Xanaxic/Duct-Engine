@@ -43,9 +43,8 @@ auto ReadBoundedFile(const std::filesystem::path& path, std::size_t limit)
         return Result<std::optional<std::vector<std::byte>>>::Ok(std::nullopt);
     }
     if (ec || !std::filesystem::is_regular_file(status)) {
-        return Result<std::optional<std::vector<std::byte>>>::Err(
-            CacheError("Rebuildable cache requires a regular file: " + path.string(),
-                       ErrorCode::InvalidPath));
+        return Result<std::optional<std::vector<std::byte>>>::Err(CacheError(
+            "Rebuildable cache requires a regular file: " + path.string(), ErrorCode::InvalidPath));
     }
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg();
@@ -114,8 +113,8 @@ auto LoadLastGoodLocators(const std::filesystem::path& root, ProtectionSet& prot
     DUCT_TRY_ASSIGN(auto database, asset_database::ParseDatabaseFromJson(*bytes));
     for (const auto& entry : database.GetEntries()) {
         DUCT_TRY(ProtectIndexLocator(protection, entry.latestOutputPath));
-        ProtectLocator(protection, std::string(".duct/artifacts/") +
-                                       core::FormatGuid(entry.artifactId));
+        ProtectLocator(protection,
+                       std::string(".duct/artifacts/") + core::FormatGuid(entry.artifactId));
     }
     return Result<void>::Ok();
 }
@@ -134,8 +133,7 @@ auto ProtectRequestBindings(const std::filesystem::path& root,
                             const PurgeProjectCacheRequest& request, ProtectionSet& protection)
     -> Result<void> {
     for (const auto& artifactId : request.inUseArtifactIds) {
-        ProtectLocator(protection,
-                       std::string(".duct/artifacts/") + core::FormatGuid(artifactId));
+        ProtectLocator(protection, std::string(".duct/artifacts/") + core::FormatGuid(artifactId));
     }
     for (const auto& path : request.inUsePaths) {
         const auto relative = path.is_absolute() ? path.lexically_relative(root) : path;
@@ -166,18 +164,15 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
     for (auto it = std::filesystem::directory_iterator(directory, ec);
          it != std::filesystem::directory_iterator(); it.increment(ec)) {
         if (ec) {
-            return Result<void>::Err(
-                CacheError("Cannot enumerate rebuildable cache: " + ec.message(),
-                           ErrorCode::InvalidPath));
+            return Result<void>::Err(CacheError(
+                "Cannot enumerate rebuildable cache: " + ec.message(), ErrorCode::InvalidPath));
         }
         const auto childStatus = it->symlink_status(ec);
         if (ec) {
-            return Result<void>::Err(
-                CacheError("Cannot inspect rebuildable cache entry: " + ec.message(),
-                           ErrorCode::InvalidPath));
+            return Result<void>::Err(CacheError(
+                "Cannot inspect rebuildable cache entry: " + ec.message(), ErrorCode::InvalidPath));
         }
-        if (std::filesystem::is_symlink(childStatus) ||
-            !std::filesystem::is_directory(childStatus))
+        if (std::filesystem::is_symlink(childStatus) || !std::filesystem::is_directory(childStatus))
             continue;
         const auto relative = it->path().lexically_relative(projectRoot);
         DUCT_TRY_ASSIGN(auto locator, GenericRelative(relative));

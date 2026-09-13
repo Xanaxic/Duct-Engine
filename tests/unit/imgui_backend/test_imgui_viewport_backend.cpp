@@ -33,8 +33,8 @@ using duct::imgui_backend::ImGuiViewportBackend;
 using duct::imgui_backend::MultiViewportBudgetDesc;
 using duct::imgui_backend::MultiViewportPolicy;
 using duct::imgui_backend::detail::ImGuiViewportPointerStateAccess;
-using duct::platform::Platform;
 using duct::platform::InitDesc;
+using duct::platform::Platform;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
 using duct::platform::WindowDesc;
@@ -285,8 +285,7 @@ TEST(ImGuiViewportBackend, ManagedDuctHostUsesCustomChromeAndDefersOsClose) {
         .region = duct::platform::WindowHitTestRegion::MaximizeButton,
         .rect = {.x = 320, .y = 0, .width = 40, .height = 32},
     });
-    ASSERT_TRUE(
-        harness.viewports.SubmitHitTestProvider(viewportId, std::move(provider)).IsOk());
+    ASSERT_TRUE(harness.viewports.SubmitHitTestProvider(viewportId, std::move(provider)).IsOk());
 
     duct::platform::Event closed;
     closed.type = duct::platform::EventType::WindowClose;
@@ -1100,8 +1099,7 @@ TEST(ImGuiViewportBackend, AcquireSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     faults = harness.viewports.TakeFaults();
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
-    EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalFaultStage::Acquire);
+    EXPECT_EQ(faults.Unwrap().front().stage, duct::imgui_backend::SupplementalFaultStage::Acquire);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
     auto diagnostics = harness.viewports.GetDiagnostics();
     ASSERT_TRUE(diagnostics.IsOk());
@@ -1152,8 +1150,7 @@ TEST(ImGuiViewportBackend, PresentSurfaceLostClosesOnlyItsAuxiliaryTarget) {
     auto faults = harness.viewports.TakeFaults();
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
-    EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalFaultStage::Present);
+    EXPECT_EQ(faults.Unwrap().front().stage, duct::imgui_backend::SupplementalFaultStage::Present);
     EXPECT_EQ(faults.Unwrap().front().failure.Code(), duct::ErrorCode::BackendFailure);
     auto diagnostics = harness.viewports.GetDiagnostics();
     ASSERT_TRUE(diagnostics.IsOk());
@@ -1410,8 +1407,7 @@ TEST(ImGuiViewportBackend, ResizeFailureQueuesTypedFaultAndClosesOnlyAuxiliary) 
     auto faults = harness.viewports.TakeFaults();
     ASSERT_TRUE(faults.IsOk());
     ASSERT_EQ(faults.Unwrap().size(), 1U);
-    EXPECT_EQ(faults.Unwrap().front().stage,
-              duct::imgui_backend::SupplementalFaultStage::Resize);
+    EXPECT_EQ(faults.Unwrap().front().stage, duct::imgui_backend::SupplementalFaultStage::Resize);
     EXPECT_TRUE(faults.Unwrap().front().windowId.has_value());
     EXPECT_TRUE(faults.Unwrap().front().presentationTarget.has_value());
 
@@ -1543,8 +1539,7 @@ TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePrepare
 
     ASSERT_TRUE(graph.Compile().IsOk());
     duct::tests::rendering::MockCommandList commandList;
-    ASSERT_TRUE(
-        graph.Execute(device, commandList, duct::frame_graph::Physicalization{}).IsOk());
+    ASSERT_TRUE(graph.Execute(device, commandList, duct::frame_graph::Physicalization{}).IsOk());
     backend.NotifyRenderFrameRetired(1);
     backend.Shutdown();
 }

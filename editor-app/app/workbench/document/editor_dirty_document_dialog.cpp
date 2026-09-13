@@ -33,8 +33,7 @@ constexpr float kDiscardButtonWidth = 96.0F;
 constexpr float kButtonHeight = 32.0F;
 constexpr float kButtonGap = 8.0F;
 
-[[nodiscard]] auto ToDguiRect(float x, float y, float width, float height) noexcept
-    -> dgui::Rect {
+[[nodiscard]] auto ToDguiRect(float x, float y, float width, float height) noexcept -> dgui::Rect {
     return {
         .min = {.x = x, .y = y},
         .max = {.x = x + width, .y = y + height},
@@ -98,8 +97,7 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
                                      .bodyRect = regions.bodyRect,
                                      .footerRect = regions.footerRect}));
 
-    DUCT_TRY_ASSIGN(const auto warning,
-                    frame.Context().ResolveColor(ui_theme::ColorRole::Warning));
+    DUCT_TRY_ASSIGN(const auto warning, frame.Context().ResolveColor(ui_theme::ColorRole::Warning));
     DUCT_TRY_ASSIGN(const auto textPrimary,
                     frame.Context().ResolveColor(ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(const auto textSecondary,
@@ -128,7 +126,7 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
     const float contentTop =
         regions.bodyRect.min.y + (regions.bodyRect.Height() - clusterHeight) * 0.5F;
     const dgui::Vec2 iconMin{.x = regions.bodyRect.min.x + padding,
-                                 .y = contentTop + (clusterHeight - iconSize) * 0.5F};
+                             .y = contentTop + (clusterHeight - iconSize) * 0.5F};
     const dgui::Vec2 iconMax{.x = iconMin.x + iconSize, .y = iconMin.y + iconSize};
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorWarning, iconMin, iconMax, warning));
 
@@ -166,28 +164,26 @@ auto DrawDirtyDocumentDialog(const DirtyDocumentDialogDesc& desc)
         .min = {.x = discardRect.min.x - buttonGap - buttonWidth, .y = buttonY},
         .max = {.x = discardRect.min.x - buttonGap, .y = buttonY + buttonHeight}};
 
-    DUCT_TRY_ASSIGN(auto cancel,
+    DUCT_TRY_ASSIGN(auto cancel, editor_widgets::Button(
+                                     frame.Context(), canvas,
+                                     {.id = {.value = "editor.pending_close.cancel"},
+                                      .rect = cancelRect,
+                                      .kind = editor_widgets::ButtonKind::Dialog,
+                                      .semantics = {.role = editor_widgets::ActionRole::Secondary},
+                                      .label = "Cancel",
+                                      .fontRole = ui_theme::FontRole::Body,
+                                      .scale = layoutScale}));
+    DUCT_TRY_ASSIGN(auto discard,
                     editor_widgets::Button(
                         frame.Context(), canvas,
-                        {.id = {.value = "editor.pending_close.cancel"},
-                         .rect = cancelRect,
+                        {.id = {.value = "editor.pending_close.discard"},
+                         .rect = discardRect,
                          .kind = editor_widgets::ButtonKind::Dialog,
-                         .semantics = {.role = editor_widgets::ActionRole::Secondary},
-                         .label = "Cancel",
+                         .semantics = {.role = editor_widgets::ActionRole::Secondary,
+                                       .effect = editor_widgets::ActionEffect::DestructiveCommit},
+                         .label = "Discard",
                          .fontRole = ui_theme::FontRole::Body,
                          .scale = layoutScale}));
-    DUCT_TRY_ASSIGN(
-        auto discard,
-        editor_widgets::Button(
-            frame.Context(), canvas,
-            {.id = {.value = "editor.pending_close.discard"},
-             .rect = discardRect,
-             .kind = editor_widgets::ButtonKind::Dialog,
-             .semantics = {.role = editor_widgets::ActionRole::Secondary,
-                           .effect = editor_widgets::ActionEffect::DestructiveCommit},
-             .label = "Discard",
-             .fontRole = ui_theme::FontRole::Body,
-             .scale = layoutScale}));
     DUCT_TRY_ASSIGN(auto save, editor_widgets::Button(
                                    frame.Context(), canvas,
                                    {.id = {.value = "editor.pending_close.save"},

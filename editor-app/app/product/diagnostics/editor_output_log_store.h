@@ -25,8 +25,7 @@ class OutputLogStore final {
 
     [[nodiscard]] auto Sync(const OutputLogUiState& state, bool paneOpen) -> Result<void>;
     [[nodiscard]] auto ApplySnapshot(const log::RecentSnapshot& source,
-                                     const OutputLogUiState& state, bool paneOpen)
-        -> Result<void>;
+                                     const OutputLogUiState& state, bool paneOpen) -> Result<void>;
 
     [[nodiscard]] auto Projection() const noexcept -> const OutputLogProjection&;
     [[nodiscard]] auto LastSyncStats() const noexcept -> OutputLogSyncStats;
@@ -60,9 +59,8 @@ class OutputLogStore final {
         friend auto operator==(const FilterKey&, const FilterKey&) -> bool = default;
     };
 
-    [[nodiscard]] auto ConsumeDelta(const log::RecentDelta& delta,
-                                    const OutputLogUiState& state, bool paneOpen)
-        -> Result<void>;
+    [[nodiscard]] auto ConsumeDelta(const log::RecentDelta& delta, const OutputLogUiState& state,
+                                    bool paneOpen) -> Result<void>;
     [[nodiscard]] auto AppendFormatted(const log::RecentEntry& source) -> Result<void>;
     void ResetChannels();
     void InternChannel(std::string_view category);

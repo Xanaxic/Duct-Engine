@@ -31,8 +31,8 @@ auto StartupWindow::QueryCapability() -> StartupWindowCapability {
     return StartupWindowUnavailable{.diagnostic = MakeLinuxUnavailableDiagnostic()};
 }
 
-auto StartupWindow::Create(SplashSpec, SplashSnapshot,
-                           std::shared_ptr<IStartupWindowEventSink>) -> Result<StartupWindow> {
+auto StartupWindow::Create(SplashSpec, SplashSnapshot, std::shared_ptr<IStartupWindowEventSink>)
+    -> Result<StartupWindow> {
     return Result<StartupWindow>::Err(MakeLinuxUnavailableDiagnostic());
 }
 

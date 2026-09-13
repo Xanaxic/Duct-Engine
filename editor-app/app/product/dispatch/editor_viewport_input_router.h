@@ -44,9 +44,10 @@ struct ViewportInputDecision {
 
 /// Resolves whether a primary-button press transfers keyboard ownership to the viewport.
 /// Pointer routing is authoritative: presses owned by UI or outside the image clear ownership.
-[[nodiscard]] auto ResolveViewportKeyboardOwnership(
-    const platform::Event& event, const ViewportInputFacts& facts,
-    const ViewportInputDecision& decision) noexcept -> std::optional<bool>;
+[[nodiscard]] auto ResolveViewportKeyboardOwnership(const platform::Event& event,
+                                                    const ViewportInputFacts& facts,
+                                                    const ViewportInputDecision& decision) noexcept
+    -> std::optional<bool>;
 
 /// Decides who owns viewport-adjacent input, and whether the pointer should be in relative mode.
 ///
@@ -86,8 +87,7 @@ class ViewportInputRouter final {
         return captureWindow_;
     }
     [[nodiscard]] auto DesiredPointerMode() const noexcept -> ViewportPointerMode {
-        return IsCaptured() ? ViewportPointerMode::Relative
-                            : ViewportPointerMode::Absolute;
+        return IsCaptured() ? ViewportPointerMode::Relative : ViewportPointerMode::Absolute;
     }
 
     /// Resolves the UI keyboard claim against the active navigation gesture. The gesture is the

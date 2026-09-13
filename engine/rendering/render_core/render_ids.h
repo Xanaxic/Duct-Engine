@@ -62,13 +62,12 @@ struct FrameResourceIdentity {
     return !id.value.empty();
 }
 
-[[nodiscard]] inline auto operator==(const PipelineId& lhs,
-                                     const PipelineId& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const PipelineId& lhs, const PipelineId& rhs) noexcept
+    -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator==(const OutputId& lhs, const OutputId& rhs) noexcept
-    -> bool {
+[[nodiscard]] inline auto operator==(const OutputId& lhs, const OutputId& rhs) noexcept -> bool {
     return lhs.value == rhs.value;
 }
 
@@ -77,13 +76,13 @@ struct FrameResourceIdentity {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator==(const FrameSerial& lhs,
-                                     const FrameSerial& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator==(const FrameSerial& lhs, const FrameSerial& rhs) noexcept
+    -> bool {
     return lhs.value == rhs.value;
 }
 
-[[nodiscard]] inline auto operator!=(const FrameSerial& lhs,
-                                     const FrameSerial& rhs) noexcept -> bool {
+[[nodiscard]] inline auto operator!=(const FrameSerial& lhs, const FrameSerial& rhs) noexcept
+    -> bool {
     return lhs.value != rhs.value;
 }
 

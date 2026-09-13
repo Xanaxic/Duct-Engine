@@ -61,10 +61,8 @@ TEST(RhiBlend, DefaultMapsToVkBlendDisabled) {
 TEST(RhiBlend, DefaultMapsToFullColorWriteMask) {
     const ColorBlendState state{};
     const VkPipelineColorBlendAttachmentState vk = ToVkColorBlendAttachment(state);
-    const VkColorComponentFlags expectedMask = VK_COLOR_COMPONENT_R_BIT |
-                                               VK_COLOR_COMPONENT_G_BIT |
-                                               VK_COLOR_COMPONENT_B_BIT |
-                                               VK_COLOR_COMPONENT_A_BIT;
+    const VkColorComponentFlags expectedMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                               VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     EXPECT_EQ(vk.colorWriteMask, expectedMask);
 }
 

@@ -115,8 +115,7 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
     return Result<AssetBrowserVisualReview>::Ok(std::move(review));
 }
 
-AssetBrowserVisualReview::AssetBrowserVisualReview(
-    const AssetBrowserVisualReview& other)
+AssetBrowserVisualReview::AssetBrowserVisualReview(const AssetBrowserVisualReview& other)
     : state_(other.state_), folderStorage_(other.folderStorage_),
       assetStorage_(other.assetStorage_) {
     RebuildModel();
@@ -133,8 +132,7 @@ auto AssetBrowserVisualReview::operator=(const AssetBrowserVisualReview& other)
     return *this;
 }
 
-AssetBrowserVisualReview::AssetBrowserVisualReview(
-    AssetBrowserVisualReview&& other) noexcept
+AssetBrowserVisualReview::AssetBrowserVisualReview(AssetBrowserVisualReview&& other) noexcept
     : state_(std::move(other.state_)), folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)) {
     RebuildModel();
@@ -173,8 +171,7 @@ auto AssetBrowserVisualReview::HasFolder(std::string_view stableId) const noexce
         folderStorage_, [stableId](const auto& folder) { return folder.stableId == stableId; });
 }
 
-auto AssetBrowserVisualReview::FolderExpandable(std::string_view stableId) const noexcept
-    -> bool {
+auto AssetBrowserVisualReview::FolderExpandable(std::string_view stableId) const noexcept -> bool {
     const auto found = std::ranges::find(folderStorage_, stableId, &FolderRecord::stableId);
     return found != folderStorage_.end() && found->expandable;
 }
@@ -184,8 +181,7 @@ auto AssetBrowserVisualReview::HasCurrentFolderAsset(std::string_view stableId) 
     return std::ranges::any_of(assetStorage_, [&](const auto& asset) {
         return asset.stableId == stableId &&
                (asset.parentFolderId == state_.currentFolderId ||
-                asset.parentFolderId.starts_with(state_.currentFolderId ==
-                                                         kProjectContentRootId
+                asset.parentFolderId.starts_with(state_.currentFolderId == kProjectContentRootId
                                                      ? std::string(kProjectContentRootId)
                                                      : state_.currentFolderId + "/"));
     });

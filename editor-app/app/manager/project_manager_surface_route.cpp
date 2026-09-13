@@ -168,8 +168,7 @@ void SyncOperationFeedback(SurfaceState& state, bool hasFeedback) noexcept {
     }
 }
 
-auto ApplyProjectManagerLocationSelection(SurfaceState& state,
-                                                           const LocationSelected& selection)
+auto ApplyProjectManagerLocationSelection(SurfaceState& state, const LocationSelected& selection)
     -> Result<void> {
     auto text = io::PathToUtf8(selection.path);
     if (text.IsErr()) {
@@ -436,8 +435,8 @@ auto SurfaceRoute::Draw(app::EngineContext& engine, dgui::Frame& frame,
         }
 
         const auto& tokens = chromeController.LayoutTokens();
-        auto strip = editor_widgets::WindowChromeButtonStrip(
-            editor_widgets::WindowChromeButtonStripDesc{
+        auto strip =
+            editor_widgets::WindowChromeButtonStrip(editor_widgets::WindowChromeButtonStripDesc{
                 .logicalWidth = width,
                 .titleBarHeight = tokens.titleBarHeight,
                 .buttonWidth = tokens.buttonWidth,

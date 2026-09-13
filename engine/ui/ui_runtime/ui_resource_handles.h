@@ -14,8 +14,7 @@ struct UiTextureHandle {
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return index != 0; }
 
     [[nodiscard]] constexpr auto Pack() const noexcept -> std::uint64_t {
-        return (static_cast<std::uint64_t>(generation) << 32) |
-               static_cast<std::uint64_t>(index);
+        return (static_cast<std::uint64_t>(generation) << 32) | static_cast<std::uint64_t>(index);
     }
 
     [[nodiscard]] static constexpr auto Unpack(std::uint64_t packed) noexcept -> UiTextureHandle {

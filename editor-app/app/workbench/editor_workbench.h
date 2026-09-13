@@ -122,11 +122,10 @@ class Workbench {
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
         -> Result<app::CloseDecision>;
 
-    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine,
-                                            PendingCloseAction action) -> Result<void>;
+    [[nodiscard]] auto CompletePendingClose(app::EngineContext& engine, PendingCloseAction action)
+        -> Result<void>;
 
-    [[nodiscard]] auto PendingClose() const noexcept
-        -> const std::optional<PendingCloseState>&;
+    [[nodiscard]] auto PendingClose() const noexcept -> const std::optional<PendingCloseState>&;
 
     [[nodiscard]] auto PendingDocumentAction() const noexcept
         -> const std::optional<PendingDocumentActionState>&;

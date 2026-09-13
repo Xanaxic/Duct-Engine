@@ -26,8 +26,7 @@ struct DialogButtonRowResult {
 
 /// Draws dialog actions in caller-provided order. Dialog rows accept Primary and Secondary roles
 /// with Normal or destructive effects; Utility is reserved for modal chrome and tool actions.
-[[nodiscard]] auto DialogButtonRow(const dgui::Context& context,
-                                       const DialogButtonRowDesc& desc)
+[[nodiscard]] auto DialogButtonRow(const dgui::Context& context, const DialogButtonRowDesc& desc)
     -> Result<DialogButtonRowResult>;
 
 } // namespace duct::editor_widgets

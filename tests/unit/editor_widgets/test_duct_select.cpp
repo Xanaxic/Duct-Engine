@@ -106,8 +106,7 @@ struct SelectFixture {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::SelectResult>::Err(
-            std::move(ended).TakeError());
+        return duct::Result<duct::editor_widgets::SelectResult>::Err(std::move(ended).TakeError());
     }
     return result;
 }
@@ -150,8 +149,7 @@ TEST(DuctSelect, RejectsInvalidStaticContractsBeforeDrawing) {
     auto duplicate = MakeDesc();
     duplicate.options = duplicates;
     duplicate.selectedOption = {.value = "same"};
-    auto duplicateResult =
-        duct::editor_widgets::Select(inactiveContext, inactiveCanvas, duplicate);
+    auto duplicateResult = duct::editor_widgets::Select(inactiveContext, inactiveCanvas, duplicate);
     ASSERT_TRUE(duplicateResult.IsErr());
     EXPECT_EQ(duplicateResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

@@ -307,13 +307,13 @@ TEST(EditorWorkspaceGeometry, BottomCoverageUsesFourStableOuterRanges) {
         ASSERT_TRUE(scopes.leftSide.has_value());
         ASSERT_TRUE(scopes.rightSide.has_value());
         ASSERT_TRUE(scopes.bottomStrip.has_value());
-        const bool includesLeft = coverage == BottomStripCoverage::LeftAndMain ||
-                                  coverage == BottomStripCoverage::Full;
+        const bool includesLeft =
+            coverage == BottomStripCoverage::LeftAndMain || coverage == BottomStripCoverage::Full;
         const float expectedLeft = includesLeft ? scopes.workspace.x : scopes.mainWorkArea.x;
-        const float expectedRight = coverage == BottomStripCoverage::Main ||
-                                            coverage == BottomStripCoverage::LeftAndMain
-                                        ? scopes.mainWorkArea.x + scopes.mainWorkArea.width
-                                        : scopes.rightSide->x + scopes.rightSide->width;
+        const float expectedRight =
+            coverage == BottomStripCoverage::Main || coverage == BottomStripCoverage::LeftAndMain
+                ? scopes.mainWorkArea.x + scopes.mainWorkArea.width
+                : scopes.rightSide->x + scopes.rightSide->width;
         EXPECT_FLOAT_EQ(scopes.bottomStrip->x, expectedLeft);
         EXPECT_FLOAT_EQ(scopes.bottomStrip->width, expectedRight - expectedLeft);
         if (includesLeft) {
@@ -800,18 +800,14 @@ TEST(EditorWorkspaceGeometry, RejectsNonFiniteWorkspaceRect) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
 
-    const auto nan = SolveDefaultGeometry(
-        state, registry,
-        {.x = std::numeric_limits<float>::quiet_NaN(),
-         .y = 0.0F,
-         .width = 1600.0F,
-         .height = 900.0F});
+    const auto nan = SolveDefaultGeometry(state, registry,
+                                          {.x = std::numeric_limits<float>::quiet_NaN(),
+                                           .y = 0.0F,
+                                           .width = 1600.0F,
+                                           .height = 900.0F});
     const auto infinite = SolveDefaultGeometry(
         state, registry,
-        {.x = 0.0F,
-         .y = 0.0F,
-         .width = std::numeric_limits<float>::infinity(),
-         .height = 900.0F});
+        {.x = 0.0F, .y = 0.0F, .width = std::numeric_limits<float>::infinity(), .height = 900.0F});
 
     EXPECT_TRUE(nan.IsErr());
     EXPECT_TRUE(infinite.IsErr());

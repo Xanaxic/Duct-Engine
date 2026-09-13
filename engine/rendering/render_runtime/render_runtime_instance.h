@@ -60,8 +60,7 @@ struct FrameGraphContext {
 
 class Instance final {
   public:
-    static auto Create(CreateDesc desc)
-        -> Result<std::unique_ptr<Instance>>;
+    static auto Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>>;
 
     ~Instance();
 
@@ -83,8 +82,7 @@ class Instance final {
     void OnFramebufferResized(std::uint32_t width, std::uint32_t height);
     void Shutdown();
 
-    [[nodiscard]] auto GetPersistentOutput() const noexcept
-        -> std::optional<render::OutputTexture>;
+    [[nodiscard]] auto GetPersistentOutput() const noexcept -> std::optional<render::OutputTexture>;
     [[nodiscard]] auto GetPublishedSceneColor() const noexcept
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
@@ -96,8 +94,7 @@ class Instance final {
         -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>;
     [[nodiscard]] auto InputState() const noexcept -> FrameInputState;
 
-    [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
-        -> Result<void>;
+    [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet) -> Result<void>;
     [[nodiscard]] auto ClearOverlayPasses() -> Result<void>;
 
     [[nodiscard]] auto BindFrameLifecycle(render::FrameLifecycle& lifecycle) -> Result<void>;
@@ -112,10 +109,9 @@ class Instance final {
 
   private:
     Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
-                          std::unique_ptr<render::PipelineInstance> instance,
-                          std::unique_ptr<PipelineControls> controls,
-                          render::PipelineId pipelineId,
-                          CameraSource cameraSource) noexcept;
+             std::unique_ptr<render::PipelineInstance> instance,
+             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+             CameraSource cameraSource) noexcept;
 
     void ClearInputSlot() noexcept;
 

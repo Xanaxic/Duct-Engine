@@ -1,11 +1,11 @@
 #include "application.h"
-#include "scene_render_path_adapter.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
 #include "engine/application/rendering_backend_selection.h"
 #include "engine/application/startup_gates.h"
 #include "engine_resources.h"
 #include "game_loop.h"
+#include "scene_render_path_adapter.h"
 
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
@@ -130,10 +130,8 @@ namespace {
 
 } // namespace
 
-auto InitializeEngineResources(resource::AssetRegistry& assetRegistry,
-                                                  io::VFS& vfs,
-                                                  const std::filesystem::path& engineResourceRoot)
-    -> Result<void> {
+auto InitializeEngineResources(resource::AssetRegistry& assetRegistry, io::VFS& vfs,
+                               const std::filesystem::path& engineResourceRoot) -> Result<void> {
     io::MountDesc mountDesc;
     mountDesc.virtualRoot = "/engine";
     mountDesc.physicalRoot = engineResourceRoot;
@@ -265,8 +263,7 @@ auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
 }
 
 [[nodiscard]] auto RequiresEngineResources(const ApplicationDesc& desc,
-                                                      std::string_view builtinMode)
-    -> Result<bool> {
+                                           std::string_view builtinMode) -> Result<bool> {
     if (!desc.enableRendering) {
         return Result<bool>::Ok(false);
     }
@@ -448,8 +445,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     }
     const detail::RenderingBackendSelection backendSelection = backendSelectionResult.Unwrap();
 
-    auto engineResourcesRequiredResult =
-        RequiresEngineResources(desc, config.rendering.mode);
+    auto engineResourcesRequiredResult = RequiresEngineResources(desc, config.rendering.mode);
     if (engineResourcesRequiredResult.IsErr()) {
         return Result<Application>::Err(std::move(engineResourcesRequiredResult).TakeError());
     }
@@ -580,8 +576,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_TRY(beginApplicationGate(MountEngineResourcesGate()));
     if (engineResourceRoot.has_value()) {
-        auto engineMountResult = InitializeEngineResources(
-            runtimeState->assetRegistry, runtimeState->vfs, *engineResourceRoot);
+        auto engineMountResult = InitializeEngineResources(runtimeState->assetRegistry,
+                                                           runtimeState->vfs, *engineResourceRoot);
         if (engineMountResult.IsErr()) {
             return Result<Application>::Err(std::move(engineMountResult).TakeError());
         }
@@ -654,8 +650,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         };
 
         if (desc.startupTransaction != nullptr) {
-            auto appSegmentComplete = desc.startupTransaction->ValidateGateSegmentCompleted(
-                CreateStartupGates());
+            auto appSegmentComplete =
+                desc.startupTransaction->ValidateGateSegmentCompleted(CreateStartupGates());
             if (appSegmentComplete.IsErr()) {
                 return Result<Application>::Err(std::move(appSegmentComplete).TakeError());
             }

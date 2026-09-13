@@ -25,8 +25,7 @@ namespace {
 constexpr float kTestPaneTabHeight = 28.0F;
 
 [[nodiscard]] auto TestScenePreview() noexcept -> render_runtime::Instance* {
-    return reinterpret_cast<render_runtime::Instance*>(
-        static_cast<std::uintptr_t>(1U));
+    return reinterpret_cast<render_runtime::Instance*>(static_cast<std::uintptr_t>(1U));
 }
 
 TEST(EditorProductFrameSnapshot, OwnsProjectedStringsAndSelections) {
@@ -129,16 +128,15 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
         auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
         ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
         auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
-                                                         .theme = &fixture.theme,
-                                                         .scenePreview = TestScenePreview()});
+                                                   .theme = &fixture.theme,
+                                                   .scenePreview = TestScenePreview()});
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         WorkbenchDrawContext draw{.scenePreview = TestScenePreview()};
         auto drawn = workbench.Draw(engine, draw);
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         ASSERT_TRUE(dguiFrame.Unwrap().End().IsOk());
         dgui::test::EndNativeFrame();
-        const auto completed =
-            commit ? workbench.EndFrame(engine) : workbench.AbortFrame(engine);
+        const auto completed = commit ? workbench.EndFrame(engine) : workbench.AbortFrame(engine);
         ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
     }
 
@@ -183,8 +181,8 @@ TEST_F(EditorWorkbenchProductPathTest, FailedCommitAllowsTheNextDrawWithoutAbort
     auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
     ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
     auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
-                                                    .theme = &fixture.theme,
-                                                    .scenePreview = TestScenePreview()});
+                                               .theme = &fixture.theme,
+                                               .scenePreview = TestScenePreview()});
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     WorkbenchDrawContext draw{.scenePreview = TestScenePreview()};
     auto drawn = workbench.Draw(engine, draw);

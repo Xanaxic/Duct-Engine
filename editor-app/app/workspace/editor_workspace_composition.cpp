@@ -54,8 +54,7 @@ template <typename T> [[nodiscard]] auto CompositionError(std::string message) -
     };
 }
 
-[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept
-    -> bool {
+[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
     return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
            point.y <= rect.max.y;
 }
@@ -157,13 +156,13 @@ struct ResolvedPaneTab {
     DUCT_TRY_ASSIGN(auto reasonColor,
                     context.dguiContext.ResolveColor(ui_theme::ColorRole::TextSecondary));
     return DrawUnavailableSurface(context.canvas, {.rect = ToDguiRect(contentRect),
-                                                         .availability = availability,
-                                                         .titleFont = titleFont,
-                                                         .bodyFont = bodyFont,
-                                                         .background = background,
-                                                         .titleColor = titleColor,
-                                                         .reasonColor = reasonColor,
-                                                         .uiScale = context.desc.uiScale});
+                                                   .availability = availability,
+                                                   .titleFont = titleFont,
+                                                   .bodyFont = bodyFont,
+                                                   .background = background,
+                                                   .titleColor = titleColor,
+                                                   .reasonColor = reasonColor,
+                                                   .uiScale = context.desc.uiScale});
 }
 
 [[nodiscard]] auto DrawPaneContent(const CompositionContext& context,
@@ -285,8 +284,7 @@ struct ResolvedPaneTab {
     if (activeDescriptor == nullptr) {
         return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
     }
-    DUCT_TRY_ASSIGN(const auto tabStyle,
-                    editor_widgets::ResolvePaneTabStyle(context.dguiContext));
+    DUCT_TRY_ASSIGN(const auto tabStyle, editor_widgets::ResolvePaneTabStyle(context.dguiContext));
     DUCT_TRY_ASSIGN(const bool nodeInBottomStrip,
                     NodeIsInBottomStrip(context.desc.acceptedState, nodeId));
     const bool collapsedBottomStripGroup =
@@ -677,8 +675,8 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawDockDirectionBar(dgui::Canvas& canvas, const dgui::Rect& inner,
-                                        SceneDockPlacement placement, dgui::Color color,
-                                        float bar) -> Result<void> {
+                                        SceneDockPlacement placement, dgui::Color color, float bar)
+    -> Result<void> {
     dgui::Rect barRect = inner;
     switch (placement) {
     case SceneDockPlacement::Left:

@@ -25,7 +25,7 @@ auto ViewGizmo::Draw(const ViewGizmoDrawDesc& desc) -> Result<void> {
                 dgui::Rect{
                     .min = dgui::Vec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
                     .max = dgui::Vec2{.x = desc.viewportRect.x + desc.viewportRect.width,
-                                          .y = desc.viewportRect.y + desc.viewportRect.height},
+                                      .y = desc.viewportRect.y + desc.viewportRect.height},
                 },
             .widgetSize = desc.widgetSize,
             .backgroundColor = desc.backgroundColor,

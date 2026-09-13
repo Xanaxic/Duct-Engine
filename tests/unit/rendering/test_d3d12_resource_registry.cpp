@@ -15,16 +15,16 @@ using duct::rhi::BufferHandle;
 using duct::rhi::PipelineHandle;
 using duct::rhi::d3d12::BackendCapabilitySnapshot;
 using duct::rhi::d3d12::GraphicsPipelineRecord;
+using duct::rhi::d3d12::MakeFeatureProfile;
+using duct::rhi::d3d12::MakeRequiredDeviceCapabilities;
 using duct::rhi::d3d12::PipelineLayoutRecord;
 using duct::rhi::d3d12::RegistryRecordState;
+using duct::rhi::d3d12::ReleasePlacedBackingReference;
 using duct::rhi::d3d12::RequiredCapabilitySet;
 using duct::rhi::d3d12::ResourceRegistries;
 using duct::rhi::d3d12::ShaderModuleRecord;
-using duct::rhi::d3d12::MakeRequiredDeviceCapabilities;
-using duct::rhi::d3d12::MakeFeatureProfile;
-using duct::rhi::d3d12::ReleasePlacedBackingReference;
-using duct::rhi::d3d12::ValidateRequiredDeviceCapabilities;
 using duct::rhi::d3d12::ValidateRequiredCapabilities;
+using duct::rhi::d3d12::ValidateRequiredDeviceCapabilities;
 
 TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) {
     ResourceRegistries registries;
@@ -60,7 +60,8 @@ TEST(D3D12ResourceRegistry, BufferLookupRejectsInvalidDestroyedAndStaleHandles) 
 
     auto stale = registries.buffers.Lookup(handle, "GetBufferInfo");
     ASSERT_TRUE(stale.IsErr());
-    EXPECT_NE(stale.GetError().Message().find("stale or destroyed Buffer handle"), std::string_view::npos);
+    EXPECT_NE(stale.GetError().Message().find("stale or destroyed Buffer handle"),
+              std::string_view::npos);
 }
 
 TEST(D3D12ResourceRegistry, PipelineLayoutAndGraphicsPipelineHandlesDoNotAlias) {
@@ -109,7 +110,8 @@ TEST(D3D12ResourceRegistry, RetiredBindGroupLookupReturnsExplicitError) {
     auto retired = registries.bindGroups.Lookup(handle, "UpdateBindGroup");
     ASSERT_TRUE(retired.IsErr());
     EXPECT_EQ(retired.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(retired.GetError().Message().find("retired BindGroup handle"), std::string_view::npos);
+    EXPECT_NE(retired.GetError().Message().find("retired BindGroup handle"),
+              std::string_view::npos);
     EXPECT_NE(retired.GetError().Message().find("progress=17"), std::string_view::npos);
 }
 
@@ -190,7 +192,8 @@ TEST(D3D12FeatureProfile, RequiredCapabilityValidationProducesSetupTimeErrors) {
     budgetRequirement.requireMemoryBudget = true;
     auto budget = ValidateRequiredCapabilities(captured, budgetRequirement, "residency setup");
     ASSERT_TRUE(budget.IsErr());
-    EXPECT_NE(budget.GetError().Message().find("DXGI budget query unavailable"), std::string_view::npos);
+    EXPECT_NE(budget.GetError().Message().find("DXGI budget query unavailable"),
+              std::string_view::npos);
 
     RequiredCapabilitySet resourceDrawRequirement{};
     auto resourceDraw =
@@ -234,12 +237,12 @@ TEST(D3D12ResourceRegistry, PlacedResourceBackingReferenceReleaseRejectsZeroLive
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);
 
-    auto underflow =
-        ReleasePlacedBackingReference(backing, "ReleaseTexture backing");
+    auto underflow = ReleasePlacedBackingReference(backing, "ReleaseTexture backing");
     ASSERT_TRUE(underflow.IsErr());
     EXPECT_EQ(underflow.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(backing.livePlacedResourceCount, 0u);
-    EXPECT_NE(underflow.GetError().Message().find("ReleaseTexture backing"), std::string_view::npos);
+    EXPECT_NE(underflow.GetError().Message().find("ReleaseTexture backing"),
+              std::string_view::npos);
     EXPECT_NE(underflow.GetError().Message().find("livePlacedResourceCount is already zero"),
               std::string_view::npos);
 }

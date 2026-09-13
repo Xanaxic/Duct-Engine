@@ -78,13 +78,11 @@ class FakeSupplementalRenderPath final : public IRenderPath, public ISupplementa
         -> Result<std::vector<rhi::PresentationTargetHandle>> override {
         return Result<std::vector<rhi::PresentationTargetHandle>>::Ok({});
     }
-    auto OnSupplementalFrameOutcome(EngineContext&,
-                                               const SupplementalFrameOutcome&)
+    auto OnSupplementalFrameOutcome(EngineContext&, const SupplementalFrameOutcome&)
         -> Result<void> override {
         return Result<void>::Ok();
     }
-    auto ServiceSupplementalRetirements(EngineContext&)
-        -> Result<void> override {
+    auto ServiceSupplementalRetirements(EngineContext&) -> Result<void> override {
         return Result<void>::Ok();
     }
 };

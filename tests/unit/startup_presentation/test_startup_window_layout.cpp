@@ -10,15 +10,15 @@
 namespace {
 
 using duct::ErrorCode;
-using duct::startup_presentation::PixelSize;
 using duct::startup_presentation::ImageVariant;
-using duct::startup_presentation::detail::ResolveClientHitRegion;
-using duct::startup_presentation::detail::ResolveMovedLayout;
-using duct::startup_presentation::detail::ResolvePhysicalLayout;
+using duct::startup_presentation::PixelSize;
 using duct::startup_presentation::detail::ClientHitRegion;
 using duct::startup_presentation::detail::MonitorWorkArea;
 using duct::startup_presentation::detail::MovedLayoutAction;
 using duct::startup_presentation::detail::PhysicalRect;
+using duct::startup_presentation::detail::ResolveClientHitRegion;
+using duct::startup_presentation::detail::ResolveMovedLayout;
+using duct::startup_presentation::detail::ResolvePhysicalLayout;
 using duct::startup_presentation::detail::TransformDipRect;
 using duct::startup_presentation::test::FixturePath;
 using duct::startup_presentation::test::MakeValidSpec;
@@ -65,8 +65,7 @@ TEST(StartupWindowLayout, ResolvesRequiredSizingFixturesWithoutAspectDrift) {
 
 TEST(StartupWindowLayout, CentersInSignedMultiMonitorCoordinates) {
     const auto spec = MakeValidSpec();
-    auto resolved =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{-1920, -1080, 0, 0}, 144);
+    auto resolved = ResolvePhysicalLayout(spec, MonitorWorkArea{-1920, -1080, 0, 0}, 144);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     EXPECT_EQ(resolved.Unwrap().windowLeft, -1560);
     EXPECT_EQ(resolved.Unwrap().windowTop, -878);
@@ -75,14 +74,12 @@ TEST(StartupWindowLayout, CentersInSignedMultiMonitorCoordinates) {
 
 TEST(StartupWindowLayout, SelectsNearestCatalogTierThatNeverUpscales) {
     auto spec = MakeValidSpec();
-    spec.assets.backgrounds.insert(
-        spec.assets.backgrounds.begin() + 1,
-        ImageVariant{.scalePercent = 150,
-                            .physicalPath = FixturePath("background_150.png"),
-                            .expectedPixels = PixelSize{1200, 675}});
+    spec.assets.backgrounds.insert(spec.assets.backgrounds.begin() + 1,
+                                   ImageVariant{.scalePercent = 150,
+                                                .physicalPath = FixturePath("background_150.png"),
+                                                .expectedPixels = PixelSize{1200, 675}});
 
-    auto resolved =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
+    auto resolved = ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     EXPECT_EQ(resolved.Unwrap().backgroundScalePercent, 150);
     EXPECT_EQ(resolved.Unwrap().clientSize, (PixelSize{1200, 675}));
@@ -90,8 +87,7 @@ TEST(StartupWindowLayout, SelectsNearestCatalogTierThatNeverUpscales) {
 
 TEST(StartupWindowLayout, TransformsEveryFixedSlotThroughTheResolvedScale) {
     const auto spec = MakeValidSpec();
-    auto resolved =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
+    auto resolved = ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     struct SlotFixture final {
@@ -117,37 +113,31 @@ TEST(StartupWindowLayout, TransformsEveryFixedSlotThroughTheResolvedScale) {
 
 TEST(StartupWindowLayout, MapsOnlyBackgroundOutsideOverlaySlotsToNativeDrag) {
     const auto spec = MakeValidSpec();
-    auto resolved =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
+    auto resolved = ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
     const auto& layout = resolved.Unwrap();
 
     EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, 600, 300),
               ClientHitRegion::BackgroundDrag);
-    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, 28, 31),
-              ClientHitRegion::Overlay);
-    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, 30, 622),
-              ClientHitRegion::Overlay);
-    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, -1, 0),
-              ClientHitRegion::OutsideClient);
+    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, 28, 31), ClientHitRegion::Overlay);
+    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, 30, 622), ClientHitRegion::Overlay);
+    EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout, -1, 0), ClientHitRegion::OutsideClient);
     EXPECT_EQ(ResolveClientHitRegion(spec.layout, layout,
-                                            static_cast<std::int32_t>(layout.clientSize.width), 0),
+                                     static_cast<std::int32_t>(layout.clientSize.width), 0),
               ClientHitRegion::OutsideClient);
 }
 
 TEST(StartupWindowLayout, PreservesMovedOriginOnlyWhileTargetSizingPolicyIsUnchanged) {
     const auto spec = MakeValidSpec();
     auto current = ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 96);
-    auto samePolicy =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{-1920, 0, 0, 1080}, 96);
-    auto changedPolicy =
-        ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
+    auto samePolicy = ResolvePhysicalLayout(spec, MonitorWorkArea{-1920, 0, 0, 1080}, 96);
+    auto changedPolicy = ResolvePhysicalLayout(spec, MonitorWorkArea{0, 0, 1920, 1080}, 144);
     ASSERT_TRUE(current.IsOk()) << current.GetError().Message();
     ASSERT_TRUE(samePolicy.IsOk()) << samePolicy.GetError().Message();
     ASSERT_TRUE(changedPolicy.IsOk()) << changedPolicy.GetError().Message();
 
     auto adopted = ResolveMovedLayout(current.Unwrap(), samePolicy.Unwrap(), -1'500, 210,
-                                             current.Unwrap().clientSize);
+                                      current.Unwrap().clientSize);
     ASSERT_TRUE(adopted.IsOk()) << adopted.GetError().Message();
     EXPECT_EQ(adopted.Unwrap().action, MovedLayoutAction::AdoptNativeOrigin);
     EXPECT_EQ(adopted.Unwrap().layout.windowLeft, -1'500);
@@ -155,15 +145,15 @@ TEST(StartupWindowLayout, PreservesMovedOriginOnlyWhileTargetSizingPolicyIsUncha
     EXPECT_EQ(adopted.Unwrap().layout.clientSize, current.Unwrap().clientSize);
 
     auto reconfigure = ResolveMovedLayout(current.Unwrap(), changedPolicy.Unwrap(), 20, 30,
-                                                 current.Unwrap().clientSize);
+                                          current.Unwrap().clientSize);
     ASSERT_TRUE(reconfigure.IsOk()) << reconfigure.GetError().Message();
     EXPECT_EQ(reconfigure.Unwrap().action, MovedLayoutAction::Reconfigure);
     EXPECT_EQ(reconfigure.Unwrap().layout, changedPolicy.Unwrap());
 
     auto unexpectedResize =
         ResolveMovedLayout(current.Unwrap(), samePolicy.Unwrap(), 20, 30,
-                                  PixelSize{.width = current.Unwrap().clientSize.width + 1U,
-                                            .height = current.Unwrap().clientSize.height});
+                           PixelSize{.width = current.Unwrap().clientSize.width + 1U,
+                                     .height = current.Unwrap().clientSize.height});
     ASSERT_TRUE(unexpectedResize.IsErr());
     EXPECT_EQ(unexpectedResize.GetError().Code(), ErrorCode::InvalidState);
 }

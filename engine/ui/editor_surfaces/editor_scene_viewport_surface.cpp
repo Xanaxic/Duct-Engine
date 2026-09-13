@@ -61,8 +61,7 @@ struct DrawContext {
            b.y < a.y + a.height;
 }
 
-[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept
-    -> bool {
+[[nodiscard]] auto Contains(const dgui::Rect& outer, const dgui::Rect& inner) noexcept -> bool {
     return inner.min.x >= outer.min.x && inner.min.y >= outer.min.y && inner.max.x <= outer.max.x &&
            inner.max.y <= outer.max.y;
 }

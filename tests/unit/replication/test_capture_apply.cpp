@@ -66,14 +66,14 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     hostTransform.position = float3{4.0F, 5.0F, 6.0F};
     hostTransform.rotation = Quat{0.1F, 0.2F, 0.3F, 0.4F};
     hostTransform.scale = float3{8.0F, 8.0F, 8.0F};
-    auto& clientTransform = clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
+    auto& clientTransform =
+        clientWorld.GetComponent<Transform>(clientEntity.Unwrap()).Unwrap().get();
     clientTransform.scale = float3{2.0F, 3.0F, 4.0F};
 
     IdMap hostIds;
     ASSERT_TRUE(hostIds.Insert(NetworkEntityId{1}, hostEntity.Unwrap()).IsOk());
-    auto snapshot = duct::replication::CaptureSnapshot(hostWorld, fixture.schema,
-                                                       fixture.componentSet, hostIds,
-                                                       NetworkTick{10});
+    auto snapshot = duct::replication::CaptureSnapshot(
+        hostWorld, fixture.schema, fixture.componentSet, hostIds, NetworkTick{10});
     ASSERT_TRUE(snapshot.IsOk()) << snapshot.GetError().Message();
     ASSERT_EQ(snapshot.Unwrap().entities.size(), 1U);
     ASSERT_EQ(snapshot.Unwrap().entities[0].components.size(), 1U);
@@ -84,7 +84,8 @@ TEST(ReplicationCaptureApply, CapturesAndAppliesTransformWithoutReplicatingScale
     IdMap clientIds;
     ASSERT_TRUE(clientIds.Insert(NetworkEntityId{1}, clientEntity.Unwrap()).IsOk());
     ASSERT_TRUE(duct::replication::ApplySnapshot(bytes.Unwrap(), clientWorld, fixture.schema,
-                                                 fixture.componentSet, clientIds).IsOk());
+                                                 fixture.componentSet, clientIds)
+                    .IsOk());
 
     auto appliedResult = clientWorld.GetComponent<Transform>(clientEntity.Unwrap());
     ASSERT_TRUE(appliedResult.IsOk());
@@ -143,11 +144,21 @@ TEST(ReplicationCaptureApply, MalformedPayloadDoesNotPartiallyMutateComponent) {
         .components = {SnapshotComponentPayload{
             .typeHash = componentSchema.typeHash,
             .schemaHash = componentSchema.schemaHash,
-            .payload = {
-                std::byte{0x00}, std::byte{0x00}, std::byte{0x80}, std::byte{0x40},
-                std::byte{0x00}, std::byte{0x00}, std::byte{0xA0}, std::byte{0x40},
-                std::byte{0x00}, std::byte{0x00}, std::byte{0xC0}, std::byte{0x40},
-            },
+            .payload =
+                {
+                    std::byte{0x00},
+                    std::byte{0x00},
+                    std::byte{0x80},
+                    std::byte{0x40},
+                    std::byte{0x00},
+                    std::byte{0x00},
+                    std::byte{0xA0},
+                    std::byte{0x40},
+                    std::byte{0x00},
+                    std::byte{0x00},
+                    std::byte{0xC0},
+                    std::byte{0x40},
+                },
         }},
     });
     auto bytes = duct::replication::EncodeSnapshot(snapshot);

@@ -19,7 +19,6 @@ struct PaneTabStyle {
 
 [[nodiscard]] auto ResolvePaneTabStyle(const ui_theme::RuntimeTokens& tokens)
     -> Result<PaneTabStyle>;
-[[nodiscard]] auto ResolvePaneTabStyle(const dgui::Context& context)
-    -> Result<PaneTabStyle>;
+[[nodiscard]] auto ResolvePaneTabStyle(const dgui::Context& context) -> Result<PaneTabStyle>;
 
 } // namespace duct::editor_widgets

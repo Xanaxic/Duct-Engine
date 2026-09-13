@@ -245,7 +245,7 @@ struct PresentationRetirementServiceResult {
 // Move-only factory result keeps the primary target explicitly named from the first public owner.
 struct DeviceCreateResult {
     DeviceCreateResult(std::unique_ptr<Device> deviceValue,
-                          PresentationTargetHandle primaryTarget) noexcept;
+                       PresentationTargetHandle primaryTarget) noexcept;
     ~DeviceCreateResult();
 
     DeviceCreateResult(DeviceCreateResult&&) noexcept;

@@ -26,7 +26,7 @@ struct SetupValidationReport {
 };
 
 [[nodiscard]] auto ValidateSetupDesc(const SetupDesc& desc,
-                                           const std::vector<Capability>& available)
+                                     const std::vector<Capability>& available)
     -> Result<SetupValidationReport>;
 
 } // namespace duct::render

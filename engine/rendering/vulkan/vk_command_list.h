@@ -142,8 +142,8 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
 
 [[nodiscard]] inline auto
 ValidatePipelineAttachmentFormats(VkFormat renderingColorFormat, bool renderingHasDepth,
-                                       VkFormat renderingDepthFormat, VkFormat pipelineColorFormat,
-                                       VkFormat pipelineDepthFormat) -> Result<void> {
+                                  VkFormat renderingDepthFormat, VkFormat pipelineColorFormat,
+                                  VkFormat pipelineDepthFormat) -> Result<void> {
     if (renderingColorFormat != pipelineColorFormat) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

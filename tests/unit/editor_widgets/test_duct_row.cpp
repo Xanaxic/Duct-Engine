@@ -110,16 +110,14 @@ TEST(DuctRow, RejectsInvalidStaticContractsBeforeDrawing) {
         .kind = duct::editor_widgets::RowKind::Tree,
         .scale = duct::test::MakeLayoutScale(),
     };
-    auto missingIdResult =
-        duct::editor_widgets::Row(inactiveContext, inactiveCanvas, missingId);
+    auto missingIdResult = duct::editor_widgets::Row(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = missingId;
     emptyRect.id = {.value = "test.tree.row"};
     emptyRect.rect.max = emptyRect.rect.min;
-    auto emptyRectResult =
-        duct::editor_widgets::Row(inactiveContext, inactiveCanvas, emptyRect);
+    auto emptyRectResult = duct::editor_widgets::Row(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

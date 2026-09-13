@@ -31,7 +31,7 @@ using CompactDividerBands = std::array<CompactDividerBand, 4>;
 [[nodiscard]] auto BuildCompactDividerBands(const CompactDividerDesc& desc)
     -> Result<CompactDividerBands>;
 
-[[nodiscard]] auto DrawCompactDivider(dgui::Canvas& canvas,
-                                          const CompactDividerDesc& desc) -> Result<void>;
+[[nodiscard]] auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc)
+    -> Result<void>;
 
 } // namespace duct::editor_widgets

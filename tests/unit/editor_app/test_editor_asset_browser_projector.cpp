@@ -60,7 +60,8 @@ namespace {
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = textureId,
                                                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::BaseColorTexture,
+                                               .kind =
+                                                   resource::ManifestAssetKind::BaseColorTexture,
                                                .subassetKey = "albedo:0"},
     });
     source.assets.push_back({
@@ -126,7 +127,8 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
                !asset.parentStableId.empty();
     }));
     EXPECT_TRUE(std::ranges::any_of(model.assets, [](const auto& asset) {
-        return asset.label == "Albedo" && asset.type == "Texture" && !asset.parentStableId.empty() &&
+        return asset.label == "Albedo" && asset.type == "Texture" &&
+               !asset.parentStableId.empty() &&
                asset.icon == duct::ui_theme::EditorIconRole::EditorTexture;
     }));
     EXPECT_FALSE(std::ranges::any_of(model.assets, [](const auto& asset) {
@@ -243,10 +245,9 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact =
-            asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::Mesh},
+        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                                       .kind = resource::ManifestAssetKind::Mesh},
     });
     auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
@@ -398,7 +399,7 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
 [[nodiscard]] auto OverlayIdle(const AssetBrowserProjection& projection, bool canImport = true)
     -> asset_browser::Capabilities {
     return OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, canImport,
-                                                        false);
+                                                  false);
 }
 
 TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
@@ -437,10 +438,9 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact =
-            asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::Mesh},
+        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                                       .kind = resource::ManifestAssetKind::Mesh},
     });
     auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
@@ -496,8 +496,8 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     EXPECT_TRUE(idle.beginFolderRename);
     EXPECT_FALSE(idle.completeFolderRename);
     EXPECT_FALSE(idle.restoreAssets);
-    const auto scanning = OverlayAssetBrowserSessionCapabilities(
-        selected.Unwrap().Capabilities(), false, false, false);
+    const auto scanning = OverlayAssetBrowserSessionCapabilities(selected.Unwrap().Capabilities(),
+                                                                 false, false, false);
     EXPECT_FALSE(scanning.refresh);
     EXPECT_FALSE(scanning.importAssets);
     EXPECT_FALSE(scanning.createFolder);
@@ -558,13 +558,13 @@ TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolde
     AssetBrowserProductState state;
     auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
-    const auto editing = OverlayAssetBrowserSessionCapabilities(
-        root.Unwrap().Capabilities(), true, true, true);
+    const auto editing =
+        OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(), true, true, true);
     EXPECT_FALSE(editing.createFolder);
     EXPECT_FALSE(editing.beginFolderRename);
     EXPECT_TRUE(editing.completeFolderRename);
-    const auto busy = OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(),
-                                                                   false, true, true);
+    const auto busy =
+        OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(), false, true, true);
     EXPECT_FALSE(busy.createFolder);
     EXPECT_FALSE(busy.beginFolderRename);
     EXPECT_FALSE(busy.completeFolderRename);

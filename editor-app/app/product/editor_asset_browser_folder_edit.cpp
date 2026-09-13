@@ -34,7 +34,8 @@ auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels) -> std:
     }
 }
 
-auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view name) -> std::string {
+auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view name)
+    -> std::string {
     if (parentFolderId == kProjectContentRootId) {
         return std::string(parentFolderId) + std::string(name);
     }
@@ -43,9 +44,8 @@ auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view
 
 auto ContentRelativeFolderPath(std::string_view folderId) -> Result<std::filesystem::path> {
     if (!folderId.starts_with(kProjectContentRootId)) {
-        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                  "Folder is outside Content",
-                                                  ErrorSubsystem::Editor);
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Folder is outside Content", ErrorSubsystem::Editor);
     }
     return io::PathFromUtf8(folderId.substr(kProjectContentRootId.size()));
 }
@@ -80,12 +80,11 @@ auto CatalogHasFolder(const AssetBrowserCatalog& catalog, std::string_view folde
 
 auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
     -> Result<std::string_view> {
-    const auto found = std::ranges::find(catalog.Folders(), folderId,
-                                         &ProjectContentFolder::stableId);
+    const auto found =
+        std::ranges::find(catalog.Folders(), folderId, &ProjectContentFolder::stableId);
     if (found == catalog.Folders().end()) {
-        return Result<std::string_view>::Err(ErrorCode::FileNotFound,
-                                             "Folder is not in the catalog",
-                                             ErrorSubsystem::Editor);
+        return Result<std::string_view>::Err(
+            ErrorCode::FileNotFound, "Folder is not in the catalog", ErrorSubsystem::Editor);
     }
     return Result<std::string_view>::Ok(found->label);
 }
@@ -139,8 +138,8 @@ auto BeginNewFolder(std::string_view requestedParentId, std::string_view current
         return Result<BeginNewFolderResult>::Ok(
             {.rejection = "Folder creation requires a catalog"});
     }
-    std::string parentId = requestedParentId.empty() ? std::string(currentFolderId)
-                                                     : std::string(requestedParentId);
+    std::string parentId =
+        requestedParentId.empty() ? std::string(currentFolderId) : std::string(requestedParentId);
     if (!catalog->Folders().empty() && !CatalogHasFolder(*catalog, parentId)) {
         return Result<BeginNewFolderResult>::Ok(
             {.rejection = "Folder creation target does not exist"});
@@ -309,8 +308,7 @@ auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view fold
 }
 
 auto PublishFolderTrashPreview(AssetPathDialogStatus& dialog,
-                               const std::optional<FolderTrashPreviewResult>& preview)
-    -> bool {
+                               const std::optional<FolderTrashPreviewResult>& preview) -> bool {
     if (!preview)
         return false;
     if (preview->requestId != dialog.previewRequestId ||
@@ -332,8 +330,7 @@ auto PublishFolderTrashPreview(AssetPathDialogStatus& dialog,
     return true;
 }
 
-void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog,
-                                const AssetOperationReceipt& receipt,
+void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog, const AssetOperationReceipt& receipt,
                                 std::string_view diagnostic) {
     if (!receipt.terminal || receipt.sessionEpoch != dialog.sessionEpoch ||
         receipt.operationId != dialog.operationId)

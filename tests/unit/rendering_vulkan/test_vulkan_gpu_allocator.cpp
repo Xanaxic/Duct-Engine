@@ -12,14 +12,14 @@ using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::vulkan::BuildGpuAllocationPolicy;
 using duct::rhi::vulkan::DomainForMemoryUsage;
-using duct::rhi::vulkan::IsMappableDomain;
-using duct::rhi::vulkan::MemoryPropertyFlagsForDomain;
-using duct::rhi::vulkan::SelectMemoryType;
 using duct::rhi::vulkan::GpuAllocationCreateInfo;
 using duct::rhi::vulkan::GpuAllocationDomain;
 using duct::rhi::vulkan::GpuAllocationResourceKind;
 using duct::rhi::vulkan::GpuAllocatorStats;
+using duct::rhi::vulkan::IsMappableDomain;
 using duct::rhi::vulkan::MappingCoherencyForMemoryProperties;
+using duct::rhi::vulkan::MemoryPropertyFlagsForDomain;
+using duct::rhi::vulkan::SelectMemoryType;
 
 [[nodiscard]] auto MakeMemoryProperties() -> VkPhysicalDeviceMemoryProperties {
     VkPhysicalDeviceMemoryProperties properties{};

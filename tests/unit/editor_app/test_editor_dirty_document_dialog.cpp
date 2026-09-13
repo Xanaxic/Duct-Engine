@@ -214,8 +214,8 @@ TEST(EditorDirtyDocumentDialog, RejectsMissingPrompt) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
-    const auto result = duct::editor::DrawDirtyDocumentDialog(
-        {.frame = &frame, .documentName = "Scene.ductscene"});
+    const auto result =
+        duct::editor::DrawDirtyDocumentDialog({.frame = &frame, .documentName = "Scene.ductscene"});
     EXPECT_TRUE(frame.End().IsOk());
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);

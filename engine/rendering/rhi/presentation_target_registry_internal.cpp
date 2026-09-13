@@ -16,8 +16,7 @@ namespace {
     return operation != nullptr ? operation : "presentation target registry";
 }
 
-[[nodiscard]] auto StateName(PresentationTargetRegistryState state) noexcept
-    -> std::string_view {
+[[nodiscard]] auto StateName(PresentationTargetRegistryState state) noexcept -> std::string_view {
     switch (state) {
     case PresentationTargetRegistryState::Creating:
         return "Creating";
@@ -29,8 +28,8 @@ namespace {
     return "Unknown";
 }
 
-[[nodiscard]] constexpr auto
-IsKnownPacingRole(PresentationTargetPacingRole pacingRole) noexcept -> bool {
+[[nodiscard]] constexpr auto IsKnownPacingRole(PresentationTargetPacingRole pacingRole) noexcept
+    -> bool {
     switch (pacingRole) {
     case PresentationTargetPacingRole::PrimaryFramePacer:
     case PresentationTargetPacingRole::Follower:
@@ -41,9 +40,10 @@ IsKnownPacingRole(PresentationTargetPacingRole pacingRole) noexcept -> bool {
 
 } // namespace
 
-auto PresentationTargetRegistry::ReserveCreation(
-    platform::WindowId windowId, PresentationTargetPacingRole pacingRole,
-    std::string debugName) -> Result<PresentationTargetRegistryHandle> {
+auto PresentationTargetRegistry::ReserveCreation(platform::WindowId windowId,
+                                                 PresentationTargetPacingRole pacingRole,
+                                                 std::string debugName)
+    -> Result<PresentationTargetRegistryHandle> {
     if (!windowId.IsValid()) {
         return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
             ErrorCode::InvalidData, "Presentation target creation requires a valid WindowId"));
@@ -151,8 +151,7 @@ auto PresentationTargetRegistry::RollbackCreation(PresentationTargetRegistryHand
     if (slotResult.IsErr()) {
         return Result<void>::Err(std::move(slotResult).TakeError());
     }
-    if (slotResult.Unwrap().get().record->state !=
-        PresentationTargetRegistryState::Creating) {
+    if (slotResult.Unwrap().get().record->state != PresentationTargetRegistryState::Creating) {
         return Result<void>::Err(
             RegistryError(ErrorCode::InvalidState,
                           "Presentation target creation rollback requires Creating state"));
@@ -162,7 +161,7 @@ auto PresentationTargetRegistry::RollbackCreation(PresentationTargetRegistryHand
 }
 
 auto PresentationTargetRegistry::Resolve(PresentationTargetRegistryHandle handle,
-                                                const char* operation) const
+                                         const char* operation) const
     -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     return ResolveSlot(handle, operation).Map([&](auto slot) {
         return std::cref(*slot.get().record);
@@ -170,7 +169,7 @@ auto PresentationTargetRegistry::Resolve(PresentationTargetRegistryHandle handle
 }
 
 auto PresentationTargetRegistry::ResolveLive(PresentationTargetRegistryHandle handle,
-                                                    const char* operation) const
+                                             const char* operation) const
     -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     auto recordResult = Resolve(handle, operation);
     if (recordResult.IsErr()) {
@@ -190,8 +189,7 @@ auto PresentationTargetRegistry::BeginRetirement(PresentationTargetRegistryHandl
     -> Result<PresentationTargetRetirementKey> {
     auto slotResult = ResolveSlot(handle, "Begin presentation target retirement");
     if (slotResult.IsErr()) {
-        return Result<PresentationTargetRetirementKey>::Err(
-            std::move(slotResult).TakeError());
+        return Result<PresentationTargetRetirementKey>::Err(std::move(slotResult).TakeError());
     }
     PresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
     if (record.state != PresentationTargetRegistryState::Live) {
@@ -227,7 +225,7 @@ auto PresentationTargetRegistry::BeginRetirement(PresentationTargetRegistryHandl
 }
 
 auto PresentationTargetRegistry::ResolveRetiring(PresentationTargetRetirementKey key,
-                                                        const char* operation) const
+                                                 const char* operation) const
     -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     if (!key.IsValid()) {
         return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
@@ -249,8 +247,8 @@ auto PresentationTargetRegistry::ResolveRetiring(PresentationTargetRetirementKey
     return recordResult;
 }
 
-auto PresentationTargetRegistry::CompleteRetirement(
-    PresentationTargetRetirementKey key) -> Result<void> {
+auto PresentationTargetRegistry::CompleteRetirement(PresentationTargetRetirementKey key)
+    -> Result<void> {
     auto recordResult = ResolveRetiring(key, "Complete presentation target retirement");
     if (recordResult.IsErr()) {
         return Result<void>::Err(std::move(recordResult).TakeError());
@@ -290,7 +288,7 @@ auto PresentationTargetRegistry::HasLivePrimary() const noexcept -> bool {
 }
 
 auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle handle,
-                                                    const char* operation)
+                                             const char* operation)
     -> Result<std::reference_wrapper<Slot>> {
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<Slot>>::Err(
@@ -313,7 +311,7 @@ auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle ha
 }
 
 auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle handle,
-                                                    const char* operation) const
+                                             const char* operation) const
     -> Result<std::reference_wrapper<const Slot>> {
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<const Slot>>::Err(
@@ -335,8 +333,7 @@ auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle ha
     return Result<std::reference_wrapper<const Slot>>::Ok(std::cref(slot));
 }
 
-auto PresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index,
-                                                              const char* operation)
+auto PresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index, const char* operation)
     -> Result<void> {
     if (index >= slots_.size() || !slots_[index].record.has_value()) {
         return Result<void>::Err(RegistryError(
@@ -382,8 +379,8 @@ auto PresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index,
     return Result<void>::Ok();
 }
 
-auto PresentationTargetRegistry::SetGenerationForTesting(
-    PresentationTargetRegistryHandle handle, std::uint32_t generation)
+auto PresentationTargetRegistry::SetGenerationForTesting(PresentationTargetRegistryHandle handle,
+                                                         std::uint32_t generation)
     -> Result<PresentationTargetRegistryHandle> {
     if (generation == 0) {
         return Result<PresentationTargetRegistryHandle>::Err(RegistryError(

@@ -627,9 +627,8 @@ class MockDevice final : public duct::rhi::Device {
         return completedGpuProgress_;
     }
 
-    [[nodiscard]] auto
-    IssueCompletedRetirementToken(duct::rhi::GpuQueueClass queue,
-                                                                    const char* debugName)
+    [[nodiscard]] auto IssueCompletedRetirementToken(duct::rhi::GpuQueueClass queue,
+                                                     const char* debugName)
         -> duct::Result<duct::rhi::GpuRetirementToken> override {
         if (failNextCompletedToken_) {
             failNextCompletedToken_ = false;
@@ -660,8 +659,7 @@ class MockDevice final : public duct::rhi::Device {
         return value.value <= completedGpuProgress_.value;
     }
 
-    [[nodiscard]] auto CaptureResourceLeakReport() const
-        -> duct::rhi::ResourceLeakReport override {
+    [[nodiscard]] auto CaptureResourceLeakReport() const -> duct::rhi::ResourceLeakReport override {
         duct::rhi::ResourceLeakReport report;
         for (std::uint32_t index = 1; index < buffers_.size(); ++index) {
             const auto& buffer = buffers_[index];
@@ -744,8 +742,8 @@ class MockDevice final : public duct::rhi::Device {
         if (failNextBeginCommandList_) {
             failNextBeginCommandList_ = false;
             return duct::Result<duct::rhi::CommandList*>::Err(duct::ErrorCode::BackendFailure,
-                                                                 "mock begin command list failed",
-                                                                 duct::ErrorSubsystem::Rendering);
+                                                              "mock begin command list failed",
+                                                              duct::ErrorSubsystem::Rendering);
         }
         if (!frameInProgress_) {
             return duct::Result<duct::rhi::CommandList*>::Err(
@@ -1765,9 +1763,9 @@ class MockDevice final : public duct::rhi::Device {
         }
         if (submitAndPresentBehavior_ == MockSubmitAndPresentBehavior::Untrackable) {
             return duct::Result<duct::rhi::SubmitPresentationBatchOutcome>::Ok(
-                duct::rhi::UntrackableSubmission(
-                    duct::Error(duct::ErrorCode::DeviceLost, "mock submission became untrackable",
-                                duct::ErrorSubsystem::Rendering)));
+                duct::rhi::UntrackableSubmission(duct::Error(duct::ErrorCode::DeviceLost,
+                                                             "mock submission became untrackable",
+                                                             duct::ErrorSubsystem::Rendering)));
         }
 
         lastSubmittedGpuProgress_ = duct::rhi::GpuProgressValue{++gpuProgressCounter_};
@@ -1854,8 +1852,7 @@ class MockDevice final : public duct::rhi::Device {
         return duct::Result<duct::rhi::PresentationTargetRetirementTicket>::Ok(ticket);
     }
 
-    [[nodiscard]] auto
-    ServicePresentationRetirements(duct::rhi::PresentationRetirementServiceMode)
+    [[nodiscard]] auto ServicePresentationRetirements(duct::rhi::PresentationRetirementServiceMode)
         -> duct::Result<duct::rhi::PresentationRetirementServiceResult> override {
         const auto count = static_cast<std::uint32_t>(pendingRetirementTickets_.size());
         retiredRetirementTickets_.insert(retiredRetirementTickets_.end(),
@@ -1921,7 +1918,9 @@ class MockDevice final : public duct::rhi::Device {
 
     [[nodiscard]] auto GetSamplerCreateCount() const -> std::size_t { return samplerCreateCount_; }
 
-    [[nodiscard]] auto GetCopyBufferToTextureCount() const -> std::size_t { return copyToTextureCount_; }
+    [[nodiscard]] auto GetCopyBufferToTextureCount() const -> std::size_t {
+        return copyToTextureCount_;
+    }
 
     [[nodiscard]] auto GetCopyBatchSubmissionCount() const noexcept -> std::size_t {
         return copyBatchSubmissionCount_;

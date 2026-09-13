@@ -147,9 +147,9 @@ auto LoadSettings(const std::filesystem::path& path) -> Result<Settings> {
 
     std::ifstream file(path);
     if (!file.is_open()) {
-        return Result<Settings>::Err(
-            ErrorCode::FileNotFound, "editor_settings.toml: cannot open " + path.generic_string(),
-            duct::ErrorSubsystem::Editor);
+        return Result<Settings>::Err(ErrorCode::FileNotFound,
+                                     "editor_settings.toml: cannot open " + path.generic_string(),
+                                     duct::ErrorSubsystem::Editor);
     }
 
     Settings s{};
@@ -200,17 +200,17 @@ auto LoadSettings(const std::filesystem::path& path) -> Result<Settings> {
             DUCT_LOG_ERROR(kLogCategory, "editor_settings.toml: expected key=value at line %zu",
                            lineNumber);
             return Result<Settings>::Err(ErrorCode::InvalidData,
-                                               "editor_settings.toml: expected key=value at line " +
-                                                   std::to_string(lineNumber),
-                                               duct::ErrorSubsystem::Editor);
+                                         "editor_settings.toml: expected key=value at line " +
+                                             std::to_string(lineNumber),
+                                         duct::ErrorSubsystem::Editor);
         }
         const auto key = config::parse::Trim(trimmed.substr(0, eqPos));
         const auto value = config::parse::Trim(trimmed.substr(eqPos + 1));
         if (key.empty() || value.empty()) {
             return Result<Settings>::Err(ErrorCode::InvalidData,
-                                               "editor_settings.toml: empty key or value at line " +
-                                                   std::to_string(lineNumber),
-                                               duct::ErrorSubsystem::Editor);
+                                         "editor_settings.toml: empty key or value at line " +
+                                             std::to_string(lineNumber),
+                                         duct::ErrorSubsystem::Editor);
         }
 
         // Top-level (no section): version.

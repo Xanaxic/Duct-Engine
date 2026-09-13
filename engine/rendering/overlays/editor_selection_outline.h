@@ -60,8 +60,8 @@ class EditorSelectionOutlinePass final : public render::OverlayPass {
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::OverlayFrameContext& context,
-                             render::OverlayPhase phase) -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
+        -> Result<void> override;
 
   private:
     EditorSelectionOutlinePass() = default;
@@ -69,8 +69,7 @@ class EditorSelectionOutlinePass final : public render::OverlayPass {
     [[nodiscard]] auto Initialize(const EditorSelectionOutlinePassCreateDesc& desc) -> Result<void>;
     [[nodiscard]] auto EnsureOutlinePipeline(rhi::Format viewportColorFormat) -> Result<void>;
     [[nodiscard]] auto EnsureFrameBindGroups(std::uint32_t framesInFlight) -> Result<void>;
-    [[nodiscard]] auto BuildOutlineComposite(render::OverlayFrameContext& context)
-        -> Result<void>;
+    [[nodiscard]] auto BuildOutlineComposite(render::OverlayFrameContext& context) -> Result<void>;
     void DestroyPipelines() noexcept;
     void DestroyResources() noexcept;
 

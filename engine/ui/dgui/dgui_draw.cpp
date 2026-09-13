@@ -152,13 +152,11 @@ struct ResolvedFontBinding {
     return ImGui::ColorConvertFloat4ToU32(ImVec4{color.x, color.y, color.z, color.w});
 }
 
-[[nodiscard]] auto SurfaceColor(const Style& style, SurfaceRole role) noexcept
-    -> math::float4 {
+[[nodiscard]] auto SurfaceColor(const Style& style, SurfaceRole role) noexcept -> math::float4 {
     return style.surfaces[static_cast<std::size_t>(role)];
 }
 
-[[nodiscard]] auto StrokeColor(const Style& style, StrokeRole role) noexcept
-    -> math::float4 {
+[[nodiscard]] auto StrokeColor(const Style& style, StrokeRole role) noexcept -> math::float4 {
     return style.strokes[static_cast<std::size_t>(role)];
 }
 
@@ -176,8 +174,8 @@ struct ResolvedFontBinding {
     return desc.surface;
 }
 
-[[nodiscard]] auto TextXForAlign(Rect rect, const ImVec2& textSize,
-                                 TextAlign align) noexcept -> float {
+[[nodiscard]] auto TextXForAlign(Rect rect, const ImVec2& textSize, TextAlign align) noexcept
+    -> float {
     switch (align) {
     case TextAlign::Left:
         return rect.min.x;
@@ -307,8 +305,8 @@ auto DrawBorder(const Context& ctx, const Rect& rect, StrokeRole stroke, float r
     return Result<void>::Ok();
 }
 
-auto DrawVerticalAccent(const Context& ctx, const Rect& rect, StrokeRole stroke,
-                        float width) -> Result<void> {
+auto DrawVerticalAccent(const Context& ctx, const Rect& rect, StrokeRole stroke, float width)
+    -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -342,7 +340,7 @@ auto MeasureText(const Context& ctx, const char* text, ui_theme::FontRole fontRo
     DUCT_TRY(ValidateContext(ctx));
     if (text == nullptr) {
         return Result<Vec2>::Err(ErrorCode::InvalidData, "MeasureText: text is null",
-                                     duct::ErrorSubsystem::Editor);
+                                 duct::ErrorSubsystem::Editor);
     }
     auto binding = ResolveFontBinding(ctx, fontRole, "MeasureText");
     if (binding.IsErr()) {
@@ -354,9 +352,8 @@ auto MeasureText(const Context& ctx, const char* text, ui_theme::FontRole fontRo
     return Result<Vec2>::Ok(ToDguiVec2(ImGui::CalcTextSize(text)));
 }
 
-auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role,
-                     const char* text, TextAlign align, ui_theme::FontRole fontRole)
-    -> Result<void> {
+auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role, const char* text,
+                     TextAlign align, ui_theme::FontRole fontRole) -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -404,9 +401,9 @@ auto DrawTextClipped(const Context& ctx, const Rect& rect, TextRole role,
     return Result<void>::Ok();
 }
 
-auto DrawThemeTextClipped(const Context& ctx, const Rect& rect,
-                          ui_theme::ColorRole colorRole, const char* text, TextAlign align,
-                          ui_theme::FontRole fontRole) -> Result<void> {
+auto DrawThemeTextClipped(const Context& ctx, const Rect& rect, ui_theme::ColorRole colorRole,
+                          const char* text, TextAlign align, ui_theme::FontRole fontRole)
+    -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;
@@ -450,8 +447,8 @@ auto DrawThemeTextClipped(const Context& ctx, const Rect& rect,
     return Result<void>::Ok();
 }
 
-auto DrawIcon(const Context& ctx, ui_theme::EditorIconRole role, const Rect& rect,
-              TextRole tint) -> Result<void> {
+auto DrawIcon(const Context& ctx, ui_theme::EditorIconRole role, const Rect& rect, TextRole tint)
+    -> Result<void> {
     auto validContext = ValidateContext(ctx);
     if (validContext.IsErr()) {
         return validContext;

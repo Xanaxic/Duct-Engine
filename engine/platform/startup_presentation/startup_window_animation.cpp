@@ -53,9 +53,8 @@ auto StartupWindowAnimation::Update(const SplashSnapshot& snapshot,
                                  ErrorSubsystem::Platform);
     }
 
-    const int comparison =
-        CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
-                               targetNumerator_, targetDenominator_);
+    const int comparison = CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
+                                           targetNumerator_, targetDenominator_);
     if (comparison < 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Startup animation progress must not regress",

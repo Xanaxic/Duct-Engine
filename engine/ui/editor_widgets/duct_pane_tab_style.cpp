@@ -9,8 +9,7 @@
 
 namespace duct::editor_widgets {
 
-auto ResolvePaneTabStyle(const ui_theme::RuntimeTokens& tokens)
-    -> Result<PaneTabStyle> {
+auto ResolvePaneTabStyle(const ui_theme::RuntimeTokens& tokens) -> Result<PaneTabStyle> {
     const auto font = tokens.fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)];
     const float padding =
         tokens.metrics[static_cast<std::size_t>(ui_theme::MetricRole::DockTabPadding)];

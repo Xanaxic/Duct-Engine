@@ -21,11 +21,11 @@
 namespace {
 
 using duct::core::ProjectId;
+using duct::editor_project::LoadProjectIndex;
+using duct::editor_project::MarkProjectIndexEntryMissing;
 using duct::editor_project::ProjectIndex;
 using duct::editor_project::ProjectIndexEntry;
 using duct::editor_project::ProjectIndexEntryState;
-using duct::editor_project::LoadProjectIndex;
-using duct::editor_project::MarkProjectIndexEntryMissing;
 using duct::editor_project::RemoveProjectIndexEntry;
 using duct::editor_project::SaveProjectIndexAtomic;
 using duct::editor_project::SetProjectIndexEntryState;
@@ -371,8 +371,8 @@ TEST(EditorProjectIndex, SetEntryStateSupportsCorruptWithoutChangingIdentity) {
     ProjectIndex index;
     ASSERT_TRUE(UpsertProjectIndexEntry(index, MakeEntry(projectPath)).IsOk());
 
-    auto mark = SetProjectIndexEntryState(
-        index, ProjectIdA(), ProjectIndexEntryState::Corrupt, "Project manifest is corrupt");
+    auto mark = SetProjectIndexEntryState(index, ProjectIdA(), ProjectIndexEntryState::Corrupt,
+                                          "Project manifest is corrupt");
     ASSERT_TRUE(mark.IsOk()) << mark.GetError().Message();
 
     ASSERT_EQ(index.entries.size(), 1u);

@@ -12,16 +12,15 @@ namespace {
 
 using duct::ErrorCode;
 using duct::rhi::GpuProgressValue;
-using duct::rhi::detail::PresentCompletionEvidence;
+using duct::rhi::detail::PresentationRetirementEvidence;
+using duct::rhi::detail::PresentationRetirementId;
+using duct::rhi::detail::PresentationRetirementMode;
 using duct::rhi::detail::PresentationRetirementRequest;
 using duct::rhi::detail::PresentationRetirementTracker;
-using duct::rhi::detail::PresentationRetirementId;
-using duct::rhi::detail::PresentationRetirementEvidence;
-using duct::rhi::detail::PresentationRetirementMode;
+using duct::rhi::detail::PresentCompletionEvidence;
 using duct::rhi::detail::WsiRetirementMode;
 
-[[nodiscard]] auto MakeTracker(std::uint32_t capacity)
-    -> PresentationRetirementTracker {
+[[nodiscard]] auto MakeTracker(std::uint32_t capacity) -> PresentationRetirementTracker {
     auto result = PresentationRetirementTracker::Create(capacity);
     if (result.IsErr()) {
         ADD_FAILURE() << result.GetError().Message();
@@ -71,8 +70,7 @@ TEST(PresentationResourceRetirement, RejectsZeroCapacityAndInvalidWsiRequests) {
     ASSERT_TRUE(forbiddenIdentity.IsErr());
     EXPECT_EQ(forbiddenIdentity.GetError().Code(), ErrorCode::InvalidData);
 
-    auto unknownService =
-        tracker.Service(static_cast<PresentationRetirementMode>(0xFF), {});
+    auto unknownService = tracker.Service(static_cast<PresentationRetirementMode>(0xFF), {});
     ASSERT_TRUE(unknownService.IsErr());
     EXPECT_EQ(unknownService.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(tracker.OutstandingRetirementCount(), 0U);
@@ -126,12 +124,12 @@ TEST(PresentationResourceRetirement, NeverSubmittedOrPresentedResourceIsImmediat
 
 TEST(PresentationResourceRetirement, RequiresBothGpuAndPollablePresentCompletion) {
     auto tracker = MakeTracker(2);
-    const PresentationRetirementId id = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{7},
-                     .wsiMode = WsiRetirementMode::PollableCompletion,
-                     .wsiCompletionIdentity = 41,
-                 });
+    const PresentationRetirementId id =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{7},
+                                      .wsiMode = WsiRetirementMode::PollableCompletion,
+                                      .wsiCompletionIdentity = 41,
+                                  });
 
     auto gpuOnly = tracker.Service(PresentationRetirementMode::PollOnly,
                                    {.completedGpuProgress = GpuProgressValue{7}});
@@ -152,12 +150,12 @@ TEST(PresentationResourceRetirement, RequiresBothGpuAndPollablePresentCompletion
 
 TEST(PresentationResourceRetirement, PresentCompletionAloneDoesNotRetireGpuWork) {
     auto tracker = MakeTracker(2);
-    const PresentationRetirementId id = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{9},
-                     .wsiMode = WsiRetirementMode::PollableCompletion,
-                     .wsiCompletionIdentity = 71,
-                 });
+    const PresentationRetirementId id =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{9},
+                                      .wsiMode = WsiRetirementMode::PollableCompletion,
+                                      .wsiCompletionIdentity = 71,
+                                  });
 
     const std::array presentEvidence{PresentCompletionEvidence{
         .id = id,
@@ -178,11 +176,11 @@ TEST(PresentationResourceRetirement, PresentCompletionAloneDoesNotRetireGpuWork)
 
 TEST(PresentationResourceRetirement, PollOnlyReportsButCannotCompleteSharedQueueDrain) {
     auto tracker = MakeTracker(2);
-    const PresentationRetirementId id = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{5},
-                     .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
-                 });
+    const PresentationRetirementId id =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{5},
+                                      .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
+                                  });
     ASSERT_TRUE(id.IsValid());
 
     auto poll = tracker.Service(PresentationRetirementMode::PollOnly,
@@ -199,16 +197,16 @@ TEST(PresentationResourceRetirement, PollOnlyReportsButCannotCompleteSharedQueue
 
 TEST(PresentationResourceRetirement, SharedQueueDrainCompletesOnlyGpuReadyResources) {
     auto tracker = MakeTracker(3);
-    const PresentationRetirementId first = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{3},
-                     .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
-                 });
-    const PresentationRetirementId second = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{8},
-                     .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
-                 });
+    const PresentationRetirementId first =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{3},
+                                      .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
+                                  });
+    const PresentationRetirementId second =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{8},
+                                      .wsiMode = WsiRetirementMode::SharedPresentQueueDrain,
+                                  });
 
     auto drained = tracker.Service(
         PresentationRetirementMode::AllowPresentQueueDrain,
@@ -228,18 +226,18 @@ TEST(PresentationResourceRetirement, SharedQueueDrainCompletesOnlyGpuReadyResour
 
 TEST(PresentationResourceRetirement, InvalidEvidenceIsTransactionalAndIdentityChecked) {
     auto tracker = MakeTracker(3);
-    const PresentationRetirementId first = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{4},
-                     .wsiMode = WsiRetirementMode::PollableCompletion,
-                     .wsiCompletionIdentity = 100,
-                 });
-    const PresentationRetirementId second = ReserveAndCommit(
-        tracker, {
-                     .lastGpuProgress = GpuProgressValue{4},
-                     .wsiMode = WsiRetirementMode::PollableCompletion,
-                     .wsiCompletionIdentity = 200,
-                 });
+    const PresentationRetirementId first =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{4},
+                                      .wsiMode = WsiRetirementMode::PollableCompletion,
+                                      .wsiCompletionIdentity = 100,
+                                  });
+    const PresentationRetirementId second =
+        ReserveAndCommit(tracker, {
+                                      .lastGpuProgress = GpuProgressValue{4},
+                                      .wsiMode = WsiRetirementMode::PollableCompletion,
+                                      .wsiCompletionIdentity = 200,
+                                  });
 
     const std::array invalidEvidence{
         PresentCompletionEvidence{.id = first, .completionIdentity = 100},
@@ -291,9 +289,8 @@ TEST(PresentationResourceRetirement, RejectsPrematureOrStaleDestructionAndProgre
     ASSERT_TRUE(stale.IsErr());
     EXPECT_EQ(stale.GetError().Code(), ErrorCode::InvalidData);
 
-    auto unnecessaryDrain =
-        tracker.Service(PresentationRetirementMode::AllowPresentQueueDrain,
-                        {.sharedPresentQueueDrainCompleted = true});
+    auto unnecessaryDrain = tracker.Service(PresentationRetirementMode::AllowPresentQueueDrain,
+                                            {.sharedPresentQueueDrainCompleted = true});
     ASSERT_TRUE(unnecessaryDrain.IsErr());
     EXPECT_EQ(unnecessaryDrain.GetError().Code(), ErrorCode::InvalidState);
 }

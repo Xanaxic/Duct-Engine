@@ -19,40 +19,36 @@ struct SystemAccess {
     std::vector<ComponentTypeId> writes;
     std::vector<ResourceTypeId> readsResource;
     std::vector<ResourceTypeId> writesResource;
-    std::vector<SystemId> before; // this system runs before these
-    std::vector<SystemId> after;  // this system runs after these
+    std::vector<SystemId> before;   // this system runs before these
+    std::vector<SystemId> after;    // this system runs after these
     bool requiresSyncPoint = false; // force ECB playback / barrier after this system
     bool mainThreadOnly = false;    // pin to owner thread even when access is conflict-free
 
     // ── Fluent builders (optional sugar over the vectors above) ──
 
-    template <typename T>
-    auto Reads() -> SystemAccess& {
+    template <typename T> auto Reads() -> SystemAccess& {
         reads.push_back(ComponentTypeIdOf<T>());
         return *this;
     }
 
-    template <typename T>
-    auto Writes() -> SystemAccess& {
+    template <typename T> auto Writes() -> SystemAccess& {
         writes.push_back(ComponentTypeIdOf<T>());
         return *this;
     }
 
-    template <typename R>
-    auto ReadsResource() -> SystemAccess& {
+    template <typename R> auto ReadsResource() -> SystemAccess& {
         readsResource.push_back(ResourceTypeIdOf<R>());
         return *this;
     }
 
-    template <typename R>
-    auto WritesResource() -> SystemAccess& {
+    template <typename R> auto WritesResource() -> SystemAccess& {
         writesResource.push_back(ResourceTypeIdOf<R>());
         return *this;
     }
 };
 
 class System {
-public:
+  public:
     explicit System(World& world);
     virtual ~System() = default;
 
@@ -71,7 +67,7 @@ public:
     /// Systems that cannot fail use the default Ok result.
     [[nodiscard]] virtual auto LastError() const -> Result<void>;
 
-protected:
+  protected:
     World& world_;
 };
 

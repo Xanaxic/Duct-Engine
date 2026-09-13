@@ -23,19 +23,18 @@ struct DockSplitResizePolicy {
     DockSplitAxis axis = DockSplitAxis::Vertical;
     float minimumPaneExtentLogical = 0.0F;
 
-    friend auto operator==(const DockSplitResizePolicy&,
-                           const DockSplitResizePolicy&) noexcept -> bool = default;
+    friend auto operator==(const DockSplitResizePolicy&, const DockSplitResizePolicy&) noexcept
+        -> bool = default;
 };
 
-[[nodiscard]] constexpr auto operator|(DockHostCapability lhs,
-                                       DockHostCapability rhs) noexcept
+[[nodiscard]] constexpr auto operator|(DockHostCapability lhs, DockHostCapability rhs) noexcept
     -> DockHostCapability {
     return static_cast<DockHostCapability>(static_cast<std::uint8_t>(lhs) |
-                                               static_cast<std::uint8_t>(rhs));
+                                           static_cast<std::uint8_t>(rhs));
 }
 
-[[nodiscard]] constexpr auto HasFlag(DockHostCapability flags,
-                                     DockHostCapability flag) noexcept -> bool {
+[[nodiscard]] constexpr auto HasFlag(DockHostCapability flags, DockHostCapability flag) noexcept
+    -> bool {
     return (static_cast<std::uint8_t>(flags) & static_cast<std::uint8_t>(flag)) ==
            static_cast<std::uint8_t>(flag);
 }

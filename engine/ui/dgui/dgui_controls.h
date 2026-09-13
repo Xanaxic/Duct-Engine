@@ -30,12 +30,10 @@ namespace duct::dgui {
 [[nodiscard]] auto Spacing(const Context& context) -> Result<void>;
 [[nodiscard]] auto NextInlineItem(const Context& context) -> Result<void>;
 [[nodiscard]] auto SetNextItemWidth(const Context& context, float width) -> Result<void>;
-[[nodiscard]] auto SetNextWindowPosition(const Context& context, Vec2 position)
-    -> Result<void>;
+[[nodiscard]] auto SetNextWindowPosition(const Context& context, Vec2 position) -> Result<void>;
 [[nodiscard]] auto SetNextWindowSize(const Context& context, Vec2 size) -> Result<void>;
 [[nodiscard]] auto SetItemDefaultFocus(const Context& context) -> Result<void>;
-[[nodiscard]] auto SetCursorScreenPosition(const Context& context, Vec2 position)
-    -> Result<void>;
+[[nodiscard]] auto SetCursorScreenPosition(const Context& context, Vec2 position) -> Result<void>;
 
 enum class PointerCursorShape : std::uint8_t {
     Arrow,

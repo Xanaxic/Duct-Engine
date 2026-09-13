@@ -48,7 +48,8 @@ struct AssetBrowserFolderEdit {
     std::uint64_t operationId = 0;
 };
 
-[[nodiscard]] auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels) -> std::string;
+[[nodiscard]] auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels)
+    -> std::string;
 
 [[nodiscard]] auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view name)
     -> std::string;
@@ -90,8 +91,7 @@ struct BeginNewFolderResult {
 void ApplyFolderRenameDraft(AssetBrowserFolderEdit& edit, std::string draft);
 
 [[nodiscard]] auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit,
-                                      ProjectAssets& assets, std::string& feedback)
-    -> Result<void>;
+                                      ProjectAssets& assets, std::string& feedback) -> Result<void>;
 
 struct FolderEditAfterWrite {
     bool clearEdit = false;
@@ -100,10 +100,9 @@ struct FolderEditAfterWrite {
     std::optional<std::string> feedback{};
 };
 
-[[nodiscard]] auto PollFolderEditAfterWrite(AssetBrowserFolderEdit& edit,
-                                            const ProjectAssetSnapshot* snapshot,
-                                            const AssetOperationReceipt& receipt,
-                                            std::string_view diagnostic)
+[[nodiscard]] auto
+PollFolderEditAfterWrite(AssetBrowserFolderEdit& edit, const ProjectAssetSnapshot* snapshot,
+                         const AssetOperationReceipt& receipt, std::string_view diagnostic)
     -> Result<FolderEditAfterWrite>;
 
 enum class AssetPathDialogPhase : std::uint8_t {
@@ -132,11 +131,9 @@ struct FolderTrashConfirmation {
     AssetPathDialogStatus dialog{};
 };
 
-[[nodiscard]] auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview)
-    -> std::string;
+[[nodiscard]] auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview) -> std::string;
 
-[[nodiscard]] auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt)
-    -> std::string;
+[[nodiscard]] auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::string;
 
 [[nodiscard]] auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view folderId,
                                                   const scene::World& scene,
@@ -144,12 +141,11 @@ struct FolderTrashConfirmation {
                                                   const std::filesystem::path& activeSceneSource)
     -> Result<FolderTrashConfirmation>;
 
-[[nodiscard]] auto PublishFolderTrashPreview(
-    AssetPathDialogStatus& dialog,
-    const std::optional<FolderTrashPreviewResult>& preview) -> bool;
+[[nodiscard]] auto PublishFolderTrashPreview(AssetPathDialogStatus& dialog,
+                                             const std::optional<FolderTrashPreviewResult>& preview)
+    -> bool;
 
-void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog,
-                                const AssetOperationReceipt& receipt,
+void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog, const AssetOperationReceipt& receipt,
                                 std::string_view diagnostic);
 
 void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& error);

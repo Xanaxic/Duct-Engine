@@ -24,15 +24,12 @@ struct SceneBinding {
 
 [[nodiscard]] auto OpenProjectDefaultScene(app::EngineContext& engine,
                                            const scene::Serializer& serializer,
-                                           SceneBinding& binding)
-    -> Result<scene::LoadReport>;
+                                           SceneBinding& binding) -> Result<scene::LoadReport>;
 
-[[nodiscard]] auto OpenStartupScene(app::EngineContext& engine,
-                                          const scene::Serializer& serializer,
-                                          SceneBinding& binding)
-    -> Result<scene::LoadReport>;
+[[nodiscard]] auto OpenStartupScene(app::EngineContext& engine, const scene::Serializer& serializer,
+                                    SceneBinding& binding) -> Result<scene::LoadReport>;
 
 [[nodiscard]] auto CanSaveScene(const app::EngineContext& engine,
-                                      const SceneBinding& binding) noexcept -> bool;
+                                const SceneBinding& binding) noexcept -> bool;
 
 } // namespace duct::editor

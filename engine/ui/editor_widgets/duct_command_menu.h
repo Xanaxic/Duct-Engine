@@ -44,7 +44,6 @@ struct CommandMenuResult {
 /// interaction; the caller copies `activatedId` into a typed intent before borrowed storage
 /// expires.
 [[nodiscard]] auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
-                                   const CommandMenuDesc& desc)
-    -> Result<CommandMenuResult>;
+                               const CommandMenuDesc& desc) -> Result<CommandMenuResult>;
 
 } // namespace duct::editor_widgets

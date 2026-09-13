@@ -37,8 +37,7 @@ struct ViewportGizmoClaim {
 /// This-tick gizmo observation. Tools fill this; they do not mutate Scene.
 struct GizmoObservation {
     core::SceneEntityId entityId{};
-    editor_widgets::GizmoOperation operation =
-        editor_widgets::GizmoOperation::Translate;
+    editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
     scene::Transform source{};
     scene::Transform candidate{};
     bool available = false;

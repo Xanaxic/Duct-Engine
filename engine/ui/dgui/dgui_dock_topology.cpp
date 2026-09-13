@@ -35,8 +35,7 @@ using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
     return found != snapshot.nodes.end() ? &*found : nullptr;
 }
 
-[[nodiscard]] auto FindParent(const DockTopologySnapshot& snapshot,
-                              DockSemanticNodeId child)
+[[nodiscard]] auto FindParent(const DockTopologySnapshot& snapshot, DockSemanticNodeId child)
     -> std::optional<DockSemanticNodeId> {
     for (const auto& node : snapshot.nodes) {
         const auto* split = std::get_if<DockSplitNode>(&node.content);
@@ -75,8 +74,7 @@ using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto TabIndex(const DockTopologySnapshot& snapshot, DockPaneId pane)
-    -> std::size_t {
+[[nodiscard]] auto TabIndex(const DockTopologySnapshot& snapshot, DockPaneId pane) -> std::size_t {
     for (const auto& node : snapshot.nodes) {
         const auto* leaf = std::get_if<DockLeafNode>(&node.content);
         if (leaf == nullptr) {
@@ -90,12 +88,10 @@ using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
     return kInvalidDockTabIndex;
 }
 
-[[nodiscard]] auto MakePaneEvent(DockTopologyEventKind kind, DockHostId host,
-                                 DockPaneId pane, const DockPaneTopology* previous,
-                                 const DockPaneTopology* current,
+[[nodiscard]] auto MakePaneEvent(DockTopologyEventKind kind, DockHostId host, DockPaneId pane,
+                                 const DockPaneTopology* previous, const DockPaneTopology* current,
                                  const DockTopologySnapshot& previousSnapshot,
-                                 const DockTopologySnapshot& currentSnapshot)
-    -> DockTopologyEvent {
+                                 const DockTopologySnapshot& currentSnapshot) -> DockTopologyEvent {
     return DockTopologyEvent{
         .kind = kind,
         .host = host,
@@ -261,10 +257,8 @@ auto CanonicalizeDockTopology(const DockTopologySnapshot& snapshot)
     }
 
     std::unordered_map<DockSemanticNodeId, DockSemanticNode> retained;
-    std::function<Result<std::optional<DockSemanticNodeId>>(DockSemanticNodeId)>
-        canonicalizeNode;
-    canonicalizeNode =
-        [&](DockSemanticNodeId id) -> Result<std::optional<DockSemanticNodeId>> {
+    std::function<Result<std::optional<DockSemanticNodeId>>(DockSemanticNodeId)> canonicalizeNode;
+    canonicalizeNode = [&](DockSemanticNodeId id) -> Result<std::optional<DockSemanticNodeId>> {
         const auto* node = FindNode(snapshot, id);
         if (node == nullptr) {
             return InvalidTopology<std::optional<DockSemanticNodeId>>(
@@ -371,8 +365,7 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
             split.splitNode == siblingNode->id ||
             FindNode(mutation.next, split.paneNode) != nullptr ||
             FindNode(mutation.next, split.splitNode) != nullptr ||
-            (split.axis != DockSplitAxis::Horizontal &&
-             split.axis != DockSplitAxis::Vertical) ||
+            (split.axis != DockSplitAxis::Horizontal && split.axis != DockSplitAxis::Vertical) ||
             (split.placement != DockSplitPlacement::Before &&
              split.placement != DockSplitPlacement::After) ||
             !std::isfinite(split.paneRatio) || split.paneRatio <= 0.0F || split.paneRatio >= 1.0F) {
@@ -384,9 +377,8 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
         const auto parent = FindParent(mutation.next, siblingNodeId);
         if (parent.has_value()) {
             auto* parentNode = FindNode(mutation.next, *parent);
-            auto* parentSplit = parentNode != nullptr
-                                    ? std::get_if<DockSplitNode>(&parentNode->content)
-                                    : nullptr;
+            auto* parentSplit =
+                parentNode != nullptr ? std::get_if<DockSplitNode>(&parentNode->content) : nullptr;
             if (parentSplit == nullptr) {
                 return InvalidTopology<DockTopologyMutation>(
                     "DGUI split insertion sibling parent is not a split node");
@@ -407,8 +399,8 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
         mutation.next.nodes.push_back({
             .id = split.paneNode,
             .content = DockLeafNode{.tabs = {insertion.pane},
-                                        .activeTab = insertion.pane,
-                                        .persistent = false},
+                                    .activeTab = insertion.pane,
+                                    .persistent = false},
         });
         mutation.next.nodes.push_back({
             .id = split.splitNode,
@@ -581,11 +573,11 @@ auto DiffDockTopology(const DockTopologySnapshot& previous, const DockTopologySn
             events.push_back(MakePaneEvent(DockTopologyEventKind::PaneUndocked, current.host,
                                            paneId, before, after, previous, current));
         } else if (!wasDocked && isDocked) {
-            events.push_back(MakePaneEvent(DockTopologyEventKind::PaneDocked, current.host,
-                                           paneId, before, after, previous, current));
+            events.push_back(MakePaneEvent(DockTopologyEventKind::PaneDocked, current.host, paneId,
+                                           before, after, previous, current));
         } else if (wasDocked && isDocked && before->semanticNode != after->semanticNode) {
-            events.push_back(MakePaneEvent(DockTopologyEventKind::PaneDocked, current.host,
-                                           paneId, before, after, previous, current));
+            events.push_back(MakePaneEvent(DockTopologyEventKind::PaneDocked, current.host, paneId,
+                                           before, after, previous, current));
         }
 
         const bool wasRawFloating = before != nullptr && before->rawFloating;

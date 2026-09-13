@@ -30,7 +30,7 @@ struct CardResult {
 
 /// Draws catalog card chrome while the caller retains domain content and selection state.
 /// ProjectManagerTemplate preserves the approved Project Manager template pixels.
-[[nodiscard]] auto Card(const dgui::Context& context, dgui::Canvas& canvas,
-                            const CardDesc& desc) -> Result<CardResult>;
+[[nodiscard]] auto Card(const dgui::Context& context, dgui::Canvas& canvas, const CardDesc& desc)
+    -> Result<CardResult>;
 
 } // namespace duct::editor_widgets

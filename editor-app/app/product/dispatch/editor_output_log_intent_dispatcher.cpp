@@ -9,10 +9,8 @@
 
 namespace duct::editor {
 
-auto DispatchOutputLogIntents(OutputLogUiState& state,
-                                    const OutputLogProjection& projection,
-                                    std::span<const OutputLogIntent> intents)
-    -> Result<void> {
+auto DispatchOutputLogIntents(OutputLogUiState& state, const OutputLogProjection& projection,
+                              std::span<const OutputLogIntent> intents) -> Result<void> {
     OutputLogUiState next = state;
     for (const auto& intent : intents) {
         auto applied = std::visit(
@@ -26,8 +24,7 @@ auto DispatchOutputLogIntents(OutputLogUiState& state,
                     }
                     next.activeChannelId = typed.stableId;
                 } else if constexpr (std::is_same_v<T, SetOutputLogSeverityIntent>) {
-                    if (typed.severity.has_value() &&
-                        !IsValidOutputLogSeverity(*typed.severity)) {
+                    if (typed.severity.has_value() && !IsValidOutputLogSeverity(*typed.severity)) {
                         return Result<void>::Err(ErrorCode::InvalidData,
                                                  "Output Log severity is invalid",
                                                  ErrorSubsystem::Editor);
@@ -60,8 +57,7 @@ auto DispatchOutputLogIntents(OutputLogUiState& state,
                 } else if constexpr (std::is_same_v<T, RequestOutputLogEntryActionIntent>) {
                     DUCT_TRY_ASSIGN(const auto sequence, projection.ResolveEntry(typed.stableId));
                     DUCT_TRY_ASSIGN(const auto action, projection.EntryAction(sequence));
-                    if (typed.action == OutputLogEntryAction::None ||
-                        typed.action != action) {
+                    if (typed.action == OutputLogEntryAction::None || typed.action != action) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Output Log entry action is unavailable",
                                                  ErrorSubsystem::Editor);

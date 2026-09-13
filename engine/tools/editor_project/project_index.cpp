@@ -44,9 +44,9 @@ struct ParsedEntry {
 [[nodiscard]] auto ParseError(std::size_t lineNumber, std::string_view message)
     -> Result<ProjectIndex> {
     return Result<ProjectIndex>::Err(ErrorCode::FileCorrupted,
-                                           "ProjectIndex: line " + std::to_string(lineNumber) +
-                                               ": " + std::string(message),
-                                           duct::ErrorSubsystem::Editor);
+                                     "ProjectIndex: line " + std::to_string(lineNumber) + ": " +
+                                         std::string(message),
+                                     duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto MutateError(std::string message) -> Result<void> {
@@ -137,8 +137,8 @@ struct ParsedEntry {
     }
 
     return Result<ProjectIndexEntryState>::Err(ErrorCode::FileCorrupted,
-                                                     "invalid project index entry state",
-                                                     duct::ErrorSubsystem::Editor);
+                                               "invalid project index entry state",
+                                               duct::ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto StateName(ProjectIndexEntryState state) -> std::string_view {
@@ -211,28 +211,28 @@ struct ParsedEntry {
     if (!parsed.hasProjectId || !parsed.hasDisplayName || !parsed.hasProjectFilePath ||
         !parsed.hasProjectRootPath || !parsed.hasLastOpened || !parsed.hasLastSeen ||
         !parsed.hasFavorite || !parsed.hasState) {
-        return Result<ProjectIndexEntry>::Err(
-            ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": incomplete project index entry",
-            duct::ErrorSubsystem::Editor);
+        return Result<ProjectIndexEntry>::Err(ErrorCode::FileCorrupted,
+                                              "ProjectIndex: line " + std::to_string(lineNumber) +
+                                                  ": incomplete project index entry",
+                                              duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectId.IsNull()) {
-        return Result<ProjectIndexEntry>::Err(
-            ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": null ProjectId",
-            duct::ErrorSubsystem::Editor);
+        return Result<ProjectIndexEntry>::Err(ErrorCode::FileCorrupted,
+                                              "ProjectIndex: line " + std::to_string(lineNumber) +
+                                                  ": null ProjectId",
+                                              duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.displayName.empty()) {
-        return Result<ProjectIndexEntry>::Err(
-            ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty display name",
-            duct::ErrorSubsystem::Editor);
+        return Result<ProjectIndexEntry>::Err(ErrorCode::FileCorrupted,
+                                              "ProjectIndex: line " + std::to_string(lineNumber) +
+                                                  ": empty display name",
+                                              duct::ErrorSubsystem::Editor);
     }
     if (parsed.entry.projectFilePath.empty() || parsed.entry.projectRootPath.empty()) {
-        return Result<ProjectIndexEntry>::Err(
-            ErrorCode::FileCorrupted,
-            "ProjectIndex: line " + std::to_string(lineNumber) + ": empty project path",
-            duct::ErrorSubsystem::Editor);
+        return Result<ProjectIndexEntry>::Err(ErrorCode::FileCorrupted,
+                                              "ProjectIndex: line " + std::to_string(lineNumber) +
+                                                  ": empty project path",
+                                              duct::ErrorSubsystem::Editor);
     }
     return Result<ProjectIndexEntry>::Ok(parsed.entry);
 }
@@ -268,25 +268,25 @@ struct ParsedEntry {
 auto LoadProjectIndex(const std::filesystem::path& path) -> Result<ProjectIndex> {
     if (path.empty()) {
         return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
-                                               "ProjectIndex: index path must not be empty",
-                                               duct::ErrorSubsystem::Editor);
+                                         "ProjectIndex: index path must not be empty",
+                                         duct::ErrorSubsystem::Editor);
     }
 
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
         if (ec) {
             return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
-                                                   "ProjectIndex: could not inspect index path: " +
-                                                       path.generic_string(),
-                                                   duct::ErrorSubsystem::Editor);
+                                             "ProjectIndex: could not inspect index path: " +
+                                                 path.generic_string(),
+                                             duct::ErrorSubsystem::Editor);
         }
         return Result<ProjectIndex>::Ok(ProjectIndex{});
     }
     if (!std::filesystem::is_regular_file(path, ec) || ec) {
         return Result<ProjectIndex>::Err(ErrorCode::InvalidPath,
-                                               "ProjectIndex: index path is not a file: " +
-                                                   path.generic_string(),
-                                               duct::ErrorSubsystem::Editor);
+                                         "ProjectIndex: index path is not a file: " +
+                                             path.generic_string(),
+                                         duct::ErrorSubsystem::Editor);
     }
 
     std::ifstream in(path, std::ios::binary);
@@ -513,8 +513,7 @@ auto SaveProjectIndexAtomic(const ProjectIndex& index, const std::filesystem::pa
     return io::WriteTextFileAtomic(path, out.str(), "SaveProjectIndexAtomic");
 }
 
-auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry)
-    -> Result<void> {
+auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry) -> Result<void> {
     if (entry.projectId.IsNull()) {
         return MutateError("upsert requires a non-null ProjectId");
     }

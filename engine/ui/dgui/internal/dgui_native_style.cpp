@@ -75,8 +75,8 @@ auto PushNativeStylePreset(const Context& context, const StyleScopeDesc& desc)
         !std::isfinite(desc.scrollbarSize) || desc.scrollbarSize < 0.0F ||
         !std::isfinite(desc.scrollbarRounding) || desc.scrollbarRounding < 0.0F) {
         return Result<NativeStyleToken>::Err(ErrorCode::InvalidData,
-                                                 "DGUI style scope metrics are invalid",
-                                                 duct::ErrorSubsystem::Editor);
+                                             "DGUI style scope metrics are invalid",
+                                             duct::ErrorSubsystem::Editor);
     }
 
     const Style& style = context.Style();
@@ -124,16 +124,16 @@ auto PushNativeStylePreset(const Context& context, const StyleScopeDesc& desc)
         return Result<NativeStyleToken>::Ok(EncodeStyleDepth(4, 4));
     }
     return Result<NativeStyleToken>::Err(ErrorCode::InvalidData,
-                                             "DGUI style scope preset is out of range",
-                                             duct::ErrorSubsystem::Editor);
+                                         "DGUI style scope preset is out of range",
+                                         duct::ErrorSubsystem::Editor);
 }
 
 auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToken> {
     const ui_runtime::UiDrawContext* ui = detail::ContextAccess::DrawContext(context);
     if (ui == nullptr || ui->theme == nullptr || ui->theme->Current() == nullptr) {
         return Result<NativeStyleToken>::Err(ErrorCode::InvalidData,
-                                                 "DGUI modal popup requires resolved theme tokens",
-                                                 duct::ErrorSubsystem::Editor);
+                                             "DGUI modal popup requires resolved theme tokens",
+                                             duct::ErrorSubsystem::Editor);
     }
 
     const Style& style = context.Style();
@@ -145,8 +145,8 @@ auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToke
     ImGui::PushStyleColor(
         ImGuiCol_PopupBg,
         ToImVec4(style.surfaces[static_cast<std::size_t>(SurfaceRole::PanelRaised)]));
-    ImGui::PushStyleColor(
-        ImGuiCol_Border, ToImVec4(style.strokes[static_cast<std::size_t>(StrokeRole::Strong)]));
+    ImGui::PushStyleColor(ImGuiCol_Border,
+                          ToImVec4(style.strokes[static_cast<std::size_t>(StrokeRole::Strong)]));
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(dim));
     return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 2));
 }
@@ -293,9 +293,8 @@ auto PushNativeDockPaneStyle(const Context& context,
     ImGui::PushStyleColor(ImGuiCol_WindowBg,
                           floating ? ThemeColor(theme, ui_theme::ColorRole::SurfacePanel)
                                    : transparent);
-    ImGui::PushStyleColor(ImGuiCol_Border, floating
-                                               ? ThemeColor(theme, ui_theme::ColorRole::Divider)
-                                               : transparent);
+    ImGui::PushStyleColor(ImGuiCol_Border,
+                          floating ? ThemeColor(theme, ui_theme::ColorRole::Divider) : transparent);
     ImGui::PushStyleColor(ImGuiCol_BorderShadow, transparent);
     ImGui::PushStyleColor(ImGuiCol_TitleBg, titleBar);
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, titleBar);
@@ -317,8 +316,7 @@ auto PushNativeDockPaneStyle(const Context& context,
     });
 }
 
-auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
-    -> NativeStyleToken {
+auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept -> NativeStyleToken {
     std::uint8_t variableCount = 0;
     if (noWindowPadding) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0F, 0.0F});

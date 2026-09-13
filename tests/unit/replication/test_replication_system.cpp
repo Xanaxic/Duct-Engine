@@ -22,9 +22,9 @@ using duct::core::SceneEntityId;
 using duct::core::TypeRegistry;
 using duct::ecs::ResourceTypeIdOf;
 using duct::ecs::World;
+using duct::networking::LoopbackTransport;
 using duct::networking::NetworkEntityId;
 using duct::networking::NetworkTick;
-using duct::networking::LoopbackTransport;
 using duct::replication::ApplySystem;
 using duct::replication::CaptureSystem;
 using duct::replication::ComponentSet;
@@ -51,8 +51,7 @@ struct SystemFixture {
     }
 };
 
-template <typename T>
-auto ContainsId(const std::vector<T>& values, T value) -> bool {
+template <typename T> auto ContainsId(const std::vector<T>& values, T value) -> bool {
     return std::find(values.begin(), values.end(), value) != values.end();
 }
 
@@ -79,16 +78,16 @@ TEST(ReplicationSystem, DeclareAccessDescribesEcsStateOnly) {
     CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
     auto captureAccess = capture.DeclareAccess();
     EXPECT_TRUE(ContainsId(captureAccess.reads, duct::ecs::ComponentTypeIdOf<Transform>()));
-    EXPECT_TRUE(ContainsId(captureAccess.readsResource,
-                           ResourceTypeIdOf<duct::time::SimulationStep>()));
+    EXPECT_TRUE(
+        ContainsId(captureAccess.readsResource, ResourceTypeIdOf<duct::time::SimulationStep>()));
     EXPECT_TRUE(captureAccess.requiresSyncPoint);
     EXPECT_TRUE(captureAccess.mainThreadOnly);
 
     ApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
     auto applyAccess = apply.DeclareAccess();
     EXPECT_TRUE(ContainsId(applyAccess.writes, duct::ecs::ComponentTypeIdOf<Transform>()));
-    EXPECT_FALSE(ContainsId(applyAccess.readsResource,
-                            ResourceTypeIdOf<duct::time::SimulationStep>()));
+    EXPECT_FALSE(
+        ContainsId(applyAccess.readsResource, ResourceTypeIdOf<duct::time::SimulationStep>()));
     EXPECT_TRUE(ContainsId(applyAccess.writesResource,
                            ResourceTypeIdOf<duct::scene::TransformDirtyQueue>()));
     EXPECT_TRUE(applyAccess.requiresSyncPoint);

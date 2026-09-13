@@ -9,8 +9,8 @@ namespace duct::render {
 
 namespace {
 
-[[nodiscard]] auto Contains(const std::vector<Capability>& capabilities,
-                            Capability capability) -> bool {
+[[nodiscard]] auto Contains(const std::vector<Capability>& capabilities, Capability capability)
+    -> bool {
     return std::find(capabilities.begin(), capabilities.end(), capability) != capabilities.end();
 }
 
@@ -45,8 +45,7 @@ auto CapabilityName(Capability capability) noexcept -> const char* {
 }
 
 auto NegotiateCapabilities(const CapabilityRequest& request,
-                           const std::vector<Capability>& available)
-    -> Result<CapabilityReport> {
+                           const std::vector<Capability>& available) -> Result<CapabilityReport> {
     CapabilityReport report;
 
     for (Capability capability : request.required) {
@@ -56,8 +55,7 @@ auto NegotiateCapabilities(const CapabilityRequest& request,
         }
 
         report.missingRequired.push_back(capability);
-        report.diagnostics.Add(DiagnosticSeverity::Error,
-                               "render.required_capability_missing",
+        report.diagnostics.Add(DiagnosticSeverity::Error, "render.required_capability_missing",
                                std::string("Required render capability is unavailable: ") +
                                    CapabilityName(capability));
     }
@@ -69,9 +67,9 @@ auto NegotiateCapabilities(const CapabilityRequest& request,
         }
 
         report.downgradedOptional.push_back(capability);
-        report.diagnostics.Add(
-            DiagnosticSeverity::Warning, "render.optional_capability_downgraded",
-            std::string("Optional render capability downgraded: ") + CapabilityName(capability));
+        report.diagnostics.Add(DiagnosticSeverity::Warning, "render.optional_capability_downgraded",
+                               std::string("Optional render capability downgraded: ") +
+                                   CapabilityName(capability));
     }
 
     if (!report.missingRequired.empty()) {

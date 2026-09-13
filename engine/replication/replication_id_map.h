@@ -20,11 +20,10 @@ struct IdMapEntry {
 /// SceneEntityId is intentionally not stored here; it is used only by announce
 /// packets to reconcile each peer's local EntityHandle.
 class IdMap {
-public:
-    [[nodiscard]] auto Allocate(ecs::EntityHandle entity)
-        -> Result<networking::NetworkEntityId>;
-    [[nodiscard]] auto Insert(networking::NetworkEntityId networkId,
-                              ecs::EntityHandle entity) -> Result<void>;
+  public:
+    [[nodiscard]] auto Allocate(ecs::EntityHandle entity) -> Result<networking::NetworkEntityId>;
+    [[nodiscard]] auto Insert(networking::NetworkEntityId networkId, ecs::EntityHandle entity)
+        -> Result<void>;
     [[nodiscard]] auto Resolve(networking::NetworkEntityId networkId) const
         -> Result<ecs::EntityHandle>;
     [[nodiscard]] auto Resolve(ecs::EntityHandle entity) const
@@ -34,14 +33,13 @@ public:
 
     void Clear() noexcept;
 
-private:
+  private:
     networking::NetworkEntityId nextId_{1};
-    std::unordered_map<networking::NetworkEntityId,
-                       ecs::EntityHandle,
-                       networking::NetworkEntityId::Hash> networkToEntity_;
-    std::unordered_map<ecs::EntityHandle,
-                       networking::NetworkEntityId,
-                       ecs::EntityHandle::Hash> entityToNetwork_;
+    std::unordered_map<networking::NetworkEntityId, ecs::EntityHandle,
+                       networking::NetworkEntityId::Hash>
+        networkToEntity_;
+    std::unordered_map<ecs::EntityHandle, networking::NetworkEntityId, ecs::EntityHandle::Hash>
+        entityToNetwork_;
     std::vector<IdMapEntry> entries_;
 };
 

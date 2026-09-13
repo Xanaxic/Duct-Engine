@@ -8,8 +8,8 @@ namespace {
 
 [[nodiscard]] auto IssueCompletedToken(Runtime& runtime, const char* debugName)
     -> Result<rhi::GpuRetirementToken> {
-    return runtime.GetDevice().IssueCompletedRetirementToken(
-        rhi::GpuQueueClass::Graphics, debugName);
+    return runtime.GetDevice().IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                             debugName);
 }
 
 [[nodiscard]] auto RetireWithToken(Runtime& runtime, rhi::BufferHandle handle,

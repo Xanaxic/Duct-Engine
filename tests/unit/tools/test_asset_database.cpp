@@ -143,11 +143,12 @@ TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
     std::vector<duct::asset_database::IdentityClaim> claims;
     claims.reserve(static_cast<std::size_t>(kSources) * 2);
     for (int n = 0; n < kSources; ++n) {
-        ASSERT_TRUE(index.Validate(sources[static_cast<std::size_t>(n)],
-                                   ids[static_cast<std::size_t>(n)])
-                        .IsOk());
-        ASSERT_TRUE(index.Validate(sources[static_cast<std::size_t>(n)],
-                                   childIds[static_cast<std::size_t>(n)])
+        ASSERT_TRUE(
+            index.Validate(sources[static_cast<std::size_t>(n)], ids[static_cast<std::size_t>(n)])
+                .IsOk());
+        ASSERT_TRUE(index
+                        .Validate(sources[static_cast<std::size_t>(n)],
+                                  childIds[static_cast<std::size_t>(n)])
                         .IsOk());
         claims.push_back({sources[static_cast<std::size_t>(n)], ids[static_cast<std::size_t>(n)]});
         claims.push_back(
@@ -155,8 +156,7 @@ TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
     }
     EXPECT_EQ(index.VisitedEntryCount(), visits);
 
-    auto batch =
-        duct::asset_database::ValidateIdentities(tempDir->Path(), claims);
+    auto batch = duct::asset_database::ValidateIdentities(tempDir->Path(), claims);
     ASSERT_TRUE(batch.IsOk()) << batch.GetError().Message();
 }
 

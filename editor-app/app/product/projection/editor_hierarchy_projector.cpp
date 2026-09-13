@@ -194,8 +194,7 @@ HierarchyProjection::HierarchyProjection(HierarchyProjection&& other) noexcept
     RebuildViews();
 }
 
-auto HierarchyProjection::operator=(HierarchyProjection&& other) noexcept
-    -> HierarchyProjection& {
+auto HierarchyProjection::operator=(HierarchyProjection&& other) noexcept -> HierarchyProjection& {
     if (this == &other) {
         return *this;
     }
@@ -243,8 +242,8 @@ auto HierarchyProjection::Resolve(UiKey key) const -> Result<HierarchyAddress> {
                                     [key](const RowStorage& row) { return row.key == key; });
     if (found == rowStorage_.end()) {
         return Result<HierarchyAddress>::Err(ErrorCode::InvalidData,
-                                                   "Hierarchy intent references an unknown UI key",
-                                                   ErrorSubsystem::Editor);
+                                             "Hierarchy intent references an unknown UI key",
+                                             ErrorSubsystem::Editor);
     }
     return Result<HierarchyAddress>::Ok(found->address);
 }

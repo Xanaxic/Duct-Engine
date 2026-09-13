@@ -11,10 +11,11 @@ namespace duct::editor_framework {
 /// the context through ICommand::Apply / Revert and downcast to the
 /// concrete type they expect.
 class ICommandContext {
-public:
+  public:
     virtual ~ICommandContext() = default;
 
-    [[nodiscard]] virtual auto DocumentType() const noexcept -> ::duct::editor_framework::DocumentType = 0;
+    [[nodiscard]] virtual auto DocumentType() const noexcept
+        -> ::duct::editor_framework::DocumentType = 0;
 };
 
 } // namespace duct::editor_framework

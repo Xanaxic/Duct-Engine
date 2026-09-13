@@ -29,8 +29,8 @@ auto MakeScaleEnvironment(float framebufferScale, float userScale) -> Result<Sca
     const float fontRasterScale = framebufferScale * userScale;
     if (!IsValidScale(fontRasterScale)) {
         return Result<ScaleEnvironment>::Err(ErrorCode::InvalidData,
-                                               "UI font raster scale resolves outside (0,8]",
-                                               ErrorSubsystem::Editor);
+                                             "UI font raster scale resolves outside (0,8]",
+                                             ErrorSubsystem::Editor);
     }
     return Result<ScaleEnvironment>::Ok(ScaleEnvironment{
         .framebufferScale = framebufferScale,

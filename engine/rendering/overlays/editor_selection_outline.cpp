@@ -340,34 +340,33 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     if (!context.objectMask.has_value() || !context.objectMask->valid) {
         return Result<void>::Ok();
     }
-    auto maskResult =
-        render::RequireObjectMaskBindings(context.objectMask, context.expectedIdentity,
-                                          "ObjectMask");
+    auto maskResult = render::RequireObjectMaskBindings(context.objectMask,
+                                                        context.expectedIdentity, "ObjectMask");
     if (maskResult.IsErr()) {
         return Result<void>::Err(std::move(maskResult).TakeError());
     }
     const auto objectMask = std::move(maskResult).Unwrap();
-    auto sceneDepthResult = render::RequireDepthBinding(
-        context.sceneDepth, context.expectedIdentity,
-        render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
+    auto sceneDepthResult =
+        render::RequireDepthBinding(context.sceneDepth, context.expectedIdentity,
+                                    render::DepthConvention::ZeroToOneLessCompare, "SceneDepth");
     if (sceneDepthResult.IsErr()) {
         return Result<void>::Err(std::move(sceneDepthResult).TakeError());
     }
-    auto displayColorResult = render::RequireColorBinding(
-        context.displayColor, context.expectedIdentity,
-        render::ColorDomain::DisplayAcesUnorm, "display color");
+    auto displayColorResult =
+        render::RequireColorBinding(context.displayColor, context.expectedIdentity,
+                                    render::ColorDomain::DisplayAcesUnorm, "display color");
     if (displayColorResult.IsErr()) {
         return Result<void>::Err(std::move(displayColorResult).TakeError());
     }
     const auto sceneDepth = std::move(sceneDepthResult).Unwrap();
     const auto displayColor = std::move(displayColorResult).Unwrap();
-    auto sceneDepthGraph = render::ValidateGraphTextureBinding(
-        context.frameGraph.GetBuilder(), sceneDepth.texture, "SceneDepth");
+    auto sceneDepthGraph = render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(),
+                                                               sceneDepth.texture, "SceneDepth");
     if (sceneDepthGraph.IsErr()) {
         return sceneDepthGraph;
     }
-    auto displayGraph = render::ValidateGraphTextureBinding(
-        context.frameGraph.GetBuilder(), displayColor.texture, "display color");
+    auto displayGraph = render::ValidateGraphTextureBinding(context.frameGraph.GetBuilder(),
+                                                            displayColor.texture, "display color");
     if (displayGraph.IsErr()) {
         return displayGraph;
     }
@@ -413,8 +412,8 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     auto pass = builder.BeginPass(
         kSelectionOutlinePassName, frame_graph::PassType::Graphics,
         [this, bindGroup, constants, sceneDepthResource, selectionDepthResource,
-         selectionClassResource, viewportColorResource, width, height, viewportColorFormat](
-            frame_graph::ExecuteContext& ctx) -> Result<void> {
+         selectionClassResource, viewportColorResource, width, height,
+         viewportColorFormat](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneDepthTexture =
                 ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Read);
             if (sceneDepthTexture.IsErr()) {
@@ -528,8 +527,8 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     if (selectionClassRead.IsErr()) {
         return selectionClassRead;
     }
-    auto colorAttachment = builder.SetColorAttachment(viewportColorResource, rhi::LoadOp::Load,
-                                                      rhi::StoreOp::Store);
+    auto colorAttachment =
+        builder.SetColorAttachment(viewportColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
     if (colorAttachment.IsErr()) {
         return colorAttachment;
     }

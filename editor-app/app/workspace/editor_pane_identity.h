@@ -8,8 +8,7 @@ namespace duct::editor {
 struct PaneStableKey {
     std::string value{};
 
-    friend auto operator==(const PaneStableKey&, const PaneStableKey&)
-        -> bool = default;
+    friend auto operator==(const PaneStableKey&, const PaneStableKey&) -> bool = default;
 };
 
 enum class PaneCategory : std::uint8_t {
@@ -25,11 +24,10 @@ enum class PaneCapabilities : std::uint8_t {
     Float = 1U << 3U,
 };
 
-[[nodiscard]] constexpr auto operator|(PaneCapabilities lhs,
-                                       PaneCapabilities rhs) noexcept
+[[nodiscard]] constexpr auto operator|(PaneCapabilities lhs, PaneCapabilities rhs) noexcept
     -> PaneCapabilities {
     return static_cast<PaneCapabilities>(static_cast<std::uint8_t>(lhs) |
-                                               static_cast<std::uint8_t>(rhs));
+                                         static_cast<std::uint8_t>(rhs));
 }
 
 } // namespace duct::editor

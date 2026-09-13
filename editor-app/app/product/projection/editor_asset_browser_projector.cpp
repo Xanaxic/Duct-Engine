@@ -23,9 +23,8 @@ namespace duct::editor {
 
 auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId> {
     if (key.starts_with(kProjectContentRootId) || key.starts_with(kProjectTrashRootId)) {
-        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
-                                          "Asset action cannot use a folder key",
-                                          ErrorSubsystem::Editor);
+        return Result<core::AssetId>::Err(
+            ErrorCode::InvalidData, "Asset action cannot use a folder key", ErrorSubsystem::Editor);
     }
     if (key.starts_with("source:")) {
         return Result<core::AssetId>::Err(ErrorCode::InvalidData,
@@ -49,9 +48,8 @@ auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId> {
 namespace {
 
 [[nodiscard]] auto FolderId(std::string_view relativePath) -> std::string {
-    return relativePath.empty()
-               ? std::string(kProjectContentRootId)
-               : std::string(kProjectContentRootId) + std::string(relativePath);
+    return relativePath.empty() ? std::string(kProjectContentRootId)
+                                : std::string(kProjectContentRootId) + std::string(relativePath);
 }
 
 [[nodiscard]] auto FormatSize(std::uintmax_t bytes) -> std::string {
@@ -199,8 +197,8 @@ namespace {
 } // namespace
 
 auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
-                                            std::span<const core::AssetId> reloadRequired,
-                                            core::ProjectId projectId, std::uint64_t sessionEpoch)
+                                      std::span<const core::AssetId> reloadRequired,
+                                      core::ProjectId projectId, std::uint64_t sessionEpoch)
     -> Result<AssetBrowserCatalog> {
     AssetBrowserCatalog catalog;
     std::unordered_map<std::string, std::size_t> folderIndices;
@@ -230,8 +228,8 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
     }
     if (!folderIndices.contains("")) {
         return Result<AssetBrowserCatalog>::Err(ErrorCode::InvalidData,
-                                                      "Asset catalog requires its Content root",
-                                                      ErrorSubsystem::Editor);
+                                                "Asset catalog requires its Content root",
+                                                ErrorSubsystem::Editor);
     }
     catalog.folders_.push_back({.stableId = std::string(kProjectTrashRootId),
                                 .label = "Trash",
@@ -285,7 +283,9 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                 ? std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(*asset.assetId)
                 : "source:" + std::to_string(asset.sourcePath.size()) + ":" + asset.sourcePath +
                       ":" + asset.subassetKey +
-                      (asset.presence == asset_database::AssetSourcePresence::Trashed ? ":trash:" : ":content:") +
+                      (asset.presence == asset_database::AssetSourcePresence::Trashed
+                           ? ":trash:"
+                           : ":content:") +
                       (asset.assetId ? core::FormatGuid(*asset.assetId) : std::string{});
         std::string status;
         const auto appendState = [&](std::string_view label) {
@@ -366,14 +366,13 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
             status = asset.sourcePath;
         }
         const auto sourceGroup = asset.sourceAssetId
-            ? core::FormatGuid(*asset.sourceAssetId) + ":" + asset.sourcePath +
-                (trashed ? ":trash" : ":content")
-            : key;
+                                     ? core::FormatGuid(*asset.sourceAssetId) + ":" +
+                                           asset.sourcePath + (trashed ? ":trash" : ":content")
+                                     : key;
         sourceGroups[sourceGroup].push_back(catalog.assets_.size());
         catalog.assets_.push_back(
             {.stableId = key,
-             .parentFolderId =
-                 trashed ? std::string(kProjectTrashRootId) : FolderId(folder),
+             .parentFolderId = trashed ? std::string(kProjectTrashRootId) : FolderId(folder),
              .label = label,
              .type = classified.type,
              .extension = extension.empty() ? "(none)" : extension,
@@ -396,8 +395,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                          (asset.inputState == AssetInputState::Current ||
                           asset.inputState == AssetInputState::Unknown) &&
                          std::ranges::find(reloadRequired, *asset.assetId) == reloadRequired.end()
-                     ? std::optional{AssetDragPayload{projectId, sessionEpoch,
-                                                            *asset.assetId}}
+                     ? std::optional{AssetDragPayload{projectId, sessionEpoch, *asset.assetId}}
                      : std::nullopt,
              .icon = classified.icon,
              .preview = classified.preview});
@@ -428,21 +426,20 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
 }
 
 void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
-                                      AssetBrowserProductState& state) {
+                                AssetBrowserProductState& state) {
     const auto hasFolder = [&](const std::string& id) {
         return std::ranges::any_of(catalog.Folders(),
                                    [&](const auto& folder) { return folder.stableId == id; });
     };
-    while (!hasFolder(state.currentFolderId) &&
-           state.currentFolderId != kProjectContentRootId) {
+    while (!hasFolder(state.currentFolderId) && state.currentFolderId != kProjectContentRootId) {
         const auto slash = state.currentFolderId.find_last_of('/');
         state.currentFolderId = slash < kProjectContentRootId.size()
                                     ? std::string(kProjectContentRootId)
                                     : state.currentFolderId.substr(0, slash);
     }
     // Preserve the selected registered identity even when its source moved between folders.
-    const auto selected = std::ranges::find(catalog.Assets(), state.selectedAssetId,
-                                            &ProjectContentAsset::stableId);
+    const auto selected =
+        std::ranges::find(catalog.Assets(), state.selectedAssetId, &ProjectContentAsset::stableId);
     if (selected == catalog.Assets().end()) {
         state.selectedAssetId.clear();
     } else if (selected->trashed && state.currentFolderId != kProjectTrashRootId) {
@@ -489,18 +486,15 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
     state.surface.openMenu = asset_browser::Menu::None;
 }
 
-auto AssetBrowserCatalog::Folders() const noexcept
-    -> const std::vector<ProjectContentFolder>& {
+auto AssetBrowserCatalog::Folders() const noexcept -> const std::vector<ProjectContentFolder>& {
     return folders_;
 }
-auto AssetBrowserCatalog::Assets() const noexcept
-    -> const std::vector<ProjectContentAsset>& {
+auto AssetBrowserCatalog::Assets() const noexcept -> const std::vector<ProjectContentAsset>& {
     return assets_;
 }
 
 auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
-                                            const AssetBrowserProductState& state)
-    -> Result<void> {
+                                      const AssetBrowserProductState& state) -> Result<void> {
     const auto hasFolder = [&](std::string_view id) {
         return std::ranges::any_of(catalog.Folders(),
                                    [id](const auto& folder) { return folder.stableId == id; });
@@ -546,7 +540,7 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
 }
 
 auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
-                                           const AssetBrowserProductState& state)
+                                     const AssetBrowserProductState& state)
     -> Result<AssetBrowserProjection> {
     DUCT_TRY(ValidateAssetBrowserProductState(catalog, state));
     AssetBrowserProjection projection;
@@ -590,8 +584,7 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
     return Result<AssetBrowserProjection>::Ok(std::move(projection));
 }
 
-AssetBrowserProjection::AssetBrowserProjection(
-    AssetBrowserProjection&& other) noexcept
+AssetBrowserProjection::AssetBrowserProjection(AssetBrowserProjection&& other) noexcept
     : folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)),
       currentFolderId_(std::move(other.currentFolderId_)),
@@ -680,11 +673,9 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
     const auto selected =
         std::ranges::find(assets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
     const bool hasSelection = !selectedAssetId_.empty() && selected != assets_.end();
-    const bool registeredPresent =
-        hasSelection && selected->sourceAvailable && !selected->trashed;
+    const bool registeredPresent = hasSelection && selected->sourceAvailable && !selected->trashed;
     const bool selectedTrashed = hasSelection && selected->trashed;
-    const bool importableSource =
-        hasSelection && IsImportableForeignSource(selected->extension);
+    const bool importableSource = hasSelection && IsImportableForeignSource(selected->extension);
     return {.refresh = true,
             .reimport = registeredPresent && importableSource,
             .renameAssets = registeredPresent,
@@ -726,8 +717,7 @@ auto AssetBrowserProjection::HasCurrentFolderAsset(std::string_view stableId) co
     return std::ranges::any_of(
         assets_, [stableId](const auto& asset) { return asset.stableId == stableId; });
 }
-auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const
-    -> Result<bool> {
+auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const -> Result<bool> {
     const auto folder =
         std::ranges::find(folders_, stableId, &asset_browser::FolderModel::stableId);
     if (folder == folders_.end()) {

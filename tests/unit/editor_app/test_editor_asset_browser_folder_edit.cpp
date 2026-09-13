@@ -141,7 +141,8 @@ TEST(EditorAssetBrowserFolderEdit, PendingRenameSurvivesRevisionAndKeepsFolderOn
     ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
-TEST(EditorAssetBrowserFolderEdit, FolderTrashConfirmationListsEntriesAndBlocksWriterOnPreviewError) {
+TEST(EditorAssetBrowserFolderEdit,
+     FolderTrashConfirmationListsEntriesAndBlocksWriterOnPreviewError) {
     auto created = tests::TempDir::Create("editor_asset_browser_folder_trash_block");
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     auto directory = std::move(created).Unwrap();
@@ -178,7 +179,8 @@ TEST(EditorAssetBrowserFolderEdit, FolderTrashConfirmationListsEntriesAndBlocksW
 
     ASSERT_TRUE(assets.CreateFolder("Loose").IsOk());
     pump();
-    ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "Loose" / "orphan.glb", "glb").IsOk());
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(project.contentRoot / "Loose" / "orphan.glb", "glb").IsOk());
     ecs::World world;
     scene::World sceneWorld(world);
     core::TypeRegistry types;
@@ -249,13 +251,12 @@ TEST(EditorAssetBrowserFolderEdit, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     }));
     AssetBrowserProductState trash;
     trash.currentFolderId = std::string(kProjectTrashRootId);
-    trash.history = {std::string(kProjectContentRootId),
-                     std::string(kProjectTrashRootId)};
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
     trash.historyIndex = 1;
     auto trashProjected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
     ASSERT_TRUE(trashProjected.IsOk()) << trashProjected.GetError().Message();
-    const auto trashRow = std::ranges::find_if(
-        trashProjected.Unwrap().Model().assets, [](const auto& asset) {
+    const auto trashRow =
+        std::ranges::find_if(trashProjected.Unwrap().Model().assets, [](const auto& asset) {
             return asset.label == "Main" && asset.trashed && asset.type == "Scene";
         });
     ASSERT_NE(trashRow, trashProjected.Unwrap().Model().assets.end());
@@ -338,8 +339,7 @@ TEST(EditorAssetBrowserFolderEdit, ExternalReferencePreviewDoesNotTrashFolder) {
             .IsOk());
     ecs::World empty;
     scene::World emptyScene(empty);
-    auto blocked =
-        PrepareFolderTrashConfirmation(assets, "content:/Meshes", emptyScene, types, {});
+    auto blocked = PrepareFolderTrashConfirmation(assets, "content:/Meshes", emptyScene, types, {});
     ASSERT_TRUE(blocked.IsOk()) << blocked.GetError().Message();
     EXPECT_FALSE(blocked.Unwrap().dialog.canCommit);
     pump();
@@ -371,8 +371,7 @@ TEST(EditorAssetBrowserFolderEdit, PreviewReturnsImmediatelyAndCancelDoesNotDele
     ecs::World world;
     scene::World sceneWorld(world);
     core::TypeRegistry types;
-    auto prepared =
-        PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
+    auto prepared = PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     auto confirmation = std::move(prepared).Unwrap();
     EXPECT_EQ(confirmation.dialog.phase, AssetPathDialogPhase::Preparing);
@@ -417,8 +416,7 @@ TEST(EditorAssetBrowserFolderEdit, ClosedSessionDoesNotPublishLatePreview) {
     ecs::World world;
     scene::World sceneWorld(world);
     core::TypeRegistry types;
-    auto prepared =
-        PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
+    auto prepared = PrepareFolderTrashConfirmation(assets, "content:/Props", sceneWorld, types, {});
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     const auto requestId = prepared.Unwrap().dialog.previewRequestId;
     EXPECT_NE(requestId, 0U);
@@ -500,9 +498,9 @@ TEST(EditorAssetBrowserFolderEdit, NewReferenceAfterPreviewBlocksDeleteAndKeepsE
     scene::Serializer serializer(types);
     auto sceneBytes = serializer.Save(referencedScene);
     ASSERT_TRUE(sceneBytes.IsOk());
-    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene",
-                                          sceneBytes.Unwrap())
-                    .IsOk());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(project.contentRoot / "Outside.ductscene", sceneBytes.Unwrap())
+            .IsOk());
     ASSERT_TRUE(assets.TrashFolder("Meshes", referencedScene, types).IsOk());
     dialog.operationId = assets.OperationReceipt().operationId;
     dialog.phase = AssetPathDialogPhase::Executing;
@@ -621,8 +619,7 @@ TEST(EditorAssetBrowserFolderEdit, BeginRenameRejectsContentRoot) {
     auto scanned = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
-    const auto begun =
-        BeginExistingFolderRename(kProjectContentRootId, &catalog, false, false);
+    const auto begun = BeginExistingFolderRename(kProjectContentRootId, &catalog, false, false);
     EXPECT_EQ(begun.rejection, "Content root cannot be renamed");
     EXPECT_FALSE(begun.edit.has_value());
 }
@@ -756,8 +753,7 @@ TEST(EditorAssetBrowserFolderEdit, BeginNewFolderRejectsUnknownParent) {
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
     ProjectAssets assets;
-    auto begun =
-        BeginNewFolder("content:/Missing", kProjectContentRootId, &catalog, assets, false);
+    auto begun = BeginNewFolder("content:/Missing", kProjectContentRootId, &catalog, assets, false);
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     const auto result = std::move(begun).Unwrap();
     EXPECT_EQ(result.rejection, "Folder creation target does not exist");
@@ -791,8 +787,7 @@ TEST(EditorAssetBrowserFolderEdit, BeginNewFolderStartsEditAndAsksToNavigate) {
     auto scanned = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
-    auto begun =
-        BeginNewFolder("content:/Meshes", kProjectContentRootId, &catalog, assets, false);
+    auto begun = BeginNewFolder("content:/Meshes", kProjectContentRootId, &catalog, assets, false);
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto result = std::move(begun).Unwrap();
     EXPECT_TRUE(result.rejection.empty());

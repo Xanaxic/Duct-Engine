@@ -22,9 +22,8 @@ enum class CreationPhase : std::uint8_t {
 
 using CreationFaultInjector = std::function<Result<void>(CreationPhase)>;
 
-[[nodiscard]] auto
-CreateFromTemplateWithFaultInjection(const ProjectCreateDesc& desc,
-                                            const CreationFaultInjector& faultInjector)
+[[nodiscard]] auto CreateFromTemplateWithFaultInjection(const ProjectCreateDesc& desc,
+                                                        const CreationFaultInjector& faultInjector)
     -> Result<config::Project>;
 
 } // namespace duct::editor_project::detail

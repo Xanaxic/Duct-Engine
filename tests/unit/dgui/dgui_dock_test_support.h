@@ -102,17 +102,15 @@ constexpr auto NodeId(std::uint64_t value) -> DockSemanticNodeId {
     return DockSemanticNodeId{value};
 }
 
-inline auto Leaf(std::uint64_t id, std::vector<DockPaneId> tabs,
-                 std::optional<DockPaneId> active, bool persistent = false)
-    -> DockSemanticNode {
+inline auto Leaf(std::uint64_t id, std::vector<DockPaneId> tabs, std::optional<DockPaneId> active,
+                 bool persistent = false) -> DockSemanticNode {
     return {.id = NodeId(id),
             .content = DockLeafNode{
                 .tabs = std::move(tabs), .activeTab = active, .persistent = persistent}};
 }
 
 inline auto Split(std::uint64_t id, DockSemanticNodeId first, DockSemanticNodeId second,
-                  float ratio, DockSplitAxis axis = DockSplitAxis::Vertical)
-    -> DockSemanticNode {
+                  float ratio, DockSplitAxis axis = DockSplitAxis::Vertical) -> DockSemanticNode {
     return {.id = NodeId(id),
             .content = DockSplitNode{
                 .axis = axis, .firstChild = first, .secondChild = second, .splitRatio = ratio}};
@@ -121,14 +119,14 @@ inline auto Split(std::uint64_t id, DockSemanticNodeId first, DockSemanticNodeId
 inline auto Pane(std::uint64_t id, std::optional<std::uint64_t> node, bool docked,
                  bool rawFloating = false) -> DockPaneTopology {
     return {.id = PaneId(id),
-            .semanticNode = node.has_value() ? std::optional<DockSemanticNodeId>{NodeId(*node)}
-                                             : std::nullopt,
+            .semanticNode =
+                node.has_value() ? std::optional<DockSemanticNodeId>{NodeId(*node)} : std::nullopt,
             .docked = docked,
             .rawFloating = rawFloating};
 }
 
-inline auto SinglePaneTopology(DockHostId host, DockPaneId pane,
-                               DockSemanticNodeId node) -> DockTopologySnapshot {
+inline auto SinglePaneTopology(DockHostId host, DockPaneId pane, DockSemanticNodeId node)
+    -> DockTopologySnapshot {
     return {.host = host,
             .root = node,
             .nodes = {Leaf(node.Value(), {pane}, pane, true)},
@@ -146,8 +144,8 @@ inline auto SubmitPane(DockRuntime& runtime, const Context& context, DockHostId 
     return scope.End();
 }
 
-inline auto HasEvent(const std::vector<DockTopologyEvent>& events,
-                     DockTopologyEventKind kind) -> bool {
+inline auto HasEvent(const std::vector<DockTopologyEvent>& events, DockTopologyEventKind kind)
+    -> bool {
     return std::ranges::find(events, kind, &DockTopologyEvent::kind) != events.end();
 }
 

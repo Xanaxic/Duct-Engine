@@ -58,9 +58,9 @@ struct RouterHarness {
 
     void SetUp() {
         ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
-        auto document = SceneDocument::Create(
-            SceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld, serializer,
-            editContext.commandStack, std::nullopt, 1, false);
+        auto document =
+            SceneDocument::Create(SceneDocumentSource::Unsaved("Untitled.ductscene"), sceneWorld,
+                                  serializer, editContext.commandStack, std::nullopt, 1, false);
         ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
         auto registered = documents.Register(std::move(document).Unwrap());
         ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
@@ -93,8 +93,8 @@ struct RouterHarness {
     [[nodiscard]] auto Services() -> editor_framework::Services { return {}; }
 };
 
-[[nodiscard]] auto FindHierarchyKey(const HierarchyProjection& projection,
-                                    std::string_view label) -> UiKey {
+[[nodiscard]] auto FindHierarchyKey(const HierarchyProjection& projection, std::string_view label)
+    -> UiKey {
     const auto found =
         std::find_if(projection.Model().rows.begin(), projection.Model().rows.end(),
                      [label](const hierarchy::RowModel& row) { return row.label == label; });
@@ -115,20 +115,18 @@ TEST(EditorScenePanelIntegration, HierarchySelectionDeleteRemovesSubtreeAndUndoR
     auto projection = HierarchyProjection::Project(
         {.sceneWorld = &harness.sceneWorld,
          .frame = ProductFrameView{.frameSerial = 1,
-                                         .activeDocumentName = "Untitled.ductscene",
-                                         .activeDocumentType =
-                                             editor_framework::DocumentType::Scene,
-                                         .selectedEntities = {},
-                                         .primarySelection = std::nullopt,
-                                         .activeToolName = "select"},
+                                   .activeDocumentName = "Untitled.ductscene",
+                                   .activeDocumentType = editor_framework::DocumentType::Scene,
+                                   .selectedEntities = {},
+                                   .primarySelection = std::nullopt,
+                                   .activeToolName = "select"},
          .uiState = &state});
     ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
     const auto rootKey = FindHierarchyKey(projection.Unwrap(), "Root");
     ASSERT_TRUE(rootKey.IsValid());
     const std::array<hierarchy::Intent, 1> intents{hierarchy::SelectRowIntent{.key = rootKey}};
     ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection.Unwrap(), intents, *harness.sceneEdit)
-            .IsOk());
+        DispatchHierarchyIntents(state, projection.Unwrap(), intents, *harness.sceneEdit).IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, root);
 
@@ -151,8 +149,8 @@ TEST(EditorScenePanelIntegration, DeleteReconcilesStalePrimarySelection) {
     const auto deleted = harness.sceneWorld.CreateEntity().Unwrap();
     const auto deletedId = harness.sceneWorld.GetSceneId(deleted).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = deletedId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = deletedId})
                     .IsOk());
 
     auto services = harness.Services();
@@ -171,8 +169,8 @@ TEST(EditorScenePanelIntegration, DeleteFailurePreservesSelection) {
             .AddComponent<UnregisteredDeleteComponent>(entity, UnregisteredDeleteComponent{9})
             .IsOk());
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
                     .IsOk());
     const auto entityCountBefore = harness.world.GetEntityCount();
 
@@ -195,8 +193,8 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveMergeGestureDoesNotMutateSce
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
                     .IsOk());
     const editor_framework::CommandMergeKey mergeKey{.gestureId = 41};
     ASSERT_TRUE(harness.editContext.commandStack.BeginMergeGesture(mergeKey).IsOk());
@@ -215,8 +213,8 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveGizmoSessionDoesNotMutateSce
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
@@ -244,8 +242,8 @@ TEST(EditorScenePanelIntegration, UndoDuringActiveGizmoPreviewWithEmptyHistoryCa
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
@@ -285,8 +283,8 @@ TEST(EditorScenePanelIntegration, RedoDuringActiveGizmoPreviewWithEmptyHistoryCa
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(SelectionRequest{
-                        .source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);

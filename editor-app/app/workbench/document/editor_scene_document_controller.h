@@ -66,7 +66,8 @@ class SceneDocumentController {
     [[nodiscard]] auto SaveActiveSceneAs(const std::optional<std::filesystem::path>& selectedPath)
         -> Result<SaveSceneDocumentStatus>;
 
-    [[nodiscard]] auto OpenScene(const std::optional<std::filesystem::path>& selectedPath,
+    [[nodiscard]] auto
+    OpenScene(const std::optional<std::filesystem::path>& selectedPath,
               OpenSceneDirtyPolicy dirtyPolicy = OpenSceneDirtyPolicy::RequireClean)
         -> Result<OpenSceneDocumentResult>;
 
@@ -78,8 +79,7 @@ class SceneDocumentController {
     [[nodiscard]] auto Validate() const -> Result<void>;
     [[nodiscard]] auto ProjectContentRoot() const -> std::optional<std::filesystem::path>;
     [[nodiscard]] auto GetActiveSceneDocument() const -> Result<ActiveSceneDocument>;
-    [[nodiscard]] auto
-    EnsureDocumentIdAvailable(const editor_framework::DocumentId& id) const
+    [[nodiscard]] auto EnsureDocumentIdAvailable(const editor_framework::DocumentId& id) const
         -> Result<void>;
 
     void UpdateBindingFromSource(const SceneDocumentSource& source, bool loadedFromDisk,

@@ -4,8 +4,7 @@
 
 namespace duct::editor_framework {
 
-BindingRegistry::BindingRegistry(const ActionRegistry& actions)
-    : actions_(&actions) {}
+BindingRegistry::BindingRegistry(const ActionRegistry& actions) : actions_(&actions) {}
 
 auto BindingRegistry::Bind(ActionBindingDesc desc) -> Result<void> {
     auto idResult = actions_->Find(desc.actionName);
@@ -39,8 +38,7 @@ auto BindingRegistry::Resolve(InputContext context, const InputChord& chord) con
 }
 
 void BindingRegistry::ForEachBinding(
-    const std::function<void(ActionId, InputContext, const InputChord&)>& callback)
-    const {
+    const std::function<void(ActionId, InputContext, const InputChord&)>& callback) const {
     for (const auto& b : bindings_) {
         callback(b.actionId, b.context, b.chord);
     }

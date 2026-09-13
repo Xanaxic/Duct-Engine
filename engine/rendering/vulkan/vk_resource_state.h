@@ -7,8 +7,7 @@
 namespace duct::rhi::vulkan {
 
 [[nodiscard]] auto ToVkImageLayout(ResourceState state) noexcept -> VkImageLayout;
-[[nodiscard]] auto PipelineStageForLayout2(VkImageLayout layout) noexcept
-    -> VkPipelineStageFlags2;
+[[nodiscard]] auto PipelineStageForLayout2(VkImageLayout layout) noexcept -> VkPipelineStageFlags2;
 [[nodiscard]] auto AccessMaskForLayout2(VkImageLayout layout) noexcept -> VkAccessFlags2;
 [[nodiscard]] auto PipelineStageForLayout(VkImageLayout layout) noexcept -> VkPipelineStageFlags;
 [[nodiscard]] auto AccessMaskForLayout(VkImageLayout layout) noexcept -> VkAccessFlags;

@@ -150,7 +150,7 @@ TEST(DuctButtonSemantics, AllCatalogRoleAndEffectMappingsDraw) {
     ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
     auto canvas = std::move(canvasResult).Unwrap();
     constexpr duct::dgui::Rect kRect{.min = {.x = 20.0F, .y = 40.0F},
-                                         .max = {.x = 160.0F, .y = 72.0F}};
+                                     .max = {.x = 160.0F, .y = 72.0F}};
     const std::array semantics{
         duct::editor_widgets::ButtonDesc{
             .id = {.value = "primary"},
@@ -160,10 +160,10 @@ TEST(DuctButtonSemantics, AllCatalogRoleAndEffectMappingsDraw) {
             .label = "Primary",
             .scale = duct::test::MakeLayoutScale()},
         duct::editor_widgets::ButtonDesc{.id = {.value = "secondary"},
-                                             .rect = kRect,
-                                             .kind = duct::editor_widgets::ButtonKind::Dialog,
-                                             .label = "Secondary",
-                                             .scale = duct::test::MakeLayoutScale()},
+                                         .rect = kRect,
+                                         .kind = duct::editor_widgets::ButtonKind::Dialog,
+                                         .label = "Secondary",
+                                         .scale = duct::test::MakeLayoutScale()},
         duct::editor_widgets::ButtonDesc{
             .id = {.value = "destructive-entry"},
             .rect = kRect,

@@ -24,8 +24,7 @@ struct RegistryDescriptor {
     std::string extensionDomain;
     std::string declaringModuleId;
     std::string declaringPluginId;
-    RegistryLifecycleCompatibility lifecycle =
-        RegistryLifecycleCompatibility::RuntimeAndEditor;
+    RegistryLifecycleCompatibility lifecycle = RegistryLifecycleCompatibility::RuntimeAndEditor;
     CapabilityRequest capabilityRequirements{};
 };
 
@@ -42,7 +41,6 @@ class Registry {
     std::unordered_map<std::string, RegistryDescriptor> descriptors_;
 };
 
-[[nodiscard]] auto ValidateRegistryDescriptor(const RegistryDescriptor& descriptor)
-    -> Result<void>;
+[[nodiscard]] auto ValidateRegistryDescriptor(const RegistryDescriptor& descriptor) -> Result<void>;
 
 } // namespace duct::render

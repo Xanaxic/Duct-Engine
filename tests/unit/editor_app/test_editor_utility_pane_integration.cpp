@@ -18,8 +18,8 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -92,8 +92,8 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     EXPECT_TRUE(projection.Capabilities().createFolder);
     EXPECT_FALSE(projection.Capabilities().createMaterial);
     EXPECT_FALSE(projection.Capabilities().createPrefab);
-    const auto idleCaps = OverlayAssetBrowserSessionCapabilities(
-        projection.Capabilities(), true, false, false);
+    const auto idleCaps =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, false, false);
     EXPECT_FALSE(idleCaps.importAssets);
     EXPECT_TRUE(idleCaps.createFolder);
     EXPECT_TRUE(idleCaps.beginFolderRename);
@@ -102,8 +102,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     const std::array<asset_browser::Intent, 1> navigate{
         asset_browser::NavigateFolderIntent{.stableId = "content:/Meshes"}};
     ASSERT_TRUE(
-        DispatchAssetBrowserIntents(state, projection, navigate, projection.Capabilities())
-            .IsOk());
+        DispatchAssetBrowserIntents(state, projection, navigate, projection.Capabilities()).IsOk());
     auto meshes = AssetBrowserProjection::Project(catalog, state);
     ASSERT_TRUE(meshes.IsOk()) << meshes.GetError().Message();
     auto meshProjection = std::move(meshes).Unwrap();
@@ -116,7 +115,7 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     const std::array<asset_browser::Intent, 1> unavailable{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Import}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, meshProjection, unavailable,
-                                                  meshProjection.Capabilities())
+                                            meshProjection.Capabilities())
                     .IsErr());
     EXPECT_EQ(state.currentFolderId, before);
 }
@@ -160,20 +159,20 @@ TEST(EditorUtilityPaneIntegration, DispatcherRejectsIllegalWriterActions) {
     const std::array<asset_browser::Intent, 1> reimport{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Reimport}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, reimport, capabilities, nullptr,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsErr());
     EXPECT_TRUE(dispatched.composition.empty());
     const std::array<asset_browser::Intent, 1> trash{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Trash}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, trash, capabilities, nullptr,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsErr());
-    const auto scanning = OverlayAssetBrowserSessionCapabilities(projection.Capabilities(),
-                                                                       false, false, false);
+    const auto scanning =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), false, false, false);
     const std::array<asset_browser::Intent, 1> create{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::NewFolder}};
-    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, create, scanning, nullptr,
-                                                  nullptr, &dispatched)
+    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, create, scanning, nullptr, nullptr,
+                                            &dispatched)
                     .IsErr());
 }
 
@@ -207,38 +206,35 @@ TEST(EditorUtilityPaneIntegration, DispatcherReturnsFolderAndFileCompositionWith
 
     const std::array<asset_browser::Intent, 1> missingOwner{
         asset_browser::NewFolderIntent{.parentFolderId = "content:/Meshes"}};
-    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, missingOwner, capabilities)
-                    .IsErr());
+    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, missingOwner, capabilities).IsErr());
 
     AssetBrowserDispatchResult dispatched;
     const std::array<asset_browser::Intent, 2> folderCommands{
         asset_browser::NavigateFolderIntent{.stableId = "content:/Meshes"},
         asset_browser::TrashFolderIntent{.stableId = "content:/Meshes"}};
     ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, folderCommands, capabilities,
-                                                  nullptr, nullptr, &dispatched)
+                                            nullptr, nullptr, &dispatched)
                     .IsOk());
     EXPECT_EQ(state.currentFolderId, "content:/Meshes");
     ASSERT_EQ(dispatched.composition.size(), 1U);
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::TrashFolder);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::TrashFolder);
     EXPECT_EQ(dispatched.composition.front().folderId, "content:/Meshes");
 
     dispatched = {};
     const std::array<asset_browser::Intent, 1> pathForm{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Rename}};
-    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, pathForm, capabilities,
-                                                  nullptr, nullptr, &dispatched)
+    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, pathForm, capabilities, nullptr,
+                                            nullptr, &dispatched)
                     .IsOk());
     ASSERT_EQ(dispatched.composition.size(), 1U);
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::OpenAssetPathForm);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::OpenAssetPathForm);
     EXPECT_EQ(dispatched.composition.front().action, asset_browser::Action::Rename);
 
     capabilities.createMaterial = true;
     const std::array<asset_browser::Intent, 1> illegal{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::NewMaterial}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, illegal, capabilities, nullptr,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsErr());
 }
 
@@ -304,8 +300,7 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     ASSERT_TRUE(DispatchOutputLogIntents(state, projection, selectChannel).IsOk());
     EXPECT_EQ(state.activeChannelId, selectedChannel);
 
-    const std::array<OutputLogIntent, 1> pause{
-        SetOutputLogPausedIntent{.paused = true}};
+    const std::array<OutputLogIntent, 1> pause{SetOutputLogPausedIntent{.paused = true}};
     ASSERT_TRUE(DispatchOutputLogIntents(state, projection, pause).IsOk());
     ASSERT_TRUE(state.pauseAfterSequence.has_value());
     EXPECT_EQ(*state.pauseAfterSequence, 2U);
@@ -479,20 +474,19 @@ TEST(EditorUtilityPaneIntegration, ActiveFolderRenameCommitGoesThroughOverlayAnd
     auto root = AssetBrowserProjection::Project(catalog, state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto projection = std::move(root).Unwrap();
-    const auto editing = OverlayAssetBrowserSessionCapabilities(
-        projection.Capabilities(), true, true, true);
+    const auto editing =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, true);
     EXPECT_FALSE(editing.createFolder);
     EXPECT_FALSE(editing.beginFolderRename);
     EXPECT_TRUE(editing.completeFolderRename);
 
     AssetBrowserDispatchResult dispatched;
     const std::array<asset_browser::Intent, 1> commit{asset_browser::CommitFolderRenameIntent{}};
-    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, commit, editing, &assets,
-                                                  nullptr, &dispatched)
+    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, commit, editing, &assets, nullptr,
+                                            &dispatched)
                     .IsOk());
     ASSERT_EQ(dispatched.composition.size(), 1U);
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::CommitFolderRename);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::CommitFolderRename);
     ASSERT_TRUE(assets.RenameFolder("Meshes", "Models").IsOk());
     pump();
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Models"));
@@ -502,41 +496,40 @@ TEST(EditorUtilityPaneIntegration, ActiveFolderRenameCommitGoesThroughOverlayAnd
     const std::array<asset_browser::Intent, 1> blurCommit{
         asset_browser::CommitFolderRenameIntent{}};
     ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, blurCommit, editing, &assets,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsOk());
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::CommitFolderRename);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::CommitFolderRename);
 
     dispatched = {};
     const std::array<asset_browser::Intent, 1> create{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::NewFolder}};
-    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, create, editing, &assets,
-                                                  nullptr, &dispatched)
+    EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, create, editing, &assets, nullptr,
+                                            &dispatched)
                     .IsErr());
     dispatched = {};
     const std::array<asset_browser::Intent, 1> beginAnother{
         asset_browser::BeginFolderRenameIntent{.stableId = "content:/Meshes"}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, beginAnother, editing, &assets,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsErr());
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Models"));
 
-    const auto idle = OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true,
-                                                                   true, false);
+    const auto idle =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, false);
     dispatched = {};
-    auto noEdit = DispatchAssetBrowserIntents(state, projection, commit, idle, &assets,
-                                                    nullptr, &dispatched);
+    auto noEdit =
+        DispatchAssetBrowserIntents(state, projection, commit, idle, &assets, nullptr, &dispatched);
     ASSERT_TRUE(noEdit.IsErr());
     EXPECT_NE(std::string(noEdit.GetError().Message()).find("active folder rename"),
               std::string::npos);
 
     ASSERT_TRUE(assets.CreateFolder("BusyHold").IsOk());
     EXPECT_TRUE(assets.IsScanning());
-    const auto busy = OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), false,
-                                                                   true, true);
+    const auto busy =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), false, true, true);
     dispatched = {};
-    auto busyCommit = DispatchAssetBrowserIntents(state, projection, commit, busy, &assets,
-                                                        nullptr, &dispatched);
+    auto busyCommit =
+        DispatchAssetBrowserIntents(state, projection, commit, busy, &assets, nullptr, &dispatched);
     ASSERT_TRUE(busyCommit.IsErr());
     EXPECT_NE(std::string(busyCommit.GetError().Message()).find("idle"), std::string::npos);
     pump();
@@ -573,16 +566,15 @@ TEST(EditorUtilityPaneIntegration, FolderRenameEscapeCancelsWithoutDiskWrite) {
     auto root = AssetBrowserProjection::Project(scanned.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto projection = std::move(root).Unwrap();
-    const auto editing = OverlayAssetBrowserSessionCapabilities(
-        projection.Capabilities(), true, true, true);
+    const auto editing =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, true);
     AssetBrowserDispatchResult dispatched;
     const std::array<asset_browser::Intent, 1> cancel{asset_browser::CancelFolderRenameIntent{}};
-    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, cancel, editing, &assets,
-                                                  nullptr, &dispatched)
+    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, cancel, editing, &assets, nullptr,
+                                            &dispatched)
                     .IsOk());
     ASSERT_EQ(dispatched.composition.size(), 1U);
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::CancelFolderRename);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::CancelFolderRename);
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Meshes"));
     assets.Close();
     ASSERT_TRUE(jobs.Shutdown().IsOk());
@@ -615,37 +607,34 @@ TEST(EditorUtilityPaneIntegration, NewFolderThenInPlaceRenameAndExistingFolderRe
     auto root = AssetBrowserProjection::Project(scanned.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto projection = std::move(root).Unwrap();
-    const auto idle = OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true,
-                                                                   true, false);
+    const auto idle =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, false);
     AssetBrowserDispatchResult dispatched;
     const std::array<asset_browser::Intent, 1> create{
         asset_browser::NewFolderIntent{.parentFolderId = std::string(kProjectContentRootId)}};
-    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, create, idle, &assets, nullptr,
-                                                  &dispatched)
-                    .IsOk());
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::CreateFolder);
+    ASSERT_TRUE(
+        DispatchAssetBrowserIntents(state, projection, create, idle, &assets, nullptr, &dispatched)
+            .IsOk());
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::CreateFolder);
     const auto label = NextNewFolderLabel({});
     ASSERT_TRUE(assets.CreateFolder(label).IsOk());
     pump();
     auto afterCreate = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(afterCreate.IsOk()) << afterCreate.GetError().Message();
-    auto createdProjection =
-        AssetBrowserProjection::Project(afterCreate.Unwrap(), state);
+    auto createdProjection = AssetBrowserProjection::Project(afterCreate.Unwrap(), state);
     ASSERT_TRUE(createdProjection.IsOk()) << createdProjection.GetError().Message();
     projection = std::move(createdProjection).Unwrap();
-    const auto editing = OverlayAssetBrowserSessionCapabilities(
-        projection.Capabilities(), true, true, true);
+    const auto editing =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, true);
     EXPECT_FALSE(editing.createFolder);
     EXPECT_FALSE(editing.beginFolderRename);
     EXPECT_TRUE(editing.completeFolderRename);
     dispatched = {};
     const std::array<asset_browser::Intent, 1> commit{asset_browser::CommitFolderRenameIntent{}};
-    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, commit, editing, &assets,
-                                                  nullptr, &dispatched)
+    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, commit, editing, &assets, nullptr,
+                                            &dispatched)
                     .IsOk());
-    EXPECT_EQ(dispatched.composition.front().kind,
-              AssetBrowserCompositionKind::CommitFolderRename);
+    EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::CommitFolderRename);
     ASSERT_TRUE(assets.RenameFolder(label, "Props").IsOk());
     pump();
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Props"));
@@ -655,15 +644,14 @@ TEST(EditorUtilityPaneIntegration, NewFolderThenInPlaceRenameAndExistingFolderRe
     pump();
     auto afterExisting = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(afterExisting.IsOk()) << afterExisting.GetError().Message();
-    auto existingProjection =
-        AssetBrowserProjection::Project(afterExisting.Unwrap(), state);
+    auto existingProjection = AssetBrowserProjection::Project(afterExisting.Unwrap(), state);
     ASSERT_TRUE(existingProjection.IsOk()) << existingProjection.GetError().Message();
     projection = std::move(existingProjection).Unwrap();
-    const auto existingEdit = OverlayAssetBrowserSessionCapabilities(
-        projection.Capabilities(), true, true, true);
+    const auto existingEdit =
+        OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, true, true);
     dispatched = {};
     ASSERT_TRUE(DispatchAssetBrowserIntents(state, projection, commit, existingEdit, &assets,
-                                                  nullptr, &dispatched)
+                                            nullptr, &dispatched)
                     .IsOk());
     ASSERT_TRUE(assets.RenameFolder("Meshes", "Models").IsOk());
     pump();

@@ -48,8 +48,8 @@ namespace {
 }
 
 [[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                                    const dgui::Rect& rect, dgui::Color color,
-                                    const char* text) -> Result<void> {
+                                    const dgui::Rect& rect, dgui::Color color, const char* text)
+    -> Result<void> {
     auto measured = canvas.MeasureText(font, text);
     if (measured.IsErr()) {
         return Result<void>::Err(std::move(measured).TakeError());
@@ -91,8 +91,7 @@ auto ResolveDockEmptyStateStyle(const ui_theme::RuntimeTokens& tokens)
     });
 }
 
-auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc)
-    -> Result<DockEmptyStateLayout> {
+auto BuildDockEmptyStateLayout(const DockEmptyStateDesc& desc) -> Result<DockEmptyStateLayout> {
     if (!desc.id.IsValid() || !dgui::IsFiniteRect(desc.centralRect) ||
         desc.centralRect.Width() < 0.0F || desc.centralRect.Height() < 0.0F) {
         return Result<DockEmptyStateLayout>::Err(
@@ -179,10 +178,10 @@ auto DrawDockEmptyState(dgui::Canvas& canvas, const DockEmptyStateDesc& desc)
     if (interaction.IsErr()) {
         return Result<DockEmptyStateResult>::Err(std::move(interaction).TakeError());
     }
-    const dgui::Color actionSurface =
-        interaction.Unwrap().active    ? desc.style.actionSurfacePressed
-        : interaction.Unwrap().hovered ? desc.style.actionSurfaceHovered
-                                       : desc.style.actionSurface;
+    const dgui::Color actionSurface = interaction.Unwrap().active ? desc.style.actionSurfacePressed
+                                      : interaction.Unwrap().hovered
+                                          ? desc.style.actionSurfaceHovered
+                                          : desc.style.actionSurface;
     auto actionFill = canvas.AddRectFilled(layout.actionRect.min, layout.actionRect.max,
                                            actionSurface, desc.metrics.actionRounding);
     if (actionFill.IsErr()) {

@@ -18,8 +18,7 @@ struct PlatformViewportId {
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(PlatformViewportId,
-                                      PlatformViewportId) noexcept = default;
+    friend constexpr auto operator<=>(PlatformViewportId, PlatformViewportId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
@@ -44,14 +43,12 @@ struct PlatformViewportInfo {
     bool maximized = false;
 };
 
-[[nodiscard]] auto ValidatePlatformViewportInfo(const PlatformViewportInfo& info)
-    -> Result<void>;
+[[nodiscard]] auto ValidatePlatformViewportInfo(const PlatformViewportInfo& info) -> Result<void>;
 
 } // namespace duct::dgui
 
 template <> struct std::hash<duct::dgui::PlatformViewportId> {
-    [[nodiscard]] auto operator()(duct::dgui::PlatformViewportId id) const noexcept
-        -> std::size_t {
+    [[nodiscard]] auto operator()(duct::dgui::PlatformViewportId id) const noexcept -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }
 };

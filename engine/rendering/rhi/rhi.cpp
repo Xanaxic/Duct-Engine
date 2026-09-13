@@ -102,13 +102,12 @@ UntrackableSubmission::UntrackableSubmission(Error&& terminalError)
 }
 
 DeviceCreateResult::DeviceCreateResult(std::unique_ptr<Device> deviceValue,
-                                             PresentationTargetHandle primaryTarget) noexcept
+                                       PresentationTargetHandle primaryTarget) noexcept
     : device(std::move(deviceValue)), primaryPresentationTarget(primaryTarget) {}
 
 DeviceCreateResult::~DeviceCreateResult() = default;
 DeviceCreateResult::DeviceCreateResult(DeviceCreateResult&&) noexcept = default;
-auto DeviceCreateResult::operator=(DeviceCreateResult&&) noexcept
-    -> DeviceCreateResult& = default;
+auto DeviceCreateResult::operator=(DeviceCreateResult&&) noexcept -> DeviceCreateResult& = default;
 
 auto Device::CreatePresentationBatchToken(std::uint64_t serial) -> PresentationBatch {
     if (serial == 0) {
@@ -117,8 +116,8 @@ auto Device::CreatePresentationBatchToken(std::uint64_t serial) -> PresentationB
     return PresentationBatch(*this, serial);
 }
 
-auto Device::ConsumePresentationBatchToken(PresentationBatch&& batch,
-                                              std::uint64_t expectedSerial) -> Result<void> {
+auto Device::ConsumePresentationBatchToken(PresentationBatch&& batch, std::uint64_t expectedSerial)
+    -> Result<void> {
     if (batch.owner_ != this || batch.serial_ == 0 || batch.serial_ != expectedSerial) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Presentation batch token is stale or belongs to another device",

@@ -23,19 +23,16 @@ auto ValidateFramesInFlightConfig(const FramesInFlightConfig& config) -> Result<
     return Result<void>::Ok();
 }
 
-auto BuildFrameParticipantOrder(FrameKind kind)
-    -> Result<std::vector<FrameParticipant>> {
+auto BuildFrameParticipantOrder(FrameKind kind) -> Result<std::vector<FrameParticipant>> {
     switch (kind) {
     case FrameKind::Scene:
-        return Result<std::vector<FrameParticipant>>::Ok(
-            {FrameParticipant::ScenePhase});
+        return Result<std::vector<FrameParticipant>>::Ok({FrameParticipant::ScenePhase});
     case FrameKind::UiOnly:
-        return Result<std::vector<FrameParticipant>>::Ok(
-            {FrameParticipant::UiDrawPhase});
+        return Result<std::vector<FrameParticipant>>::Ok({FrameParticipant::UiDrawPhase});
     case FrameKind::SceneWithUiComposite:
-        return Result<std::vector<FrameParticipant>>::Ok(
-            {FrameParticipant::UiLayoutPhase, FrameParticipant::SceneViewportPhase,
-             FrameParticipant::UiDrawPhase});
+        return Result<std::vector<FrameParticipant>>::Ok({FrameParticipant::UiLayoutPhase,
+                                                          FrameParticipant::SceneViewportPhase,
+                                                          FrameParticipant::UiDrawPhase});
     case FrameKind::OffscreenCapture:
         return Result<std::vector<FrameParticipant>>::Ok(
             {FrameParticipant::ScenePhase, FrameParticipant::CapturePhase});
@@ -44,9 +41,9 @@ auto BuildFrameParticipantOrder(FrameKind kind)
         ErrorCode::InvalidData, "Unknown RenderFrameKind", duct::ErrorSubsystem::Rendering);
 }
 
-auto CreateFrameSnapshot(FrameKind kind, FrameSerial serial,
-                               const OutputSetDesc& outputSet, double frameTimeSeconds,
-                               double interpolationAlpha) -> Result<FrameSnapshot> {
+auto CreateFrameSnapshot(FrameKind kind, FrameSerial serial, const OutputSetDesc& outputSet,
+                         double frameTimeSeconds, double interpolationAlpha)
+    -> Result<FrameSnapshot> {
     auto order = BuildFrameParticipantOrder(kind);
     if (order.IsErr()) {
         return Result<FrameSnapshot>::Err(std::move(order).TakeError());

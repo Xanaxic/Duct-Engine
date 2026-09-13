@@ -51,7 +51,6 @@ class RuntimeStore {
 [[nodiscard]] auto TryColor(const RuntimeStore& store, ColorRole role)
     -> Result<duct::math::float4>;
 [[nodiscard]] auto TryMetric(const RuntimeStore& store, MetricRole role) -> Result<float>;
-[[nodiscard]] auto TryFont(const RuntimeStore& store, FontRole role)
-    -> Result<FontBinding>;
+[[nodiscard]] auto TryFont(const RuntimeStore& store, FontRole role) -> Result<FontBinding>;
 
 } // namespace duct::ui_theme

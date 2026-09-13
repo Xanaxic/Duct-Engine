@@ -24,8 +24,8 @@ using duct::config::LoadProject;
 using duct::config::Project;
 using duct::core::ProjectId;
 using duct::editor_project::CreateProjectFromTemplate;
-using duct::editor_project::TargetPolicy;
 using duct::editor_project::ProjectCreateDesc;
+using duct::editor_project::TargetPolicy;
 using duct::editor_project::detail::CreationPhase;
 
 [[nodiscard]] auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
@@ -299,12 +299,8 @@ TEST(EditorProjectTemplate, StrictPolicyRejectsExistingEmptyTargetWithoutWriting
 
 TEST(EditorProjectTemplate, StrictFailuresRollbackOwnedStagingAndCanRetry) {
     constexpr std::array phases{
-        CreationPhase::DirectoryTree,
-        CreationPhase::SceneWrite,
-        CreationPhase::EngineConfigWrite,
-        CreationPhase::ManifestWrite,
-        CreationPhase::Verify,
-        CreationPhase::CommitRename,
+        CreationPhase::DirectoryTree, CreationPhase::SceneWrite, CreationPhase::EngineConfigWrite,
+        CreationPhase::ManifestWrite, CreationPhase::Verify,     CreationPhase::CommitRename,
     };
 
     auto temp = duct::tests::TempDir::Create("editor_project_transaction_failures").Unwrap();

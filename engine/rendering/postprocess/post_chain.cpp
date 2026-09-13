@@ -28,8 +28,8 @@ namespace {
             ErrorCode::InvalidData, "PostChain: missing GpuRuntime for resource retirement",
             duct::ErrorSubsystem::Rendering);
     }
-    return gpuRuntime->GetDevice().IssueCompletedRetirementToken(
-        rhi::GpuQueueClass::Graphics, debugName);
+    return gpuRuntime->GetDevice().IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                                 debugName);
 }
 
 [[nodiscard]] auto RetireTonemapResources(gpu_runtime::Runtime* gpuRuntime,
@@ -141,7 +141,8 @@ auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<voi
 
     auto resources = CreateTonemapPassResources(*gpuRuntime_, desc);
     if (resources.IsErr()) {
-        return duct::PropagateError(std::move(resources).TakeError(), "PostChain tonemap resources");
+        return duct::PropagateError(std::move(resources).TakeError(),
+                                    "PostChain tonemap resources");
     }
     tonemapResources_ = resources.Unwrap();
     return Result<void>::Ok();
@@ -162,8 +163,7 @@ auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Res
                                  "PostChain cannot bind an unphysicalized SceneColor handle",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto bindResult =
-        BindTonemapPassInput(*gpuRuntime_, tonemapResources_, physicalizedSceneColor);
+    auto bindResult = BindTonemapPassInput(*gpuRuntime_, tonemapResources_, physicalizedSceneColor);
     if (bindResult.IsErr()) {
         return duct::PropagateError(std::move(bindResult).TakeError(), "PostChain SceneColor bind");
     }
@@ -172,9 +172,9 @@ auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Res
 
 auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBinding& sceneColor,
                       const render::ColorGraphBinding& displayColor) -> Result<Image> {
-    auto scene = render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
-                                             render::ColorDomain::SceneLinearHdr,
-                                             "PostChain SceneColor");
+    auto scene =
+        render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
+                                    render::ColorDomain::SceneLinearHdr, "PostChain SceneColor");
     if (scene.IsErr()) {
         return Result<Image>::Err(std::move(scene).TakeError());
     }
@@ -197,9 +197,9 @@ auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBi
     }
     if (sceneColor.texture.extent.width != displayColor.texture.extent.width ||
         sceneColor.texture.extent.height != displayColor.texture.extent.height) {
-        return Result<Image>::Err(
-            ErrorCode::InvalidData, "PostChain SceneColor and display target extents must match",
-            duct::ErrorSubsystem::Rendering);
+        return Result<Image>::Err(ErrorCode::InvalidData,
+                                  "PostChain SceneColor and display target extents must match",
+                                  duct::ErrorSubsystem::Rendering);
     }
     if (!HasPreparedTonemap() || tonemapResources_.outputFormat != displayColor.texture.format) {
         return Result<Image>::Err(

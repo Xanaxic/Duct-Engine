@@ -95,16 +95,14 @@ struct SelectUiScaleIntent {
 };
 
 using GlobalToolbarIntent =
-    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent,
-                 ToggleDebugSessionIntent, SelectBuildConfigurationIntent,
-                 SelectUiScaleIntent>;
+    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent, ToggleDebugSessionIntent,
+                 SelectBuildConfigurationIntent, SelectUiScaleIntent>;
 
 struct GlobalToolbarResult {
     std::vector<GlobalToolbarIntent> intents;
 };
 
 [[nodiscard]] auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas,
-                                           const GlobalToolbarDesc& desc)
-    -> Result<GlobalToolbarResult>;
+                                     const GlobalToolbarDesc& desc) -> Result<GlobalToolbarResult>;
 
 } // namespace duct::editor

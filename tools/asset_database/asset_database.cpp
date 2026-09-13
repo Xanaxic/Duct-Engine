@@ -49,8 +49,8 @@ auto ValidateContentName(std::string_view name) -> Result<void> {
     std::ranges::transform(stem, stem.begin(), [](unsigned char value) {
         return static_cast<char>(value >= 'a' && value <= 'z' ? value - 'a' + 'A' : value);
     });
-    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
-        stem == "CONIN$" || stem == "CONOUT$" ||
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" ||
+        stem == "CONOUT$" ||
         (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
          stem[3] >= '1' && stem[3] <= '9') ||
         ((stem.starts_with("COM") || stem.starts_with("LPT")) &&
@@ -528,14 +528,13 @@ constexpr std::array kTextureKindDescriptors{
 
 } // namespace
 
-auto IdentityIndex::Build(const std::filesystem::path& projectRoot)
-    -> Result<IdentityIndex> {
+auto IdentityIndex::Build(const std::filesystem::path& projectRoot) -> Result<IdentityIndex> {
     IdentityIndex index;
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(projectRoot, ec), end;
     if (ec)
         return Result<IdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                      ErrorSubsystem::Tooling);
+                                          ErrorSubsystem::Tooling);
     const auto record = [&](core::AssetId id, const std::filesystem::path& sidecar) {
         auto [owner, inserted] = index.owners_.emplace(id, Owner{sidecar, {}});
         if (!inserted && owner->second.sidecar != sidecar && owner->second.duplicate.empty())
@@ -543,9 +542,9 @@ auto IdentityIndex::Build(const std::filesystem::path& projectRoot)
     };
     while (it != end) {
         if (++index.visitedEntryCount_ > 100000)
-            return Result<IdentityIndex>::Err(
-                ErrorCode::PoolExhausted, "Identity scan exceeds entry limit",
-                ErrorSubsystem::Tooling);
+            return Result<IdentityIndex>::Err(ErrorCode::PoolExhausted,
+                                              "Identity scan exceeds entry limit",
+                                              ErrorSubsystem::Tooling);
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
             return Result<IdentityIndex>::Err(
@@ -559,13 +558,13 @@ auto IdentityIndex::Build(const std::filesystem::path& projectRoot)
                    it->path().extension() == ".ductmeta") {
             const auto currentMetaPath = std::filesystem::weakly_canonical(it->path(), ec);
             if (ec)
-                return Result<IdentityIndex>::Err(
-                    ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+                return Result<IdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                  ErrorSubsystem::Tooling);
             const auto size = it->file_size(ec);
             if (ec || size > 1024 * 1024)
-                return Result<IdentityIndex>::Err(
-                    ErrorCode::InvalidData, "Identity sidecar exceeds scan byte limit",
-                    ErrorSubsystem::Tooling);
+                return Result<IdentityIndex>::Err(ErrorCode::InvalidData,
+                                                  "Identity sidecar exceeds scan byte limit",
+                                                  ErrorSubsystem::Tooling);
             auto metaSource = it->path();
             metaSource.replace_extension();
             DUCT_TRY_ASSIGN(auto meta, LoadSourceMeta(metaSource));
@@ -578,13 +577,13 @@ auto IdentityIndex::Build(const std::filesystem::path& projectRoot)
         it.increment(ec);
         if (ec)
             return Result<IdentityIndex>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                          ErrorSubsystem::Tooling);
+                                              ErrorSubsystem::Tooling);
     }
     return Result<IdentityIndex>::Ok(std::move(index));
 }
 
-auto IdentityIndex::Validate(const std::filesystem::path& sourcePath,
-                                         core::AssetId assetId) const -> Result<void> {
+auto IdentityIndex::Validate(const std::filesystem::path& sourcePath, core::AssetId assetId) const
+    -> Result<void> {
     std::error_code ec;
     const auto sourceMetaPath =
         std::filesystem::weakly_canonical(SourceMetaPathFor(sourcePath), ec);
@@ -603,8 +602,7 @@ auto IdentityIndex::Validate(const std::filesystem::path& sourcePath,
 }
 
 auto ValidateIdentities(const std::filesystem::path& projectRoot,
-                                    std::span<const IdentityClaim> claims)
-    -> Result<void> {
+                        std::span<const IdentityClaim> claims) -> Result<void> {
     DUCT_TRY_ASSIGN(auto index, IdentityIndex::Build(projectRoot));
     for (const auto& claim : claims)
         DUCT_TRY(index.Validate(claim.sourcePath, claim.assetId));
@@ -612,11 +610,10 @@ auto ValidateIdentities(const std::filesystem::path& projectRoot,
 }
 
 auto ValidateIdentity(const std::filesystem::path& projectRoot,
-                                  const std::filesystem::path& sourcePath, core::AssetId assetId)
+                      const std::filesystem::path& sourcePath, core::AssetId assetId)
     -> Result<void> {
     const IdentityClaim claim{sourcePath, assetId};
-    return ValidateIdentities(projectRoot,
-                                          std::span<const IdentityClaim>(&claim, 1));
+    return ValidateIdentities(projectRoot, std::span<const IdentityClaim>(&claim, 1));
 }
 
 auto SourceMetaPathFor(const std::filesystem::path& sourcePath) -> std::filesystem::path {
@@ -886,14 +883,12 @@ auto AssetDatabase::RecordArtifact(duct::core::AssetId assetId,
                                                duct::ErrorSubsystem::Tooling);
 }
 
-auto PathForProject(const std::filesystem::path& projectRoot)
-    -> std::filesystem::path {
+auto PathForProject(const std::filesystem::path& projectRoot) -> std::filesystem::path {
     return projectRoot / std::filesystem::path(kAssetDatabaseDirectoryName) /
            std::filesystem::path(kAssetDatabaseFileName);
 }
 
-auto LoadOrCreateDatabase(const std::filesystem::path& projectRoot)
-    -> Result<AssetDatabase> {
+auto LoadOrCreateDatabase(const std::filesystem::path& projectRoot) -> Result<AssetDatabase> {
     if (projectRoot.empty()) {
         return Result<AssetDatabase>::Err(ErrorCode::InvalidPath,
                                           "Asset database project root is required",

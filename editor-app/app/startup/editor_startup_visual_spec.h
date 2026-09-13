@@ -38,8 +38,7 @@ struct StartupPalette final {
 // Builds the single Editor product visual contract from the physical engine resource root. The
 // startup session is created before VFS mounting, so every returned asset path is an absolute loose
 // bundle path and never a virtual /engine path.
-[[nodiscard]] auto
-BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
+[[nodiscard]] auto BuildStartupVisualSpec(const std::filesystem::path& physicalEngineResourceRoot)
     -> Result<startup_presentation::SplashSpec>;
 
 } // namespace duct::editor

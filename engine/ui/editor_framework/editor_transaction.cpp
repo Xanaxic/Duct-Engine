@@ -7,8 +7,7 @@
 
 namespace duct::editor_framework {
 
-auto Transaction::Begin(IDocument& document, TransactionDesc /*desc*/)
-    -> Result<void> {
+auto Transaction::Begin(IDocument& document, TransactionDesc /*desc*/) -> Result<void> {
     if (active_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,

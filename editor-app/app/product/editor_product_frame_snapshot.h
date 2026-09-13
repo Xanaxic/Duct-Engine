@@ -21,32 +21,28 @@ class DomainSession;
 struct ProductFrameInput {
     std::uint64_t frameSerial = 0;
     std::string_view activeDocumentName{};
-    editor_framework::DocumentType activeDocumentType =
-        editor_framework::DocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType = editor_framework::DocumentType::Scene;
     bool activeDocumentDirty = false;
     std::span<const core::SceneEntityId> selectedEntities{};
     std::optional<core::SceneEntityId> primarySelection{};
     std::string_view activeToolName{};
     ViewportCameraState viewportCamera{};
     std::optional<ViewportSize> viewportSize{};
-    ViewportPreviewDiagnosticState viewportDiagnostic =
-        ViewportPreviewDiagnosticState::Ready;
+    ViewportPreviewDiagnosticState viewportDiagnostic = ViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
 };
 
 struct ProductFrameView {
     std::uint64_t frameSerial = 0;
     std::string_view activeDocumentName{};
-    editor_framework::DocumentType activeDocumentType =
-        editor_framework::DocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType = editor_framework::DocumentType::Scene;
     bool activeDocumentDirty = false;
     std::span<const core::SceneEntityId> selectedEntities{};
     std::optional<core::SceneEntityId> primarySelection{};
     std::string_view activeToolName{};
     ViewportCameraState viewportCamera{};
     std::optional<ViewportSize> viewportSize{};
-    ViewportPreviewDiagnosticState viewportDiagnostic =
-        ViewportPreviewDiagnosticState::Ready;
+    ViewportPreviewDiagnosticState viewportDiagnostic = ViewportPreviewDiagnosticState::Ready;
     std::string_view viewportDiagnosticMessage{};
 };
 
@@ -69,16 +65,14 @@ class ProductFrameSnapshot final {
 
     std::uint64_t frameSerial_ = 0;
     std::string activeDocumentName_;
-    editor_framework::DocumentType activeDocumentType_ =
-        editor_framework::DocumentType::Scene;
+    editor_framework::DocumentType activeDocumentType_ = editor_framework::DocumentType::Scene;
     bool activeDocumentDirty_ = false;
     std::vector<core::SceneEntityId> selectedEntities_;
     std::optional<core::SceneEntityId> primarySelection_;
     std::string activeToolName_;
     ViewportCameraState viewportCamera_{};
     std::optional<ViewportSize> viewportSize_;
-    ViewportPreviewDiagnosticState viewportDiagnostic_ =
-        ViewportPreviewDiagnosticState::Ready;
+    ViewportPreviewDiagnosticState viewportDiagnostic_ = ViewportPreviewDiagnosticState::Ready;
     std::string viewportDiagnosticMessage_;
 };
 

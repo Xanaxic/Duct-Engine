@@ -4,6 +4,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/native_dialog.h"
 #include "engine/scene/scene_serializer.h"
@@ -12,7 +13,6 @@
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
-#include "engine/core/error/result_macros.h"
 
 #include <cstdint>
 #include <string>
@@ -210,16 +210,15 @@ auto DocumentController::MakeSceneDocumentController(scene::World* sceneWorldOve
     });
 }
 
-auto DocumentController::ActiveSceneDocumentForDialog() const
-    -> Result<SceneDocument*> {
+auto DocumentController::ActiveSceneDocumentForDialog() const -> Result<SceneDocument*> {
     if (auto valid = Validate(); valid.IsErr()) {
         return Result<SceneDocument*>::Err(std::move(valid).TakeError());
     }
     auto* activeDoc = desc_.documents->GetActiveDocument();
     if (activeDoc == nullptr) {
         return Result<SceneDocument*>::Err(ErrorCode::InvalidState,
-                                                 "EditorDocumentController: no active document",
-                                                 duct::ErrorSubsystem::Editor);
+                                           "EditorDocumentController: no active document",
+                                           duct::ErrorSubsystem::Editor);
     }
     auto* sceneDoc = dynamic_cast<SceneDocument*>(activeDoc);
     if (sceneDoc == nullptr) {
@@ -318,7 +317,7 @@ auto DocumentController::RequestOpenScene(platform::Window* ownerWindow) -> Resu
 }
 
 auto DocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
-                                                      PendingNativeDialogContinuation continuation)
+                                                PendingNativeDialogContinuation continuation)
     -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "A native editor dialog is already open",
@@ -347,8 +346,7 @@ auto DocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
 }
 
 auto DocumentController::BeginOpenSceneDialog(platform::Window* ownerWindow,
-                                                    OpenSceneDirtyPolicy dirtyPolicy)
-    -> Result<void> {
+                                              OpenSceneDirtyPolicy dirtyPolicy) -> Result<void> {
     if (pendingNativeDialog_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "A native editor dialog is already open",
                                  duct::ErrorSubsystem::Editor);
@@ -412,8 +410,8 @@ void DocumentController::RecordPendingDocumentActionError(std::string message) {
     }
 }
 
-auto DocumentController::RequestApplicationQuit(app::EngineContext& engine,
-                                                      const char* operation) -> Result<void> {
+auto DocumentController::RequestApplicationQuit(app::EngineContext& engine, const char* operation)
+    -> Result<void> {
     if (engine.applicationControl == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  std::string(operation) + ": application control is required",
@@ -474,8 +472,7 @@ auto DocumentController::RequestOperatingSystemShutdown(app::EngineContext& engi
     return app::CloseDecision::Proceed;
 }
 
-auto DocumentController::CompletePendingClose(app::EngineContext& engine,
-                                                    PendingCloseAction action)
+auto DocumentController::CompletePendingClose(app::EngineContext& engine, PendingCloseAction action)
     -> Result<void> {
     if (!pendingClose_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "No pending editor close request",
@@ -528,7 +525,8 @@ auto DocumentController::CompletePendingClose(app::EngineContext& engine,
             const std::string message =
                 "Save before close failed: " + IncompleteSaveMessage(saved.Unwrap());
             RecordPendingCloseError(message);
-            return Result<void>::Err(ErrorCode::InvalidState, message, duct::ErrorSubsystem::Editor);
+            return Result<void>::Err(ErrorCode::InvalidState, message,
+                                     duct::ErrorSubsystem::Editor);
         }
         case PendingSaveFollowUp::Completed:
             break;
@@ -548,8 +546,7 @@ auto DocumentController::CompletePendingClose(app::EngineContext& engine,
 }
 
 auto DocumentController::CompletePendingDocumentAction(platform::Window* ownerWindow,
-                                                             DirtyDecisionAction action)
-    -> Result<void> {
+                                                       DirtyDecisionAction action) -> Result<void> {
     if (!pendingDocumentAction_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState, "No pending editor document action",
                                  duct::ErrorSubsystem::Editor);
@@ -600,7 +597,8 @@ auto DocumentController::CompletePendingDocumentAction(platform::Window* ownerWi
             const std::string message =
                 "Save before opening scene failed: " + IncompleteSaveMessage(saved.Unwrap());
             RecordPendingDocumentActionError(message);
-            return Result<void>::Err(ErrorCode::InvalidState, message, duct::ErrorSubsystem::Editor);
+            return Result<void>::Err(ErrorCode::InvalidState, message,
+                                     duct::ErrorSubsystem::Editor);
         }
         case PendingSaveFollowUp::Completed:
             break;
@@ -620,8 +618,7 @@ auto DocumentController::CompletePendingDocumentAction(platform::Window* ownerWi
 }
 
 auto DocumentController::CompletePendingDirtyDecision(app::EngineContext& engine,
-                                                            DirtyDecisionAction action)
-    -> Result<void> {
+                                                      DirtyDecisionAction action) -> Result<void> {
     if (pendingClose_.has_value()) {
         switch (action) {
         case DirtyDecisionAction::Cancel:
@@ -638,8 +635,7 @@ auto DocumentController::CompletePendingDirtyDecision(app::EngineContext& engine
     return Result<void>::Ok();
 }
 
-auto DocumentController::AdvancePendingNativeDialog(app::EngineContext& engine)
-    -> Result<void> {
+auto DocumentController::AdvancePendingNativeDialog(app::EngineContext& engine) -> Result<void> {
     if (!pendingNativeDialog_.has_value()) {
         return Result<void>::Ok();
     }
@@ -760,8 +756,7 @@ auto DocumentController::AdvancePendingNativeDialog(app::EngineContext& engine)
     return processDeferredClose();
 }
 
-auto DocumentController::PendingClose() const noexcept
-    -> const std::optional<PendingCloseState>& {
+auto DocumentController::PendingClose() const noexcept -> const std::optional<PendingCloseState>& {
     return pendingClose_;
 }
 

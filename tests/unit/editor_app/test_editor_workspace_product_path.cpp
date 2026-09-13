@@ -28,12 +28,10 @@ struct WorkspaceFixture {
 [[nodiscard]] auto MakeWorkspaceFixture() -> WorkspaceFixture {
     WorkspaceFixture result;
     PaneRegistry registry;
-    result.paneKeys.emplace(
-        std::move(RegisterScenePanes(registry, result.frameContext)).Unwrap());
+    result.paneKeys.emplace(std::move(RegisterScenePanes(registry, result.frameContext)).Unwrap());
     result.paneRegistry.emplace(std::move(registry.Freeze()).Unwrap());
     result.productLayout.emplace(
-        std::move(ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale()))
-            .Unwrap());
+        std::move(ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale())).Unwrap());
     auto defaults =
         std::move(BuildDefaultSceneWorkspaceLayout(*result.paneRegistry, *result.paneKeys,
                                                    result.productLayout->workspaceMetrics))
@@ -79,8 +77,7 @@ TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChanging
     auto resolved = ResolveProductLayout(1280.0F, 720.0F, duct::test::MakeLayoutScale());
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
-    auto placed =
-        PlaceProductLayout(std::move(resolved).Unwrap(), {.x = 240.0F, .y = 135.0F});
+    auto placed = PlaceProductLayout(std::move(resolved).Unwrap(), {.x = 240.0F, .y = 135.0F});
 
     ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
     const auto& layout = placed.Unwrap();
@@ -103,8 +100,7 @@ TEST(EditorProductLayout, PlacesEveryProductRegionAtDesktopOriginWithoutChanging
 }
 
 TEST(EditorProductLayout, ResolvesResetConfirmationRegionsFromAuthoredGeometry) {
-    auto layout =
-        ResolveResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeLayoutScale());
+    auto layout = ResolveResetConfirmationLayout(100.0F, 80.0F, duct::test::MakeLayoutScale());
 
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
     EXPECT_FLOAT_EQ(layout.Unwrap().modal.x, 100.0F);
@@ -142,8 +138,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
                 geometry)
             .IsOk());
 
-    auto model =
-        BuildMainMenuModel(*fixture.paneRegistry, fixture.session->AcceptedState());
+    auto model = BuildMainMenuModel(*fixture.paneRegistry, fixture.session->AcceptedState());
 
     ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
     ASSERT_TRUE(model.Unwrap().workspace.has_value());

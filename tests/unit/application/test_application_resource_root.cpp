@@ -321,8 +321,7 @@ TEST(ApplicationProjectIdentity, MatchingExpectedIdentityContinuesApplicationCre
 }
 
 TEST(ApplicationCreateError, PreservesPlatformFailureOrigin) {
-    constexpr auto invalidPreference =
-        static_cast<duct::platform::WindowSystemPreference>(255);
+    constexpr auto invalidPreference = static_cast<duct::platform::WindowSystemPreference>(255);
 
     auto baseline = duct::platform::Platform::Create(duct::platform::InitDesc{
         .windowSystemPreference = invalidPreference,
@@ -352,6 +351,7 @@ TEST(ApplicationCreateError, PreservesPlatformFailureOrigin) {
               std::string_view(baselineError.Origin().function_name()));
     ASSERT_EQ(error.Contexts().size(), baselineError.Contexts().size() + 1U);
     EXPECT_EQ(error.Contexts().back().message, "Failed to create platform");
-    EXPECT_NE(std::string_view(error.Contexts().back().location.file_name()).find("application.cpp"),
-              std::string_view::npos);
+    EXPECT_NE(
+        std::string_view(error.Contexts().back().location.file_name()).find("application.cpp"),
+        std::string_view::npos);
 }

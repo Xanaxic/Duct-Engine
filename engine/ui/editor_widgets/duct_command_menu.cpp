@@ -126,8 +126,8 @@ struct LevelDrawResult {
 
 [[nodiscard]] auto ResolveStyle(const dgui::Context& context) -> Result<CommandMenuStyle> {
     DUCT_TRY(detail::ValidateContext(context, "CommandMenu"));
-    DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorCheck,
-                                      "CommandMenu"));
+    DUCT_TRY(
+        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorCheck, "CommandMenu"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronRight,
                                       "CommandMenu"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::PanelTitle));
@@ -220,8 +220,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    float parentOuterWidth, bool placeOrigin) -> Result<LevelDrawResult> {
     DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style.font, metrics));
     const float chrome = metrics.shellPad * 2.0F + metrics.border * 2.0F;
-    const float outerWidth = std::max({std::ceil(layout.contentWidth + chrome), parentOuterWidth,
-                                       metrics.minOuterWidth});
+    const float outerWidth = std::max(
+        {std::ceil(layout.contentWidth + chrome), parentOuterWidth, metrics.minOuterWidth});
     layout.contentWidth = outerWidth - chrome;
     const float outerHeight = std::ceil(layout.contentHeight + chrome);
 
@@ -229,19 +229,19 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
         DUCT_TRY(dgui::SetNextWindowPosition(context, origin));
     }
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = outerWidth, .y = outerHeight}));
-    DUCT_TRY_ASSIGN(auto popupStyle,
-                    dgui::StyleScope::Begin(
-                        context, {.preset = dgui::StylePreset::Popup,
-                                  .padding = {.x = metrics.shellPad, .y = metrics.shellPad},
-                                  .firstColor = style.shell,
-                                  .secondColor = style.popupBorder,
-                                  .popupRounding = metrics.rounding}));
+    DUCT_TRY_ASSIGN(
+        auto popupStyle,
+        dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::Popup,
+                                          .padding = {.x = metrics.shellPad, .y = metrics.shellPad},
+                                          .firstColor = style.shell,
+                                          .secondColor = style.popupBorder,
+                                          .popupRounding = metrics.rounding}));
     DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(context, {.stableId = popupId,
-                                                                      .noResize = true,
-                                                                      .noMove = true,
-                                                                      .noScrollbar = true,
-                                                                      .noScrollWithMouse = true,
-                                                                      .autoResize = false}));
+                                                                  .noResize = true,
+                                                                  .noMove = true,
+                                                                  .noScrollbar = true,
+                                                                  .noScrollWithMouse = true,
+                                                                  .autoResize = false}));
     LevelDrawResult result{.visible = popup.IsVisible()};
     if (!popup.IsVisible()) {
         DUCT_TRY(popupStyle.End());
@@ -308,8 +308,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
             DUCT_TRY(canvas.AddLine({.x = contentOrigin.x, .y = lineY},
                                     {.x = contentOrigin.x + layout.contentWidth, .y = lineY},
                                     style.divider, metrics.border));
-            DUCT_TRY(dgui::SetCursorScreenPosition(
-                context, {.x = contentOrigin.x, .y = entry.row.min.y}));
+            DUCT_TRY(dgui::SetCursorScreenPosition(context,
+                                                   {.x = contentOrigin.x, .y = entry.row.min.y}));
             DUCT_TRY(
                 dgui::Dummy(context, {.x = layout.contentWidth, .y = metrics.separatorHeight}));
             continue;
@@ -415,8 +415,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
 
 } // namespace
 
-auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
-                     const CommandMenuDesc& desc) -> Result<CommandMenuResult> {
+auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas, const CommandMenuDesc& desc)
+    -> Result<CommandMenuResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (canvas.HostFrameSerial() == 0 || canvas.HostFrameSerial() != context.HostFrameSerial()) {
         return Result<CommandMenuResult>::Err(

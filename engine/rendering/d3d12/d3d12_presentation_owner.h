@@ -116,8 +116,8 @@ class PresentationOwner final {
         -> Result<std::reference_wrapper<const Record>>;
     [[nodiscard]] auto IsAcquiredInActiveBatch(PresentationTargetHandle handle) const noexcept
         -> bool;
-    [[nodiscard]] auto FinalizeRetirementService(
-        ::duct::rhi::detail::PresentationRetirementStatus backendResult)
+    [[nodiscard]] auto
+    FinalizeRetirementService(::duct::rhi::detail::PresentationRetirementStatus backendResult)
         -> Result<PresentationRetirementServiceResult>;
 
     IDXGIFactory6* factory_ = nullptr;

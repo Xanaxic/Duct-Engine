@@ -40,9 +40,9 @@ auto Split(std::uint64_t id, std::uint64_t first, std::uint64_t second, float ra
     return DockSemanticNode{
         .id = NodeId(id),
         .content = DockSplitNode{.axis = DockSplitAxis::Horizontal,
-                                     .firstChild = NodeId(first),
-                                     .secondChild = NodeId(second),
-                                     .splitRatio = ratio},
+                                 .firstChild = NodeId(first),
+                                 .secondChild = NodeId(second),
+                                 .splitRatio = ratio},
     };
 }
 

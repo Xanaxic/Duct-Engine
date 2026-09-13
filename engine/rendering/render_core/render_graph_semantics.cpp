@@ -78,13 +78,12 @@ auto DepthConventionName(DepthConvention convention) noexcept -> std::string_vie
 }
 
 auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
-                         const GraphBindingIdentity& expectedIdentity,
-                         ColorDomain expectedDomain, std::string_view semanticName)
-    -> Result<ColorGraphBinding> {
+                         const GraphBindingIdentity& expectedIdentity, ColorDomain expectedDomain,
+                         std::string_view semanticName) -> Result<ColorGraphBinding> {
     if (!binding.has_value()) {
         return Result<ColorGraphBinding>::Err(ErrorCode::InvalidData,
-                                                    std::string(semanticName) + " is required",
-                                                    duct::ErrorSubsystem::Rendering);
+                                              std::string(semanticName) + " is required",
+                                              duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName));
     DUCT_TRY(ValidateTextureShape(binding->texture, semanticName));
@@ -105,8 +104,8 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
     -> Result<DepthGraphBinding> {
     if (!binding.has_value()) {
         return Result<DepthGraphBinding>::Err(ErrorCode::InvalidData,
-                                                    std::string(semanticName) + " is required",
-                                                    duct::ErrorSubsystem::Rendering);
+                                              std::string(semanticName) + " is required",
+                                              duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(ValidateIdentity(binding->texture.identity, expectedIdentity, semanticName));
     DUCT_TRY(ValidateTextureShape(binding->texture, semanticName));
@@ -122,19 +121,18 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
 }
 
 auto RequireColorBinding(const std::optional<ColorGraphBinding>& binding,
-                         const GraphBindingIdentity& expectedIdentity,
-                         ColorDomain expectedDomain, rhi::Format expectedFormat,
-                         std::uint32_t expectedSampleCount, std::string_view semanticName)
-    -> Result<ColorGraphBinding> {
+                         const GraphBindingIdentity& expectedIdentity, ColorDomain expectedDomain,
+                         rhi::Format expectedFormat, std::uint32_t expectedSampleCount,
+                         std::string_view semanticName) -> Result<ColorGraphBinding> {
     auto required = RequireColorBinding(binding, expectedIdentity, expectedDomain, semanticName);
     if (required.IsErr()) {
         return required;
     }
     const auto validated = required.Unwrap();
     if (validated.texture.format != expectedFormat) {
-        return Result<ColorGraphBinding>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " format does not match",
-            duct::ErrorSubsystem::Rendering);
+        return Result<ColorGraphBinding>::Err(ErrorCode::InvalidData,
+                                              std::string(semanticName) + " format does not match",
+                                              duct::ErrorSubsystem::Rendering);
     }
     if (validated.texture.sampleCount != expectedSampleCount) {
         return Result<ColorGraphBinding>::Err(
@@ -156,9 +154,9 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
     }
     const auto validated = required.Unwrap();
     if (validated.texture.format != expectedFormat) {
-        return Result<DepthGraphBinding>::Err(
-            ErrorCode::InvalidData, std::string(semanticName) + " format does not match",
-            duct::ErrorSubsystem::Rendering);
+        return Result<DepthGraphBinding>::Err(ErrorCode::InvalidData,
+                                              std::string(semanticName) + " format does not match",
+                                              duct::ErrorSubsystem::Rendering);
     }
     if (validated.texture.sampleCount != expectedSampleCount) {
         return Result<DepthGraphBinding>::Err(
@@ -169,8 +167,8 @@ auto RequireDepthBinding(const std::optional<DepthGraphBinding>& binding,
 }
 
 auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
-                                        const GraphTextureBinding& binding,
-                                        std::string_view semanticName) -> Result<void> {
+                                 const GraphTextureBinding& binding, std::string_view semanticName)
+    -> Result<void> {
     if (!binding.scope.IsValid() || binding.scope != builder.GetScope()) {
         return MakeSemanticError(std::string(semanticName) +
                                  " graph scope does not match this graph/reset epoch");

@@ -585,13 +585,13 @@ TEST(RhiResourceDesc, CopyRegionRowLengthSmallerThanWidthFails) {
 
 // ── Aliasing barrier validation ───────────────────────────────────────────
 
+using duct::rhi::AliasedResourceKind;
+using duct::rhi::AliasedResourceRef;
+using duct::rhi::BackingBlockHandle;
 using duct::rhi::BufferHandle;
 using duct::rhi::ResourceAliasingBarrierDesc;
 using duct::rhi::ResourceBarrierDesc;
 using duct::rhi::ResourceBarrierKind;
-using duct::rhi::AliasedResourceKind;
-using duct::rhi::AliasedResourceRef;
-using duct::rhi::BackingBlockHandle;
 using duct::rhi::TextureHandle;
 
 TEST(RhiResourceDesc, AliasingBarrierValidWithBeforeAndAfterTexture) {

@@ -12,17 +12,15 @@ template <typename T> struct Handle {
 
     static constexpr auto Null() noexcept -> Handle { return {}; }
 
-    [[nodiscard]] constexpr bool IsNull() const noexcept {
-        return index == 0 && generation == 0;
-    }
+    [[nodiscard]] constexpr bool IsNull() const noexcept { return index == 0 && generation == 0; }
 
     bool operator==(const Handle&) const = default;
     bool operator!=(const Handle&) const = default;
 
     struct Hash {
         std::size_t operator()(Handle h) const noexcept {
-            return std::hash<std::uint64_t>{}(
-                (static_cast<std::uint64_t>(h.generation) << 32) | h.index);
+            return std::hash<std::uint64_t>{}((static_cast<std::uint64_t>(h.generation) << 32) |
+                                              h.index);
         }
     };
 };

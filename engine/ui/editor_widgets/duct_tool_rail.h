@@ -118,11 +118,10 @@ struct ToolRailResult {
     float nextScrollOffset = 0.0F;
 };
 
-[[nodiscard]] auto BuildToolRailLayout(const ToolRailDesc& desc)
-    -> Result<ToolRailLayout>;
+[[nodiscard]] auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout>;
 
 [[nodiscard]] auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas,
-                                dgui::Canvas& foregroundCanvas, const ToolRailDesc& desc)
+                            dgui::Canvas& foregroundCanvas, const ToolRailDesc& desc)
     -> Result<ToolRailResult>;
 
 } // namespace duct::editor_widgets

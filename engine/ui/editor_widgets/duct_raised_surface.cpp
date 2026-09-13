@@ -43,8 +43,7 @@ constexpr float kInsetBorderThickness = 1.0F;
 
 } // namespace
 
-auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc)
-    -> Result<void> {
+auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc) -> Result<void> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
         return valid;
@@ -95,14 +94,10 @@ auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc)
     const float bottom = std::ceil(desc.rect.max.y) - 0.5F;
     const float cornerInset = std::max(1.0F, desc.rounding);
     const std::array edges{
-        std::pair{dgui::Vec2{left + cornerInset, top},
-                  dgui::Vec2{right - cornerInset, top}},
-        std::pair{dgui::Vec2{left, top + cornerInset},
-                  dgui::Vec2{left, bottom - cornerInset}},
-        std::pair{dgui::Vec2{left + cornerInset, bottom},
-                  dgui::Vec2{right - cornerInset, bottom}},
-        std::pair{dgui::Vec2{right, top + cornerInset},
-                  dgui::Vec2{right, bottom - cornerInset}},
+        std::pair{dgui::Vec2{left + cornerInset, top}, dgui::Vec2{right - cornerInset, top}},
+        std::pair{dgui::Vec2{left, top + cornerInset}, dgui::Vec2{left, bottom - cornerInset}},
+        std::pair{dgui::Vec2{left + cornerInset, bottom}, dgui::Vec2{right - cornerInset, bottom}},
+        std::pair{dgui::Vec2{right, top + cornerInset}, dgui::Vec2{right, bottom - cornerInset}},
     };
     const std::array deltas{topDelta, leftDelta, bottomDelta, rightDelta};
     for (std::size_t index = 0; index < edges.size(); ++index) {
@@ -125,7 +120,7 @@ auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc)
 }
 
 auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
-                          const InsetSurfaceDesc& desc) -> Result<void> {
+                      const InsetSurfaceDesc& desc) -> Result<void> {
     auto valid = ValidateDesc(desc);
     if (valid.IsErr()) {
         return valid;

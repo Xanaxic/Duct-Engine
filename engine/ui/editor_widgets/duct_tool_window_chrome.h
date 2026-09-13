@@ -61,7 +61,7 @@ struct ToolWindowChromeResult {
     -> ToolWindowChromeVisualRoles;
 
 [[nodiscard]] auto ToolWindowChrome(const dgui::Context& context, dgui::Canvas& canvas,
-                                        const ToolWindowChromeDesc& desc)
+                                    const ToolWindowChromeDesc& desc)
     -> Result<ToolWindowChromeResult>;
 
 } // namespace duct::editor_widgets

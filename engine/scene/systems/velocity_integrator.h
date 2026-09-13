@@ -12,7 +12,7 @@ namespace duct::scene {
 /// LocalToWorld. The minimal real simulation system proving the simulation
 /// execution domain.
 class VelocityIntegrator final : public duct::ecs::System {
-public:
+  public:
     explicit VelocityIntegrator(duct::ecs::World& world);
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
@@ -20,7 +20,7 @@ public:
     /// First dirty-marking error from the most recent OnUpdate (Ok if none).
     [[nodiscard]] auto LastError() const -> Result<void> override { return lastError_; }
 
-private:
+  private:
     Result<void> lastError_ = Result<void>::Ok();
 };
 

@@ -25,8 +25,7 @@ struct StartupTextCatalogEntry {
 };
 
 [[nodiscard]] auto StartupTextCatalog() -> std::span<const StartupTextCatalogEntry>;
-[[nodiscard]] auto FindStartupText(const app::StartupGateId& gateId)
-    -> Result<std::string_view>;
+[[nodiscard]] auto FindStartupText(const app::StartupGateId& gateId) -> Result<std::string_view>;
 [[nodiscard]] auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan)
     -> Result<void>;
 

@@ -12,8 +12,7 @@ void RhiFrameRetirementWaiter::SetDevice(rhi::Device* device) noexcept {
 }
 
 auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::FrameSerial serial,
-                                                   FrameResourceContext context)
-    -> Result<void> {
+                                                   FrameResourceContext context) -> Result<void> {
     if (serial.value == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RHI frame retirement cannot track an invalid frame serial",
@@ -44,8 +43,7 @@ auto RhiFrameRetirementWaiter::TrackSubmittedFrame(render::FrameSerial serial,
     return Result<void>::Ok();
 }
 
-auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::FrameSerial serial)
-    -> Result<void> {
+auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::FrameSerial serial) -> Result<void> {
     if (device_ == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RHI frame retirement requires an RHI device",

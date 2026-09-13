@@ -37,7 +37,7 @@ namespace duct::editor_documents {
 ///
 /// IsDirty() reflects whether the command stack is dirty OR requiresInitialSave.
 class SceneDocument final : public editor_framework::IDocument {
-public:
+  public:
     /// Construction is through Create() to surface errors.
     ///
     /// @param projectRelativePath  Normalized project-relative path (e.g.
@@ -51,31 +51,30 @@ public:
     ///     Pass the EditContext's command stack so Undo/Redo panels stay in sync.
     /// @param requiresInitialSave  True when the scene was created in-memory
     ///     and not yet written to disk.
-  [[nodiscard]] static auto
-  Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
-         scene::World& world, const scene::Serializer& serializer,
-         editor_framework::CommandStack& commandStack, bool requiresInitialSave = false)
-      -> Result<std::unique_ptr<SceneDocument>>;
+    [[nodiscard]] static auto
+    Create(std::string projectRelativePath, std::filesystem::path absoluteSavePath,
+           scene::World& world, const scene::Serializer& serializer,
+           editor_framework::CommandStack& commandStack, bool requiresInitialSave = false)
+        -> Result<std::unique_ptr<SceneDocument>>;
 
-  ~SceneDocument() override = default;
-  SceneDocument(const SceneDocument&) = delete;
-  auto operator=(const SceneDocument&) -> SceneDocument& = delete;
-  SceneDocument(SceneDocument&&) noexcept = default;
-  auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
+    ~SceneDocument() override = default;
+    SceneDocument(const SceneDocument&) = delete;
+    auto operator=(const SceneDocument&) -> SceneDocument& = delete;
+    SceneDocument(SceneDocument&&) noexcept = default;
+    auto operator=(SceneDocument&&) noexcept -> SceneDocument& = default;
 
-  // -----------------------------------------------------------------------
-  // IDocument
-  // -----------------------------------------------------------------------
+    // -----------------------------------------------------------------------
+    // IDocument
+    // -----------------------------------------------------------------------
 
-  [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override { return id_; }
-  [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
-      return editor_framework::DocumentType::Scene;
-  }
+    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override { return id_; }
+    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
+    }
     [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override {
         return displayName_;
     }
-    [[nodiscard]] auto SourcePath() const noexcept
-        -> std::optional<std::filesystem::path> override;
+    [[nodiscard]] auto SourcePath() const noexcept -> std::optional<std::filesystem::path> override;
 
     /// Write the scene to disk.
     /// Fails explicitly if there is no absolute save path (no-project mode).
@@ -88,29 +87,28 @@ public:
     [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
         return *commandStack_;
     }
-    [[nodiscard]] auto CommandContext() noexcept
-        -> editor_framework::ICommandContext& override {
+    [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
         return commandContext_;
     }
 
-private:
-  SceneDocument(editor_framework::DocumentId id, std::string displayName,
-                std::filesystem::path absoluteSavePath, scene::World& world,
-                const scene::Serializer& serializer, editor_framework::CommandStack& commandStack,
-                bool requiresInitialSave);
+  private:
+    SceneDocument(editor_framework::DocumentId id, std::string displayName,
+                  std::filesystem::path absoluteSavePath, scene::World& world,
+                  const scene::Serializer& serializer, editor_framework::CommandStack& commandStack,
+                  bool requiresInitialSave);
 
-  editor_framework::DocumentId id_;
-  std::string displayName_;
-  std::filesystem::path absoluteSavePath_;
+    editor_framework::DocumentId id_;
+    std::string displayName_;
+    std::filesystem::path absoluteSavePath_;
 
-  // Borrowed references — outlive the document.
-  scene::World* world_ = nullptr;
-  const scene::Serializer* serializer_ = nullptr;
-  editor_framework::CommandStack* commandStack_ = nullptr; // borrowed; owns NOT
+    // Borrowed references — outlive the document.
+    scene::World* world_ = nullptr;
+    const scene::Serializer* serializer_ = nullptr;
+    editor_framework::CommandStack* commandStack_ = nullptr; // borrowed; owns NOT
 
-  SceneCommandContext commandContext_;
+    SceneCommandContext commandContext_;
 
-  bool requiresInitialSave_ = false;
+    bool requiresInitialSave_ = false;
 };
 
 } // namespace duct::editor_documents

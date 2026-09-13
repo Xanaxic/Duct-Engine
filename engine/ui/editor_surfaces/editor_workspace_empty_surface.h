@@ -51,13 +51,11 @@ struct WorkspaceEmptySurfaceResult {
     bool workspaceDropAccepted = false;
 };
 
-[[nodiscard]] auto
-BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
+[[nodiscard]] auto BuildWorkspaceEmptySurfaceLayout(const WorkspaceEmptySurfaceDesc& desc)
     -> Result<WorkspaceEmptySurfaceLayout>;
 
-[[nodiscard]] auto DrawWorkspaceEmptySurface(const dgui::Context& context,
-                                                   dgui::Canvas& canvas,
-                                                   const WorkspaceEmptySurfaceDesc& desc)
+[[nodiscard]] auto DrawWorkspaceEmptySurface(const dgui::Context& context, dgui::Canvas& canvas,
+                                             const WorkspaceEmptySurfaceDesc& desc)
     -> Result<WorkspaceEmptySurfaceResult>;
 
 } // namespace duct::editor

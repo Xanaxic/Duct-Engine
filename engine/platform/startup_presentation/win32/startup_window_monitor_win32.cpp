@@ -28,9 +28,9 @@ namespace {
             MakeWin32Error("GetMonitorInfoW(startup monitor)", GetLastError()));
     }
     if (info.rcWork.right <= info.rcWork.left || info.rcWork.bottom <= info.rcWork.top) {
-        return Result<MonitorSelection>::Err(
-            ErrorCode::PlatformFailure, "Startup monitor reported an empty physical work area",
-            ErrorSubsystem::Platform);
+        return Result<MonitorSelection>::Err(ErrorCode::PlatformFailure,
+                                             "Startup monitor reported an empty physical work area",
+                                             ErrorSubsystem::Platform);
     }
 
     const std::int64_t workWidth = static_cast<std::int64_t>(info.rcWork.right) - info.rcWork.left;
@@ -38,9 +38,9 @@ namespace {
     return Result<MonitorSelection>::Ok(MonitorSelection{
         .monitor = monitor,
         .workArea = MonitorWorkArea{.left = info.rcWork.left,
-                                           .top = info.rcWork.top,
-                                           .right = info.rcWork.right,
-                                           .bottom = info.rcWork.bottom},
+                                    .top = info.rcWork.top,
+                                    .right = info.rcWork.right,
+                                    .bottom = info.rcWork.bottom},
         .provisionalOrigin =
             POINT{.x = static_cast<LONG>(static_cast<std::int64_t>(info.rcWork.left) +
                                          (workWidth / 2)),
@@ -52,12 +52,11 @@ namespace {
 
 } // namespace
 
-auto SelectInitialMonitor(SplashPlacement placement)
-    -> Result<MonitorSelection> {
+auto SelectInitialMonitor(SplashPlacement placement) -> Result<MonitorSelection> {
     if (placement != SplashPlacement::CursorMonitorWithPrimaryFallback) {
-        return Result<MonitorSelection>::Err(
-            ErrorCode::InvalidData, "Startup monitor placement policy is unsupported",
-            ErrorSubsystem::Platform);
+        return Result<MonitorSelection>::Err(ErrorCode::InvalidData,
+                                             "Startup monitor placement policy is unsupported",
+                                             ErrorSubsystem::Platform);
     }
 
     POINT cursor{};
@@ -79,8 +78,7 @@ auto SelectInitialMonitor(SplashPlacement placement)
     return DescribeMonitor(monitor, std::move(fallbackDiagnostic));
 }
 
-auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds)
-    -> Result<MonitorSelection> {
+auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds) -> Result<MonitorSelection> {
     if (suggestedBounds.right <= suggestedBounds.left ||
         suggestedBounds.bottom <= suggestedBounds.top) {
         return Result<MonitorSelection>::Err(
@@ -103,8 +101,8 @@ auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection> {
     }
     if (windowBounds.right <= windowBounds.left || windowBounds.bottom <= windowBounds.top) {
         return Result<MonitorSelection>::Err(ErrorCode::PlatformFailure,
-                                                    "Startup HWND reported empty physical bounds",
-                                                    ErrorSubsystem::Platform);
+                                             "Startup HWND reported empty physical bounds",
+                                             ErrorSubsystem::Platform);
     }
     return DescribeMonitor(MonitorFromRect(&windowBounds, MONITOR_DEFAULTTONEAREST), std::nullopt);
 }
@@ -123,9 +121,8 @@ auto QueryWindowDpi(HWND window) -> Result<std::uint32_t> {
     return Result<std::uint32_t>::Ok(dpi);
 }
 
-auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout,
-                              HMONITOR expectedMonitor, std::optional<std::uint32_t> expectedDpi)
-    -> Result<void> {
+auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout, HMONITOR expectedMonitor,
+                         std::optional<std::uint32_t> expectedDpi) -> Result<void> {
     if (window == nullptr || expectedMonitor == nullptr) {
         return Result<void>::Err(
             MakeStateError("Startup physical layout application requires live native handles"));
@@ -187,12 +184,11 @@ auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout,
 }
 
 auto ApplyInitialPhysicalLayout(HWND window, const SplashSpec& spec,
-                                     const MonitorSelection& monitor,
-                                     std::optional<std::uint32_t> dpiOverride)
+                                const MonitorSelection& monitor,
+                                std::optional<std::uint32_t> dpiOverride)
     -> Result<AppliedWindowLayout> {
-    Result<std::uint32_t> windowDpi = dpiOverride.has_value()
-                                          ? Result<std::uint32_t>::Ok(*dpiOverride)
-                                          : QueryWindowDpi(window);
+    Result<std::uint32_t> windowDpi =
+        dpiOverride.has_value() ? Result<std::uint32_t>::Ok(*dpiOverride) : QueryWindowDpi(window);
     if (windowDpi.IsErr()) {
         return Result<AppliedWindowLayout>::Err(std::move(windowDpi).TakeError());
     }

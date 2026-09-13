@@ -97,9 +97,8 @@ struct SetOutputLogScrollIntent {
 };
 
 using OutputLogIntent =
-    std::variant<SetOutputLogChannelIntent, SetOutputLogSeverityIntent,
-                 SetOutputLogSearchIntent, SetOutputLogPausedIntent,
-                 SetOutputLogAutoScrollIntent, ClearOutputLogIntent,
+    std::variant<SetOutputLogChannelIntent, SetOutputLogSeverityIntent, SetOutputLogSearchIntent,
+                 SetOutputLogPausedIntent, SetOutputLogAutoScrollIntent, ClearOutputLogIntent,
                  ToggleOutputLogEntryIntent, RequestOutputLogEntryActionIntent,
                  SetOutputLogScrollIntent>;
 
@@ -117,8 +116,7 @@ struct OutputLogResult {
     std::vector<OutputLogIntent> intents;
 };
 
-[[nodiscard]] auto IsValidOutputLogSeverity(OutputLogSeverity severity) noexcept
-    -> bool;
+[[nodiscard]] auto IsValidOutputLogSeverity(OutputLogSeverity severity) noexcept -> bool;
 [[nodiscard]] auto ValidateOutputLogModel(const OutputLogModel& model) -> Result<void>;
 
 namespace detail {
@@ -132,19 +130,18 @@ struct OutputLogVisibleRowWindow {
 };
 
 [[nodiscard]] auto OutputLogSeverityControlLabel(OutputLogSeverity severity,
-                                                 const OutputLogCounts& counts)
-    -> std::string;
+                                                 const OutputLogCounts& counts) -> std::string;
 [[nodiscard]] auto OutputLogCollapsedMessage(std::string_view message) noexcept -> std::string_view;
-[[nodiscard]] auto ResolveOutputLogVisibleRowWindow(
-    std::size_t filteredCount, std::optional<std::size_t> expandedIndex, float collapsedHeight,
-    float expandedHeight, float scroll, float bodyHeight, std::size_t overscan = 1)
+[[nodiscard]] auto ResolveOutputLogVisibleRowWindow(std::size_t filteredCount,
+                                                    std::optional<std::size_t> expandedIndex,
+                                                    float collapsedHeight, float expandedHeight,
+                                                    float scroll, float bodyHeight,
+                                                    std::size_t overscan = 1)
     -> OutputLogVisibleRowWindow;
 
 } // namespace detail
 
-[[nodiscard]] auto DrawOutputLog(dgui::Canvas& canvas,
-                                       const dgui::Context& dguiContext,
-                                       const OutputLogDesc& desc)
-    -> Result<OutputLogResult>;
+[[nodiscard]] auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                 const OutputLogDesc& desc) -> Result<OutputLogResult>;
 
 } // namespace duct::editor

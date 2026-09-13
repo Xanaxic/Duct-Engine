@@ -1058,15 +1058,13 @@ static auto LoadDmshV1Bytes(std::span<const std::byte> data) -> Result<MeshResou
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
-auto MigrateDmshV1ForCook(std::span<const std::byte> data)
-    -> Result<std::vector<std::byte>> {
+auto MigrateDmshV1ForCook(std::span<const std::byte> data) -> Result<std::vector<std::byte>> {
     if (data.size() < 8) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
                                                    "Legacy ductmesh data too small",
                                                    duct::ErrorSubsystem::Resource);
     }
-    if (ReadU32LE(data.data()) != kMagicDMSH ||
-        ReadU32LE(data.data() + 4) != kVersionDmshV1) {
+    if (ReadU32LE(data.data()) != kMagicDMSH || ReadU32LE(data.data() + 4) != kVersionDmshV1) {
         return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input",
             duct::ErrorSubsystem::Resource);

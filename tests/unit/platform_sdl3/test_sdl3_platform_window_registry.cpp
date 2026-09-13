@@ -42,9 +42,9 @@ namespace {
 using duct::platform::Event;
 using duct::platform::EventQueue;
 using duct::platform::EventType;
-using duct::platform::Platform;
 using duct::platform::EventWaitOutcome;
 using duct::platform::InitDesc;
+using duct::platform::Platform;
 using duct::platform::PointerRoutingPolicy;
 using duct::platform::Window;
 using duct::platform::WindowChromeMode;
@@ -114,10 +114,9 @@ LRESULT CALLBACK ConstraintWindowSubclassProc(HWND hwnd, UINT message, WPARAM wP
 
 [[nodiscard]] auto FindEvent(const Platform& platform, EventType type, WindowId id)
     -> std::vector<Event>::const_iterator {
-    return std::find_if(platform.GetEvents().begin(), platform.GetEvents().end(),
-                        [&](const Event& event) {
-                            return event.type == type && event.windowId == id;
-                        });
+    return std::find_if(
+        platform.GetEvents().begin(), platform.GetEvents().end(),
+        [&](const Event& event) { return event.type == type && event.windowId == id; });
 }
 
 struct NativeCreationEventInjection {

@@ -15,18 +15,18 @@ namespace duct::editor_documents {
 /// resolve EntityHandle values at apply / revert time without storing stale
 /// runtime handles in the command itself.
 class SceneCommandContext final : public editor_framework::ICommandContext {
-public:
-  explicit SceneCommandContext(scene::World& world) noexcept : world_(&world) {}
+  public:
+    explicit SceneCommandContext(scene::World& world) noexcept : world_(&world) {}
 
-  auto DocumentType() const noexcept -> editor_framework::DocumentType override {
-      return editor_framework::DocumentType::Scene;
-  }
+    auto DocumentType() const noexcept -> editor_framework::DocumentType override {
+        return editor_framework::DocumentType::Scene;
+    }
 
-  [[nodiscard]] auto World() noexcept -> scene::World& { return *world_; }
-  [[nodiscard]] auto World() const noexcept -> const scene::World& { return *world_; }
+    [[nodiscard]] auto World() noexcept -> scene::World& { return *world_; }
+    [[nodiscard]] auto World() const noexcept -> const scene::World& { return *world_; }
 
-private:
-  scene::World* world_ = nullptr;
+  private:
+    scene::World* world_ = nullptr;
 };
 
 } // namespace duct::editor_documents

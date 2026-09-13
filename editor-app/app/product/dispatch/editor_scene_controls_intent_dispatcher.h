@@ -11,12 +11,10 @@ namespace duct::editor {
 class SceneEditCoordinator;
 
 [[nodiscard]] auto DispatchToolboxIntents(SceneControlsUiState& state,
-                                                std::span<const ToolboxIntent> intents,
-                                                SceneEditCoordinator& sceneEdit,
-                                                std::optional<SceneTool> deckTool)
-    -> Result<void>;
-[[nodiscard]] auto
-DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
+                                          std::span<const ToolboxIntent> intents,
+                                          SceneEditCoordinator& sceneEdit,
+                                          std::optional<SceneTool> deckTool) -> Result<void>;
+[[nodiscard]] auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents)
     -> Result<void>;
 
 } // namespace duct::editor

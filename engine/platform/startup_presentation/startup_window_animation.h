@@ -32,8 +32,8 @@ class StartupWindowAnimation final {
                                      std::uint64_t monotonicMilliseconds)
         -> Result<StartupWindowAnimation>;
 
-    [[nodiscard]] auto Update(const SplashSnapshot& snapshot,
-                              std::uint64_t monotonicMilliseconds) -> Result<void>;
+    [[nodiscard]] auto Update(const SplashSnapshot& snapshot, std::uint64_t monotonicMilliseconds)
+        -> Result<void>;
     [[nodiscard]] auto Sample(std::uint64_t monotonicMilliseconds) const
         -> Result<StartupAnimationFrame>;
 

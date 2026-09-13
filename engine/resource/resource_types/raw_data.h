@@ -23,7 +23,7 @@ class RawData : public Resource {
     [[nodiscard]] auto GetData() const noexcept -> const std::vector<std::byte>&;
     [[nodiscard]] auto GetSize() const noexcept -> std::size_t;
 
-private:
+  private:
     std::vector<std::byte> data_;
 };
 

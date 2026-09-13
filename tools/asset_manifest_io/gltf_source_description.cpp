@@ -20,14 +20,15 @@ auto ReadGlbU32(std::span<const std::byte> bytes, std::size_t offset) -> std::ui
 }
 void WriteGlbU32(std::vector<std::byte>& bytes, std::size_t offset, std::uint32_t value) {
     for (unsigned index = 0; index < 4; ++index)
-        bytes[offset + index] = std::byte{static_cast<std::uint8_t>((value >> (index * 8U)) & 0xffU)};
+        bytes[offset + index] =
+            std::byte{static_cast<std::uint8_t>((value >> (index * 8U)) & 0xffU)};
 }
 auto ExtractGltfJson(std::span<const std::byte> bytes)
     -> Result<std::pair<std::span<const std::byte>, bool>> {
     if (bytes.size() >= 4 && ReadGlbU32(bytes, 0) == 0x46546c67U) {
-        if (bytes.size() < 20 || ReadGlbU32(bytes, 4) != 2 || ReadGlbU32(bytes, 8) != bytes.size() ||
-            ReadGlbU32(bytes, 16) != 0x4e4f534aU || ReadGlbU32(bytes, 12) > bytes.size() - 20 ||
-            ReadGlbU32(bytes, 12) % 4 != 0)
+        if (bytes.size() < 20 || ReadGlbU32(bytes, 4) != 2 ||
+            ReadGlbU32(bytes, 8) != bytes.size() || ReadGlbU32(bytes, 16) != 0x4e4f534aU ||
+            ReadGlbU32(bytes, 12) > bytes.size() - 20 || ReadGlbU32(bytes, 12) % 4 != 0)
             return Result<std::pair<std::span<const std::byte>, bool>>::Err(
                 GltfFail("Invalid GLB source container"));
         return Result<std::pair<std::span<const std::byte>, bool>>::Ok(

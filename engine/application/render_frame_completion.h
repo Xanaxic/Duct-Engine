@@ -31,7 +31,6 @@ struct FrameNotPresented {
 
 struct FrameNoDevice {};
 
-using FrameOutcome =
-    std::variant<FramePresented, FrameNotPresented, FrameNoDevice>;
+using FrameOutcome = std::variant<FramePresented, FrameNotPresented, FrameNoDevice>;
 
 } // namespace duct::app

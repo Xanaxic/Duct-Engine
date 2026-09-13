@@ -98,8 +98,7 @@ auto TransientResourcePool::SubscribeTo(render::FrameLifecycle& lifecycle) -> Re
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::UnsubscribeFrom(render::FrameLifecycle& lifecycle)
-    -> Result<void> {
+auto TransientResourcePool::UnsubscribeFrom(render::FrameLifecycle& lifecycle) -> Result<void> {
     if (subscribedLifecycle_ != &lifecycle) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: not subscribed to this lifecycle",
@@ -132,8 +131,7 @@ auto TransientResourcePool::FindEntry(render::FrameSlot slot, const TransientPla
     return nullptr;
 }
 
-auto TransientResourcePool::FindEntry(render::FrameSlot slot,
-                                      const TransientPlanKey& key) const
+auto TransientResourcePool::FindEntry(render::FrameSlot slot, const TransientPlanKey& key) const
     -> const TransientSlotEntry* {
     if (!ValidateSlot(slot)) {
         return nullptr;
@@ -363,8 +361,8 @@ auto TransientResourcePool::ReleaseEntryResources(TransientSlotEntry& entry, rhi
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot,
-                                                 rhi::Device& device, ITransientLedgerSink& sink,
+auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot, rhi::Device& device,
+                                                 ITransientLedgerSink& sink,
                                                  rhi::GpuRetirementToken token) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -388,8 +386,7 @@ auto TransientResourcePool::ReleaseSlotResources(render::FrameSlot slot,
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::QueueSlotResourcesForRelease(render::FrameSlot slot)
-    -> Result<void> {
+auto TransientResourcePool::QueueSlotResourcesForRelease(render::FrameSlot slot) -> Result<void> {
     if (!ValidateSlot(slot)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TransientResourcePool: slot " + std::to_string(slot.value) +
@@ -468,8 +465,7 @@ auto TransientResourcePool::QueueAbortSlotResourcesForRelease(render::FrameSlot 
     return Result<void>::Ok();
 }
 
-auto TransientResourcePool::ReleaseQueuedResources(rhi::Device& device,
-                                                   ITransientLedgerSink& sink,
+auto TransientResourcePool::ReleaseQueuedResources(rhi::Device& device, ITransientLedgerSink& sink,
                                                    rhi::GpuRetirementToken token) -> Result<void> {
     while (!queuedReleases_.empty()) {
         DUCT_TRY(ReleaseEntryResources(queuedReleases_.front(), device, sink, token));
@@ -567,8 +563,7 @@ auto TransientResourcePool::SlotState(render::FrameSlot slot) const
     return Result<std::pair<bool, bool>>::Ok({anyActive, anyAllocated});
 }
 
-void TransientResourcePool::OnFrameSlotRetired(render::FrameSlot slot,
-                                               render::FrameSerial serial) {
+void TransientResourcePool::OnFrameSlotRetired(render::FrameSlot slot, render::FrameSerial serial) {
     if (!ValidateSlot(slot)) {
         return;
     }

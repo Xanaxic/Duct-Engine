@@ -26,6 +26,7 @@ using Microsoft::WRL::ComPtr;
 
 using duct::ErrorCode;
 using duct::Result;
+using duct::rhi::BackingBlockDesc;
 using duct::rhi::BufferDesc;
 using duct::rhi::BufferUsage;
 using duct::rhi::Format;
@@ -33,7 +34,6 @@ using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::MemoryUsage;
-using duct::rhi::BackingBlockDesc;
 using duct::rhi::PlacedResourceKind;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;

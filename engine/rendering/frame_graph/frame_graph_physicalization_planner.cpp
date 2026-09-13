@@ -13,18 +13,14 @@ namespace duct::frame_graph {
 namespace {
 
 [[nodiscard]] auto IsPlacedAllocatableKind(ResourceKind kind) noexcept -> bool {
-    return kind == ResourceKind::TransientTexture ||
-           kind == ResourceKind::TransientBuffer;
+    return kind == ResourceKind::TransientTexture || kind == ResourceKind::TransientBuffer;
 }
 
-[[nodiscard]] auto IsUnsupportedTransientKind(ResourceKind kind) noexcept
-    -> bool {
-    return kind == ResourceKind::ScratchBuffer ||
-           kind == ResourceKind::AccelerationStructure;
+[[nodiscard]] auto IsUnsupportedTransientKind(ResourceKind kind) noexcept -> bool {
+    return kind == ResourceKind::ScratchBuffer || kind == ResourceKind::AccelerationStructure;
 }
 
-[[nodiscard]] auto MakeRhiTextureDesc(const ResourceRecord& resource)
-    -> rhi::TextureDesc {
+[[nodiscard]] auto MakeRhiTextureDesc(const ResourceRecord& resource) -> rhi::TextureDesc {
     rhi::TextureDesc desc{};
     desc.width = resource.width;
     desc.height = resource.height;
@@ -49,8 +45,7 @@ namespace {
     return desc;
 }
 
-[[nodiscard]] auto QueryPlacedRequirements(rhi::Device& device,
-                                           const ResourceRecord& resource)
+[[nodiscard]] auto QueryPlacedRequirements(rhi::Device& device, const ResourceRecord& resource)
     -> Result<rhi::PlacedResourceRequirements> {
     const auto domain = rhi::GpuMemoryDomain::TransientFrame;
     if (resource.kind == ResourceKind::TransientTexture) {
@@ -130,8 +125,7 @@ struct PlannableResource {
     rhi::BufferDesc bufferDesc{};
     std::string debugName;
     ResourceLifetimeInterval interval{};
-    TransientInitializationPolicy initPolicy =
-        TransientInitializationPolicy::Uninitialized;
+    TransientInitializationPolicy initPolicy = TransientInitializationPolicy::Uninitialized;
 };
 
 [[nodiscard]] auto IntervalsOverlap(const ResourceLifetimeInterval& a,
@@ -387,7 +381,7 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
             result.policyReason = "aliasing disabled by policy";
         }
         return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
-                                                          duct::ErrorSubsystem::Rendering);
+                                                duct::ErrorSubsystem::Rendering);
     }
 
     // Set the policy based on whether aliasing was attempted.

@@ -148,7 +148,7 @@ struct CommandMenuFixture {
 }
 
 [[nodiscard]] auto PopupBandContainsOpaquePackedColor(const ImGuiWindow* popup, ImVec2 min,
-                                                     ImVec2 max, ImU32 expected) -> bool {
+                                                      ImVec2 max, ImU32 expected) -> bool {
     if (popup == nullptr || popup->DrawList == nullptr) {
         return false;
     }
@@ -214,8 +214,7 @@ TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
     EXPECT_FLOAT_EQ(popup->Size.y, 24.0F * 2.0F + 8.0F + 2.0F);
 
     const auto chrome = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceChrome);
-    const auto popupGray =
-        PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfacePopup);
+    const auto popupGray = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfacePopup);
     const auto primary = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::TextPrimary);
     const auto secondary =
         PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::TextSecondary);
@@ -308,8 +307,7 @@ TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
     duct::dgui::Runtime runtime;
     constexpr std::array items{
         duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::CommandMenuItem{
-            .id = "locked", .label = "Locked", .disabled = true},
+        duct::editor_widgets::CommandMenuItem{.id = "locked", .label = "Locked", .disabled = true},
     };
     const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.disabled",
@@ -357,8 +355,7 @@ TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
             .label = "Panels",
             .children = children,
         },
-        duct::editor_widgets::CommandMenuItem{
-            .id = "reset", .label = "Reset Workspace Layout"},
+        duct::editor_widgets::CommandMenuItem{.id = "reset", .label = "Reset Workspace Layout"},
     };
     const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.tree",
@@ -383,8 +380,7 @@ TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
 
     const auto popups = CollectOpenPopups();
     ASSERT_EQ(popups.size(), 2U);
-    const ImGuiWindow* parentPopup =
-        popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
+    const ImGuiWindow* parentPopup = popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
     const ImGuiWindow* childPopup = parentPopup == popups[0] ? popups[1] : popups[0];
     EXPECT_GE(childPopup->Size.x, parentPopup->Size.x);
     EXPECT_FALSE(parentPopup->ScrollbarY);
@@ -408,8 +404,7 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
             .label = "Panels",
             .children = children,
         },
-        duct::editor_widgets::CommandMenuItem{
-            .id = "reset", .label = "Reset Workspace Layout"},
+        duct::editor_widgets::CommandMenuItem{.id = "reset", .label = "Reset Workspace Layout"},
     };
     const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.open_hover",
@@ -434,8 +429,7 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
 
     const auto popups = CollectOpenPopups();
     ASSERT_EQ(popups.size(), 2U);
-    const ImGuiWindow* parentPopup =
-        popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
+    const ImGuiWindow* parentPopup = popups[0]->Pos.x <= popups[1]->Pos.x ? popups[0] : popups[1];
     const ImGuiWindow* childPopup = parentPopup == popups[0] ? popups[1] : popups[0];
     ASSERT_NE(childPopup, nullptr);
 
@@ -445,8 +439,8 @@ TEST(DuctCommandMenu, OpenGroupRowUsesRaisedHoverNotActive) {
     EXPECT_NE(raisedHover & 0x00FFFFFFU, active & 0x00FFFFFFU);
     const ImVec2 highlightMin{parentPopup->WorkRect.Min.x, parentPopup->WorkRect.Min.y + 1.0F};
     const ImVec2 highlightMax{parentPopup->WorkRect.Max.x, parentPopup->WorkRect.Min.y + 23.0F};
-    EXPECT_TRUE(PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax,
-                                                   raisedHover));
+    EXPECT_TRUE(
+        PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax, raisedHover));
     EXPECT_FALSE(
         PopupBandContainsOpaquePackedColor(parentPopup, highlightMin, highlightMax, active));
 }

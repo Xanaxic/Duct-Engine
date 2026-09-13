@@ -20,18 +20,16 @@ class IStartupPresentation {
     [[nodiscard]] virtual auto Close() -> Result<void> = 0;
 };
 
-using StartupPresentationFactory =
-    std::function<Result<std::unique_ptr<IStartupPresentation>>(
-        startup_presentation::SplashSpec, startup_presentation::SplashSnapshot,
-        std::shared_ptr<startup_presentation::IStartupWindowEventSink>)>;
+using StartupPresentationFactory = std::function<Result<std::unique_ptr<IStartupPresentation>>(
+    startup_presentation::SplashSpec, startup_presentation::SplashSnapshot,
+    std::shared_ptr<startup_presentation::IStartupWindowEventSink>)>;
 
 class StartupSessionFactory final {
   public:
     // Test seam for the presentation leaf only. Product callers use StartupSession::Create.
     [[nodiscard]] static auto
     CreateWithFactory(std::vector<app::StartupGateSpec> productPlan,
-                      startup_presentation::SplashSpec visualSpec,
-                      StartupLaunchSource launchSource,
+                      startup_presentation::SplashSpec visualSpec, StartupLaunchSource launchSource,
                       const StartupPresentationFactory& presentationFactory)
         -> Result<StartupSession>;
 };

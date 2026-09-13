@@ -106,8 +106,7 @@ namespace {
 
 } // namespace
 
-auto ProductFrameSnapshot::Capture(const ProductFrameInput& input)
-    -> Result<ProductFrameSnapshot> {
+auto ProductFrameSnapshot::Capture(const ProductFrameInput& input) -> Result<ProductFrameSnapshot> {
     DUCT_TRY(ValidateInput(input));
     ProductFrameSnapshot snapshot;
     snapshot.frameSerial_ = input.frameSerial;
@@ -140,8 +139,7 @@ auto ProductFrameSnapshot::View() const noexcept -> ProductFrameView {
     };
 }
 
-auto CaptureProductFrameSnapshot(const DomainSession& domain)
-    -> Result<ProductFrameSnapshot> {
+auto CaptureProductFrameSnapshot(const DomainSession& domain) -> Result<ProductFrameSnapshot> {
     DUCT_TRY(domain.Validate());
     const auto* world = domain.SceneWorld();
     const auto* document = domain.Documents().GetActiveDocument();

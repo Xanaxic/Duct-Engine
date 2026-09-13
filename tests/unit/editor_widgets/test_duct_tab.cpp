@@ -119,22 +119,19 @@ TEST(DuctTab, RejectsInvalidStaticContractsBeforeDrawing) {
 
     auto missingId = MakeBasicDesc();
     missingId.id = {};
-    auto missingIdResult =
-        duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, missingId);
+    auto missingIdResult = duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, missingId);
     ASSERT_TRUE(missingIdResult.IsErr());
     EXPECT_EQ(missingIdResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyLabel = MakeBasicDesc();
     emptyLabel.label = {};
-    auto emptyLabelResult =
-        duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, emptyLabel);
+    auto emptyLabelResult = duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, emptyLabel);
     ASSERT_TRUE(emptyLabelResult.IsErr());
     EXPECT_EQ(emptyLabelResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto emptyRect = MakeBasicDesc();
     emptyRect.rect.max = emptyRect.rect.min;
-    auto emptyRectResult =
-        duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, emptyRect);
+    auto emptyRectResult = duct::editor_widgets::Tab(inactiveContext, inactiveCanvas, emptyRect);
     ASSERT_TRUE(emptyRectResult.IsErr());
     EXPECT_EQ(emptyRectResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }

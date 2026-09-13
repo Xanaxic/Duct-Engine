@@ -81,10 +81,10 @@ struct StructuredModalFixture {
         .headerRect = {.min = {.x = 20.0F, .y = 20.0F}, .max = {.x = 400.0F, .y = 78.0F}},
         .bodyRect = {.min = {.x = 20.0F, .y = 78.0F}, .max = {.x = 400.0F, .y = 220.0F}},
         .footerRect = {.min = {.x = 20.0F, .y = 220.0F}, .max = {.x = 400.0F, .y = 280.0F}},
-        .sidebarRect = duct::dgui::Rect{.min = {.x = 20.0F, .y = 78.0F},
-                                            .max = {.x = 132.0F, .y = 220.0F}},
-        .sidebarInsetRect = duct::dgui::Rect{.min = {.x = 28.0F, .y = 86.0F},
-                                                 .max = {.x = 124.0F, .y = 212.0F}},
+        .sidebarRect =
+            duct::dgui::Rect{.min = {.x = 20.0F, .y = 78.0F}, .max = {.x = 132.0F, .y = 220.0F}},
+        .sidebarInsetRect =
+            duct::dgui::Rect{.min = {.x = 28.0F, .y = 86.0F}, .max = {.x = 124.0F, .y = 212.0F}},
     };
 }
 
@@ -120,9 +120,8 @@ struct StructuredModalFixture {
 
 TEST(DuctStructuredModal, TilesHeaderBodyFooterAndRejectsInvalidBands) {
     const duct::dgui::Rect modal{.min = {.x = 100.0F, .y = 80.0F},
-                                     .max = {.x = 500.0F, .y = 264.0F}};
-    const auto regions =
-        duct::editor_widgets::ResolveStructuredModalRegions(modal, 48.0F, 56.0F);
+                                 .max = {.x = 500.0F, .y = 264.0F}};
+    const auto regions = duct::editor_widgets::ResolveStructuredModalRegions(modal, 48.0F, 56.0F);
     ASSERT_TRUE(regions.IsOk()) << regions.GetError().Message();
     EXPECT_FLOAT_EQ(regions.Unwrap().headerRect.min.x, 100.0F);
     EXPECT_FLOAT_EQ(regions.Unwrap().headerRect.min.y, 80.0F);
@@ -137,8 +136,7 @@ TEST(DuctStructuredModal, TilesHeaderBodyFooterAndRejectsInvalidBands) {
     ASSERT_TRUE(shortHeader.IsErr());
     EXPECT_EQ(shortHeader.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    const auto noBody =
-        duct::editor_widgets::ResolveStructuredModalRegions(modal, 80.0F, 120.0F);
+    const auto noBody = duct::editor_widgets::ResolveStructuredModalRegions(modal, 80.0F, 120.0F);
     ASSERT_TRUE(noBody.IsErr());
     EXPECT_EQ(noBody.GetError().Code(), duct::ErrorCode::InvalidData);
 }

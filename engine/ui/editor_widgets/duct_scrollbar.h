@@ -41,6 +41,6 @@ struct ScrollbarResult {
 /// retains visibility, gutter reservation, wheel behavior, logical-unit conversion, auto-scroll
 /// policy, and typed product intents.
 [[nodiscard]] auto Scrollbar(const dgui::Context& context, dgui::Canvas& canvas,
-                                 const ScrollbarDesc& desc) -> Result<ScrollbarResult>;
+                             const ScrollbarDesc& desc) -> Result<ScrollbarResult>;
 
 } // namespace duct::editor_widgets

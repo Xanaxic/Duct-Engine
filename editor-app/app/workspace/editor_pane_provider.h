@@ -12,8 +12,7 @@ class IPaneProvider {
   public:
     virtual ~IPaneProvider() = default;
 
-    [[nodiscard]] virtual auto
-    EvaluateAvailability(const PaneAvailabilityContext& context) const
+    [[nodiscard]] virtual auto EvaluateAvailability(const PaneAvailabilityContext& context) const
         -> Result<SurfaceAvailability> = 0;
     [[nodiscard]] virtual auto Draw(const PaneDrawContext& context) const -> Result<void> = 0;
 };

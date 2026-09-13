@@ -70,8 +70,7 @@ namespace {
 
 constexpr std::size_t kCreateDeckIndex = SceneToolIndex(SceneTool::Create);
 constexpr std::size_t kSelectDeckIndex = SceneToolIndex(SceneTool::Select);
-constexpr std::size_t kHelpSectionIndex =
-    static_cast<std::size_t>(SceneContextDeckSection::Help);
+constexpr std::size_t kHelpSectionIndex = static_cast<std::size_t>(SceneContextDeckSection::Help);
 
 class EditorScenePanelIntegration : public ::testing::Test {
   protected:
@@ -146,8 +145,7 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     const UiKey parentKey = FindHierarchyKey(projection.Model(), "Architecture");
     const std::array<hierarchy::Intent, 1> collapseIntent{
         hierarchy::SetRowExpandedIntent{.key = parentKey, .expanded = false}};
-    ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection, collapseIntent, sceneEdit).IsOk());
+    ASSERT_TRUE(DispatchHierarchyIntents(state, projection, collapseIntent, sceneEdit).IsOk());
     const std::array selectedChild{childId};
     auto collapsed = HierarchyProjection::Project(
         {.sceneWorld = &sceneWorld, .frame = MakeFrame(selectedChild, childId), .uiState = &state});
@@ -158,8 +156,8 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
 
     const std::array<hierarchy::Intent, 1> unsupportedVisibility{
         hierarchy::SetRowVisibleIntent{.key = parentKey, .visible = false}};
-    EXPECT_TRUE(DispatchHierarchyIntents(state, projection, unsupportedVisibility, sceneEdit)
-                    .IsErr());
+    EXPECT_TRUE(
+        DispatchHierarchyIntents(state, projection, unsupportedVisibility, sceneEdit).IsErr());
 }
 
 TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {
@@ -176,9 +174,9 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     const std::array selected{id};
     InspectorUiState state;
     auto projected = InspectorProjection::Project({.sceneWorld = &sceneWorld,
-                                                         .reflection = &reflection.Unwrap(),
-                                                         .frame = MakeFrame(selected, id),
-                                                         .uiState = &state});
+                                                   .reflection = &reflection.Unwrap(),
+                                                   .frame = MakeFrame(selected, id),
+                                                   .uiState = &state});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     auto projection = std::move(projected).Unwrap();
 
@@ -217,9 +215,8 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
         inspector::EditPropertyIntent{.key = positionRow.key,
                                       .phase = inspector::PropertyEditPhase::Commit},
     };
-    ASSERT_TRUE(coordinator
-                    .DispatchInspector(commitEdit, owner, projection, reflection.Unwrap())
-                    .IsOk());
+    ASSERT_TRUE(
+        coordinator.DispatchInspector(commitEdit, owner, projection, reflection.Unwrap()).IsOk());
     EXPECT_FALSE(editContext.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               (math::float3{4.0F, 5.0F, 6.0F}));
@@ -235,14 +232,12 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
                                       .value = math::float3{9.0F, 8.0F, 7.0F}},
     };
     ASSERT_TRUE(
-        coordinator
-            .DispatchInspector(beginAndUpdate, owner, projection, reflection.Unwrap())
+        coordinator.DispatchInspector(beginAndUpdate, owner, projection, reflection.Unwrap())
             .IsOk());
     const std::array<inspector::Intent, 1> cancelEdit{inspector::EditPropertyIntent{
         .key = positionRow.key, .phase = inspector::PropertyEditPhase::Cancel}};
     ASSERT_TRUE(
-        coordinator.DispatchInspector(cancelEdit, owner, projection, reflection.Unwrap())
-            .IsOk());
+        coordinator.DispatchInspector(cancelEdit, owner, projection, reflection.Unwrap()).IsOk());
     EXPECT_FALSE(editContext.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world.GetComponent<scene::Transform>(entity.Unwrap()).Unwrap().get().position,
               math::float3{});
@@ -263,9 +258,9 @@ TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentitySta
     // Plain entity keeps "Editable"; the status switches only when unknown
     // records are present.
     auto cleanProjected = InspectorProjection::Project({.sceneWorld = &sceneWorld,
-                                                              .reflection = &reflection.Unwrap(),
-                                                              .frame = MakeFrame(selected, id),
-                                                              .uiState = &state});
+                                                        .reflection = &reflection.Unwrap(),
+                                                        .frame = MakeFrame(selected, id),
+                                                        .uiState = &state});
     ASSERT_TRUE(cleanProjected.IsOk()) << cleanProjected.GetError().Message();
     EXPECT_EQ(cleanProjected.Unwrap().Model().identity.status, "Editable");
 
@@ -278,9 +273,9 @@ TEST_F(EditorScenePanelIntegration, InspectorMarksUnknownComponentsInIdentitySta
     });
 
     auto unknownProjected = InspectorProjection::Project({.sceneWorld = &sceneWorld,
-                                                                .reflection = &reflection.Unwrap(),
-                                                                .frame = MakeFrame(selected, id),
-                                                                .uiState = &state});
+                                                          .reflection = &reflection.Unwrap(),
+                                                          .frame = MakeFrame(selected, id),
+                                                          .uiState = &state});
     ASSERT_TRUE(unknownProjected.IsOk()) << unknownProjected.GetError().Message();
     EXPECT_EQ(unknownProjected.Unwrap().Model().identity.status, "Has unknown components");
     // The entity stays unlocked; this is not a whole-document lock.
@@ -311,9 +306,9 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
     const std::array selected{id};
     InspectorUiState state;
     auto projected = InspectorProjection::Project({.sceneWorld = &loadedScene,
-                                                         .reflection = &reflection.Unwrap(),
-                                                         .frame = MakeFrame(selected, id),
-                                                         .uiState = &state});
+                                                   .reflection = &reflection.Unwrap(),
+                                                   .frame = MakeFrame(selected, id),
+                                                   .uiState = &state});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     EXPECT_EQ(projected.Unwrap().Model().identity.status, "Editable");
     EXPECT_FALSE(projected.Unwrap().Model().identity.locked);
@@ -321,13 +316,12 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
 
 TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCapabilities) {
     SceneControlsUiState uiState;
-    auto projected =
-        ProjectSceneControls(MakeFrame({}, std::nullopt, "select"), {}, uiState);
+    auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "select"), {}, uiState);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& projection = projected.Unwrap();
     EXPECT_EQ(projection.toolbox.selectedTool, SceneTool::Select);
-    EXPECT_EQ(projection.toolbox.toolEnabled, (std::array<bool, kSceneToolCount>{
-                                                  true, true, true, true, false, false, true}));
+    EXPECT_EQ(projection.toolbox.toolEnabled,
+              (std::array<bool, kSceneToolCount>{true, true, true, true, false, false, true}));
     EXPECT_FALSE(projection.toolbox.contextDeckControlsEnabled);
     EXPECT_EQ(projection.contextToolbar.optionEnabled,
               (std::array<bool, 5>{false, false, false, false, false}));
@@ -340,8 +334,7 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
     EXPECT_TRUE(DispatchToolboxIntents(state, rejectedBatch, sceneEdit_, std::nullopt).IsErr());
     EXPECT_EQ(tools_.ActiveToolName(), "select");
 
-    const std::array<ToolboxIntent, 1> moveIntent{
-        SelectToolboxToolIntent{.tool = SceneTool::Move}};
+    const std::array<ToolboxIntent, 1> moveIntent{SelectToolboxToolIntent{.tool = SceneTool::Move}};
     ASSERT_TRUE(DispatchToolboxIntents(state, moveIntent, sceneEdit_, std::nullopt).IsOk());
     EXPECT_EQ(tools_.ActiveToolName(), "translate");
 
@@ -350,15 +343,13 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
     ASSERT_TRUE(DispatchToolboxIntents(state, createIntent, sceneEdit_, std::nullopt).IsOk());
     EXPECT_EQ(tools_.ActiveToolName(), "create");
 
-    auto createProjected =
-        ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+    auto createProjected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
     ASSERT_TRUE(createProjected.IsOk()) << createProjected.GetError().Message();
     EXPECT_EQ(createProjected.Unwrap().toolbox.selectedTool, SceneTool::Create);
     EXPECT_TRUE(createProjected.Unwrap().toolbox.contextDeckControlsEnabled);
     EXPECT_FALSE(createProjected.Unwrap().toolbox.contextDeckOpen);
     const auto* createDeck = std::get_if<SceneCreateDeckModel>(
-        &createProjected.Unwrap().toolbox.contextDecks[SceneToolIndex(SceneTool::Create)]
-             .content);
+        &createProjected.Unwrap().toolbox.contextDecks[SceneToolIndex(SceneTool::Create)].content);
     ASSERT_NE(createDeck, nullptr);
     EXPECT_EQ(createDeck->type, 0U);
     EXPECT_TRUE(SurfaceIsReady(createDeck->capabilities.types[0]));
@@ -383,14 +374,13 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
         DispatchToolboxIntents(state, collapseDeck, sceneEdit_, SceneTool::Create);
     EXPECT_TRUE(collapseResult.IsErr());
     EXPECT_EQ(collapseResult.GetError().Code(), duct::ErrorCode::InvalidState);
-    const std::array<ToolboxIntent, 1> reopenDeck{
-        SetToolboxContextDeckOpenIntent{true}};
+    const std::array<ToolboxIntent, 1> reopenDeck{SetToolboxContextDeckOpenIntent{true}};
     auto reopenResult = DispatchToolboxIntents(state, reopenDeck, sceneEdit_, std::nullopt);
     EXPECT_TRUE(reopenResult.IsErr());
     EXPECT_EQ(reopenResult.GetError().Code(), duct::ErrorCode::InvalidState);
 
-    const std::array<ToolboxIntent, 1> deckIntentWithoutProvenance{SceneContextDeckIntent{
-        ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
+    const std::array<ToolboxIntent, 1> deckIntentWithoutProvenance{
+        SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
     auto orphanResult =
         DispatchToolboxIntents(state, deckIntentWithoutProvenance, sceneEdit_, std::nullopt);
     EXPECT_TRUE(orphanResult.IsErr());
@@ -398,8 +388,8 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
 
     const std::array<ToolboxIntent, 1> unsupportedDeckControl{SceneContextDeckIntent{
         SetSceneContextDeckOptionIntent{SceneContextDeckOption::GridSnap, true}}};
-    auto unsupportedControlResult = DispatchToolboxIntents(
-        state, unsupportedDeckControl, sceneEdit_, SceneTool::Create);
+    auto unsupportedControlResult =
+        DispatchToolboxIntents(state, unsupportedDeckControl, sceneEdit_, SceneTool::Create);
     EXPECT_TRUE(unsupportedControlResult.IsErr());
     EXPECT_EQ(unsupportedControlResult.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -410,50 +400,44 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
 
 TEST_F(EditorScenePanelIntegration, ContextDeckSectionTogglePersistsAcrossProjection) {
     SceneControlsUiState state;
-    const std::array<ToolboxIntent, 1> toggleHelp{SceneContextDeckIntent{
-        ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
-    ASSERT_TRUE(
-        DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
+    const std::array<ToolboxIntent, 1> toggleHelp{
+        SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_FALSE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
 
-    auto reprojected =
-        ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
     EXPECT_FALSE(
         reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
 
-    ASSERT_TRUE(
-        DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
+    ASSERT_TRUE(DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_TRUE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
 }
 
 TEST_F(EditorScenePanelIntegration, ContextDeckScrollPersistsAcrossProjection) {
     SceneControlsUiState state;
-    const std::array<ToolboxIntent, 1> scroll{SceneContextDeckIntent{
-        SetSceneContextDeckScrollIntent{18.0F}}};
-    ASSERT_TRUE(
-        DispatchToolboxIntents(state, scroll, sceneEdit_, SceneTool::Create).IsOk());
+    const std::array<ToolboxIntent, 1> scroll{
+        SceneContextDeckIntent{SetSceneContextDeckScrollIntent{18.0F}}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, scroll, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_FLOAT_EQ(state.contextDecks[kCreateDeckIndex].scrollOffset, 18.0F);
 
-    auto reprojected =
-        ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
-    EXPECT_FLOAT_EQ(reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].scrollOffset, 18.0F);
+    EXPECT_FLOAT_EQ(reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].scrollOffset,
+                    18.0F);
 }
 
 TEST_F(EditorScenePanelIntegration, ContextDeckViewStateIsIsolatedPerTool) {
     SceneControlsUiState state;
-    const std::array<ToolboxIntent, 1> toggleHelp{SceneContextDeckIntent{
-        ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
-    ASSERT_TRUE(
-        DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
+    const std::array<ToolboxIntent, 1> toggleHelp{
+        SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_FALSE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
     EXPECT_TRUE(state.contextDecks[kSelectDeckIndex].sections[kHelpSectionIndex]);
 
-    const std::array<ToolboxIntent, 1> scroll{SceneContextDeckIntent{
-        SetSceneContextDeckScrollIntent{12.0F}}};
-    ASSERT_TRUE(
-        DispatchToolboxIntents(state, scroll, sceneEdit_, SceneTool::Select).IsOk());
+    const std::array<ToolboxIntent, 1> scroll{
+        SceneContextDeckIntent{SetSceneContextDeckScrollIntent{12.0F}}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, scroll, sceneEdit_, SceneTool::Select).IsOk());
     EXPECT_FLOAT_EQ(state.contextDecks[kSelectDeckIndex].scrollOffset, 12.0F);
     EXPECT_FLOAT_EQ(state.contextDecks[kCreateDeckIndex].scrollOffset, 0.0F);
 }
@@ -464,13 +448,11 @@ TEST_F(EditorScenePanelIntegration, FailedToolboxBatchCommitsNeitherToolNorViewS
     SceneControlsUiState state;
     const std::array<ToolboxIntent, 3> mixedBatch{
         SelectToolboxToolIntent{.tool = SceneTool::Move},
+        SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}},
         SceneContextDeckIntent{
-            ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}},
-        SceneContextDeckIntent{SetSceneContextDeckOptionIntent{
-            SceneContextDeckOption::GridSnap, true}},
+            SetSceneContextDeckOptionIntent{SceneContextDeckOption::GridSnap, true}},
     };
-    auto failed =
-        DispatchToolboxIntents(state, mixedBatch, sceneEdit_, SceneTool::Create);
+    auto failed = DispatchToolboxIntents(state, mixedBatch, sceneEdit_, SceneTool::Create);
     EXPECT_TRUE(failed.IsErr());
     EXPECT_EQ(tools_.ActiveToolName(), "create");
     EXPECT_TRUE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);

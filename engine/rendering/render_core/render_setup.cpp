@@ -4,13 +4,12 @@
 
 namespace duct::render {
 
-auto ValidateSetupDesc(const SetupDesc& desc,
-                             const std::vector<Capability>& available)
+auto ValidateSetupDesc(const SetupDesc& desc, const std::vector<Capability>& available)
     -> Result<SetupValidationReport> {
     if (!IsValid(desc.pipelineId)) {
-        return Result<SetupValidationReport>::Err(
-            ErrorCode::InvalidData, "RenderSetupDesc: pipelineId must be non-empty",
-            duct::ErrorSubsystem::Rendering);
+        return Result<SetupValidationReport>::Err(ErrorCode::InvalidData,
+                                                  "RenderSetupDesc: pipelineId must be non-empty",
+                                                  duct::ErrorSubsystem::Rendering);
     }
     if (auto configResult = ValidateFramesInFlightConfig(desc.framesInFlight);
         configResult.IsErr()) {

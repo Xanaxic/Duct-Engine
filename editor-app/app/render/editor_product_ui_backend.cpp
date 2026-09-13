@@ -25,9 +25,8 @@ namespace {
 } // namespace
 
 auto ConfigureProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backendDesc,
-                                                const app::EngineContext& engine,
-                                                const ProductUiBackendOptions& options)
-    -> Result<void> {
+                                          const app::EngineContext& engine,
+                                          const ProductUiBackendOptions& options) -> Result<void> {
     backendDesc.multiViewportPolicy = options.multiViewportPolicy;
     if (options.multiViewportPolicy == imgui_backend::MultiViewportPolicy::Disabled) {
         return Result<void>::Ok();
@@ -67,11 +66,10 @@ auto ConfigureProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backe
     return Result<void>::Ok();
 }
 
-auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
-                                      app::EngineContext& engine, std::uint32_t framesInFlight,
-                                      std::string_view shaderDir, std::string_view ownerName,
-                                      const ProductUiBackendOptions& options,
-                                      const ui_runtime::ScaleEnvironment& scale)
+auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine,
+                                std::uint32_t framesInFlight, std::string_view shaderDir,
+                                std::string_view ownerName, const ProductUiBackendOptions& options,
+                                const ui_runtime::ScaleEnvironment& scale)
     -> Result<ProductUiBackendInitResult> {
     if (engine.window == nullptr || engine.rhiDevice == nullptr || engine.vfs == nullptr) {
         return Result<ProductUiBackendInitResult>::Err(
@@ -81,9 +79,9 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
 
     if (framesInFlight == 0) {
-        return Result<ProductUiBackendInitResult>::Err(
-            ErrorCode::InvalidData, Prefix(ownerName, "has zero framesInFlight"),
-            duct::ErrorSubsystem::Editor);
+        return Result<ProductUiBackendInitResult>::Err(ErrorCode::InvalidData,
+                                                       Prefix(ownerName, "has zero framesInFlight"),
+                                                       duct::ErrorSubsystem::Editor);
     }
 
     auto targetInfoResult =
@@ -101,7 +99,7 @@ auto InitializeProductUiBackend(imgui_backend::ImGuiBackend& imgui,
     }
 
     auto fontAssets = imgui_backend::BuildGraphiteFontAssets(*engine.vfs, scale.userScale,
-                                                                 scale.framebufferScale);
+                                                             scale.framebufferScale);
     if (fontAssets.IsErr()) {
         return Result<ProductUiBackendInitResult>::Err(std::move(fontAssets).TakeError());
     }

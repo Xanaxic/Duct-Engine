@@ -22,8 +22,8 @@ using duct::math::kPi;
 using duct::math::Quat;
 using duct::tests::scene::AddTransformDirty;
 
-[[nodiscard]] auto AddLocalToWorld(duct::ecs::World& world,
-                                   duct::ecs::EntityHandle entity) -> bool {
+[[nodiscard]] auto AddLocalToWorld(duct::ecs::World& world, duct::ecs::EntityHandle entity)
+    -> bool {
     return world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk();
 }
 

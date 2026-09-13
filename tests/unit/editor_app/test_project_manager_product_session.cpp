@@ -67,8 +67,8 @@ class RecordingWorkspaceTransition final
 
 auto CreateIndexedProject(duct::tests::TempDir& temp, const std::filesystem::path& indexPath)
     -> duct::config::Project {
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "IndexedProject",
             .targetParentDir = temp.Path(),
         });
@@ -248,8 +248,8 @@ TEST(ProjectManagerProductSession, BrowseDialogReturnsOwnedLocationEffect) {
 
 TEST(ProjectManagerProductSession, ImportDialogCompletionRebuildsContentWithoutSuccessModal) {
     auto temp = duct::tests::TempDir::Create("project_manager_product_session_import").Unwrap();
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "ImportedProject",
             .targetParentDir = temp.Path(),
         });
@@ -277,8 +277,8 @@ TEST(ProjectManagerProductSession, ImportDialogCompletionRebuildsContentWithoutS
 TEST(ProjectManagerProductSession, ImportIndexSaveWarningRemainsVisible) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_import_warning").Unwrap();
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "ImportedProject",
             .targetParentDir = temp.Path(),
         });
@@ -310,8 +310,8 @@ TEST(ProjectManagerProductSession, ImportIndexSaveWarningRemainsVisible) {
 
 TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics) {
     auto temp = duct::tests::TempDir::Create("project_manager_product_session_scan").Unwrap();
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "ScannedProject",
             .targetParentDir = temp.Path(),
         });
@@ -346,8 +346,8 @@ TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics
 TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_scan_success").Unwrap();
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "ScannedProject",
             .targetParentDir = temp.Path(),
         });
@@ -377,8 +377,8 @@ TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) 
 TEST(ProjectManagerProductSession, CancelledQueuedScanNeverStartsOrMutatesIndex) {
     auto temp =
         duct::tests::TempDir::Create("project_manager_product_session_scan_cancel").Unwrap();
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "ShouldNotImport",
             .targetParentDir = temp.Path(),
         });
@@ -416,13 +416,13 @@ TEST(ProjectManagerProductSession, NewQueuedScanSupersedesPreviousFolderSelectio
     const auto secondRoot = temp.Path() / "second";
     std::filesystem::create_directories(firstRoot);
     std::filesystem::create_directories(secondRoot);
-    auto first = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto first =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "FirstProject",
             .targetParentDir = firstRoot,
         });
-    auto second = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto second =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "SecondProject",
             .targetParentDir = secondRoot,
         });
@@ -461,13 +461,13 @@ TEST(ProjectManagerProductSession, CompletedStaleGenerationNeverCommitsBeforeLat
     const auto secondRoot = temp.Path() / "second";
     std::filesystem::create_directories(firstRoot);
     std::filesystem::create_directories(secondRoot);
-    auto first = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto first =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "StaleProject",
             .targetParentDir = firstRoot,
         });
-    auto second = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto second =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "LatestProject",
             .targetParentDir = secondRoot,
         });

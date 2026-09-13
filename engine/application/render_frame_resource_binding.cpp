@@ -14,8 +14,7 @@ namespace {
 
 } // namespace
 
-auto ValidateFrameResourceBinding(const FrameResourceBindingDesc& desc)
-    -> Result<void> {
+auto ValidateFrameResourceBinding(const FrameResourceBindingDesc& desc) -> Result<void> {
     const auto owner = OwnerName(desc);
     if (desc.activeToken == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,

@@ -36,8 +36,7 @@ struct ProjectIndex {
     std::vector<ProjectIndexEntry> entries;
 };
 
-[[nodiscard]] auto LoadProjectIndex(const std::filesystem::path& path)
-    -> Result<ProjectIndex>;
+[[nodiscard]] auto LoadProjectIndex(const std::filesystem::path& path) -> Result<ProjectIndex>;
 [[nodiscard]] auto SaveProjectIndexAtomic(const ProjectIndex& index,
                                           const std::filesystem::path& path) -> Result<void>;
 
@@ -46,10 +45,9 @@ struct ProjectIndex {
 [[nodiscard]] auto RemoveProjectIndexEntry(ProjectIndex& index, core::ProjectId projectId)
     -> Result<void>;
 [[nodiscard]] auto SetProjectIndexEntryState(ProjectIndex& index, core::ProjectId projectId,
-                                             ProjectIndexEntryState state,
-                                             std::string diagnostic) -> Result<void>;
-[[nodiscard]] auto MarkProjectIndexEntryMissing(ProjectIndex& index,
-                                                core::ProjectId projectId, std::string diagnostic)
+                                             ProjectIndexEntryState state, std::string diagnostic)
     -> Result<void>;
+[[nodiscard]] auto MarkProjectIndexEntryMissing(ProjectIndex& index, core::ProjectId projectId,
+                                                std::string diagnostic) -> Result<void>;
 
 } // namespace duct::editor_project

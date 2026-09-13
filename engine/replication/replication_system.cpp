@@ -15,8 +15,7 @@ namespace {
 constexpr networking::ConnectionId kLoopbackPeer{1};
 constexpr networking::ChannelId kReplicationChannel{0};
 
-[[nodiscard]] auto ValidateTransformOnlySystemSchema(const Schema& schema)
-    -> Result<void> {
+[[nodiscard]] auto ValidateTransformOnlySystemSchema(const Schema& schema) -> Result<void> {
     if (schema.Components().empty()) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -35,11 +34,9 @@ constexpr networking::ChannelId kReplicationChannel{0};
 }
 } // namespace
 
-CaptureSystem::CaptureSystem(ecs::World& world,
-                                                   const Schema& schema,
-                                                   const ComponentSet& componentSet,
-                                                   const IdMap& idMap,
-                                                   networking::LoopbackTransport& transport)
+CaptureSystem::CaptureSystem(ecs::World& world, const Schema& schema,
+                             const ComponentSet& componentSet, const IdMap& idMap,
+                             networking::LoopbackTransport& transport)
     : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 
@@ -88,10 +85,8 @@ auto CaptureSystem::LastError() const -> Result<void> {
     return lastError_;
 }
 
-ApplySystem::ApplySystem(ecs::World& world, const Schema& schema,
-                                               const ComponentSet& componentSet,
-                                               const IdMap& idMap,
-                                               networking::LoopbackTransport& transport)
+ApplySystem::ApplySystem(ecs::World& world, const Schema& schema, const ComponentSet& componentSet,
+                         const IdMap& idMap, networking::LoopbackTransport& transport)
     : ecs::System(world), schema_(&schema), componentSet_(&componentSet), idMap_(&idMap),
       transport_(&transport) {}
 

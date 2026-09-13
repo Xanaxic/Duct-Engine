@@ -12,13 +12,11 @@
 namespace duct::startup_presentation::detail {
 
 [[nodiscard]] auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void>;
-[[nodiscard]] auto ValidateSplashSnapshot(const SplashSnapshot& snapshot)
-    -> Result<void>;
+[[nodiscard]] auto ValidateSplashSnapshot(const SplashSnapshot& snapshot) -> Result<void>;
 // Exact rational comparison without overflow; callers must validate non-zero denominators.
-[[nodiscard]] auto CompareProgress(std::uint64_t leftNumerator,
-                                          std::uint64_t leftDenominator,
-                                          std::uint64_t rightNumerator,
-                                          std::uint64_t rightDenominator) noexcept -> int;
+[[nodiscard]] auto CompareProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
+                                   std::uint64_t rightNumerator,
+                                   std::uint64_t rightDenominator) noexcept -> int;
 
 // One owned producer publishes immutable visual snapshots; the native window thread consumes only
 // the newest pending value. Sequence and rational progress remain monotonic across consumed slots.
@@ -103,10 +101,9 @@ class StartupWindowTestAccess final {
                  std::shared_ptr<IStartupWindowEventSink> eventSink = nullptr)
         -> Result<StartupWindow>;
     [[nodiscard]] static auto CreateWithInitializationFailure(SplashSpec spec,
-                                                              SplashSnapshot snapshot,
-                                                              Error error) -> Result<StartupWindow>;
-    [[nodiscard]] static auto CreateWithInitialDpi(SplashSpec spec,
-                                                   SplashSnapshot snapshot,
+                                                              SplashSnapshot snapshot, Error error)
+        -> Result<StartupWindow>;
+    [[nodiscard]] static auto CreateWithInitialDpi(SplashSpec spec, SplashSnapshot snapshot,
                                                    std::uint32_t dpi) -> Result<StartupWindow>;
     [[nodiscard]] static auto CurrentPhysicalLayout(StartupWindow& window)
         -> Result<PhysicalLayout>;
@@ -127,8 +124,7 @@ class StartupWindowTestAccess final {
                                                           std::int32_t windowLeft,
                                                           std::int32_t windowTop) -> Result<void>;
     [[nodiscard]] static auto RequestDpiChangeForTest(StartupWindow& window, std::uint32_t dpi,
-                                                      MonitorWorkArea workArea)
-        -> Result<void>;
+                                                      MonitorWorkArea workArea) -> Result<void>;
     [[nodiscard]] static auto ProbeResponsive(StartupWindow& window,
                                               std::chrono::milliseconds timeout) -> Result<void>;
     [[nodiscard]] static auto RequestUserClose(StartupWindow& window) -> Result<void>;

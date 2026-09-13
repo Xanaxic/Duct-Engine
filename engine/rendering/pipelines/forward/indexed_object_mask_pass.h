@@ -89,7 +89,8 @@ class IndexedObjectMaskPass final {
 
     [[nodiscard]] auto Build(const IndexedObjectMaskBuildDesc& desc)
         -> Result<render::ObjectMaskBindings>;
-    [[nodiscard]] auto FrameDiagnostics() const noexcept -> const render::ObjectMaskFrameDiagnostics&;
+    [[nodiscard]] auto FrameDiagnostics() const noexcept
+        -> const render::ObjectMaskFrameDiagnostics&;
     void ClearPublishedBindings() noexcept;
     void Shutdown() noexcept;
 

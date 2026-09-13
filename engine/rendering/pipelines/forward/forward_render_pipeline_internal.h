@@ -72,12 +72,10 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
 
     [[nodiscard]] auto BeginFrame(const render::FrameBeginContext& context)
         -> Result<void> override;
-    [[nodiscard]] auto Extract(const render::ExtractContext& context)
-        -> Result<void> override;
+    [[nodiscard]] auto Extract(const render::ExtractContext& context) -> Result<void> override;
     [[nodiscard]] auto BuildGraph(const render::GraphBuildContext& context)
         -> Result<void> override;
-    [[nodiscard]] auto EndFrame(const render::FrameEndContext& context)
-        -> Result<void> override;
+    [[nodiscard]] auto EndFrame(const render::FrameEndContext& context) -> Result<void> override;
 
     void
     SetFrameResourceContext(std::optional<rhi::FrameResourceContext> context) noexcept override;
@@ -120,16 +118,14 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context) -> Result<void>;
-    [[nodiscard]] auto
-    PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
+    [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
         -> Result<void>;
     void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;
 
     DeviceServices device_{};
     const scene_renderer::RenderSceneSource* sceneSource_ = nullptr;
-    EnvironmentPolicy environmentPolicy_ =
-        EnvironmentPolicy::RequireActiveEnvironment;
+    EnvironmentPolicy environmentPolicy_ = EnvironmentPolicy::RequireActiveEnvironment;
     bool preserveSceneDepth_ = false;
     std::unique_ptr<MaterialBindings> materialBindings_;
     std::unique_ptr<Environment> environment_;

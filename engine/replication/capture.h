@@ -15,10 +15,8 @@ namespace duct::replication {
 /// The returned payload is not encoded yet. Each entity/component/property block
 /// is derived from Schema and ComponentSet; no component
 /// type is hardcoded here.
-[[nodiscard]] auto CaptureSnapshot(const ecs::World& world,
-                                   const Schema& schema,
-                                   const ComponentSet& componentSet,
-                                   const IdMap& idMap,
+[[nodiscard]] auto CaptureSnapshot(const ecs::World& world, const Schema& schema,
+                                   const ComponentSet& componentSet, const IdMap& idMap,
                                    networking::NetworkTick tick) -> Result<SnapshotPayload>;
 
 } // namespace duct::replication

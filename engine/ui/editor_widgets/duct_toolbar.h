@@ -66,12 +66,11 @@ struct ToolbarItemResult {
 /// Draws one catalog Toolbar chrome region. Asset, Console/Output, Global, and Context retain
 /// their registered regional pixels; action semantics and product layout remain in the caller.
 [[nodiscard]] auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas,
-                               const ToolbarDesc& desc) -> Result<ToolbarResult>;
+                           const ToolbarDesc& desc) -> Result<ToolbarResult>;
 
 /// Draws one standard toolbar item with the registered Global or Context regional pixels. Product
 /// state remains with the caller; this recipe only owns canvas interaction and chrome.
 [[nodiscard]] auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas,
-                                   const ToolbarItemDesc& desc)
-    -> Result<ToolbarItemResult>;
+                               const ToolbarItemDesc& desc) -> Result<ToolbarItemResult>;
 
 } // namespace duct::editor_widgets

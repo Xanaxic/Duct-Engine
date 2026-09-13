@@ -11,8 +11,7 @@
 namespace duct::resource {
 
 namespace detail {
-template <typename>
-inline constexpr bool kAlwaysFalse = false;
+template <typename> inline constexpr bool kAlwaysFalse = false;
 } // namespace detail
 
 /// Resource type hash — delegates to shared L1 FNV-1a implementation.
@@ -23,7 +22,8 @@ inline constexpr auto TypeHash(std::string_view name) noexcept -> std::uint64_t 
 }
 
 template <typename T> struct Traits {
-    static_assert(detail::kAlwaysFalse<T>,
+    static_assert(
+        detail::kAlwaysFalse<T>,
         "ResourceTraits<T> must be specialized with DUCT_RESOURCE_TRAITS(Type, \"Name\").");
 };
 

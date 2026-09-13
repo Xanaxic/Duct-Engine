@@ -90,7 +90,6 @@ class HierarchyProjection final {
     hierarchy::Model model_{};
 };
 
-[[nodiscard]] auto ValidateHierarchyUiState(const HierarchyUiState& state)
-    -> Result<void>;
+[[nodiscard]] auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void>;
 
 } // namespace duct::editor

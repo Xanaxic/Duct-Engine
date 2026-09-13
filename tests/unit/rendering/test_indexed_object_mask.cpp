@@ -38,8 +38,8 @@ namespace {
     };
 }
 
-[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder,
-                                std::string_view name) -> bool {
+[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder, std::string_view name)
+    -> bool {
     for (const auto& declaration : builder.GetDeclarations()) {
         if (declaration.name == name) {
             return true;

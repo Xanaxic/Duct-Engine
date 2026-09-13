@@ -183,8 +183,7 @@ struct ChromeColors {
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind != ButtonKind::WorkspaceEmpty && !dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Button requires finite ordered geometry",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind == ButtonKind::WorkspaceEmpty && !dgui::IsFiniteRect(desc.rect)) {
@@ -197,8 +196,7 @@ struct ChromeColors {
                                  ErrorSubsystem::Editor);
     }
     if (!AssetTreatmentInRange(desc.assetTreatment)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Button asset treatment is out of range",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button asset treatment is out of range",
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind != ButtonKind::AssetToolbar &&
@@ -220,8 +218,7 @@ struct ChromeColors {
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
         desc.scale.Value() > 8.0F) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Button requires a positive finite scale",
+        return Result<void>::Err(ErrorCode::InvalidData, "Button requires a positive finite scale",
                                  ErrorSubsystem::Editor);
     }
     if (desc.presentation != ButtonPresentation::Icon && desc.label.empty()) {
@@ -250,15 +247,13 @@ struct ChromeColors {
     DUCT_TRY_ASSIGN(auto control, ResolveColor(context, ui_theme::ColorRole::SurfaceControl));
     DUCT_TRY_ASSIGN(auto controlHover,
                     ResolveColor(context, ui_theme::ColorRole::SurfaceControlHover));
-    DUCT_TRY_ASSIGN(auto controlActive,
-                    ResolveColor(context, ui_theme::ColorRole::SurfaceActive));
+    DUCT_TRY_ASSIGN(auto controlActive, ResolveColor(context, ui_theme::ColorRole::SurfaceActive));
     DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
     DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::ColorRole::BorderStrong));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
-    DUCT_TRY_ASSIGN(auto textSecondary,
-                    ResolveColor(context, ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(context, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto muted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
     DUCT_TRY_ASSIGN(auto textOnAccent, ResolveColor(context, ui_theme::ColorRole::TextOnAccent));
     DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
@@ -398,7 +393,7 @@ struct ChromeColors {
     };
     chrome.icon = desc.disabled ? chrome.foreground
                                 : (desc.iconTone == ButtonIconTone::Accent ? style.accentHigh
-                                                                               : chrome.foreground);
+                                                                           : chrome.foreground);
     return chrome;
 }
 
@@ -424,8 +419,7 @@ struct ChromeColors {
     return chrome;
 }
 
-[[nodiscard]] auto WorkspaceEmptyChrome(const ButtonDesc& desc,
-                                        const dgui::InteractionResult& hit,
+[[nodiscard]] auto WorkspaceEmptyChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                         const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     const dgui::Color foreground = desc.disabled ? style.muted : style.text;
     return {
@@ -437,8 +431,7 @@ struct ChromeColors {
     };
 }
 
-[[nodiscard]] auto ModalCloseChrome(const ButtonDesc& desc,
-                                    const dgui::InteractionResult& hit,
+[[nodiscard]] auto ModalCloseChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                     const ResolvedButtonStyle& style) noexcept -> ChromeColors {
     const dgui::Color foreground = hit.hovered ? style.text : style.textSecondary;
     return {
@@ -507,8 +500,7 @@ struct ContentPlacement {
     dgui::Vec2 text{};
 };
 
-[[nodiscard]] auto PlaceProjectManagerContent(const ButtonDesc& desc,
-                                              const dgui::Vec2& labelSize)
+[[nodiscard]] auto PlaceProjectManagerContent(const ButtonDesc& desc, const dgui::Vec2& labelSize)
     -> ContentPlacement {
     ContentPlacement placed{};
     const float width = desc.rect.Width();
@@ -540,9 +532,8 @@ struct ContentPlacement {
         placed.icon = {.min = {.x = iconX, .y = iconY},
                        .max = {.x = iconX + iconSize, .y = iconY + iconSize}};
     }
-    const bool shiftText =
-        !HasIcon(desc) && (desc.kind == ButtonKind::ProjectManagerModalFooter ||
-                           desc.semantics.role == ActionRole::Utility);
+    const bool shiftText = !HasIcon(desc) && (desc.kind == ButtonKind::ProjectManagerModalFooter ||
+                                              desc.semantics.role == ActionRole::Utility);
     placed.text = {.x = textX,
                    .y = desc.rect.min.y + (height - labelSize.y) * 0.5F -
                         (shiftText ? Scale(desc, 1.0F) : 0.0F)};
@@ -629,8 +620,8 @@ struct ContentPlacement {
 
 } // namespace
 
-auto Button(const dgui::Context& context, dgui::Canvas& canvas,
-                const ButtonDesc& desc) -> Result<ButtonResult> {
+auto Button(const dgui::Context& context, dgui::Canvas& canvas, const ButtonDesc& desc)
+    -> Result<ButtonResult> {
     DUCT_TRY(ValidateDesc(desc));
     if (desc.kind == ButtonKind::WorkspaceEmpty &&
         (desc.rect.Width() <= 0.0F || desc.rect.Height() <= 0.0F)) {

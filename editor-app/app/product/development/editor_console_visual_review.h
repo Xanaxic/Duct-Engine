@@ -16,10 +16,8 @@ class ConsoleVisualReview final {
   public:
     [[nodiscard]] static auto Create() -> Result<ConsoleVisualReview>;
 
-    [[nodiscard]] auto BuildTranscriptModel() const
-        -> std::vector<ConsoleTranscriptEntryModel>;
-    [[nodiscard]] auto
-    Model(std::span<const ConsoleTranscriptEntryModel> transcript) const noexcept
+    [[nodiscard]] auto BuildTranscriptModel() const -> std::vector<ConsoleTranscriptEntryModel>;
+    [[nodiscard]] auto Model(std::span<const ConsoleTranscriptEntryModel> transcript) const noexcept
         -> ConsoleModel;
     [[nodiscard]] auto Apply(std::span<const ConsoleIntent> intents) -> Result<void>;
 

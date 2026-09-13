@@ -19,8 +19,7 @@ struct WorkspaceTabId {
     std::uint64_t value = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
-    friend constexpr auto operator==(WorkspaceTabId, WorkspaceTabId) noexcept
-        -> bool = default;
+    friend constexpr auto operator==(WorkspaceTabId, WorkspaceTabId) noexcept -> bool = default;
 };
 
 struct WorkspaceTabItemDesc {
@@ -110,7 +109,7 @@ struct WorkspaceTabStripResult {
     -> std::vector<WorkspaceTabContextActionDesc>;
 
 [[nodiscard]] auto WorkspaceTabStrip(const dgui::Context& context, dgui::Canvas& canvas,
-                                         const WorkspaceTabStripDesc& desc)
+                                     const WorkspaceTabStripDesc& desc)
     -> Result<WorkspaceTabStripResult>;
 
 } // namespace duct::editor_widgets

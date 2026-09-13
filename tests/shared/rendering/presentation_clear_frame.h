@@ -218,10 +218,9 @@ SubmitActivePresentationClearFrame(duct::rhi::Device& device,
         device.SubmitAndPresent(std::move(active.batch), *commandList));
 }
 
-[[nodiscard]] inline auto SubmitPresentationClearFrame(duct::rhi::Device& device,
-                                                       duct::rhi::PresentationTargetHandle target,
-                                                       const duct::rhi::ClearColor& color,
-                                                       bool* frameStarted = nullptr)
+[[nodiscard]] inline auto
+SubmitPresentationClearFrame(duct::rhi::Device& device, duct::rhi::PresentationTargetHandle target,
+                             const duct::rhi::ClearColor& color, bool* frameStarted = nullptr)
     -> duct::Result<void> {
     if (frameStarted != nullptr) {
         *frameStarted = false;

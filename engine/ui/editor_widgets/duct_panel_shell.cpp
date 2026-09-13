@@ -38,8 +38,7 @@ struct ResolvedHeaderStyle {
 
 [[nodiscard]] auto ValidateDesc(const PanelHeaderDesc& desc) -> Result<void> {
     if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PanelHeader requires a stable control id",
+        return Result<void>::Err(ErrorCode::InvalidData, "PanelHeader requires a stable control id",
                                  ErrorSubsystem::Editor);
     }
     if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
@@ -47,8 +46,7 @@ struct ResolvedHeaderStyle {
                                  "PanelHeader requires finite ordered geometry",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != PanelHeaderKind::Inspector &&
-        desc.kind != PanelHeaderKind::Workspace) {
+    if (desc.kind != PanelHeaderKind::Inspector && desc.kind != PanelHeaderKind::Workspace) {
         return Result<void>::Err(ErrorCode::InvalidData, "PanelHeader kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -59,8 +57,7 @@ struct ResolvedHeaderStyle {
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind == PanelHeaderKind::Inspector && desc.title.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "PanelHeader Inspector requires a title",
+        return Result<void>::Err(ErrorCode::InvalidData, "PanelHeader Inspector requires a title",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -113,7 +110,7 @@ struct ResolvedHeaderStyle {
 } // namespace
 
 auto DrawHeaderDropShadow(const dgui::Context& context, dgui::Canvas& canvas,
-                              const HeaderDropShadowDesc& desc) -> Result<void> {
+                          const HeaderDropShadowDesc& desc) -> Result<void> {
     DUCT_TRY(detail::ValidateContext(context, "DuctHeaderDropShadow"));
     if (!dgui::IsFiniteNonEmptyRect(desc.headerRect) || !std::isfinite(desc.scale.Value()) ||
         desc.scale.Value() <= 0.0F || desc.scale.Value() > 8.0F) {
@@ -132,8 +129,8 @@ auto DrawHeaderDropShadow(const dgui::Context& context, dgui::Canvas& canvas,
     return canvas.AddRectFilledMultiColor(rect.min, rect.max, near, near, transparent, transparent);
 }
 
-auto PanelHeader(const dgui::Context& context, dgui::Canvas& canvas,
-                     const PanelHeaderDesc& desc) -> Result<PanelHeaderResult> {
+auto PanelHeader(const dgui::Context& context, dgui::Canvas& canvas, const PanelHeaderDesc& desc)
+    -> Result<PanelHeaderResult> {
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY_ASSIGN(const auto style, ResolveStyle(context));
     DUCT_TRY(DrawChrome(canvas, desc, style));
@@ -141,8 +138,7 @@ auto PanelHeader(const dgui::Context& context, dgui::Canvas& canvas,
     if (desc.kind == PanelHeaderKind::Inspector) {
         DUCT_TRY(DrawMore(canvas, desc, style));
     }
-    DUCT_TRY(
-        DrawHeaderDropShadow(context, canvas, {.headerRect = desc.rect, .scale = desc.scale}));
+    DUCT_TRY(DrawHeaderDropShadow(context, canvas, {.headerRect = desc.rect, .scale = desc.scale}));
     return Result<PanelHeaderResult>::Ok({});
 }
 

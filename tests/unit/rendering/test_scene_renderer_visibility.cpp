@@ -28,8 +28,8 @@ namespace {
 
 using duct::math::float3;
 using duct::resource::MeshResource;
-using duct::resource::Traits;
 using duct::resource::StaticMeshVertex;
+using duct::resource::Traits;
 using duct::tests::scene::AddTransformDirty;
 
 [[nodiscard]] auto MakeSingleSubmeshMesh() -> MeshResource {

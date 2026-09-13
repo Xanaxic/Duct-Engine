@@ -26,14 +26,12 @@ struct PresentationRetirementId {
     std::uint64_t value = 0;
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value != 0; }
-    constexpr auto operator==(const PresentationRetirementId&) const noexcept
-        -> bool = default;
+    constexpr auto operator==(const PresentationRetirementId&) const noexcept -> bool = default;
 };
 
 struct PresentationRetirementRequest {
     GpuProgressValue lastGpuProgress{};
-    WsiRetirementMode wsiMode =
-        WsiRetirementMode::AlreadyComplete;
+    WsiRetirementMode wsiMode = WsiRetirementMode::AlreadyComplete;
     // Opaque backend-owned identity, such as a Vulkan present id/fence sequence. It is mandatory
     // only for PollableCompletion and is never interpreted by the shared tracker.
     std::uint64_t wsiCompletionIdentity = 0;
@@ -69,12 +67,9 @@ class PresentationRetirementTracker {
     [[nodiscard]] static auto Create(std::uint32_t maxOutstandingRetirements)
         -> Result<PresentationRetirementTracker>;
 
-    PresentationRetirementTracker(
-        const PresentationRetirementTracker&) = delete;
-    auto operator=(const PresentationRetirementTracker&)
-        -> PresentationRetirementTracker& = delete;
-    PresentationRetirementTracker(
-        PresentationRetirementTracker&&) noexcept = default;
+    PresentationRetirementTracker(const PresentationRetirementTracker&) = delete;
+    auto operator=(const PresentationRetirementTracker&) -> PresentationRetirementTracker& = delete;
+    PresentationRetirementTracker(PresentationRetirementTracker&&) noexcept = default;
     auto operator=(PresentationRetirementTracker&&) noexcept
         -> PresentationRetirementTracker& = default;
 

@@ -41,8 +41,7 @@ auto CaptureSnapshot(const ecs::World& world, const Schema& schema,
                 if (copyResult.IsErr()) {
                     return Result<SnapshotPayload>::Err(std::move(copyResult).TakeError());
                 }
-                auto encodeResult =
-                    EncodeValue(payloadWriter, propertySchema.type, storage);
+                auto encodeResult = EncodeValue(payloadWriter, propertySchema.type, storage);
                 if (encodeResult.IsErr()) {
                     return Result<SnapshotPayload>::Err(std::move(encodeResult).TakeError());
                 }

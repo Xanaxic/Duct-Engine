@@ -45,8 +45,7 @@ struct DockSemanticNodeId {
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return value_ != 0; }
     [[nodiscard]] constexpr auto Value() const noexcept -> std::uint64_t { return value_; }
-    friend constexpr auto operator<=>(DockSemanticNodeId,
-                                      DockSemanticNodeId) noexcept = default;
+    friend constexpr auto operator<=>(DockSemanticNodeId, DockSemanticNodeId) noexcept = default;
 
   private:
     std::uint64_t value_ = 0;
@@ -149,8 +148,7 @@ struct DockPaneInsertion {
     DockPaneInsertionPlacement placement;
 };
 
-[[nodiscard]] auto ValidateDockTopology(const DockTopologySnapshot& snapshot)
-    -> Result<void>;
+[[nodiscard]] auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void>;
 [[nodiscard]] auto ClassifyDockHost(const DockTopologySnapshot& snapshot) noexcept
     -> DockHostClassification;
 [[nodiscard]] auto CanonicalizeDockTopology(const DockTopologySnapshot& snapshot)
@@ -179,8 +177,7 @@ template <> struct std::hash<duct::dgui::DockPaneId> {
 };
 
 template <> struct std::hash<duct::dgui::DockSemanticNodeId> {
-    [[nodiscard]] auto operator()(duct::dgui::DockSemanticNodeId id) const noexcept
-        -> std::size_t {
+    [[nodiscard]] auto operator()(duct::dgui::DockSemanticNodeId id) const noexcept -> std::size_t {
         return std::hash<std::uint64_t>{}(id.Value());
     }
 };

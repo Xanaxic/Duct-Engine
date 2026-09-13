@@ -54,8 +54,6 @@ struct ButtonResult {
     ButtonInteractionState interactionState = ButtonInteractionState::Idle;
 };
 
-[[nodiscard]] auto Button(const Context& ctx, const ButtonDesc& desc)
-    -> Result<ButtonResult>;
-[[nodiscard]] auto IconButton(const Context& ctx, const ButtonDesc& desc)
-    -> Result<ButtonResult>;
+[[nodiscard]] auto Button(const Context& ctx, const ButtonDesc& desc) -> Result<ButtonResult>;
+[[nodiscard]] auto IconButton(const Context& ctx, const ButtonDesc& desc) -> Result<ButtonResult>;
 } // namespace duct::dgui

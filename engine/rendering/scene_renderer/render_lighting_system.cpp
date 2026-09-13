@@ -32,8 +32,8 @@ auto RenderLightingSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
         .WritesResource<RenderLightingData>();
 }
 
-auto RenderLightingSystem::ShouldLogIssue(LoggedIssue issue,
-                                          std::uint32_t lightCount) noexcept -> bool {
+auto RenderLightingSystem::ShouldLogIssue(LoggedIssue issue, std::uint32_t lightCount) noexcept
+    -> bool {
     const bool changed =
         issue != lastLoggedIssue_ || lightCount != lastLoggedDirectionalLightCount_;
     lastLoggedIssue_ = issue;
@@ -125,8 +125,8 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     data.hasDirectionalLight = true;
-    data.status = clampedNegative ? RenderLightingStatus::InvalidLightData
-                                  : RenderLightingStatus::Valid;
+    data.status =
+        clampedNegative ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();
 
     if (clampedNegative) {

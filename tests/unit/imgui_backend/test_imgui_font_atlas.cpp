@@ -26,12 +26,12 @@
 
 namespace {
 
+using duct::imgui_backend::FontAssetDesc;
+using duct::imgui_backend::FontGlyphCoverage;
 using duct::imgui_backend::ImGuiContextOwner;
 using duct::imgui_backend::ImGuiFontAtlas;
 using duct::imgui_backend::ImGuiFontRegistry;
 using duct::imgui_backend::ImGuiIconAtlas;
-using duct::imgui_backend::FontAssetDesc;
-using duct::imgui_backend::FontGlyphCoverage;
 using duct::tests::rendering::MockDevice;
 
 auto RepoRoot() -> std::filesystem::path {
@@ -264,8 +264,7 @@ TEST(ImGuiFontRegistry, RebuiltFramebufferDensityKeepsLogicalTextMeasurable) {
     for (const float framebufferDensity : {1.5F, 1.0F}) {
         ImGuiContextOwner owner;
         ASSERT_TRUE(owner.Create().IsOk());
-        auto fonts =
-            duct::imgui_backend::BuildGraphiteFontAssets(vfs, 1.0F, framebufferDensity);
+        auto fonts = duct::imgui_backend::BuildGraphiteFontAssets(vfs, 1.0F, framebufferDensity);
         ASSERT_TRUE(fonts.IsOk()) << fonts.GetError().Message();
         ASSERT_TRUE(registry.AddFontAssets(owner.Get(), fonts.Unwrap()).IsOk());
 

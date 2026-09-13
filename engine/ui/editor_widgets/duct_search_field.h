@@ -41,7 +41,6 @@ struct SearchFieldResult {
 /// placeholder; Project Manager keeps filled rounded chrome. Console command input is not this
 /// family.
 [[nodiscard]] auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
-                                   const SearchFieldDesc& desc)
-    -> Result<SearchFieldResult>;
+                               const SearchFieldDesc& desc) -> Result<SearchFieldResult>;
 
 } // namespace duct::editor_widgets

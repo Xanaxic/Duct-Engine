@@ -136,8 +136,9 @@ class Device {
     // fake. Backends must reject this while a frame is in progress, because the current command
     // recording may already reference runtime-owned resources before submit/fence progress exists.
     // This is not a substitute for real last-use frame/submit progress.
-    [[nodiscard]] virtual auto IssueCompletedRetirementToken(
-        GpuQueueClass queue, const char* debugName) -> Result<GpuRetirementToken> = 0;
+    [[nodiscard]] virtual auto IssueCompletedRetirementToken(GpuQueueClass queue,
+                                                             const char* debugName)
+        -> Result<GpuRetirementToken> = 0;
     [[nodiscard]] virtual auto CaptureResourceLeakReport() const -> ResourceLeakReport {
         return {};
     }
@@ -295,8 +296,8 @@ class Device {
 
 // Canonical present-capable factory. Adapter enumeration is window-independent;
 // presentation support is queried separately for the adapter/window pair.
-auto CreateDevice(const Config& config, const AdapterInfo& adapter,
-                     const platform::Window& window) -> Result<DeviceCreateResult>;
+auto CreateDevice(const Config& config, const AdapterInfo& adapter, const platform::Window& window)
+    -> Result<DeviceCreateResult>;
 
 // Convenience overload: enumerate with config, select the default adapter for this window, then
 // delegate to the canonical adapter-explicit factory. Backends establish pre-device diagnostics

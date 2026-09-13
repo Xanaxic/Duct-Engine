@@ -62,8 +62,7 @@ class Context final {
   public:
     [[nodiscard]] auto IsActive() const noexcept -> bool;
     [[nodiscard]] auto ResolveColor(ui_theme::ColorRole role) const -> Result<Color>;
-    [[nodiscard]] auto ResolveFont(ui_theme::FontRole role) const
-        -> Result<ui_theme::FontBinding>;
+    [[nodiscard]] auto ResolveFont(ui_theme::FontRole role) const -> Result<ui_theme::FontBinding>;
     [[nodiscard]] auto ResolveMetric(ui_theme::MetricRole role) const -> Result<float>;
     [[nodiscard]] auto ValidateIconRole(ui_theme::EditorIconRole role) const -> Result<void>;
     [[nodiscard]] auto LayoutScale() const -> Result<ui_runtime::LayoutScale>;

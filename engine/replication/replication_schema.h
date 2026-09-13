@@ -40,22 +40,20 @@ struct ReplicatedComponentSchema {
 };
 
 class Schema {
-public:
+  public:
     Schema() = default;
     explicit Schema(std::vector<ReplicatedComponentSchema> components);
 
     [[nodiscard]] auto FindComponent(std::uint64_t typeHash) const
         -> const ReplicatedComponentSchema*;
-    [[nodiscard]] auto Components() const noexcept
-        -> std::span<const ReplicatedComponentSchema>;
+    [[nodiscard]] auto Components() const noexcept -> std::span<const ReplicatedComponentSchema>;
 
-private:
+  private:
     std::vector<ReplicatedComponentSchema> components_;
 };
 
 [[nodiscard]] auto BuildSchema(const core::TypeRegistry& typeRegistry,
-                                          const ComponentSet& componentSet)
-    -> Result<Schema>;
+                               const ComponentSet& componentSet) -> Result<Schema>;
 
 [[nodiscard]] auto ComputeSchemaHash(const ReplicatedComponentSchema& component)
     -> Result<std::uint64_t>;

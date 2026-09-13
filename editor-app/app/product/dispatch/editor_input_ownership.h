@@ -25,7 +25,7 @@ struct GizmoActivationFacts {
     -> std::vector<editor_framework::InputContext>;
 
 /// Applies the product-level navigation exclusion after the pane has resolved its local geometry.
-[[nodiscard]] auto
-ResolveGizmoActivationAllowed(const GizmoActivationFacts& facts) noexcept -> bool;
+[[nodiscard]] auto ResolveGizmoActivationAllowed(const GizmoActivationFacts& facts) noexcept
+    -> bool;
 
 } // namespace duct::editor

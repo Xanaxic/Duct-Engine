@@ -41,7 +41,7 @@ struct StructuredModalResult {
 /// Tiles header, body, and footer inside `modalRect`. Header must be tall enough for the catalog
 /// close action; body must remain a finite non-empty band.
 [[nodiscard]] auto ResolveStructuredModalRegions(dgui::Rect modalRect, float headerHeight,
-                                                     float footerHeight)
+                                                 float footerHeight)
     -> Result<StructuredModalRegions>;
 
 /// Resolves the catalog modal header geometry without drawing. The body, footer, and optional
@@ -52,7 +52,7 @@ struct StructuredModalResult {
 /// Draws the catalog structured modal shell. Product code retains popup lifecycle, Escape/Enter
 /// policy, form state, and close transaction ownership.
 [[nodiscard]] auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
-                                       const StructuredModalDesc& desc)
+                                   const StructuredModalDesc& desc)
     -> Result<StructuredModalResult>;
 
 } // namespace duct::editor_widgets

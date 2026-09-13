@@ -11,13 +11,13 @@ namespace duct::editor_widgets {
 auto Gizmo::Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult> {
     if (desc.canvas == nullptr) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                              "EditorGizmo::Draw: DGUI canvas is required",
-                                              duct::ErrorSubsystem::Editor);
+                                        "EditorGizmo::Draw: DGUI canvas is required",
+                                        duct::ErrorSubsystem::Editor);
     }
     if (desc.dguiContext == nullptr) {
         return Result<GizmoResult>::Err(ErrorCode::InvalidData,
-                                              "EditorGizmo::Draw: DGUI context is required",
-                                              duct::ErrorSubsystem::Editor);
+                                        "EditorGizmo::Draw: DGUI context is required",
+                                        duct::ErrorSubsystem::Editor);
     }
 
     auto result = dgui::DrawGizmo(
@@ -32,7 +32,7 @@ auto Gizmo::Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult> {
                 dgui::Rect{
                     .min = dgui::Vec2{.x = desc.viewportRect.x, .y = desc.viewportRect.y},
                     .max = dgui::Vec2{.x = desc.viewportRect.x + desc.viewportRect.width,
-                                          .y = desc.viewportRect.y + desc.viewportRect.height},
+                                      .y = desc.viewportRect.y + desc.viewportRect.height},
                 },
             .snapEnabled = desc.snapEnabled,
             .snapValue = desc.snapValue,

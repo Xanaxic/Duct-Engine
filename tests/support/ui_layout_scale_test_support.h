@@ -4,8 +4,8 @@
 
 namespace duct::test {
 
-[[nodiscard]] inline auto MakeLayoutScale(
-    ui_runtime::UserScale userScale = ui_runtime::UserScale::Percent100)
+[[nodiscard]] inline auto
+MakeLayoutScale(ui_runtime::UserScale userScale = ui_runtime::UserScale::Percent100)
     -> ui_runtime::LayoutScale {
     return ui_runtime::ResolveLayoutScale(userScale).Unwrap();
 }

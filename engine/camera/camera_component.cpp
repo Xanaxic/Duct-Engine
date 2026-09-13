@@ -35,9 +35,8 @@ DUCT_REFLECT_END()
 namespace duct::camera {
 
 auto RegisterReflection(duct::core::TypeRegistry& typeRegistry,
-                              duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
-                              duct::ecs::ComponentEditorRegistry& editorRegistry)
-    -> duct::Result<void> {
+                        duct::ecs::ComponentInspectorRegistry& inspectorRegistry,
+                        duct::ecs::ComponentEditorRegistry& editorRegistry) -> duct::Result<void> {
     // 1. Reflection metadata (component + ProjectionType enum). Idempotent: the
     //    macro returns Ok if the type is already registered with the same name.
     duct::serial::ReflectionRegistry reflection(typeRegistry);

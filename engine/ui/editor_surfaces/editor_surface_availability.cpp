@@ -70,8 +70,8 @@ auto ValidateSurfaceAvailability(SurfaceAvailability availability) -> Result<voi
                              ErrorSubsystem::Editor);
 }
 
-auto DrawUnavailableSurface(dgui::Canvas& canvas,
-                                  const UnavailableSurfaceDesc& desc) -> Result<void> {
+auto DrawUnavailableSurface(dgui::Canvas& canvas, const UnavailableSurfaceDesc& desc)
+    -> Result<void> {
     DUCT_TRY(ValidateSurfaceAvailability(desc.availability));
     if (desc.availability.state != SurfaceAvailabilityState::Unavailable ||
         !dgui::IsFiniteNonEmptyRect(desc.rect) || !IsValidFont(desc.titleFont) ||

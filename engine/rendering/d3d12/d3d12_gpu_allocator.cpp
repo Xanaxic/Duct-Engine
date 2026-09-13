@@ -561,10 +561,9 @@ GpuAllocator::~GpuAllocator() {
         return;
     }
     if (stats_.liveAllocationCount != 0) {
-        DUCT_LOG_ERROR(log::Category{"D3D12"},
-                       "GpuAllocator destroyed with %u live allocations (%llu bytes)",
-                       stats_.liveAllocationCount,
-                       static_cast<unsigned long long>(stats_.liveBytes));
+        DUCT_LOG_ERROR(
+            log::Category{"D3D12"}, "GpuAllocator destroyed with %u live allocations (%llu bytes)",
+            stats_.liveAllocationCount, static_cast<unsigned long long>(stats_.liveBytes));
         DUCT_ASSERT(false, "GpuAllocator destroyed with live allocations");
         allocator_->Release();
         allocator_ = nullptr;
@@ -577,9 +576,9 @@ GpuAllocator::~GpuAllocator() {
 
     auto reset = Reset();
     if (reset.IsErr()) {
-        DUCT_LOG_ERROR(
-            log::Category{"D3D12"}, "GpuAllocator reset failed during destruction: %.*s",
-            static_cast<int>(reset.GetError().Message().size()), reset.GetError().Message().data());
+        DUCT_LOG_ERROR(log::Category{"D3D12"}, "GpuAllocator reset failed during destruction: %.*s",
+                       static_cast<int>(reset.GetError().Message().size()),
+                       reset.GetError().Message().data());
         DUCT_ASSERT(false, "GpuAllocator reset failed during destruction");
     }
 }
@@ -599,11 +598,11 @@ auto GpuAllocator::operator=(GpuAllocator&& other) noexcept -> GpuAllocator& {
     if (this != &other) {
         if (allocator_ != nullptr) {
             if (stats_.liveAllocationCount != 0) {
-                DUCT_LOG_ERROR(
-                    log::Category{"D3D12"},
-                    "GpuAllocator move assignment rejected with %u live allocations "
-                    "(%llu bytes)",
-                    stats_.liveAllocationCount, static_cast<unsigned long long>(stats_.liveBytes));
+                DUCT_LOG_ERROR(log::Category{"D3D12"},
+                               "GpuAllocator move assignment rejected with %u live allocations "
+                               "(%llu bytes)",
+                               stats_.liveAllocationCount,
+                               static_cast<unsigned long long>(stats_.liveBytes));
                 DUCT_ASSERT(false, "GpuAllocator move assignment overwrites live allocator");
                 return *this;
             }
@@ -638,10 +637,9 @@ auto GpuAllocator::Init(const GpuAllocatorInitInfo& initInfo) -> Result<void> {
         DUCT_LOG_ERROR(log::Category{"D3D12"},
                        "GpuAllocator::Init rejected with %u live allocations",
                        stats_.liveAllocationCount);
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "GpuAllocator::Init requires all allocations to be released first",
-            duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "GpuAllocator::Init requires all allocations to be released first",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (allocator_ != nullptr) {
         allocator_->Release();

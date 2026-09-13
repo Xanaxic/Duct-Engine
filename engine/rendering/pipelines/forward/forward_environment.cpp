@@ -86,9 +86,9 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
                                     std::string(label) + " BRDF LUT GPU upload failed");
     }
 
-    auto environmentEntryResult = residency.GetOrUploadEnvironment(
-        environmentHandle, environmentResult.Unwrap().get(), brdfTextureResult.Unwrap().get(),
-        upload);
+    auto environmentEntryResult =
+        residency.GetOrUploadEnvironment(environmentHandle, environmentResult.Unwrap().get(),
+                                         brdfTextureResult.Unwrap().get(), upload);
     if (environmentEntryResult.IsErr()) {
         return duct::PropagateError(std::move(environmentEntryResult).TakeError(),
                                     std::string(label) + " GPU upload failed");
@@ -158,8 +158,7 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
                                  "instances",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (environment.resolvedStatus ==
-        scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef) {
+    if (environment.resolvedStatus == scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Forward environment has an active EnvironmentComponent with a "
                                  "null environment reference",
@@ -167,9 +166,9 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     }
 
     if (!environment.resolvedHandle.IsNull()) {
-        auto bindGroupResult = ResolveEnvironmentBindGroup(
-            assets, resources, residency, brdfLutHandle_, environment.resolvedHandle,
-            "Forward environment", upload);
+        auto bindGroupResult =
+            ResolveEnvironmentBindGroup(assets, resources, residency, brdfLutHandle_,
+                                        environment.resolvedHandle, "Forward environment", upload);
         if (bindGroupResult.IsErr()) {
             return Result<void>::Err(std::move(bindGroupResult).TakeError());
         }

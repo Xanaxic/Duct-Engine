@@ -118,8 +118,7 @@ class Canvas final {
     Canvas(Canvas&&) noexcept = default;
     auto operator=(Canvas&&) noexcept -> Canvas& = default;
 
-    [[nodiscard]] static auto Create(Frame& frame,
-                                     CanvasLayer layer = CanvasLayer::Window)
+    [[nodiscard]] static auto Create(Frame& frame, CanvasLayer layer = CanvasLayer::Window)
         -> Result<Canvas>;
     /// Binds drawing to the current native window while keeping this canvas frame and layer.
     [[nodiscard]] auto CreateForActiveWindow() const -> Result<Canvas>;
@@ -153,46 +152,42 @@ class Canvas final {
     [[nodiscard]] auto AcceptDragDrop(Id id, Rect rect, std::string_view type)
         -> Result<std::optional<DragDropPayload>>;
     [[nodiscard]] auto HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult>;
-    [[nodiscard]] auto BeginClipScope(const CanvasClipScopeDesc& desc)
-        -> Result<CanvasClipScope>;
+    [[nodiscard]] auto BeginClipScope(const CanvasClipScopeDesc& desc) -> Result<CanvasClipScope>;
 
-    [[nodiscard]] auto
-    AddRectFilled(Vec2 min, Vec2 max, Color color, float rounding = 0.0F,
-                  RectRoundedCorners roundedCorners = RectRoundedCorners::All)
+    [[nodiscard]] auto AddRectFilled(Vec2 min, Vec2 max, Color color, float rounding = 0.0F,
+                                     RectRoundedCorners roundedCorners = RectRoundedCorners::All)
         -> Result<void>;
     [[nodiscard]] auto AddRectFilledMultiColor(Vec2 min, Vec2 max, Color upperLeft,
-                                               Color upperRight, Color lowerRight,
-                                               Color lowerLeft) -> Result<void>;
+                                               Color upperRight, Color lowerRight, Color lowerLeft)
+        -> Result<void>;
     [[nodiscard]] auto AddRect(Vec2 min, Vec2 max, Color color, float rounding = 0.0F,
                                float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddLine(Vec2 start, Vec2 end, Color color,
-                               float thickness = 1.0F) -> Result<void>;
-    [[nodiscard]] auto AddCircleFilled(Vec2 center, float radius, Color color,
-                                       int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddLine(Vec2 start, Vec2 end, Color color, float thickness = 1.0F)
+        -> Result<void>;
+    [[nodiscard]] auto AddCircleFilled(Vec2 center, float radius, Color color, int segments = 0)
+        -> Result<void>;
     [[nodiscard]] auto AddCircle(Vec2 center, float radius, Color color, int segments = 0,
                                  float thickness = 1.0F) -> Result<void>;
     [[nodiscard]] auto AddEllipseFilled(Vec2 center, Vec2 radius, Color color,
                                         float rotation = 0.0F, int segments = 0) -> Result<void>;
-    [[nodiscard]] auto AddBezierCubic(Vec2 start, Vec2 control1, Vec2 control2,
-                                      Vec2 end, Color color, float thickness,
-                                      int segments = 0) -> Result<void>;
+    [[nodiscard]] auto AddBezierCubic(Vec2 start, Vec2 control1, Vec2 control2, Vec2 end,
+                                      Color color, float thickness, int segments = 0)
+        -> Result<void>;
     [[nodiscard]] auto AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
         -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, Vec2 position,
-                               Color color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, Vec2 position, Color color,
+                               std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
-                               Vec2 position, Color color, std::string_view text)
+                               Vec2 position, Color color, std::string_view text) -> Result<void>;
+    [[nodiscard]] auto AddTextClipped(const ui_theme::FontBinding& font, Vec2 position, Color color,
+                                      std::string_view text, Vec2 clipMin, Vec2 clipMax)
         -> Result<void>;
-    [[nodiscard]] auto AddTextClipped(const ui_theme::FontBinding& font, Vec2 position,
-                                      Color color, std::string_view text, Vec2 clipMin,
-                                      Vec2 clipMax) -> Result<void>;
-    [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max,
-                                UvRect uv, Color tint) -> Result<void>;
-    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max,
-                               Color tint) -> Result<void>;
-    [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, Vec2 p0, Vec2 p1,
-                                    Vec2 p2, Vec2 p3, UvRect uv, Color tint)
+    [[nodiscard]] auto AddImage(ui_runtime::UiTextureHandle texture, Vec2 min, Vec2 max, UvRect uv,
+                                Color tint) -> Result<void>;
+    [[nodiscard]] auto AddIcon(ui_theme::EditorIconRole role, Vec2 min, Vec2 max, Color tint)
         -> Result<void>;
+    [[nodiscard]] auto AddImageQuad(ui_runtime::UiTextureHandle texture, Vec2 p0, Vec2 p1, Vec2 p2,
+                                    Vec2 p3, UvRect uv, Color tint) -> Result<void>;
 
   private:
     friend class CanvasClipScope;

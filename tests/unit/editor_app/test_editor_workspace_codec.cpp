@@ -174,8 +174,7 @@ TEST(EditorWorkspaceCodec, BottomStripStateRoundTripsWithoutAContainer) {
 
     ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
     EXPECT_FALSE(decoded.Unwrap().anchors.bottomStrip.root.has_value());
-    EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip.coverage,
-              BottomStripCoverage::MainAndRight);
+    EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip.coverage, BottomStripCoverage::MainAndRight);
     EXPECT_TRUE(decoded.Unwrap().anchors.bottomStrip.collapsed);
     EXPECT_FLOAT_EQ(decoded.Unwrap().anchors.bottomStrip.rememberedHeight, 246.0F);
     EXPECT_TRUE(decoded.Unwrap().anchors.leftSideRoot.has_value());
@@ -267,8 +266,7 @@ TEST(EditorWorkspaceCodec, RejectsNodeReferenceOutsideNodeArray) {
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
     ASSERT_TRUE(encoded.IsOk());
-    const auto outOfRange =
-        ReplaceOnce(encoded.Unwrap(), "\"second\": 3", "\"second\": 99");
+    const auto outOfRange = ReplaceOnce(encoded.Unwrap(), "\"second\": 3", "\"second\": 99");
 
     const auto decoded = ::duct::editor::workspace::Decode(outOfRange, CodecContext(registry));
 
@@ -293,8 +291,7 @@ TEST(EditorWorkspaceCodec, RejectsWrongScalarFieldType) {
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
     ASSERT_TRUE(encoded.IsOk());
-    const auto wrongType =
-        ReplaceOnce(encoded.Unwrap(), "\"version\": 4", "\"version\": \"4\"");
+    const auto wrongType = ReplaceOnce(encoded.Unwrap(), "\"version\": 4", "\"version\": \"4\"");
 
     const auto decoded = ::duct::editor::workspace::Decode(wrongType, CodecContext(registry));
 

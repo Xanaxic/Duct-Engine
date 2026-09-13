@@ -57,19 +57,22 @@ class ComponentInspectorRegistry {
     /// supplies it explicitly — typically `T::StaticTypeHash()`).
     template <typename T>
     [[nodiscard]] auto RegisterComponent(std::uint64_t typeHash) -> Result<void> {
-        return RegisterAccessor(typeHash, [](const World& world,
-                                             EntityHandle entity) -> Result<const void*> {
-            auto result = world.GetComponent<T>(entity);
-            if (result.IsOk()) {
-                return Result<const void*>::Ok(static_cast<const void*>(&result.Unwrap().get()));
-            }
-            // Entity valid but component absent -> empty view, not an error.
-            if (result.GetError().Code() == ErrorCode::ComponentRequired) {
-                return Result<const void*>::Ok(nullptr);
-            }
-            // Invalid/stale entity (EntityNotFound) and anything else -> propagate.
-            return Result<const void*>::Err(std::move(result).TakeError());
-        });
+        return RegisterAccessor(typeHash,
+                                [](const World& world, EntityHandle entity) -> Result<const void*> {
+                                    auto result = world.GetComponent<T>(entity);
+                                    if (result.IsOk()) {
+                                        return Result<const void*>::Ok(
+                                            static_cast<const void*>(&result.Unwrap().get()));
+                                    }
+                                    // Entity valid but component absent -> empty view, not an
+                                    // error.
+                                    if (result.GetError().Code() == ErrorCode::ComponentRequired) {
+                                        return Result<const void*>::Ok(nullptr);
+                                    }
+                                    // Invalid/stale entity (EntityNotFound) and anything else ->
+                                    // propagate.
+                                    return Result<const void*>::Err(std::move(result).TakeError());
+                                });
     }
 
     /// Resolve the component `typeHash` on `entity`. See the class error contract.

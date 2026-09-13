@@ -177,7 +177,7 @@ TEST_F(EditorProjectAssetsTest, UnchangedReimportRetainsBindingsAcrossReopen) {
     EXPECT_EQ(std::ranges::find(assets.Snapshot()->reloadRequired, id),
               assets.Snapshot()->reloadRequired.end());
     auto projection = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog,
-                                                             assets.Snapshot()->reloadRequired);
+                                                       assets.Snapshot()->reloadRequired);
     ASSERT_TRUE(projection.IsOk());
     EXPECT_FALSE(std::ranges::any_of(projection.Unwrap().Assets(), [](const auto& asset) {
         return asset.status.find("ReloadRequired") != std::string::npos;
@@ -216,8 +216,8 @@ TEST_F(EditorProjectAssetsTest, RefreshIntentStartsQueryAndPublishesNewSource) {
     }
     const std::array<asset_browser::Intent, 1> intents{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh}};
-    auto dispatched = DispatchAssetBrowserIntents(
-        state, projection.Unwrap(), intents, projection.Unwrap().Capabilities(), &assets);
+    auto dispatched = DispatchAssetBrowserIntents(state, projection.Unwrap(), intents,
+                                                  projection.Unwrap().Capabilities(), &assets);
     ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
     EXPECT_TRUE(assets.IsScanning());
     EXPECT_TRUE(assets.Snapshot()->catalog.assets.empty());
@@ -237,8 +237,8 @@ TEST_F(EditorProjectAssetsTest, InvalidIntentBatchDoesNotStartRefresh) {
     const std::array<asset_browser::Intent, 2> intents{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh},
         asset_browser::NavigateFolderIntent{.stableId = "missing"}};
-    auto dispatched = DispatchAssetBrowserIntents(
-        state, projection.Unwrap(), intents, projection.Unwrap().Capabilities(), &assets);
+    auto dispatched = DispatchAssetBrowserIntents(state, projection.Unwrap(), intents,
+                                                  projection.Unwrap().Capabilities(), &assets);
     EXPECT_TRUE(dispatched.IsErr());
     EXPECT_FALSE(assets.IsScanning());
     EXPECT_EQ(assets.Snapshot()->revision, 1U);
@@ -673,8 +673,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     ASSERT_TRUE(resources.assets.IsRegistered(id));
     ASSERT_TRUE(domain.ProjectAssets().Snapshot());
-    const AssetDragPayload payload{project.id,
-                                         domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+    const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
     ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
     auto placed = domain.PlaceAsset(payload, {2.0F, 0.0F, 3.0F});
     ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
@@ -810,8 +809,7 @@ TEST_F(EditorProjectAssetsTest, RegisterAuthoredSourceWritesSidecarAndKeepsAsset
     const auto sidecar = asset_database::SourceMetaPathFor(scenePath);
     EXPECT_TRUE(std::filesystem::exists(sidecar));
     Complete();
-    EXPECT_FALSE(
-        std::filesystem::exists(asset_database::PathForProject(project.projectRoot)));
+    EXPECT_FALSE(std::filesystem::exists(asset_database::PathForProject(project.projectRoot)));
     auto meta = asset_database::LoadSourceMeta(scenePath);
     ASSERT_TRUE(meta.IsOk()) << meta.GetError().Message();
     EXPECT_FALSE(meta.Unwrap().assetId.IsNull());
@@ -873,8 +871,8 @@ TEST_F(EditorProjectAssetsTest, ScanningProjectRejectsSceneSaveWithoutClearingDi
     EXPECT_TRUE(assets.IsScanning());
     const auto scenePath = project.contentRoot / "Main.ductscene";
     auto document = SceneDocument::Create(
-        SceneDocumentSource::ProjectSceneFile(scenePath, "Main.ductscene"), sceneWorld,
-        serializer, commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
+        SceneDocumentSource::ProjectSceneFile(scenePath, "Main.ductscene"), sceneWorld, serializer,
+        commandStack, project.contentRoot, 0, true, project.projectRoot, &assets);
     ASSERT_TRUE(document.IsOk());
     auto saved = document.Unwrap()->Save();
     EXPECT_TRUE(saved.IsErr());
@@ -907,8 +905,7 @@ TEST_F(EditorProjectAssetsTest, SaveActiveSceneRegistersNativeSource) {
     auto handle = documents.Register(std::move(document).Unwrap());
     ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
     documents.SetActiveDocument(handle.Unwrap());
-    auto* sceneDocument =
-        dynamic_cast<SceneDocument*>(documents.GetActiveDocument());
+    auto* sceneDocument = dynamic_cast<SceneDocument*>(documents.GetActiveDocument());
     ASSERT_NE(sceneDocument, nullptr);
     SceneDocumentController controller(SceneDocumentControllerDesc{
         .documents = &documents,
@@ -1370,12 +1367,13 @@ TEST_F(EditorProjectAssetsTest, RenameFolderRewritesDefaultSceneThenReload) {
     scene::Serializer serializer(types);
     auto bytes = serializer.Save(sceneWorld);
     ASSERT_TRUE(bytes.IsOk());
-    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "Scenes/Main.ductscene",
-                                          bytes.Unwrap())
-                    .IsOk());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(project.contentRoot / "Scenes/Main.ductscene", bytes.Unwrap())
+            .IsOk());
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();
-    ASSERT_TRUE(assets.RegisterAuthoredSource(project.contentRoot / "Scenes/Main.ductscene").IsOk());
+    ASSERT_TRUE(
+        assets.RegisterAuthoredSource(project.contentRoot / "Scenes/Main.ductscene").IsOk());
     Complete();
     ASSERT_TRUE(assets.RenameFolder("Scenes", "Levels").IsOk());
     Complete();
@@ -1580,10 +1578,12 @@ TEST_F(EditorProjectAssetsTest, NativeSceneReimportIsRejectedWhileGltfReimports)
     ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
     Complete();
     const auto sceneId = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
-    const auto meshId = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    const auto meshId =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     auto reimportScene = assets.Reimport(sceneId);
     ASSERT_TRUE(reimportScene.IsErr());
-    EXPECT_NE(std::string(reimportScene.GetError().Message()).find("importable"), std::string::npos);
+    EXPECT_NE(std::string(reimportScene.GetError().Message()).find("importable"),
+              std::string::npos);
     ASSERT_TRUE(assets.Reimport(meshId).IsOk());
     Complete();
 }

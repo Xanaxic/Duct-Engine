@@ -37,6 +37,5 @@ TEST(DuctDockEmptyStateLayout, RetainsTheFullPersistentCentralGeometry) {
     EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateTitle}, "No editor open");
     EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateDetail},
               "Drop a viewport or document here");
-    EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateAction},
-              "Open Scene Viewport");
+    EXPECT_EQ(std::string_view{duct::editor_widgets::kDockEmptyStateAction}, "Open Scene Viewport");
 }

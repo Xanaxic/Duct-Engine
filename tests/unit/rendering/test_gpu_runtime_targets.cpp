@@ -16,22 +16,24 @@
 
 namespace {
 
-using duct::gpu_runtime::BindlessResourceKind;
-using duct::gpu_runtime::BindlessSlotDesc;
-using duct::gpu_runtime::BindlessTableCapacities;
-using duct::gpu_runtime::DescriptorKind;
-using duct::gpu_runtime::DescriptorPoolCapacities;
-using duct::gpu_runtime::DescriptorScope;
-using duct::gpu_runtime::DescriptorSlotDesc;
 using duct::gpu_runtime::AllocationDesc;
 using duct::gpu_runtime::AllocationResourceKind;
 using duct::gpu_runtime::AllocationStrategy;
 using duct::gpu_runtime::AllocationUsage;
+using duct::gpu_runtime::BindGroupDesc;
+using duct::gpu_runtime::BindlessResourceKind;
+using duct::gpu_runtime::BindlessSlotDesc;
+using duct::gpu_runtime::BindlessTableCapacities;
 using duct::gpu_runtime::BufferUploadRequest;
+using duct::gpu_runtime::CreateDesc;
+using duct::gpu_runtime::DescriptorKind;
+using duct::gpu_runtime::DescriptorPoolCapacities;
+using duct::gpu_runtime::DescriptorScope;
+using duct::gpu_runtime::DescriptorSlotDesc;
+using duct::gpu_runtime::QueueOwnershipTransfer;
 using duct::gpu_runtime::ReadbackDesc;
 using duct::gpu_runtime::ResourceSubrange;
 using duct::gpu_runtime::Runtime;
-using duct::gpu_runtime::CreateDesc;
 using duct::gpu_runtime::SetupDiagnostic;
 using duct::gpu_runtime::SetupFeature;
 using duct::gpu_runtime::TextureUploadLayoutDesc;
@@ -40,11 +42,9 @@ using duct::gpu_runtime::TicketState;
 using duct::gpu_runtime::UploadBatch;
 using duct::gpu_runtime::UploadBatchState;
 using duct::gpu_runtime::UploadDesc;
+using duct::gpu_runtime::UploadPath;
 using duct::gpu_runtime::UploadResourceKind;
 using duct::gpu_runtime::UploadVisibilityProof;
-using duct::gpu_runtime::QueueOwnershipTransfer;
-using duct::gpu_runtime::BindGroupDesc;
-using duct::gpu_runtime::UploadPath;
 using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryHeapBudget;
 using duct::rhi::GpuMemoryPressureLevel;
@@ -160,7 +160,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
     EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, buffer.Unwrap(),
-                                                                   "retire helper buffer")
+                                                            "retire helper buffer")
                     .IsOk());
     EXPECT_EQ(device.GetDestroyedCount(), 1u);
 
@@ -173,9 +173,9 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
     const auto textureHandle = texture.Unwrap();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, textureHandle,
-                                                                   "retire helper texture")
-                    .IsOk());
+    EXPECT_TRUE(
+        duct::gpu_runtime::RetireAfterCompletedWork(runtime, textureHandle, "retire helper texture")
+            .IsOk());
     EXPECT_TRUE(device.GetTextureDestroyed(textureHandle.index));
 
     const auto layout = duct::tests::rendering::CreateMockMaterialBindGroupLayout(device);
@@ -188,7 +188,7 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     ASSERT_TRUE(bindGroup.IsOk()) << bindGroup.GetError().Message();
     const auto bindGroupHandle = bindGroup.Unwrap();
     EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, bindGroupHandle,
-                                                                   "retire helper bind group")
+                                                            "retire helper bind group")
                     .IsOk());
     EXPECT_TRUE(device.GetBindGroupFreed(bindGroupHandle.index));
 
@@ -197,9 +197,9 @@ TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHa
     });
     ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
     const auto samplerHandle = sampler.Unwrap();
-    EXPECT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, samplerHandle,
-                                                                   "retire helper sampler")
-                    .IsOk());
+    EXPECT_TRUE(
+        duct::gpu_runtime::RetireAfterCompletedWork(runtime, samplerHandle, "retire helper sampler")
+            .IsOk());
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerHandle.index));
 }
 

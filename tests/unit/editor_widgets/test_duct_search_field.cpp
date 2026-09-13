@@ -73,8 +73,7 @@ struct SearchFixture {
     }
 };
 
-[[nodiscard]] auto MakeHierarchyDesc(std::string* value)
-    -> duct::editor_widgets::SearchFieldDesc {
+[[nodiscard]] auto MakeHierarchyDesc(std::string* value) -> duct::editor_widgets::SearchFieldDesc {
     return {
         .id = {.value = "editor.scene.hierarchy.filter"},
         .rect = {.min = {.x = 20.0F, .y = 40.0F}, .max = {.x = 220.0F, .y = 62.0F}},
@@ -145,8 +144,8 @@ TEST(DuctSearchField, RejectsInvalidStaticContractsBeforeDrawing) {
     char buffer[8]{};
     auto managerWithoutBuffer = MakeHierarchyDesc(&value);
     managerWithoutBuffer.kind = duct::editor_widgets::SearchFieldKind::ProjectManager;
-    auto managerWithoutBufferResult = duct::editor_widgets::SearchField(
-        inactiveContext, inactiveCanvas, managerWithoutBuffer);
+    auto managerWithoutBufferResult =
+        duct::editor_widgets::SearchField(inactiveContext, inactiveCanvas, managerWithoutBuffer);
     ASSERT_TRUE(managerWithoutBufferResult.IsErr());
     EXPECT_EQ(managerWithoutBufferResult.GetError().Code(), duct::ErrorCode::InvalidData);
 

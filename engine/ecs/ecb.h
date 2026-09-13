@@ -38,7 +38,7 @@ namespace duct::ecs {
 /// deterministic order, and returns `Result<void>::Err` aggregating them. It
 /// never silently swallows a failed `World` operation.
 class ECB {
-public:
+  public:
     explicit ECB(World& world, std::size_t streamCount = 1);
     ~ECB();
 
@@ -70,7 +70,7 @@ public:
 
     [[nodiscard]] auto StreamCount() const noexcept -> std::size_t;
 
-private:
+  private:
     enum class Op : std::uint8_t { CreateEntity, DestroyEntity, AddComponent, RemoveComponent };
 
     // Owning, correctly-typed deleter for the payload blob (calls ~T then frees
@@ -81,8 +81,7 @@ private:
 
     static void NoopFree(void* /*p*/) noexcept {}
 
-    template <typename T>
-    static void FreeBlob(void* p) noexcept {
+    template <typename T> static void FreeBlob(void* p) noexcept {
         auto* typed = static_cast<T*>(p);
         typed->~T();
         ::operator delete(static_cast<void*>(typed), std::align_val_t{alignof(T)});

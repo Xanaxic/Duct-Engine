@@ -25,8 +25,8 @@ namespace detail {
 
 [[nodiscard]] inline auto
 ValidateBindGroupLayoutSlot(std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
-                                         std::uint32_t groupIndex,
-                                         BindGroupLayoutHandle bindGroupLayout) -> Result<void> {
+                            std::uint32_t groupIndex, BindGroupLayoutHandle bindGroupLayout)
+    -> Result<void> {
     if (!bindGroupLayout.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "SetBindGroup: bind group layout handle is invalid",

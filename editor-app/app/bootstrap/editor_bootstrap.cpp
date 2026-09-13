@@ -189,8 +189,8 @@ auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
     }
     if (desc.consoleVisualReview && !HasProjectPath(desc)) {
         return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
-                                                "--editor-console-visual-review requires --project",
-                                                duct::ErrorSubsystem::Editor);
+                                          "--editor-console-visual-review requires --project",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (desc.consoleVisualReview && desc.buildKind == BuildKind::Release) {
         return Result<BootstrapPlan>::Err(
@@ -205,8 +205,8 @@ auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
     }
     if (desc.sceneVisualReview && !HasProjectPath(desc)) {
         return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
-                                                "--editor-scene-visual-review requires --project",
-                                                duct::ErrorSubsystem::Editor);
+                                          "--editor-scene-visual-review requires --project",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (desc.sceneVisualReview && desc.buildKind == BuildKind::Release) {
         return Result<BootstrapPlan>::Err(
@@ -220,9 +220,9 @@ auto ResolveBootstrap(const BootstrapDesc& desc) -> Result<BootstrapPlan> {
             duct::ErrorSubsystem::Editor);
     }
     if (desc.assetBrowserVisualReview && !HasProjectPath(desc)) {
-        return Result<BootstrapPlan>::Err(
-            ErrorCode::InvalidData, "--editor-asset-browser-visual-review requires --project",
-            duct::ErrorSubsystem::Editor);
+        return Result<BootstrapPlan>::Err(ErrorCode::InvalidData,
+                                          "--editor-asset-browser-visual-review requires --project",
+                                          duct::ErrorSubsystem::Editor);
     }
     if (desc.assetBrowserVisualReview && desc.buildKind == BuildKind::Release) {
         return Result<BootstrapPlan>::Err(
@@ -301,8 +301,8 @@ FinalizePendingStartupAbort(const std::shared_ptr<app::StartupTransaction>& tran
     return Result<bool>::Ok(true);
 }
 
-auto RunBootstrapCoordinator(const BootstrapDesc& desc,
-                                   const BootstrapOperations& operations) -> Result<void> {
+auto RunBootstrapCoordinator(const BootstrapDesc& desc, const BootstrapOperations& operations)
+    -> Result<void> {
     if (!operations.runProjectManager || !operations.runEditor ||
         !operations.createStartupSession) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -437,9 +437,8 @@ auto RunBootstrapCoordinator(const BootstrapDesc& desc,
                     return Result<void>::Err(std::move(failure));
                 }
                 LogStartupPresentationDiagnostics(startupSession);
-                auto failurePlan =
-                    BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
-                                              &BootstrapValidationGate().id);
+                auto failurePlan = BuildWorkspaceFailurePlan(
+                    *plan.workspaceCandidate, std::move(failure), &BootstrapValidationGate().id);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }
@@ -458,9 +457,8 @@ auto RunBootstrapCoordinator(const BootstrapDesc& desc,
                     return Result<void>::Err(std::move(failure));
                 }
                 LogStartupPresentationDiagnostics(startupSession);
-                auto failurePlan =
-                    BuildWorkspaceFailurePlan(*plan.workspaceCandidate, std::move(failure),
-                                              &BootstrapValidationGate().id);
+                auto failurePlan = BuildWorkspaceFailurePlan(
+                    *plan.workspaceCandidate, std::move(failure), &BootstrapValidationGate().id);
                 if (failurePlan.IsErr()) {
                     return Result<void>::Err(std::move(failurePlan).TakeError());
                 }

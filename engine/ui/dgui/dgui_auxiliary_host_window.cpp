@@ -74,8 +74,7 @@ AuxiliaryHostWindowScope::~AuxiliaryHostWindowScope() {
     }
 }
 
-AuxiliaryHostWindowScope::AuxiliaryHostWindowScope(
-    AuxiliaryHostWindowScope&& other) noexcept
+AuxiliaryHostWindowScope::AuxiliaryHostWindowScope(AuxiliaryHostWindowScope&& other) noexcept
     : context_(other.context_), semanticScopeId_(other.semanticScopeId_), result_(other.result_),
       active_(other.active_) {
     other.context_ = nullptr;
@@ -115,13 +114,12 @@ auto AuxiliaryHostWindowScope::operator=(AuxiliaryHostWindowScope&& other) noexc
     return *this;
 }
 
-auto AuxiliaryHostWindowScope::Begin(const Context& context,
-                                         const AuxiliaryHostWindowDesc& desc)
+auto AuxiliaryHostWindowScope::Begin(const Context& context, const AuxiliaryHostWindowDesc& desc)
     -> Result<AuxiliaryHostWindowScope> {
     if (!context.IsActive() || ImGui::GetCurrentContext() == nullptr) {
-        return Result<AuxiliaryHostWindowScope>::Err(
-            ErrorCode::InvalidState, "DGUI auxiliary host requires an active frame",
-            ErrorSubsystem::Editor);
+        return Result<AuxiliaryHostWindowScope>::Err(ErrorCode::InvalidState,
+                                                     "DGUI auxiliary host requires an active frame",
+                                                     ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateAuxiliaryHostWindowDesc(desc));
 
@@ -156,8 +154,7 @@ auto AuxiliaryHostWindowScope::Begin(const Context& context,
     const bool visible = ImGui::Begin(label.c_str(), &nativeOpen, kFlags);
     detail::PopNativeStyle(nativeStyleToken);
 
-    auto registered =
-        context.RegisterSemanticScope(SemanticScopeKind::AuxiliaryHostWindow, true);
+    auto registered = context.RegisterSemanticScope(SemanticScopeKind::AuxiliaryHostWindow, true);
     if (registered.IsErr()) {
         ImGui::End();
         return Result<AuxiliaryHostWindowScope>::Err(std::move(registered).TakeError());
@@ -205,8 +202,7 @@ auto AuxiliaryHostWindowScope::End() -> Result<AuxiliaryHostWindowResult> {
     if (!active_ || context_ == nullptr || !context_->IsActive() ||
         ImGui::GetCurrentContext() == nullptr) {
         return Result<AuxiliaryHostWindowResult>::Err(
-            ErrorCode::InvalidState,
-            "AuxiliaryHostWindowScope::End called without an active scope",
+            ErrorCode::InvalidState, "AuxiliaryHostWindowScope::End called without an active scope",
             ErrorSubsystem::Editor);
     }
     ImGui::End();

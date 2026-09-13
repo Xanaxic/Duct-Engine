@@ -70,7 +70,6 @@ struct StatusBarDesc {
 };
 
 [[nodiscard]] auto ValidateStatusBarModel(const StatusBarModel& model) -> Result<void>;
-[[nodiscard]] auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc)
-    -> Result<void>;
+[[nodiscard]] auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc) -> Result<void>;
 
 } // namespace duct::editor

@@ -22,8 +22,7 @@ class HostFrameToken final {
 
     [[nodiscard]] constexpr auto IsValid() const noexcept -> bool { return serial_ != 0; }
     [[nodiscard]] constexpr auto Serial() const noexcept -> std::uint64_t { return serial_; }
-    friend constexpr auto operator==(HostFrameToken, HostFrameToken) noexcept
-        -> bool = default;
+    friend constexpr auto operator==(HostFrameToken, HostFrameToken) noexcept -> bool = default;
 
   private:
     explicit constexpr HostFrameToken(std::uint64_t serial) noexcept : serial_(serial) {}

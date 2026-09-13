@@ -7,12 +7,12 @@
 namespace duct::scene_renderer {
 
 class RenderLightingSystem final : public duct::ecs::System {
-public:
+  public:
     explicit RenderLightingSystem(duct::ecs::World& world);
     void OnUpdate() override;
     [[nodiscard]] auto DeclareAccess() const -> duct::ecs::SystemAccess override;
 
-private:
+  private:
     enum class LoggedIssue : std::uint8_t {
         None,
         MultipleDirectionalLights,
@@ -21,8 +21,7 @@ private:
         NegativeValuesClamped,
     };
 
-    [[nodiscard]] auto ShouldLogIssue(LoggedIssue issue, std::uint32_t lightCount) noexcept
-        -> bool;
+    [[nodiscard]] auto ShouldLogIssue(LoggedIssue issue, std::uint32_t lightCount) noexcept -> bool;
     void ClearLoggedIssue() noexcept;
 
     LoggedIssue lastLoggedIssue_ = LoggedIssue::None;

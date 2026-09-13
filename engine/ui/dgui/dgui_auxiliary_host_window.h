@@ -42,8 +42,7 @@ class AuxiliaryHostWindowScope final {
     AuxiliaryHostWindowScope(AuxiliaryHostWindowScope&& other) noexcept;
     auto operator=(AuxiliaryHostWindowScope&& other) noexcept -> AuxiliaryHostWindowScope&;
 
-    [[nodiscard]] static auto Begin(const Context& context,
-                                    const AuxiliaryHostWindowDesc& desc)
+    [[nodiscard]] static auto Begin(const Context& context, const AuxiliaryHostWindowDesc& desc)
         -> Result<AuxiliaryHostWindowScope>;
 
     [[nodiscard]] auto IsActive() const noexcept -> bool { return active_; }

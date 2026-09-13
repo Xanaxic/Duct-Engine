@@ -40,8 +40,9 @@ inline constexpr std::uint64_t kFnv1a64Prime = 1099511628211ULL;
     return hash;
 }
 
-[[nodiscard]] inline constexpr auto Fnv1a64AppendLengthPrefixedString(
-    std::uint64_t hash, std::string_view value) noexcept -> std::uint64_t {
+[[nodiscard]] inline constexpr auto
+Fnv1a64AppendLengthPrefixedString(std::uint64_t hash, std::string_view value) noexcept
+    -> std::uint64_t {
     hash = Fnv1a64AppendStringBytes(hash, value);
     return Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(value.size()));
 }

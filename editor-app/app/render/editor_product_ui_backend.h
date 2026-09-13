@@ -29,9 +29,10 @@ struct ProductUiBackendOptions {
 // Applies the complete product-owned multi-viewport contract to a backend descriptor. Disabled
 // mode intentionally leaves all supplemental ownership fields empty; Required mode fails unless
 // every Application-owned platform/presentation dependency is available.
-[[nodiscard]] auto ConfigureProductMultiViewportBackend(
-    imgui_backend::ImGuiBackendDesc& backendDesc, const app::EngineContext& engine,
-    const ProductUiBackendOptions& options) -> Result<void>;
+[[nodiscard]] auto
+ConfigureProductMultiViewportBackend(imgui_backend::ImGuiBackendDesc& backendDesc,
+                                     const app::EngineContext& engine,
+                                     const ProductUiBackendOptions& options) -> Result<void>;
 
 struct ProductUiBackendInitResult {
     std::vector<ui_runtime::IconAtlasDesc> iconAtlases{};
@@ -42,8 +43,7 @@ struct ProductUiBackendInitResult {
 
 [[nodiscard]] auto InitializeProductUiBackend(
     imgui_backend::ImGuiBackend& imgui, app::EngineContext& engine, std::uint32_t framesInFlight,
-    std::string_view shaderDir, std::string_view ownerName,
-    const ProductUiBackendOptions& options, const ui_runtime::ScaleEnvironment& scale)
-    -> Result<ProductUiBackendInitResult>;
+    std::string_view shaderDir, std::string_view ownerName, const ProductUiBackendOptions& options,
+    const ui_runtime::ScaleEnvironment& scale) -> Result<ProductUiBackendInitResult>;
 
 } // namespace duct::editor

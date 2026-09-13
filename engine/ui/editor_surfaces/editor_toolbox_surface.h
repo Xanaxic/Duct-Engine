@@ -76,8 +76,7 @@ struct SetToolboxContextDeckOpenIntent {
 };
 
 using ToolboxIntent =
-    std::variant<SelectToolboxToolIntent, SetToolboxContextDeckOpenIntent,
-                 SceneContextDeckIntent>;
+    std::variant<SelectToolboxToolIntent, SetToolboxContextDeckOpenIntent, SceneContextDeckIntent>;
 
 struct ToolboxSurfaceResult {
     std::vector<ToolboxIntent> intents;
@@ -88,14 +87,11 @@ struct ToolboxSurfaceResult {
 };
 
 [[nodiscard]] auto ToolboxToolLabel(SceneTool tool) -> Result<std::string_view>;
-[[nodiscard]] auto ToolboxToolRailRect(const ToolboxSurfaceDesc& desc) noexcept
-    -> dgui::Rect;
-[[nodiscard]] auto ToolboxContextDeckRect(const ToolboxSurfaceDesc& desc) noexcept
-    -> dgui::Rect;
+[[nodiscard]] auto ToolboxToolRailRect(const ToolboxSurfaceDesc& desc) noexcept -> dgui::Rect;
+[[nodiscard]] auto ToolboxContextDeckRect(const ToolboxSurfaceDesc& desc) noexcept -> dgui::Rect;
 [[nodiscard]] auto ValidateToolbox(const ToolboxSurfaceDesc& desc) -> Result<void>;
 [[nodiscard]] auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
-                                     const dgui::Context& dguiContext,
-                                     const ToolboxSurfaceDesc& desc)
+                               const dgui::Context& dguiContext, const ToolboxSurfaceDesc& desc)
     -> Result<ToolboxSurfaceResult>;
 
 } // namespace duct::editor

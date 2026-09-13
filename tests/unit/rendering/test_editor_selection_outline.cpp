@@ -114,9 +114,8 @@ MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
     };
 }
 
-[[nodiscard]] auto CreateMaskTextures(duct::frame_graph::Builder& builder)
-    -> duct::Result<
-        std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
+[[nodiscard]] auto CreateMaskTextures(duct::frame_graph::Builder& builder) -> duct::Result<
+    std::pair<duct::frame_graph::ResourceHandle, duct::frame_graph::ResourceHandle>> {
     auto depth = builder.CreateTexture({
         .width = 64,
         .height = 64,
@@ -140,8 +139,8 @@ MakeObjectMaskBindings(const duct::frame_graph::Builder& builder,
         .Map([&](auto selectionClass) { return std::pair{depth.Unwrap(), selectionClass}; });
 }
 
-[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder,
-                                std::string_view name) -> bool {
+[[nodiscard]] auto HasNamedPass(const duct::frame_graph::Builder& builder, std::string_view name)
+    -> bool {
     for (const auto& declaration : builder.GetDeclarations()) {
         if (declaration.name == name) {
             return true;
@@ -213,8 +212,7 @@ enum class SelectionOutlineReferenceResult : std::uint8_t {
         }
         physicalization.textureHandles.emplace(resource.handle, texture.Unwrap());
     }
-    return duct::Result<duct::frame_graph::Physicalization>::Ok(
-        std::move(physicalization));
+    return duct::Result<duct::frame_graph::Physicalization>::Ok(std::move(physicalization));
 }
 
 } // namespace
@@ -267,9 +265,8 @@ TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
     };
-    ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap)
-                    .IsOk());
+    ASSERT_TRUE(
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap).IsOk());
     ASSERT_TRUE(pass.Unwrap()
                     ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
@@ -363,9 +360,8 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
                     .SetColorAttachment(viewportColor.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
-    ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap)
-                    .IsOk());
+    ASSERT_TRUE(
+        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap).IsOk());
     ASSERT_TRUE(pass.Unwrap()
                     ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());

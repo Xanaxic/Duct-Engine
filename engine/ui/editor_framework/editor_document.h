@@ -24,7 +24,7 @@ class ICommandContext;
 /// All borrowed pointers from IDocument methods are valid only as long as the
 /// owning registry is alive and holds the document.
 class IDocument {
-public:
+  public:
     virtual ~IDocument() = default;
 
     /// Stable persistent identity of this document (derived from AssetId or
@@ -52,7 +52,8 @@ public:
 
     /// The command stack for this document.
     /// Borrowed reference — valid for the document's lifetime.
-    [[nodiscard]] virtual auto CommandStack() noexcept -> ::duct::editor_framework::CommandStack& = 0;
+    [[nodiscard]] virtual auto CommandStack() noexcept
+        -> ::duct::editor_framework::CommandStack& = 0;
 
     /// The command context for this document type.
     /// Borrowed reference — valid for the document's lifetime.

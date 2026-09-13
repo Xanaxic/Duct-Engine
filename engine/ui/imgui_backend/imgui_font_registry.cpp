@@ -212,10 +212,10 @@ auto ImGuiFontRegistry::ResolveFont(const ui_theme::FontSpec& spec)
         }
     }
     return Result<ui_theme::FontBinding>::Err(ErrorCode::InvalidData,
-                                                "ImGuiFontRegistry: unknown font " + spec.family +
-                                                    "/" + spec.style + " size " +
-                                                    std::to_string(spec.sizePx),
-                                                duct::ErrorSubsystem::Editor);
+                                              "ImGuiFontRegistry: unknown font " + spec.family +
+                                                  "/" + spec.style + " size " +
+                                                  std::to_string(spec.sizePx),
+                                              duct::ErrorSubsystem::Editor);
 }
 
 void ImGuiFontRegistry::Clear() noexcept {

@@ -65,9 +65,8 @@ class DockRuntime final {
     [[nodiscard]] auto SubmitTabWellAccessory(const Context& context,
                                               const DockTabWellAccessoryDesc& desc)
         -> Result<DockTabWellAccessoryResult>;
-    [[nodiscard]] auto
-    SubmitTabWellLeadingAccessory(const Context& context,
-                                  const DockTabWellLeadingAccessoryDesc& desc)
+    [[nodiscard]] auto SubmitTabWellLeadingAccessory(const Context& context,
+                                                     const DockTabWellLeadingAccessoryDesc& desc)
         -> Result<DockTabWellLeadingAccessoryResult>;
     [[nodiscard]] auto Topology(DockHostId host) const -> Result<DockTopologySnapshot>;
     [[nodiscard]] auto ConsumeTopologyEvents(DockHostId host)

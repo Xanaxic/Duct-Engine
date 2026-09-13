@@ -20,16 +20,15 @@ namespace duct::dgui {
 
 namespace detail {
 
-auto RecordWidgetSemanticTarget(const Context& context, std::string_view id,
-                                Rect logicalRect) -> Result<void> {
+auto RecordWidgetSemanticTarget(const Context& context, std::string_view id, Rect logicalRect)
+    -> Result<void> {
     return context.RecordSemanticTarget(id, SemanticTargetKind::HitTarget, logicalRect);
 }
 
 } // namespace detail
 
 auto ResolveButtonInteractionState(const InteractionResult& interaction, bool disabled,
-                                       bool selected,
-                                       ButtonInteractionState forcedState) noexcept
+                                   bool selected, ButtonInteractionState forcedState) noexcept
     -> ButtonInteractionState {
     if (disabled) {
         return ButtonInteractionState::Disabled;
@@ -65,8 +64,7 @@ struct ButtonRoles {
 
 [[nodiscard]] auto ValidateContext(const Context& ctx, const char* owner) -> Result<void> {
     if (!ctx.IsActive()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string(owner) + " requires a Context",
+        return Result<void>::Err(ErrorCode::InvalidData, std::string(owner) + " requires a Context",
                                  duct::ErrorSubsystem::Editor);
     }
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -122,8 +120,8 @@ struct ButtonRoles {
                              duct::ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ValidateButtonIcon(const Context& ctx, const ButtonDesc& desc,
-                                      bool requireIcon) -> Result<void> {
+[[nodiscard]] auto ValidateButtonIcon(const Context& ctx, const ButtonDesc& desc, bool requireIcon)
+    -> Result<void> {
     if (!requireIcon && !desc.hasIcon) {
         return Result<void>::Ok();
     }
@@ -240,8 +238,7 @@ struct ButtonRoles {
 }
 
 [[nodiscard]] auto SurfaceForInteraction(const ButtonRoles& roles,
-                                         ButtonInteractionState state) noexcept
-    -> SurfaceRole {
+                                         ButtonInteractionState state) noexcept -> SurfaceRole {
     switch (state) {
     case ButtonInteractionState::Hovered:
         return roles.hoverSurface;
@@ -256,8 +253,8 @@ struct ButtonRoles {
     return roles.surface;
 }
 
-[[nodiscard]] auto DrawButtonLike(const Context& ctx, const ButtonDesc& desc,
-                                  bool requireIcon, bool includeText) -> Result<ButtonResult> {
+[[nodiscard]] auto DrawButtonLike(const Context& ctx, const ButtonDesc& desc, bool requireIcon,
+                                  bool includeText) -> Result<ButtonResult> {
     DUCT_TRY(ValidateButtonVariant(desc.variant));
     DUCT_TRY(ValidateForcedState(desc.forcedState));
     DUCT_TRY(ValidateLabel(desc.label, "DGUI button"));
@@ -352,14 +349,14 @@ struct ButtonRoles {
         DUCT_TRY(DrawIcon(ctx, desc.iconRole, iconRect, roles.text));
         textRect = hasCustomContentOffsets
                        ? Rect{.min = {.x = rect.min.x + desc.labelOffsetX, .y = rect.min.y},
-                                  .max = {.x = rect.max.x - pad, .y = rect.max.y}}
+                              .max = {.x = rect.max.x - pad, .y = rect.max.y}}
                        : RectAfterX(textRect, iconRect.max.x + pad);
     }
 
     if (includeText) {
-        auto text = DrawTextClipped(
-            ctx, textRect, roles.text, desc.label,
-            hasCustomContentOffsets ? TextAlign::Left : TextAlign::Center, desc.fontRole);
+        auto text = DrawTextClipped(ctx, textRect, roles.text, desc.label,
+                                    hasCustomContentOffsets ? TextAlign::Left : TextAlign::Center,
+                                    desc.fontRole);
         if (text.IsErr()) {
             return Result<ButtonResult>::Err(std::move(text).TakeError());
         }

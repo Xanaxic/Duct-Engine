@@ -31,8 +31,7 @@ namespace {
 
 } // namespace
 
-auto BuildCompactDividerBands(const CompactDividerDesc& desc)
-    -> Result<CompactDividerBands> {
+auto BuildCompactDividerBands(const CompactDividerDesc& desc) -> Result<CompactDividerBands> {
     DUCT_TRY(ValidateDesc(desc));
 
     constexpr std::array kSrgbProfile{-2, -8, 6, 2};
@@ -42,8 +41,7 @@ auto BuildCompactDividerBands(const CompactDividerDesc& desc)
     CompactDividerBands bands{};
     for (std::size_t index = 0; index < kSrgbProfile.size(); ++index) {
         const float offset = static_cast<float>(index) - 1.0F;
-        const dgui::Color tone =
-            dgui::MakeSrgbDeltaOverlay(desc.baseColor, kSrgbProfile[index]);
+        const dgui::Color tone = dgui::MakeSrgbDeltaOverlay(desc.baseColor, kSrgbProfile[index]);
         if (desc.orientation == CompactDividerOrientation::Vertical) {
             const float x = alignedPosition + offset;
             bands[index] = CompactDividerBand{
@@ -63,8 +61,7 @@ auto BuildCompactDividerBands(const CompactDividerDesc& desc)
     return Result<CompactDividerBands>::Ok(bands);
 }
 
-auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc)
-    -> Result<void> {
+auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc) -> Result<void> {
     auto bands = BuildCompactDividerBands(desc);
     if (bands.IsErr()) {
         return Result<void>::Err(std::move(bands).TakeError());

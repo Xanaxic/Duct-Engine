@@ -60,8 +60,8 @@ auto AdapterSupportsPresentation(const AdapterInfo& adapter, const platform::Win
                              duct::ErrorSubsystem::Rendering);
 }
 
-auto CreateDevice(const Config& config, const AdapterInfo& adapter,
-                     const platform::Window& window) -> Result<DeviceCreateResult> {
+auto CreateDevice(const Config& config, const AdapterInfo& adapter, const platform::Window& window)
+    -> Result<DeviceCreateResult> {
     switch (adapter.backend) {
     case Backend::Vulkan:
         return CreateVulkanDevice(config, adapter, window);
@@ -69,13 +69,13 @@ auto CreateDevice(const Config& config, const AdapterInfo& adapter,
 #if defined(DUCT_RHI_D3D12_PRESENT_READY)
         return CreateD3D12Device(config, adapter, window);
 #else
-        return Result<DeviceCreateResult>::Err(
-            ErrorCode::BackendFailure, D3D12UnavailableMessage(), duct::ErrorSubsystem::Rendering);
+        return Result<DeviceCreateResult>::Err(ErrorCode::BackendFailure, D3D12UnavailableMessage(),
+                                               duct::ErrorSubsystem::Rendering);
 #endif
     }
     return Result<DeviceCreateResult>::Err(ErrorCode::InvalidData,
-                                              "CreateRHIDevice: unknown backend",
-                                              duct::ErrorSubsystem::Rendering);
+                                           "CreateRHIDevice: unknown backend",
+                                           duct::ErrorSubsystem::Rendering);
 }
 
 auto CreateDevice(const Config& config, const platform::Window& window)

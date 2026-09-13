@@ -18,8 +18,9 @@ struct SceneWorkspaceDefaultLayout {
     SceneWorkspaceAnchors anchors;
 };
 
-[[nodiscard]] auto BuildDefaultSceneWorkspaceLayout(
-    const FrozenPaneRegistry& paneRegistry, const SceneWorkspacePaneKeys& paneKeys,
-    const SceneWorkspaceLayoutMetrics& metrics) -> Result<SceneWorkspaceDefaultLayout>;
+[[nodiscard]] auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
+                                                    const SceneWorkspacePaneKeys& paneKeys,
+                                                    const SceneWorkspaceLayoutMetrics& metrics)
+    -> Result<SceneWorkspaceDefaultLayout>;
 
 } // namespace duct::editor

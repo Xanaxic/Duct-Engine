@@ -63,10 +63,9 @@ namespace {
 
 constexpr duct::render::OwnerThreadToken kTestRenderOwner{1};
 
-static_assert(
-    std::is_same_v<decltype(std::declval<const duct::render_runtime::Instance&>()
-                                .GetFrameDiagnostics()),
-                   duct::render_runtime::FrameDiagnostics>);
+static_assert(std::is_same_v<
+              decltype(std::declval<const duct::render_runtime::Instance&>().GetFrameDiagnostics()),
+              duct::render_runtime::FrameDiagnostics>);
 
 [[nodiscard]] auto MakeOutputSet() -> duct::render::OutputSetDesc {
     duct::render::OutputSetDesc outputSet;
@@ -88,8 +87,7 @@ struct RuntimePipelineRegistration {
 [[nodiscard]] auto CreateForwardPipelineRegistration()
     -> duct::Result<RuntimePipelineRegistration> {
     RuntimePipelineRegistration registration;
-    auto forwardProvider =
-        duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
+    auto forwardProvider = duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
     auto registerResult = registration.registry.Register(std::move(forwardProvider));
     if (registerResult.IsErr()) {
         return duct::PropagateError(std::move(registerResult).TakeError(),
@@ -172,8 +170,7 @@ void MountPreviewSampleAssets(duct::io::VFS& vfs, duct::resource::AssetRegistry&
     return request;
 }
 
-[[nodiscard]] auto MakePreviewEnvironmentFallback()
-    -> duct::render_runtime::EnvironmentOverride {
+[[nodiscard]] auto MakePreviewEnvironmentFallback() -> duct::render_runtime::EnvironmentOverride {
     return duct::render_runtime::EnvironmentOverride{
         .environmentAssetId = duct::scene_renderer::kDefaultEnvironmentAssetId,
         .drawSkybox = false,
@@ -211,8 +208,7 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
         : debugName_(std::move(debugName)) {}
 
     [[nodiscard]] auto Build(duct::render::OverlayFrameContext& context,
-                             duct::render::OverlayPhase phase)
-        -> duct::Result<void> override {
+                             duct::render::OverlayPhase phase) -> duct::Result<void> override {
         ++callCount;
         if (phase == duct::render::OverlayPhase::ViewportColorAfterTonemap) {
             if (!context.displayColor.has_value() || !context.sceneDepth.has_value()) {
@@ -401,8 +397,7 @@ class RecordingProvider final : public duct::render_runtime::PipelineProvider {
         return descriptor_;
     }
 
-    [[nodiscard]] auto
-    Create(const duct::render_runtime::PipelineCreateRequest& request) const
+    [[nodiscard]] auto Create(const duct::render_runtime::PipelineCreateRequest& request) const
         -> duct::Result<duct::render_runtime::PipelineCreation> override {
         ++createCount;
         seenCapabilities = request.capabilities;
@@ -510,8 +505,7 @@ class RecordingProvider final : public duct::render_runtime::PipelineProvider {
         std::shared_ptr<PipelineState> state_;
     };
 
-    class RecordingPipelineControls final
-        : public duct::render_runtime::PipelineControls {
+    class RecordingPipelineControls final : public duct::render_runtime::PipelineControls {
       public:
         explicit RecordingPipelineControls(std::shared_ptr<PipelineState> state) noexcept
             : state_(std::move(state)) {}
@@ -728,14 +722,13 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
     auto runtime = std::move(instance).Unwrap();
 
-    auto lifecycle =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kTestRenderOwner,
-        });
+    auto lifecycle = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kTestRenderOwner,
+    });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetError().Message());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -748,8 +741,8 @@ TEST(RenderRuntimeInstance, RequireActiveEnvironmentRejectsMissingEnvironmentOnE
     auto frameToken = std::move(token).Unwrap();
     auto serial = frameToken.GetFrameSerial();
     ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetError().Message());
-    auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(duct::render::FrameKind::Scene,
+                                                            serial.Unwrap(), outputSet, 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetError().Message());
     const auto& snapshot = snapshotResult.Unwrap();
     duct::render::FrameContext frameContext;
@@ -804,20 +797,18 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     desc.context.computeWorldTransforms = &transforms;
     desc.context.cameraSystem = &cameraSystem;
     desc.context.jobSystem = &jobs;
-    desc.options.environmentPolicy =
-        duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    desc.options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     auto instance = duct::render_runtime::Instance::Create(std::move(desc));
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
     auto runtime = std::move(instance).Unwrap();
 
-    auto lifecycle =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kTestRenderOwner,
-        });
+    auto lifecycle = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kTestRenderOwner,
+    });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetError().Message());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -830,8 +821,8 @@ TEST(RenderRuntimeInstance, AllowNoEnvironmentRecordsPolicyDiagnostic) {
     auto frameToken = std::move(token).Unwrap();
     auto serial = frameToken.GetFrameSerial();
     ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetError().Message());
-    auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(duct::render::FrameKind::Scene,
+                                                            serial.Unwrap(), outputSet, 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetError().Message());
     const auto& snapshot = snapshotResult.Unwrap();
     duct::render::FrameContext frameContext;
@@ -884,20 +875,18 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     desc.context.computeWorldTransforms = &transforms;
     desc.context.cameraSystem = &cameraSystem;
     desc.context.jobSystem = &jobs;
-    desc.options.environmentPolicy =
-        duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    desc.options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     auto instance = duct::render_runtime::Instance::Create(std::move(desc));
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
     auto runtime = std::move(instance).Unwrap();
 
-    auto lifecycle =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kTestRenderOwner,
-        });
+    auto lifecycle = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kTestRenderOwner,
+    });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetError().Message());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -910,8 +899,8 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     auto frameToken = std::move(token).Unwrap();
     auto serial = frameToken.GetFrameSerial();
     ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetError().Message());
-    auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(duct::render::FrameKind::Scene,
+                                                            serial.Unwrap(), outputSet, 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetError().Message());
     const auto& snapshot = snapshotResult.Unwrap();
     duct::render::FrameContext frameContext;
@@ -966,8 +955,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     desc.context.jobSystem = &jobs;
     desc.options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     desc.options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
-    desc.options.environmentPolicy =
-        duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    desc.options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto instanceWithoutDepth = duct::render_runtime::Instance::Create(desc);
     ASSERT_TRUE(instanceWithoutDepth.IsOk())
@@ -1073,14 +1061,13 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         runtime->ConfigureOverlayPasses(MakeOverlaySet(overlay, "duct.test.overlay.accepted"));
     ASSERT_TRUE(acceptedOverlay.IsOk()) << acceptedOverlay.GetError().Message();
 
-    auto lifecycle =
-        duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
-            .framesInFlight =
-                duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
-            .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
-            .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
-            .ownerToken = kTestRenderOwner,
-        });
+    auto lifecycle = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
+        .framesInFlight =
+            duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
+        .backPressurePolicy = duct::render::FrameBackPressurePolicy::RejectWhenUnsafe,
+        .ownerThreadPolicy = duct::render::OwnerThreadAccessPolicy::SingleOwnerThread,
+        .ownerToken = kTestRenderOwner,
+    });
     ASSERT_TRUE(lifecycle.IsOk()) << std::string(lifecycle.GetError().Message());
     auto frameLifecycle = std::move(lifecycle).Unwrap();
     auto outputSet = MakeOutputSet();
@@ -1093,8 +1080,8 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     auto frameToken = std::move(token).Unwrap();
     auto serial = frameToken.GetFrameSerial();
     ASSERT_TRUE(serial.IsOk()) << std::string(serial.GetError().Message());
-    auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
+    auto snapshotResult = duct::render::CreateFrameSnapshot(duct::render::FrameKind::Scene,
+                                                            serial.Unwrap(), outputSet, 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << std::string(snapshotResult.GetError().Message());
     const auto& snapshot = snapshotResult.Unwrap();
     duct::render::FrameContext frameContext;
@@ -1198,8 +1185,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     ASSERT_TRUE(runtime->GetPersistentOutput().has_value());
     EXPECT_EQ(runtime->GetPersistentOutput()->texture, persistentAfterExtract->texture);
     ASSERT_TRUE(
-        frameLifecycle.Abort(frameToken, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        frameLifecycle.Abort(frameToken, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(frameLifecycle.RetireFrame(serial.Unwrap()).IsOk());
     ASSERT_TRUE(frameLifecycle.CancelUnsubmittedFrame(serial.Unwrap()).IsOk());
 
@@ -1249,8 +1235,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         checkPlan(nextPlanResult.Unwrap().get());
         EXPECT_TRUE(runtime->EndFrame(nextSerialValue, false).IsOk());
         ASSERT_TRUE(
-            frameLifecycle
-                .Abort(nextFrameToken, duct::render::FrameAbortReason::ValidationFailed)
+            frameLifecycle.Abort(nextFrameToken, duct::render::FrameAbortReason::ValidationFailed)
                 .IsOk());
         ASSERT_TRUE(frameLifecycle.RetireFrame(nextSerialValue).IsOk());
         ASSERT_TRUE(frameLifecycle.CancelUnsubmittedFrame(nextSerialValue).IsOk());
@@ -1319,8 +1304,7 @@ TEST(RenderRuntimeInstance, RejectsMissingRhiDevice) {
     SelectForwardPipeline(desc, pipelineRegistration);
     desc.options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     desc.options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
-    desc.options.environmentPolicy =
-        duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    desc.options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto instance = duct::render_runtime::Instance::Create(std::move(desc));
 
@@ -1422,12 +1406,12 @@ struct SceneRuntimeHarness {
         return true;
     }
 
-    [[nodiscard]] auto
-    CreateRuntimeFromRegistry(duct::render_runtime::PipelineRegistry& registry,
-                              duct::render::PipelineId pipelineId,
-                              duct::render_runtime::CameraSource cameraSource,
-                              bool mountEnvironment,
-                              duct::render::CapabilityReport capabilities = {}) -> bool {
+    [[nodiscard]] auto CreateRuntimeFromRegistry(duct::render_runtime::PipelineRegistry& registry,
+                                                 duct::render::PipelineId pipelineId,
+                                                 duct::render_runtime::CameraSource cameraSource,
+                                                 bool mountEnvironment,
+                                                 duct::render::CapabilityReport capabilities = {})
+        -> bool {
         device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
         if (mountEnvironment) {
             MountEnvironmentTestResources(vfs, assets);
@@ -1503,27 +1487,23 @@ struct SceneRuntimeHarness {
             .outputSet = outputSet,
         });
         if (token.IsErr()) {
-            return duct::
-                Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::Err(
-                    std::move(token).TakeError());
+            return duct::Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::
+                Err(std::move(token).TakeError());
         }
         auto frameToken = std::move(token).Unwrap();
         auto serial = frameToken.GetFrameSerial();
         if (serial.IsErr()) {
-            return duct::
-                Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::Err(
-                    std::move(serial).TakeError());
+            return duct::Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::
+                Err(std::move(serial).TakeError());
         }
         auto snapshotResult = duct::render::CreateFrameSnapshot(
             duct::render::FrameKind::Scene, serial.Unwrap(), outputSet, 0.0, 0.0);
         if (snapshotResult.IsErr()) {
-            return duct::
-                Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::Err(
-                    std::move(snapshotResult).TakeError());
+            return duct::Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::
+                Err(std::move(snapshotResult).TakeError());
         }
-        return duct::
-            Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::Ok(
-                std::make_pair(std::move(frameToken), std::move(snapshotResult).Unwrap()));
+        return duct::Result<std::pair<duct::render::FrameToken, duct::render::FrameSnapshot>>::Ok(
+            std::make_pair(std::move(frameToken), std::move(snapshotResult).Unwrap()));
     }
 
     void Shutdown() {
@@ -1536,8 +1516,7 @@ struct SceneRuntimeHarness {
 
 TEST(RenderRuntimeInstance, ExtractBeforeBeginFrameDoesNotUpdateWorldOrPublish) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     auto entity = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     harness.world.GetComponent<duct::scene::Transform>(entity.Unwrap()).Unwrap().get().position =
@@ -1550,15 +1529,13 @@ TEST(RenderRuntimeInstance, ExtractBeforeBeginFrameDoesNotUpdateWorldOrPublish) 
     duct::render::FrameContext frameContext;
     duct::render::OutputSetDesc outputSet = MakeOutputSet();
     auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, duct::render::FrameSerial{1}, outputSet, 0.0,
-        0.0);
+        duct::render::FrameKind::Scene, duct::render::FrameSerial{1}, outputSet, 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetError().Message();
     auto extract =
         harness.runtime->Extract(snapshotResult.Unwrap(), frameContext, MakeEcsViewRequest());
     ASSERT_TRUE(extract.IsErr());
     EXPECT_EQ(extract.GetError().Code(), duct::ErrorCode::InvalidState);
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::NoActiveInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::NoActiveInputs);
     EXPECT_TRUE(duct::math::NearlyEqual(
         harness.world.GetComponent<duct::scene::LocalToWorld>(entity.Unwrap())
             .Unwrap()
@@ -1572,8 +1549,7 @@ TEST(RenderRuntimeInstance, ExtractBeforeBeginFrameDoesNotUpdateWorldOrPublish) 
 
 TEST(RenderRuntimeInstance, ExpiredTokenAndDuplicateExtractDoNotRepublish) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     auto entity = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     harness.world.GetComponent<duct::scene::Transform>(entity.Unwrap()).Unwrap().get().position =
@@ -1584,8 +1560,7 @@ TEST(RenderRuntimeInstance, ExpiredTokenAndDuplicateExtractDoNotRepublish) {
     auto [token, snapshot] = std::move(begun).Unwrap();
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     duct::render::FrameContext frameContext;
     auto expired = harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest());
     ASSERT_TRUE(expired.IsErr());
@@ -1595,8 +1570,7 @@ TEST(RenderRuntimeInstance, ExpiredTokenAndDuplicateExtractDoNotRepublish) {
                                   .matrix;
     EXPECT_TRUE(duct::math::NearlyEqual(afterExpired, duct::math::float4x4::Identity()));
     EXPECT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsErr());
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
 
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
@@ -1617,17 +1591,17 @@ TEST(RenderRuntimeInstance, ExpiredTokenAndDuplicateExtractDoNotRepublish) {
     auto published = harness.runtime->ReadPublishedFrame(secondSnapshot.serial);
     ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
     EXPECT_TRUE(harness.runtime->EndFrame(secondSnapshot.serial, false).IsOk());
-    ASSERT_TRUE(harness.lifecycle
-                    ->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.lifecycle->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
+            .IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(secondSnapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, DeviceLossInvalidateClearsPublishedFrameWithoutEndFrame) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -1658,8 +1632,7 @@ TEST(RenderRuntimeInstance, DeviceLossInvalidateClearsPublishedFrameWithoutEndFr
     ASSERT_TRUE(harness.runtime->GetPublishedDisplayColor().has_value());
 
     harness.runtime->InvalidateFrameInputs();
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::NoActiveInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::NoActiveInputs);
     EXPECT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsErr());
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount, 0U);
@@ -1667,16 +1640,15 @@ TEST(RenderRuntimeInstance, DeviceLossInvalidateClearsPublishedFrameWithoutEndFr
     EXPECT_FALSE(harness.runtime->GetPublishedSceneDepth().has_value());
     EXPECT_FALSE(harness.runtime->GetPublishedDisplayColor().has_value());
 
-    ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::DeviceLost).IsOk());
+    ASSERT_TRUE(harness.lifecycle->Abort(token, duct::render::FrameAbortReason::DeviceLost).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, SameExtentIsCapturedOnConsecutiveFrames) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     duct::render::FrameContext frameContext;
     std::vector<duct::render::FrameSerial> serials;
     for (int i = 0; i < 2; ++i) {
@@ -1707,8 +1679,8 @@ TEST(RenderRuntimeInstance, SameExtentIsCapturedOnConsecutiveFrames) {
 
 TEST(RenderRuntimeInstance, FallbackReferenceRemainsStableAndShutdownReleasesOnlyItsLease) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto path = harness.assets.GetPath(duct::scene_renderer::kDefaultEnvironmentAssetId);
     ASSERT_TRUE(path.IsOk());
     auto external = harness.resources.Load<duct::resource::EnvironmentResource>(path.Unwrap());
@@ -1780,9 +1752,8 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
                     published.Unwrap().get().view.camera.projectionMatrix.m[0][0],
                 -ecsAspect, 1.0e-3F);
     ASSERT_TRUE(ecsHarness.runtime->EndFrame(snapshot.serial, false).IsOk());
-    ASSERT_TRUE(
-        ecsHarness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+    ASSERT_TRUE(ecsHarness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
+                    .IsOk());
     ASSERT_TRUE(ecsHarness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ecsHarness.Shutdown();
 
@@ -1818,8 +1789,8 @@ TEST(RenderRuntimeInstance, EcsAndExternalCameraAspectDoNotStealEachOther) {
 
 TEST(RenderRuntimeInstance, SceneEnvironmentWinsAndErrorIsNotMaskedByFallback) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto environmentPath = harness.assets.GetPath(duct::scene_renderer::kDefaultEnvironmentAssetId);
     ASSERT_TRUE(environmentPath.IsOk()) << environmentPath.GetError().Message();
     ASSERT_TRUE(
@@ -1849,8 +1820,7 @@ TEST(RenderRuntimeInstance, SceneEnvironmentWinsAndErrorIsNotMaskedByFallback) {
     EXPECT_TRUE(published.Unwrap().get().scene.environment.drawSkybox);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
 
@@ -1878,8 +1848,8 @@ TEST(RenderRuntimeInstance, SceneEnvironmentWinsAndErrorIsNotMaskedByFallback) {
 
 TEST(RenderRuntimeInstance, UnloadedSceneEnvironmentIsNotLoadedByCaptureOrReplacedByFallback) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto entity = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     auto environment =
@@ -1906,8 +1876,7 @@ TEST(RenderRuntimeInstance, UnloadedSceneEnvironmentIsNotLoadedByCaptureOrReplac
         harness.resources.FindLoaded<duct::resource::EnvironmentResource>(path.Unwrap()).IsErr());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -1968,17 +1937,15 @@ TEST(RenderRuntimeInstance, SetupValidationFailureDoesNotCreatePipelineAndReport
     auto created = duct::render_runtime::Instance::Create(std::move(desc));
     ASSERT_TRUE(created.IsErr());
     EXPECT_EQ(recording->createCount, 1);
-    EXPECT_TRUE(
-        recording->seenCapabilities.Supports(duct::render::Capability::SwapchainOutput));
-    EXPECT_TRUE(
-        recording->seenCapabilities.Supports(duct::render::Capability::FrameGraphBuild));
+    EXPECT_TRUE(recording->seenCapabilities.Supports(duct::render::Capability::SwapchainOutput));
+    EXPECT_TRUE(recording->seenCapabilities.Supports(duct::render::Capability::FrameGraphBuild));
     EXPECT_TRUE(harness.jobs.Shutdown().IsOk());
 }
 
 TEST(RenderRuntimeInstance, ExternalCameraIsRequiredEveryFrame) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -1988,16 +1955,14 @@ TEST(RenderRuntimeInstance, ExternalCameraIsRequiredEveryFrame) {
     ASSERT_TRUE(omitted.IsErr());
     EXPECT_NE(std::string(omitted.GetError().Message()).find("external camera"), std::string::npos);
     EXPECT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsErr());
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
 
     auto request = MakeExternalViewRequest();
     request.environmentFallback = MakePreviewEnvironmentFallback();
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, request).IsOk());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
 
@@ -2009,17 +1974,16 @@ TEST(RenderRuntimeInstance, ExternalCameraIsRequiredEveryFrame) {
     ASSERT_TRUE(reused.IsErr());
     EXPECT_TRUE(harness.runtime->ReadPublishedFrame(secondSnapshot.serial).IsErr());
     ASSERT_TRUE(harness.runtime->EndFrame(secondSnapshot.serial, false).IsOk());
-    ASSERT_TRUE(harness.lifecycle
-                    ->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.lifecycle->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
+            .IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(secondSnapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, SequentialViewsDoNotLeakVisibilityAndPublishedMatricesStayFrozen) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     MountPreviewSampleAssets(harness.vfs, harness.assets);
     auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(
         harness.world, harness.sceneWorld, harness.assets, harness.resources);
@@ -2053,8 +2017,7 @@ TEST(RenderRuntimeInstance, SequentialViewsDoNotLeakVisibilityAndPublishedMatric
         frozenMatrix));
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
 
@@ -2073,17 +2036,17 @@ TEST(RenderRuntimeInstance, SequentialViewsDoNotLeakVisibilityAndPublishedMatric
         frozenMatrix));
     EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::Prepared);
     ASSERT_TRUE(harness.runtime->EndFrame(secondSnapshot.serial, false).IsOk());
-    ASSERT_TRUE(harness.lifecycle
-                    ->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
-                    .IsOk());
+    ASSERT_TRUE(
+        harness.lifecycle->Abort(secondToken, duct::render::FrameAbortReason::ValidationFailed)
+            .IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(secondSnapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, FailedCaptureDoesNotPublishPartialFrame) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto first = harness.sceneWorld.CreateEntity();
     auto second = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
@@ -2110,16 +2073,15 @@ TEST(RenderRuntimeInstance, FailedCaptureDoesNotPublishPartialFrame) {
     EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::Failed);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, NoActiveCameraSkipsGeometryResourceResolution) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
     MountPreviewSampleAssets(harness.vfs, harness.assets);
     auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(
         harness.world, harness.sceneWorld, harness.assets, harness.resources);
@@ -2150,16 +2112,14 @@ TEST(RenderRuntimeInstance, NoActiveCameraSkipsGeometryResourceResolution) {
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().allowedNoEnvironmentUseCount, 0U);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, ProductExtractUpdatesWorldTransformsOnce) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     auto entity = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     harness.world.GetComponent<duct::scene::Transform>(entity.Unwrap()).Unwrap().get().position =
@@ -2187,39 +2147,33 @@ TEST(RenderRuntimeInstance, ProductExtractUpdatesWorldTransformsOnce) {
                 5.0F, 1.0e-4F);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, RejectsMismatchedExtentAndIllegalBeginFramePreservesActiveInputs) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
     ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
     auto duplicateBegin = harness.runtime->BeginFrame(snapshot, token);
     ASSERT_TRUE(duplicateBegin.IsErr());
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
 
     duct::render::FrameContext frameContext;
     auto mismatched =
         harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest(640, 360));
     ASSERT_TRUE(mismatched.IsErr());
     EXPECT_NE(std::string(mismatched.GetError().Message()).find("extent"), std::string::npos);
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2248,14 +2202,12 @@ TEST(RenderRuntimeInstance, RecordingProviderCreateForwardsCapabilityReportAndBo
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false, capabilities));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false, capabilities));
     EXPECT_EQ(recording->createCount, 1);
     EXPECT_EQ(recording->seenCapabilities.enabled.size(), capabilities.enabled.size());
-    EXPECT_TRUE(
-        recording->seenCapabilities.Supports(duct::render::Capability::SwapchainOutput));
-    EXPECT_TRUE(
-        recording->seenCapabilities.Supports(duct::render::Capability::FrameGraphBuild));
+    EXPECT_TRUE(recording->seenCapabilities.Supports(duct::render::Capability::SwapchainOutput));
+    EXPECT_TRUE(recording->seenCapabilities.Supports(duct::render::Capability::FrameGraphBuild));
     ASSERT_NE(recording->borrowedSource, nullptr);
     EXPECT_TRUE(recording->borrowedSource->ReadFrame(duct::render::FrameSerial{1}).IsErr());
 
@@ -2270,8 +2222,7 @@ TEST(RenderRuntimeInstance, RecordingProviderCreateForwardsCapabilityReportAndBo
     EXPECT_EQ(published.Unwrap().get().view.outputId.value, "test.swapchain");
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2284,8 +2235,8 @@ TEST(RenderRuntimeInstance, RecordingProviderExtractBeforeBeginDoesNotMutateWorl
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto entity = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
     harness.world.GetComponent<duct::scene::Transform>(entity.Unwrap()).Unwrap().get().position =
@@ -2298,15 +2249,13 @@ TEST(RenderRuntimeInstance, RecordingProviderExtractBeforeBeginDoesNotMutateWorl
 
     duct::render::FrameContext frameContext;
     auto snapshotResult = duct::render::CreateFrameSnapshot(
-        duct::render::FrameKind::Scene, duct::render::FrameSerial{1}, MakeOutputSet(),
-        0.0, 0.0);
+        duct::render::FrameKind::Scene, duct::render::FrameSerial{1}, MakeOutputSet(), 0.0, 0.0);
     ASSERT_TRUE(snapshotResult.IsOk()) << snapshotResult.GetError().Message();
     auto extract =
         harness.runtime->Extract(snapshotResult.Unwrap(), frameContext, MakeEcsViewRequest());
     ASSERT_TRUE(extract.IsErr());
     EXPECT_EQ(extract.GetError().Code(), duct::ErrorCode::InvalidState);
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::NoActiveInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::NoActiveInputs);
     EXPECT_EQ(harness.world.GetEntityCount(), entityCount);
     EXPECT_TRUE(duct::math::NearlyEqual(
         harness.world.GetComponent<duct::scene::LocalToWorld>(entity.Unwrap())
@@ -2327,8 +2276,8 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildBeforePreparedFails) {
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2337,18 +2286,15 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildBeforePreparedFails) {
     duct::frame_graph::Graph graph;
     duct::render::FrameContext frameContext;
     auto built = harness.runtime->BuildFrameGraph(
-        snapshot, frameContext,
-        duct::render_runtime::FrameGraphContext{.frameGraph = graph});
+        snapshot, frameContext, duct::render_runtime::FrameGraphContext{.frameGraph = graph});
     ASSERT_TRUE(built.IsErr());
     EXPECT_EQ(built.GetError().Code(), duct::ErrorCode::InvalidState);
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::AwaitingInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::AwaitingInputs);
     ASSERT_NE(recording->lastState, nullptr);
     EXPECT_EQ(recording->lastState->buildCount, 0);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2362,8 +2308,8 @@ TEST(RenderRuntimeInstance, RecordingProviderBeginExtractBuildPublishesOutputIde
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2375,9 +2321,8 @@ TEST(RenderRuntimeInstance, RecordingProviderBeginExtractBuildPublishesOutputIde
 
     duct::frame_graph::Graph graph;
     ASSERT_TRUE(harness.runtime
-                    ->BuildFrameGraph(
-                        snapshot, frameContext,
-                        duct::render_runtime::FrameGraphContext{.frameGraph = graph})
+                    ->BuildFrameGraph(snapshot, frameContext,
+                                      duct::render_runtime::FrameGraphContext{.frameGraph = graph})
                     .IsOk());
     auto display = harness.runtime->GetPublishedDisplayColor();
     ASSERT_TRUE(display.has_value());
@@ -2389,8 +2334,7 @@ TEST(RenderRuntimeInstance, RecordingProviderBeginExtractBuildPublishesOutputIde
     EXPECT_EQ(recording->lastState->buildCount, 1);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2404,8 +2348,8 @@ TEST(RenderRuntimeInstance, RecordingProviderExtractErrorPropagatesWithoutPrepar
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2420,8 +2364,7 @@ TEST(RenderRuntimeInstance, RecordingProviderExtractErrorPropagatesWithoutPrepar
     EXPECT_FALSE(harness.runtime->GetPublishedDisplayColor().has_value());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2435,8 +2378,8 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildErrorPropagatesAndClearsInputs
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2445,20 +2388,17 @@ TEST(RenderRuntimeInstance, RecordingProviderBuildErrorPropagatesAndClearsInputs
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
     duct::frame_graph::Graph graph;
     auto built = harness.runtime->BuildFrameGraph(
-        snapshot, frameContext,
-        duct::render_runtime::FrameGraphContext{.frameGraph = graph});
+        snapshot, frameContext, duct::render_runtime::FrameGraphContext{.frameGraph = graph});
     ASSERT_TRUE(built.IsErr());
     EXPECT_NE(std::string(built.GetError().Message()).find("recording pipeline build failed"),
               std::string::npos);
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::NoActiveInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::NoActiveInputs);
     EXPECT_FALSE(harness.runtime->GetPublishedDisplayColor().has_value());
     EXPECT_TRUE(harness.runtime->EndFrame({.value = snapshot.serial.value + 1}, false).IsErr());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     EXPECT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsErr());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
@@ -2511,8 +2451,7 @@ TEST(RenderRuntimeInstance, PipelineCreateFailureDestroysSourceWithoutReturningI
 
 TEST(RenderRuntimeInstance, ShutdownClearsPublishedFrameAndRejectsExtract) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(
-        harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2523,15 +2462,14 @@ TEST(RenderRuntimeInstance, ShutdownClearsPublishedFrameAndRejectsExtract) {
     harness.runtime->Shutdown();
     EXPECT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsErr());
     EXPECT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsErr());
-    EXPECT_EQ(harness.runtime->InputState(),
-              duct::render_runtime::FrameInputState::NoActiveInputs);
+    EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::NoActiveInputs);
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, ObjectMaskRequestIsCopiedBeforeExtract) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2546,16 +2484,15 @@ TEST(RenderRuntimeInstance, ObjectMaskRequestIsCopiedBeforeExtract) {
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount, 1U);
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }
 
 TEST(RenderRuntimeInstance, FailedBuildClearsObjectMaskRequest) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2568,18 +2505,16 @@ TEST(RenderRuntimeInstance, FailedBuildClearsObjectMaskRequest) {
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount, 1U);
 
     duct::frame_graph::Graph graph;
-    auto failedBuild =
-        harness.runtime->BuildFrameGraph(snapshot, frameContext,
-                                         duct::render_runtime::FrameGraphContext{
-                                             .frameGraph = graph,
-                                         });
+    auto failedBuild = harness.runtime->BuildFrameGraph(snapshot, frameContext,
+                                                        duct::render_runtime::FrameGraphContext{
+                                                            .frameGraph = graph,
+                                                        });
     ASSERT_TRUE(failedBuild.IsErr());
     EXPECT_EQ(harness.runtime->GetFrameDiagnostics().objectMask.requestedEntityCount, 0U);
 
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
 
@@ -2695,8 +2630,8 @@ TEST_F(SceneSourceLeaseTest, SceneEnvironmentBorrowsAndReleasesFallbackOwnership
 
 TEST(RenderRuntimeInstance, WrongEndSerialPreservesCurrentFrame) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, true));
     duct::render::FrameContext frameContext;
     std::vector<duct::render::FrameSerial> serials;
     for (int i = 0; i < 1; ++i) {
@@ -2716,8 +2651,7 @@ TEST(RenderRuntimeInstance, WrongEndSerialPreservesCurrentFrame) {
         EXPECT_TRUE(wrong.IsErr());
         EXPECT_TRUE(harness.runtime->EndFrame(snapshot.serial, true).IsErr());
         EXPECT_TRUE(harness.runtime->ReadPublishedFrame(snapshot.serial).IsOk());
-        EXPECT_EQ(harness.runtime->InputState(),
-                  duct::render_runtime::FrameInputState::Prepared);
+        EXPECT_EQ(harness.runtime->InputState(), duct::render_runtime::FrameInputState::Prepared);
         serials.push_back(snapshot.serial);
         ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
         ASSERT_TRUE(
@@ -2732,8 +2666,8 @@ TEST(RenderRuntimeInstance, WrongEndSerialPreservesCurrentFrame) {
 
 TEST(RenderRuntimeInstance, ResultEntrypointsAfterShutdownRejectSafely) {
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
     harness.runtime->Shutdown();
     EXPECT_EQ(harness.runtime->ConfigureOverlayPasses({}).GetError().Code(),
               duct::ErrorCode::NotInitialized);
@@ -2752,8 +2686,7 @@ TEST(RenderRuntimeInstance, OverlayReplacementRetiresGpuWorkBeforeReleasingOwner
         std::weak_ptr<duct::render::OverlayPass> overlay;
         bool allowCompletion = false;
         int calls = 0;
-        auto WaitForFrameRetirement(duct::render::FrameSerial)
-            -> duct::Result<void> override {
+        auto WaitForFrameRetirement(duct::render::FrameSerial) -> duct::Result<void> override {
             ++calls;
             EXPECT_FALSE(overlay.expired());
             if (!allowCompletion) {
@@ -2765,8 +2698,8 @@ TEST(RenderRuntimeInstance, OverlayReplacementRetiresGpuWorkBeforeReleasingOwner
         }
     } waiter;
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, false, &waiter));
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView,
+                                      false, &waiter));
     auto overlay = std::make_shared<RecordingOverlayPass>();
     waiter.overlay = overlay;
     ASSERT_TRUE(harness.runtime
@@ -2800,8 +2733,8 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
         CallbackOverlay(int& observed, int& destroyed)
             : observed_(observed), destroyed_(destroyed) {}
         ~CallbackOverlay() override { ++destroyed_; }
-        auto Build(duct::render::OverlayFrameContext& context,
-                   duct::render::OverlayPhase) -> duct::Result<void> override {
+        auto Build(duct::render::OverlayFrameContext& context, duct::render::OverlayPhase)
+            -> duct::Result<void> override {
             return context.frameGraph.GetBuilder().BeginPass(
                 "owned_callback", duct::frame_graph::PassType::Graphics,
                 [this](duct::frame_graph::ExecuteContext&) {
@@ -2819,8 +2752,8 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     int observed = 0;
     int destroyed = 0;
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(
-        duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
     auto overlay = std::make_shared<CallbackOverlay>(observed, destroyed);
     std::weak_ptr<CallbackOverlay> weak = overlay;
     ASSERT_TRUE(harness.runtime
@@ -2856,9 +2789,8 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     EXPECT_FALSE(weak.expired());
     EXPECT_EQ(destroyed, 0);
     ASSERT_TRUE(graph.Compile().IsOk());
-    auto retirement =
-        harness.device.IssueCompletedRetirementToken(
-            duct::rhi::GpuQueueClass::Graphics, "unsubmitted_callback_frame");
+    auto retirement = harness.device.IssueCompletedRetirementToken(
+        duct::rhi::GpuQueueClass::Graphics, "unsubmitted_callback_frame");
     ASSERT_TRUE(retirement.IsOk());
     auto physical = harness.runtime->PhysicalizeFrameGraph(graph, frame, retirement.Unwrap());
     ASSERT_TRUE(physical.IsOk()) << physical.GetError().Message();
@@ -2869,8 +2801,7 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     ASSERT_TRUE(harness.runtime->AbortPhysicalizedFrame(frame, retirement.Unwrap()).IsOk());
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
     ASSERT_TRUE(harness.runtime->ClearOverlayPasses().IsOk());
@@ -2891,8 +2822,8 @@ TEST(RenderRuntimeInstance, CleanupErrorClosesTransactionOnceAndRetainsRelatedFa
 
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntimeFromRegistry(
-        registry, RecordingProvider::Id(),
-        duct::render_runtime::CameraSource::EcsWorldCamera, false));
+        registry, RecordingProvider::Id(), duct::render_runtime::CameraSource::EcsWorldCamera,
+        false));
     auto begun = harness.BeginSceneFrame();
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     auto [token, snapshot] = std::move(begun).Unwrap();
@@ -2911,8 +2842,7 @@ TEST(RenderRuntimeInstance, CleanupErrorClosesTransactionOnceAndRetainsRelatedFa
     EXPECT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsErr());
     EXPECT_EQ(recording->lastState->endCount, 1);
     ASSERT_TRUE(
-        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
-            .IsOk());
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
     ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
     harness.Shutdown();
 }

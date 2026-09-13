@@ -95,8 +95,7 @@ struct CardFixture {
         return result;
     }
     if (ended.IsErr()) {
-        return duct::Result<duct::editor_widgets::CardResult>::Err(
-            std::move(ended).TakeError());
+        return duct::Result<duct::editor_widgets::CardResult>::Err(std::move(ended).TakeError());
     }
     return result;
 }

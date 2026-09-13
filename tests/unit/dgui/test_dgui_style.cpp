@@ -126,8 +126,7 @@ class ImGuiContextGuard {
                                        const duct::ui_runtime::IconRegistry& icons,
                                        const duct::ui_runtime::TexturePolicy& policy,
                                        duct::ui_runtime::ScaleEnvironment scale,
-                                       std::uint64_t serial)
-    -> duct::Result<duct::dgui::Frame> {
+                                       std::uint64_t serial) -> duct::Result<duct::dgui::Frame> {
     return runtime.BeginFrame(
         duct::ui_runtime::detail::FrameContractTestAccess::MakeHost(serial),
         duct::ui_runtime::UiDrawContext{
@@ -168,15 +167,12 @@ TEST(DguiStyle, ResolvesSemanticRolesWithNonZeroAlpha) {
         EXPECT_GT(style.Unwrap().surfaces[i].w, 0.0F) << "surface role " << i;
     }
     EXPECT_FLOAT_EQ(style.Unwrap().surfaces[transparent].w, 0.0F);
-    EXPECT_GT(
-        style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Accent)].w,
-        0.0F);
-    EXPECT_GT(
-        style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Success)].w,
-        0.0F);
-    EXPECT_GT(
-        style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Warning)].w,
-        0.0F);
+    EXPECT_GT(style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Accent)].w,
+              0.0F);
+    EXPECT_GT(style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Success)].w,
+              0.0F);
+    EXPECT_GT(style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Warning)].w,
+              0.0F);
     EXPECT_GT(style.Unwrap().strokes[static_cast<std::size_t>(duct::dgui::StrokeRole::Error)].w,
               0.0F);
 }

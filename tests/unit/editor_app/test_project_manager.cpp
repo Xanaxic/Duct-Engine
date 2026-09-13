@@ -45,8 +45,8 @@ class CapturingLogSink final : public duct::log::Sink {
 };
 
 auto CreateProject(duct::tests::TempDir& temp, std::string_view name) -> duct::config::Project {
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = std::string{name},
             .targetParentDir = temp.Path(),
         });
@@ -663,8 +663,8 @@ TEST(ProjectManagerController, UnicodeNativePathWorksForOpenImportAndScan) {
     auto temp = duct::tests::TempDir::Create("project_manager_unicode_native_path").Unwrap();
     const auto unicodeParent = temp.Path() / std::filesystem::path{std::u8string{u8"中文项目🚀"}};
     ASSERT_TRUE(std::filesystem::create_directories(unicodeParent));
-    auto created = duct::editor_project::CreateProjectFromTemplate(
-        duct::editor_project::ProjectCreateDesc{
+    auto created =
+        duct::editor_project::CreateProjectFromTemplate(duct::editor_project::ProjectCreateDesc{
             .projectName = "NativePathProject",
             .targetParentDir = unicodeParent,
         });

@@ -23,8 +23,8 @@ auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool> {
         return Result<SceneTool>::Ok(SceneTool::Create);
     }
     return Result<SceneTool>::Err(ErrorCode::InvalidData,
-                                        "Product tool has no Scene Toolbox representation",
-                                        ErrorSubsystem::Editor);
+                                  "Product tool has no Scene Toolbox representation",
+                                  ErrorSubsystem::Editor);
 }
 
 auto ProductToolName(SceneTool tool) -> Result<std::string_view> {
@@ -48,8 +48,7 @@ auto ProductToolName(SceneTool tool) -> Result<std::string_view> {
                                          ErrorSubsystem::Editor);
 }
 
-auto ValidateSceneControlsUiState(const SceneControlsUiState& state)
-    -> Result<void> {
+auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<void> {
     if (!std::isfinite(state.toolRailScrollOffset) || state.toolRailScrollOffset < 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Product scene controls require a finite tool rail scroll offset",
@@ -80,8 +79,7 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
 
     SceneControlsProjection projection;
     const auto tool = selectedTool.Unwrap();
-    auto contextDecks =
-        MakeDefaultSceneContextDeckModels(MakeProductSceneCreateCapabilities());
+    auto contextDecks = MakeDefaultSceneContextDeckModels(MakeProductSceneCreateCapabilities());
     for (std::size_t index = 0; index < contextDecks.size(); ++index) {
         contextDecks[index].sections = uiState.contextDecks[index].sections;
         contextDecks[index].scrollOffset = uiState.contextDecks[index].scrollOffset;
