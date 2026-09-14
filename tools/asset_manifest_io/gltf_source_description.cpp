@@ -27,8 +27,8 @@ auto ExtractGltfJson(std::span<const std::byte> bytes)
         if (bytes.size() < 20 || ReadGlbU32(bytes, 4) != 2 ||
             ReadGlbU32(bytes, 8) != bytes.size() || ReadGlbU32(bytes, 16) != 0x4e4f534aU ||
             ReadGlbU32(bytes, 12) > bytes.size() - 20 || ReadGlbU32(bytes, 12) % 4 != 0)
-            return Result<std::pair<std::span<const std::byte>, bool>>::Err(Error(
-                ErrorCode::InvalidData, "Invalid GLB source container", ErrorSubsystem::Tooling));
+            return Result<std::pair<std::span<const std::byte>, bool>>::Err(
+                ErrorCode::InvalidData, "Invalid GLB source container", ErrorSubsystem::Tooling);
         return Result<std::pair<std::span<const std::byte>, bool>>::Ok(
             {bytes.subspan(20, ReadGlbU32(bytes, 12)), true});
     }
@@ -39,19 +39,19 @@ auto ApplyGltfUriRewrites(nlohmann::json& document, std::span<const GltfUriRewri
     std::map<std::string, std::string> replacements;
     for (const auto& rewrite : rewrites) {
         if (rewrite.from.empty() || rewrite.to.empty() || rewrite.from == rewrite.to)
-            return Result<void>::Err(Error(ErrorCode::InvalidData,
-                                           "glTF URI rewrite requires distinct locators",
-                                           ErrorSubsystem::Tooling));
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "glTF URI rewrite requires distinct locators",
+                                     ErrorSubsystem::Tooling);
         auto [it, inserted] = replacements.emplace(rewrite.from, rewrite.to);
         if (!inserted && it->second != rewrite.to)
-            return Result<void>::Err(Error(ErrorCode::InvalidData,
-                                           "glTF URI rewrite collides on the same locator",
-                                           ErrorSubsystem::Tooling));
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "glTF URI rewrite collides on the same locator",
+                                     ErrorSubsystem::Tooling);
     }
     if (replacements.empty())
-        return Result<void>::Err(Error(ErrorCode::InvalidData,
-                                       "glTF URI rewrite requires at least one locator",
-                                       ErrorSubsystem::Tooling));
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "glTF URI rewrite requires at least one locator",
+                                 ErrorSubsystem::Tooling);
     std::map<std::string, bool> applied;
     for (const auto& [from, to] : replacements) {
         (void)to;
@@ -62,9 +62,9 @@ auto ApplyGltfUriRewrites(nlohmann::json& document, std::span<const GltfUriRewri
         if (!document.contains(collection))
             continue;
         if (!document[collection].is_array() || document[collection].size() > kMaxEntries)
-            return Result<void>::Err(Error(ErrorCode::InvalidData,
-                                           "Invalid or oversized glTF input collection",
-                                           ErrorSubsystem::Tooling));
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Invalid or oversized glTF input collection",
+                                     ErrorSubsystem::Tooling);
         for (auto& entry : document[collection]) {
             if (!entry.is_object() || !entry.contains("uri") || !entry.at("uri").is_string())
                 continue;
@@ -78,10 +78,10 @@ auto ApplyGltfUriRewrites(nlohmann::json& document, std::span<const GltfUriRewri
     }
     for (const auto& [from, used] : applied) {
         if (!used)
-            return Result<void>::Err(
-                Error(ErrorCode::InvalidData,
-                      "glTF URI rewrite did not match a buffers/images locator: " + from,
-                      ErrorSubsystem::Tooling));
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "glTF URI rewrite did not match a buffers/images locator: " +
+                                         from,
+                                     ErrorSubsystem::Tooling);
     }
     return Result<void>::Ok();
 }
@@ -95,28 +95,31 @@ auto PadGltfJsonChunk(std::string json) -> std::vector<std::byte> {
 } // namespace
 
 auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<GltfSourceDescription> {
-    const auto fail = [](std::string message) {
-        return Result<GltfSourceDescription>::Err(
-            Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Tooling));
-    };
     DUCT_TRY_ASSIGN(auto extracted, ExtractGltfJson(bytes));
     bytes = extracted.first;
     if (bytes.size() > 64U * 1024U * 1024U)
-        return fail("glTF JSON exceeds the source description limit");
+        return Result<GltfSourceDescription>::Err(ErrorCode::InvalidData,
+                                                  "glTF JSON exceeds the source description limit",
+                                                  ErrorSubsystem::Tooling);
     try {
         const auto document = nlohmann::json::parse(bytes.begin(), bytes.end());
         if (!document.is_object())
-            return fail("glTF source must be an object");
+            return Result<GltfSourceDescription>::Err(
+                ErrorCode::InvalidData, "glTF source must be an object", ErrorSubsystem::Tooling);
         GltfSourceDescription description;
         constexpr std::size_t kMaxEntries = 4096;
         for (const auto* collection : {"buffers", "images"}) {
             if (!document.contains(collection))
                 continue;
             if (!document[collection].is_array() || document[collection].size() > kMaxEntries)
-                return fail("Invalid or oversized glTF input collection");
+                return Result<GltfSourceDescription>::Err(
+                    ErrorCode::InvalidData, "Invalid or oversized glTF input collection",
+                    ErrorSubsystem::Tooling);
             for (const auto& entry : document[collection]) {
                 if (!entry.is_object())
-                    return fail("Invalid glTF input entry");
+                    return Result<GltfSourceDescription>::Err(ErrorCode::InvalidData,
+                                                              "Invalid glTF input entry",
+                                                              ErrorSubsystem::Tooling);
                 if (entry.contains("uri")) {
                     auto uri = entry.at("uri").get<std::string>();
                     if (!uri.starts_with("data:"))
@@ -126,13 +129,16 @@ auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<Gltf
         }
         if (document.contains("materials")) {
             if (!document["materials"].is_array() || document["materials"].size() > kMaxEntries)
-                return fail("Invalid glTF materials");
+                return Result<GltfSourceDescription>::Err(
+                    ErrorCode::InvalidData, "Invalid glTF materials", ErrorSubsystem::Tooling);
             for (const auto& material : document["materials"])
                 description.materialNames.push_back(material.value("name", std::string{}));
         }
         return Result<GltfSourceDescription>::Ok(std::move(description));
     } catch (const nlohmann::json::exception& error) {
-        return fail("Invalid glTF source description: " + std::string(error.what()));
+        return Result<GltfSourceDescription>::Err(
+            ErrorCode::InvalidData, "Invalid glTF source description: " + std::string(error.what()),
+            ErrorSubsystem::Tooling);
     }
 }
 
@@ -140,39 +146,39 @@ auto RewriteGltfSourceUris(std::span<const std::byte> bytes,
                            std::span<const GltfUriRewrite> rewrites)
     -> Result<std::vector<std::byte>> {
     if (bytes.size() > 64U * 1024U * 1024U)
-        return Result<std::vector<std::byte>>::Err(
-            Error(ErrorCode::InvalidData, "glTF JSON exceeds the source description limit",
-                  ErrorSubsystem::Tooling));
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
+                                                   "glTF JSON exceeds the source description limit",
+                                                   ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(auto extracted, ExtractGltfJson(bytes));
     if (extracted.first.size() > 64U * 1024U * 1024U)
-        return Result<std::vector<std::byte>>::Err(
-            Error(ErrorCode::InvalidData, "glTF JSON exceeds the source description limit",
-                  ErrorSubsystem::Tooling));
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
+                                                   "glTF JSON exceeds the source description limit",
+                                                   ErrorSubsystem::Tooling);
     nlohmann::json document;
     try {
         document = nlohmann::json::parse(extracted.first.begin(), extracted.first.end());
     } catch (const nlohmann::json::exception& error) {
-        return Result<std::vector<std::byte>>::Err(Error(
+        return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData, "Invalid glTF source description: " + std::string(error.what()),
-            ErrorSubsystem::Tooling));
+            ErrorSubsystem::Tooling);
     }
     if (!document.is_object())
-        return Result<std::vector<std::byte>>::Err(Error(
-            ErrorCode::InvalidData, "glTF source must be an object", ErrorSubsystem::Tooling));
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "glTF source must be an object", ErrorSubsystem::Tooling);
     DUCT_TRY(ApplyGltfUriRewrites(document, rewrites));
     std::string json;
     try {
         json = document.dump();
     } catch (const nlohmann::json::exception& error) {
-        return Result<std::vector<std::byte>>::Err(Error(
+        return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData, "Cannot serialize rewritten glTF: " + std::string(error.what()),
-            ErrorSubsystem::Tooling));
+            ErrorSubsystem::Tooling);
     }
     if (!extracted.second) {
         if (json.size() > 64U * 1024U * 1024U)
-            return Result<std::vector<std::byte>>::Err(Error(
+            return Result<std::vector<std::byte>>::Err(
                 ErrorCode::InvalidData, "Rewritten glTF JSON exceeds the source description limit",
-                ErrorSubsystem::Tooling));
+                ErrorSubsystem::Tooling);
         std::vector<std::byte> rewritten(json.size());
         std::memcpy(rewritten.data(), json.data(), json.size());
         return Result<std::vector<std::byte>>::Ok(std::move(rewritten));
@@ -182,13 +188,13 @@ auto RewriteGltfSourceUris(std::span<const std::byte> bytes,
     const auto restOffset = static_cast<std::size_t>(20) + jsonChunkLength;
     if (restOffset > bytes.size())
         return Result<std::vector<std::byte>>::Err(
-            Error(ErrorCode::InvalidData, "Invalid GLB source container", ErrorSubsystem::Tooling));
+            ErrorCode::InvalidData, "Invalid GLB source container", ErrorSubsystem::Tooling);
     const auto rest = bytes.subspan(restOffset);
     const auto total = static_cast<std::uint64_t>(20) + chunk.size() + rest.size();
     if (total > 64U * 1024U * 1024U || total > 0xffffffffULL)
         return Result<std::vector<std::byte>>::Err(
-            Error(ErrorCode::InvalidData, "Rewritten GLB exceeds the source description limit",
-                  ErrorSubsystem::Tooling));
+            ErrorCode::InvalidData, "Rewritten GLB exceeds the source description limit",
+            ErrorSubsystem::Tooling);
     std::vector<std::byte> rebuilt(static_cast<std::size_t>(total));
     std::memcpy(rebuilt.data(), bytes.data(), 12);
     WriteGlbU32(rebuilt, 8, static_cast<std::uint32_t>(total));

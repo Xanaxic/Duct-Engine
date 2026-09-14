@@ -56,8 +56,7 @@ struct ParsedEntry {
     case ProjectIndexEntryState::Corrupt:
         return Result<void>::Ok();
     }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             std::string("ProjectIndex: ") + ("entry state is invalid"),
+    return Result<void>::Err(ErrorCode::InvalidData, "ProjectIndex: entry state is invalid",
                              duct::ErrorSubsystem::Editor);
 }
 
@@ -186,25 +185,22 @@ struct ParsedEntry {
     const auto prefix = "entry " + std::to_string(index) + " ";
     if (entry.projectId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") + (prefix + "has null ProjectId"),
+                                 "ProjectIndex: " + prefix + "has null ProjectId",
                                  duct::ErrorSubsystem::Editor);
     }
     if (entry.displayName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     (prefix + "has empty display name"),
+                                 "ProjectIndex: " + prefix + "has empty display name",
                                  duct::ErrorSubsystem::Editor);
     }
     if (entry.projectFilePath.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     (prefix + "has empty project file path"),
+                                 "ProjectIndex: " + prefix + "has empty project file path",
                                  duct::ErrorSubsystem::Editor);
     }
     if (entry.projectRootPath.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     (prefix + "has empty project root path"),
+                                 "ProjectIndex: " + prefix + "has empty project root path",
                                  duct::ErrorSubsystem::Editor);
     }
     auto state = ValidateEntryState(entry.state);
@@ -524,13 +520,12 @@ auto SaveProjectIndexAtomic(const ProjectIndex& index, const std::filesystem::pa
 auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry) -> Result<void> {
     if (entry.projectId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     ("upsert requires a non-null ProjectId"),
+                                 "ProjectIndex: upsert requires a non-null ProjectId",
                                  duct::ErrorSubsystem::Editor);
     }
     if (entry.displayName.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") + ("upsert requires a display name"),
+                                 "ProjectIndex: upsert requires a display name",
                                  duct::ErrorSubsystem::Editor);
     }
 
@@ -558,8 +553,7 @@ auto UpsertProjectIndexEntry(ProjectIndex& index, ProjectIndexEntry entry) -> Re
 auto RemoveProjectIndexEntry(ProjectIndex& index, core::ProjectId projectId) -> Result<void> {
     if (projectId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     ("remove requires a non-null ProjectId"),
+                                 "ProjectIndex: remove requires a non-null ProjectId",
                                  duct::ErrorSubsystem::Editor);
     }
 
@@ -579,8 +573,7 @@ auto SetProjectIndexEntryState(ProjectIndex& index, core::ProjectId projectId,
     -> Result<void> {
     if (projectId.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string("ProjectIndex: ") +
-                                     ("set entry state requires a non-null ProjectId"),
+                                 "ProjectIndex: set entry state requires a non-null ProjectId",
                                  duct::ErrorSubsystem::Editor);
     }
     auto validState = ValidateEntryState(state);

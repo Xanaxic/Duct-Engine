@@ -490,6 +490,26 @@ TEST(JobSystem, SingleThreadMainThreadOnlySubmitFromNonOwnerIsRejected) {
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
+TEST(JobSystem, SingleThreadRegularSubmitFromNonOwnerIsRejected) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    std::atomic<ErrorCode> submitError = ErrorCode::Unknown;
+    std::thread submitThread([&] {
+        auto submitResult = system.Submit(JobDesc{
+            .body = [](JobContext&) {},
+            .debugName = "single-thread-regular-from-non-owner",
+        });
+        if (submitResult.IsErr()) {
+            submitError.store(submitResult.GetError().Code(), std::memory_order_release);
+        }
+    });
+    submitThread.join();
+
+    EXPECT_TRUE(submitError.load(std::memory_order_acquire) == ErrorCode::JobSubmitFailed);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystem, SingleThreadBodyExceptionReturnsExecutionFailureAndKeepsShutdownClean) {
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
@@ -530,45 +550,72 @@ TEST(JobSystem, FailedCounterStaysObservableUntilWaitedAndRecyclesWithNewGenerat
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
 
-    constexpr int kCycles = 8;
-    std::atomic<int> successes = 0;
-    JobCounter previousFailure;
-    for (int cycle = 0; cycle < kCycles; ++cycle) {
-        auto successSubmit = system.Submit(JobDesc{
-            .body = [&](JobContext&) { successes.fetch_add(1, std::memory_order_relaxed); },
-            .debugName = "failed-counter-cycle-success",
+    auto failureSubmit = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("failed-counter-unconsumed"); },
+        .debugName = "failed-counter-unconsumed",
+    });
+    ASSERT_TRUE(failureSubmit.IsOk());
+    auto failureCounter = std::move(failureSubmit).Unwrap();
+    ASSERT_TRUE(WaitUntilComplete(system, failureCounter));
+    EXPECT_TRUE(system.IsComplete(failureCounter));
+
+    std::atomic<int> extras = 0;
+    for (int i = 0; i < 8; ++i) {
+        auto extraSubmit = system.Submit(JobDesc{
+            .body = [&](JobContext&) { extras.fetch_add(1, std::memory_order_relaxed); },
+            .debugName = "failed-counter-recycle-probe",
         });
-        ASSERT_TRUE(successSubmit.IsOk()) << "cycle " << cycle;
-        auto successCounter = std::move(successSubmit).Unwrap();
-        ASSERT_TRUE(system.Wait(successCounter).IsOk()) << "cycle " << cycle;
-
-        auto failureSubmit = system.Submit(JobDesc{
-            .body = [](JobContext&) { throw std::runtime_error("failed-counter-cycle"); },
-            .debugName = "failed-counter-cycle-failure",
-        });
-        ASSERT_TRUE(failureSubmit.IsOk()) << "cycle " << cycle;
-        auto failureCounter = std::move(failureSubmit).Unwrap();
-        ASSERT_TRUE(WaitUntilComplete(system, failureCounter)) << "cycle " << cycle;
-        EXPECT_TRUE(system.IsComplete(failureCounter)) << "cycle " << cycle;
-
-        auto waitResult = system.Wait(failureCounter);
-        ASSERT_TRUE(waitResult.IsErr()) << "cycle " << cycle;
-        EXPECT_EQ(waitResult.GetError().Code(), ErrorCode::JobExecutionFailed) << "cycle " << cycle;
-        EXPECT_TRUE(system.Wait(failureCounter).IsOk()) << "cycle " << cycle;
-
-        if (!previousFailure.IsNull()) {
-            EXPECT_TRUE(system.IsComplete(previousFailure)) << "cycle " << cycle;
-            EXPECT_TRUE(system.Wait(previousFailure).IsOk()) << "cycle " << cycle;
-        }
-        previousFailure = failureCounter;
+        ASSERT_TRUE(extraSubmit.IsOk()) << "extra " << i;
+        ASSERT_TRUE(system.Wait(std::move(extraSubmit).Unwrap()).IsOk()) << "extra " << i;
     }
 
-    EXPECT_EQ(successes.load(std::memory_order_relaxed), kCycles);
-    EXPECT_TRUE(system.Wait(previousFailure).IsOk());
+    auto waitResult = system.Wait(failureCounter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_EQ(waitResult.GetError().Code(), ErrorCode::JobExecutionFailed);
+    EXPECT_NE(std::string(waitResult.GetError().Message()).find("failed-counter-unconsumed"),
+              std::string::npos);
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool started = false;
+    bool release = false;
+    auto liveSubmit = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                {
+                    std::lock_guard lock(mutex);
+                    started = true;
+                }
+                cv.notify_all();
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [&] { return release; });
+            },
+        .debugName = "failed-counter-live-generation",
+    });
+    ASSERT_TRUE(liveSubmit.IsOk());
+    auto liveCounter = std::move(liveSubmit).Unwrap();
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return started; });
+    }
+
+    EXPECT_TRUE(system.IsComplete(failureCounter));
+    EXPECT_TRUE(system.Wait(failureCounter).IsOk());
+    EXPECT_FALSE(system.IsComplete(liveCounter));
+
+    {
+        std::lock_guard lock(mutex);
+        release = true;
+    }
+    cv.notify_all();
+    EXPECT_TRUE(system.Wait(liveCounter).IsOk());
+    EXPECT_EQ(extras.load(std::memory_order_relaxed), 8);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
 TEST(JobSystem, RepeatedSuccessAndFailureCyclesKeepScratchAllocatorAtBaseline) {
+    // Single-thread inline path only: scratch mark restore across success/failure, not
+    // multi-worker lifetime or concurrent pressure.
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
 

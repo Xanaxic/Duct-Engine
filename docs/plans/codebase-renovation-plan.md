@@ -1385,11 +1385,11 @@ WSL 首扫：build 714/714，shader 校验/include 边界/audit 全过，integra
 ```
 
 ```text
-R08.4 | 已实现、待提交与用户验收 | 工作树（baseline 1a35b2e7）/ JobSystem 失败传播与生命周期
-修复：① ProjectAssets 写入消费（`editor_project_assets.cpp` Poll）先 epoch 早退、吞掉 Wait 失败 → Wait Err 检查提前，epoch 过期仍只表示结果无消费者；② 新发现真 bug：非 enki 线程 `Submit`/`ParallelFor` 因 `NO_THREAD_NUM` 越界读 enki 线程存储（真实 AV）→ 返回 `JobSubmitFailed` 显式拒绝（owner/worker 线程照常，pinned 不拦）；③ Wait 三处相同的“回收槽 + 失败翻译”收敛为 `ConsumeCompletedSlotUnlocked`（行为不变）。
+R08.4 | 已实现、待提交与用户验收 | HEAD `3249f3a9` + 本轮精修工作树 / JobSystem 失败传播与生命周期
+修复：① ProjectAssets Poll 先检查 Wait 失败；② 非本实例线程 `Submit`/`ParallelFor` 拒绝（owner 或正在执行本实例任务的 worker；不用 enki `GetThreadNum()` 当身份）；③ Wait 在锁内取出失败并回收槽，异常对象在锁外销毁。
 保留语义（注释 + `01-core/job-system.md` 写明）：`IsComplete` 只表示任务体结束、消费语义是 Wait；失败槽不自动回收（未观测失败不能静默丢弃）；pinned 失败重复上报只记录；Wait 1ms 轮询、Shutdown 无取消、双 RAII guard 不动。
-验证：失败 counter 消费前可重复观测/旧 generation 回收、worker 异常经 Wait 报 `JobExecutionFailed`、未观测失败在 Shutdown 报告、重复 Shutdown 幂等、非 owner 线程 Shutdown 拒绝、未注册线程提交拒绝（修复前该调用即 AV）、提交与 shutdown 交错、16 轮成功+失败循环 scratch allocator `live=0` 且高水位不随循环增长；jobs 目标 144/144；主树全量构建/CTest 4147/4147（0 失败）。
-缺口：JobSystem slots/freeSlots 无只读计数 API，失败槽有界性无法在不新增产品诊断字段下回归（属 M1/R15.3）；B5-3 无可注入 Wait 失败接缝，本批以代码顺序修复，回归钉死需后续补测试接缝。
+  验证：失败 counter 在未 Wait 窗口经其它 Submit 触发回收扫描后仍报原失败、旧 generation 不误伤仍在运行的新任务、worker 异常经 Wait 报 `JobExecutionFailed`、未观测失败在 Shutdown 报告、重复 Shutdown 幂等、非 owner 线程 Shutdown 拒绝、未注册线程与跨 JobSystem worker 提交拒绝、提交与 shutdown 交错且至少排空一条已接受子任务、单线程 owner 内联任务未退出时 Shutdown 会等待、单线程非 owner 常规 Submit 拒绝、16 轮单线程 scratch `live=0` 且高水位不涨。本轮精修后补跑 jobs 目标。
+缺口：JobSystem slots/freeSlots 无只读计数 API，失败槽有界性无法在不新增产品诊断字段下回归（属 M1/R15.3）；B5-3 无可注入 Wait 失败接缝。
 ```
 
 ### R00.1 未完义务索引

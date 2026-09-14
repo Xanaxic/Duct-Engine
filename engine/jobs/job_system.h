@@ -25,8 +25,9 @@ class JobSystem {
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] std::uint32_t WorkerCount() const noexcept;
 
-    // Regular jobs may be submitted from the owning thread or from a JobSystem worker; other
-    // threads cannot add work to the scheduler and are rejected with JobSubmitFailed.
+    // Regular jobs may be submitted from the owning thread or from a worker currently executing
+    // a job for this JobSystem. Another instance's worker and unregistered threads are rejected
+    // with JobSubmitFailed.
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     // ParallelFor follows the same submission-thread rule as Submit.
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;

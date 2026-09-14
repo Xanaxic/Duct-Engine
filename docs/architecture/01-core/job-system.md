@@ -58,8 +58,8 @@ recording helpers.
 |---|---|
 | Ownership | `ApplicationRuntimeState` owns one `JobSystem`, initializes it before render path creation, lends it through `EngineContext`, and calls explicit `Shutdown()` after render path / culling systems are gone. Direct tests and tools may still instantiate their own local `JobSystem`. |
 | Workers | `JobSystem::Initialize()` creates an enkiTS scheduler when `singleThread == false`; `WorkerCount()` reports total task threads including the owner thread. |
-| Single-thread mode | `singleThread = true` runs regular jobs synchronously on the caller thread and returns completed counters for deterministic tests. `mainThreadOnly` still means owner-thread-only; non-owner single-thread submissions are rejected. |
-| Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. Regular jobs and `ParallelFor` may only be submitted from the owning thread or from a `JobSystem` worker; an unregistered external thread is rejected with `JobSubmitFailed` because the substrate cannot address work added from a thread it does not know. `mainThreadOnly` jobs carry their target thread and may be submitted from other threads. Project Manager scan submits a regular job whose callable owns all filesystem inputs and shares only operation-owned cancellation/result state. |
+| Single-thread mode | `singleThread = true` runs regular jobs synchronously on the submitting thread and returns completed counters for deterministic tests. Regular submit still requires the owning thread or a nested body already executing for this instance; `mainThreadOnly` remains owner-thread-only. An unregistered thread is rejected in both cases. |
+| Submission | `Submit(JobDesc)` accepts regular jobs and `mainThreadOnly` jobs; the latter map to enkiTS pinned tasks on the owning thread. Regular jobs and `ParallelFor` may only be submitted from the owning thread or from a worker currently executing a job for **this** `JobSystem`. enkiTS `GetThreadNum()` is a process-wide thread-local index, not instance identity, so it is not the admission check. An unregistered thread or another `JobSystem`'s worker is rejected with `JobSubmitFailed`. `mainThreadOnly` jobs carry their target thread and may be submitted from other threads. Project Manager scan submits a regular job whose callable owns all filesystem inputs and shares only operation-owned cancellation/result state. |
 | Main-thread pump | `PumpMainThreadJobs()` is the explicit owner-thread pump for pinned work. `Wait()` pumps pinned work only when the waited counter itself requires owner-thread pump; owner waits for regular jobs do not implicitly execute unrelated pinned work. Non-owner waits on unfinished `mainThreadOnly` jobs return an error instead of executing them on the wrong thread. |
 | Range work | `ParallelFor(ParallelForDesc)` submits dense-range work with caller-controlled `grainSize` or implementation-default partitioning when `grainSize == 0`. The contract is full coverage without overlap; callback chunk count is not stable API. |
 | Counters | `JobCounter` is an 8-byte pure value handle `{index, generation}`. Completion is resolved by `JobSystem`, not by the handle itself. Null or stale counters are treated as already complete. `IsComplete` reports only that the task body finished; a body that threw is still complete, and that counter keeps its recorded failure until `Wait()` consumes it. |
@@ -136,8 +136,9 @@ and never falls back to `DefaultAllocator`.
 ## Synchronization Rules
 
 - Main-thread frame code may wait only at named frame sync points.
-- Regular job submission and `ParallelFor` stay on the owning thread or a `JobSystem` worker;
-  an unregistered thread marshals through the owner instead of adding work directly.
+- Regular job submission and `ParallelFor` stay on the owning thread or a worker whose
+  executing job belongs to this `JobSystem`; an unregistered thread or another instance's
+  worker marshals through the owner instead of adding work directly.
 - Main-thread-only jobs progress only when the owning thread calls
   `PumpMainThreadJobs()` or waits the pinned counter itself; owner waits for
   regular jobs must not implicitly pump unrelated pinned work.
@@ -161,8 +162,8 @@ and never falls back to `DefaultAllocator`.
 - Do not allow shutdown to silently drop non-cancelable jobs.
 - Do not let job code persist runtime handles, pointers, or frame-local storage
   as long-lived state.
-- Do not use TLS/global hidden scratch arenas that bypass `JobContext`; scratch ownership flows
-  through the `JobSystem` instance and the callback context.
+- Do not use enkiTS `GetThreadNum()` as JobSystem instance identity; it is a process-wide
+  thread-local index shared across schedulers.
 
 ## Dependencies
 

@@ -179,6 +179,21 @@ class JobSystem::Impl {
         Impl* owner_ = nullptr;
     };
 
+    class ExecutingScope final {
+      public:
+        explicit ExecutingScope(Impl& owner) noexcept : previous_(executingJobSystem_) {
+            executingJobSystem_ = &owner;
+        }
+
+        ExecutingScope(const ExecutingScope&) = delete;
+        auto operator=(const ExecutingScope&) -> ExecutingScope& = delete;
+
+        ~ExecutingScope() { executingJobSystem_ = previous_; }
+
+      private:
+        Impl* previous_ = nullptr;
+    };
+
     class FunctionTask final : public TaskRecord,
                                public enki::ITaskSet,
                                public std::enable_shared_from_this<FunctionTask> {
@@ -196,6 +211,7 @@ class JobSystem::Impl {
 
         void ExecuteRange(enki::TaskSetPartition /*range*/, std::uint32_t threadnum) override {
             auto keepAlive = shared_from_this();
+            ExecutingScope executing(owner_);
             {
                 auto context = owner_.MakeContext(threadnum);
                 auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
@@ -233,6 +249,7 @@ class JobSystem::Impl {
 
         void ExecuteRange(enki::TaskSetPartition range, std::uint32_t threadnum) override {
             auto keepAlive = shared_from_this();
+            ExecutingScope executing(owner_);
             {
                 auto context = owner_.MakeContext(threadnum);
                 auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
@@ -273,6 +290,7 @@ class JobSystem::Impl {
 
         void Execute() override {
             auto keepAlive = shared_from_this();
+            ExecutingScope executing(owner_);
             {
                 auto context = owner_.MakeContext(owner_.CurrentThreadIndex());
                 auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
@@ -317,6 +335,7 @@ class JobSystem::Impl {
     [[nodiscard]] auto MakeContext(std::uint32_t workerIndex) const -> JobContext;
     [[nodiscard]] auto CurrentThreadIndex() const noexcept -> std::uint32_t;
     [[nodiscard]] bool IsOwnerThreadUnlocked() const noexcept;
+    [[nodiscard]] bool CanSubmitRegularWorkUnlocked() const noexcept;
 
     [[nodiscard]] auto MakeCounter(std::size_t slotIndex, std::uint32_t generation) const
         -> JobCounter;
@@ -328,8 +347,8 @@ class JobSystem::Impl {
     void RecycleSlotUnlocked(std::size_t slotIndex);
     void MarkInlineCompletedUnlocked(std::size_t slotIndex, std::uint32_t generation,
                                      std::exception_ptr failure);
-    auto ConsumeCompletedSlotUnlocked(std::size_t slotIndex, std::exception_ptr failure)
-        -> Result<void>;
+    auto TakeCompletedSlotUnlocked(std::size_t slotIndex) -> std::exception_ptr;
+    auto ReportConsumedJobFailure(std::exception_ptr failure) -> Result<void>;
     [[nodiscard]] auto CountIncompleteSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto CountFailedSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto FindFailedOwnerThreadJobUnlocked() const -> std::exception_ptr;
@@ -356,7 +375,11 @@ class JobSystem::Impl {
     std::size_t activeSchedulerUsers_ = 0;
     std::vector<Slot> slots_;
     std::vector<std::size_t> freeSlots_;
+
+    static thread_local Impl* executingJobSystem_;
 };
+
+thread_local JobSystem::Impl* JobSystem::Impl::executingJobSystem_ = nullptr;
 
 auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
     std::lock_guard lock(mutex_);
@@ -572,11 +595,11 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
                 "mode",
                 duct::ErrorSubsystem::Jobs);
         }
-        if (schedulerInitialized_ && !desc.mainThreadOnly &&
-            scheduler_.GetThreadNum() == enki::NO_THREAD_NUM) {
+        if (!desc.mainThreadOnly && !CanSubmitRegularWorkUnlocked()) {
             return Result<JobCounter>::Err(
                 ErrorCode::JobSubmitFailed,
-                "Regular jobs require submission from the owning thread or a JobSystem worker",
+                "Regular jobs require submission from the owning thread or a worker of this "
+                "JobSystem",
                 duct::ErrorSubsystem::Jobs);
         }
 
@@ -618,6 +641,7 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         auto context = MakeContext(kMainThreadIndex);
         std::exception_ptr failure;
         {
+            ExecutingScope executing(*this);
             auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);
             memory::ScratchScope scratchScope(*scratch);
             try {
@@ -688,10 +712,11 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
                                            "JobSystem is shutting down and rejects new jobs",
                                            duct::ErrorSubsystem::Jobs);
         }
-        if (schedulerInitialized_ && scheduler_.GetThreadNum() == enki::NO_THREAD_NUM) {
+        if (!CanSubmitRegularWorkUnlocked()) {
             return Result<JobCounter>::Err(
                 ErrorCode::JobSubmitFailed,
-                "ParallelFor requires submission from the owning thread or a JobSystem worker",
+                "ParallelFor requires submission from the owning thread or a worker of this "
+                "JobSystem",
                 duct::ErrorSubsystem::Jobs);
         }
 
@@ -814,6 +839,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
     bool waitOnOwnerThread = false;
     bool shouldPumpPinned = false;
     ActiveWait activeWait;
+    std::exception_ptr consumedFailure;
+    bool consumeNow = false;
     {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
@@ -827,35 +854,37 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             return Result<void>::Ok();
         }
         if (slot->inlineComplete) {
-            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
-                                                slot->failure);
-        }
-        if (slot->task == nullptr) {
+            consumedFailure =
+                TakeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
+            consumeNow = true;
+        } else if (slot->task == nullptr) {
             return Result<void>::Err(ErrorCode::JobWaitFailed,
                                      "Job counter resolved to a slot without task storage",
                                      duct::ErrorSubsystem::Jobs);
-        }
-        if (slot->task->IsComplete()) {
-            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
-                                                slot->failure);
-        }
-        if (state_ == LifecycleState::ShuttingDown) {
+        } else if (slot->task->IsComplete()) {
+            consumedFailure =
+                TakeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
+            consumeNow = true;
+        } else if (state_ == LifecycleState::ShuttingDown) {
             return Result<void>::Err(ErrorCode::JobSystemShuttingDown,
                                      "JobSystem is shutting down and cannot start a new wait",
                                      duct::ErrorSubsystem::Jobs);
+        } else {
+            task = slot->task;
+            waitOnOwnerThread = IsOwnerThreadUnlocked();
+            const bool requiresOwnerThreadPump = task->RequiresOwnerThreadPump();
+            if (requiresOwnerThreadPump && !waitOnOwnerThread) {
+                return Result<void>::Err(
+                    ErrorCode::JobWaitFailed,
+                    "Main-thread-only job must be waited or pumped from the owning thread",
+                    duct::ErrorSubsystem::Jobs);
+            }
+            shouldPumpPinned = waitOnOwnerThread && requiresOwnerThreadPump;
+            activeWait = BeginWaitUnlocked();
         }
-
-        task = slot->task;
-        waitOnOwnerThread = IsOwnerThreadUnlocked();
-        const bool requiresOwnerThreadPump = task->RequiresOwnerThreadPump();
-        if (requiresOwnerThreadPump && !waitOnOwnerThread) {
-            return Result<void>::Err(
-                ErrorCode::JobWaitFailed,
-                "Main-thread-only job must be waited or pumped from the owning thread",
-                duct::ErrorSubsystem::Jobs);
-        }
-        shouldPumpPinned = waitOnOwnerThread && requiresOwnerThreadPump;
-        activeWait = BeginWaitUnlocked();
+    }
+    if (consumeNow) {
+        return ReportConsumedJobFailure(std::move(consumedFailure));
     }
 
     while (true) {
@@ -885,9 +914,13 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             return Result<void>::Ok();
         }
         if (slot->inlineComplete || (slot->task != nullptr && slot->task->IsComplete())) {
-            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
-                                                slot->failure);
+            consumedFailure =
+                TakeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
+            consumeNow = true;
         }
+    }
+    if (consumeNow) {
+        return ReportConsumedJobFailure(std::move(consumedFailure));
     }
 
     return Result<void>::Err(ErrorCode::JobWaitFailed, "Wait returned before job completion",
@@ -936,6 +969,10 @@ auto JobSystem::Impl::CurrentThreadIndex() const noexcept -> std::uint32_t {
 
 bool JobSystem::Impl::IsOwnerThreadUnlocked() const noexcept {
     return std::this_thread::get_id() == ownerThreadId_;
+}
+
+bool JobSystem::Impl::CanSubmitRegularWorkUnlocked() const noexcept {
+    return IsOwnerThreadUnlocked() || executingJobSystem_ == this;
 }
 
 auto JobSystem::Impl::MakeCounter(std::size_t slotIndex, std::uint32_t generation) const
@@ -1034,9 +1071,15 @@ void JobSystem::Impl::MarkInlineCompletedUnlocked(std::size_t slotIndex, std::ui
     slot.task.reset();
 }
 
-auto JobSystem::Impl::ConsumeCompletedSlotUnlocked(std::size_t slotIndex,
-                                                   std::exception_ptr failure) -> Result<void> {
+auto JobSystem::Impl::TakeCompletedSlotUnlocked(std::size_t slotIndex) -> std::exception_ptr {
+    // Move the failure out and recycle the slot while mutex_ is held. The caller must keep the
+    // returned exception_ptr until after unlock: its destructor may re-enter JobSystem.
+    auto failure = std::move(slots_[slotIndex].failure);
     RecycleSlotUnlocked(slotIndex);
+    return failure;
+}
+
+auto JobSystem::Impl::ReportConsumedJobFailure(std::exception_ptr failure) -> Result<void> {
     if (failure != nullptr) {
         return Result<void>::Err(ErrorCode::JobExecutionFailed,
                                  MakeJobFailureMessage("Job body failed", failure),
@@ -1155,6 +1198,7 @@ void JobSystem::Impl::RunInlineParallelFor(const ParallelForDesc& desc) {
         return;
     }
 
+    ExecutingScope executing(*this);
     auto context = MakeContext(kMainThreadIndex);
     if (desc.grainSize == 0 || desc.grainSize >= desc.count) {
         auto* scratch = static_cast<memory::ScratchAllocator*>(context.scratchAllocator);

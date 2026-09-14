@@ -177,52 +177,49 @@ TEST(JobSystemShutdown, SingleThreadShutdownWaitsForActiveInlineJob) {
     bool allowExit = false;
     std::atomic<bool> finished = false;
     std::atomic<bool> shutdownReturned = false;
-    std::atomic<bool> submitOk = false;
     std::atomic<bool> shutdownOk = false;
 
-    std::thread submitThread([&] {
-        auto submitResult = system.Submit(JobDesc{
-            .body =
-                [&](JobContext&) {
-                    {
-                        std::lock_guard lock(mutex);
-                        started = true;
-                    }
-                    cv.notify_all();
+    std::thread controlThread([&] {
+        {
+            std::unique_lock lock(mutex);
+            cv.wait(lock, [&] { return started; });
+        }
 
-                    std::unique_lock lock(mutex);
-                    cv.wait(lock, [&] { return allowExit; });
-                    finished.store(true, std::memory_order_release);
-                },
-            .debugName = "blocking-inline-job",
+        std::thread shutdownThread([&] {
+            auto shutdownResult = system.Shutdown();
+            shutdownOk.store(shutdownResult.IsOk(), std::memory_order_release);
+            shutdownReturned.store(true, std::memory_order_release);
         });
-        submitOk.store(submitResult.IsOk(), std::memory_order_release);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        EXPECT_FALSE(shutdownReturned.load(std::memory_order_acquire));
+
+        {
+            std::lock_guard lock(mutex);
+            allowExit = true;
+        }
+        cv.notify_all();
+        shutdownThread.join();
     });
 
-    {
-        std::unique_lock lock(mutex);
-        cv.wait(lock, [&] { return started; });
-    }
+    auto submitResult = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                {
+                    std::lock_guard lock(mutex);
+                    started = true;
+                }
+                cv.notify_all();
 
-    std::thread shutdownThread([&] {
-        auto shutdownResult = system.Shutdown();
-        shutdownOk.store(shutdownResult.IsOk(), std::memory_order_release);
-        shutdownReturned.store(true, std::memory_order_release);
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [&] { return allowExit; });
+                finished.store(true, std::memory_order_release);
+            },
+        .debugName = "blocking-inline-job",
     });
+    controlThread.join();
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    EXPECT_FALSE(shutdownReturned.load(std::memory_order_acquire));
-
-    {
-        std::lock_guard lock(mutex);
-        allowExit = true;
-    }
-    cv.notify_all();
-
-    submitThread.join();
-    shutdownThread.join();
-
-    EXPECT_TRUE(submitOk.load(std::memory_order_acquire));
+    EXPECT_TRUE(submitResult.IsOk());
     EXPECT_TRUE(shutdownOk.load(std::memory_order_acquire));
     EXPECT_TRUE(finished.load(std::memory_order_acquire));
 }
@@ -309,7 +306,7 @@ TEST(JobSystemShutdown, SubmitFromWorkerInterleavedWithShutdownIsSafeAndDrainsAc
 
     std::mutex mutex;
     std::condition_variable cv;
-    bool submitterRunning = false;
+    bool acceptedOne = false;
     std::atomic<std::uint32_t> accepted = 0;
     std::atomic<std::uint32_t> executed = 0;
     std::atomic<ErrorCode> unexpectedSubmitError = ErrorCode::Unknown;
@@ -317,12 +314,6 @@ TEST(JobSystemShutdown, SubmitFromWorkerInterleavedWithShutdownIsSafeAndDrainsAc
     auto submitterResult = system.Submit(JobDesc{
         .body =
             [&](JobContext&) {
-                {
-                    std::lock_guard lock(mutex);
-                    submitterRunning = true;
-                }
-                cv.notify_all();
-
                 while (true) {
                     auto submitResult = system.Submit(JobDesc{
                         .body =
@@ -330,7 +321,14 @@ TEST(JobSystemShutdown, SubmitFromWorkerInterleavedWithShutdownIsSafeAndDrainsAc
                         .debugName = "shutdown-interleave-job",
                     });
                     if (submitResult.IsOk()) {
-                        accepted.fetch_add(1U, std::memory_order_relaxed);
+                        const auto count = accepted.fetch_add(1U, std::memory_order_relaxed) + 1U;
+                        if (count == 1U) {
+                            {
+                                std::lock_guard lock(mutex);
+                                acceptedOne = true;
+                            }
+                            cv.notify_all();
+                        }
                         continue;
                     }
                     if (submitResult.GetError().Code() != ErrorCode::JobSystemShuttingDown) {
@@ -346,12 +344,45 @@ TEST(JobSystemShutdown, SubmitFromWorkerInterleavedWithShutdownIsSafeAndDrainsAc
 
     {
         std::unique_lock lock(mutex);
-        cv.wait(lock, [&] { return submitterRunning; });
+        cv.wait(lock, [&] { return acceptedOne; });
     }
 
     auto shutdownResult = system.Shutdown();
 
     ASSERT_TRUE(shutdownResult.IsOk());
     EXPECT_EQ(unexpectedSubmitError.load(std::memory_order_acquire), ErrorCode::Unknown);
+    EXPECT_GE(accepted.load(std::memory_order_relaxed), 1U);
     EXPECT_EQ(executed.load(std::memory_order_relaxed), accepted.load(std::memory_order_relaxed));
+}
+
+TEST(JobSystemShutdown, RegularSubmitFromAnotherJobSystemWorkerIsRejected) {
+    JobSystem host;
+    JobSystem foreign;
+    ASSERT_TRUE(host.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+    ASSERT_TRUE(foreign.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<ErrorCode> submitError = ErrorCode::Unknown;
+    std::atomic_bool submitOk = false;
+    auto submitterResult = host.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                auto submitResult = foreign.Submit(JobDesc{
+                    .body = [](JobContext&) {},
+                    .debugName = "cross-instance-submit",
+                });
+                if (submitResult.IsOk()) {
+                    submitOk.store(true, std::memory_order_release);
+                } else {
+                    submitError.store(submitResult.GetError().Code(), std::memory_order_release);
+                }
+            },
+        .debugName = "cross-instance-submitter",
+    });
+    ASSERT_TRUE(submitterResult.IsOk());
+    ASSERT_TRUE(host.Wait(std::move(submitterResult).Unwrap()).IsOk());
+
+    EXPECT_FALSE(submitOk.load(std::memory_order_acquire));
+    EXPECT_EQ(submitError.load(std::memory_order_acquire), ErrorCode::JobSubmitFailed);
+    EXPECT_TRUE(foreign.Shutdown().IsOk());
+    EXPECT_TRUE(host.Shutdown().IsOk());
 }
