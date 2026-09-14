@@ -1035,7 +1035,7 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `1097b8c2`（R06 收尾 + 全仓格式化）；`origin/main` 为 `abb192ae` |
+| 施工 baseline | 本地 `main` HEAD `6eebae4b`（R06 收尾 + review 修正）；`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
 | 当前施工包 | R03–R05 已提交、待用户验收；R06.1–R06.4 与收尾（B1–B3 修复、A1 GPU 失败演练、D1 全仓格式化）已提交、待用户验收。下一包 R07.1。门 A/B 不开 |
 | 受保护 dirty | 本总计划进度（记录更新中）。无其它会话 C++ dirty |
