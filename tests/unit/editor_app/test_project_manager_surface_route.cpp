@@ -513,7 +513,9 @@ TEST(ProjectManagerSurfaceRoute, OperatingSystemShutdownClosesWithoutWaitingForT
         closeGuard.OnCloseRequested(duct::app::CloseRequestOrigin::OperatingSystemShutdown, true),
         duct::app::CloseDecision::Proceed);
     EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(true))
-        << "an OS shutdown must not leave a deferred user close behind";
+        << "with a pending dialog the deferred query is false regardless of guard state";
+    EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(false))
+        << "the OS shutdown must clear the deferred user close instead of leaving it behind";
 }
 
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {
