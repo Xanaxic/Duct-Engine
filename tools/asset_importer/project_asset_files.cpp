@@ -97,6 +97,17 @@ auto ValidateMetadataIdentities(const asset_database::IdentityIndex& index,
     }
     return Result<void>::Ok();
 }
+
+// Publication rechecks the live sidecar against the bytes prepared for the write set.
+auto ValidateSourceMetadataUnchanged(const std::filesystem::path& source,
+                                     const std::vector<std::byte>& expectedBytes,
+                                     std::string_view message) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto current, asset_database::LoadSourceMeta(source));
+    DUCT_TRY_ASSIGN(auto currentBytes, asset_database::SerializeSourceMeta(current));
+    if (currentBytes != expectedBytes)
+        return Result<void>::Err(FileError(std::string(message)));
+    return Result<void>::Ok();
+}
 auto ContentReferenceKind(std::string_view extension) -> std::string_view {
     if (extension == ".gltf" || extension == ".glb")
         return "gltf";
@@ -466,10 +477,8 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     updates.push_back(
         {PathForProject(root).lexically_relative(root), std::move(index), {}, databaseBefore});
     DUCT_TRY(ValidateSourcePackage(package, cancelled));
-    DUCT_TRY_ASSIGN(auto currentMetadata, LoadSourceMeta(source));
-    DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(currentMetadata));
-    if (currentBytes != metadataBefore)
-        return Result<CommitOutcome>::Err(FileError("Asset metadata changed during relocation"));
+    DUCT_TRY(ValidateSourceMetadataUnchanged(source, metadataBefore,
+                                             "Asset metadata changed during relocation"));
     if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
         request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
         return Result<CommitOutcome>::Err(
@@ -1051,11 +1060,9 @@ auto TrashProjectFolder(
     DUCT_TRY(validateReferences(identities, deletion));
     for (const auto& archive : prepared) {
         DUCT_TRY(ValidateSourcePackage(archive.package, cancelled));
-        DUCT_TRY_ASSIGN(auto current, LoadSourceMeta(archive.package.files.front().sourcePath));
-        DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(current));
-        if (currentBytes != archive.metadataBytes)
-            return Result<CommitOutcome>::Err(
-                FileError("Trash metadata changed before publication"));
+        DUCT_TRY(ValidateSourceMetadataUnchanged(archive.package.files.front().sourcePath,
+                                                 archive.metadataBytes,
+                                                 "Trash metadata changed before publication"));
     }
     if (updates.size() > kMaxFileCount)
         return Result<CommitOutcome>::Err(
@@ -1098,10 +1105,8 @@ auto TrashProjectAsset(
                                         writer->StagingRoot() / "inputs", cancelled, budget));
     DUCT_TRY(validateReferences(prepared.identities));
     DUCT_TRY(ValidateSourcePackage(prepared.package, cancelled));
-    DUCT_TRY_ASSIGN(auto current, LoadSourceMeta(source));
-    DUCT_TRY_ASSIGN(auto currentBytes, SerializeSourceMeta(current));
-    if (currentBytes != prepared.metadataBytes)
-        return Result<CommitOutcome>::Err(FileError("Trash metadata changed before publication"));
+    DUCT_TRY(ValidateSourceMetadataUnchanged(source, prepared.metadataBytes,
+                                             "Trash metadata changed before publication"));
     return writer->Commit(prepared.updates, cancelled);
 }
 

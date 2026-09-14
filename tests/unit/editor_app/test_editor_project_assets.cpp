@@ -1618,6 +1618,47 @@ TEST_F(EditorProjectAssetsTest, RecoveredSessionAllowsWritesWithoutReopen) {
     EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Props"));
 }
 
+TEST_F(EditorProjectAssetsTest, RenameFolderInterruptedAfterFilePublishRecoversOnRefresh) {
+    WriteMeshSource("Meshes");
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "Meshes/mesh.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "Meshes/mesh.gltf").Unwrap().assetId;
+    const auto observe = [&](asset_database::CommitStage stage, std::size_t) {
+        if (stage == asset_database::CommitStage::FilePublished)
+            throw std::runtime_error("folder rename interrupted after file publication");
+    };
+    ASSERT_TRUE(assets.RenameFolder("Meshes", "Models", observe).IsOk());
+    Complete(true);
+    // The directory was relocated and the rewritten index published before the interruption.
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Models/mesh.gltf"));
+    EXPECT_TRUE(std::filesystem::exists(project.projectRoot / ".duct/asset-transaction.json"));
+    EXPECT_EQ(assets.WriteAdmission(), AssetWriteAdmission::RecoveryRequired);
+    const auto& receipt = assets.OperationReceipt();
+    EXPECT_TRUE(receipt.terminal);
+    EXPECT_EQ(receipt.commitState, AssetCommitState::RecoveryRequired);
+    EXPECT_FALSE(receipt.writeDiagnostic.empty());
+    EXPECT_TRUE(assets.CreateFolder("Props").IsErr());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    Complete();
+    EXPECT_EQ(assets.WriteAdmission(), AssetWriteAdmission::Healthy);
+    EXPECT_FALSE(std::filesystem::exists(project.projectRoot / ".duct/asset-transaction.json"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Models"));
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes/mesh.gltf"));
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes/mesh.gltf.ductmeta"));
+    auto metadata = asset_database::LoadSourceMeta(project.contentRoot / "Meshes/mesh.gltf");
+    ASSERT_TRUE(metadata.IsOk());
+    EXPECT_EQ(metadata.Unwrap().assetId, id);
+    EXPECT_TRUE(std::ranges::any_of(assets.Snapshot()->catalog.assets, [&](const auto& record) {
+        return record.assetId == id && record.sourcePath == "Content/Meshes/mesh.gltf";
+    }));
+    ASSERT_TRUE(assets.CreateFolder("Props").IsOk());
+    Complete();
+    EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Props"));
+}
+
 TEST_F(EditorProjectAssetsTest, FailedRecoveryKeepsWriteAdmissionBlocked) {
     ASSERT_TRUE(std::filesystem::create_directories(project.contentRoot / "Meshes"));
     const auto source = project.contentRoot / "Meshes/Main.ductscene";
