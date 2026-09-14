@@ -15,10 +15,6 @@ namespace duct::dgui {
 
 namespace {
 
-template <typename T> [[nodiscard]] auto InvalidTopology(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
 
 [[nodiscard]] auto FindNode(DockTopologySnapshot& snapshot, DockSemanticNodeId id)
@@ -53,11 +49,14 @@ using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
         return Result<void>::Ok();
     }
     if (!visiting.insert(id).second) {
-        return InvalidTopology<void>("DGUI dock topology contains a cycle");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dock topology contains a cycle",
+                                 ErrorSubsystem::Editor);
     }
     const auto found = nodes.find(id);
     if (found == nodes.end()) {
-        return InvalidTopology<void>("DGUI dock topology references a missing semantic node");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI dock topology references a missing semantic node",
+                                 ErrorSubsystem::Editor);
     }
     if (const auto* split = std::get_if<DockSplitNode>(&found->second->content)) {
         auto first = VisitNode(split->firstChild, nodes, visiting, visited);
@@ -107,33 +106,45 @@ using NodeMap = std::unordered_map<DockSemanticNodeId, const DockSemanticNode*>;
 
 auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> {
     if (!snapshot.host.IsValid()) {
-        return InvalidTopology<void>("DGUI dock topology requires a valid host ID");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI dock topology requires a valid host ID",
+                                 ErrorSubsystem::Editor);
     }
     if (!snapshot.root.has_value() && !snapshot.nodes.empty()) {
-        return InvalidTopology<void>("DGUI dock topology nodes require a root");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dock topology nodes require a root",
+                                 ErrorSubsystem::Editor);
     }
     if (snapshot.root.has_value() && !snapshot.root->IsValid()) {
-        return InvalidTopology<void>("DGUI dock topology root ID must be valid");
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI dock topology root ID must be valid",
+                                 ErrorSubsystem::Editor);
     }
 
     NodeMap nodes;
     std::unordered_map<DockSemanticNodeId, std::size_t> parentCounts;
     for (const auto& node : snapshot.nodes) {
         if (!node.id.IsValid()) {
-            return InvalidTopology<void>("DGUI dock semantic node IDs must be valid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI dock semantic node IDs must be valid",
+                                     ErrorSubsystem::Editor);
         }
         if (!nodes.emplace(node.id, &node).second) {
-            return InvalidTopology<void>("DGUI dock semantic node IDs must be unique");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI dock semantic node IDs must be unique",
+                                     ErrorSubsystem::Editor);
         }
         if (const auto* split = std::get_if<DockSplitNode>(&node.content)) {
             if (!split->firstChild.IsValid() || !split->secondChild.IsValid() ||
                 split->firstChild == split->secondChild) {
-                return InvalidTopology<void>("DGUI dock split children must be valid and distinct");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "DGUI dock split children must be valid and distinct",
+                                         ErrorSubsystem::Editor);
             }
             if (!std::isfinite(split->splitRatio) || split->splitRatio <= 0.0F ||
                 split->splitRatio >= 1.0F) {
-                return InvalidTopology<void>(
-                    "DGUI dock split ratio must be finite and strictly between zero and one");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "DGUI dock split ratio must be finite and strictly between zero and one",
+                    ErrorSubsystem::Editor);
             }
             ++parentCounts[split->firstChild];
             ++parentCounts[split->secondChild];
@@ -141,14 +152,18 @@ auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> 
     }
 
     if (snapshot.root.has_value() && !nodes.contains(*snapshot.root)) {
-        return InvalidTopology<void>("DGUI dock topology root semantic node is missing");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI dock topology root semantic node is missing",
+                                 ErrorSubsystem::Editor);
     }
     for (const auto& [id, node] : nodes) {
         static_cast<void>(node);
         const std::size_t expectedParents = snapshot.root == id ? 0U : 1U;
         if (parentCounts[id] != expectedParents) {
-            return InvalidTopology<void>(
-                "DGUI dock topology must be one connected tree with unique parents");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "DGUI dock topology must be one connected tree with unique parents",
+                ErrorSubsystem::Editor);
         }
     }
 
@@ -160,27 +175,37 @@ auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> 
             return traversal;
         }
         if (visited.size() != nodes.size()) {
-            return InvalidTopology<void>("DGUI dock topology contains disconnected nodes");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI dock topology contains disconnected nodes",
+                                     ErrorSubsystem::Editor);
         }
     }
 
     std::unordered_map<DockPaneId, const DockPaneTopology*> panes;
     for (const auto& pane : snapshot.panes) {
         if (!pane.id.IsValid()) {
-            return InvalidTopology<void>("DGUI dock pane IDs must be valid");
+            return Result<void>::Err(ErrorCode::InvalidData, "DGUI dock pane IDs must be valid",
+                                     ErrorSubsystem::Editor);
         }
         if (!panes.emplace(pane.id, &pane).second) {
-            return InvalidTopology<void>("DGUI dock pane IDs must be unique");
+            return Result<void>::Err(ErrorCode::InvalidData, "DGUI dock pane IDs must be unique",
+                                     ErrorSubsystem::Editor);
         }
         if (pane.docked && pane.rawFloating) {
-            return InvalidTopology<void>(
-                "A DGUI dock pane cannot be docked and raw floating simultaneously");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "A DGUI dock pane cannot be docked and raw floating simultaneously",
+                ErrorSubsystem::Editor);
         }
         if (pane.semanticNode.has_value() && !nodes.contains(*pane.semanticNode)) {
-            return InvalidTopology<void>("DGUI dock pane references a missing semantic node");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI dock pane references a missing semantic node",
+                                     ErrorSubsystem::Editor);
         }
         if (pane.docked && !pane.semanticNode.has_value()) {
-            return InvalidTopology<void>("A docked DGUI pane requires a semantic node");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "A docked DGUI pane requires a semantic node",
+                                     ErrorSubsystem::Editor);
         }
     }
 
@@ -192,30 +217,38 @@ auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> 
             continue;
         }
         if (leaf->persistent && ++persistentLeafCount > 1) {
-            return InvalidTopology<void>(
-                "A DGUI dock host may contain only one persistent central leaf");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "A DGUI dock host may contain only one persistent central leaf",
+                ErrorSubsystem::Editor);
         }
         std::unordered_set<DockPaneId> localTabs;
         for (const auto pane : leaf->tabs) {
             if (!pane.IsValid() || !localTabs.insert(pane).second ||
                 !leafMembership.emplace(pane, node.id).second) {
-                return InvalidTopology<void>(
-                    "DGUI dock leaf tabs must contain unique valid pane IDs");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "DGUI dock leaf tabs must contain unique valid pane IDs",
+                                         ErrorSubsystem::Editor);
             }
             const auto foundPane = panes.find(pane);
             if (foundPane == panes.end() || !foundPane->second->docked ||
                 foundPane->second->semanticNode != node.id) {
-                return InvalidTopology<void>(
-                    "DGUI dock leaf membership must match docked pane topology");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "DGUI dock leaf membership must match docked pane topology",
+                    ErrorSubsystem::Editor);
             }
         }
         if (leaf->tabs.empty()) {
             if (leaf->activeTab.has_value()) {
-                return InvalidTopology<void>("An empty DGUI dock leaf cannot have an active tab");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "An empty DGUI dock leaf cannot have an active tab",
+                                         ErrorSubsystem::Editor);
             }
         } else if (!leaf->activeTab.has_value() || !localTabs.contains(*leaf->activeTab)) {
-            return InvalidTopology<void>(
-                "A populated DGUI dock leaf requires an active member tab");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "A populated DGUI dock leaf requires an active member tab",
+                                     ErrorSubsystem::Editor);
         }
     }
 
@@ -223,17 +256,22 @@ auto ValidateDockTopology(const DockTopologySnapshot& snapshot) -> Result<void> 
         if (pane.semanticNode.has_value()) {
             const auto* semanticNode = nodes.at(*pane.semanticNode);
             if (!std::holds_alternative<DockLeafNode>(semanticNode->content)) {
-                return InvalidTopology<void>(
-                    "A DGUI dock pane semantic node must reference a leaf");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "A DGUI dock pane semantic node must reference a leaf",
+                                         ErrorSubsystem::Editor);
             }
         }
         const auto membership = leafMembership.find(pane.id);
         if (pane.docked && membership == leafMembership.end()) {
-            return InvalidTopology<void>(
-                "Every docked DGUI pane must appear in exactly one semantic leaf");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Every docked DGUI pane must appear in exactly one semantic leaf",
+                ErrorSubsystem::Editor);
         }
         if (!pane.docked && membership != leafMembership.end()) {
-            return InvalidTopology<void>("A non-docked DGUI pane cannot remain in a semantic leaf");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "A non-docked DGUI pane cannot remain in a semantic leaf",
+                                     ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -261,8 +299,10 @@ auto CanonicalizeDockTopology(const DockTopologySnapshot& snapshot)
     canonicalizeNode = [&](DockSemanticNodeId id) -> Result<std::optional<DockSemanticNodeId>> {
         const auto* node = FindNode(snapshot, id);
         if (node == nullptr) {
-            return InvalidTopology<std::optional<DockSemanticNodeId>>(
-                "DGUI dock canonicalization encountered a missing semantic node");
+            return Result<std::optional<DockSemanticNodeId>>::Err(
+                ErrorCode::InvalidData,
+                "DGUI dock canonicalization encountered a missing semantic node",
+                ErrorSubsystem::Editor);
         }
         if (const auto* leaf = std::get_if<DockLeafNode>(&node->content)) {
             if (leaf->tabs.empty() && !leaf->persistent) {
@@ -326,16 +366,19 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
         insertion.pane == insertion.sibling ||
         std::ranges::find(snapshot.panes, insertion.pane, &DockPaneTopology::id) !=
             snapshot.panes.end()) {
-        return InvalidTopology<DockTopologyMutation>(
-            "DGUI dock pane insertion requires distinct new and existing pane IDs");
+        return Result<DockTopologyMutation>::Err(
+            ErrorCode::InvalidData,
+            "DGUI dock pane insertion requires distinct new and existing pane IDs",
+            ErrorSubsystem::Editor);
     }
 
     const auto siblingRecord =
         std::ranges::find(snapshot.panes, insertion.sibling, &DockPaneTopology::id);
     if (siblingRecord == snapshot.panes.end() || !siblingRecord->docked ||
         siblingRecord->rawFloating || !siblingRecord->semanticNode.has_value()) {
-        return InvalidTopology<DockTopologyMutation>(
-            "DGUI dock pane insertion requires a docked sibling pane");
+        return Result<DockTopologyMutation>::Err(
+            ErrorCode::InvalidData, "DGUI dock pane insertion requires a docked sibling pane",
+            ErrorSubsystem::Editor);
     }
 
     DockTopologyMutation mutation;
@@ -345,8 +388,10 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
         siblingNode != nullptr ? std::get_if<DockLeafNode>(&siblingNode->content) : nullptr;
     if (siblingLeaf == nullptr ||
         std::ranges::find(siblingLeaf->tabs, insertion.sibling) == siblingLeaf->tabs.end()) {
-        return InvalidTopology<DockTopologyMutation>(
-            "DGUI dock pane insertion sibling has no matching leaf membership");
+        return Result<DockTopologyMutation>::Err(
+            ErrorCode::InvalidData,
+            "DGUI dock pane insertion sibling has no matching leaf membership",
+            ErrorSubsystem::Editor);
     }
 
     if (const auto* tab = std::get_if<DockTabInsertion>(&insertion.placement)) {
@@ -369,8 +414,10 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
             (split.placement != DockSplitPlacement::Before &&
              split.placement != DockSplitPlacement::After) ||
             !std::isfinite(split.paneRatio) || split.paneRatio <= 0.0F || split.paneRatio >= 1.0F) {
-            return InvalidTopology<DockTopologyMutation>(
-                "DGUI split insertion requires unused nodes and a valid pane ratio");
+            return Result<DockTopologyMutation>::Err(
+                ErrorCode::InvalidData,
+                "DGUI split insertion requires unused nodes and a valid pane ratio",
+                ErrorSubsystem::Editor);
         }
 
         const auto siblingNodeId = siblingNode->id;
@@ -380,8 +427,10 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
             auto* parentSplit =
                 parentNode != nullptr ? std::get_if<DockSplitNode>(&parentNode->content) : nullptr;
             if (parentSplit == nullptr) {
-                return InvalidTopology<DockTopologyMutation>(
-                    "DGUI split insertion sibling parent is not a split node");
+                return Result<DockTopologyMutation>::Err(
+                    ErrorCode::InvalidData,
+                    "DGUI split insertion sibling parent is not a split node",
+                    ErrorSubsystem::Editor);
             }
             if (parentSplit->firstChild == siblingNodeId) {
                 parentSplit->firstChild = split.splitNode;
@@ -391,8 +440,10 @@ auto InsertDockPaneRelative(const DockTopologySnapshot& snapshot,
         } else if (mutation.next.root == siblingNodeId) {
             mutation.next.root = split.splitNode;
         } else {
-            return InvalidTopology<DockTopologyMutation>(
-                "DGUI split insertion sibling is disconnected from the root");
+            return Result<DockTopologyMutation>::Err(
+                ErrorCode::InvalidData,
+                "DGUI split insertion sibling is disconnected from the root",
+                ErrorSubsystem::Editor);
         }
 
         const bool before = split.placement == DockSplitPlacement::Before;
@@ -429,8 +480,9 @@ auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     -> Result<DockTopologyMutation> {
     DUCT_TRY(ValidateDockTopology(snapshot));
     if (!pane.IsValid()) {
-        return InvalidTopology<DockTopologyMutation>(
-            "DGUI dock pane removal requires a valid pane ID");
+        return Result<DockTopologyMutation>::Err(ErrorCode::InvalidData,
+                                                 "DGUI dock pane removal requires a valid pane ID",
+                                                 ErrorSubsystem::Editor);
     }
 
     DockTopologyMutation mutation;
@@ -438,8 +490,9 @@ auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
     const auto paneRecord = std::find_if(mutation.next.panes.begin(), mutation.next.panes.end(),
                                          [pane](const auto& item) { return item.id == pane; });
     if (paneRecord == mutation.next.panes.end()) {
-        return InvalidTopology<DockTopologyMutation>(
-            "DGUI dock pane removal target does not exist");
+        return Result<DockTopologyMutation>::Err(ErrorCode::InvalidData,
+                                                 "DGUI dock pane removal target does not exist",
+                                                 ErrorSubsystem::Editor);
     }
     const auto semanticNode = paneRecord->semanticNode;
     const bool wasDocked = paneRecord->docked;
@@ -449,8 +502,9 @@ auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
         auto* node = FindNode(mutation.next, *semanticNode);
         auto* leaf = node != nullptr ? std::get_if<DockLeafNode>(&node->content) : nullptr;
         if (leaf == nullptr) {
-            return InvalidTopology<DockTopologyMutation>(
-                "DGUI dock pane removal target is not a semantic leaf");
+            return Result<DockTopologyMutation>::Err(
+                ErrorCode::InvalidData, "DGUI dock pane removal target is not a semantic leaf",
+                ErrorSubsystem::Editor);
         }
         const auto tab = std::find(leaf->tabs.begin(), leaf->tabs.end(), pane);
         const std::size_t removedIndex =
@@ -477,8 +531,9 @@ auto RemoveDockPane(const DockTopologySnapshot& snapshot, DockPaneId pane)
                                               ? std::get_if<DockSplitNode>(&parentNode->content)
                                               : nullptr;
                 if (parentSplit == nullptr) {
-                    return InvalidTopology<DockTopologyMutation>(
-                        "DGUI dock leaf parent must be a split node");
+                    return Result<DockTopologyMutation>::Err(
+                        ErrorCode::InvalidData, "DGUI dock leaf parent must be a split node",
+                        ErrorSubsystem::Editor);
                 }
                 const auto sibling = parentSplit->firstChild == *semanticNode
                                          ? parentSplit->secondChild
@@ -537,8 +592,9 @@ auto DiffDockTopology(const DockTopologySnapshot& previous, const DockTopologySn
             std::move(currentValidation).TakeError());
     }
     if (previous.host != current.host) {
-        return InvalidTopology<std::vector<DockTopologyEvent>>(
-            "DGUI dock topology diff requires snapshots from the same host");
+        return Result<std::vector<DockTopologyEvent>>::Err(
+            ErrorCode::InvalidData, "DGUI dock topology diff requires snapshots from the same host",
+            ErrorSubsystem::Editor);
     }
 
     std::unordered_map<DockPaneId, const DockPaneTopology*> previousPanes;

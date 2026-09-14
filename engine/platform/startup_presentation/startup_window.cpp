@@ -16,11 +16,6 @@
 namespace duct::startup_presentation::detail {
 namespace {
 
-template <typename Value>
-[[nodiscard]] auto PresentationError(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Platform);
-}
-
 [[nodiscard]] auto IsFinitePositive(float value) noexcept -> bool {
     return std::isfinite(value) && value > 0.0F;
 }
@@ -81,16 +76,20 @@ struct NamedRect final {
     const DipRect& rect = *namedRect.value;
     if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !IsFinitePositive(rect.width) ||
         !IsFinitePositive(rect.height) || rect.x < 0.0F || rect.y < 0.0F) {
-        return PresentationError<void>(std::string(namedRect.name) +
-                                       " must be a finite positive DIP rectangle");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(namedRect.name) +
+                                     " must be a finite positive DIP rectangle",
+                                 ErrorSubsystem::Platform);
     }
 
     const double right = static_cast<double>(rect.x) + static_cast<double>(rect.width);
     const double bottom = static_cast<double>(rect.y) + static_cast<double>(rect.height);
     if (right > static_cast<double>(clientSize.width) ||
         bottom > static_cast<double>(clientSize.height)) {
-        return PresentationError<void>(std::string(namedRect.name) +
-                                       " must stay within preferred client bounds");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(namedRect.name) +
+                                     " must stay within preferred client bounds",
+                                 ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -106,8 +105,10 @@ struct NamedRect final {
         return std::isfinite(channel) && channel >= 0.0F && channel <= 1.0F;
     });
     if (!valid) {
-        return PresentationError<void>(std::string(name) +
-                                       " must contain finite normalized RGBA channels");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(name) +
+                                     " must contain finite normalized RGBA channels",
+                                 ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -126,8 +127,10 @@ struct NamedRect final {
     if (!IsFinitePositive(typography.fontSize) || !IsFinitePositive(typography.minimumFontSize) ||
         typography.minimumFontSize > typography.fontSize ||
         !IsValidAlignment(typography.alignment)) {
-        return PresentationError<void>(std::string(name) +
-                                       " typography is outside the frozen DIP contract");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(name) +
+                                     " typography is outside the frozen DIP contract",
+                                 ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -138,8 +141,10 @@ struct NamedRect final {
         static_cast<double>(clientDip) * static_cast<double>(scalePercent) / 100.0;
     if (!std::isfinite(scaled) || scaled < 0.5 ||
         scaled > static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
-        return PresentationError<std::uint32_t>(
-            "Startup image density produces an unrepresentable pixel extent");
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "Startup image density produces an unrepresentable pixel extent",
+            ErrorSubsystem::Platform);
     }
     return Result<std::uint32_t>::Ok(static_cast<std::uint32_t>(std::floor(scaled + 0.5)));
 }
@@ -184,11 +189,15 @@ auto CompareProgress(std::uint64_t leftNumerator, std::uint64_t leftDenominator,
 auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     if (!IsFinitePositive(spec.layout.preferredClientSize.width) ||
         !IsFinitePositive(spec.layout.preferredClientSize.height)) {
-        return PresentationError<void>("Preferred startup client size must be finite and positive");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Preferred startup client size must be finite and positive",
+                                 ErrorSubsystem::Platform);
     }
     if (spec.layout.preferredClientSize != kPreferredClientSize) {
-        return PresentationError<void>(
-            "Startup client size must match the frozen 800 x 450 DIP design grid");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup client size must match the frozen 800 x 450 DIP design grid",
+            ErrorSubsystem::Platform);
     }
 
     const std::array<NamedRect, 6> rectangles = {
@@ -205,15 +214,19 @@ auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     for (std::size_t left = 0; left < rectangles.size(); ++left) {
         for (std::size_t right = left + 1; right < rectangles.size(); ++right) {
             if (RectanglesOverlap(*rectangles[left].value, *rectangles[right].value)) {
-                return PresentationError<void>(std::string(rectangles[left].name) + " and " +
-                                               std::string(rectangles[right].name) +
-                                               " startup slots must not overlap");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         std::string(rectangles[left].name) + " and " +
+                                             std::string(rectangles[right].name) +
+                                             " startup slots must not overlap",
+                                         ErrorSubsystem::Platform);
             }
         }
     }
 
     if (spec.assets.backgrounds.empty()) {
-        return PresentationError<void>("Startup background catalog must not be empty");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup background catalog must not be empty",
+                                 ErrorSubsystem::Platform);
     }
     constexpr std::array<std::uint16_t, 3> kRequiredScales = {100, 200, 400};
     std::array<bool, kRequiredScales.size()> requiredScaleSeen{};
@@ -221,12 +234,16 @@ auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     PixelSize previousPixels{};
     for (const ImageVariant& variant : spec.assets.backgrounds) {
         if (variant.scalePercent == 0 || variant.scalePercent <= previousScale) {
-            return PresentationError<void>(
-                "Startup background density tiers must be non-zero, unique, and strictly sorted");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Startup background density tiers must be non-zero, unique, and strictly sorted",
+                ErrorSubsystem::Platform);
         }
         if (variant.physicalPath.empty() || !variant.physicalPath.is_absolute()) {
-            return PresentationError<void>(
-                "Startup background paths must be non-empty absolute physical paths");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Startup background paths must be non-empty absolute physical paths",
+                ErrorSubsystem::Platform);
         }
 
         auto expectedWidth =
@@ -241,13 +258,17 @@ auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
         }
         if (variant.expectedPixels.width != expectedWidth.Unwrap() ||
             variant.expectedPixels.height != expectedHeight.Unwrap()) {
-            return PresentationError<void>(
-                "Startup background pixel metadata must match its DIP density tier");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Startup background pixel metadata must match its DIP density tier",
+                ErrorSubsystem::Platform);
         }
         if (previousScale != 0 && (variant.expectedPixels.width <= previousPixels.width ||
                                    variant.expectedPixels.height <= previousPixels.height)) {
-            return PresentationError<void>(
-                "Startup background pixel extents must increase with density tier");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Startup background pixel extents must increase with density tier",
+                ErrorSubsystem::Platform);
         }
 
         for (std::size_t index = 0; index < kRequiredScales.size(); ++index) {
@@ -260,12 +281,16 @@ auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     }
     if (!std::all_of(requiredScaleSeen.begin(), requiredScaleSeen.end(),
                      [](bool present) { return present; })) {
-        return PresentationError<void>("Startup background catalog requires 100/200/400 tiers");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup background catalog requires 100/200/400 tiers",
+                                 ErrorSubsystem::Platform);
     }
 
     if (spec.style.monoFont.empty() || !spec.style.monoFont.is_absolute() ||
         spec.style.subjectFont.empty() || !spec.style.subjectFont.is_absolute()) {
-        return PresentationError<void>("Startup font paths must be non-empty absolute paths");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup font paths must be non-empty absolute paths",
+                                 ErrorSubsystem::Platform);
     }
 
     const std::array<std::pair<std::string_view, const RgbaColor*>, 4> colors = {
@@ -296,10 +321,13 @@ auto ValidateSplashSpec(const SplashSpec& spec) -> Result<void> {
     }
 
     if (!IsValidPlacement(spec.placement)) {
-        return PresentationError<void>("Startup window placement is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData, "Startup window placement is invalid",
+                                 ErrorSubsystem::Platform);
     }
     if (spec.revealDelay.count() < 0) {
-        return PresentationError<void>("Startup reveal delay must not be negative");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup reveal delay must not be negative",
+                                 ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -312,18 +340,23 @@ auto ValidateSplashSnapshot(const SplashSnapshot& snapshot) -> Result<void> {
     };
     for (const auto& [name, text] : texts) {
         if (!IsValidSingleLineUtf8(*text)) {
-            return PresentationError<void>(std::string(name) +
-                                           " must be valid single-line UTF-8 text");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string(name) + " must be valid single-line UTF-8 text",
+                                     ErrorSubsystem::Platform);
         }
     }
     if (snapshot.progressDenominator == 0 ||
         snapshot.progressNumerator > snapshot.progressDenominator) {
-        return PresentationError<void>(
-            "Startup progress must be a bounded rational with a non-zero denominator");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup progress must be a bounded rational with a non-zero denominator",
+            ErrorSubsystem::Platform);
     }
     if (snapshot.sequence == 0 && snapshot.progressNumerator != 0) {
-        return PresentationError<void>(
-            "Startup bootstrap snapshot sequence 0 must begin at zero progress");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup bootstrap snapshot sequence 0 must begin at zero progress",
+            ErrorSubsystem::Platform);
     }
     return Result<void>::Ok();
 }
@@ -336,17 +369,22 @@ auto LatestStartupSnapshotMailbox::Publish(SplashSnapshot snapshot) -> Result<vo
 
     std::scoped_lock lock(mutex_);
     if (!lastPublishedSequence_.has_value() && snapshot.sequence != 0) {
-        return PresentationError<void>(
-            "Startup snapshot mailbox must begin with bootstrap sequence 0");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup snapshot mailbox must begin with bootstrap sequence 0",
+                                 ErrorSubsystem::Platform);
     }
     if (lastPublishedSequence_.has_value() && snapshot.sequence <= lastPublishedSequence_.value()) {
-        return PresentationError<void>(
-            "Startup snapshot sequence must increase for every mailbox publish");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Startup snapshot sequence must increase for every mailbox publish",
+            ErrorSubsystem::Platform);
     }
     if (lastPublishedSequence_.has_value() &&
         CompareProgress(snapshot.progressNumerator, snapshot.progressDenominator,
                         lastProgressNumerator_, lastProgressDenominator_) < 0) {
-        return PresentationError<void>("Startup snapshot progress must not regress");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup snapshot progress must not regress",
+                                 ErrorSubsystem::Platform);
     }
 
     lastPublishedSequence_ = snapshot.sequence;

@@ -26,10 +26,6 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-[[nodiscard]] auto InvalidCompositorData(std::string message) -> Error {
-    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Platform);
-}
-
 [[nodiscard]] auto ToD2DColor(const RgbaColor& color) noexcept -> D2D1_COLOR_F {
     return D2D1::ColorF(color.red, color.green, color.blue, color.alpha);
 }
@@ -49,8 +45,9 @@ using Microsoft::WRL::ComPtr;
                                         return variant.scalePercent == scalePercent;
                                     });
     if (found == spec.assets.backgrounds.end()) {
-        return Result<ImageVariant>::Err(
-            InvalidCompositorData("Startup background catalog lost the resolved density tier"));
+        return Result<ImageVariant>::Err(Error(
+            ErrorCode::InvalidData, "Startup background catalog lost the resolved density tier",
+            ErrorSubsystem::Platform));
     }
     return Result<ImageVariant>::Ok(*found);
 }
@@ -69,8 +66,9 @@ using Microsoft::WRL::ComPtr;
          frame.activityOpacity <= 1.0F);
     if (frame.statusEllipsisCount > 3 || frame.nextTickMilliseconds == 0 || !validProgress ||
         !validActivity) {
-        return Result<void>::Err(
-            InvalidCompositorData("Startup compositor received an invalid animation frame"));
+        return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                       "Startup compositor received an invalid animation frame",
+                                       ErrorSubsystem::Platform));
     }
     return Result<void>::Ok();
 }
@@ -164,8 +162,10 @@ struct StartupWindowCompositor::Impl final {
         if (width <= 0 || height <= 0 ||
             static_cast<std::uint32_t>(width) != expectedLayout.clientSize.width ||
             static_cast<std::uint32_t>(height) != expectedLayout.clientSize.height) {
-            return Result<D2D1_SIZE_U>::Err(InvalidCompositorData(
-                "Startup compositor client area does not match the resolved physical layout"));
+            return Result<D2D1_SIZE_U>::Err(
+                Error(ErrorCode::InvalidData,
+                      "Startup compositor client area does not match the resolved physical layout",
+                      ErrorSubsystem::Platform));
         }
         return Result<D2D1_SIZE_U>::Ok(
             D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)));
@@ -224,7 +224,9 @@ struct StartupWindowCompositor::Impl final {
                           const StartupAnimationFrame& animation) -> Result<void> {
         if (renderTarget == nullptr || backgroundImage == nullptr || backgroundBitmap == nullptr) {
             return Result<void>::Err(
-                MakeStateError("Startup compositor cannot reconfigure without live resources"));
+                Error(ErrorCode::InvalidState,
+                      "Startup compositor cannot reconfigure without live resources",
+                      ErrorSubsystem::Platform));
         }
 
         auto clientSize = QueryValidatedClientSize(nextLayout);
@@ -393,7 +395,8 @@ auto StartupWindowCompositor::Create(HWND window, const SplashSpec& spec, Physic
     -> Result<std::unique_ptr<StartupWindowCompositor>> {
     if (window == nullptr) {
         return Result<std::unique_ptr<StartupWindowCompositor>>::Err(
-            MakeStateError("Startup compositor requires a valid HWND"));
+            Error(ErrorCode::InvalidState, "Startup compositor requires a valid HWND",
+                  ErrorSubsystem::Platform));
     }
 
     try {
@@ -445,8 +448,9 @@ auto StartupWindowCompositor::PrepareReconfiguration(PhysicalLayout nextLayout)
     try {
         if (nextLayout.clientSize.width == 0 || nextLayout.clientSize.height == 0 ||
             nextLayout.designScaleGridQ == 0 || nextLayout.backgroundScalePercent == 0) {
-            return Result<CompositorReconfiguration>::Err(
-                InvalidCompositorData("Startup compositor received an invalid reconfiguration"));
+            return Result<CompositorReconfiguration>::Err(Error(
+                ErrorCode::InvalidData, "Startup compositor received an invalid reconfiguration",
+                ErrorSubsystem::Platform));
         }
 
         auto staged = std::make_unique<CompositorReconfiguration::Impl>();
@@ -478,8 +482,9 @@ auto StartupWindowCompositor::CommitReconfiguration(CompositorReconfiguration&& 
                                                     const StartupAnimationFrame& animation)
     -> Result<void> {
     if (reconfiguration.impl_ == nullptr) {
-        return Result<void>::Err(
-            MakeStateError("Startup compositor reconfiguration was already consumed"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup compositor reconfiguration was already consumed",
+                                       ErrorSubsystem::Platform));
     }
     try {
         auto staged = std::move(reconfiguration.impl_);

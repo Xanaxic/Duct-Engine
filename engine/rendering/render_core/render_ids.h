@@ -86,14 +86,4 @@ struct FrameResourceIdentity {
     return lhs.value != rhs.value;
 }
 
-[[nodiscard]] inline auto MakeInvalidDataError(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
-                             duct::ErrorSubsystem::Rendering);
-}
-
-[[nodiscard]] inline auto MakeDeviceLostError(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::DeviceLost, std::move(message),
-                             duct::ErrorSubsystem::Rendering);
-}
-
 } // namespace duct::render

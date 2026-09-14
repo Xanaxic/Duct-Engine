@@ -33,11 +33,6 @@ constexpr std::string_view kIniSizePrefix = "ini_size=";
 constexpr std::string_view kDockingHeader = "[Docking][Data]";
 constexpr std::string_view kWindowPrefix = "[Window][";
 
-template <typename T>
-[[nodiscard]] auto LayoutError(ErrorCode code, std::string message) -> Result<T> {
-    return Result<T>::Err(code, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto HasReservedStableIdCharacter(std::string_view value) noexcept -> bool {
     return value.find('|') != std::string_view::npos ||
            value.find('\r') != std::string_view::npos ||
@@ -47,14 +42,16 @@ template <typename T>
 template <typename T>
 [[nodiscard]] auto ParseUnsigned(std::string_view value, std::string_view field) -> Result<T> {
     if (value.empty()) {
-        return LayoutError<T>(ErrorCode::InvalidData,
-                              "DGUI scoped dock layout has an empty " + std::string(field));
+        return Result<T>::Err(ErrorCode::InvalidData,
+                              "DGUI scoped dock layout has an empty " + std::string(field),
+                              ErrorSubsystem::Editor);
     }
     T parsed{};
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
     if (error != std::errc{} || end != value.data() + value.size()) {
-        return LayoutError<T>(ErrorCode::InvalidData,
-                              "DGUI scoped dock layout has an invalid " + std::string(field));
+        return Result<T>::Err(ErrorCode::InvalidData,
+                              "DGUI scoped dock layout has an invalid " + std::string(field),
+                              ErrorSubsystem::Editor);
     }
     return Result<T>::Ok(parsed);
 }
@@ -104,15 +101,17 @@ struct IniSection {
             break;
         }
         if (ini[cursor] != '[') {
-            return LayoutError<std::vector<IniSection>>(
+            return Result<std::vector<IniSection>>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock capture found content outside a native settings section");
+                "DGUI scoped dock capture found content outside a native settings section",
+                ErrorSubsystem::Editor);
         }
         const auto headingEnd = ini.find('\n', cursor);
         if (headingEnd == std::string_view::npos) {
-            return LayoutError<std::vector<IniSection>>(
+            return Result<std::vector<IniSection>>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock capture found a native settings section without a body");
+                "DGUI scoped dock capture found a native settings section without a body",
+                ErrorSubsystem::Editor);
         }
         auto heading = ini.substr(cursor, headingEnd - cursor);
         if (!heading.empty() && heading.back() == '\r') {
@@ -154,8 +153,9 @@ struct DockLine {
     const auto firstLineEnd = section.find('\n');
     if (firstLineEnd == std::string_view::npos ||
         section.substr(0, firstLineEnd) != kDockingHeader) {
-        return LayoutError<std::string>(ErrorCode::InvalidData,
-                                        "DGUI scoped dock capture has an invalid docking header");
+        return Result<std::string>::Err(ErrorCode::InvalidData,
+                                        "DGUI scoped dock capture has an invalid docking header",
+                                        ErrorSubsystem::Editor);
     }
 
     std::vector<DockLine> lines;
@@ -170,9 +170,10 @@ struct DockLine {
         if (!line.empty()) {
             const auto id = ParseHexNativeId(line, "ID=0x");
             if (!id.has_value() || *id == 0) {
-                return LayoutError<std::string>(
+                return Result<std::string>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock capture found a malformed native dock node");
+                    "DGUI scoped dock capture found a malformed native dock node",
+                    ErrorSubsystem::Editor);
             }
             lines.push_back(
                 DockLine{.source = line, .id = *id, .parent = ParseHexNativeId(line, "Parent=0x")});
@@ -193,9 +194,10 @@ struct DockLine {
     }
     const auto rootLine = std::ranges::find(lines, root, &DockLine::id);
     if (rootLine == lines.end() || rootLine->parent.has_value()) {
-        return LayoutError<std::string>(
+        return Result<std::string>::Err(
             ErrorCode::InvalidData,
-            "DGUI scoped dock capture cannot find an independent requested dock host root");
+            "DGUI scoped dock capture cannot find an independent requested dock host root",
+            ErrorSubsystem::Editor);
     }
 
     std::ostringstream filtered;
@@ -214,8 +216,9 @@ struct DockLine {
     std::size_t size = 0;
     const char* native = ImGui::SaveIniSettingsToMemory(&size);
     if (native == nullptr || size == 0) {
-        return LayoutError<std::string>(ErrorCode::InvalidState,
-                                        "DGUI scoped dock capture has no native settings");
+        return Result<std::string>::Err(ErrorCode::InvalidState,
+                                        "DGUI scoped dock capture has no native settings",
+                                        ErrorSubsystem::Editor);
     }
     auto sections = SplitIniSections(std::string_view{native, size});
     if (sections.IsErr()) {
@@ -242,8 +245,9 @@ struct DockLine {
         }
     }
     if (!foundDocking) {
-        return LayoutError<std::string>(ErrorCode::InvalidData,
-                                        "DGUI scoped dock capture found no docking section");
+        return Result<std::string>::Err(ErrorCode::InvalidData,
+                                        "DGUI scoped dock capture found no docking section",
+                                        ErrorSubsystem::Editor);
     }
     return Result<std::string>::Ok(filtered.str());
 }
@@ -268,9 +272,10 @@ struct DecodedLayout {
             continue;
         }
         if (foundDocking) {
-            return LayoutError<std::unordered_set<std::uint32_t>>(
+            return Result<std::unordered_set<std::uint32_t>>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock layout contains multiple docking sections");
+                "DGUI scoped dock layout contains multiple docking sections",
+                ErrorSubsystem::Editor);
         }
         foundDocking = true;
         const auto firstLineEnd = section.content.find('\n');
@@ -286,33 +291,38 @@ struct DecodedLayout {
             if (!line.empty()) {
                 const auto id = ParseHexNativeId(line, "ID=0x");
                 if (!id.has_value() || *id == 0 || !ids.insert(*id).second) {
-                    return LayoutError<std::unordered_set<std::uint32_t>>(
+                    return Result<std::unordered_set<std::uint32_t>>::Err(
                         ErrorCode::InvalidData,
-                        "DGUI scoped dock layout contains an invalid native dock node");
+                        "DGUI scoped dock layout contains an invalid native dock node",
+                        ErrorSubsystem::Editor);
                 }
             }
             cursor = lineEnd == std::string_view::npos ? section.content.size() : lineEnd + 1;
         }
     }
     if (!foundDocking || ids.empty()) {
-        return LayoutError<std::unordered_set<std::uint32_t>>(
-            ErrorCode::InvalidData, "DGUI scoped dock layout has no docking payload");
+        return Result<std::unordered_set<std::uint32_t>>::Err(
+            ErrorCode::InvalidData, "DGUI scoped dock layout has no docking payload",
+            ErrorSubsystem::Editor);
     }
     return Result<std::unordered_set<std::uint32_t>>::Ok(std::move(ids));
 }
 
 [[nodiscard]] auto DecodePayload(const ScopedDockLayoutBlob& blob) -> Result<DecodedLayout> {
     if (blob.schemaVersion != ScopedDockLayoutBlob::kSchemaVersion) {
-        return LayoutError<DecodedLayout>(ErrorCode::SchemaVersionMismatch,
-                                          "DGUI scoped dock layout schema is unsupported");
+        return Result<DecodedLayout>::Err(ErrorCode::SchemaVersionMismatch,
+                                          "DGUI scoped dock layout schema is unsupported",
+                                          ErrorSubsystem::Editor);
     }
     if (blob.hostStableId.empty() || HasReservedStableIdCharacter(blob.hostStableId)) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout host identity is invalid");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout host identity is invalid",
+                                          ErrorSubsystem::Editor);
     }
     if (blob.nativePayload.empty() || blob.nativePayload.find('\0') != std::string::npos) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout native payload is invalid");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout native payload is invalid",
+                                          ErrorSubsystem::Editor);
     }
 
     DecodedLayout decoded;
@@ -342,27 +352,31 @@ struct DecodedLayout {
     const auto rootLine = nextLine();
     if (!magic.has_value() || *magic != kMagic || !version.has_value() || *version != kVersion ||
         !rootLine.has_value() || !rootLine->starts_with(kRootPrefix)) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout envelope is malformed");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout envelope is malformed",
+                                          ErrorSubsystem::Editor);
     }
     auto root = ParseUnsigned<std::uint32_t>(rootLine->substr(kRootPrefix.size()), "root");
     if (root.IsErr() || root.Unwrap() == 0) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout root is invalid");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout root is invalid",
+                                          ErrorSubsystem::Editor);
     }
     decoded.root = root.Unwrap();
 
     for (;;) {
         const auto line = nextLine();
         if (!line.has_value()) {
-            return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                              "DGUI scoped dock layout is missing native data");
+            return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                              "DGUI scoped dock layout is missing native data",
+                                              ErrorSubsystem::Editor);
         }
         if (line->starts_with(kNodePrefix)) {
             const auto separator = line->find('|', kNodePrefix.size());
             if (separator == std::string_view::npos) {
-                return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                                  "DGUI scoped dock node binding is malformed");
+                return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                                  "DGUI scoped dock node binding is malformed",
+                                                  ErrorSubsystem::Editor);
             }
             auto nativeNode = ParseUnsigned<std::uint32_t>(
                 line->substr(kNodePrefix.size(), separator - kNodePrefix.size()), "native node");
@@ -371,9 +385,10 @@ struct DecodedLayout {
             if (nativeNode.IsErr() || semanticNode.IsErr() || nativeNode.Unwrap() == 0 ||
                 semanticNode.Unwrap() == 0 || !nativeNodes.insert(nativeNode.Unwrap()).second ||
                 !semanticNodes.insert(DockSemanticNodeId{semanticNode.Unwrap()}).second) {
-                return LayoutError<DecodedLayout>(
+                return Result<DecodedLayout>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock node bindings are invalid or duplicated");
+                    "DGUI scoped dock node bindings are invalid or duplicated",
+                    ErrorSubsystem::Editor);
             }
             decoded.nodes.push_back({.nativeNode = nativeNode.Unwrap(),
                                      .semanticNode = DockSemanticNodeId{semanticNode.Unwrap()}});
@@ -382,8 +397,9 @@ struct DecodedLayout {
         if (line->starts_with(kPanePrefix)) {
             const auto separator = line->find('|', kPanePrefix.size());
             if (separator == std::string_view::npos) {
-                return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                                  "DGUI scoped dock pane binding is malformed");
+                return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                                  "DGUI scoped dock pane binding is malformed",
+                                                  ErrorSubsystem::Editor);
             }
             auto pane = ParseUnsigned<std::uint64_t>(
                 line->substr(kPanePrefix.size(), separator - kPanePrefix.size()), "pane");
@@ -392,23 +408,26 @@ struct DecodedLayout {
                 HasReservedStableIdCharacter(stableId) ||
                 !paneIds.insert(DockPaneId{pane.Unwrap()}).second ||
                 !paneStableIds.insert(std::string(stableId)).second) {
-                return LayoutError<DecodedLayout>(
+                return Result<DecodedLayout>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock pane bindings are invalid or duplicated");
+                    "DGUI scoped dock pane bindings are invalid or duplicated",
+                    ErrorSubsystem::Editor);
             }
             decoded.panes.push_back(
                 {.pane = DockPaneId{pane.Unwrap()}, .stableWindowId = std::string(stableId)});
             continue;
         }
         if (!line->starts_with(kIniSizePrefix)) {
-            return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                              "DGUI scoped dock layout has an unknown field");
+            return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                              "DGUI scoped dock layout has an unknown field",
+                                              ErrorSubsystem::Editor);
         }
         auto iniSize = ParseUnsigned<std::size_t>(line->substr(kIniSizePrefix.size()), "INI size");
         if (iniSize.IsErr() || iniSize.Unwrap() == 0 ||
             iniSize.Unwrap() != blob.nativePayload.size() - cursor) {
-            return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                              "DGUI scoped dock layout INI length is invalid");
+            return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                              "DGUI scoped dock layout INI length is invalid",
+                                              ErrorSubsystem::Editor);
         }
         decoded.ini = std::string_view{blob.nativePayload}.substr(cursor, iniSize.Unwrap());
         break;
@@ -416,8 +435,9 @@ struct DecodedLayout {
 
     if (!nativeNodes.contains(decoded.root) ||
         decoded.ini.find(kDockingHeader) == std::string_view::npos) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout root metadata is incomplete");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout root metadata is incomplete",
+                                          ErrorSubsystem::Editor);
     }
     auto sections = SplitIniSections(decoded.ini);
     if (sections.IsErr()) {
@@ -432,21 +452,24 @@ struct DecodedLayout {
             const auto pane = std::ranges::find(
                 decoded.panes, name, &detail::ScopedDockNativePaneBinding::stableWindowId);
             if (pane == decoded.panes.end() || !nativePaneWindows.insert(name).second) {
-                return LayoutError<DecodedLayout>(
+                return Result<DecodedLayout>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock layout contains an unbound or duplicated pane window");
+                    "DGUI scoped dock layout contains an unbound or duplicated pane window",
+                    ErrorSubsystem::Editor);
             }
             continue;
         }
         if (section.heading != kDockingHeader) {
-            return LayoutError<DecodedLayout>(
+            return Result<DecodedLayout>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock layout contains an unsupported native settings section");
+                "DGUI scoped dock layout contains an unsupported native settings section",
+                ErrorSubsystem::Editor);
         }
         if (foundDocking) {
-            return LayoutError<DecodedLayout>(
+            return Result<DecodedLayout>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock layout contains multiple docking sections");
+                "DGUI scoped dock layout contains multiple docking sections",
+                ErrorSubsystem::Editor);
         }
         auto filtered = FilterDockingSection(section.content, decoded.root);
         if (filtered.IsErr()) {
@@ -455,17 +478,19 @@ struct DecodedLayout {
         foundDocking = true;
     }
     if (!foundDocking) {
-        return LayoutError<DecodedLayout>(ErrorCode::InvalidData,
-                                          "DGUI scoped dock layout has no docking payload");
+        return Result<DecodedLayout>::Err(ErrorCode::InvalidData,
+                                          "DGUI scoped dock layout has no docking payload",
+                                          ErrorSubsystem::Editor);
     }
     auto payloadNodes = CollectNativeDockIds(decoded.ini);
     if (payloadNodes.IsErr()) {
         return Result<DecodedLayout>::Err(std::move(payloadNodes).TakeError());
     }
     if (payloadNodes.Unwrap() != nativeNodes) {
-        return LayoutError<DecodedLayout>(
+        return Result<DecodedLayout>::Err(
             ErrorCode::InvalidData,
-            "DGUI scoped dock layout metadata does not match its native subtree");
+            "DGUI scoped dock layout metadata does not match its native subtree",
+            ErrorSubsystem::Editor);
     }
     return Result<DecodedLayout>::Ok(std::move(decoded));
 }
@@ -486,15 +511,17 @@ auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
     -> Result<ScopedDockLayoutBlob> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
-        return LayoutError<ScopedDockLayoutBlob>(
+        return Result<ScopedDockLayoutBlob>::Err(
             ErrorCode::InvalidState,
-            "DGUI scoped dock capture requires an active native docking context");
+            "DGUI scoped dock capture requires an active native docking context",
+            ErrorSubsystem::Editor);
     }
     if (desc.hostStableId.empty() || HasReservedStableIdCharacter(desc.hostStableId) ||
         desc.nativeRoot == 0 || desc.nodes.empty()) {
-        return LayoutError<ScopedDockLayoutBlob>(
+        return Result<ScopedDockLayoutBlob>::Err(
             ErrorCode::InvalidData,
-            "DGUI scoped dock capture requires a valid host and native node mapping");
+            "DGUI scoped dock capture requires a valid host and native node mapping",
+            ErrorSubsystem::Editor);
     }
     std::unordered_set<std::uint32_t> nativeNodes;
     std::unordered_set<DockSemanticNodeId> semanticNodes;
@@ -502,15 +529,17 @@ auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
         if (node.nativeNode == 0 || !node.semanticNode.IsValid() ||
             !nativeNodes.insert(node.nativeNode).second ||
             !semanticNodes.insert(node.semanticNode).second) {
-            return LayoutError<ScopedDockLayoutBlob>(
+            return Result<ScopedDockLayoutBlob>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock capture node mappings are invalid or duplicated");
+                "DGUI scoped dock capture node mappings are invalid or duplicated",
+                ErrorSubsystem::Editor);
         }
     }
     if (!nativeNodes.contains(desc.nativeRoot)) {
-        return LayoutError<ScopedDockLayoutBlob>(
+        return Result<ScopedDockLayoutBlob>::Err(
             ErrorCode::InvalidData,
-            "DGUI scoped dock capture root is absent from the native node mapping");
+            "DGUI scoped dock capture root is absent from the native node mapping",
+            ErrorSubsystem::Editor);
     }
     std::unordered_set<DockPaneId> paneIds;
     std::unordered_set<std::string_view> paneStableIds;
@@ -519,9 +548,10 @@ auto CaptureScopedDockLayout(const ScopedDockLayoutCaptureDesc& desc)
             HasReservedStableIdCharacter(pane.stableWindowId) ||
             !paneIds.insert(pane.pane).second ||
             !paneStableIds.insert(pane.stableWindowId).second) {
-            return LayoutError<ScopedDockLayoutBlob>(
+            return Result<ScopedDockLayoutBlob>::Err(
                 ErrorCode::InvalidData,
-                "DGUI scoped dock capture pane mappings are invalid or duplicated");
+                "DGUI scoped dock capture pane mappings are invalid or duplicated",
+                ErrorSubsystem::Editor);
         }
     }
 
@@ -564,13 +594,15 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
     -> Result<void> {
     if (ImGui::GetCurrentContext() == nullptr ||
         (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) == 0) {
-        return LayoutError<void>(
+        return Result<void>::Err(
             ErrorCode::InvalidState,
-            "DGUI scoped dock restore requires an active native docking context");
+            "DGUI scoped dock restore requires an active native docking context",
+            ErrorSubsystem::Editor);
     }
     if (states.empty()) {
-        return LayoutError<void>(ErrorCode::InvalidData,
-                                 "DGUI scoped dock restore state is incomplete");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "DGUI scoped dock restore state is incomplete",
+                                 ErrorSubsystem::Editor);
     }
 
     std::unordered_set<std::uint32_t> nativeNodes;
@@ -580,14 +612,16 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
     dockingPayload << kDockingHeader << '\n';
     for (const auto* state : states) {
         if (state == nullptr || state->nativeRoot == 0 || state->nativeIni.empty()) {
-            return LayoutError<void>(ErrorCode::InvalidData,
-                                     "DGUI scoped dock restore state is incomplete");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore state is incomplete",
+                                     ErrorSubsystem::Editor);
         }
         for (const auto& node : state->nodes) {
             if (node.nativeNode == 0 || !nativeNodes.insert(node.nativeNode).second) {
-                return LayoutError<void>(
+                return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock restore states contain overlapping native nodes");
+                    "DGUI scoped dock restore states contain overlapping native nodes",
+                    ErrorSubsystem::Editor);
             }
         }
 
@@ -599,9 +633,10 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
         for (const auto& section : sections.Unwrap()) {
             if (section.heading.starts_with(kWindowPrefix)) {
                 if (!paneWindows.insert(std::string(section.heading)).second) {
-                    return LayoutError<void>(
+                    return Result<void>::Err(
                         ErrorCode::InvalidData,
-                        "DGUI scoped dock restore states contain duplicated pane windows");
+                        "DGUI scoped dock restore states contain duplicated pane windows",
+                        ErrorSubsystem::Editor);
                 }
                 windowPayload << section.content;
                 if (!section.content.ends_with('\n')) {
@@ -610,14 +645,16 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
                 continue;
             }
             if (section.heading != kDockingHeader || foundDocking) {
-                return LayoutError<void>(
+                return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "DGUI scoped dock restore state contains unsupported native settings");
+                    "DGUI scoped dock restore state contains unsupported native settings",
+                    ErrorSubsystem::Editor);
             }
             const auto body = section.content.find('\n');
             if (body == std::string_view::npos) {
-                return LayoutError<void>(ErrorCode::InvalidData,
-                                         "DGUI scoped dock restore state has no docking body");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "DGUI scoped dock restore state has no docking body",
+                                         ErrorSubsystem::Editor);
             }
             dockingPayload << section.content.substr(body + 1);
             if (!section.content.ends_with('\n')) {
@@ -626,8 +663,9 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
             foundDocking = true;
         }
         if (!foundDocking || !nativeNodes.contains(state->nativeRoot)) {
-            return LayoutError<void>(ErrorCode::InvalidData,
-                                     "DGUI scoped dock restore state is incomplete");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore state is incomplete",
+                                     ErrorSubsystem::Editor);
         }
     }
     dockingPayload << '\n';
@@ -636,8 +674,9 @@ auto ApplyScopedDockLayouts(std::span<const ScopedDockLayoutRestoreState* const>
     ImGui::DockContextRebuildNodes(ImGui::GetCurrentContext());
     for (const auto* state : states) {
         if (ImGui::DockBuilderGetNode(state->nativeRoot) == nullptr) {
-            return LayoutError<void>(ErrorCode::InvalidData,
-                                     "DGUI scoped dock restore has no native host root");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "DGUI scoped dock restore has no native host root",
+                                     ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();

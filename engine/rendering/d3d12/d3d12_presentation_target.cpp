@@ -20,10 +20,6 @@ constexpr DXGI_FORMAT kPresentationSwapchainFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr DXGI_FORMAT kPresentationRenderTargetFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 constexpr UINT kPresentationSwapchainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
-[[nodiscard]] auto PresentationTargetError(ErrorCode code, std::string message) -> Error {
-    return Error(code, std::move(message), ErrorSubsystem::Rendering);
-}
-
 [[nodiscard]] auto ToRhiFormat(DXGI_FORMAT format) noexcept -> Format {
     switch (format) {
     case DXGI_FORMAT_B8G8R8A8_UNORM:
@@ -57,27 +53,31 @@ auto ResolvePresentationMode(PresentMode preferred) -> Result<PresentMode> {
         // the explicit supported fallback; the resolved target mode remains publicly queryable.
         return Result<PresentMode>::Ok(PresentMode::Fifo);
     }
-    return Result<PresentMode>::Err(PresentationTargetError(
-        ErrorCode::InvalidData, "D3D12 presentation target received an unknown present mode"));
+    return Result<PresentMode>::Err(
+        Error(ErrorCode::InvalidData, "D3D12 presentation target received an unknown present mode",
+              ErrorSubsystem::Rendering));
 }
 
 auto PresentationTarget::Create(PresentationTargetCreateInfo info)
     -> Result<std::unique_ptr<PresentationTarget>> {
     if (info.factory == nullptr || info.device == nullptr || info.commandQueue == nullptr ||
         info.deviceLostTracker == nullptr || info.hwnd == nullptr) {
-        return Result<std::unique_ptr<PresentationTarget>>::Err(PresentationTargetError(
-            ErrorCode::InvalidData,
-            "D3D12 presentation target requires factory, device, queue, tracker, and HWND"));
+        return Result<std::unique_ptr<PresentationTarget>>::Err(
+            Error(ErrorCode::InvalidData,
+                  "D3D12 presentation target requires factory, device, queue, tracker, and HWND",
+                  ErrorSubsystem::Rendering));
     }
     if (info.width == 0 || info.height == 0) {
-        return Result<std::unique_ptr<PresentationTarget>>::Err(PresentationTargetError(
-            ErrorCode::SwapchainCreationFailed,
-            "Cannot create D3D12 presentation target with zero-sized framebuffer"));
+        return Result<std::unique_ptr<PresentationTarget>>::Err(
+            Error(ErrorCode::SwapchainCreationFailed,
+                  "Cannot create D3D12 presentation target with zero-sized framebuffer",
+                  ErrorSubsystem::Rendering));
     }
     if (info.bufferCount < 2 || info.bufferCount > kMaxFrameSlots) {
-        return Result<std::unique_ptr<PresentationTarget>>::Err(PresentationTargetError(
-            ErrorCode::InvalidData,
-            "D3D12 presentation target buffer count must be between 2 and 8"));
+        return Result<std::unique_ptr<PresentationTarget>>::Err(
+            Error(ErrorCode::InvalidData,
+                  "D3D12 presentation target buffer count must be between 2 and 8",
+                  ErrorSubsystem::Rendering));
     }
     auto presentMode = ResolvePresentationMode(info.preferredPresentMode);
     if (presentMode.IsErr()) {
@@ -183,9 +183,10 @@ auto PresentationTarget::Create(PresentationTargetCreateInfo info)
     }
     target->frameLatencyWaitableObject_ = swapchain2->GetFrameLatencyWaitableObject();
     if (target->frameLatencyWaitableObject_ == nullptr) {
-        return Result<std::unique_ptr<PresentationTarget>>::Err(PresentationTargetError(
-            ErrorCode::SwapchainCreationFailed,
-            "D3D12 presentation target did not expose its frame-latency waitable object"));
+        return Result<std::unique_ptr<PresentationTarget>>::Err(
+            Error(ErrorCode::SwapchainCreationFailed,
+                  "D3D12 presentation target did not expose its frame-latency waitable object",
+                  ErrorSubsystem::Rendering));
     }
     result = target->factory_->MakeWindowAssociation(target->hwnd_, DXGI_MWA_NO_ALT_ENTER);
     if (FAILED(result)) {
@@ -226,17 +227,20 @@ void PresentationTarget::RequestResize(std::uint32_t width, std::uint32_t height
 
 auto PresentationTarget::ApplyPendingResizeAfterGpuCompletion() -> Result<void> {
     if (!resizePending_) {
-        return Result<void>::Err(PresentationTargetError(
-            ErrorCode::InvalidState, "D3D12 presentation target has no pending resize"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "D3D12 presentation target has no pending resize",
+                                       ErrorSubsystem::Rendering));
     }
     if (pendingWidth_ == 0 || pendingHeight_ == 0) {
-        return Result<void>::Err(PresentationTargetError(
-            ErrorCode::SwapchainCreationFailed,
-            "Cannot resize D3D12 presentation target to zero-sized framebuffer"));
+        return Result<void>::Err(
+            Error(ErrorCode::SwapchainCreationFailed,
+                  "Cannot resize D3D12 presentation target to zero-sized framebuffer",
+                  ErrorSubsystem::Rendering));
     }
     if (swapchain_ == nullptr) {
-        return Result<void>::Err(PresentationTargetError(
-            ErrorCode::NotInitialized, "D3D12 presentation target swapchain is unavailable"));
+        return Result<void>::Err(Error(ErrorCode::NotInitialized,
+                                       "D3D12 presentation target swapchain is unavailable",
+                                       ErrorSubsystem::Rendering));
     }
 
     renderTargets_.clear();
@@ -307,9 +311,10 @@ auto PresentationTarget::GetFormat() const noexcept -> Format {
 auto PresentationTarget::RebuildRenderTargets() -> Result<void> {
     if (device_ == nullptr || deviceLostTracker_ == nullptr || swapchain_ == nullptr ||
         rtvHeap_ == nullptr || bufferCount_ == 0) {
-        return Result<void>::Err(PresentationTargetError(
-            ErrorCode::NotInitialized,
-            "D3D12 presentation target cannot rebuild buffers before initialization"));
+        return Result<void>::Err(
+            Error(ErrorCode::NotInitialized,
+                  "D3D12 presentation target cannot rebuild buffers before initialization",
+                  ErrorSubsystem::Rendering));
     }
 
     std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> renderTargets(bufferCount_);

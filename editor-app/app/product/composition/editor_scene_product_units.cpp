@@ -160,10 +160,6 @@ namespace {
             .success = palette.success};
 }
 
-template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ToDguiRect(const workspace::LogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
@@ -224,8 +220,10 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
         desc.scene == nullptr || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !IsFiniteNonEmptyRect(desc.geometry->scopes.viewport) ||
         !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds < 0.0F) {
-        return CompositionError<SceneProductUnitsResult>(
-            "Scene product units require a window, solved geometry, and live projections");
+        return Result<SceneProductUnitsResult>::Err(
+            ErrorCode::InvalidData,
+            "Scene product units require a window, solved geometry, and live projections",
+            ErrorSubsystem::Editor);
     }
 
     SceneProductUnitsResult result{
@@ -235,8 +233,9 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.frame));
     if (desc.geometry->scopes.toolStation.has_value()) {
         if (!IsFiniteNonEmptyRect(*desc.geometry->scopes.toolStation)) {
-            return CompositionError<SceneProductUnitsResult>(
-                "Tool Station requires finite solved geometry");
+            return Result<SceneProductUnitsResult>::Err(
+                ErrorCode::InvalidData, "Tool Station requires finite solved geometry",
+                ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(auto foreground,
                         dgui::Canvas::Create(*desc.frame, dgui::CanvasLayer::Foreground));

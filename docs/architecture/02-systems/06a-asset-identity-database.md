@@ -69,10 +69,11 @@ Missing、Unreadable；超出查询指纹预算的剩余输入保持 Unknown，�
 Writer 与批量文件操作通过 `IdentityIndex` 一次扫描项目 sidecar，再按 AssetId
 查找重复身份；`ValidateIdentity` 仍可供单次调用，每次会独立扫描。
 
-Writer 失败码：`WriteSession::WriteError` 与 importer `FileError` 用同一张表——路径/符号链接
+Writer 失败码统一从 `Result<T>::Err` / `Error(code, message, subsystem)` 构造（R08.1 后不再有
+`WriteError`/`FileError`/`PathError` 等同形 helper）——路径/符号链接
 `InvalidPath`，平台 inspect/read/remove `PlatformFailure`，超限与持久 payload `InvalidData`，
 目标/身份碰撞 `AlreadyExists`，缺失 `FileNotFound`，身份或 metadata 竞态 `InvalidState`。
-不要按「文件事务一律 InvalidState」写恢复或 UI 分支。importer 另有 `PathError` 专走 `InvalidPath`。
+不要按「文件事务一律 InvalidState」写恢复或 UI 分支。
 
 ## Project publication
 

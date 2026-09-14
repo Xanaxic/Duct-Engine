@@ -8,10 +8,6 @@ namespace duct::rhi::detail {
 
 namespace {
 
-[[nodiscard]] auto RegistryError(ErrorCode code, std::string message) -> Error {
-    return Error(code, std::move(message), ErrorSubsystem::Rendering);
-}
-
 [[nodiscard]] auto OperationName(const char* operation) -> std::string {
     return operation != nullptr ? operation : "presentation target registry";
 }
@@ -45,29 +41,33 @@ auto PresentationTargetRegistry::ReserveCreation(platform::WindowId windowId,
                                                  std::string debugName)
     -> Result<PresentationTargetRegistryHandle> {
     if (!windowId.IsValid()) {
-        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
-            ErrorCode::InvalidData, "Presentation target creation requires a valid WindowId"));
+        return Result<PresentationTargetRegistryHandle>::Err(
+            Error(ErrorCode::InvalidData, "Presentation target creation requires a valid WindowId",
+                  ErrorSubsystem::Rendering));
     }
     if (!IsKnownPacingRole(pacingRole)) {
-        return Result<PresentationTargetRegistryHandle>::Err(
-            RegistryError(ErrorCode::InvalidData,
-                          "Presentation target creation received an unknown pacing role"));
+        return Result<PresentationTargetRegistryHandle>::Err(Error(
+            ErrorCode::InvalidData, "Presentation target creation received an unknown pacing role",
+            ErrorSubsystem::Rendering));
     }
     if (windowSlots_.contains(windowId)) {
-        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
-            ErrorCode::AlreadyExists, "A presentation target already owns the requested WindowId"));
+        return Result<PresentationTargetRegistryHandle>::Err(Error(
+            ErrorCode::AlreadyExists, "A presentation target already owns the requested WindowId",
+            ErrorSubsystem::Rendering));
     }
 
     if (pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         if (primarySlot_.has_value() || primaryEverCommitted_) {
             return Result<PresentationTargetRegistryHandle>::Err(
-                RegistryError(ErrorCode::AlreadyExists,
-                              "A device may commit exactly one primary presentation target"));
+                Error(ErrorCode::AlreadyExists,
+                      "A device may commit exactly one primary presentation target",
+                      ErrorSubsystem::Rendering));
         }
     } else if (!HasLivePrimary()) {
         return Result<PresentationTargetRegistryHandle>::Err(
-            RegistryError(ErrorCode::InvalidState,
-                          "Follower presentation target creation requires a live primary target"));
+            Error(ErrorCode::InvalidState,
+                  "Follower presentation target creation requires a live primary target",
+                  ErrorSubsystem::Rendering));
     }
 
     std::uint32_t index = 0;
@@ -76,15 +76,17 @@ auto PresentationTargetRegistry::ReserveCreation(platform::WindowId windowId,
         Slot& candidate = slots_[index];
         if (candidate.permanentlyRetired || candidate.record.has_value() ||
             candidate.generation == 0) {
-            return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
-                ErrorCode::InvalidState, "Presentation target free-list invariant is broken"));
+            return Result<PresentationTargetRegistryHandle>::Err(
+                Error(ErrorCode::InvalidState, "Presentation target free-list invariant is broken",
+                      ErrorSubsystem::Rendering));
         }
         freeIndices_.pop_back();
     } else {
         if (slots_.size() >= PresentationTargetRegistryHandle::kInvalidIndex) {
             return Result<PresentationTargetRegistryHandle>::Err(
-                RegistryError(ErrorCode::PoolExhausted,
-                              "Presentation target registry exhausted usable slot indices"));
+                Error(ErrorCode::PoolExhausted,
+                      "Presentation target registry exhausted usable slot indices",
+                      ErrorSubsystem::Rendering));
         }
         index = static_cast<std::uint32_t>(slots_.size());
         slots_.emplace_back();
@@ -106,8 +108,9 @@ auto PresentationTargetRegistry::ReserveCreation(platform::WindowId windowId,
         slot.record.reset();
         freeIndices_.push_back(index);
         return Result<PresentationTargetRegistryHandle>::Err(
-            RegistryError(ErrorCode::AlreadyExists,
-                          "A presentation target concurrently reserved the requested WindowId"));
+            Error(ErrorCode::AlreadyExists,
+                  "A presentation target concurrently reserved the requested WindowId",
+                  ErrorSubsystem::Rendering));
     }
 
     ++targetCount_;
@@ -127,15 +130,17 @@ auto PresentationTargetRegistry::CommitCreation(PresentationTargetRegistryHandle
     }
     PresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
     if (record.state != PresentationTargetRegistryState::Creating) {
-        return Result<void>::Err(RegistryError(
-            ErrorCode::InvalidState,
-            "Presentation target creation can only commit from Creating; current state=" +
-                std::string(StateName(record.state))));
+        return Result<void>::Err(
+            Error(ErrorCode::InvalidState,
+                  "Presentation target creation can only commit from Creating; current state=" +
+                      std::string(StateName(record.state)),
+                  ErrorSubsystem::Rendering));
     }
     if (record.pacingRole == PresentationTargetPacingRole::Follower && !HasLivePrimary()) {
         return Result<void>::Err(
-            RegistryError(ErrorCode::InvalidState,
-                          "Follower presentation target commit requires a live primary target"));
+            Error(ErrorCode::InvalidState,
+                  "Follower presentation target commit requires a live primary target",
+                  ErrorSubsystem::Rendering));
     }
 
     record.state = PresentationTargetRegistryState::Live;
@@ -153,8 +158,9 @@ auto PresentationTargetRegistry::RollbackCreation(PresentationTargetRegistryHand
     }
     if (slotResult.Unwrap().get().record->state != PresentationTargetRegistryState::Creating) {
         return Result<void>::Err(
-            RegistryError(ErrorCode::InvalidState,
-                          "Presentation target creation rollback requires Creating state"));
+            Error(ErrorCode::InvalidState,
+                  "Presentation target creation rollback requires Creating state",
+                  ErrorSubsystem::Rendering));
     }
 
     return EraseRecordAndRecycle(handle.index, "Rollback presentation target creation");
@@ -177,10 +183,11 @@ auto PresentationTargetRegistry::ResolveLive(PresentationTargetRegistryHandle ha
     }
     const PresentationTargetRegistryRecord& record = recordResult.Unwrap().get();
     if (record.state != PresentationTargetRegistryState::Live) {
-        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
-            RegistryError(ErrorCode::InvalidState, OperationName(operation) +
-                                                       ": presentation target is not Live; state=" +
-                                                       std::string(StateName(record.state))));
+        return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(Error(
+            ErrorCode::InvalidState,
+            OperationName(operation) +
+                ": presentation target is not Live; state=" + std::string(StateName(record.state)),
+            ErrorSubsystem::Rendering));
     }
     return recordResult;
 }
@@ -193,20 +200,23 @@ auto PresentationTargetRegistry::BeginRetirement(PresentationTargetRegistryHandl
     }
     PresentationTargetRegistryRecord& record = *slotResult.Unwrap().get().record;
     if (record.state != PresentationTargetRegistryState::Live) {
-        return Result<PresentationTargetRetirementKey>::Err(RegistryError(
-            ErrorCode::InvalidState,
-            "Begin presentation target retirement: presentation target is not Live; state=" +
-                std::string(StateName(record.state))));
+        return Result<PresentationTargetRetirementKey>::Err(
+            Error(ErrorCode::InvalidState,
+                  "Begin presentation target retirement: presentation target is not Live; state=" +
+                      std::string(StateName(record.state)),
+                  ErrorSubsystem::Rendering));
     }
     if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer &&
         followerCount_ != 0) {
         return Result<PresentationTargetRetirementKey>::Err(
-            RegistryError(ErrorCode::InvalidState,
-                          "Primary presentation target must retire after every follower target"));
+            Error(ErrorCode::InvalidState,
+                  "Primary presentation target must retire after every follower target",
+                  ErrorSubsystem::Rendering));
     }
     if (nextRetirementSerial_ == 0) {
-        return Result<PresentationTargetRetirementKey>::Err(RegistryError(
-            ErrorCode::PoolExhausted, "Presentation target retirement serial space is exhausted"));
+        return Result<PresentationTargetRetirementKey>::Err(Error(
+            ErrorCode::PoolExhausted, "Presentation target retirement serial space is exhausted",
+            ErrorSubsystem::Rendering));
     }
 
     const std::uint64_t serial = nextRetirementSerial_;
@@ -229,8 +239,8 @@ auto PresentationTargetRegistry::ResolveRetiring(PresentationTargetRetirementKey
     -> Result<std::reference_wrapper<const PresentationTargetRegistryRecord>> {
     if (!key.IsValid()) {
         return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
-            RegistryError(ErrorCode::InvalidData,
-                          OperationName(operation) + ": invalid retirement key"));
+            Error(ErrorCode::InvalidData, OperationName(operation) + ": invalid retirement key",
+                  ErrorSubsystem::Rendering));
     }
     const PresentationTargetRegistryHandle handle{.index = key.index, .generation = key.generation};
     auto recordResult = Resolve(handle, operation);
@@ -241,8 +251,9 @@ auto PresentationTargetRegistry::ResolveRetiring(PresentationTargetRetirementKey
     if (record.state != PresentationTargetRegistryState::Retiring ||
         record.retirementSerial != key.serial) {
         return Result<std::reference_wrapper<const PresentationTargetRegistryRecord>>::Err(
-            RegistryError(ErrorCode::InvalidData,
-                          OperationName(operation) + ": stale or mismatched retirement key"));
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": stale or mismatched retirement key",
+                  ErrorSubsystem::Rendering));
     }
     return recordResult;
 }
@@ -260,10 +271,11 @@ auto PresentationTargetRegistry::ValidateEmpty(const char* operation) const -> R
     if (targetCount_ == 0 && windowSlots_.empty() && !primarySlot_.has_value()) {
         return Result<void>::Ok();
     }
-    return Result<void>::Err(RegistryError(
+    return Result<void>::Err(Error(
         ErrorCode::InvalidState,
         OperationName(operation) + ": presentation target registry is not empty; " + "targets=" +
-            std::to_string(targetCount_) + ", followers=" + std::to_string(followerCount_)));
+            std::to_string(targetCount_) + ", followers=" + std::to_string(followerCount_),
+        ErrorSubsystem::Rendering));
 }
 
 auto PresentationTargetRegistry::LiveTargetCount() const noexcept -> std::uint32_t {
@@ -292,20 +304,23 @@ auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle ha
     -> Result<std::reference_wrapper<Slot>> {
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData,
-                          OperationName(operation) + ": invalid presentation target handle"));
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": invalid presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     if (handle.index >= slots_.size()) {
-        return Result<std::reference_wrapper<Slot>>::Err(RegistryError(
-            ErrorCode::InvalidData,
-            OperationName(operation) + ": stale or destroyed presentation target handle"));
+        return Result<std::reference_wrapper<Slot>>::Err(
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": stale or destroyed presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     Slot& slot = slots_[handle.index];
     if (slot.permanentlyRetired || slot.generation != handle.generation ||
         !slot.record.has_value()) {
-        return Result<std::reference_wrapper<Slot>>::Err(RegistryError(
-            ErrorCode::InvalidData,
-            OperationName(operation) + ": stale or destroyed presentation target handle"));
+        return Result<std::reference_wrapper<Slot>>::Err(
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": stale or destroyed presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     return Result<std::reference_wrapper<Slot>>::Ok(std::ref(slot));
 }
@@ -315,20 +330,23 @@ auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle ha
     -> Result<std::reference_wrapper<const Slot>> {
     if (!handle.IsValid()) {
         return Result<std::reference_wrapper<const Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData,
-                          OperationName(operation) + ": invalid presentation target handle"));
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": invalid presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     if (handle.index >= slots_.size()) {
-        return Result<std::reference_wrapper<const Slot>>::Err(RegistryError(
-            ErrorCode::InvalidData,
-            OperationName(operation) + ": stale or destroyed presentation target handle"));
+        return Result<std::reference_wrapper<const Slot>>::Err(
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": stale or destroyed presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     const Slot& slot = slots_[handle.index];
     if (slot.permanentlyRetired || slot.generation != handle.generation ||
         !slot.record.has_value()) {
-        return Result<std::reference_wrapper<const Slot>>::Err(RegistryError(
-            ErrorCode::InvalidData,
-            OperationName(operation) + ": stale or destroyed presentation target handle"));
+        return Result<std::reference_wrapper<const Slot>>::Err(
+            Error(ErrorCode::InvalidData,
+                  OperationName(operation) + ": stale or destroyed presentation target handle",
+                  ErrorSubsystem::Rendering));
     }
     return Result<std::reference_wrapper<const Slot>>::Ok(std::cref(slot));
 }
@@ -336,28 +354,32 @@ auto PresentationTargetRegistry::ResolveSlot(PresentationTargetRegistryHandle ha
 auto PresentationTargetRegistry::EraseRecordAndRecycle(std::uint32_t index, const char* operation)
     -> Result<void> {
     if (index >= slots_.size() || !slots_[index].record.has_value()) {
-        return Result<void>::Err(RegistryError(
-            ErrorCode::InvalidState,
-            OperationName(operation) + ": presentation target slot invariant is broken"));
+        return Result<void>::Err(
+            Error(ErrorCode::InvalidState,
+                  OperationName(operation) + ": presentation target slot invariant is broken",
+                  ErrorSubsystem::Rendering));
     }
     Slot& slot = slots_[index];
     const PresentationTargetRegistryRecord& record = *slot.record;
     const auto windowIt = windowSlots_.find(record.windowId);
     if (windowIt == windowSlots_.end() || windowIt->second != index || targetCount_ == 0) {
-        return Result<void>::Err(RegistryError(
+        return Result<void>::Err(Error(
             ErrorCode::InvalidState,
-            OperationName(operation) + ": presentation target registry index invariant is broken"));
+            OperationName(operation) + ": presentation target registry index invariant is broken",
+            ErrorSubsystem::Rendering));
     }
     if (record.pacingRole == PresentationTargetPacingRole::PrimaryFramePacer) {
         if (!primarySlot_.has_value() || *primarySlot_ != index) {
-            return Result<void>::Err(RegistryError(
-                ErrorCode::InvalidState,
-                OperationName(operation) + ": primary presentation target invariant is broken"));
+            return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                           OperationName(operation) +
+                                               ": primary presentation target invariant is broken",
+                                           ErrorSubsystem::Rendering));
         }
     } else if (followerCount_ == 0) {
-        return Result<void>::Err(RegistryError(
+        return Result<void>::Err(Error(
             ErrorCode::InvalidState,
-            OperationName(operation) + ": follower presentation target count invariant is broken"));
+            OperationName(operation) + ": follower presentation target count invariant is broken",
+            ErrorSubsystem::Rendering));
     }
 
     windowSlots_.erase(windowIt);
@@ -383,8 +405,9 @@ auto PresentationTargetRegistry::SetGenerationForTesting(PresentationTargetRegis
                                                          std::uint32_t generation)
     -> Result<PresentationTargetRegistryHandle> {
     if (generation == 0) {
-        return Result<PresentationTargetRegistryHandle>::Err(RegistryError(
-            ErrorCode::InvalidData, "Presentation target test generation must be non-zero"));
+        return Result<PresentationTargetRegistryHandle>::Err(
+            Error(ErrorCode::InvalidData, "Presentation target test generation must be non-zero",
+                  ErrorSubsystem::Rendering));
     }
     auto slotResult = ResolveSlot(handle, "Set presentation target generation for testing");
     if (slotResult.IsErr()) {
@@ -393,8 +416,9 @@ auto PresentationTargetRegistry::SetGenerationForTesting(PresentationTargetRegis
     Slot& slot = slotResult.Unwrap().get();
     if (slot.record->state != PresentationTargetRegistryState::Creating) {
         return Result<PresentationTargetRegistryHandle>::Err(
-            RegistryError(ErrorCode::InvalidState,
-                          "Presentation target test generation may change only while Creating"));
+            Error(ErrorCode::InvalidState,
+                  "Presentation target test generation may change only while Creating",
+                  ErrorSubsystem::Rendering));
     }
 
     slot.generation = generation;

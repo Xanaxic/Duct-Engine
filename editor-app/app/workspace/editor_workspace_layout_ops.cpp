@@ -16,11 +16,6 @@ namespace duct::editor::workspace {
 
 namespace {
 
-template <typename Value>
-[[nodiscard]] auto InvalidLayoutOperation(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 enum class NodeAttachmentKind : std::uint8_t {
     DetachedRoot,
     FloatingRoot,
@@ -57,8 +52,9 @@ struct CanonicalSplitRatios {
 
 [[nodiscard]] auto ResolveNodeIndex(NodeId node, std::size_t nodeCount) -> Result<std::size_t> {
     if (!node.IsValid() || static_cast<std::size_t>(node.Value()) > nodeCount) {
-        return InvalidLayoutOperation<std::size_t>(
-            "Workspace normalization references an unknown node");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "Workspace normalization references an unknown node",
+                                        ErrorSubsystem::Editor);
     }
     return Result<std::size_t>::Ok(static_cast<std::size_t>(node.Value() - 1U));
 }
@@ -74,8 +70,10 @@ struct CanonicalSplitRatios {
     if (!std::isfinite(canonicalParentRatio) || canonicalParentRatio <= 0.0F ||
         canonicalParentRatio >= 1.0F || !std::isfinite(canonicalNestedRatio) ||
         canonicalNestedRatio <= 0.0F || canonicalNestedRatio >= 1.0F) {
-        return InvalidLayoutOperation<CanonicalSplitRatios>(
-            "Workspace normalization cannot preserve same-axis split extents");
+        return Result<CanonicalSplitRatios>::Err(
+            ErrorCode::InvalidData,
+            "Workspace normalization cannot preserve same-axis split extents",
+            ErrorSubsystem::Editor);
     }
     return Result<CanonicalSplitRatios>::Ok(
         {.parent = canonicalParentRatio, .nested = canonicalNestedRatio});
@@ -100,8 +98,10 @@ struct CanonicalSplitRatios {
 
         if (!frame.expanded) {
             if (visitState != NodeVisitState::Unvisited) {
-                return InvalidLayoutOperation<NodeNormalization>(
-                    "Workspace normalization requires every node to belong to one product tree");
+                return Result<NodeNormalization>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace normalization requires every node to belong to one product tree",
+                    ErrorSubsystem::Editor);
             }
             visitState = NodeVisitState::Visiting;
             pending.push_back({.node = frame.node, .expanded = true});
@@ -114,18 +114,24 @@ struct CanonicalSplitRatios {
                 bool activePaneFound = false;
                 for (const auto& pane : group->tabs) {
                     if (!groupPaneKeys.insert(pane.value).second) {
-                        return InvalidLayoutOperation<NodeNormalization>(
-                            "Workspace normalization found a duplicate pane in one group");
+                        return Result<NodeNormalization>::Err(
+                            ErrorCode::InvalidData,
+                            "Workspace normalization found a duplicate pane in one group",
+                            ErrorSubsystem::Editor);
                     }
                     if (!paneKeys.insert(pane.value).second) {
-                        return InvalidLayoutOperation<NodeNormalization>(
-                            "Workspace normalization found a pane in more than one group");
+                        return Result<NodeNormalization>::Err(
+                            ErrorCode::InvalidData,
+                            "Workspace normalization found a pane in more than one group",
+                            ErrorSubsystem::Editor);
                     }
                     activePaneFound = activePaneFound || pane == group->activePane;
                 }
                 if (!activePaneFound) {
-                    return InvalidLayoutOperation<NodeNormalization>(
-                        "Workspace normalization requires an active pane in every retained group");
+                    return Result<NodeNormalization>::Err(
+                        ErrorCode::InvalidData,
+                        "Workspace normalization requires an active pane in every retained group",
+                        ErrorSubsystem::Editor);
                 }
                 continue;
             }
@@ -135,16 +141,20 @@ struct CanonicalSplitRatios {
                 continue;
             }
             if (!IsSplitAxis(split->axis)) {
-                return InvalidLayoutOperation<NodeNormalization>(
-                    "Workspace normalization found an invalid split axis");
+                return Result<NodeNormalization>::Err(
+                    ErrorCode::InvalidData, "Workspace normalization found an invalid split axis",
+                    ErrorSubsystem::Editor);
             }
             if (!std::isfinite(split->ratio) || split->ratio <= 0.0F || split->ratio >= 1.0F) {
-                return InvalidLayoutOperation<NodeNormalization>(
-                    "Workspace normalization found an invalid split ratio");
+                return Result<NodeNormalization>::Err(
+                    ErrorCode::InvalidData, "Workspace normalization found an invalid split ratio",
+                    ErrorSubsystem::Editor);
             }
             if (split->first == split->second) {
-                return InvalidLayoutOperation<NodeNormalization>(
-                    "Workspace normalization requires different split children");
+                return Result<NodeNormalization>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace normalization requires different split children",
+                    ErrorSubsystem::Editor);
             }
             pending.push_back({.node = split->second});
             pending.push_back({.node = split->first});
@@ -196,8 +206,9 @@ struct CanonicalSplitRatios {
     }
     const auto& retainedNode = normalizationByNode[sourceIndexResult.Unwrap()].retainedNode;
     if (!retainedNode.has_value()) {
-        return InvalidLayoutOperation<NodeId>(
-            "Workspace normalization cannot map an empty subtree");
+        return Result<NodeId>::Err(ErrorCode::InvalidData,
+                                   "Workspace normalization cannot map an empty subtree",
+                                   ErrorSubsystem::Editor);
     }
     auto retainedNodeIndexResult = ResolveNodeIndex(*retainedNode, normalizedNodeIds.size());
     if (retainedNodeIndexResult.IsErr()) {
@@ -205,8 +216,9 @@ struct CanonicalSplitRatios {
     }
     const auto normalized = normalizedNodeIds[retainedNodeIndexResult.Unwrap()];
     if (!normalized.IsValid()) {
-        return InvalidLayoutOperation<NodeId>(
-            "Workspace normalization lost a retained node mapping");
+        return Result<NodeId>::Err(ErrorCode::InvalidData,
+                                   "Workspace normalization lost a retained node mapping",
+                                   ErrorSubsystem::Editor);
     }
     return Result<NodeId>::Ok(normalized);
 }
@@ -248,8 +260,10 @@ struct CanonicalSplitRatios {
         attachment = NodeAttachment{.kind = NodeAttachmentKind::DetachedRoot};
     }
     if (hasMultipleAttachments) {
-        return InvalidLayoutOperation<NodeAttachment>(
-            "Workspace layout operation node must have exactly one tree attachment");
+        return Result<NodeAttachment>::Err(
+            ErrorCode::InvalidData,
+            "Workspace layout operation node must have exactly one tree attachment",
+            ErrorSubsystem::Editor);
     }
     return Result<NodeAttachment>::Ok(*attachment);
 }
@@ -273,8 +287,9 @@ struct CanonicalSplitRatios {
 
 auto NodeArena::ResolveNode(NodeId id) -> Result<std::reference_wrapper<Node>> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > nodes_.size()) {
-        return InvalidLayoutOperation<std::reference_wrapper<Node>>(
-            "Workspace layout operation references an unknown node");
+        return Result<std::reference_wrapper<Node>>::Err(
+            ErrorCode::InvalidData, "Workspace layout operation references an unknown node",
+            ErrorSubsystem::Editor);
     }
     return Result<std::reference_wrapper<Node>>::Ok(
         std::ref(nodes_[static_cast<std::size_t>(id.Value() - 1U)]));
@@ -286,14 +301,16 @@ NodeRemap::NodeRemap(std::vector<NodeId> normalizedNodeIds)
 auto NodeRemap::Resolve(NodeId sourceNodeId) const -> Result<NodeId> {
     if (!sourceNodeId.IsValid() ||
         static_cast<std::size_t>(sourceNodeId.Value()) > normalizedNodeIds_.size()) {
-        return InvalidLayoutOperation<NodeId>(
-            "Workspace node remap references an unknown source node");
+        return Result<NodeId>::Err(ErrorCode::InvalidData,
+                                   "Workspace node remap references an unknown source node",
+                                   ErrorSubsystem::Editor);
     }
     const auto normalizedNodeId =
         normalizedNodeIds_[static_cast<std::size_t>(sourceNodeId.Value() - 1U)];
     if (!normalizedNodeId.IsValid()) {
-        return InvalidLayoutOperation<NodeId>(
-            "Workspace node remap source has no retained product node");
+        return Result<NodeId>::Err(ErrorCode::InvalidData,
+                                   "Workspace node remap source has no retained product node",
+                                   ErrorSubsystem::Editor);
     }
     return Result<NodeId>::Ok(normalizedNodeId);
 }
@@ -304,7 +321,9 @@ auto SubtreeContainsNode(const Layout& layout, NodeId root, NodeId candidate) ->
         return node.IsValid() && static_cast<std::size_t>(node.Value()) <= nodeCount;
     };
     if (!nodeIsKnown(root) || !nodeIsKnown(candidate)) {
-        return InvalidLayoutOperation<bool>("Workspace subtree query references an unknown node");
+        return Result<bool>::Err(ErrorCode::InvalidData,
+                                 "Workspace subtree query references an unknown node",
+                                 ErrorSubsystem::Editor);
     }
 
     std::vector<bool> visited(nodeCount, false);
@@ -313,12 +332,15 @@ auto SubtreeContainsNode(const Layout& layout, NodeId root, NodeId candidate) ->
         const auto current = pending.back();
         pending.pop_back();
         if (!nodeIsKnown(current)) {
-            return InvalidLayoutOperation<bool>(
-                "Workspace subtree query references an unknown node");
+            return Result<bool>::Err(ErrorCode::InvalidData,
+                                     "Workspace subtree query references an unknown node",
+                                     ErrorSubsystem::Editor);
         }
         const std::size_t nodeIndex = static_cast<std::size_t>(current.Value() - 1U);
         if (visited[nodeIndex]) {
-            return InvalidLayoutOperation<bool>("Workspace subtree query found a repeated node");
+            return Result<bool>::Err(ErrorCode::InvalidData,
+                                     "Workspace subtree query found a repeated node",
+                                     ErrorSubsystem::Editor);
         }
         visited[nodeIndex] = true;
         if (current == candidate) {
@@ -341,8 +363,9 @@ auto NormalizeLayout(Layout& layout, std::span<const NodeId> productRoots,
     std::unordered_set<std::string> paneKeys;
 
     if (productRoots.empty()) {
-        return InvalidLayoutOperation<NodeRemap>(
-            "Workspace normalization requires a main work area root");
+        return Result<NodeRemap>::Err(ErrorCode::InvalidData,
+                                      "Workspace normalization requires a main work area root",
+                                      ErrorSubsystem::Editor);
     }
     for (std::size_t index = 0; index < productRoots.size(); ++index) {
         auto normalization = ResolveTreeNormalization(productRoots[index], sourceNodes, visitStates,
@@ -352,12 +375,16 @@ auto NormalizeLayout(Layout& layout, std::span<const NodeId> productRoots,
         }
         if (index == 0U && (!normalization.Unwrap().retainedNode.has_value() ||
                             normalization.Unwrap().viewportCount != 1U)) {
-            return InvalidLayoutOperation<NodeRemap>(
-                "Workspace normalization requires one viewport in the main work area tree");
+            return Result<NodeRemap>::Err(
+                ErrorCode::InvalidData,
+                "Workspace normalization requires one viewport in the main work area tree",
+                ErrorSubsystem::Editor);
         }
         if (index != 0U && normalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<NodeRemap>(
-                "Workspace normalization cannot retain a viewport outside the main work area");
+            return Result<NodeRemap>::Err(
+                ErrorCode::InvalidData,
+                "Workspace normalization cannot retain a viewport outside the main work area",
+                ErrorSubsystem::Editor);
         }
     }
 
@@ -368,8 +395,10 @@ auto NormalizeLayout(Layout& layout, std::span<const NodeId> productRoots,
             return Result<NodeRemap>::Err(std::move(floatingNormalization).TakeError());
         }
         if (floatingNormalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<NodeRemap>(
-                "Workspace normalization cannot retain a viewport in a floating tree");
+            return Result<NodeRemap>::Err(
+                ErrorCode::InvalidData,
+                "Workspace normalization cannot retain a viewport in a floating tree",
+                ErrorSubsystem::Editor);
         }
     }
     for (const auto discardedRoot : discardedEmptyPaneTrees) {
@@ -380,13 +409,16 @@ auto NormalizeLayout(Layout& layout, std::span<const NodeId> productRoots,
         }
         if (discardedNormalization.Unwrap().retainedNode.has_value() ||
             discardedNormalization.Unwrap().viewportCount != 0U) {
-            return InvalidLayoutOperation<NodeRemap>(
-                "Workspace normalization can only discard an explicitly emptied Pane tree");
+            return Result<NodeRemap>::Err(
+                ErrorCode::InvalidData,
+                "Workspace normalization can only discard an explicitly emptied Pane tree",
+                ErrorSubsystem::Editor);
         }
     }
     if (std::ranges::find(visitStates, NodeVisitState::Unvisited) != visitStates.end()) {
-        return InvalidLayoutOperation<NodeRemap>(
-            "Workspace normalization cannot discard an orphan product node");
+        return Result<NodeRemap>::Err(
+            ErrorCode::InvalidData, "Workspace normalization cannot discard an orphan product node",
+            ErrorSubsystem::Editor);
     }
 
     std::vector<NodeId> normalizedNodeIds(sourceNodes.size());
@@ -421,8 +453,10 @@ auto NormalizeLayout(Layout& layout, std::span<const NodeId> productRoots,
             return Result<NodeRemap>::Err(std::move(added).TakeError());
         }
         if (added.Unwrap() != normalizedNodeIds[index]) {
-            return InvalidLayoutOperation<NodeRemap>(
-                "Workspace normalization produced an inconsistent node mapping");
+            return Result<NodeRemap>::Err(
+                ErrorCode::InvalidData,
+                "Workspace normalization produced an inconsistent node mapping",
+                ErrorSubsystem::Editor);
         }
     }
 
@@ -529,12 +563,15 @@ auto ActivatePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane
     }
     auto* group = std::get_if<PaneGroup>(&nodeResult.Unwrap().get().content);
     if (group == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab activation target must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab activation target must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     if (std::ranges::find(group->tabs, pane) == group->tabs.end()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab activation requires a pane contained by the target group");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab activation requires a pane contained by the target group",
+            ErrorSubsystem::Editor);
     }
     group->activePane = pane;
     return Result<void>::Ok();
@@ -548,13 +585,15 @@ auto RemovePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane)
     }
     auto* source = std::get_if<PaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<PaneTabRemoval>(
-            "Pane removal source must be a workspace Pane group");
+        return Result<PaneTabRemoval>::Err(ErrorCode::InvalidData,
+                                           "Pane removal source must be a workspace Pane group",
+                                           ErrorSubsystem::Editor);
     }
     const auto sourcePane = std::ranges::find(source->tabs, pane);
     if (sourcePane == source->tabs.end()) {
-        return InvalidLayoutOperation<PaneTabRemoval>(
-            "Pane removal requires a Pane contained by the source group");
+        return Result<PaneTabRemoval>::Err(
+            ErrorCode::InvalidData, "Pane removal requires a Pane contained by the source group",
+            ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto attachment, FindUniqueNodeAttachment(layout, paneGroup));
@@ -570,8 +609,9 @@ auto RemovePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane)
         }
         const auto* parent = std::get_if<BinarySplit>(&parentNode.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<PaneTabRemoval>(
-                "Pane removal parent must remain a workspace binary split");
+            return Result<PaneTabRemoval>::Err(
+                ErrorCode::InvalidData, "Pane removal parent must remain a workspace binary split",
+                ErrorSubsystem::Editor);
         }
         const bool sourceIsFirst = attachment.kind == NodeAttachmentKind::FirstChild;
         removal.parentSplit = PaneTabParentSplit{
@@ -603,8 +643,9 @@ auto ExtractPaneGroup(Layout& layout, NodeId sourceGroup) -> Result<NodeId> {
     DUCT_TRY_ASSIGN(auto sourceNode, layout.nodes.ResolveNode(sourceGroup));
     auto* source = std::get_if<PaneGroup>(&sourceNode.get().content);
     if (source == nullptr || source->tabs.empty() || !PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<NodeId>(
-            "Pane group extraction requires a valid source group");
+        return Result<NodeId>::Err(ErrorCode::InvalidData,
+                                   "Pane group extraction requires a valid source group",
+                                   ErrorSubsystem::Editor);
     }
     auto extracted = *source;
     source->tabs.clear();
@@ -620,15 +661,19 @@ auto InsertPaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane,
     }
     auto* target = std::get_if<PaneGroup>(&targetNode.Unwrap().get().content);
     if (target == nullptr || !PaneGroupContainsActivePane(*target)) {
-        return InvalidLayoutOperation<void>(
-            "Pane insertion target must be a valid workspace Pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane insertion target must be a valid workspace Pane group",
+                                 ErrorSubsystem::Editor);
     }
     if (destinationIndex > target->tabs.size()) {
-        return InvalidLayoutOperation<void>("Pane insertion index is outside the target group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane insertion index is outside the target group",
+                                 ErrorSubsystem::Editor);
     }
     if (std::ranges::find(target->tabs, pane) != target->tabs.end()) {
-        return InvalidLayoutOperation<void>(
-            "Pane insertion target already contains the requested Pane");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane insertion target already contains the requested Pane",
+                                 ErrorSubsystem::Editor);
     }
     target->tabs.insert(target->tabs.begin() + static_cast<std::ptrdiff_t>(destinationIndex), pane);
     target->activePane = pane;
@@ -639,8 +684,9 @@ auto SplitPane(Layout& layout, const PaneStableKey& pane, NodeId targetNode, Spl
                SplitPlacement placement, float firstChildRatio) -> Result<PaneSplit> {
     if (!IsSplitAxis(axis) || !IsSplitPlacement(placement) || !std::isfinite(firstChildRatio) ||
         firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<PaneSplit>(
-            "Pane split requires a valid axis, placement, and ratio");
+        return Result<PaneSplit>::Err(ErrorCode::InvalidData,
+                                      "Pane split requires a valid axis, placement, and ratio",
+                                      ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto attachment, FindUniqueNodeAttachment(layout, targetNode));
     DUCT_TRY_ASSIGN(auto paneGroup,
@@ -667,8 +713,9 @@ auto SplitPane(Layout& layout, const PaneStableKey& pane, NodeId targetNode, Spl
         }
         auto* parent = std::get_if<BinarySplit>(&parentNode.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<PaneSplit>(
-                "Pane split parent must remain a workspace binary split");
+            return Result<PaneSplit>::Err(ErrorCode::InvalidData,
+                                          "Pane split parent must remain a workspace binary split",
+                                          ErrorSubsystem::Editor);
         }
         if (attachment.kind == NodeAttachmentKind::FirstChild) {
             parent->first = split;
@@ -688,8 +735,9 @@ auto ClearPaneTree(Layout& layout, NodeId root) -> Result<void> {
         const auto current = pending.back();
         pending.pop_back();
         if (!visited.insert(current.Value()).second) {
-            return InvalidLayoutOperation<void>(
-                "Pane tree cleanup requires one unshared product subtree");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Pane tree cleanup requires one unshared product subtree",
+                                     ErrorSubsystem::Editor);
         }
         auto node = layout.nodes.ResolveNode(current);
         if (node.IsErr()) {
@@ -702,7 +750,9 @@ auto ClearPaneTree(Layout& layout, NodeId root) -> Result<void> {
         }
         auto* split = std::get_if<BinarySplit>(&node.Unwrap().get().content);
         if (split == nullptr) {
-            return InvalidLayoutOperation<void>("Pane tree cleanup cannot include the Viewport");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Pane tree cleanup cannot include the Viewport",
+                                     ErrorSubsystem::Editor);
         }
         pending.push_back(split->second);
         pending.push_back(split->first);
@@ -718,17 +768,20 @@ auto MovePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane,
     }
     auto* group = std::get_if<PaneGroup>(&nodeResult.Unwrap().get().content);
     if (group == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab movement target must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab movement target must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     if (destinationIndex >= group->tabs.size()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab destination index is outside the target group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab destination index is outside the target group",
+                                 ErrorSubsystem::Editor);
     }
     const auto source = std::ranges::find(group->tabs, pane);
     if (source == group->tabs.end()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab movement requires a pane contained by the target group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab movement requires a pane contained by the target group",
+                                 ErrorSubsystem::Editor);
     }
 
     const auto sourceIndex = static_cast<std::size_t>(source - group->tabs.begin());
@@ -743,8 +796,10 @@ auto MovePaneTab(Layout& layout, NodeId paneGroup, const PaneStableKey& pane,
 auto TransferPaneTab(Layout& layout, NodeId sourceGroup, NodeId destinationGroup,
                      const PaneStableKey& pane, std::size_t destinationIndex) -> Result<void> {
     if (sourceGroup == destinationGroup) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer requires different source and destination groups");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab transfer requires different source and destination groups",
+            ErrorSubsystem::Editor);
     }
 
     auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
@@ -757,34 +812,43 @@ auto TransferPaneTab(Layout& layout, NodeId sourceGroup, NodeId destinationGroup
     }
     auto* source = std::get_if<PaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer source must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab transfer source must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     auto* destination = std::get_if<PaneGroup>(&destinationNodeResult.Unwrap().get().content);
     if (destination == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer destination must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab transfer destination must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     if (!PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer source active pane must belong to its group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab transfer source active pane must belong to its group",
+                                 ErrorSubsystem::Editor);
     }
     if (!PaneGroupContainsActivePane(*destination)) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer destination active pane must belong to its group");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab transfer destination active pane must belong to its group",
+            ErrorSubsystem::Editor);
     }
     const auto sourcePane = std::ranges::find(source->tabs, pane);
     if (sourcePane == source->tabs.end()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer requires a pane contained by the source group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab transfer requires a pane contained by the source group",
+                                 ErrorSubsystem::Editor);
     }
     if (destinationIndex > destination->tabs.size()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer destination index is outside the insertion range");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab transfer destination index is outside the insertion range",
+            ErrorSubsystem::Editor);
     }
     if (std::ranges::find(destination->tabs, pane) != destination->tabs.end()) {
-        return InvalidLayoutOperation<void>(
-            "Pane tab transfer destination already contains the pane");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane tab transfer destination already contains the pane",
+                                 ErrorSubsystem::Editor);
     }
 
     const auto sourceIndex = static_cast<std::size_t>(sourcePane - source->tabs.begin());
@@ -800,8 +864,10 @@ auto TransferPaneTab(Layout& layout, NodeId sourceGroup, NodeId destinationGroup
 auto MergePaneGroups(Layout& layout, NodeId sourceGroup, NodeId destinationGroup,
                      std::size_t destinationIndex) -> Result<void> {
     if (sourceGroup == destinationGroup) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge requires different source and destination groups");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane group merge requires different source and destination groups",
+            ErrorSubsystem::Editor);
     }
 
     auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
@@ -814,30 +880,38 @@ auto MergePaneGroups(Layout& layout, NodeId sourceGroup, NodeId destinationGroup
     }
     auto* source = std::get_if<PaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge source must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane group merge source must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     auto* destination = std::get_if<PaneGroup>(&destinationNodeResult.Unwrap().get().content);
     if (destination == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge destination must be a workspace pane group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane group merge destination must be a workspace pane group",
+                                 ErrorSubsystem::Editor);
     }
     if (!PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge source active pane must belong to its group");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pane group merge source active pane must belong to its group",
+                                 ErrorSubsystem::Editor);
     }
     if (!PaneGroupContainsActivePane(*destination)) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge destination active pane must belong to its group");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane group merge destination active pane must belong to its group",
+            ErrorSubsystem::Editor);
     }
     if (destinationIndex > destination->tabs.size()) {
-        return InvalidLayoutOperation<void>(
-            "Pane group merge destination index is outside the insertion range");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Pane group merge destination index is outside the insertion range",
+            ErrorSubsystem::Editor);
     }
     for (const auto& pane : source->tabs) {
         if (std::ranges::find(destination->tabs, pane) != destination->tabs.end()) {
-            return InvalidLayoutOperation<void>(
-                "Pane group merge destination already contains a source pane");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Pane group merge destination already contains a source pane",
+                                     ErrorSubsystem::Editor);
         }
     }
 
@@ -850,8 +924,10 @@ auto MergePaneGroups(Layout& layout, NodeId sourceGroup, NodeId destinationGroup
 
 auto SetSplitRatio(Layout& layout, NodeId splitNode, float ratio) -> Result<void> {
     if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
-        return InvalidLayoutOperation<void>(
-            "Workspace split ratio must be finite and strictly between zero and one");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Workspace split ratio must be finite and strictly between zero and one",
+            ErrorSubsystem::Editor);
     }
     auto node = layout.nodes.ResolveNode(splitNode);
     if (node.IsErr()) {
@@ -859,8 +935,9 @@ auto SetSplitRatio(Layout& layout, NodeId splitNode, float ratio) -> Result<void
     }
     auto* split = std::get_if<BinarySplit>(&node.Unwrap().get().content);
     if (split == nullptr) {
-        return InvalidLayoutOperation<void>(
-            "Workspace split ratio target must identify a binary split");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace split ratio target must identify a binary split",
+                                 ErrorSubsystem::Editor);
     }
     split->ratio = ratio;
     return Result<void>::Ok();
@@ -870,14 +947,18 @@ auto SplitPaneTab(Layout& layout, NodeId sourceGroup, const PaneStableKey& pane,
                   SplitAxis axis, SplitPlacement placement, float firstChildRatio)
     -> Result<PaneTabSplit> {
     if (!IsSplitAxis(axis)) {
-        return InvalidLayoutOperation<PaneTabSplit>("Pane tab split axis is invalid");
+        return Result<PaneTabSplit>::Err(ErrorCode::InvalidData, "Pane tab split axis is invalid",
+                                         ErrorSubsystem::Editor);
     }
     if (!IsSplitPlacement(placement)) {
-        return InvalidLayoutOperation<PaneTabSplit>("Pane tab split placement is invalid");
+        return Result<PaneTabSplit>::Err(
+            ErrorCode::InvalidData, "Pane tab split placement is invalid", ErrorSubsystem::Editor);
     }
     if (!std::isfinite(firstChildRatio) || firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<PaneTabSplit>(
-            "Pane tab split ratio must be finite and strictly between zero and one");
+        return Result<PaneTabSplit>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab split ratio must be finite and strictly between zero and one",
+            ErrorSubsystem::Editor);
     }
 
     auto sourceNodeResult = layout.nodes.ResolveNode(sourceGroup);
@@ -886,17 +967,21 @@ auto SplitPaneTab(Layout& layout, NodeId sourceGroup, const PaneStableKey& pane,
     }
     auto* source = std::get_if<PaneGroup>(&sourceNodeResult.Unwrap().get().content);
     if (source == nullptr) {
-        return InvalidLayoutOperation<PaneTabSplit>(
-            "Pane tab split source must be a workspace pane group");
+        return Result<PaneTabSplit>::Err(ErrorCode::InvalidData,
+                                         "Pane tab split source must be a workspace pane group",
+                                         ErrorSubsystem::Editor);
     }
     const auto sourcePane = std::ranges::find(source->tabs, pane);
     if (sourcePane == source->tabs.end()) {
-        return InvalidLayoutOperation<PaneTabSplit>(
-            "Pane tab split requires a pane contained by the source group");
+        return Result<PaneTabSplit>::Err(
+            ErrorCode::InvalidData, "Pane tab split requires a pane contained by the source group",
+            ErrorSubsystem::Editor);
     }
     if (sourceGroup == targetNode && source->tabs.size() <= 1U) {
-        return InvalidLayoutOperation<PaneTabSplit>(
-            "Pane tab split cannot replace its only source pane with itself");
+        return Result<PaneTabSplit>::Err(
+            ErrorCode::InvalidData,
+            "Pane tab split cannot replace its only source pane with itself",
+            ErrorSubsystem::Editor);
     }
     auto sourceAttachment = FindUniqueNodeAttachment(layout, sourceGroup);
     if (sourceAttachment.IsErr()) {
@@ -946,8 +1031,10 @@ auto SplitPaneTab(Layout& layout, NodeId sourceGroup, const PaneStableKey& pane,
         }
         auto* parent = std::get_if<BinarySplit>(&parentResult.Unwrap().get().content);
         if (parent == nullptr) {
-            return InvalidLayoutOperation<PaneTabSplit>(
-                "Pane tab split parent must remain a workspace binary split");
+            return Result<PaneTabSplit>::Err(
+                ErrorCode::InvalidData,
+                "Pane tab split parent must remain a workspace binary split",
+                ErrorSubsystem::Editor);
         }
         if (attachment.kind == NodeAttachmentKind::FirstChild) {
             parent->first = split;
@@ -968,11 +1055,14 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
                     SplitPlacement placement, float firstChildRatio) -> Result<PaneSplit> {
     if (!IsSplitAxis(axis) || !IsSplitPlacement(placement) || !std::isfinite(firstChildRatio) ||
         firstChildRatio <= 0.0F || firstChildRatio >= 1.0F) {
-        return InvalidLayoutOperation<PaneSplit>(
-            "Pane group split requires a valid axis, placement, and ratio");
+        return Result<PaneSplit>::Err(
+            ErrorCode::InvalidData, "Pane group split requires a valid axis, placement, and ratio",
+            ErrorSubsystem::Editor);
     }
     if (sourceGroup == targetNode) {
-        return InvalidLayoutOperation<PaneSplit>("Pane group split cannot target its own group");
+        return Result<PaneSplit>::Err(ErrorCode::InvalidData,
+                                      "Pane group split cannot target its own group",
+                                      ErrorSubsystem::Editor);
     }
     auto sourceNode = layout.nodes.ResolveNode(sourceGroup);
     if (sourceNode.IsErr()) {
@@ -980,8 +1070,9 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
     }
     const auto* source = std::get_if<PaneGroup>(&sourceNode.Unwrap().get().content);
     if (source == nullptr || source->tabs.size() < 2U || !PaneGroupContainsActivePane(*source)) {
-        return InvalidLayoutOperation<PaneSplit>(
-            "Pane group split source must be a group with two or more tabs");
+        return Result<PaneSplit>::Err(
+            ErrorCode::InvalidData, "Pane group split source must be a group with two or more tabs",
+            ErrorSubsystem::Editor);
     }
 
     const auto setAttachment = [&](const NodeAttachment& attachment, NodeId node) -> Result<void> {
@@ -996,8 +1087,10 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
             DUCT_TRY_ASSIGN(auto attachmentParent, layout.nodes.ResolveNode(attachment.parent));
             auto* parentSplit = std::get_if<BinarySplit>(&attachmentParent.get().content);
             if (parentSplit == nullptr) {
-                return InvalidLayoutOperation<void>(
-                    "Workspace node attachment parent must remain a binary split");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace node attachment parent must remain a binary split",
+                    ErrorSubsystem::Editor);
             }
             if (attachment.kind == NodeAttachmentKind::FirstChild) {
                 parentSplit->first = node;
@@ -1007,7 +1100,9 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
             return Result<void>::Ok();
         }
         }
-        return InvalidLayoutOperation<void>("Workspace node attachment kind is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace node attachment kind is invalid",
+                                 ErrorSubsystem::Editor);
     };
     DUCT_TRY_ASSIGN(auto sourceAttachment, FindUniqueNodeAttachment(layout, sourceGroup));
     const bool sourceWasFloatingRoot = sourceAttachment.kind == NodeAttachmentKind::FloatingRoot;
@@ -1043,8 +1138,9 @@ auto SplitPaneGroup(Layout& layout, NodeId sourceGroup, NodeId targetNode, Split
     DUCT_TRY_ASSIGN(auto parentNode, layout.nodes.ResolveNode(sourceAttachment.parent));
     auto* parent = std::get_if<BinarySplit>(&parentNode.get().content);
     if (parent == nullptr) {
-        return InvalidLayoutOperation<PaneSplit>(
-            "Pane group detach parent must remain a binary split");
+        return Result<PaneSplit>::Err(ErrorCode::InvalidData,
+                                      "Pane group detach parent must remain a binary split",
+                                      ErrorSubsystem::Editor);
     }
     const NodeId sibling =
         sourceAttachment.kind == NodeAttachmentKind::FirstChild ? parent->second : parent->first;

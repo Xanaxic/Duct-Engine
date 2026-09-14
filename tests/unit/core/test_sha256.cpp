@@ -11,7 +11,9 @@ namespace {
 
 [[nodiscard]] auto Bytes(std::string_view text) -> std::vector<std::byte> {
     std::vector<std::byte> bytes(text.size());
-    std::memcpy(bytes.data(), text.data(), text.size());
+    if (!text.empty()) {
+        std::memcpy(bytes.data(), text.data(), text.size());
+    }
     return bytes;
 }
 

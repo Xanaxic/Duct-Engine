@@ -39,10 +39,6 @@ constexpr std::array<SceneDockTarget, 6> kHostDockTargets{
     SceneDockEdgeTarget{.scope = SceneDockScope::Outer, .edge = SceneDockEdge::Bottom},
 };
 
-template <typename Value> [[nodiscard]] auto SessionError(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto PointIsFinite(LogicalPoint point) noexcept -> bool {
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
@@ -72,7 +68,9 @@ void ApplyPaneDragProposal(Proposal proposal, Gesture& gesture) {
 [[nodiscard]] auto FindNodeRect(const Geometry& geometry, NodeId nodeId) -> Result<LogicalRect> {
     const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     if (found == geometry.tree.nodes.end()) {
-        return SessionError<LogicalRect>("Workspace geometry is missing a required node rectangle");
+        return Result<LogicalRect>::Err(ErrorCode::InvalidState,
+                                        "Workspace geometry is missing a required node rectangle",
+                                        ErrorSubsystem::Editor);
     }
     return Result<LogicalRect>::Ok(found->rect);
 }
@@ -82,8 +80,9 @@ void ApplyPaneDragProposal(Proposal proposal, Gesture& gesture) {
     const auto found =
         std::ranges::find(geometry.nodeSizeContracts, nodeId, &NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
-        return SessionError<SizeContract>(
-            "Workspace geometry is missing a required node size contract");
+        return Result<SizeContract>::Err(
+            ErrorCode::InvalidState, "Workspace geometry is missing a required node size contract",
+            ErrorSubsystem::Editor);
     }
     return Result<SizeContract>::Ok(found->contract);
 }
@@ -133,20 +132,23 @@ struct SideColumn {
     while (viewportBranch != state.anchors.mainWorkAreaRoot) {
         const auto parentId = FindParentSplit(state.layout, viewportBranch);
         if (!parentId.has_value()) {
-            return SessionError<std::vector<SideColumn>>(
-                "Main Work Area lost the Viewport ancestor chain");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Main Work Area lost the Viewport ancestor chain",
+                ErrorSubsystem::Editor);
         }
         const auto* parentNode = FindNode(state.layout, *parentId);
         const auto* split =
             parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (split == nullptr) {
-            return SessionError<std::vector<SideColumn>>(
-                "Main Work Area Viewport ancestor is not a split");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Main Work Area Viewport ancestor is not a split",
+                ErrorSubsystem::Editor);
         }
         const bool viewportIsFirst = split->first == viewportBranch;
         if (!viewportIsFirst && split->second != viewportBranch) {
-            return SessionError<std::vector<SideColumn>>(
-                "Main Work Area split lost its Viewport branch");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Main Work Area split lost its Viewport branch",
+                ErrorSubsystem::Editor);
         }
         if (split->axis == SplitAxis::LeftRight) {
             columns.push_back({
@@ -174,7 +176,9 @@ struct SideColumn {
 [[nodiscard]] auto SetSideRememberedWidth(SceneWorkspaceAnchors& anchors, SceneDockEdge edge,
                                           float logicalWidth) -> Result<void> {
     if (!std::isfinite(logicalWidth) || logicalWidth <= 0.0F) {
-        return SessionError<void>("Workspace Side resize produced an invalid width");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Side resize produced an invalid width",
+                                 ErrorSubsystem::Editor);
     }
     if (edge == SceneDockEdge::Left) {
         anchors.leftSideRememberedWidth = logicalWidth;
@@ -184,7 +188,9 @@ struct SideColumn {
         anchors.rightSideRememberedWidth = logicalWidth;
         return Result<void>::Ok();
     }
-    return SessionError<void>("Workspace Side resize requires a horizontal edge");
+    return Result<void>::Err(ErrorCode::InvalidState,
+                             "Workspace Side resize requires a horizontal edge",
+                             ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto AdoptLocalSplit(AcceptedState& candidate, NodeId split) -> Result<void> {
@@ -198,7 +204,9 @@ struct SideColumn {
     DUCT_TRY_ASSIGN(const auto splitContainsCurrent,
                     SubtreeContainsNode(candidate.layout, split, currentRoot));
     if (!splitContainsCurrent) {
-        return SessionError<void>("Local dock must stay inside the main work area");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Local dock must stay inside the main work area",
+                                 ErrorSubsystem::Editor);
     }
     candidate.anchors.mainWorkAreaRoot = split;
     return Result<void>::Ok();
@@ -224,7 +232,9 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
     bool matched = false;
     if (anchors.mainWorkAreaRoot == change.previousRoot) {
         if (!change.replacementRoot.has_value()) {
-            return SessionError<void>("Workspace command cannot remove the main work area root");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Workspace command cannot remove the main work area root",
+                                     ErrorSubsystem::Editor);
         }
         anchors.mainWorkAreaRoot = *change.replacementRoot;
         matched = true;
@@ -242,7 +252,9 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
         matched = true;
     }
     if (!matched) {
-        return SessionError<void>("Workspace command could not resolve a changed product root");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace command could not resolve a changed product root",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -286,15 +298,17 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
             return Result<BottomStripCoverage>::Ok(coverage);
         }
     }
-    return SessionError<BottomStripCoverage>(
-        "Outer dock requires a valid edge and Bottom Strip coverage");
+    return Result<BottomStripCoverage>::Err(
+        ErrorCode::InvalidState, "Outer dock requires a valid edge and Bottom Strip coverage",
+        ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto ApplyOuterDock(AcceptedState& candidate, SceneDockEdge edge, NodeId root)
     -> Result<void> {
     auto* destination = DockOuterRoot(candidate.anchors, edge);
     if (destination == nullptr) {
-        return SessionError<void>("Outer dock edge is invalid");
+        return Result<void>::Err(ErrorCode::InvalidState, "Outer dock edge is invalid",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(candidate.anchors.bottomStrip.coverage,
                     CoverageAfterOuterDock(candidate.anchors.bottomStrip.coverage, edge));
@@ -307,7 +321,9 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
     const auto* node = FindNode(layout, paneGroup);
     const auto* group = node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
     if (group == nullptr || group->tabs.empty()) {
-        return SessionError<PaneCategory>("Pane drag hover requires a non-empty Pane group");
+        return Result<PaneCategory>::Err(ErrorCode::InvalidState,
+                                         "Pane drag hover requires a non-empty Pane group",
+                                         ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(group->tabs.front()));
     return Result<PaneCategory>::Ok(descriptor.get().category);
@@ -385,7 +401,8 @@ struct DockTargetSelection {
     -> Result<PreparedPaneDockSplit> {
     const auto prepared = std::ranges::find(preparedSplits, target, &PreparedPaneDockSplit::target);
     if (prepared == preparedSplits.end()) {
-        return SessionError<PreparedPaneDockSplit>(std::string(missingPreparedMessage));
+        return Result<PreparedPaneDockSplit>::Err(
+            ErrorCode::InvalidState, std::string(missingPreparedMessage), ErrorSubsystem::Editor);
     }
     return Result<PreparedPaneDockSplit>::Ok(std::move(*prepared));
 }
@@ -416,7 +433,9 @@ struct DockTargetSelection {
                                      const Geometry& referenceGeometry, const SideColumn& column,
                                      float desiredWidth) -> Result<float> {
     if (!column.localSplit.has_value() || !std::isfinite(desiredWidth) || desiredWidth <= 0.0F) {
-        return SessionError<float>("Local Side resize requires a finite positive width");
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Local Side resize requires a finite positive width",
+                                  ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto geometry,
                     SolveCandidateGeometry(candidate, paneRegistry, referenceGeometry));
@@ -424,11 +443,14 @@ struct DockTargetSelection {
     const auto* split =
         splitNode == nullptr ? nullptr : std::get_if<BinarySplit>(&splitNode->content);
     if (split == nullptr || split->axis != SplitAxis::LeftRight) {
-        return SessionError<float>("Local Side resize requires a horizontal boundary");
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Local Side resize requires a horizontal boundary",
+                                  ErrorSubsystem::Editor);
     }
     const bool columnIsFirst = split->first == column.root;
     if (!columnIsFirst && split->second != column.root) {
-        return SessionError<float>("Local Side resize lost its Side column");
+        return Result<float>::Err(ErrorCode::InvalidState, "Local Side resize lost its Side column",
+                                  ErrorSubsystem::Editor);
     }
     const auto sibling = columnIsFirst ? split->second : split->first;
     DUCT_TRY_ASSIGN(const auto splitRect, FindNodeRect(geometry, *column.localSplit));
@@ -440,7 +462,9 @@ struct DockTargetSelection {
         AxisMinimum(siblingContract, SplitAxis::LeftRight, geometry.sizeTier);
     const float maximum = available - siblingMinimum;
     if (!std::isfinite(available) || maximum < minimum) {
-        return SessionError<float>("Local Side resize cannot satisfy adjacent minimum widths");
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Local Side resize cannot satisfy adjacent minimum widths",
+                                  ErrorSubsystem::Editor);
     }
     const float width = std::clamp(desiredWidth, minimum, maximum);
     const float firstWidth = columnIsFirst ? width : available - width;
@@ -465,14 +489,18 @@ struct DockTargetSelection {
             ? (geometry.scopes.leftSide.has_value() ? &*geometry.scopes.leftSide : nullptr)
             : (geometry.scopes.rightSide.has_value() ? &*geometry.scopes.rightSide : nullptr);
     if (rect == nullptr || !std::isfinite(rect->width) || rect->width <= 0.0F) {
-        return SessionError<float>("Workspace resize requires an existing Outer Side");
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Workspace resize requires an existing Outer Side",
+                                  ErrorSubsystem::Editor);
     }
     return Result<float>::Ok(rect->width);
 }
 
 [[nodiscard]] auto SideDelta(SceneDockEdge edge, float deltaX) -> Result<float> {
     if (!std::isfinite(deltaX)) {
-        return SessionError<float>("Workspace resize produced a non-finite pointer delta");
+        return Result<float>::Err(ErrorCode::InvalidState,
+                                  "Workspace resize produced a non-finite pointer delta",
+                                  ErrorSubsystem::Editor);
     }
     if (edge == SceneDockEdge::Left) {
         return Result<float>::Ok(deltaX);
@@ -480,7 +508,9 @@ struct DockTargetSelection {
     if (edge == SceneDockEdge::Right) {
         return Result<float>::Ok(-deltaX);
     }
-    return SessionError<float>("Workspace Side resize requires a horizontal edge");
+    return Result<float>::Err(ErrorCode::InvalidState,
+                              "Workspace Side resize requires a horizontal edge",
+                              ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto FinalizeEdgeDock(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
@@ -515,7 +545,8 @@ struct DockTargetSelection {
                                    SceneDockEdge edge) -> Result<bool> {
     const auto* root = DockOuterRoot(accepted.anchors, edge);
     if (root == nullptr) {
-        return SessionError<bool>("Outer dock edge is invalid");
+        return Result<bool>::Err(ErrorCode::InvalidState, "Outer dock edge is invalid",
+                                 ErrorSubsystem::Editor);
     }
     if (!root->has_value()) {
         return Result<bool>::Ok(false);
@@ -536,10 +567,14 @@ struct PaneDragPayload {
 
 [[nodiscard]] auto ValidatePaneDrag(const PaneDragPayload& payload) -> Result<void> {
     if (payload.panes.empty()) {
-        return SessionError<void>("Pane drag requires at least one moving Pane");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane drag requires at least one moving Pane",
+                                 ErrorSubsystem::Editor);
     }
     if (payload.kind == PaneDragKind::Tab && payload.panes.size() != 1U) {
-        return SessionError<void>("Pane Tab drag requires exactly one moving Pane");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab drag requires exactly one moving Pane",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -552,8 +587,9 @@ struct PaneDragPayload {
     DUCT_TRY(ValidatePaneDrag(payload));
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
     if (paneTarget == nullptr || paneTarget->placement == SceneDockPlacement::Tab) {
-        return SessionError<std::optional<PreparedPaneDockSplit>>(
-            "Pane split requires a directional pane-leaf target");
+        return Result<std::optional<PreparedPaneDockSplit>>::Err(
+            ErrorCode::InvalidState, "Pane split requires a directional pane-leaf target",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(const bool allowed,
                     DockCandidateAllowed(accepted, paneRegistry, payload.panes, target));
@@ -666,8 +702,9 @@ struct PreparedPaneInsertState {
     const auto* node = FindNode(layout, paneGroup);
     const auto* group = node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
     if (group == nullptr || group->tabs.size() < 2U) {
-        return SessionError<std::vector<PaneStableKey>>(
-            "Pane group drag requires a group with two or more tabs");
+        return Result<std::vector<PaneStableKey>>::Err(
+            ErrorCode::InvalidState, "Pane group drag requires a group with two or more tabs",
+            ErrorSubsystem::Editor);
     }
     return Result<std::vector<PaneStableKey>>::Ok(group->tabs);
 }
@@ -693,7 +730,8 @@ struct PreparedPaneInsertState {
         }
         const auto* outerRoot = DockOuterRoot(accepted.anchors, edgeTarget.edge);
         if (outerRoot == nullptr) {
-            return SessionError<std::optional<PreparedPaneDockSplit>>("Outer dock edge is invalid");
+            return Result<std::optional<PreparedPaneDockSplit>>::Err(
+                ErrorCode::InvalidState, "Outer dock edge is invalid", ErrorSubsystem::Editor);
         }
         if (!outerRoot->has_value()) {
             AcceptedState candidate = accepted;
@@ -725,7 +763,8 @@ struct PreparedPaneInsertState {
     const auto split = std::get<SplitPlan>(splitCandidate);
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return SessionError<std::optional<PreparedPaneDockSplit>>("Edge dock placement is invalid");
+        return Result<std::optional<PreparedPaneDockSplit>>::Err(
+            ErrorCode::InvalidState, "Edge dock placement is invalid", ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto splitPlacement, ResolveSplitPlacement(*placement));
     AcceptedState candidate = accepted;
@@ -849,7 +888,9 @@ void RemapOptionalRoot(std::optional<NodeId>& root, const NodeRemap& remap) {
     if (placement == SceneDockPlacement::Right || placement == SceneDockPlacement::Bottom) {
         return Result<SplitPlacement>::Ok(SplitPlacement::After);
     }
-    return SessionError<SplitPlacement>("Workspace split intent requires a directional placement");
+    return Result<SplitPlacement>::Err(ErrorCode::InvalidState,
+                                       "Workspace split intent requires a directional placement",
+                                       ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
@@ -868,26 +909,34 @@ void RemapOptionalRoot(std::optional<NodeId>& root, const NodeRemap& remap) {
                                              const std::optional<PaneStableKey>& activatePane,
                                              SizeTier sizeTier) -> Result<AcceptedState> {
     if (!candidate.anchors.bottomStrip.root.has_value()) {
-        return SessionError<AcceptedState>("Bottom Strip collapse requires a visible Bottom Strip");
+        return Result<AcceptedState>::Err(ErrorCode::InvalidState,
+                                          "Bottom Strip collapse requires a visible Bottom Strip",
+                                          ErrorSubsystem::Editor);
     }
     auto& strip = candidate.anchors.bottomStrip;
     const float scale = geometry.uiScale.Value();
     if (collapsed && !strip.collapsed) {
         if (!geometry.scopes.bottomStrip.has_value()) {
-            return SessionError<AcceptedState>(
-                "Bottom Strip collapse requires solved Bottom Strip geometry");
+            return Result<AcceptedState>::Err(
+                ErrorCode::InvalidState,
+                "Bottom Strip collapse requires solved Bottom Strip geometry",
+                ErrorSubsystem::Editor);
         }
         const float remembered = geometry.scopes.bottomStrip->height / scale;
         if (!std::isfinite(remembered) || remembered <= 0.0F) {
-            return SessionError<AcceptedState>(
-                "Bottom Strip collapse requires a positive remembered height");
+            return Result<AcceptedState>::Err(
+                ErrorCode::InvalidState,
+                "Bottom Strip collapse requires a positive remembered height",
+                ErrorSubsystem::Editor);
         }
         strip.rememberedHeight = remembered;
         strip.collapsed = true;
     } else if (!collapsed && strip.collapsed) {
         if (!std::isfinite(strip.rememberedHeight) || strip.rememberedHeight <= 0.0F) {
-            return SessionError<AcceptedState>(
-                "Bottom Strip expand requires a positive remembered height");
+            return Result<AcceptedState>::Err(
+                ErrorCode::InvalidState,
+                "Bottom Strip expand requires a positive remembered height",
+                ErrorSubsystem::Editor);
         }
         strip.collapsed = false;
     }
@@ -897,8 +946,10 @@ void RemapOptionalRoot(std::optional<NodeId>& root, const NodeRemap& remap) {
         DUCT_TRY_ASSIGN(const auto inStrip,
                         SubtreeContainsNode(candidate.layout, *strip.root, location.paneGroup));
         if (!inStrip) {
-            return SessionError<AcceptedState>(
-                "Bottom Strip expand can only activate a Pane in the Bottom Strip");
+            return Result<AcceptedState>::Err(
+                ErrorCode::InvalidState,
+                "Bottom Strip expand can only activate a Pane in the Bottom Strip",
+                ErrorSubsystem::Editor);
         }
         DUCT_TRY(ActivatePaneTab(candidate.layout, location.paneGroup, *activatePane));
     }
@@ -941,8 +992,10 @@ auto Session::Create(workspace::AcceptedState accepted, const FrozenPaneRegistry
     for (auto& floatingRoot : session.accepted_.layout.floatingRoots) {
         if (floatingRoot.windowId.IsValid()) {
             if (floatingRoot.windowId.Value() == std::numeric_limits<std::uint64_t>::max()) {
-                return SessionError<Session>(
-                    "Workspace floating Window identity exhausted the process-local range");
+                return Result<Session>::Err(
+                    ErrorCode::InvalidState,
+                    "Workspace floating Window identity exhausted the process-local range",
+                    ErrorSubsystem::Editor);
             }
             session.nextFloatingWindowId_ =
                 std::max(session.nextFloatingWindowId_, floatingRoot.windowId.Value() + 1U);
@@ -959,10 +1012,15 @@ auto Session::Create(workspace::AcceptedState accepted, const FrozenPaneRegistry
 auto Session::AllocateFloatingWindowId() -> Result<FloatingWindowId> {
     if (nextFloatingWindowId_ == 0 ||
         nextFloatingWindowId_ == std::numeric_limits<std::uint64_t>::max()) {
-        return SessionError<FloatingWindowId>(
-            "Workspace floating Window identity range is exhausted");
+        return Result<FloatingWindowId>::Err(
+            ErrorCode::InvalidState, "Workspace floating Window identity range is exhausted",
+            ErrorSubsystem::Editor);
     }
     return Result<FloatingWindowId>::Ok(FloatingWindowId{nextFloatingWindowId_++});
+}
+
+auto Session::Apply(const Intent& intent) -> Result<void> {
+    return Apply(intent, ApplyIntentDesc{});
 }
 
 auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result<void> {
@@ -973,31 +1031,45 @@ auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result
                 return ActivatePaneTab(typed);
             } else if constexpr (std::is_same_v<T, ClosePaneIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>("Workspace Pane close requires solved geometry");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace Pane close requires solved geometry",
+                                             ErrorSubsystem::Editor);
                 }
                 return ClosePane(typed, *desc.geometry);
             } else if constexpr (std::is_same_v<T, ShowPaneIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>("Workspace Pane show requires solved geometry");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace Pane show requires solved geometry",
+                                             ErrorSubsystem::Editor);
                 }
                 if (desc.paneKeys == nullptr) {
-                    return SessionError<void>("Workspace Pane show requires pane keys");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace Pane show requires pane keys",
+                                             ErrorSubsystem::Editor);
                 }
                 return ShowPane(typed, *desc.geometry, *desc.paneKeys);
             } else if constexpr (std::is_same_v<T, ResetLayoutIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>("Workspace reset requires solved geometry");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace reset requires solved geometry",
+                                             ErrorSubsystem::Editor);
                 }
                 if (desc.paneKeys == nullptr) {
-                    return SessionError<void>("Workspace reset requires pane keys");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace reset requires pane keys",
+                                             ErrorSubsystem::Editor);
                 }
                 if (desc.metrics == nullptr) {
-                    return SessionError<void>("Workspace reset requires layout metrics");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace reset requires layout metrics",
+                                             ErrorSubsystem::Editor);
                 }
                 return ResetWorkspace(typed, *desc.geometry, *desc.paneKeys, *desc.metrics);
             } else if constexpr (std::is_same_v<T, PressResizeIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>("Workspace resize press requires solved geometry");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace resize press requires solved geometry",
+                                             ErrorSubsystem::Editor);
                 }
                 return PressResize(typed, *desc.geometry);
             } else if constexpr (std::is_same_v<T, MoveResizeIntent>) {
@@ -1015,8 +1087,10 @@ auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result
                 return PressBottomStripSpanGrip(typed);
             } else if constexpr (std::is_same_v<T, MoveBottomStripSpanGripIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>(
-                        "Bottom Strip span move requires solved Workspace geometry");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidState,
+                        "Bottom Strip span move requires solved Workspace geometry",
+                        ErrorSubsystem::Editor);
                 }
                 return MoveBottomStripSpanGrip(typed, *desc.geometry);
             } else if constexpr (std::is_same_v<T, ReleaseBottomStripSpanGripIntent>) {
@@ -1031,14 +1105,18 @@ auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result
                 return CloseFloatingWindow(typed);
             } else if constexpr (std::is_same_v<T, SetContextDeckExpandedIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>(
-                        "Context Deck expansion requires solved Workspace geometry");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidState,
+                        "Context Deck expansion requires solved Workspace geometry",
+                        ErrorSubsystem::Editor);
                 }
                 return SetContextDeckExpanded(typed, *desc.geometry);
             } else if constexpr (std::is_same_v<T, SetBottomStripCollapsedIntent>) {
                 if (desc.geometry == nullptr) {
-                    return SessionError<void>(
-                        "Bottom Strip collapse requires solved Workspace geometry");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidState,
+                        "Bottom Strip collapse requires solved Workspace geometry",
+                        ErrorSubsystem::Editor);
                 }
                 return SetBottomStripCollapsed(typed, *desc.geometry);
             } else {
@@ -1046,6 +1124,10 @@ auto Session::Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result
             }
         },
         intent);
+}
+
+auto Session::Apply(std::span<const Intent> intents) -> Result<void> {
+    return Apply(intents, ApplyIntentDesc{});
 }
 
 auto Session::Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc) -> Result<void> {
@@ -1057,10 +1139,14 @@ auto Session::Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc
 
 auto Session::ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Workspace Pane activation is based on a stale revision");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane activation is based on a stale revision",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Workspace Pane activation requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane activation requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     workspace::AcceptedState candidate = accepted_;
     DUCT_TRY(workspace::ActivatePaneTab(candidate.layout, intent.paneGroup, intent.pane));
@@ -1070,14 +1156,20 @@ auto Session::ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<voi
 
 auto Session::ClosePane(const ClosePaneIntent& intent, const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Workspace Pane close is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane close is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Workspace Pane close requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane close requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(intent.pane));
     if (!HasCapability(descriptor.get().capabilities, PaneCapabilities::Close)) {
-        return SessionError<void>("Workspace Pane does not have close capability");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane does not have close capability",
+                                 ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto candidate, PrepareCloseCandidate(accepted_, intent.pane));
@@ -1088,16 +1180,22 @@ auto Session::ClosePane(const ClosePaneIntent& intent, const Geometry& geometry)
 auto Session::ShowPane(const ShowPaneIntent& intent, const Geometry& geometry,
                        const SceneWorkspacePaneKeys& paneKeys) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Workspace Pane show is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane show is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Workspace Pane show requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane show requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto prepared, PrepareShowPane(accepted_, intent.pane, *paneRegistry_, geometry,
                                                    intent.sizeTier, paneKeys));
     if (!prepared.has_value()) {
-        return SessionError<void>("Workspace Pane has no available recovery path");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace Pane has no available recovery path",
+                                 ErrorSubsystem::Editor);
     }
     auto show = std::move(*prepared);
     if (show.newWindowRect.has_value()) {
@@ -1116,17 +1214,23 @@ auto Session::ResetWorkspace(const ResetLayoutIntent& intent, const Geometry& ge
                              const SceneWorkspacePaneKeys& paneKeys,
                              const SceneWorkspaceLayoutMetrics& metrics) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Workspace reset is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace reset is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Workspace reset requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace reset requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     const auto& workspaceRect = geometry.scopes.workspace;
     if (metrics.workspaceExtent.width != workspaceRect.width ||
         metrics.workspaceExtent.height != workspaceRect.height ||
         metrics.splitterThickness != geometry.splitterThickness) {
-        return SessionError<void>(
-            "Workspace reset metrics must describe the observed product geometry");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Workspace reset metrics must describe the observed product geometry",
+            ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto defaults,
@@ -1156,17 +1260,23 @@ auto Session::ResetWorkspace(const ResetLayoutIntent& intent, const Geometry& ge
 auto Session::PressResize(const PressResizeIntent& intent, const Geometry& geometry)
     -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Workspace resize press is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace resize press is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr ||
         !PointIsFinite(intent.pointer)) {
-        return SessionError<void>("Workspace resize press requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace resize press requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     if (const auto* tree = std::get_if<TreeSplitterTarget>(&intent.target)) {
         const auto splitter = std::ranges::find(geometry.tree.splitters, tree->splitNode,
                                                 &SplitterGeometry::splitNodeId);
         if (splitter == geometry.tree.splitters.end()) {
-            return SessionError<void>("Workspace resize references an absent tree splitter");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Workspace resize references an absent tree splitter",
+                                     ErrorSubsystem::Editor);
         }
         if (accepted_.anchors.bottomStrip.root.has_value() &&
             accepted_.anchors.bottomStrip.collapsed) {
@@ -1175,22 +1285,29 @@ auto Session::PressResize(const PressResizeIntent& intent, const Geometry& geome
                                                 *accepted_.anchors.bottomStrip.root,
                                                 tree->splitNode));
             if (inStrip) {
-                return SessionError<void>(
-                    "Bottom Strip splitters are frozen while the strip is collapsed");
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Bottom Strip splitters are frozen while the strip is collapsed",
+                    ErrorSubsystem::Editor);
             }
         }
     } else if (const auto* shell = std::get_if<ShellSplitterTarget>(&intent.target)) {
         if (!IsShellSplitter(shell->splitter) ||
             std::ranges::find(geometry.shellSplitters, shell->splitter,
                               &ShellSplitterGeometry::splitter) == geometry.shellSplitters.end()) {
-            return SessionError<void>("Workspace resize references an absent shell splitter");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Workspace resize references an absent shell splitter",
+                                     ErrorSubsystem::Editor);
         }
         if (shell->splitter == ShellSplitter::BottomStrip &&
             accepted_.anchors.bottomStrip.collapsed) {
-            return SessionError<void>("Collapsed Bottom Strip cannot be resized");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Collapsed Bottom Strip cannot be resized",
+                                     ErrorSubsystem::Editor);
         }
     } else {
-        return SessionError<void>("Workspace resize target is invalid");
+        return Result<void>::Err(ErrorCode::InvalidState, "Workspace resize target is invalid",
+                                 ErrorSubsystem::Editor);
     }
     gesture_ = ResizeGesture{
         .feedback = {.target = intent.target},
@@ -1207,11 +1324,15 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
     if (gesture == nullptr || intent.acceptedRevision != revision_ ||
         intent.geometryGeneration == 0) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Workspace resize move is based on stale state");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace resize move is based on stale state",
+                                 ErrorSubsystem::Editor);
     }
     if (!PointIsFinite(intent.pointer) || paneRegistry_ == nullptr) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Workspace resize move requires a finite pointer");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace resize move requires a finite pointer",
+                                 ErrorSubsystem::Editor);
     }
 
     workspace::AcceptedState candidate = gesture->baseAccepted;
@@ -1242,7 +1363,9 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
                 desiredWidth = (localRect.width + outerWidth + sideDelta) * 0.5F;
                 const auto* range = SideExtentRange(geometry, localSide->edge);
                 if (range == nullptr) {
-                    return SessionError<void>("Workspace resize lost its Outer Side range");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Workspace resize lost its Outer Side range",
+                                             ErrorSubsystem::Editor);
                 }
                 desiredWidth = std::clamp(desiredWidth, range->minimum, range->maximum);
             }
@@ -1257,14 +1380,20 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
     } else if (const auto* shell = std::get_if<ShellSplitterTarget>(&gesture->feedback.target)) {
         if (shell->splitter == ShellSplitter::BottomStrip) {
             if (!geometry.scopes.bottomStrip.has_value()) {
-                return SessionError<void>("Workspace resize lost the Bottom Strip");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Workspace resize lost the Bottom Strip",
+                                         ErrorSubsystem::Editor);
             }
             const float desiredHeight = geometry.scopes.bottomStrip->height - deltaY;
             if (!std::isfinite(desiredHeight) || desiredHeight <= 0.0F) {
-                return SessionError<void>("Bottom Strip resize produced an invalid height");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Bottom Strip resize produced an invalid height",
+                                         ErrorSubsystem::Editor);
             }
             if (!geometry.shellExtentRanges.bottomStripHeight.has_value()) {
-                return SessionError<void>("Workspace resize lost the Bottom Strip range");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Workspace resize lost the Bottom Strip range",
+                                         ErrorSubsystem::Editor);
             }
             const auto& range = *geometry.shellExtentRanges.bottomStripHeight;
             candidate.anchors.bottomStrip.rememberedHeight =
@@ -1277,7 +1406,9 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
             DUCT_TRY_ASSIGN(const float sideDelta, SideDelta(edge, deltaX));
             const auto* range = SideExtentRange(geometry, edge);
             if (range == nullptr) {
-                return SessionError<void>("Workspace resize lost its Outer Side range");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Workspace resize lost its Outer Side range",
+                                         ErrorSubsystem::Editor);
             }
             float desiredWidth = std::clamp(baseWidth + sideDelta, range->minimum, range->maximum);
             DUCT_TRY(SetSideRememberedWidth(candidate.anchors, edge,
@@ -1294,7 +1425,8 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
             }
         }
     } else {
-        return SessionError<void>("Workspace resize target is invalid");
+        return Result<void>::Err(ErrorCode::InvalidState, "Workspace resize target is invalid",
+                                 ErrorSubsystem::Editor);
     }
 
     DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
@@ -1375,20 +1507,28 @@ auto Session::ResolveDockGestureHit(const Layout& layout, const Geometry& geomet
 
 auto Session::PressPaneTab(const PressPaneTabIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Pane Tab press is based on a stale revision");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab press is based on a stale revision",
+                                 ErrorSubsystem::Editor);
     }
     if (!PointerAndThresholdAreValid(intent.pointer, intent.dragThreshold)) {
-        return SessionError<void>("Pane Tab press requires finite pointer and drag threshold");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab press requires finite pointer and drag threshold",
+                                 ErrorSubsystem::Editor);
     }
     if (paneRegistry_ == nullptr || paneRegistry_->Find(intent.pane).IsErr()) {
-        return SessionError<void>("Pane Tab press references an unregistered Pane");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab press references an unregistered Pane",
+                                 ErrorSubsystem::Editor);
     }
     const auto* sourceNode = FindNode(accepted_.layout, intent.sourcePaneGroup);
     const auto* sourceGroup =
         sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr ||
         std::ranges::find(sourceGroup->tabs, intent.pane) == sourceGroup->tabs.end()) {
-        return SessionError<void>("Pane Tab press Pane does not belong to its source group");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab press Pane does not belong to its source group",
+                                 ErrorSubsystem::Editor);
     }
 
     CancelWorkspaceGesture();
@@ -1607,11 +1747,15 @@ auto Session::ResolvePaneTabProposal(const MovePaneTabIntent& intent, const Geom
     const auto* sourceGroup =
         sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
     if (sourceGroup == nullptr || *intent.destinationIndex >= sourceGroup->tabs.size()) {
-        return SessionError<PaneDragProposal>("Pane Tab insertion is outside its source group");
+        return Result<PaneDragProposal>::Err(ErrorCode::InvalidState,
+                                             "Pane Tab insertion is outside its source group",
+                                             ErrorSubsystem::Editor);
     }
     const auto source = std::ranges::find(sourceGroup->tabs, gesture.feedback.pane);
     if (source == sourceGroup->tabs.end()) {
-        return SessionError<PaneDragProposal>("Pane Tab insertion source is no longer available");
+        return Result<PaneDragProposal>::Err(ErrorCode::InvalidState,
+                                             "Pane Tab insertion source is no longer available",
+                                             ErrorSubsystem::Editor);
     }
     const auto sourceIndex = static_cast<std::size_t>(source - sourceGroup->tabs.begin());
     if (sourceIndex == *intent.destinationIndex) {
@@ -1642,7 +1786,8 @@ auto Session::MovePaneTab(const MovePaneTabIntent& intent, const Geometry* geome
     }
     if (!PointIsFinite(intent.pointer)) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Pane Tab pointer must be finite");
+        return Result<void>::Err(ErrorCode::InvalidState, "Pane Tab pointer must be finite",
+                                 ErrorSubsystem::Editor);
     }
 
     auto& gesture = *paneTabGesture;
@@ -1666,7 +1811,9 @@ auto Session::MovePaneTab(const MovePaneTabIntent& intent, const Geometry* geome
 auto Session::DetachPaneTab(const PaneTabGesture& gesture, LogicalPoint pointer,
                             const Geometry& geometry) -> Result<void> {
     if (paneRegistry_ == nullptr) {
-        return SessionError<void>("Pane Tab detach requires an initialized Pane registry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane Tab detach requires an initialized Pane registry",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry_->Find(gesture.feedback.pane));
     if (!HasCapability(descriptor.get().capabilities, PaneCapabilities::Float)) {
@@ -1683,7 +1830,9 @@ auto Session::DetachPaneTab(const PaneTabGesture& gesture, LogicalPoint pointer,
         const auto* sourceGroup =
             sourceNode == nullptr ? nullptr : std::get_if<PaneGroup>(&sourceNode->content);
         if (sourceGroup == nullptr) {
-            return SessionError<void>("Pane Tab detach source group no longer exists");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Pane Tab detach source group no longer exists",
+                                     ErrorSubsystem::Editor);
         }
         if (sourceGroup->tabs.size() == 1U) {
             CancelWorkspaceGesture();
@@ -1730,8 +1879,10 @@ auto Session::ReleasePaneTab(const ReleasePaneTabIntent& intent, const Geometry*
         if (accepted_.anchors.bottomStrip.root.has_value() &&
             accepted_.anchors.bottomStrip.collapsed) {
             if (geometry == nullptr || paneRegistry_ == nullptr) {
-                return SessionError<void>(
-                    "Collapsed Bottom Strip Tab activation requires solved geometry");
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Collapsed Bottom Strip Tab activation requires solved geometry",
+                    ErrorSubsystem::Editor);
             }
             DUCT_TRY_ASSIGN(const auto inStrip,
                             SubtreeContainsNode(accepted_.layout,
@@ -1783,8 +1934,10 @@ auto Session::PrepareBottomStripCoverage(BottomStripCoverage coverage,
                                          const Geometry& geometry) const
     -> Result<PreparedBottomStripCoverage> {
     if (paneRegistry_ == nullptr || !accepted_.anchors.bottomStrip.root.has_value()) {
-        return SessionError<PreparedBottomStripCoverage>(
-            "Bottom Strip coverage requires an initialized visible Bottom Strip");
+        return Result<PreparedBottomStripCoverage>::Err(
+            ErrorCode::InvalidState,
+            "Bottom Strip coverage requires an initialized visible Bottom Strip",
+            ErrorSubsystem::Editor);
     }
 
     workspace::AcceptedState candidate = accepted_;
@@ -1794,8 +1947,10 @@ auto Session::PrepareBottomStripCoverage(BottomStripCoverage coverage,
     DUCT_TRY_ASSIGN(auto candidateGeometry,
                     SolveCandidateGeometry(candidate, *paneRegistry_, geometry));
     if (!candidateGeometry.scopes.bottomStrip.has_value()) {
-        return SessionError<PreparedBottomStripCoverage>(
-            "Bottom Strip coverage candidate requires solved container geometry");
+        return Result<PreparedBottomStripCoverage>::Err(
+            ErrorCode::InvalidState,
+            "Bottom Strip coverage candidate requires solved container geometry",
+            ErrorSubsystem::Editor);
     }
     const auto bottomStripRect = *candidateGeometry.scopes.bottomStrip;
     DockPreviewGeometry preview{
@@ -1812,12 +1967,16 @@ auto Session::PrepareBottomStripCoverage(BottomStripCoverage coverage,
 auto Session::PressBottomStripSpanGrip(const PressBottomStripSpanGripIntent& intent)
     -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Bottom Strip Span Grip press is based on stale Workspace state");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Bottom Strip Span Grip press is based on stale Workspace state",
+                                 ErrorSubsystem::Editor);
     }
     if (!accepted_.anchors.bottomStrip.root.has_value() ||
         !PointerAndThresholdAreValid(intent.pointer, intent.dragThreshold)) {
-        return SessionError<void>(
-            "Bottom Strip Span Grip press requires a visible strip and finite input");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Bottom Strip Span Grip press requires a visible strip and finite input",
+            ErrorSubsystem::Editor);
     }
     CancelWorkspaceGesture();
     gesture_ = BottomStripSpanGesture{
@@ -1840,7 +1999,9 @@ auto Session::MoveBottomStripSpanGrip(const MoveBottomStripSpanGripIntent& inten
     if (!PointIsFinite(intent.pointer) || !std::isfinite(intent.frameDeltaSeconds) ||
         intent.frameDeltaSeconds <= 0.0F) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Bottom Strip Span Grip movement requires finite frame input");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Bottom Strip Span Grip movement requires finite frame input",
+                                 ErrorSubsystem::Editor);
     }
 
     gesture->feedback.pointer = intent.pointer;
@@ -1920,10 +2081,14 @@ auto Session::ReleaseBottomStripSpanGrip(const ReleaseBottomStripSpanGripIntent&
 
 auto Session::PressPaneGroupDrag(const PressPaneGroupDragIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Pane group drag press is based on a stale revision");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane group drag press is based on a stale revision",
+                                 ErrorSubsystem::Editor);
     }
     if (!PointerAndThresholdAreValid(intent.pointer, intent.dragThreshold)) {
-        return SessionError<void>("Pane group drag press requires finite pointer and threshold");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane group drag press requires finite pointer and threshold",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto tabs, CollectGroupTabs(accepted_.layout, intent.sourcePaneGroup));
     (void)tabs;
@@ -1948,8 +2113,9 @@ auto Session::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
     -> Result<PaneDragProposal> {
     PaneDragProposal proposal{.destinationIndex = intent.destinationIndex};
     if (paneRegistry_ == nullptr) {
-        return SessionError<PaneDragProposal>(
-            "Pane group drag requires an initialized Pane registry");
+        return Result<PaneDragProposal>::Err(
+            ErrorCode::InvalidState, "Pane group drag requires an initialized Pane registry",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto movingPanes,
                     CollectGroupTabs(accepted_.layout, gesture.feedback.sourcePaneGroup));
@@ -2014,7 +2180,8 @@ auto Session::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent, const Geo
     }
     if (!PointIsFinite(intent.pointer)) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Pane group drag pointer must be finite");
+        return Result<void>::Err(ErrorCode::InvalidState, "Pane group drag pointer must be finite",
+                                 ErrorSubsystem::Editor);
     }
 
     auto& gesture = *groupGesture;
@@ -2038,7 +2205,9 @@ auto Session::MovePaneGroupDrag(const MovePaneGroupDragIntent& intent, const Geo
 auto Session::DetachPaneGroup(const PaneGroupDragGesture& gesture, LogicalPoint pointer,
                               const Geometry& geometry) -> Result<void> {
     if (paneRegistry_ == nullptr) {
-        return SessionError<void>("Pane group detach requires an initialized Pane registry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Pane group detach requires an initialized Pane registry",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto panes,
                     CollectGroupTabs(accepted_.layout, gesture.feedback.sourcePaneGroup));
@@ -2111,12 +2280,16 @@ auto Session::ReleasePaneGroupDrag(const ReleasePaneGroupDragIntent& intent,
 
 auto Session::CloseFloatingWindow(const CloseFloatingWindowIntent& intent) -> Result<void> {
     if (intent.baseRevision != revision_) {
-        return SessionError<void>("Floating Window close is based on a stale revision");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Floating Window close is based on a stale revision",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr ||
         !intent.window.IsValid()) {
-        return SessionError<void>(
-            "Floating Window close requires an idle initialized Workspace Session");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Floating Window close requires an idle initialized Workspace Session",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto candidate, PrepareCloseFloatingWindow(accepted_, intent.window));
     DUCT_TRY(FinalizeCommand(candidate, *paneRegistry_));
@@ -2129,8 +2302,10 @@ auto Session::UpdateFloatingWindowPlacements(std::span<const FloatingWindowPlace
         return Result<void>::Ok();
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>(
-            "Floating Window placement update requires an idle initialized Workspace Session");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Floating Window placement update requires an idle initialized Workspace Session",
+            ErrorSubsystem::Editor);
     }
 
     std::unordered_set<std::uint64_t> updatedWindows;
@@ -2141,14 +2316,18 @@ auto Session::UpdateFloatingWindowPlacements(std::span<const FloatingWindowPlace
         if (!placement.window.IsValid() || !std::isfinite(rect.x) || !std::isfinite(rect.y) ||
             !std::isfinite(rect.width) || !std::isfinite(rect.height) || rect.width <= 0.0F ||
             rect.height <= 0.0F || !updatedWindows.insert(placement.window.Value()).second) {
-            return SessionError<void>(
-                "Floating Window placement update requires unique valid windows and geometry");
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Floating Window placement update requires unique valid windows and geometry",
+                ErrorSubsystem::Editor);
         }
         auto root = std::ranges::find(candidate.layout.floatingRoots, placement.window,
                                       &FloatingRoot::windowId);
         if (root == candidate.layout.floatingRoots.end()) {
-            return SessionError<void>(
-                "Floating Window placement update references an unknown Window");
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Floating Window placement update references an unknown Window",
+                ErrorSubsystem::Editor);
         }
         const auto& current = root->logicalRect;
         constexpr float kPlacementEpsilon = 0.01F;
@@ -2175,10 +2354,14 @@ void Session::CancelWorkspaceGesture() noexcept {
 auto Session::SetBottomStripCollapsed(const SetBottomStripCollapsedIntent& intent,
                                       const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Bottom Strip collapse is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Bottom Strip collapse is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Bottom Strip collapse requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Bottom Strip collapse requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     if (accepted_.anchors.bottomStrip.root.has_value() &&
         accepted_.anchors.bottomStrip.collapsed == intent.collapsed) {
@@ -2193,10 +2376,14 @@ auto Session::SetBottomStripCollapsed(const SetBottomStripCollapsedIntent& inten
 auto Session::SetContextDeckExpanded(const SetContextDeckExpandedIntent& intent,
                                      const Geometry& geometry) -> Result<void> {
     if (intent.baseRevision != revision_ || intent.geometryGeneration == 0) {
-        return SessionError<void>("Context Deck expand is based on stale geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Context Deck expand is based on stale geometry",
+                                 ErrorSubsystem::Editor);
     }
     if (!std::holds_alternative<std::monostate>(gesture_) || paneRegistry_ == nullptr) {
-        return SessionError<void>("Context Deck expand requires an idle initialized Session");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Context Deck expand requires an idle initialized Session",
+                                 ErrorSubsystem::Editor);
     }
     if (accepted_.toolStation.contextDeckExpanded == intent.expanded) {
         return Result<void>::Ok();
@@ -2211,7 +2398,9 @@ auto Session::SetContextDeckExpanded(const SetContextDeckExpandedIntent& intent,
 auto Session::AdvanceAcceptedState(workspace::AcceptedState candidate) -> Result<void> {
     if (revision_ == std::numeric_limits<std::uint64_t>::max()) {
         CancelWorkspaceGesture();
-        return SessionError<void>("Workspace revision cannot advance past its maximum value");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace revision cannot advance past its maximum value",
+                                 ErrorSubsystem::Editor);
     }
     accepted_ = std::move(candidate);
     ++revision_;
@@ -2270,8 +2459,10 @@ auto Session::CreatePersistenceSnapshot() const -> PersistenceSnapshot {
 
 auto Session::AcknowledgePersistenceWrite(std::uint64_t persistedRevision) -> Result<void> {
     if (persistedRevision > revision_) {
-        return SessionError<void>(
-            "Workspace persistence acknowledgement references a future revision");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Workspace persistence acknowledgement references a future revision",
+            ErrorSubsystem::Editor);
     }
     if (persistedRevision == revision_) {
         persistenceDirty_ = false;

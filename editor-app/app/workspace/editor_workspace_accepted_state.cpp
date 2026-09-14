@@ -17,11 +17,6 @@ namespace duct::editor::workspace {
 
 namespace {
 
-template <typename Value>
-[[nodiscard]] auto InvalidAcceptedState(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto LogicalRectIsValid(const LogicalRect& rect) noexcept -> bool {
     return std::isfinite(rect.x) && std::isfinite(rect.y) && std::isfinite(rect.width) &&
            std::isfinite(rect.height) && rect.width > 0.0F && rect.height > 0.0F;
@@ -42,8 +37,9 @@ template <typename Value>
 [[nodiscard]] auto CollectPaneKeysFromTree(std::span<const Node> nodes, NodeId root)
     -> Result<std::unordered_set<std::string>> {
     if (ResolveNode(nodes, root) == nullptr) {
-        return InvalidAcceptedState<std::unordered_set<std::string>>(
-            "Workspace recovery tree references an unknown root");
+        return Result<std::unordered_set<std::string>>::Err(
+            ErrorCode::InvalidData, "Workspace recovery tree references an unknown root",
+            ErrorSubsystem::Editor);
     }
 
     std::unordered_set<std::string> paneKeys;
@@ -53,49 +49,61 @@ template <typename Value>
         const auto current = pending.back();
         pending.pop_back();
         if (!visited.insert(current.Value()).second) {
-            return InvalidAcceptedState<std::unordered_set<std::string>>(
-                "Workspace recovery tree contains a cycle or shared subtree");
+            return Result<std::unordered_set<std::string>>::Err(
+                ErrorCode::InvalidData,
+                "Workspace recovery tree contains a cycle or shared subtree",
+                ErrorSubsystem::Editor);
         }
         const auto* node = ResolveNode(nodes, current);
         if (node == nullptr) {
-            return InvalidAcceptedState<std::unordered_set<std::string>>(
-                "Workspace recovery tree references an unknown node");
+            return Result<std::unordered_set<std::string>>::Err(
+                ErrorCode::InvalidData, "Workspace recovery tree references an unknown node",
+                ErrorSubsystem::Editor);
         }
         if (std::holds_alternative<ViewportLeaf>(node->content)) {
-            return InvalidAcceptedState<std::unordered_set<std::string>>(
-                "Workspace floating recovery tree cannot contain a viewport");
+            return Result<std::unordered_set<std::string>>::Err(
+                ErrorCode::InvalidData,
+                "Workspace floating recovery tree cannot contain a viewport",
+                ErrorSubsystem::Editor);
         }
         if (const auto* group = std::get_if<PaneGroup>(&node->content)) {
             if (group->tabs.empty()) {
-                return InvalidAcceptedState<std::unordered_set<std::string>>(
-                    "Workspace recovery pane group must contain a pane");
+                return Result<std::unordered_set<std::string>>::Err(
+                    ErrorCode::InvalidData, "Workspace recovery pane group must contain a pane",
+                    ErrorSubsystem::Editor);
             }
             bool activePaneFound = false;
             for (const auto& pane : group->tabs) {
                 if (!paneKeys.insert(pane.value).second) {
-                    return InvalidAcceptedState<std::unordered_set<std::string>>(
-                        "Workspace recovery tree contains a pane more than once");
+                    return Result<std::unordered_set<std::string>>::Err(
+                        ErrorCode::InvalidData,
+                        "Workspace recovery tree contains a pane more than once",
+                        ErrorSubsystem::Editor);
                 }
                 activePaneFound = activePaneFound || pane == group->activePane;
             }
             if (!activePaneFound) {
-                return InvalidAcceptedState<std::unordered_set<std::string>>(
-                    "Workspace recovery pane group active pane must belong to its tabs");
+                return Result<std::unordered_set<std::string>>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace recovery pane group active pane must belong to its tabs",
+                    ErrorSubsystem::Editor);
             }
             continue;
         }
         const auto* split = std::get_if<BinarySplit>(&node->content);
         if (split == nullptr || !IsSplitAxis(split->axis) || !SplitRatioIsValid(split->ratio) ||
             split->first == split->second) {
-            return InvalidAcceptedState<std::unordered_set<std::string>>(
-                "Workspace recovery tree contains an invalid split");
+            return Result<std::unordered_set<std::string>>::Err(
+                ErrorCode::InvalidData, "Workspace recovery tree contains an invalid split",
+                ErrorSubsystem::Editor);
         }
         pending.push_back(split->second);
         pending.push_back(split->first);
     }
     if (visited.size() != nodes.size()) {
-        return InvalidAcceptedState<std::unordered_set<std::string>>(
-            "Workspace recovery tree contains an orphan node");
+        return Result<std::unordered_set<std::string>>::Err(
+            ErrorCode::InvalidData, "Workspace recovery tree contains an orphan node",
+            ErrorSubsystem::Editor);
     }
     return Result<std::unordered_set<std::string>>::Ok(std::move(paneKeys));
 }
@@ -104,8 +112,10 @@ template <typename Value>
     -> Result<std::unordered_set<std::string>> {
     const auto nodes = layout.nodes.Nodes();
     if (ResolveNode(nodes, root) == nullptr) {
-        return InvalidAcceptedState<std::unordered_set<std::string>>(
-            "Workspace floating recovery references an unknown visible root");
+        return Result<std::unordered_set<std::string>>::Err(
+            ErrorCode::InvalidData,
+            "Workspace floating recovery references an unknown visible root",
+            ErrorSubsystem::Editor);
     }
     std::unordered_set<std::string> paneKeys;
     std::vector<NodeId> pending{root};
@@ -114,8 +124,9 @@ template <typename Value>
         pending.pop_back();
         const auto* node = ResolveNode(nodes, current);
         if (node == nullptr) {
-            return InvalidAcceptedState<std::unordered_set<std::string>>(
-                "Workspace visible tree references an unknown node");
+            return Result<std::unordered_set<std::string>>::Err(
+                ErrorCode::InvalidData, "Workspace visible tree references an unknown node",
+                ErrorSubsystem::Editor);
         }
         if (const auto* group = std::get_if<PaneGroup>(&node->content)) {
             for (const auto& pane : group->tabs) {
@@ -137,15 +148,18 @@ template <typename Value>
             const auto* node = ResolveNode(nodes, tab->paneGroup);
             const auto* group = node == nullptr ? nullptr : std::get_if<PaneGroup>(&node->content);
             if (group == nullptr || tab->tabIndex > group->tabs.size()) {
-                return InvalidAcceptedState<void>(
-                    "Workspace Tab recovery candidate must reference a valid insertion position");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace Tab recovery candidate must reference a valid insertion position",
+                    ErrorSubsystem::Editor);
             }
             continue;
         }
         if (const auto* container = std::get_if<ContainerRecoveryCandidate>(&candidate)) {
             if (!IsContainer(container->container)) {
-                return InvalidAcceptedState<void>(
-                    "Workspace Container recovery candidate is invalid");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Workspace Container recovery candidate is invalid",
+                                         ErrorSubsystem::Editor);
             }
             continue;
         }
@@ -153,7 +167,9 @@ template <typename Value>
         if (split == nullptr || ResolveNode(nodes, split->targetNode) == nullptr ||
             !IsSplitAxis(split->axis) || !IsSplitPlacement(split->placement) ||
             !SplitRatioIsValid(split->firstChildRatio)) {
-            return InvalidAcceptedState<void>("Workspace Split recovery candidate is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace Split recovery candidate is invalid",
+                                     ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -184,13 +200,16 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
     HiddenPanesByGroup hiddenPanesByGroup;
     for (const auto& hiddenPane : state.hidden.panes) {
         if (paneRegistry.Find(hiddenPane.pane).IsErr()) {
-            return InvalidAcceptedState<HiddenPanesByGroup>(
-                "Workspace hidden state references an unregistered pane");
+            return Result<HiddenPanesByGroup>::Err(
+                ErrorCode::InvalidData, "Workspace hidden state references an unregistered pane",
+                ErrorSubsystem::Editor);
         }
         if (!hiddenPaneKeys.insert(hiddenPane.pane.value).second ||
             visiblePaneKeys.contains(hiddenPane.pane.value)) {
-            return InvalidAcceptedState<HiddenPanesByGroup>(
-                "Workspace pane must appear exactly once across visible and hidden state");
+            return Result<HiddenPanesByGroup>::Err(
+                ErrorCode::InvalidData,
+                "Workspace pane must appear exactly once across visible and hidden state",
+                ErrorSubsystem::Editor);
         }
         if (const auto* docked = std::get_if<DockedPaneRecovery>(&hiddenPane.recovery)) {
             DUCT_TRY(ValidateDockedRecovery(*docked, state.layout));
@@ -198,8 +217,10 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
         }
         const auto* floating = std::get_if<FloatingPaneRecovery>(&hiddenPane.recovery);
         if (floating == nullptr || !floating->group.IsValid()) {
-            return InvalidAcceptedState<HiddenPanesByGroup>(
-                "Workspace floating Pane recovery must reference a valid group");
+            return Result<HiddenPanesByGroup>::Err(
+                ErrorCode::InvalidData,
+                "Workspace floating Pane recovery must reference a valid group",
+                ErrorSubsystem::Editor);
         }
         hiddenPanesByGroup[floating->group.Value()].insert(hiddenPane.pane.value);
     }
@@ -214,8 +235,10 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
     PaneKeySet blueprintPaneKeysAcrossGroups;
     for (const auto& group : state.hidden.floatingGroups) {
         if (!group.id.IsValid() || !recoveryGroupIds.insert(group.id.Value()).second) {
-            return InvalidAcceptedState<void>(
-                "Workspace floating recovery group identity is invalid or duplicated");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace floating recovery group identity is invalid or duplicated",
+                ErrorSubsystem::Editor);
         }
         auto blueprintResult =
             CollectPaneKeysFromTree(group.blueprint.nodes.Nodes(), group.blueprint.root);
@@ -225,20 +248,26 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
         const auto& blueprintPaneKeys = blueprintResult.Unwrap();
         for (const auto& paneKey : blueprintPaneKeys) {
             if (paneRegistry.Find(PaneStableKey{paneKey}).IsErr()) {
-                return InvalidAcceptedState<void>(
-                    "Workspace floating recovery blueprint references an unregistered pane");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace floating recovery blueprint references an unregistered pane",
+                    ErrorSubsystem::Editor);
             }
             if (!blueprintPaneKeysAcrossGroups.insert(paneKey).second) {
-                return InvalidAcceptedState<void>(
-                    "Workspace pane cannot belong to multiple floating recovery groups");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace pane cannot belong to multiple floating recovery groups",
+                    ErrorSubsystem::Editor);
             }
         }
 
         PaneKeySet visibleGroupPaneKeys;
         if (const auto* stored = std::get_if<StoredFloatingRecoveryPlacement>(&group.placement)) {
             if (!LogicalRectIsValid(stored->logicalRect)) {
-                return InvalidAcceptedState<void>(
-                    "Workspace stored floating recovery rectangle must be finite and positive");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace stored floating recovery rectangle must be finite and positive",
+                    ErrorSubsystem::Editor);
             }
         } else {
             const auto* visible = std::get_if<VisibleFloatingRecoveryPlacement>(&group.placement);
@@ -247,8 +276,10 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
                                           : std::ranges::find(state.layout.floatingRoots,
                                                               visible->root, &FloatingRoot::root);
             if (floatingRoot == state.layout.floatingRoots.end()) {
-                return InvalidAcceptedState<void>(
-                    "Workspace visible floating recovery root must belong to the product layout");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace visible floating recovery root must belong to the product layout",
+                    ErrorSubsystem::Editor);
             }
             auto visiblePaneResult = CollectPaneKeysFromLayoutRoot(state.layout, visible->root);
             if (visiblePaneResult.IsErr()) {
@@ -259,33 +290,43 @@ using HiddenPanesByGroup = std::unordered_map<std::uint32_t, PaneKeySet>;
 
         const auto hiddenGroup = hiddenPanesByGroup.find(group.id.Value());
         if (hiddenGroup == hiddenPanesByGroup.end() || hiddenGroup->second.empty()) {
-            return InvalidAcceptedState<void>(
-                "Workspace floating recovery group must own at least one hidden pane");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace floating recovery group must own at least one hidden pane",
+                ErrorSubsystem::Editor);
         }
         for (const auto& paneKey : blueprintPaneKeys) {
             if (!hiddenGroup->second.contains(paneKey) && !visibleGroupPaneKeys.contains(paneKey)) {
-                return InvalidAcceptedState<void>(
-                    "Workspace floating recovery blueprint contains an unowned pane");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace floating recovery blueprint contains an unowned pane",
+                    ErrorSubsystem::Editor);
             }
         }
         for (const auto& paneKey : hiddenGroup->second) {
             if (!blueprintPaneKeys.contains(paneKey)) {
-                return InvalidAcceptedState<void>(
-                    "Workspace hidden pane is absent from its floating recovery blueprint");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace hidden pane is absent from its floating recovery blueprint",
+                    ErrorSubsystem::Editor);
             }
         }
         for (const auto& paneKey : visibleGroupPaneKeys) {
             if (!blueprintPaneKeys.contains(paneKey)) {
-                return InvalidAcceptedState<void>(
-                    "Workspace visible floating tree diverges from its recovery blueprint");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace visible floating tree diverges from its recovery blueprint",
+                    ErrorSubsystem::Editor);
             }
         }
     }
 
     for (const auto& [groupId, paneKeys] : hiddenPanesByGroup) {
         if (!paneKeys.empty() && !recoveryGroupIds.contains(groupId)) {
-            return InvalidAcceptedState<void>(
-                "Workspace hidden Pane references an unknown floating recovery group");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace hidden Pane references an unknown floating recovery group",
+                ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();

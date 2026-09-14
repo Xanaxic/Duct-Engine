@@ -11,29 +11,32 @@ namespace duct::render {
 
 namespace {
 
-[[nodiscard]] auto MakeSemanticError(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message),
-                             duct::ErrorSubsystem::Rendering);
-}
-
 [[nodiscard]] auto ValidateIdentity(const GraphBindingIdentity& identity,
                                     const GraphBindingIdentity& expected,
                                     std::string_view semanticName) -> Result<void> {
     if (!IsValid(expected)) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " requires a valid frame/output identity");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " requires a valid frame/output identity",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (!IsValid(identity)) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " is missing a valid frame/output identity");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " is missing a valid frame/output identity",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (identity.frameSerial != expected.frameSerial) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " frame serial does not match the expected identity");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " frame serial does not match the expected identity",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (identity.outputId != expected.outputId) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " output identity does not match the expected identity");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " output identity does not match the expected identity",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -41,16 +44,24 @@ namespace {
 [[nodiscard]] auto ValidateTextureShape(const GraphTextureBinding& texture,
                                         std::string_view semanticName) -> Result<void> {
     if (texture.resource == frame_graph::kInvalidResourceHandle) {
-        return MakeSemanticError(std::string(semanticName) + " is missing a graph-local resource");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) + " is missing a graph-local resource",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (texture.extent.width == 0 || texture.extent.height == 0) {
-        return MakeSemanticError(std::string(semanticName) + " extent is zero");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) + " extent is zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (texture.format == rhi::Format::Undefined) {
-        return MakeSemanticError(std::string(semanticName) + " format is undefined");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) + " format is undefined",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (texture.sampleCount == 0) {
-        return MakeSemanticError(std::string(semanticName) + " sample count is zero");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) + " sample count is zero",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }
@@ -170,8 +181,10 @@ auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
                                  const GraphTextureBinding& binding, std::string_view semanticName)
     -> Result<void> {
     if (!binding.scope.IsValid() || binding.scope != builder.GetScope()) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " graph scope does not match this graph/reset epoch");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " graph scope does not match this graph/reset epoch",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto shape = ValidateTextureShape(binding, semanticName);
     if (shape.IsErr()) {
@@ -179,21 +192,29 @@ auto ValidateGraphTextureBinding(const frame_graph::Builder& builder,
     }
     const auto* declared = builder.FindResourceDeclarationFor(binding.resource);
     if (declared == nullptr) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " graph resource is not declared in this graph");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " graph resource is not declared in this graph",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declared->desc.format != binding.format) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " format does not match the declared graph resource");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " format does not match the declared graph resource",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declared->desc.samples != binding.sampleCount) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " sample count does not match the declared graph resource");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " sample count does not match the declared graph resource",
+                                 duct::ErrorSubsystem::Rendering);
     }
     if (declared->desc.width != binding.extent.width ||
         declared->desc.height != binding.extent.height) {
-        return MakeSemanticError(std::string(semanticName) +
-                                 " extent does not match the declared graph resource");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(semanticName) +
+                                     " extent does not match the declared graph resource",
+                                 duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
 }

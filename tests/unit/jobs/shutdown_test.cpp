@@ -5,15 +5,32 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
 
 using duct::ErrorCode;
 using duct::jobs::JobContext;
+using duct::jobs::JobCounter;
 using duct::jobs::JobDesc;
 using duct::jobs::JobSystem;
 using duct::jobs::JobSystemDesc;
+
+namespace {
+
+auto WaitUntilComplete(JobSystem& system, const JobCounter& counter) -> bool {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!system.IsComplete(counter)) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+} // namespace
 
 TEST(JobSystemShutdown, SubmitAfterShutdownReturnsShuttingDown) {
     JobSystem system;
@@ -208,4 +225,133 @@ TEST(JobSystemShutdown, SingleThreadShutdownWaitsForActiveInlineJob) {
     EXPECT_TRUE(submitOk.load(std::memory_order_acquire));
     EXPECT_TRUE(shutdownOk.load(std::memory_order_acquire));
     EXPECT_TRUE(finished.load(std::memory_order_acquire));
+}
+
+TEST(JobSystemShutdown, ShutdownReportsUnobservedWorkerBodyFailure) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    auto submitResult = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("unobserved worker job failed"); },
+        .debugName = "unobserved-throwing-worker-job",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+
+    auto counter = std::move(submitResult).Unwrap();
+    ASSERT_TRUE(WaitUntilComplete(system, counter));
+    EXPECT_TRUE(system.IsComplete(counter));
+
+    auto shutdownResult = system.Shutdown();
+    ASSERT_TRUE(shutdownResult.IsErr());
+    EXPECT_EQ(shutdownResult.GetError().Code(), ErrorCode::JobExecutionFailed);
+}
+
+TEST(JobSystemShutdown, DoubleShutdownIsIdempotentAndKeepsRejectingWork) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{}).IsOk());
+    ASSERT_TRUE(system.Shutdown().IsOk());
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+    EXPECT_FALSE(system.IsInitialized());
+
+    auto submitResult =
+        system.Submit(JobDesc{.body = [](JobContext&) {}, .debugName = "after-double-shutdown"});
+    ASSERT_TRUE(submitResult.IsErr());
+    EXPECT_EQ(submitResult.GetError().Code(), ErrorCode::JobSystemShuttingDown);
+}
+
+TEST(JobSystemShutdown, ShutdownFromNonOwnerThreadIsRejectedWithoutStateChange) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<ErrorCode> shutdownError = ErrorCode::Unknown;
+    std::thread shutdownThread([&] {
+        auto shutdownResult = system.Shutdown();
+        if (shutdownResult.IsErr()) {
+            shutdownError.store(shutdownResult.GetError().Code(), std::memory_order_release);
+        }
+    });
+    shutdownThread.join();
+
+    EXPECT_EQ(shutdownError.load(std::memory_order_acquire), ErrorCode::JobWaitFailed);
+    EXPECT_TRUE(system.IsInitialized());
+    EXPECT_TRUE(system.Shutdown().IsOk());
+    EXPECT_FALSE(system.IsInitialized());
+}
+
+TEST(JobSystemShutdown, RegularSubmitFromUnregisteredThreadIsRejected) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::atomic<ErrorCode> submitError = ErrorCode::Unknown;
+    std::atomic_bool submitOk = false;
+    std::thread externalThread([&] {
+        auto submitResult = system.Submit(JobDesc{
+            .body = [](JobContext&) {},
+            .debugName = "unregistered-thread-submit",
+        });
+        if (submitResult.IsOk()) {
+            submitOk.store(true, std::memory_order_release);
+        } else {
+            submitError.store(submitResult.GetError().Code(), std::memory_order_release);
+        }
+    });
+    externalThread.join();
+
+    EXPECT_FALSE(submitOk.load(std::memory_order_acquire));
+    EXPECT_EQ(submitError.load(std::memory_order_acquire), ErrorCode::JobSubmitFailed);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystemShutdown, SubmitFromWorkerInterleavedWithShutdownIsSafeAndDrainsAcceptedWork) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool submitterRunning = false;
+    std::atomic<std::uint32_t> accepted = 0;
+    std::atomic<std::uint32_t> executed = 0;
+    std::atomic<ErrorCode> unexpectedSubmitError = ErrorCode::Unknown;
+
+    auto submitterResult = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                {
+                    std::lock_guard lock(mutex);
+                    submitterRunning = true;
+                }
+                cv.notify_all();
+
+                while (true) {
+                    auto submitResult = system.Submit(JobDesc{
+                        .body =
+                            [&](JobContext&) { executed.fetch_add(1U, std::memory_order_relaxed); },
+                        .debugName = "shutdown-interleave-job",
+                    });
+                    if (submitResult.IsOk()) {
+                        accepted.fetch_add(1U, std::memory_order_relaxed);
+                        continue;
+                    }
+                    if (submitResult.GetError().Code() != ErrorCode::JobSystemShuttingDown) {
+                        unexpectedSubmitError.store(submitResult.GetError().Code(),
+                                                    std::memory_order_release);
+                    }
+                    return;
+                }
+            },
+        .debugName = "shutdown-interleave-submitter",
+    });
+    ASSERT_TRUE(submitterResult.IsOk());
+
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return submitterRunning; });
+    }
+
+    auto shutdownResult = system.Shutdown();
+
+    ASSERT_TRUE(shutdownResult.IsOk());
+    EXPECT_EQ(unexpectedSubmitError.load(std::memory_order_acquire), ErrorCode::Unknown);
+    EXPECT_EQ(executed.load(std::memory_order_relaxed), accepted.load(std::memory_order_relaxed));
 }

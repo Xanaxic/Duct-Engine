@@ -54,11 +54,6 @@ namespace {
 constexpr std::size_t kMaximumStartupGateIdBytes = 96;
 constexpr log::Category kLogCategory{"StartupTransaction"};
 
-template <typename Value>
-[[nodiscard]] auto StartupError(ErrorCode code, std::string message) -> Result<Value> {
-    return Result<Value>::Err(code, std::move(message), ErrorSubsystem::Application);
-}
-
 [[nodiscard]] auto IsAsciiLower(char value) noexcept -> bool {
     return value >= 'a' && value <= 'z';
 }
@@ -129,17 +124,18 @@ template <typename Value>
 [[nodiscard]] auto ValidateMutationContext(const detail::StartupTransactionControl& control)
     -> Result<void> {
     if (std::this_thread::get_id() != control.ownerThread) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup transaction mutation must run on its owner thread");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup transaction mutation must run on its owner thread",
+                                 ErrorSubsystem::Application);
     }
     if (control.notifyingObserver) {
-        return StartupError<void>(
-            ErrorCode::InvalidState,
-            "Startup transaction cannot be mutated from an observer callback");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup transaction cannot be mutated from an observer callback",
+                                 ErrorSubsystem::Application);
     }
     if (IsTerminal(control.state)) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup transaction is already terminal");
+        return Result<void>::Err(ErrorCode::InvalidState, "Startup transaction is already terminal",
+                                 ErrorSubsystem::Application);
     }
     return Result<void>::Ok();
 }
@@ -147,8 +143,8 @@ template <typename Value>
 [[nodiscard]] auto CheckAbortRequested(const detail::StartupTransactionControl& control)
     -> Result<void> {
     if (control.abortSignal != nullptr && control.abortSignal->RequestedReason().has_value()) {
-        return StartupError<void>(ErrorCode::OperationCancelled,
-                                  "Startup cancellation was requested");
+        return Result<void>::Err(ErrorCode::OperationCancelled,
+                                 "Startup cancellation was requested", ErrorSubsystem::Application);
     }
     return Result<void>::Ok();
 }
@@ -156,8 +152,9 @@ template <typename Value>
 [[nodiscard]] auto ReserveSequence(const detail::StartupTransactionControl& control)
     -> Result<std::uint64_t> {
     if (control.sequence == std::numeric_limits<std::uint64_t>::max()) {
-        return StartupError<std::uint64_t>(ErrorCode::PoolExhausted,
-                                           "Startup snapshot sequence is exhausted");
+        return Result<std::uint64_t>::Err(ErrorCode::PoolExhausted,
+                                          "Startup snapshot sequence is exhausted",
+                                          ErrorSubsystem::Application);
     }
     return Result<std::uint64_t>::Ok(control.sequence + 1);
 }
@@ -277,10 +274,11 @@ void EmitTerminal(detail::StartupTransactionControl& control, std::uint64_t sequ
 
 auto StartupGateId::Parse(std::string_view text) -> Result<StartupGateId> {
     if (!IsValidGateId(text)) {
-        return StartupError<StartupGateId>(
+        return Result<StartupGateId>::Err(
             ErrorCode::InvalidData,
             "Startup gate ID must be an ASCII lower-snake dotted identity of 2 or more segments "
-            "and at most 96 bytes");
+            "and at most 96 bytes",
+            ErrorSubsystem::Application);
     }
     return Result<StartupGateId>::Ok(StartupGateId(std::string(text)));
 }
@@ -319,9 +317,9 @@ auto StartupGateWriter::LockControl() const
     -> Result<std::shared_ptr<detail::StartupTransactionControl>> {
     auto control = control_.lock();
     if (control == nullptr) {
-        return StartupError<std::shared_ptr<detail::StartupTransactionControl>>(
-            ErrorCode::InvalidState,
-            "Startup gate writer is moved-from or its transaction expired");
+        return Result<std::shared_ptr<detail::StartupTransactionControl>>::Err(
+            ErrorCode::InvalidState, "Startup gate writer is moved-from or its transaction expired",
+            ErrorSubsystem::Application);
     }
     auto mutationContext = ValidateMutationContext(*control);
     if (mutationContext.IsErr()) {
@@ -335,8 +333,9 @@ auto StartupGateWriter::LockControl() const
     }
     const auto* claim = FindClaim(*control, token_);
     if (claim == nullptr || claim->begin != segmentBegin_ || claim->end != segmentEnd_) {
-        return StartupError<std::shared_ptr<detail::StartupTransactionControl>>(
-            ErrorCode::InvalidState, "Startup gate writer capability token is invalid");
+        return Result<std::shared_ptr<detail::StartupTransactionControl>>::Err(
+            ErrorCode::InvalidState, "Startup gate writer capability token is invalid",
+            ErrorSubsystem::Application);
     }
     return Result<std::shared_ptr<detail::StartupTransactionControl>>::Ok(std::move(control));
 }
@@ -345,20 +344,24 @@ auto StartupGateWriter::BeginGate(const StartupGateId& id, std::string_view deta
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto control, LockControl());
     if (nextGateIndex_ >= segmentEnd_) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate writer segment is exhausted");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate writer segment is exhausted",
+                                 ErrorSubsystem::Application);
     }
     if (control->activeGate.has_value()) {
-        return StartupError<void>(ErrorCode::InvalidState, "A startup gate is already active");
+        return Result<void>::Err(ErrorCode::InvalidState, "A startup gate is already active",
+                                 ErrorSubsystem::Application);
     }
     if (control->completedGates != nextGateIndex_) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate writer segment is not next in the frozen plan");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate writer segment is not next in the frozen plan",
+                                 ErrorSubsystem::Application);
     }
     if (control->plan[nextGateIndex_].id != id) {
-        return StartupError<void>(
+        return Result<void>::Err(
             ErrorCode::InvalidState,
-            "Startup gate begin is out of frozen plan order or outside the writer segment");
+            "Startup gate begin is out of frozen plan order or outside the writer segment",
+            ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control);
     if (sequence.IsErr()) {
@@ -382,8 +385,9 @@ auto StartupGateWriter::UpdateGateDetail(std::string_view detail) -> Result<void
     DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate writer does not own the active gate");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate writer does not own the active gate",
+                                 ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control);
     if (sequence.IsErr()) {
@@ -400,13 +404,15 @@ auto StartupGateWriter::UpdateGate(StartupGateProgress progress, std::string_vie
     DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate writer does not own the active gate");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate writer does not own the active gate",
+                                 ErrorSubsystem::Application);
     }
     if (progress.total == 0 || progress.completed > progress.total) {
-        return StartupError<void>(
+        return Result<void>::Err(
             ErrorCode::InvalidData,
-            "Startup gate progress must satisfy 0 <= completed <= total and total > 0");
+            "Startup gate progress must satisfy 0 <= completed <= total and total > 0",
+            ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control);
     if (sequence.IsErr()) {
@@ -426,8 +432,9 @@ auto StartupGateWriter::FinishActiveGate(const Error* recoveredDiagnostic) -> Re
     DUCT_TRY_ASSIGN(auto control, LockControl());
     if (!control->activeGate.has_value() || control->activeGate->writerToken != token_ ||
         control->activeGate->planIndex != nextGateIndex_) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate writer does not own an active gate to finish");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate writer does not own an active gate to finish",
+                                 ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control);
     if (sequence.IsErr()) {
@@ -460,23 +467,26 @@ auto StartupTransaction::Create(std::vector<StartupGateSpec> plan,
                                 std::shared_ptr<StartupAbortSignal> abortSignal)
     -> Result<std::shared_ptr<StartupTransaction>> {
     if (plan.empty()) {
-        return StartupError<std::shared_ptr<StartupTransaction>>(
-            ErrorCode::InvalidData, "Startup transaction plan cannot be empty");
+        return Result<std::shared_ptr<StartupTransaction>>::Err(
+            ErrorCode::InvalidData, "Startup transaction plan cannot be empty",
+            ErrorSubsystem::Application);
     }
     if (plan.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return StartupError<std::shared_ptr<StartupTransaction>>(
-            ErrorCode::InvalidData, "Startup transaction plan exceeds snapshot gate capacity");
+        return Result<std::shared_ptr<StartupTransaction>>::Err(
+            ErrorCode::InvalidData, "Startup transaction plan exceeds snapshot gate capacity",
+            ErrorSubsystem::Application);
     }
     for (std::size_t index = 0; index < plan.size(); ++index) {
         if (!IsValidGateId(plan[index].id.Value())) {
-            return StartupError<std::shared_ptr<StartupTransaction>>(
-                ErrorCode::InvalidData, "Startup transaction plan contains an invalid gate ID");
+            return Result<std::shared_ptr<StartupTransaction>>::Err(
+                ErrorCode::InvalidData, "Startup transaction plan contains an invalid gate ID",
+                ErrorSubsystem::Application);
         }
         for (std::size_t previous = 0; previous < index; ++previous) {
             if (plan[previous].id == plan[index].id) {
-                return StartupError<std::shared_ptr<StartupTransaction>>(
-                    ErrorCode::InvalidData,
-                    "Startup transaction plan contains a duplicate gate ID");
+                return Result<std::shared_ptr<StartupTransaction>>::Err(
+                    ErrorCode::InvalidData, "Startup transaction plan contains a duplicate gate ID",
+                    ErrorSubsystem::Application);
             }
         }
     }
@@ -512,8 +522,9 @@ auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> order
     DUCT_TRY(ValidateMutationContext(*control_));
     DUCT_TRY(CheckAbortRequested(*control_));
     if (orderedOwnerSegment.empty()) {
-        return StartupError<StartupGateWriter>(ErrorCode::InvalidData,
-                                               "Startup gate writer segment cannot be empty");
+        return Result<StartupGateWriter>::Err(ErrorCode::InvalidData,
+                                              "Startup gate writer segment cannot be empty",
+                                              ErrorSubsystem::Application);
     }
 
     const auto first = std::find_if(control_->plan.begin(), control_->plan.end(),
@@ -521,31 +532,36 @@ auto StartupTransaction::CreateGateWriter(std::span<const StartupGateSpec> order
                                         return candidate.id == orderedOwnerSegment[0].id;
                                     });
     if (first == control_->plan.end()) {
-        return StartupError<StartupGateWriter>(
-            ErrorCode::InvalidData, "Startup gate writer segment is not in the frozen plan");
+        return Result<StartupGateWriter>::Err(
+            ErrorCode::InvalidData, "Startup gate writer segment is not in the frozen plan",
+            ErrorSubsystem::Application);
     }
     const std::size_t begin = static_cast<std::size_t>(first - control_->plan.begin());
     const std::size_t end = begin + orderedOwnerSegment.size();
     if (end > control_->plan.size()) {
-        return StartupError<StartupGateWriter>(
-            ErrorCode::InvalidData, "Startup gate writer segment extends past the frozen plan");
+        return Result<StartupGateWriter>::Err(
+            ErrorCode::InvalidData, "Startup gate writer segment extends past the frozen plan",
+            ErrorSubsystem::Application);
     }
     for (std::size_t offset = 0; offset < orderedOwnerSegment.size(); ++offset) {
         if (control_->plan[begin + offset].id != orderedOwnerSegment[offset].id) {
-            return StartupError<StartupGateWriter>(
+            return Result<StartupGateWriter>::Err(
                 ErrorCode::InvalidData,
-                "Startup gate writer segment must match a contiguous frozen plan range");
+                "Startup gate writer segment must match a contiguous frozen plan range",
+                ErrorSubsystem::Application);
         }
         if (control_->claimedGates[begin + offset]) {
-            return StartupError<StartupGateWriter>(
+            return Result<StartupGateWriter>::Err(
                 ErrorCode::AlreadyExists,
-                "Startup gate writer segment overlaps an already-issued capability");
+                "Startup gate writer segment overlaps an already-issued capability",
+                ErrorSubsystem::Application);
         }
     }
     if (control_->nextWriterToken == 0 ||
         control_->nextWriterToken == std::numeric_limits<std::uint64_t>::max()) {
-        return StartupError<StartupGateWriter>(ErrorCode::PoolExhausted,
-                                               "Startup gate writer token space is exhausted");
+        return Result<StartupGateWriter>::Err(ErrorCode::PoolExhausted,
+                                              "Startup gate writer token space is exhausted",
+                                              ErrorSubsystem::Application);
     }
 
     const std::uint64_t token = control_->nextWriterToken++;
@@ -568,8 +584,9 @@ auto StartupTransaction::ValidateGateSegmentCompleted(
         return abortRequested;
     }
     if (orderedOwnerSegment.empty()) {
-        return StartupError<void>(ErrorCode::InvalidData,
-                                  "Completed startup gate segment cannot be empty");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Completed startup gate segment cannot be empty",
+                                 ErrorSubsystem::Application);
     }
 
     const auto first = std::find_if(control_->plan.begin(), control_->plan.end(),
@@ -577,20 +594,23 @@ auto StartupTransaction::ValidateGateSegmentCompleted(
                                         return candidate.id == orderedOwnerSegment[0].id;
                                     });
     if (first == control_->plan.end()) {
-        return StartupError<void>(ErrorCode::InvalidData,
-                                  "Completed startup gate segment is not in the frozen plan");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Completed startup gate segment is not in the frozen plan",
+                                 ErrorSubsystem::Application);
     }
     const std::size_t begin = static_cast<std::size_t>(first - control_->plan.begin());
     const std::size_t end = begin + orderedOwnerSegment.size();
     if (end > control_->plan.size()) {
-        return StartupError<void>(ErrorCode::InvalidData,
-                                  "Completed startup gate segment extends past the frozen plan");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Completed startup gate segment extends past the frozen plan",
+                                 ErrorSubsystem::Application);
     }
     for (std::size_t offset = 0; offset < orderedOwnerSegment.size(); ++offset) {
         if (control_->plan[begin + offset].id != orderedOwnerSegment[offset].id) {
-            return StartupError<void>(
+            return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Completed startup gate segment must match a contiguous frozen plan range");
+                "Completed startup gate segment must match a contiguous frozen plan range",
+                ErrorSubsystem::Application);
         }
     }
 
@@ -600,13 +620,15 @@ auto StartupTransaction::ValidateGateSegmentCompleted(
                         return claim.begin == begin && claim.end == end;
                     });
     if (!exactClaimExists) {
-        return StartupError<void>(
+        return Result<void>::Err(
             ErrorCode::InvalidState,
-            "Completed startup gate segment was not issued as one owner capability");
+            "Completed startup gate segment was not issued as one owner capability",
+            ErrorSubsystem::Application);
     }
     if (control_->completedGates < end) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup gate owner returned before exhausting its segment");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup gate owner returned before exhausting its segment",
+                                 ErrorSubsystem::Application);
     }
     return Result<void>::Ok();
 }
@@ -617,8 +639,9 @@ auto StartupTransaction::Fail(const Error& cause) -> Result<void> {
         return mutationContext;
     }
     if (control_->state != StartupTransactionState::Running || !control_->activeGate.has_value()) {
-        return StartupError<void>(ErrorCode::InvalidState,
-                                  "Startup transaction Fail requires an active running gate");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Startup transaction Fail requires an active running gate",
+                                 ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control_);
     if (sequence.IsErr()) {
@@ -637,8 +660,9 @@ auto StartupTransaction::Abort(StartupAbortReason reason, std::string_view detai
         return mutationContext;
     }
     if (!IsValidAbortReason(reason)) {
-        return StartupError<void>(ErrorCode::InvalidData,
-                                  "Startup transaction received an unknown abort reason");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Startup transaction received an unknown abort reason",
+                                 ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control_);
     if (sequence.IsErr()) {
@@ -666,9 +690,10 @@ auto StartupTransaction::MarkReady() -> Result<void> {
     }
     if (control_->state != StartupTransactionState::Running || control_->activeGate.has_value() ||
         control_->completedGates != control_->plan.size()) {
-        return StartupError<void>(
+        return Result<void>::Err(
             ErrorCode::InvalidState,
-            "Startup transaction Ready requires every frozen-plan gate to be completed");
+            "Startup transaction Ready requires every frozen-plan gate to be completed",
+            ErrorSubsystem::Application);
     }
     auto sequence = ReserveSequence(*control_);
     if (sequence.IsErr()) {
@@ -693,9 +718,10 @@ auto StartupTransaction::ActiveGateId() const -> std::optional<StartupGateId> {
 
 auto StartupTransaction::GetCompletionReport() const -> Result<StartupCompletionReport> {
     if (!control_->completionReport.has_value()) {
-        return StartupError<StartupCompletionReport>(
+        return Result<StartupCompletionReport>::Err(
             ErrorCode::InvalidState,
-            "Startup completion report is unavailable before terminal state");
+            "Startup completion report is unavailable before terminal state",
+            ErrorSubsystem::Application);
     }
     return Result<StartupCompletionReport>::Ok(*control_->completionReport);
 }

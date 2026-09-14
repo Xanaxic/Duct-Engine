@@ -45,10 +45,6 @@ enum class EditorRenderPathGateIndex : std::size_t {
     return OrderedEditorRenderPathGates()[static_cast<std::size_t>(index)];
 }
 
-[[nodiscard]] auto CatalogError(std::string message) -> Error {
-    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 } // namespace
 
 auto BootstrapValidationGate() -> const app::StartupGateSpec& {
@@ -110,27 +106,35 @@ auto FindStartupText(const app::StartupGateId& gateId) -> Result<std::string_vie
             return Result<std::string_view>::Ok(entry.text);
         }
     }
-    return Result<std::string_view>::Err(CatalogError(
-        "Editor startup text catalog has no entry for gate '" + std::string(gateId.Value()) + "'"));
+    return Result<std::string_view>::Err(Error(
+        ErrorCode::InvalidData,
+        "Editor startup text catalog has no entry for gate '" + std::string(gateId.Value()) + "'",
+        ErrorSubsystem::Editor));
 }
 
 auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> Result<void> {
     if (plan.empty()) {
-        return Result<void>::Err(CatalogError("Editor startup plan must not be empty"));
+        return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                       "Editor startup plan must not be empty",
+                                       ErrorSubsystem::Editor));
     }
 
     const auto catalog = StartupTextCatalog();
     for (std::size_t left = 0; left < catalog.size(); ++left) {
         if (catalog[left].text.empty()) {
-            return Result<void>::Err(
-                CatalogError("Editor startup text must not be empty for gate '" +
-                             std::string(catalog[left].gate.get().id.Value()) + "'"));
+            return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                           "Editor startup text must not be empty for gate '" +
+                                               std::string(catalog[left].gate.get().id.Value()) +
+                                               "'",
+                                           ErrorSubsystem::Editor));
         }
         for (std::size_t right = left + 1; right < catalog.size(); ++right) {
             if (catalog[left].gate.get().id == catalog[right].gate.get().id) {
                 return Result<void>::Err(
-                    CatalogError("Editor startup text catalog contains duplicate gate '" +
-                                 std::string(catalog[left].gate.get().id.Value()) + "'"));
+                    Error(ErrorCode::InvalidData,
+                          "Editor startup text catalog contains duplicate gate '" +
+                              std::string(catalog[left].gate.get().id.Value()) + "'",
+                          ErrorSubsystem::Editor));
             }
         }
     }
@@ -138,9 +142,10 @@ auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> R
     for (std::size_t left = 0; left < plan.size(); ++left) {
         for (std::size_t right = left + 1; right < plan.size(); ++right) {
             if (plan[left].id == plan[right].id) {
-                return Result<void>::Err(
-                    CatalogError("Editor startup plan contains duplicate gate '" +
-                                 std::string(plan[left].id.Value()) + "'"));
+                return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                               "Editor startup plan contains duplicate gate '" +
+                                                   std::string(plan[left].id.Value()) + "'",
+                                               ErrorSubsystem::Editor));
             }
         }
 
@@ -153,8 +158,10 @@ auto ValidateStartupTextCatalog(std::span<const app::StartupGateSpec> plan) -> R
         }
         if (!found) {
             return Result<void>::Err(
-                CatalogError("Editor startup text catalog does not cover frozen plan gate '" +
-                             std::string(plan[left].id.Value()) + "'"));
+                Error(ErrorCode::InvalidData,
+                      "Editor startup text catalog does not cover frozen plan gate '" +
+                          std::string(plan[left].id.Value()) + "'",
+                      ErrorSubsystem::Editor));
         }
     }
     return Result<void>::Ok();

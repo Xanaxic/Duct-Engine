@@ -31,7 +31,6 @@ using detail::win32::kRequestHitTestTestMessage;
 using detail::win32::kRequestUserCloseTestMessage;
 using detail::win32::kResponsivenessProbeMessage;
 using detail::win32::kSnapshotAvailableMessage;
-using detail::win32::MakeStateError;
 using detail::win32::MakeThreadExceptionError;
 using detail::win32::MakeWin32Error;
 using detail::win32::NativeStartupWindowState;
@@ -73,9 +72,11 @@ StartupWindow::~StartupWindow() = default;
 
 auto StartupWindow::QueryCapability() -> StartupWindowCapability {
     if (!HasPerMonitorV2Awareness()) {
-        return StartupWindowUnavailable{
-            .diagnostic = MakeStateError("Startup presentation requires an executable "
-                                         "Per-Monitor V2 process manifest")};
+        return StartupWindowUnavailable{.diagnostic =
+                                            Error(ErrorCode::InvalidState,
+                                                  "Startup presentation requires an executable "
+                                                  "Per-Monitor V2 process manifest",
+                                                  ErrorSubsystem::Platform)};
     }
     return StartupWindowAvailable{};
 }
@@ -135,9 +136,11 @@ auto StartupWindow::Close() -> Result<void> {
     state_->closeRequested.store(true, std::memory_order_release);
     std::optional<Error> closeError;
     if (state_->closeEvent == nullptr || !SetEvent(state_->closeEvent)) {
-        closeError = state_->closeEvent == nullptr
-                         ? MakeStateError("Startup presentation close event is unavailable")
-                         : MakeWin32Error("SetEvent(startup close)", GetLastError());
+        closeError =
+            state_->closeEvent == nullptr
+                ? Error(ErrorCode::InvalidState, "Startup presentation close event is unavailable",
+                        ErrorSubsystem::Platform)
+                : MakeWin32Error("SetEvent(startup close)", GetLastError());
     }
 
     try {

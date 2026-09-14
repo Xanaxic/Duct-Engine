@@ -70,11 +70,6 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
     return false;
 }
 
-[[nodiscard]] auto CompositionOwnerMissing() -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidState, "Asset Browser action has no operation owner",
-                             ErrorSubsystem::Editor);
-}
-
 } // namespace
 
 auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
@@ -90,7 +85,9 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
     AssetBrowserDispatchResult composition;
     const auto takeComposition = [&](AssetBrowserCompositionAction action) -> Result<void> {
         if (dispatched == nullptr)
-            return CompositionOwnerMissing();
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Asset Browser action has no operation owner",
+                                     ErrorSubsystem::Editor);
         composition.composition.push_back(std::move(action));
         return Result<void>::Ok();
     };
@@ -346,7 +343,9 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                         });
                     }
                     // NewMaterial / NewPrefab stay in the Action enum but have no owner yet.
-                    return CompositionOwnerMissing();
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Asset Browser action has no operation owner",
+                                             ErrorSubsystem::Editor);
                 } else {
                     static_assert(asset_browser::kUnhandledIntent<T>,
                                   "unhandled asset_browser::Intent alternative");

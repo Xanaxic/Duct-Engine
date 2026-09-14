@@ -17,17 +17,15 @@ namespace duct::editor::workspace {
 
 namespace {
 
-template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto SplitRatioIsValid(float ratio) noexcept -> bool {
     return std::isfinite(ratio) && ratio > 0.0F && ratio < 1.0F;
 }
 
 [[nodiscard]] auto ResolveNodeIndex(NodeId id, std::size_t nodeCount) -> Result<std::size_t> {
     if (!id.IsValid() || static_cast<std::size_t>(id.Value()) > nodeCount) {
-        return InvalidLayout<std::size_t>("Workspace layout references an unknown node");
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "Workspace layout references an unknown node",
+                                        ErrorSubsystem::Editor);
     }
     return Result<std::size_t>::Ok(static_cast<std::size_t>(id.Value() - 1U));
 }
@@ -36,7 +34,9 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
                                      std::unordered_set<std::string>& layoutPaneKeys)
     -> Result<void> {
     if (group.tabs.empty()) {
-        return InvalidLayout<void>("Workspace pane group must contain at least one pane");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace pane group must contain at least one pane",
+                                 ErrorSubsystem::Editor);
     }
 
     std::unordered_set<std::string> groupPaneKeys;
@@ -44,27 +44,36 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
     bool activePaneFound = false;
     for (const auto& stableKey : group.tabs) {
         if (!groupPaneKeys.insert(stableKey.value).second) {
-            return InvalidLayout<void>("Workspace pane group contains a duplicate stable key");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace pane group contains a duplicate stable key",
+                                     ErrorSubsystem::Editor);
         }
         if (!layoutPaneKeys.insert(stableKey.value).second) {
-            return InvalidLayout<void>(
-                "Workspace layout contains a pane stable key more than once");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace layout contains a pane stable key more than once",
+                                     ErrorSubsystem::Editor);
         }
         auto descriptor = paneRegistry.Find(stableKey);
         if (descriptor.IsErr()) {
-            return InvalidLayout<void>(
-                "Workspace layout references a pane stable key that is not registered");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace layout references a pane stable key that is not registered",
+                ErrorSubsystem::Editor);
         }
         const auto category = descriptor.Unwrap().get().category;
         if (!groupCategory.has_value()) {
             groupCategory = category;
         } else if (*groupCategory != category) {
-            return InvalidLayout<void>("Workspace pane group cannot mix Panel and Utility panes");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace pane group cannot mix Panel and Utility panes",
+                                     ErrorSubsystem::Editor);
         }
         activePaneFound = activePaneFound || stableKey == group.activePane;
     }
     if (!activePaneFound) {
-        return InvalidLayout<void>("Workspace pane group active pane must belong to its tabs");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace pane group active pane must belong to its tabs",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -82,8 +91,9 @@ template <typename Value> [[nodiscard]] auto InvalidLayout(std::string message) 
         }
         const auto index = indexResult.Unwrap();
         if (reachedNodes[index]) {
-            return InvalidLayout<std::size_t>(
-                "Workspace node must belong to exactly one product tree");
+            return Result<std::size_t>::Err(
+                ErrorCode::InvalidData, "Workspace node must belong to exactly one product tree",
+                ErrorSubsystem::Editor);
         }
         reachedNodes[index] = true;
 
@@ -118,7 +128,9 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
     const auto nodeCount = nodes.size();
 
     if (productRoots.empty()) {
-        return InvalidLayout<void>("Workspace layout requires a main work area root");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace layout requires a main work area root",
+                                 ErrorSubsystem::Editor);
     }
 
     std::vector<bool> rootNodes(nodeCount, false);
@@ -129,7 +141,8 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
         }
         const auto index = indexResult.Unwrap();
         if (rootNodes[index]) {
-            return InvalidLayout<void>("Workspace root must be unique");
+            return Result<void>::Err(ErrorCode::InvalidData, "Workspace root must be unique",
+                                     ErrorSubsystem::Editor);
         }
         rootNodes[index] = true;
         return Result<void>::Ok();
@@ -145,15 +158,19 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
     for (const auto& floatingRoot : layout.floatingRoots) {
         if (floatingRoot.windowId.IsValid() &&
             !floatingWindowIds.insert(floatingRoot.windowId.Value()).second) {
-            return InvalidLayout<void>("Workspace floating Window identity must be unique");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace floating Window identity must be unique",
+                                     ErrorSubsystem::Editor);
         }
         if (!std::isfinite(floatingRoot.logicalRect.x) ||
             !std::isfinite(floatingRoot.logicalRect.y) ||
             !std::isfinite(floatingRoot.logicalRect.width) ||
             !std::isfinite(floatingRoot.logicalRect.height) ||
             floatingRoot.logicalRect.width <= 0.0F || floatingRoot.logicalRect.height <= 0.0F) {
-            return InvalidLayout<void>(
-                "Workspace floating root logical rectangle must be finite and positive");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace floating root logical rectangle must be finite and positive",
+                ErrorSubsystem::Editor);
         }
         auto marked = markRoot(floatingRoot.root);
         if (marked.IsErr()) {
@@ -176,14 +193,20 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
             continue;
         }
         if (!IsSplitAxis(split->axis)) {
-            return InvalidLayout<void>("Workspace binary split axis is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace binary split axis is invalid",
+                                     ErrorSubsystem::Editor);
         }
         if (!SplitRatioIsValid(split->ratio)) {
-            return InvalidLayout<void>(
-                "Workspace binary split ratio must be finite and strictly between zero and one");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace binary split ratio must be finite and strictly between zero and one",
+                ErrorSubsystem::Editor);
         }
         if (split->first == split->second) {
-            return InvalidLayout<void>("Workspace binary split children must be different nodes");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace binary split children must be different nodes",
+                                     ErrorSubsystem::Editor);
         }
         for (const auto child : {split->first, split->second}) {
             auto childIndexResult = ResolveNodeIndex(child, nodeCount);
@@ -193,8 +216,10 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
             auto& parentCount = parentCounts[childIndexResult.Unwrap()];
             ++parentCount;
             if (parentCount > 1U) {
-                return InvalidLayout<void>(
-                    "Workspace node must have exactly one parent outside the root set");
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Workspace node must have exactly one parent outside the root set",
+                    ErrorSubsystem::Editor);
             }
         }
     }
@@ -202,8 +227,10 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
     for (std::size_t index = 0; index < nodeCount; ++index) {
         const auto expectedParentCount = rootNodes[index] ? 0U : 1U;
         if (parentCounts[index] != expectedParentCount) {
-            return InvalidLayout<void>(
-                "Workspace node parent relationship does not match the root set");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace node parent relationship does not match the root set",
+                ErrorSubsystem::Editor);
         }
     }
 
@@ -213,8 +240,10 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
         return Result<void>::Err(std::move(mainViewportCount).TakeError());
     }
     if (mainViewportCount.Unwrap() != 1U) {
-        return InvalidLayout<void>(
-            "Workspace main work area tree must contain exactly one viewport leaf");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Workspace main work area tree must contain exactly one viewport leaf",
+            ErrorSubsystem::Editor);
     }
     for (const auto root : productRoots.subspan(1U)) {
         auto viewportCount = CountViewportsFromRoot(root, nodes, reachedNodes);
@@ -222,8 +251,10 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
             return Result<void>::Err(std::move(viewportCount).TakeError());
         }
         if (viewportCount.Unwrap() != 0U) {
-            return InvalidLayout<void>(
-                "Workspace non-main product tree cannot contain a viewport leaf");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Workspace non-main product tree cannot contain a viewport leaf",
+                ErrorSubsystem::Editor);
         }
     }
     for (const auto& floatingRoot : layout.floatingRoots) {
@@ -232,11 +263,15 @@ auto ValidateLayout(const Layout& layout, std::span<const NodeId> productRoots,
             return Result<void>::Err(std::move(floatingViewportCount).TakeError());
         }
         if (floatingViewportCount.Unwrap() != 0U) {
-            return InvalidLayout<void>("Workspace floating tree cannot contain a viewport leaf");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace floating tree cannot contain a viewport leaf",
+                                     ErrorSubsystem::Editor);
         }
     }
     if (std::ranges::any_of(reachedNodes, [](bool reached) { return !reached; })) {
-        return InvalidLayout<void>("Workspace node must be reachable from a product root");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace node must be reachable from a product root",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }

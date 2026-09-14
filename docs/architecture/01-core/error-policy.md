@@ -174,6 +174,9 @@ return ParseIntCVarValue(text, name).AndThen([this](int value) { return Set(valu
 直接构造 `Error` 或使用 code/message `Err` 重载时必须显式传入错误起源的
 `ErrorSubsystem`。`Unspecified` 只保留为稳定数值兼容项，不得用于生产错误构造。
 
+模块内不要为固定的 `ErrorCode`/`ErrorSubsystem` 再包一层同形 helper（R08.1 裁定）；调用点直接走
+`Result<T>::Err` / `Error`，只有承担 native code、上下文字段拼接或分类职责的 helper 才保留。
+
 ## 5. 标准传播
 
 两个宏均支持可选上下文，旧调用保持有效：

@@ -5,8 +5,10 @@ cmake_minimum_required(VERSION 3.21)
 if(POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
     set(DUCT_MSVC_EMBED_DEBUG_INFO_VIA_CMAKE ON)
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
-        "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+    if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+        set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT
+            "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+    endif()
 else()
     set(DUCT_MSVC_EMBED_DEBUG_INFO_VIA_CMAKE OFF)
 endif()

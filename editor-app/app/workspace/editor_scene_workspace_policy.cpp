@@ -17,15 +17,6 @@ namespace {
 
 constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
 
-[[nodiscard]] auto PolicyError(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto DockPolicyError(std::string message) -> Result<SceneDockAvailability> {
-    return Result<SceneDockAvailability>::Err(ErrorCode::InvalidData, std::move(message),
-                                              ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
                                            PaneCapabilities required) noexcept -> bool {
     return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) ==
@@ -36,14 +27,18 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
                                       std::size_t ancestorSplitCount) -> Result<void> {
     const auto* node = workspace::FindNode(layout, nodeId);
     if (node == nullptr) {
-        return PolicyError("Scene workspace split depth found an unknown node");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace split depth found an unknown node",
+                                 ErrorSubsystem::Editor);
     }
     const auto* split = std::get_if<workspace::BinarySplit>(&node->content);
     if (split == nullptr) {
         return Result<void>::Ok();
     }
     if (ancestorSplitCount >= kMaximumSceneWorkspaceSplitDepth) {
-        return PolicyError("Scene workspace tree exceeds the split depth limit");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace tree exceeds the split depth limit",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateSplitDepth(layout, split->first, ancestorSplitCount + 1U));
     return ValidateSplitDepth(layout, split->second, ancestorSplitCount + 1U);
@@ -91,17 +86,25 @@ constexpr std::size_t kMaximumSceneWorkspaceSplitDepth = 24U;
         pending.pop_back();
         const auto* node = workspace::FindNode(layout, current);
         if (node == nullptr) {
-            return PolicyError("Scene workspace container references an unknown node");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene workspace container references an unknown node",
+                                     ErrorSubsystem::Editor);
         }
         if (std::holds_alternative<workspace::ViewportLeaf>(node->content)) {
-            return PolicyError("Scene workspace non-main container cannot contain the viewport");
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Scene workspace non-main container cannot contain the viewport",
+                ErrorSubsystem::Editor);
         }
         if (const auto* group = std::get_if<workspace::PaneGroup>(&node->content)) {
             for (const auto& pane : group->tabs) {
                 DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
                 if (requiredCategory.has_value() &&
                     descriptor.get().category != *requiredCategory) {
-                    return PolicyError("Scene workspace Bottom Strip only accepts Utility panes");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Scene workspace Bottom Strip only accepts Utility panes",
+                        ErrorSubsystem::Editor);
                 }
             }
             continue;
@@ -137,12 +140,16 @@ auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
         anchors.leftSideRememberedWidth <= 0.0F ||
         !std::isfinite(anchors.rightSideRememberedWidth) ||
         anchors.rightSideRememberedWidth <= 0.0F) {
-        return PolicyError("Scene workspace side widths must be positive");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace side widths must be positive",
+                                 ErrorSubsystem::Editor);
     }
     if (!IsBottomStripCoverage(anchors.bottomStrip.coverage) ||
         !std::isfinite(anchors.bottomStrip.rememberedHeight) ||
         anchors.bottomStrip.rememberedHeight <= 0.0F) {
-        return PolicyError("Scene workspace Bottom Strip state is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace Bottom Strip state is invalid",
+                                 ErrorSubsystem::Editor);
     }
 
     const auto roots = SceneWorkspaceProductRoots(anchors);
@@ -150,13 +157,17 @@ auto ValidateSceneWorkspacePolicy(const workspace::Layout& candidate,
     const auto* viewport = workspace::FindNode(candidate, anchors.viewportLeaf);
     if (viewport == nullptr ||
         !std::holds_alternative<workspace::ViewportLeaf>(viewport->content)) {
-        return PolicyError("Scene workspace viewport anchor must identify the viewport leaf");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace viewport anchor must identify the viewport leaf",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(
         const auto viewportInMain,
         workspace::SubtreeContainsNode(candidate, anchors.mainWorkAreaRoot, anchors.viewportLeaf));
     if (!viewportInMain) {
-        return PolicyError("Scene workspace main work area must contain the viewport leaf");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene workspace main work area must contain the viewport leaf",
+                                 ErrorSubsystem::Editor);
     }
 
     for (const auto root : roots) {
@@ -187,7 +198,8 @@ auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
 
     if (const auto* edgeTarget = std::get_if<SceneDockEdgeTarget>(&proposal.target)) {
         if (!IsDockScope(edgeTarget->scope) || !IsDockEdge(edgeTarget->edge)) {
-            return DockPolicyError("Workspace edge target is invalid");
+            return Result<SceneDockAvailability>::Err(
+                ErrorCode::InvalidData, "Workspace edge target is invalid", ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(auto movingCategory, ResolveCategory(proposal.movingPanes, paneRegistry));
         DUCT_TRY_ASSIGN(
@@ -213,7 +225,9 @@ auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
 
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&proposal.target);
     if (paneTarget == nullptr) {
-        return DockPolicyError("Scene dock policy does not accept this target");
+        return Result<SceneDockAvailability>::Err(ErrorCode::InvalidData,
+                                                  "Scene dock policy does not accept this target",
+                                                  ErrorSubsystem::Editor);
     }
     PaneCapabilities required = PaneCapabilities::Split;
     if (paneTarget->placement == SceneDockPlacement::Tab) {
@@ -222,14 +236,18 @@ auto EvaluateSceneDockPolicy(const workspace::Layout& candidate,
                paneTarget->placement != SceneDockPlacement::Right &&
                paneTarget->placement != SceneDockPlacement::Top &&
                paneTarget->placement != SceneDockPlacement::Bottom) {
-        return DockPolicyError("Scene dock pane target has an unknown placement");
+        return Result<SceneDockAvailability>::Err(ErrorCode::InvalidData,
+                                                  "Scene dock pane target has an unknown placement",
+                                                  ErrorSubsystem::Editor);
     }
 
     const auto* node = workspace::FindNode(candidate, paneTarget->paneGroup);
     const auto* targetGroup =
         node == nullptr ? nullptr : std::get_if<workspace::PaneGroup>(&node->content);
     if (targetGroup == nullptr) {
-        return DockPolicyError("Scene dock pane target must identify a pane group");
+        return Result<SceneDockAvailability>::Err(
+            ErrorCode::InvalidData, "Scene dock pane target must identify a pane group",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto movingCategory, ResolveCategory(proposal.movingPanes, paneRegistry));
     DUCT_TRY_ASSIGN(auto targetCategory, ResolveCategory(targetGroup->tabs, paneRegistry));

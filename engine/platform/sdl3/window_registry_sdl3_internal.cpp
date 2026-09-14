@@ -13,18 +13,14 @@ namespace {
 
 constexpr log::Category kLogCategory{"Platform"};
 
-[[nodiscard]] auto RegistryError(ErrorCode code, std::string message) -> Error {
-    return Error(code, std::move(message), duct::ErrorSubsystem::Platform);
-}
-
 } // namespace
 
 auto SdlWindowGenerationDomain::GenerationForSlot(std::uint32_t slotIndex)
     -> Result<std::uint32_t> {
     if (slotIndex >= WindowId::kInvalidIndex) {
-        return Result<std::uint32_t>::Err(
-            RegistryError(ErrorCode::PoolExhausted,
-                          "SDL window generation domain exhausted usable slot indices"));
+        return Result<std::uint32_t>::Err(Error(
+            ErrorCode::PoolExhausted, "SDL window generation domain exhausted usable slot indices",
+            duct::ErrorSubsystem::Platform));
     }
     if (slotIndex >= generations_.size()) {
         generations_.resize(static_cast<std::size_t>(slotIndex) + 1U,
@@ -70,20 +66,24 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
                                  std::uint64_t creationTimestampNs, std::optional<WindowId> parent)
     -> Result<WindowId> {
     if (window == nullptr) {
-        return Result<WindowId>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry requires a native window"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidData,
+                                           "SDL window registry requires a native window",
+                                           duct::ErrorSubsystem::Platform));
     }
     if (sdlId == 0) {
-        return Result<WindowId>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry ID must be non-zero"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidData,
+                                           "SDL window registry ID must be non-zero",
+                                           duct::ErrorSubsystem::Platform));
     }
     if (liveBySdlId_.contains(sdlId)) {
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidData, "SDL window registry already owns the live SDL window ID"));
+        return Result<WindowId>::Err(
+            Error(ErrorCode::InvalidData, "SDL window registry already owns the live SDL window ID",
+                  duct::ErrorSubsystem::Platform));
     }
     if (liveByWindow_.contains(window)) {
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidData, "SDL window registry already owns the native window"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidData,
+                                           "SDL window registry already owns the native window",
+                                           duct::ErrorSubsystem::Platform));
     }
     if (parent.has_value()) {
         auto parentResult = ResolveLive(*parent);
@@ -103,8 +103,9 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
         for (;;) {
             if (slots_.size() >= static_cast<std::size_t>(WindowId::kInvalidIndex)) {
                 return Result<WindowId>::Err(
-                    RegistryError(ErrorCode::PoolExhausted,
-                                  "SDL window registry has exhausted usable slot indices"));
+                    Error(ErrorCode::PoolExhausted,
+                          "SDL window registry has exhausted usable slot indices",
+                          duct::ErrorSubsystem::Platform));
             }
             // Keep one free-list element of capacity per slot. Release can then return a reusable
             // slot without allocating after it has quarantined the live native identity.
@@ -135,8 +136,9 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
         } else {
             slots_.pop_back();
         }
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidState, "SDL window registry free-slot invariant is broken"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidState,
+                                           "SDL window registry free-slot invariant is broken",
+                                           duct::ErrorSubsystem::Platform));
     }
     if (generationDomain_ != nullptr) {
         auto generation = generationDomain_->GenerationForSlot(slotIndex);
@@ -146,8 +148,9 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
             } else {
                 slots_.pop_back();
             }
-            return Result<WindowId>::Err(RegistryError(
-                ErrorCode::InvalidState, "SDL window generation domain is out of sync"));
+            return Result<WindowId>::Err(Error(ErrorCode::InvalidState,
+                                               "SDL window generation domain is out of sync",
+                                               duct::ErrorSubsystem::Platform));
         }
     }
 
@@ -187,22 +190,26 @@ auto SdlWindowRegistry::Register(SDL_Window* window, SDL_WindowID sdlId,
 
 auto SdlWindowRegistry::ResolveSlot(WindowId id) -> Result<std::reference_wrapper<Slot>> {
     if (!id.IsValid()) {
-        return Result<std::reference_wrapper<Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry ID is invalid"));
+        return Result<std::reference_wrapper<Slot>>::Err(Error(ErrorCode::InvalidData,
+                                                               "SDL window registry ID is invalid",
+                                                               duct::ErrorSubsystem::Platform));
     }
     if (id.index >= slots_.size()) {
         return Result<std::reference_wrapper<Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry index is out of range"));
+            Error(ErrorCode::InvalidData, "SDL window registry index is out of range",
+                  duct::ErrorSubsystem::Platform));
     }
 
     Slot& slot = slots_[id.index];
     if (!slot.record.has_value()) {
         return Result<std::reference_wrapper<Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry slot is not live"));
+            Error(ErrorCode::InvalidData, "SDL window registry slot is not live",
+                  duct::ErrorSubsystem::Platform));
     }
     if (slot.generation != id.generation) {
         return Result<std::reference_wrapper<Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry generation mismatch"));
+            Error(ErrorCode::InvalidData, "SDL window registry generation mismatch",
+                  duct::ErrorSubsystem::Platform));
     }
     return Result<std::reference_wrapper<Slot>>::Ok(std::ref(slot));
 }
@@ -211,21 +218,25 @@ auto SdlWindowRegistry::ResolveSlot(WindowId id) const
     -> Result<std::reference_wrapper<const Slot>> {
     if (!id.IsValid()) {
         return Result<std::reference_wrapper<const Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry ID is invalid"));
+            Error(ErrorCode::InvalidData, "SDL window registry ID is invalid",
+                  duct::ErrorSubsystem::Platform));
     }
     if (id.index >= slots_.size()) {
         return Result<std::reference_wrapper<const Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry index is out of range"));
+            Error(ErrorCode::InvalidData, "SDL window registry index is out of range",
+                  duct::ErrorSubsystem::Platform));
     }
 
     const Slot& slot = slots_[id.index];
     if (!slot.record.has_value()) {
         return Result<std::reference_wrapper<const Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry slot is not live"));
+            Error(ErrorCode::InvalidData, "SDL window registry slot is not live",
+                  duct::ErrorSubsystem::Platform));
     }
     if (slot.generation != id.generation) {
         return Result<std::reference_wrapper<const Slot>>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window registry generation mismatch"));
+            Error(ErrorCode::InvalidData, "SDL window registry generation mismatch",
+                  duct::ErrorSubsystem::Platform));
     }
     return Result<std::reference_wrapper<const Slot>>::Ok(std::cref(slot));
 }
@@ -248,7 +259,8 @@ auto SdlWindowRegistry::ResolveLive(WindowId id)
     }
     if (recordResult.Unwrap().get().lifecycle != SdlWindowLifecycle::Live) {
         return Result<std::reference_wrapper<SdlWindowRegistryRecord>>::Err(
-            RegistryError(ErrorCode::InvalidState, "SDL window registry ID is retiring"));
+            Error(ErrorCode::InvalidState, "SDL window registry ID is retiring",
+                  duct::ErrorSubsystem::Platform));
     }
     return recordResult;
 }
@@ -261,20 +273,23 @@ auto SdlWindowRegistry::ResolveLive(WindowId id) const
     }
     if (recordResult.Unwrap().get().lifecycle != SdlWindowLifecycle::Live) {
         return Result<std::reference_wrapper<const SdlWindowRegistryRecord>>::Err(
-            RegistryError(ErrorCode::InvalidState, "SDL window registry ID is retiring"));
+            Error(ErrorCode::InvalidState, "SDL window registry ID is retiring",
+                  duct::ErrorSubsystem::Platform));
     }
     return recordResult;
 }
 
 auto SdlWindowRegistry::ResolveLiveWindow(const SDL_Window* window) const -> Result<WindowId> {
     if (window == nullptr) {
-        return Result<WindowId>::Err(
-            RegistryError(ErrorCode::InvalidData, "SDL window pointer must not be null"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidData,
+                                           "SDL window pointer must not be null",
+                                           duct::ErrorSubsystem::Platform));
     }
     const auto liveIt = liveByWindow_.find(const_cast<SDL_Window*>(window));
     if (liveIt == liveByWindow_.end()) {
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidState, "SDL pointer-focus window is not owned by this Platform"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidState,
+                                           "SDL pointer-focus window is not owned by this Platform",
+                                           duct::ErrorSubsystem::Platform));
     }
     auto recordResult = ResolveLive(liveIt->second);
     if (recordResult.IsErr()) {
@@ -282,8 +297,9 @@ auto SdlWindowRegistry::ResolveLiveWindow(const SDL_Window* window) const -> Res
     }
     const SdlWindowRegistryRecord& record = recordResult.Unwrap().get();
     if (record.window != window) {
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidState, "SDL live-window reverse mapping is inconsistent"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidState,
+                                           "SDL live-window reverse mapping is inconsistent",
+                                           duct::ErrorSubsystem::Platform));
     }
     return Result<WindowId>::Ok(record.id);
 }
@@ -310,20 +326,23 @@ auto SdlWindowRegistry::PrepareParentChange(WindowId child, std::optional<Window
     }
     const SdlWindowRegistryRecord& childRecord = childResult.Unwrap().get();
     if (parent.has_value() && *parent == child) {
-        return Result<SdlWindowParentChange>::Err(
-            RegistryError(ErrorCode::InvalidData, "A window cannot be its own parent"));
+        return Result<SdlWindowParentChange>::Err(Error(ErrorCode::InvalidData,
+                                                        "A window cannot be its own parent",
+                                                        duct::ErrorSubsystem::Platform));
     }
     if (childRecord.parent == parent) {
-        return Result<SdlWindowParentChange>::Err(
-            RegistryError(ErrorCode::InvalidState, "Window already has the requested parent"));
+        return Result<SdlWindowParentChange>::Err(Error(ErrorCode::InvalidState,
+                                                        "Window already has the requested parent",
+                                                        duct::ErrorSubsystem::Platform));
     }
 
     SDL_Window* previousParentWindow = nullptr;
     if (childRecord.parent.has_value()) {
         auto previousResult = ResolveLive(*childRecord.parent);
         if (previousResult.IsErr()) {
-            return Result<SdlWindowParentChange>::Err(RegistryError(
-                ErrorCode::InvalidState, "Live window has a non-live parent registry relation"));
+            return Result<SdlWindowParentChange>::Err(Error(
+                ErrorCode::InvalidState, "Live window has a non-live parent registry relation",
+                duct::ErrorSubsystem::Platform));
         }
         previousParentWindow = previousResult.Unwrap().get().window;
     }
@@ -342,25 +361,29 @@ auto SdlWindowRegistry::PrepareParentChange(WindowId child, std::optional<Window
         if (childRecord.parent.has_value() &&
             parentResult.Unwrap().get().parent == childRecord.parent) {
             return Result<SdlWindowParentChange>::Err(
-                RegistryError(ErrorCode::InvalidData,
-                              "Unparent the window before reparenting it to a current sibling"));
+                Error(ErrorCode::InvalidData,
+                      "Unparent the window before reparenting it to a current sibling",
+                      duct::ErrorSubsystem::Platform));
         }
 
         std::optional<WindowId> ancestor = parent;
         std::size_t visited = 0;
         while (ancestor.has_value()) {
             if (*ancestor == child) {
-                return Result<SdlWindowParentChange>::Err(RegistryError(
-                    ErrorCode::InvalidData, "Window parent relation would form a cycle"));
+                return Result<SdlWindowParentChange>::Err(
+                    Error(ErrorCode::InvalidData, "Window parent relation would form a cycle",
+                          duct::ErrorSubsystem::Platform));
             }
             if (++visited > slots_.size()) {
-                return Result<SdlWindowParentChange>::Err(RegistryError(
-                    ErrorCode::InvalidState, "Window parent registry already contains a cycle"));
+                return Result<SdlWindowParentChange>::Err(Error(
+                    ErrorCode::InvalidState, "Window parent registry already contains a cycle",
+                    duct::ErrorSubsystem::Platform));
             }
             auto ancestorResult = ResolveLive(*ancestor);
             if (ancestorResult.IsErr()) {
-                return Result<SdlWindowParentChange>::Err(RegistryError(
-                    ErrorCode::InvalidState, "Window parent chain contains a non-live entry"));
+                return Result<SdlWindowParentChange>::Err(
+                    Error(ErrorCode::InvalidState, "Window parent chain contains a non-live entry",
+                          duct::ErrorSubsystem::Platform));
             }
             ancestor = ancestorResult.Unwrap().get().parent;
         }
@@ -461,8 +484,9 @@ auto SdlWindowRegistry::BeginRetirement(WindowId id, std::uint64_t timestampNs) 
         if (slot.record.has_value() && slot.record->parent == id &&
             slot.record->lifecycle == SdlWindowLifecycle::Live) {
             return Result<void>::Err(
-                RegistryError(ErrorCode::InvalidState,
-                              "Window cannot begin retirement while it still has a live child"));
+                Error(ErrorCode::InvalidState,
+                      "Window cannot begin retirement while it still has a live child",
+                      duct::ErrorSubsystem::Platform));
         }
     }
 
@@ -471,8 +495,9 @@ auto SdlWindowRegistry::BeginRetirement(WindowId id, std::uint64_t timestampNs) 
         RecordTombstone(record, timestampNs);
     } catch (const std::bad_alloc&) {
         return Result<void>::Err(
-            RegistryError(ErrorCode::PoolExhausted,
-                          "Window retirement could not reserve its stale-event tombstone"));
+            Error(ErrorCode::PoolExhausted,
+                  "Window retirement could not reserve its stale-event tombstone",
+                  duct::ErrorSubsystem::Platform));
     }
     RemoveLiveMappings(record);
     record.lifecycle = SdlWindowLifecycle::Retiring;
@@ -489,13 +514,15 @@ auto SdlWindowRegistry::Release(WindowId id, std::uint64_t timestampNs) -> Resul
     Slot& slot = slotResult.Unwrap().get();
     SdlWindowRegistryRecord& record = *slot.record;
     if (FindFirstChild(id).has_value()) {
-        return Result<void>::Err(RegistryError(
-            ErrorCode::InvalidState,
-            "Window lease cannot be released while child window leases still reference it"));
+        return Result<void>::Err(
+            Error(ErrorCode::InvalidState,
+                  "Window lease cannot be released while child window leases still reference it",
+                  duct::ErrorSubsystem::Platform));
     }
     if (generationDomain_ != nullptr && !generationDomain_->Advance(id.index, id.generation)) {
-        return Result<void>::Err(
-            RegistryError(ErrorCode::InvalidState, "SDL window generation domain advance failed"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "SDL window generation domain advance failed",
+                                       duct::ErrorSubsystem::Platform));
     }
     bool tombstonePreserved = true;
     if (record.lifecycle == SdlWindowLifecycle::Live) {
@@ -520,8 +547,9 @@ auto SdlWindowRegistry::Release(WindowId id, std::uint64_t timestampNs) -> Resul
         ++permanentlyRetiredSlotCount_;
         if (!tombstonePreserved) {
             return Result<void>::Err(
-                RegistryError(ErrorCode::PoolExhausted,
-                              "SDL window released without a tombstone after allocation failure"));
+                Error(ErrorCode::PoolExhausted,
+                      "SDL window released without a tombstone after allocation failure",
+                      duct::ErrorSubsystem::Platform));
         }
         return Result<void>::Ok();
     }
@@ -530,8 +558,9 @@ auto SdlWindowRegistry::Release(WindowId id, std::uint64_t timestampNs) -> Resul
     freeSlots_.push_back(id.index);
     if (!tombstonePreserved) {
         return Result<void>::Err(
-            RegistryError(ErrorCode::PoolExhausted,
-                          "SDL window released without a tombstone after allocation failure"));
+            Error(ErrorCode::PoolExhausted,
+                  "SDL window released without a tombstone after allocation failure",
+                  duct::ErrorSubsystem::Platform));
     }
     return Result<void>::Ok();
 }
@@ -574,8 +603,9 @@ auto SdlWindowRegistry::ClassifyEvent(SDL_WindowID sdlId, std::uint64_t eventTim
 
 auto SdlWindowRegistry::CompleteSuccessfulPoll() -> Result<void> {
     if (pollEpoch_ == std::numeric_limits<std::uint64_t>::max()) {
-        return Result<void>::Err(
-            RegistryError(ErrorCode::PoolExhausted, "SDL window registry poll epoch is exhausted"));
+        return Result<void>::Err(Error(ErrorCode::PoolExhausted,
+                                       "SDL window registry poll epoch is exhausted",
+                                       duct::ErrorSubsystem::Platform));
     }
     ++pollEpoch_;
 
@@ -592,8 +622,9 @@ auto SdlWindowRegistry::CompleteSuccessfulPoll() -> Result<void> {
 auto SdlWindowRegistry::SetGenerationForTesting(WindowId id, std::uint32_t generation)
     -> Result<WindowId> {
     if (generation == 0) {
-        return Result<WindowId>::Err(RegistryError(
-            ErrorCode::InvalidData, "SDL window registry test generation must be non-zero"));
+        return Result<WindowId>::Err(Error(ErrorCode::InvalidData,
+                                           "SDL window registry test generation must be non-zero",
+                                           duct::ErrorSubsystem::Platform));
     }
     auto slotResult = ResolveSlot(id);
     if (slotResult.IsErr()) {

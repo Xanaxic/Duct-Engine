@@ -22,9 +22,7 @@
 
 namespace duct::editor {
 namespace {
-auto ReferenceError(std::string message) -> Error {
-    return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
+
 auto IsContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
     const auto relative = path.lexically_relative(root);
     return !relative.empty() && !relative.is_absolute() &&
@@ -46,13 +44,16 @@ auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<
     const auto count = input.tellg();
     if (!input || count < 0 || count > 512LL * 1024 * 1024)
         return Result<std::vector<std::byte>>::Err(
-            ReferenceError("Reference file is unreadable or exceeds byte limit: " + path.string()));
+            Error(ErrorCode::InvalidState,
+                  "Reference file is unreadable or exceeds byte limit: " + path.string(),
+                  ErrorSubsystem::Editor));
     std::vector<std::byte> bytes(static_cast<std::size_t>(count));
     input.seekg(0);
     input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!input || input.peek() != std::char_traits<char>::eof())
-        return Result<std::vector<std::byte>>::Err(
-            ReferenceError("Reference file changed while reading"));
+        return Result<std::vector<std::byte>>::Err(Error(ErrorCode::InvalidState,
+                                                         "Reference file changed while reading",
+                                                         ErrorSubsystem::Editor));
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 template <class T>
@@ -83,7 +84,8 @@ auto ReferenceFiles(const std::filesystem::path& root, const std::atomic_bool& c
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(root, ec), end;
     if (ec)
-        return Result<std::set<std::filesystem::path>>::Err(ReferenceError(ec.message()));
+        return Result<std::set<std::filesystem::path>>::Err(
+            Error(ErrorCode::InvalidState, ec.message(), ErrorSubsystem::Editor));
     std::size_t count = 0;
     while (it != end) {
         if (cancelled.load())
@@ -91,11 +93,14 @@ auto ReferenceFiles(const std::filesystem::path& root, const std::atomic_bool& c
                 ErrorCode::OperationCancelled, "Reference scan cancelled", ErrorSubsystem::Editor);
         if (++count > 100000)
             return Result<std::set<std::filesystem::path>>::Err(
-                ReferenceError("Reference scan exceeds entry limit"));
+                Error(ErrorCode::InvalidState, "Reference scan exceeds entry limit",
+                      ErrorSubsystem::Editor));
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
-            return Result<std::set<std::filesystem::path>>::Err(ReferenceError(
-                "Reference scan cannot traverse unreadable paths or symbolic links"));
+            return Result<std::set<std::filesystem::path>>::Err(
+                Error(ErrorCode::InvalidState,
+                      "Reference scan cannot traverse unreadable paths or symbolic links",
+                      ErrorSubsystem::Editor));
         const auto path = it->path();
         if (std::filesystem::is_directory(status)) {
             if (path == root / ".git" || path == root / ".duct/trash" ||
@@ -105,11 +110,13 @@ auto ReferenceFiles(const std::filesystem::path& root, const std::atomic_bool& c
             if (path != root / ".duct/assets.lock" && path != root / ".duct/asset-transaction.json")
                 files.insert(path);
         } else
-            return Result<std::set<std::filesystem::path>>::Err(
-                ReferenceError("Reference scan found an unsupported filesystem entry"));
+            return Result<std::set<std::filesystem::path>>::Err(Error(
+                ErrorCode::InvalidState, "Reference scan found an unsupported filesystem entry",
+                ErrorSubsystem::Editor));
         it.increment(ec);
         if (ec)
-            return Result<std::set<std::filesystem::path>>::Err(ReferenceError(ec.message()));
+            return Result<std::set<std::filesystem::path>>::Err(
+                Error(ErrorCode::InvalidState, ec.message(), ErrorSubsystem::Editor));
     }
     return Result<std::set<std::filesystem::path>>::Ok(std::move(files));
 }
@@ -119,15 +126,18 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     -> Result<std::vector<core::AssetId>> {
     if (bytes.size() > 64U * 1024U * 1024U)
         return Result<std::vector<core::AssetId>>::Err(
-            ReferenceError("Scene exceeds reference scan byte limit"));
+            Error(ErrorCode::InvalidState, "Scene exceeds reference scan byte limit",
+                  ErrorSubsystem::Editor));
     core::TypeRegistry registry;
     scene::Serializer serializer(registry);
     ecs::World world;
     scene::World sceneWorld(world);
     DUCT_TRY_ASSIGN(auto loaded, serializer.Load(sceneWorld, bytes));
     if (loaded.HasUnknownComponents())
-        return Result<std::vector<core::AssetId>>::Err(ReferenceError(
-            "Scene contains unknown components; asset references cannot be proven complete"));
+        return Result<std::vector<core::AssetId>>::Err(
+            Error(ErrorCode::InvalidState,
+                  "Scene contains unknown components; asset references cannot be proven complete",
+                  ErrorSubsystem::Editor));
     const std::array supported{
         scene::Transform::StaticTypeHash(), scene::MeshRenderer::StaticTypeHash(),
         scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash()};
@@ -138,7 +148,8 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     });
     if (!complete)
         return Result<std::vector<core::AssetId>>::Err(
-            ReferenceError("Scene component reference inspection is incomplete"));
+            Error(ErrorCode::InvalidState, "Scene component reference inspection is incomplete",
+                  ErrorSubsystem::Editor));
     std::vector<core::AssetId> ids;
     DUCT_TRY(CollectComponentReferences<scene::Transform>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::MeshRenderer>(world, registry, ids));
@@ -185,7 +196,9 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
         if (total > 1024ULL * 1024 * 1024)
-            return Result<void>::Err(ReferenceError("Reference scan exceeds byte limit"));
+            return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                           "Reference scan exceeds byte limit",
+                                           ErrorSubsystem::Editor));
         inspected.emplace(path, core::Sha256(bytes));
         DUCT_TRY_ASSIGN(auto manifest, asset_manifest_io::ParseManifestFromJson(bytes));
         for (const auto& entry : manifest.assets) {
@@ -215,13 +228,17 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                                         ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};
             if (inContent && std::ranges::find(leaves, extension) == leaves.end())
                 return Result<void>::Err(
-                    ReferenceError("Unsupported reference-bearing Content file: " + path.string()));
+                    Error(ErrorCode::InvalidState,
+                          "Unsupported reference-bearing Content file: " + path.string(),
+                          ErrorSubsystem::Editor));
             continue;
         }
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
         if (total > 1024ULL * 1024 * 1024)
-            return Result<void>::Err(ReferenceError("Reference scan exceeds byte limit"));
+            return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                           "Reference scan exceeds byte limit",
+                                           ErrorSubsystem::Editor));
         inspected.emplace(path, core::Sha256(bytes));
         if (sceneFile) {
             DUCT_TRY_ASSIGN(auto ids, InspectSceneAssetReferences(bytes));
@@ -261,17 +278,22 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
     }
     DUCT_TRY_ASSIGN(auto currentFiles, ReferenceFiles(root, cancelled));
     if (files != currentFiles)
-        return Result<void>::Err(ReferenceError("Project files changed during reference scan"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Project files changed during reference scan",
+                                       ErrorSubsystem::Editor));
     for (const auto& [path, expected] : inspected) {
         DUCT_TRY_ASSIGN(auto current, ReadReferenceFile(path));
         if (core::Sha256(current) != expected)
-            return Result<void>::Err(ReferenceError("Reference file changed during inspection"));
+            return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                           "Reference file changed during inspection",
+                                           ErrorSubsystem::Editor));
     }
     if (!referrers.empty()) {
         std::string message = "External references prevent removal:";
         for (const auto& referrer : referrers)
             message += " " + referrer;
-        return Result<void>::Err(ReferenceError(std::move(message)));
+        return Result<void>::Err(
+            Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor));
     }
     return Result<void>::Ok();
 }

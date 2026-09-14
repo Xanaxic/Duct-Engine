@@ -36,10 +36,6 @@ auto MakeHResultError(std::string_view operation, HRESULT nativeCode) -> Error {
                                  .value = static_cast<std::int64_t>(nativeCode)});
 }
 
-auto MakeStateError(std::string message) -> Error {
-    return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Platform);
-}
-
 auto MakeThreadExceptionError(std::string_view prefix, const std::exception* exception) -> Error {
     std::string message(prefix);
     if (exception != nullptr) {
@@ -485,8 +481,10 @@ void ScheduleNextAnimation(NativeStartupWindowState& state, std::uint64_t now,
                                            std::uint64_t monotonicMilliseconds) -> Result<void> {
     if (state.compositor == nullptr || !state.currentSnapshot.has_value() ||
         !state.animation.has_value()) {
-        return Result<void>::Err(MakeStateError(
-            "Startup draw requires live snapshot, animation, and compositor owners"));
+        return Result<void>::Err(
+            Error(ErrorCode::InvalidState,
+                  "Startup draw requires live snapshot, animation, and compositor owners",
+                  ErrorSubsystem::Platform));
     }
     auto frame = state.animation->Sample(monotonicMilliseconds);
     if (frame.IsErr()) {
@@ -537,8 +535,9 @@ void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealStat
 [[nodiscard]] auto RevealStartupWindow(NativeStartupWindowState& state) -> Result<void> {
     if (state.window == nullptr || state.compositor == nullptr ||
         !state.currentSnapshot.has_value()) {
-        return Result<void>::Err(
-            MakeStateError("Startup reveal requires a live native presentation"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup reveal requires a live native presentation",
+                                       ErrorSubsystem::Platform));
     }
     {
         std::scoped_lock lock(state.revealMutex);
@@ -574,7 +573,9 @@ void PublishRevealState(NativeStartupWindowState& state, StartupWindowRevealStat
     }
     if (state.compositor == nullptr || !state.animation.has_value()) {
         return Result<void>::Err(
-            MakeStateError("Startup snapshot arrived without active animation/compositor owners"));
+            Error(ErrorCode::InvalidState,
+                  "Startup snapshot arrived without active animation/compositor owners",
+                  ErrorSubsystem::Platform));
     }
     const std::uint64_t now = GetTickCount64();
     auto animated = state.animation->Update(*latest, now);
@@ -602,8 +603,9 @@ class ScopedDpiReconfiguration final {
     if (state.window == nullptr || state.compositor == nullptr ||
         !state.currentSnapshot.has_value() || !state.animation.has_value() ||
         request.monitor == nullptr || request.dpi == 0) {
-        return Result<void>::Err(
-            MakeStateError("Startup DPI change requires a live native presentation"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup DPI change requires a live native presentation",
+                                       ErrorSubsystem::Platform));
     }
 
     auto resolved = ResolvePhysicalLayout(state.spec, request.workArea, request.dpi);
@@ -618,8 +620,9 @@ class ScopedDpiReconfiguration final {
         currentLayout = state.physicalLayout;
     }
     if (!currentLayout.has_value()) {
-        return Result<void>::Err(
-            MakeStateError("Startup DPI change lost the current physical layout"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup DPI change lost the current physical layout",
+                                       ErrorSubsystem::Platform));
     }
     if (state.monitor == request.monitor && state.currentDpi == request.dpi &&
         *currentLayout == nextLayout) {
@@ -680,8 +683,9 @@ auto ProcessDpiChange(NativeStartupWindowState& state, StartupDpiChangeRequest r
 auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<void> {
     if (state.window == nullptr || state.compositor == nullptr || state.monitor == nullptr ||
         state.currentDpi == 0) {
-        return Result<void>::Err(
-            MakeStateError("Startup completed move requires a live native presentation"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup completed move requires a live native presentation",
+                                       ErrorSubsystem::Platform));
     }
 
     auto selectedMonitor = SelectMonitorForWindow(state.window);
@@ -713,8 +717,9 @@ auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<voi
     const LONG clientWidth = clientBounds.right - clientBounds.left;
     const LONG clientHeight = clientBounds.bottom - clientBounds.top;
     if (clientWidth <= 0 || clientHeight <= 0) {
-        return Result<void>::Err(
-            MakeStateError("Startup completed move observed an empty native client"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup completed move observed an empty native client",
+                                       ErrorSubsystem::Platform));
     }
 
     std::optional<PhysicalLayout> currentLayout;
@@ -723,8 +728,9 @@ auto NormalizeCompletedNativeMove(NativeStartupWindowState& state) -> Result<voi
         currentLayout = state.physicalLayout;
     }
     if (!currentLayout.has_value()) {
-        return Result<void>::Err(
-            MakeStateError("Startup completed move lost the current physical layout"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup completed move lost the current physical layout",
+                                       ErrorSubsystem::Platform));
     }
 
     auto decision = ResolveMovedLayout(
@@ -759,8 +765,10 @@ void ConsumeInjectedDpiChange(NativeStartupWindowState& state) {
         state.pendingInjectedDpiChange.reset();
     }
     if (!injected.has_value() || state.monitor == nullptr) {
-        ClosePresentationForFailure(
-            state, MakeStateError("Startup DPI-change injection lost its native request"));
+        ClosePresentationForFailure(state,
+                                    Error(ErrorCode::InvalidState,
+                                          "Startup DPI-change injection lost its native request",
+                                          ErrorSubsystem::Platform));
         return;
     }
 
@@ -784,7 +792,8 @@ void ConsumeInjectedHitTest(NativeStartupWindowState& state) {
     std::optional<std::int64_t> result;
     std::optional<Error> error;
     if (!request.has_value() || state.window == nullptr) {
-        error = MakeStateError("Startup native hit-test injection lost its request");
+        error = Error(ErrorCode::InvalidState, "Startup native hit-test injection lost its request",
+                      ErrorSubsystem::Platform);
     } else {
         POINT screenPoint{.x = request->clientX, .y = request->clientY};
         if (!ClientToScreen(state.window, &screenPoint)) {
@@ -810,7 +819,9 @@ void ConsumeInjectedCompletedMove(NativeStartupWindowState& state) {
     }
     if (!request.has_value() || state.window == nullptr) {
         ClosePresentationForFailure(
-            state, MakeStateError("Startup completed-move injection lost its native request"));
+            state, Error(ErrorCode::InvalidState,
+                         "Startup completed-move injection lost its native request",
+                         ErrorSubsystem::Platform));
         return;
     }
     if (!SetWindowPos(state.window, nullptr, request->windowLeft, request->windowTop, 0, 0,
@@ -856,14 +867,18 @@ void ConsumeEndDrawRecreateInjection(NativeStartupWindowState& state) {
         state.pendingEndDrawRecreateFailures.reset();
     }
     if (!count.has_value()) {
-        ClosePresentationForFailure(
-            state, MakeStateError("Startup EndDraw recreation injection lost its request"));
+        ClosePresentationForFailure(state,
+                                    Error(ErrorCode::InvalidState,
+                                          "Startup EndDraw recreation injection lost its request",
+                                          ErrorSubsystem::Platform));
         return;
     }
     if (state.compositor == nullptr || !state.currentSnapshot.has_value() ||
         !state.animation.has_value()) {
-        ClosePresentationForFailure(
-            state, MakeStateError("Startup EndDraw recreation injection has no compositor"));
+        ClosePresentationForFailure(state,
+                                    Error(ErrorCode::InvalidState,
+                                          "Startup EndDraw recreation injection has no compositor",
+                                          ErrorSubsystem::Platform));
         return;
     }
     state.compositor->InjectEndDrawRecreateFailuresForTest(*count);

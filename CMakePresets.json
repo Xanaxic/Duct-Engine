@@ -81,6 +81,20 @@
       }
     },
     {
+      "name": "debug-msvc-vcpkg-ninja-asan",
+      "displayName": "Debug with MSVC + local vcpkg using Ninja + AddressSanitizer",
+      "description": "Windows ASan verification preset. Uses its own build tree so the canonical Debug build is unchanged.",
+      "inherits": "debug-msvc-vcpkg-ninja",
+      "binaryDir": "${sourceDir}/build/debug-msvc-asan",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "/fsanitize=address",
+        "CMAKE_CXX_FLAGS_DEBUG": "/Ob0 /Od",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase",
+        "CMAKE_EXE_LINKER_FLAGS": "/fsanitize=address",
+        "CMAKE_EXE_LINKER_FLAGS_DEBUG": "/debug /INCREMENTAL:NO"
+      }
+    },
+    {
       "name": "debug-clangcl-vcpkg",
       "displayName": "Debug with clang-cl + local vcpkg",
       "inherits": "debug-msvc-vcpkg-ninja",
@@ -254,6 +268,16 @@
     {
       "name": "debug-msvc-vcpkg-ninja-gpu",
       "configurePreset": "debug-msvc-vcpkg-ninja-gpu",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "debug-msvc-vcpkg-ninja-asan",
+      "configurePreset": "debug-msvc-vcpkg-ninja-asan",
       "configuration": "Debug",
       "condition": {
         "type": "equals",
@@ -455,6 +479,27 @@
         "exclude": {
           "name": "^duct_bench_.*_NOT_BUILT$",
           "label": "benchmark"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug-msvc-asan",
+      "configurePreset": "debug-msvc-vcpkg-ninja-asan",
+      "configuration": "Debug",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "filter": {
+        "include": {
+          "label": "unit"
+        },
+        "exclude": {
+          "label": "tools"
         }
       },
       "output": {

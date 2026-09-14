@@ -17,10 +17,6 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-[[nodiscard]] auto InvalidImageData(std::string message) -> Error {
-    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Platform);
-}
-
 } // namespace
 
 struct StartupBackgroundImage::Impl final {
@@ -48,8 +44,9 @@ struct StartupBackgroundImage::Impl final {
         }
         if (!IsEqualGUID(containerFormat, GUID_ContainerFormatPng) &&
             !IsEqualGUID(containerFormat, GUID_ContainerFormatJpeg)) {
-            return Result<void>::Err(
-                InvalidImageData("Startup background must be a WIC PNG or JPEG container"));
+            return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                           "Startup background must be a WIC PNG or JPEG container",
+                                           ErrorSubsystem::Platform));
         }
 
         UINT frameCount = 0;
@@ -58,8 +55,9 @@ struct StartupBackgroundImage::Impl final {
             return Result<void>::Err(MakeHResultError("IWICBitmapDecoder::GetFrameCount", result));
         }
         if (frameCount == 0) {
-            return Result<void>::Err(
-                InvalidImageData("Startup background contains no image frame"));
+            return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                           "Startup background contains no image frame",
+                                           ErrorSubsystem::Platform));
         }
 
         ComPtr<IWICBitmapFrameDecode> frame;
@@ -76,8 +74,10 @@ struct StartupBackgroundImage::Impl final {
         }
         if (width != selectedVariant.expectedPixels.width ||
             height != selectedVariant.expectedPixels.height) {
-            return Result<void>::Err(InvalidImageData(
-                "Decoded startup background dimensions do not match selected density metadata"));
+            return Result<void>::Err(Error(
+                ErrorCode::InvalidData,
+                "Decoded startup background dimensions do not match selected density metadata",
+                ErrorSubsystem::Platform));
         }
 
         ComPtr<IWICFormatConverter> converter;

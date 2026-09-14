@@ -18,10 +18,6 @@ namespace {
 constexpr std::size_t kMaxInputBytes = 512U * 1024U * 1024U;
 constexpr std::size_t kMaxPackageFiles = 4096;
 
-auto PackageError(std::string message) -> Error {
-    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Tooling);
-}
-
 auto CheckCancellation(const std::atomic_bool& cancelled) -> Result<void> {
     if (cancelled.load())
         return Result<void>::Err(ErrorCode::OperationCancelled, "Asset import cancelled",
@@ -34,13 +30,15 @@ auto ReadInput(const std::filesystem::path& path) -> Result<std::vector<std::byt
     const auto count = input.tellg();
     if (!input || count < 0 || static_cast<std::uintmax_t>(count) > kMaxInputBytes)
         return Result<std::vector<std::byte>>::Err(
-            PackageError("Cannot read bounded asset input: " + path.string()));
+            Error(ErrorCode::InvalidData, "Cannot read bounded asset input: " + path.string(),
+                  ErrorSubsystem::Tooling));
     std::vector<std::byte> bytes(static_cast<std::size_t>(count));
     input.seekg(0);
     input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!input || input.peek() != std::char_traits<char>::eof())
         return Result<std::vector<std::byte>>::Err(
-            PackageError("Asset input changed while reading: " + path.string()));
+            Error(ErrorCode::InvalidData, "Asset input changed while reading: " + path.string(),
+                  ErrorSubsystem::Tooling));
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
@@ -52,7 +50,9 @@ auto CaptureSourcePackage(const std::filesystem::path& source, const std::filesy
     std::error_code ec;
     const auto absolute = std::filesystem::canonical(source, ec);
     if (ec)
-        return Result<SourcePackage>::Err(PackageError("Source is unavailable: " + ec.message()));
+        return Result<SourcePackage>::Err(Error(ErrorCode::InvalidData,
+                                                "Source is unavailable: " + ec.message(),
+                                                ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto rootBytes, ReadInput(absolute));
     SourcePackage package;
     package.stagedInput = staging / absolute.filename();
@@ -72,18 +72,23 @@ auto CaptureSourcePackage(const std::filesystem::path& source, const std::filesy
             dependencies.emplace(std::move(key), std::move(path));
         }
         if (dependencies.size() >= kMaxPackageFiles)
-            return Result<SourcePackage>::Err(PackageError("Asset package has too many inputs"));
+            return Result<SourcePackage>::Err(Error(ErrorCode::InvalidData,
+                                                    "Asset package has too many inputs",
+                                                    ErrorSubsystem::Tooling));
         package.materialNames = std::move(description.materialNames);
         std::size_t total = package.files.front().bytes.size();
         for (const auto& [key, path] : dependencies) {
             DUCT_TRY(CheckCancellation(cancelled));
             if (path == absolute)
-                return Result<SourcePackage>::Err(
-                    PackageError("Asset source cannot depend on itself"));
+                return Result<SourcePackage>::Err(Error(ErrorCode::InvalidData,
+                                                        "Asset source cannot depend on itself",
+                                                        ErrorSubsystem::Tooling));
             DUCT_TRY_ASSIGN(auto bytes, ReadInput(path));
             total += bytes.size();
             if (total > 2ULL * kMaxInputBytes)
-                return Result<SourcePackage>::Err(PackageError("Asset package exceeds byte limit"));
+                return Result<SourcePackage>::Err(Error(ErrorCode::InvalidData,
+                                                        "Asset package exceeds byte limit",
+                                                        ErrorSubsystem::Tooling));
             DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(key));
             package.files.push_back({path, std::move(relative), std::move(bytes)});
         }
@@ -113,8 +118,10 @@ auto ValidateSourcePackage(const SourcePackage& package, const std::atomic_bool&
         DUCT_TRY(CheckCancellation(cancelled));
         DUCT_TRY_ASSIGN(auto current, ReadInput(file.sourcePath));
         if (current != file.bytes)
-            return Result<void>::Err(PackageError(
-                "Asset source package changed before publication: " + file.sourcePath.string()));
+            return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                           "Asset source package changed before publication: " +
+                                               file.sourcePath.string(),
+                                           ErrorSubsystem::Tooling));
     }
     return Result<void>::Ok();
 }

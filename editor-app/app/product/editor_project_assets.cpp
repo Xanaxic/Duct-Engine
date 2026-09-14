@@ -916,12 +916,12 @@ auto ProjectAssets::Poll() -> Result<void> {
     sceneMutationBlocked_ = false;
     auto waited = jobs_->Wait(counter_);
     counter_ = {};
-    if (!project_ || operation->epoch != epoch_ || operation->cancelled.load()) {
-        return Result<void>::Ok();
-    }
     if (waited.IsErr()) {
         diagnostic_ = std::string(waited.GetError().Message());
         return Result<void>::Err(std::move(waited).TakeError());
+    }
+    if (!project_ || operation->epoch != epoch_ || operation->cancelled.load()) {
+        return Result<void>::Ok();
     }
     std::scoped_lock lock(operation->mutex);
     if (operation->previewRequestId != 0) {

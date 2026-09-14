@@ -20,11 +20,6 @@ inline constexpr std::uint64_t kDesignGridHeight = 9;
 inline constexpr std::uint64_t kSafeMarginDip = 32;
 inline constexpr std::uint64_t kMaximumDesignGridQ = 200;
 
-template <typename Value>
-[[nodiscard]] auto LayoutError(ErrorCode code, std::string message) -> Result<Value> {
-    return Result<Value>::Err(code, std::move(message), ErrorSubsystem::Platform);
-}
-
 [[nodiscard]] auto RoundDpiScaled(std::uint64_t designValue, std::uint32_t dpi) noexcept
     -> std::uint64_t {
     return (designValue * static_cast<std::uint64_t>(dpi) + (kDefaultDpi / 2U)) / kDefaultDpi;
@@ -36,24 +31,27 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std
     -> Result<PhysicalLayout> {
     DUCT_TRY(ValidateSplashSpec(spec));
     if (dpi == 0) {
-        return LayoutError<PhysicalLayout>(ErrorCode::InvalidData,
-                                           "Startup monitor DPI must be non-zero");
+        return Result<PhysicalLayout>::Err(ErrorCode::InvalidData,
+                                           "Startup monitor DPI must be non-zero",
+                                           ErrorSubsystem::Platform);
     }
 
     const std::int64_t workWidth = static_cast<std::int64_t>(workArea.right) - workArea.left;
     const std::int64_t workHeight = static_cast<std::int64_t>(workArea.bottom) - workArea.top;
     if (workWidth <= 0 || workHeight <= 0) {
-        return LayoutError<PhysicalLayout>(
-            ErrorCode::InvalidData, "Startup monitor work area must have positive physical extent");
+        return Result<PhysicalLayout>::Err(
+            ErrorCode::InvalidData, "Startup monitor work area must have positive physical extent",
+            ErrorSubsystem::Platform);
     }
 
     const std::uint64_t margin = RoundDpiScaled(kSafeMarginDip, dpi);
     const std::int64_t availableWidth = workWidth - static_cast<std::int64_t>(margin * 2U);
     const std::int64_t availableHeight = workHeight - static_cast<std::int64_t>(margin * 2U);
     if (availableWidth <= 0 || availableHeight <= 0) {
-        return LayoutError<PhysicalLayout>(
+        return Result<PhysicalLayout>::Err(
             ErrorCode::PlatformFailure,
-            "Startup monitor work area cannot fit the required DPI-scaled safety margin");
+            "Startup monitor work area cannot fit the required DPI-scaled safety margin",
+            ErrorSubsystem::Platform);
     }
 
     const std::uint64_t preferredQ = RoundDpiScaled(kBaseDesignGridQ, dpi);
@@ -65,9 +63,10 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std
                                           (7U * static_cast<std::uint64_t>(workHeight)) / 90U);
     const std::uint64_t q = std::min({preferredQ, fitQ, smallQ, kMaximumDesignGridQ});
     if (fitQ == 0 || q == 0) {
-        return LayoutError<PhysicalLayout>(
+        return Result<PhysicalLayout>::Err(
             ErrorCode::PlatformFailure,
-            "Startup monitor work area cannot fit a non-empty 16:9 presentation");
+            "Startup monitor work area cannot fit a non-empty 16:9 presentation",
+            ErrorSubsystem::Platform);
     }
 
     const std::uint64_t requiredScalePercent =
@@ -78,9 +77,10 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std
             return static_cast<std::uint64_t>(variant.scalePercent) >= requiredScalePercent;
         });
     if (selected == spec.assets.backgrounds.end()) {
-        return LayoutError<PhysicalLayout>(
+        return Result<PhysicalLayout>::Err(
             ErrorCode::InvalidData,
-            "Startup background catalog has no tier large enough for the physical client size");
+            "Startup background catalog has no tier large enough for the physical client size",
+            ErrorSubsystem::Platform);
     }
 
     const std::uint64_t clientWidth = kDesignGridWidth * q;
@@ -89,9 +89,10 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std
         clientHeight > selected->expectedPixels.height ||
         clientWidth > std::numeric_limits<std::uint32_t>::max() ||
         clientHeight > std::numeric_limits<std::uint32_t>::max()) {
-        return LayoutError<PhysicalLayout>(
+        return Result<PhysicalLayout>::Err(
             ErrorCode::InvalidData,
-            "Selected startup background tier cannot cover the resolved physical client size");
+            "Selected startup background tier cannot cover the resolved physical client size",
+            ErrorSubsystem::Platform);
     }
 
     const std::int64_t windowLeft = static_cast<std::int64_t>(workArea.left) +
@@ -102,9 +103,10 @@ auto ResolvePhysicalLayout(const SplashSpec& spec, MonitorWorkArea workArea, std
         windowLeft > std::numeric_limits<std::int32_t>::max() ||
         windowTop < std::numeric_limits<std::int32_t>::min() ||
         windowTop > std::numeric_limits<std::int32_t>::max()) {
-        return LayoutError<PhysicalLayout>(
+        return Result<PhysicalLayout>::Err(
             ErrorCode::PlatformFailure,
-            "Resolved startup window origin is outside the physical desktop coordinate range");
+            "Resolved startup window origin is outside the physical desktop coordinate range",
+            ErrorSubsystem::Platform);
     }
 
     return Result<PhysicalLayout>::Ok(PhysicalLayout{
@@ -160,13 +162,15 @@ auto ResolveMovedLayout(const PhysicalLayout& currentLayout,
     if (currentLayout.clientSize.width == 0 || currentLayout.clientSize.height == 0 ||
         targetPolicyLayout.clientSize.width == 0 || targetPolicyLayout.clientSize.height == 0 ||
         currentLayout.designScaleGridQ == 0 || targetPolicyLayout.designScaleGridQ == 0) {
-        return LayoutError<MovedLayoutDecision>(
-            ErrorCode::InvalidData, "Startup move layout decision received an invalid policy");
+        return Result<MovedLayoutDecision>::Err(
+            ErrorCode::InvalidData, "Startup move layout decision received an invalid policy",
+            ErrorSubsystem::Platform);
     }
     if (nativeClientSize != currentLayout.clientSize) {
-        return LayoutError<MovedLayoutDecision>(
+        return Result<MovedLayoutDecision>::Err(
             ErrorCode::InvalidState,
-            "Native startup move changed the fixed presentation client size");
+            "Native startup move changed the fixed presentation client size",
+            ErrorSubsystem::Platform);
     }
 
     const bool sizingPolicyUnchanged =

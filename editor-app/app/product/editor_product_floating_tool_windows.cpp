@@ -24,16 +24,14 @@
 namespace duct::editor {
 namespace {
 
-template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ResolveFloatingTitle(const workspace::Layout& layout,
                                         const FrozenPaneRegistry& registry, workspace::NodeId root)
     -> Result<std::string> {
     const auto node = std::ranges::find(layout.nodes.Nodes(), root, &workspace::Node::id);
     if (node == layout.nodes.Nodes().end()) {
-        return InvalidState<std::string>("Floating Tool Window root is missing");
+        return Result<std::string>::Err(ErrorCode::InvalidState,
+                                        "Floating Tool Window root is missing",
+                                        ErrorSubsystem::Editor);
     }
     if (const auto* group = std::get_if<workspace::PaneGroup>(&node->content)) {
         DUCT_TRY_ASSIGN(auto descriptor, registry.Find(group->activePane));
@@ -41,7 +39,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     }
     const auto* split = std::get_if<workspace::BinarySplit>(&node->content);
     if (split == nullptr) {
-        return InvalidState<std::string>("Floating Tool Window cannot contain a Viewport");
+        return Result<std::string>::Err(ErrorCode::InvalidState,
+                                        "Floating Tool Window cannot contain a Viewport",
+                                        ErrorSubsystem::Editor);
     }
     return ResolveFloatingTitle(layout, registry, split->first);
 }
@@ -52,7 +52,9 @@ template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Re
     const auto found =
         std::ranges::find(geometry.nodeSizeContracts, root, &workspace::NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
-        return InvalidState<dgui::Vec2>("Floating Tool Window size contract is missing");
+        return Result<dgui::Vec2>::Err(ErrorCode::InvalidState,
+                                       "Floating Tool Window size contract is missing",
+                                       ErrorSubsystem::Editor);
     }
     return Result<dgui::Vec2>::Ok({
         .x = found->contract.emergencyMinimum.width,
@@ -240,13 +242,17 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
                                   FloatingToolWindowFrame& frame) -> Result<void> {
     auto* runtime = Find(acceptedRoot.windowId);
     if (runtime == nullptr) {
-        return InvalidState<void>("Floating Tool Window runtime identity is missing");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Floating Tool Window runtime identity is missing",
+                                 ErrorSubsystem::Editor);
     }
     auto presentationRoot =
         std::ranges::find(frame.presentation.layout.floatingRoots, acceptedRoot.windowId,
                           &workspace::FloatingRoot::windowId);
     if (presentationRoot == frame.presentation.layout.floatingRoots.end()) {
-        return InvalidState<void>("Floating Tool Window presentation root is missing");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Floating Tool Window presentation root is missing",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto title, ResolveFloatingTitle(frame.presentation.layout, frame.paneRegistry,
                                                      presentationRoot->root));

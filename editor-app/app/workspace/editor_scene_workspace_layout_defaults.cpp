@@ -12,11 +12,6 @@ namespace duct::editor {
 
 namespace {
 
-template <typename Value>
-[[nodiscard]] auto InvalidDefaultLayout(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto MaximumWidth(const workspace::LogicalExtent& first,
                                 const workspace::LogicalExtent& second) noexcept -> float {
     return std::max(first.width, second.width);
@@ -44,9 +39,11 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
         !workspace::IsValidLogicalExtent(metrics.viewportUsableMinimum) ||
         !workspace::IsValidLogicalExtent(metrics.toolStationUsableMinimum) ||
         !std::isfinite(metrics.splitterThickness) || metrics.splitterThickness < 0.0F) {
-        return InvalidDefaultLayout<SceneWorkspaceDefaultLayout>(
+        return Result<SceneWorkspaceDefaultLayout>::Err(
+            ErrorCode::InvalidData,
             "Scene workspace default layout requires finite positive extents and a non-negative "
-            "splitter thickness");
+            "splitter thickness",
+            ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto hierarchyDescriptor, paneRegistry.Find(paneKeys.hierarchy));
@@ -69,8 +66,10 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
     const float panelColumnUsableWidth =
         MaximumWidth(hierarchySize.usableMinimum, inspectorSize.usableMinimum);
     if (availableWidth < mainWorkAreaUsableWidth + panelColumnUsableWidth) {
-        return InvalidDefaultLayout<SceneWorkspaceDefaultLayout>(
-            "Scene workspace width cannot satisfy the default layout usable minimums");
+        return Result<SceneWorkspaceDefaultLayout>::Err(
+            ErrorCode::InvalidData,
+            "Scene workspace width cannot satisfy the default layout usable minimums",
+            ErrorSubsystem::Editor);
     }
     const float panelColumnIdealWidth = MaximumWidth(hierarchySize.ideal, inspectorSize.ideal);
     const float panelColumnWidth = std::clamp(panelColumnIdealWidth, panelColumnUsableWidth,
@@ -82,8 +81,10 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
     const float bottomStripUsableHeight = MaximumHeight(
         assetBrowserSize.usableMinimum, consoleSize.usableMinimum, outputSize.usableMinimum);
     if (availableHeight < mainWorkAreaTopUsableHeight + bottomStripUsableHeight) {
-        return InvalidDefaultLayout<SceneWorkspaceDefaultLayout>(
-            "Scene workspace height cannot satisfy the main work area usable minimums");
+        return Result<SceneWorkspaceDefaultLayout>::Err(
+            ErrorCode::InvalidData,
+            "Scene workspace height cannot satisfy the main work area usable minimums",
+            ErrorSubsystem::Editor);
     }
     const float bottomStripIdealHeight =
         MaximumHeight(assetBrowserSize.ideal, consoleSize.ideal, outputSize.ideal);
@@ -94,8 +95,10 @@ auto BuildDefaultSceneWorkspaceLayout(const FrozenPaneRegistry& paneRegistry,
     const float panelColumnUsableHeight =
         hierarchySize.usableMinimum.height + inspectorSize.usableMinimum.height;
     if (panelColumnAvailableHeight < panelColumnUsableHeight) {
-        return InvalidDefaultLayout<SceneWorkspaceDefaultLayout>(
-            "Scene workspace height cannot satisfy the panel column usable minimums");
+        return Result<SceneWorkspaceDefaultLayout>::Err(
+            ErrorCode::InvalidData,
+            "Scene workspace height cannot satisfy the panel column usable minimums",
+            ErrorSubsystem::Editor);
     }
     const float panelIdealHeight = hierarchySize.ideal.height + inspectorSize.ideal.height;
     const float preferredHierarchyHeight =

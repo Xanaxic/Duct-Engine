@@ -26,10 +26,6 @@ namespace {
 
 constexpr std::uint32_t kMainThreadIndex = 0;
 
-auto MakeLifecycleError(ErrorCode code, const char* message) -> Result<void> {
-    return Result<void>::Err(code, message, duct::ErrorSubsystem::Jobs);
-}
-
 auto MakeJobFailureMessage(std::string_view prefix, std::exception_ptr failure) -> std::string {
     std::ostringstream stream;
     stream << prefix;
@@ -332,6 +328,8 @@ class JobSystem::Impl {
     void RecycleSlotUnlocked(std::size_t slotIndex);
     void MarkInlineCompletedUnlocked(std::size_t slotIndex, std::uint32_t generation,
                                      std::exception_ptr failure);
+    auto ConsumeCompletedSlotUnlocked(std::size_t slotIndex, std::exception_ptr failure)
+        -> Result<void>;
     [[nodiscard]] auto CountIncompleteSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto CountFailedSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto FindFailedOwnerThreadJobUnlocked() const -> std::exception_ptr;
@@ -363,8 +361,8 @@ class JobSystem::Impl {
 auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
     std::lock_guard lock(mutex_);
     if (state_ == LifecycleState::Running || state_ == LifecycleState::ShuttingDown) {
-        return MakeLifecycleError(ErrorCode::JobSystemAlreadyInitialized,
-                                  "JobSystem is already initialized");
+        return Result<void>::Err(ErrorCode::JobSystemAlreadyInitialized,
+                                 "JobSystem is already initialized", duct::ErrorSubsystem::Jobs);
     }
 
     slots_.clear();
@@ -453,8 +451,9 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
         }
 
         if (schedulerInitialized_ && !IsOwnerThreadUnlocked()) {
-            return MakeLifecycleError(ErrorCode::JobWaitFailed,
-                                      "JobSystem shutdown must be called from the owning thread");
+            return Result<void>::Err(ErrorCode::JobWaitFailed,
+                                     "JobSystem shutdown must be called from the owning thread",
+                                     duct::ErrorSubsystem::Jobs);
         }
 
         state_ = LifecycleState::ShuttingDown;
@@ -573,6 +572,13 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
                 "mode",
                 duct::ErrorSubsystem::Jobs);
         }
+        if (schedulerInitialized_ && !desc.mainThreadOnly &&
+            scheduler_.GetThreadNum() == enki::NO_THREAD_NUM) {
+            return Result<JobCounter>::Err(
+                ErrorCode::JobSubmitFailed,
+                "Regular jobs require submission from the owning thread or a JobSystem worker",
+                duct::ErrorSubsystem::Jobs);
+        }
 
         slotIndex = AcquireSlotUnlocked();
         auto& slot = slots_[slotIndex];
@@ -682,6 +688,12 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
                                            "JobSystem is shutting down and rejects new jobs",
                                            duct::ErrorSubsystem::Jobs);
         }
+        if (schedulerInitialized_ && scheduler_.GetThreadNum() == enki::NO_THREAD_NUM) {
+            return Result<JobCounter>::Err(
+                ErrorCode::JobSubmitFailed,
+                "ParallelFor requires submission from the owning thread or a JobSystem worker",
+                duct::ErrorSubsystem::Jobs);
+        }
 
         slotIndex = AcquireSlotUnlocked();
         auto& slot = slots_[slotIndex];
@@ -757,17 +769,19 @@ auto JobSystem::Impl::PumpMainThreadJobs() -> Result<void> {
     {
         std::lock_guard lock(mutex_);
         if (state_ == LifecycleState::Uninitialized) {
-            return MakeLifecycleError(ErrorCode::JobSystemNotInitialized,
-                                      "JobSystem must be initialized before PumpMainThreadJobs");
+            return Result<void>::Err(ErrorCode::JobSystemNotInitialized,
+                                     "JobSystem must be initialized before PumpMainThreadJobs",
+                                     duct::ErrorSubsystem::Jobs);
         }
         if (state_ != LifecycleState::Running) {
-            return MakeLifecycleError(
-                ErrorCode::JobSystemShuttingDown,
-                "JobSystem is shutting down and cannot pump main-thread jobs");
+            return Result<void>::Err(ErrorCode::JobSystemShuttingDown,
+                                     "JobSystem is shutting down and cannot pump main-thread jobs",
+                                     duct::ErrorSubsystem::Jobs);
         }
         if (!IsOwnerThreadUnlocked()) {
-            return MakeLifecycleError(ErrorCode::JobWaitFailed,
-                                      "Only the owning thread may pump main-thread jobs");
+            return Result<void>::Err(ErrorCode::JobWaitFailed,
+                                     "Only the owning thread may pump main-thread jobs",
+                                     duct::ErrorSubsystem::Jobs);
         }
 
         schedulerUse = BeginSchedulerUseUnlocked();
@@ -797,7 +811,6 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
     }
 
     std::shared_ptr<TaskRecord> task;
-    std::exception_ptr failure;
     bool waitOnOwnerThread = false;
     bool shouldPumpPinned = false;
     ActiveWait activeWait;
@@ -814,14 +827,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             return Result<void>::Ok();
         }
         if (slot->inlineComplete) {
-            failure = slot->failure;
-            RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
-            if (failure != nullptr) {
-                return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure),
-                                         duct::ErrorSubsystem::Jobs);
-            }
-            return Result<void>::Ok();
+            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
+                                                slot->failure);
         }
         if (slot->task == nullptr) {
             return Result<void>::Err(ErrorCode::JobWaitFailed,
@@ -829,14 +836,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
                                      duct::ErrorSubsystem::Jobs);
         }
         if (slot->task->IsComplete()) {
-            failure = slot->failure;
-            RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
-            if (failure != nullptr) {
-                return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure),
-                                         duct::ErrorSubsystem::Jobs);
-            }
-            return Result<void>::Ok();
+            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
+                                                slot->failure);
         }
         if (state_ == LifecycleState::ShuttingDown) {
             return Result<void>::Err(ErrorCode::JobSystemShuttingDown,
@@ -884,14 +885,8 @@ auto JobSystem::Impl::Wait(const JobCounter& counter) -> Result<void> {
             return Result<void>::Ok();
         }
         if (slot->inlineComplete || (slot->task != nullptr && slot->task->IsComplete())) {
-            failure = slot->failure;
-            RecycleSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter));
-            if (failure != nullptr) {
-                return Result<void>::Err(ErrorCode::JobExecutionFailed,
-                                         MakeJobFailureMessage("Job body failed", failure),
-                                         duct::ErrorSubsystem::Jobs);
-            }
-            return Result<void>::Ok();
+            return ConsumeCompletedSlotUnlocked(detail::JobCounterAccess::SlotIndex(counter),
+                                                slot->failure);
         }
     }
 
@@ -1037,6 +1032,17 @@ void JobSystem::Impl::MarkInlineCompletedUnlocked(std::size_t slotIndex, std::ui
     slot.inlineComplete = true;
     slot.failure = failure;
     slot.task.reset();
+}
+
+auto JobSystem::Impl::ConsumeCompletedSlotUnlocked(std::size_t slotIndex,
+                                                   std::exception_ptr failure) -> Result<void> {
+    RecycleSlotUnlocked(slotIndex);
+    if (failure != nullptr) {
+        return Result<void>::Err(ErrorCode::JobExecutionFailed,
+                                 MakeJobFailureMessage("Job body failed", failure),
+                                 duct::ErrorSubsystem::Jobs);
+    }
+    return Result<void>::Ok();
 }
 
 void JobSystem::Impl::MarkTaskFailed(TaskRecord* task, std::exception_ptr failure) {

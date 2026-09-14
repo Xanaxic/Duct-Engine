@@ -43,10 +43,6 @@ constexpr std::uint8_t kDisabledDockTargetAlpha = 140;
 constexpr float kBottomStripControlRounding = 3.0F;
 constexpr float kBottomStripControlIconCanvas = 16.0F;
 
-template <typename T> [[nodiscard]] auto CompositionError(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ToDguiRect(const LogicalRect& rect) noexcept -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
@@ -258,7 +254,9 @@ struct ResolvedPaneTab {
 [[nodiscard]] auto DrawPaneGroup(CompositionContext& context, NodeId nodeId, const PaneGroup& group,
                                  const LogicalRect& groupRect) -> Result<void> {
     if (group.tabs.empty()) {
-        return CompositionError<void>("Workspace Pane group requires at least one Pane tab");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace Pane group requires at least one Pane tab",
+                                 ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(auto resolvedTabs, ResolvePaneTabs(context, nodeId, group));
@@ -282,7 +280,9 @@ struct ResolvedPaneTab {
         });
     }
     if (activeDescriptor == nullptr) {
-        return CompositionError<void>("Workspace Pane group has no active Pane descriptor");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace Pane group has no active Pane descriptor",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(const auto tabStyle, editor_widgets::ResolvePaneTabStyle(context.dguiContext));
     DUCT_TRY_ASSIGN(const bool nodeInBottomStrip,
@@ -290,12 +290,16 @@ struct ResolvedPaneTab {
     const bool collapsedBottomStripGroup =
         BottomStripIsCollapsed(context.desc.acceptedState) && nodeInBottomStrip;
     if (!collapsedBottomStripGroup && groupRect.height <= tabStyle.tabHeight) {
-        return CompositionError<void>(
-            "Workspace Pane group requires room below the strip for Pane content");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Workspace Pane group requires room below the strip for Pane content",
+            ErrorSubsystem::Editor);
     }
     if (collapsedBottomStripGroup && groupRect.height < tabStyle.tabHeight) {
-        return CompositionError<void>(
-            "Collapsed Bottom Strip requires a Tab-row height for each visible group");
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Collapsed Bottom Strip requires a Tab-row height for each visible group",
+            ErrorSubsystem::Editor);
     }
     if (!collapsedBottomStripGroup) {
         const float joinOverlap =
@@ -330,7 +334,9 @@ struct ResolvedPaneTab {
         if (gesture->sourcePaneGroup == nodeId) {
             const auto source = std::ranges::find(group.tabs, gesture->pane);
             if (source == group.tabs.end()) {
-                return CompositionError<void>("Pane Tab gesture source is not in its source group");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Pane Tab gesture source is not in its source group",
+                                         ErrorSubsystem::Editor);
             }
             gestureSourceIndex = static_cast<std::size_t>(source - group.tabs.begin());
             if (gesture->state == GestureState::Dragging) {
@@ -441,7 +447,9 @@ struct ResolvedPaneTab {
     if (tabStrip.pressedTabIndex.has_value()) {
         const std::size_t index = *tabStrip.pressedTabIndex;
         if (index >= group.tabs.size()) {
-            return CompositionError<void>("Pane Tab strip returned an invalid item index");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Pane Tab strip returned an invalid item index",
+                                     ErrorSubsystem::Editor);
         }
         const auto& pane = group.tabs[index];
         const auto& descriptor = *resolvedTabs[index].descriptor;
@@ -526,8 +534,9 @@ struct ResolvedPaneTab {
     const auto* node = FindNode(context.desc.acceptedState.layout, nodeId);
     const auto* geometry = FindNodeGeometry(context.desc.geometry, nodeId);
     if (node == nullptr || geometry == nullptr || !IsFiniteNonEmptyRect(geometry->rect)) {
-        return CompositionError<void>(
-            "Workspace composition requires solved geometry for each node");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace composition requires solved geometry for each node",
+                                 ErrorSubsystem::Editor);
     }
     if (std::holds_alternative<ViewportLeaf>(node->content)) {
         return Result<void>::Ok();
@@ -537,7 +546,8 @@ struct ResolvedPaneTab {
     }
     const auto* split = std::get_if<BinarySplit>(&node->content);
     if (split == nullptr) {
-        return CompositionError<void>("Workspace node content is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData, "Workspace node content is invalid",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY(DrawNode(context, split->first));
     return DrawNode(context, split->second);
@@ -600,17 +610,21 @@ struct ResolvedPaneTab {
             continue;
         }
         if (!IsFiniteNonEmptyRect(splitter.rect)) {
-            return CompositionError<void>("Workspace splitter geometry is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace splitter geometry is invalid",
+                                     ErrorSubsystem::Editor);
         }
         const auto* node = FindNode(context.desc.acceptedState.layout, splitter.splitNodeId);
         const auto* split = node == nullptr ? nullptr : std::get_if<BinarySplit>(&node->content);
         if (split == nullptr) {
-            return CompositionError<void>(
-                "Workspace splitter geometry must identify a binary split");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace splitter geometry must identify a binary split",
+                                     ErrorSubsystem::Editor);
         }
         const bool isLeftRight = split->axis == SplitAxis::LeftRight;
         if (!isLeftRight && split->axis != SplitAxis::TopBottom) {
-            return CompositionError<void>("Workspace splitter axis is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData, "Workspace splitter axis is invalid",
+                                     ErrorSubsystem::Editor);
         }
         const auto rect = ToDguiRect(splitter.rect);
         const std::string splitterId =
@@ -630,10 +644,14 @@ struct ResolvedPaneTab {
     if (context.desc.productShell) {
         for (const auto& splitter : context.desc.geometry.shellSplitters) {
             if (!IsFiniteNonEmptyRect(splitter.rect)) {
-                return CompositionError<void>("Workspace shell splitter geometry is invalid");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Workspace shell splitter geometry is invalid",
+                                         ErrorSubsystem::Editor);
             }
             if (!IsShellSplitter(splitter.splitter)) {
-                return CompositionError<void>("Workspace shell splitter identity is invalid");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Workspace shell splitter identity is invalid",
+                                         ErrorSubsystem::Editor);
             }
             const bool isLeftRight = splitter.splitter != ShellSplitter::BottomStrip;
             const bool collapsedBottomStrip =
@@ -744,7 +762,9 @@ struct ResolvedPaneTab {
 
     for (const auto& target : *dockTargets) {
         if (!IsFiniteNonEmptyRect(target.visibleRect)) {
-            return CompositionError<void>("Workspace dock target geometry is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace dock target geometry is invalid",
+                                     ErrorSubsystem::Editor);
         }
         const bool highlighted = target.enabled && highlightedTarget->has_value() &&
                                  **highlightedTarget == target.target;
@@ -769,7 +789,9 @@ struct ResolvedPaneTab {
                 context.foregroundCanvas.AddRect(inner.min, inner.max, glyph, 0.0F, innerBorder));
             const auto placement = DockPlacement(target.target);
             if (!placement.has_value()) {
-                return CompositionError<void>("Workspace dock target placement is invalid");
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Workspace dock target placement is invalid",
+                                         ErrorSubsystem::Editor);
             }
             DUCT_TRY(DrawDockDirectionBar(context.foregroundCanvas, inner, *placement, glyph, bar));
         }
@@ -804,7 +826,9 @@ struct ResolvedPaneTab {
 
     for (const auto& target : gesture->targets) {
         if (!IsFiniteNonEmptyRect(target.visibleRect)) {
-            return CompositionError<void>("Bottom Strip coverage target geometry is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Bottom Strip coverage target geometry is invalid",
+                                     ErrorSubsystem::Editor);
         }
         const bool highlighted = target.enabled && gesture->highlightedCoverage == target.coverage;
         const auto borderColor = target.enabled ? (highlighted ? accent : idleBorder) : disabled;
@@ -845,7 +869,9 @@ struct BottomStripControlVisual {
                                           const dgui::InteractionResult& interaction,
                                           const BottomStripControlVisual& visual) -> Result<void> {
     if (visual.rect.Width() <= 0.0F || visual.rect.Height() <= 0.0F) {
-        return CompositionError<void>("Bottom Strip control requires a positive Tab-row rectangle");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Bottom Strip control requires a positive Tab-row rectangle",
+                                 ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(const auto raisedHover,
@@ -978,17 +1004,22 @@ struct BottomStripControlVisual {
     const auto fill = dgui::WithAlpha(accent, kDockPreviewFillAlpha);
 
     if (!IsFiniteNonEmptyRect(preview->incomingRect)) {
-        return CompositionError<void>("Workspace dock preview incoming rectangle is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace dock preview incoming rectangle is invalid",
+                                 ErrorSubsystem::Editor);
     }
     if (!IsFiniteNonEmptyRect(preview->affectedRect)) {
-        return CompositionError<void>("Workspace dock preview affected rectangle is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace dock preview affected rectangle is invalid",
+                                 ErrorSubsystem::Editor);
     }
     const auto incoming = ToDguiRect(preview->incomingRect);
     DUCT_TRY(context.foregroundCanvas.AddRectFilled(incoming.min, incoming.max, fill));
     if (preview->bottomStripRect.has_value()) {
         if (!IsFiniteNonEmptyRect(*preview->bottomStripRect)) {
-            return CompositionError<void>(
-                "Workspace dock preview Bottom Strip rectangle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace dock preview Bottom Strip rectangle is invalid",
+                                     ErrorSubsystem::Editor);
         }
         const auto bottom = ToDguiRect(*preview->bottomStripRect);
         DUCT_TRY(context.foregroundCanvas.AddRectFilled(bottom.min, bottom.max, fill));
@@ -996,17 +1027,23 @@ struct BottomStripControlVisual {
     }
     for (const auto& neighbor : preview->neighborRects) {
         if (!IsFiniteNonEmptyRect(neighbor)) {
-            return CompositionError<void>("Workspace dock preview neighbor rectangle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace dock preview neighbor rectangle is invalid",
+                                     ErrorSubsystem::Editor);
         }
     }
     const auto affected = ToDguiRect(preview->affectedRect);
     DUCT_TRY(context.foregroundCanvas.AddRect(affected.min, affected.max, accent, 0.0F, border));
     if (!preview->splitterRects.empty() && !preview->splitterAxis.has_value()) {
-        return CompositionError<void>("Workspace dock preview splitter axis is missing");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace dock preview splitter axis is missing",
+                                 ErrorSubsystem::Editor);
     }
     for (const auto& splitter : preview->splitterRects) {
         if (!IsFiniteNonEmptyRect(splitter)) {
-            return CompositionError<void>("Workspace dock preview splitter rectangle is invalid");
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Workspace dock preview splitter rectangle is invalid",
+                                     ErrorSubsystem::Editor);
         }
         auto line = ToDguiRect(splitter);
         if (*preview->splitterAxis == SplitAxis::LeftRight) {
@@ -1028,7 +1065,9 @@ struct BottomStripControlVisual {
         return Result<void>::Ok();
     }
     if (!IsFiniteNonEmptyRect(*context.desc.geometry.scopes.toolStation)) {
-        return CompositionError<void>("Workspace Tool Station geometry is invalid");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Workspace Tool Station geometry is invalid",
+                                 ErrorSubsystem::Editor);
     }
     const auto rect = ToDguiRect(*context.desc.geometry.scopes.toolStation);
     return context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop);
@@ -1040,18 +1079,24 @@ auto ComposeFrame(const FrameDesc& desc) -> Result<FrameResult> {
     if (!desc.frame.IsActive() || desc.geometryGeneration == 0 || desc.roots.empty() ||
         !std::isfinite(desc.frameDeltaSeconds) || desc.frameDeltaSeconds <= 0.0F ||
         !IsFiniteNonEmptyRect(desc.geometry.scopes.workspace)) {
-        return CompositionError<FrameResult>(
-            "Workspace composition requires an active frame, solved geometry, and valid scale");
+        return Result<FrameResult>::Err(
+            ErrorCode::InvalidData,
+            "Workspace composition requires an active frame, solved geometry, and valid scale",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto frameLayoutScale, desc.frame.Context().LayoutScale());
     if (frameLayoutScale != desc.uiScale || desc.geometry.uiScale != desc.uiScale) {
-        return CompositionError<FrameResult>(
-            "Workspace composition scale must match the active DGUI frame and solved geometry");
+        return Result<FrameResult>::Err(
+            ErrorCode::InvalidData,
+            "Workspace composition scale must match the active DGUI frame and solved geometry",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateAcceptedState(desc.acceptedState, desc.paneRegistry));
     const auto& dguiContext = desc.frame.Context();
     if (!dguiContext.IsActive()) {
-        return CompositionError<FrameResult>("Workspace composition requires an active UI theme");
+        return Result<FrameResult>::Err(ErrorCode::InvalidData,
+                                        "Workspace composition requires an active UI theme",
+                                        ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,

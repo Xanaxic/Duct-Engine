@@ -34,10 +34,6 @@ struct StartupGateText final {
     std::string text;
 };
 
-[[nodiscard]] auto SessionError(ErrorCode code, std::string message) -> Error {
-    return Error(code, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ResolveAction(StartupLaunchSource launchSource) -> Result<std::string> {
     switch (launchSource) {
     case StartupLaunchSource::ProjectManager:
@@ -45,8 +41,8 @@ struct StartupGateText final {
     case StartupLaunchSource::CommandLine:
         return Result<std::string>::Ok("STARTING EDITOR");
     }
-    return Result<std::string>::Err(
-        SessionError(ErrorCode::InvalidData, "Editor startup launch source is invalid"));
+    return Result<std::string>::Err(Error(
+        ErrorCode::InvalidData, "Editor startup launch source is invalid", ErrorSubsystem::Editor));
 }
 
 [[nodiscard]] auto BuildGateTexts(std::span<const app::StartupGateSpec> productPlan)
@@ -56,8 +52,9 @@ struct StartupGateText final {
         return Result<std::vector<StartupGateText>>::Err(std::move(catalogValidation).TakeError());
     }
     if (productPlan.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return Result<std::vector<StartupGateText>>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup plan exceeds snapshot gate capacity"));
+        return Result<std::vector<StartupGateText>>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup plan exceeds snapshot gate capacity",
+                  ErrorSubsystem::Editor));
     }
 
     std::vector<StartupGateText> gateTexts;
@@ -102,8 +99,9 @@ struct PresentationProgress final {
     limb1 = static_cast<std::uint32_t>(middleSum);
     const std::uint64_t highSum = static_cast<std::uint64_t>(limb2) + (middleSum >> 32U);
     if (highSum > kLimbMask || divisor == 0) {
-        return Result<std::uint64_t>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup progress wide division invariant failed"));
+        return Result<std::uint64_t>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup progress wide division invariant failed",
+                  ErrorSubsystem::Editor));
     }
     limb2 = static_cast<std::uint32_t>(highSum);
 
@@ -118,8 +116,9 @@ struct PresentationProgress final {
     const std::uint32_t quotient1 = divideLimb(limb1);
     const std::uint32_t quotient0 = divideLimb(limb0);
     if (quotient2 != 0 || remainder != 0) {
-        return Result<std::uint64_t>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup progress wide division lost exactness"));
+        return Result<std::uint64_t>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup progress wide division lost exactness",
+                  ErrorSubsystem::Editor));
     }
     return Result<std::uint64_t>::Ok((static_cast<std::uint64_t>(quotient1) << 32U) | quotient0);
 }
@@ -127,8 +126,9 @@ struct PresentationProgress final {
 [[nodiscard]] auto BuildPresentationProgress(const app::StartupProgressSnapshot& snapshot)
     -> Result<PresentationProgress> {
     if (snapshot.totalGates == 0 || snapshot.completedGates > snapshot.totalGates) {
-        return Result<PresentationProgress>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup snapshot has invalid gate progress"));
+        return Result<PresentationProgress>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup snapshot has invalid gate progress",
+                  ErrorSubsystem::Editor));
     }
     if (!snapshot.activeGate.has_value() || !snapshot.activeGate->localProgress.has_value()) {
         return Result<PresentationProgress>::Ok(PresentationProgress{
@@ -140,8 +140,9 @@ struct PresentationProgress final {
 
     const app::StartupGateProgress local = *snapshot.activeGate->localProgress;
     if (local.total == 0 || local.completed > local.total) {
-        return Result<PresentationProgress>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup snapshot has invalid local progress"));
+        return Result<PresentationProgress>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup snapshot has invalid local progress",
+                  ErrorSubsystem::Editor));
     }
 
     const std::uint64_t localDivisor = std::gcd(local.completed, local.total);
@@ -162,9 +163,10 @@ struct PresentationProgress final {
 
     constexpr std::uint64_t kMaximum = std::numeric_limits<std::uint64_t>::max();
     if (localDenominator > kMaximum / reducedGateCount) {
-        return Result<PresentationProgress>::Err(SessionError(
+        return Result<PresentationProgress>::Err(Error(
             ErrorCode::PoolExhausted,
-            "Editor startup local progress cannot be represented by the presentation rational"));
+            "Editor startup local progress cannot be represented by the presentation rational",
+            ErrorSubsystem::Editor));
     }
     const std::uint64_t denominator = reducedGateCount * localDenominator;
 
@@ -179,13 +181,15 @@ struct PresentationProgress final {
     }
     if (baseNumerator > kMaximum - remainderNumerator.Unwrap()) {
         return Result<PresentationProgress>::Err(
-            SessionError(ErrorCode::PoolExhausted,
-                         "Editor startup local progress numerator exceeds presentation capacity"));
+            Error(ErrorCode::PoolExhausted,
+                  "Editor startup local progress numerator exceeds presentation capacity",
+                  ErrorSubsystem::Editor));
     }
     const std::uint64_t numerator = baseNumerator + remainderNumerator.Unwrap();
     if (numerator > denominator) {
-        return Result<PresentationProgress>::Err(SessionError(
-            ErrorCode::InvalidData, "Editor startup presentation progress exceeds completion"));
+        return Result<PresentationProgress>::Err(
+            Error(ErrorCode::InvalidData, "Editor startup presentation progress exceeds completion",
+                  ErrorSubsystem::Editor));
     }
     return Result<PresentationProgress>::Ok(PresentationProgress{
         .numerator = numerator,
@@ -210,18 +214,20 @@ class StartupPresentationObserver final : public app::IStartupProgressObserver {
 
     auto OnStartupProgress(const app::StartupProgressSnapshot& snapshot) -> Result<void> override {
         if (IsTerminal(snapshot.transactionState)) {
-            return Result<void>::Err(SessionError(
-                ErrorCode::InvalidState,
-                "Editor startup progress callback received a terminal transaction state"));
+            return Result<void>::Err(
+                Error(ErrorCode::InvalidState,
+                      "Editor startup progress callback received a terminal transaction state",
+                      ErrorSubsystem::Editor));
         }
         return Publish(snapshot, false);
     }
 
     auto OnStartupTerminal(const app::StartupCompletionReport& report) -> Result<void> override {
         if (!IsTerminal(report.finalProgress.transactionState)) {
-            return Result<void>::Err(SessionError(
-                ErrorCode::InvalidState,
-                "Editor startup terminal callback received a non-terminal transaction state"));
+            return Result<void>::Err(
+                Error(ErrorCode::InvalidState,
+                      "Editor startup terminal callback received a non-terminal transaction state",
+                      ErrorSubsystem::Editor));
         }
         return Publish(report.finalProgress, true);
     }
@@ -231,19 +237,22 @@ class StartupPresentationObserver final : public app::IStartupProgressObserver {
         -> Result<startup_presentation::SplashSnapshot> {
         if (std::this_thread::get_id() != ownerThread_) {
             return Result<startup_presentation::SplashSnapshot>::Err(
-                SessionError(ErrorCode::InvalidState,
-                             "Editor startup presentation observer must run on its owner thread"));
+                Error(ErrorCode::InvalidState,
+                      "Editor startup presentation observer must run on its owner thread",
+                      ErrorSubsystem::Editor));
         }
         if (transactionSnapshot.sequence <= lastSequence_) {
             return Result<startup_presentation::SplashSnapshot>::Err(
-                SessionError(ErrorCode::InvalidState,
-                             "Editor startup presentation sequence must increase monotonically"));
+                Error(ErrorCode::InvalidState,
+                      "Editor startup presentation sequence must increase monotonically",
+                      ErrorSubsystem::Editor));
         }
         if (transactionSnapshot.totalGates != gateTexts_.size() || gateTexts_.empty() ||
             transactionSnapshot.completedGates > gateTexts_.size()) {
             return Result<startup_presentation::SplashSnapshot>::Err(
-                SessionError(ErrorCode::InvalidData,
-                             "Editor startup snapshot does not match the frozen product plan"));
+                Error(ErrorCode::InvalidData,
+                      "Editor startup snapshot does not match the frozen product plan",
+                      ErrorSubsystem::Editor));
         }
 
         std::size_t textIndex = gateTexts_.size() - 1;
@@ -252,8 +261,9 @@ class StartupPresentationObserver final : public app::IStartupProgressObserver {
             if (textIndex >= gateTexts_.size() ||
                 gateTexts_[textIndex].id != transactionSnapshot.activeGate->id) {
                 return Result<startup_presentation::SplashSnapshot>::Err(
-                    SessionError(ErrorCode::InvalidState,
-                                 "Editor startup active gate is outside frozen product order"));
+                    Error(ErrorCode::InvalidState,
+                          "Editor startup active gate is outside frozen product order",
+                          ErrorSubsystem::Editor));
             }
         } else if (transactionSnapshot.completedGates < gateTexts_.size()) {
             textIndex = transactionSnapshot.completedGates;
@@ -290,8 +300,9 @@ class StartupPresentationObserver final : public app::IStartupProgressObserver {
                                bool terminal) -> Result<void> {
         if (terminalPublished_) {
             return Result<void>::Err(
-                SessionError(ErrorCode::InvalidState,
-                             "Editor startup presentation already received its terminal callback"));
+                Error(ErrorCode::InvalidState,
+                      "Editor startup presentation already received its terminal callback",
+                      ErrorSubsystem::Editor));
         }
         auto presentationSnapshot = BuildSnapshot(transactionSnapshot);
         if (presentationSnapshot.IsErr()) {
@@ -388,8 +399,9 @@ CreateNativePresentation(startup_presentation::SplashSpec visualSpec,
             std::make_unique<NativeStartupPresentation>(std::move(window).Unwrap());
         return Result<std::unique_ptr<IStartupPresentation>>::Ok(std::move(presentation));
     } catch (const std::bad_alloc&) {
-        return Result<std::unique_ptr<IStartupPresentation>>::Err(SessionError(
-            ErrorCode::OutOfMemory, "Unable to allocate the Editor startup presentation owner"));
+        return Result<std::unique_ptr<IStartupPresentation>>::Err(Error(
+            ErrorCode::OutOfMemory, "Unable to allocate the Editor startup presentation owner",
+            ErrorSubsystem::Editor));
     }
 }
 
@@ -401,8 +413,9 @@ auto StartupSessionFactory::CreateWithFactory(std::vector<app::StartupGateSpec> 
                                               const StartupPresentationFactory& presentationFactory)
     -> Result<StartupSession> {
     if (!presentationFactory) {
-        return Result<StartupSession>::Err(
-            SessionError(ErrorCode::InvalidData, "Editor startup presentation factory is empty"));
+        return Result<StartupSession>::Err(Error(ErrorCode::InvalidData,
+                                                 "Editor startup presentation factory is empty",
+                                                 ErrorSubsystem::Editor));
     }
 
     auto gateTexts = BuildGateTexts(productPlan);
@@ -448,8 +461,9 @@ auto StartupSessionFactory::CreateWithFactory(std::vector<app::StartupGateSpec> 
         std::unique_ptr<IStartupPresentation> presentationOwner = std::move(presentation).Unwrap();
         if (presentationOwner == nullptr) {
             return Result<StartupSession>::Err(
-                SessionError(ErrorCode::InvalidState,
-                             "Editor startup presentation factory returned a null owner"));
+                Error(ErrorCode::InvalidState,
+                      "Editor startup presentation factory returned a null owner",
+                      ErrorSubsystem::Editor));
         }
         weakProductModel = productModel;
         observer = std::make_shared<StartupPresentationObserver>(

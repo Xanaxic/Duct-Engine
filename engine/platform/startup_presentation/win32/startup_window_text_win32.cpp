@@ -33,10 +33,6 @@ struct TextStyle final {
     ComPtr<IDWriteInlineObject> trimmingSign;
 };
 
-[[nodiscard]] auto InvalidTextData(std::string message) -> Error {
-    return Error(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Platform);
-}
-
 [[nodiscard]] auto ToD2DRect(const DipRect& rect) noexcept -> D2D1_RECT_F {
     return D2D1::RectF(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
 }
@@ -47,8 +43,9 @@ struct TextStyle final {
         return Result<std::wstring>::Ok({});
     }
     if (value.size() > static_cast<std::size_t>(INT_MAX)) {
-        return Result<std::wstring>::Err(
-            InvalidTextData(std::string(field) + " exceeds Win32 UTF-8 conversion limits"));
+        return Result<std::wstring>::Err(Error(
+            ErrorCode::InvalidData, std::string(field) + " exceeds Win32 UTF-8 conversion limits",
+            ErrorSubsystem::Platform));
     }
 
     const int sourceLength = static_cast<int>(value.size());
@@ -72,8 +69,9 @@ struct TextStyle final {
 
 [[nodiscard]] auto LocalizedFamilyName(IDWriteFontCollection1& collection) -> Result<std::wstring> {
     if (collection.GetFontFamilyCount() == 0) {
-        return Result<std::wstring>::Err(
-            InvalidTextData("DirectWrite private font collection is empty"));
+        return Result<std::wstring>::Err(Error(ErrorCode::InvalidData,
+                                               "DirectWrite private font collection is empty",
+                                               ErrorSubsystem::Platform));
     }
 
     ComPtr<IDWriteFontFamily1> family;
@@ -90,7 +88,9 @@ struct TextStyle final {
             MakeHResultError("IDWriteFontFamily::GetFamilyNames", result));
     }
     if (names->GetCount() == 0) {
-        return Result<std::wstring>::Err(InvalidTextData("DirectWrite font has no family name"));
+        return Result<std::wstring>::Err(Error(ErrorCode::InvalidData,
+                                               "DirectWrite font has no family name",
+                                               ErrorSubsystem::Platform));
     }
 
     UINT32 nameIndex = 0;
@@ -111,8 +111,9 @@ struct TextStyle final {
             MakeHResultError("IDWriteLocalizedStrings::GetStringLength", result));
     }
     if (length == std::numeric_limits<UINT32>::max()) {
-        return Result<std::wstring>::Err(
-            InvalidTextData("DirectWrite font family name is too large"));
+        return Result<std::wstring>::Err(Error(ErrorCode::InvalidData,
+                                               "DirectWrite font family name is too large",
+                                               ErrorSubsystem::Platform));
     }
 
     std::wstring name(static_cast<std::size_t>(length) + 1U, L'\0');
@@ -144,7 +145,9 @@ struct TextStyle final {
     }
     if (supported == FALSE || faceCount == 0) {
         return Result<PrivateFont>::Err(
-            InvalidTextData("Startup font is not a supported DirectWrite font: " + path.string()));
+            Error(ErrorCode::InvalidData,
+                  "Startup font is not a supported DirectWrite font: " + path.string(),
+                  ErrorSubsystem::Platform));
     }
 
     ComPtr<IDWriteFontFaceReference> faceReference;

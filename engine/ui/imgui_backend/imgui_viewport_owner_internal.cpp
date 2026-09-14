@@ -72,10 +72,6 @@ constexpr log::Category kLogCategory{"ImGuiViewportBackend"};
     };
 }
 
-[[nodiscard]] auto MakeViewportError(ErrorCode code, std::string message) -> Error {
-    return Error(code, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ValidateRequiredCapabilities(const platform::MultiWindowCapabilities& caps)
     -> Result<void> {
     if (!caps.topLevelWindows || !caps.absoluteWindowPosition || !caps.globalMousePosition ||
@@ -199,9 +195,10 @@ struct ImGuiViewportOwner::Impl {
     void QueueFault(SupplementalFaultStage stage, std::optional<platform::WindowId> windowId,
                     std::optional<rhi::PresentationTargetHandle> target, Error failure) {
         if (faults.size() >= budget.maxQueuedFaults) {
-            LatchFatal(MakeViewportError(
-                ErrorCode::PoolExhausted,
-                "ImGui supplemental presentation fault queue exceeded its bounded capacity"));
+            LatchFatal(
+                Error(ErrorCode::PoolExhausted,
+                      "ImGui supplemental presentation fault queue exceeded its bounded capacity",
+                      ErrorSubsystem::Editor));
             return;
         }
         faults.push_back(SupplementalFault{
@@ -231,9 +228,9 @@ struct ImGuiViewportOwner::Impl {
     void HandlePlatformWindowOperation(ImGuiViewport* viewport, Result<void> result,
                                        const char* operation) {
         if (ConsumeInjectedFailure(SupplementalFaultStage::PlatformWindowOperation)) {
-            Error injected =
-                MakeViewportError(ErrorCode::PlatformFailure,
-                                  "Injected one-shot auxiliary platform Window operation failure");
+            Error injected = Error(ErrorCode::PlatformFailure,
+                                   "Injected one-shot auxiliary platform Window operation failure",
+                                   ErrorSubsystem::Editor);
             if (result.IsErr()) {
                 injected = std::move(injected).WithRelated(std::move(result).TakeError());
             }
@@ -248,11 +245,11 @@ struct ImGuiViewportOwner::Impl {
     void RevealAfterFirstPresent(ViewportRecord& record) {
         platform::Window* window = record.WindowRef();
         if (window == nullptr) {
-            HandlePlatformWindowFailure(
-                record.viewport,
-                MakeViewportError(ErrorCode::InvalidState,
-                                  "Presented auxiliary viewport lost its Duct window"),
-                "Reveal auxiliary Window after first Presented outcome");
+            HandlePlatformWindowFailure(record.viewport,
+                                        Error(ErrorCode::InvalidState,
+                                              "Presented auxiliary viewport lost its Duct window",
+                                              ErrorSubsystem::Editor),
+                                        "Reveal auxiliary Window after first Presented outcome");
             return;
         }
 
@@ -530,8 +527,9 @@ struct ImGuiViewportOwner::Impl {
         if (ConsumeInjectedFailure(SupplementalFaultStage::PresentationTargetCreate)) {
             QueueFault(SupplementalFaultStage::PresentationTargetCreate, record->WindowRef()->Id(),
                        std::nullopt,
-                       MakeViewportError(ErrorCode::BackendFailure,
-                                         "Injected one-shot presentation-target creation failure"));
+                       Error(ErrorCode::BackendFailure,
+                             "Injected one-shot presentation-target creation failure",
+                             ErrorSubsystem::Editor));
             RequestAuxiliaryRetirement(*record);
             return Result<void>::Ok();
         }
@@ -569,9 +567,10 @@ struct ImGuiViewportOwner::Impl {
             info.Unwrap().pacingRole != rhi::PresentationPacingRole::Follower ||
             info.Unwrap().colorFormat == rhi::Format::Undefined) {
             auto release = device->ReleasePresentationTarget(record->target);
-            Error failure = MakeViewportError(
+            Error failure = Error(
                 ErrorCode::InvalidData,
-                "Auxiliary presentation target info violates WindowId/follower/format contract");
+                "Auxiliary presentation target info violates WindowId/follower/format contract",
+                ErrorSubsystem::Editor);
             if (release.IsErr()) {
                 failure = std::move(failure).WithRelated(std::move(release).TakeError());
                 LatchFatal(std::move(failure));
@@ -606,8 +605,9 @@ struct ImGuiViewportOwner::Impl {
             std::optional<Error> simulatedFailure;
             if (ConsumeInjectedFailure(SupplementalFaultStage::Retirement)) {
                 simulatedFailure.emplace(
-                    MakeViewportError(ErrorCode::BackendFailure,
-                                      "Injected one-shot presentation-target release failure"));
+                    Error(ErrorCode::BackendFailure,
+                          "Injected one-shot presentation-target release failure",
+                          ErrorSubsystem::Editor));
             }
             auto released = device->ReleasePresentationTarget(record->target);
             if (released.IsErr()) {
@@ -667,8 +667,9 @@ struct ImGuiViewportOwner::Impl {
         }
         if (ConsumeInjectedFailure(SupplementalFaultStage::Resize)) {
             QueueFault(SupplementalFaultStage::Resize, record->WindowRef()->Id(), record->target,
-                       MakeViewportError(ErrorCode::BackendFailure,
-                                         "Injected one-shot presentation-target resize failure"));
+                       Error(ErrorCode::BackendFailure,
+                             "Injected one-shot presentation-target resize failure",
+                             ErrorSubsystem::Editor));
             record->resizeFailureCloseRequested = true;
             RequestAuxiliaryRetirement(*record);
             return Result<void>::Ok();
@@ -787,9 +788,9 @@ struct ImGuiViewportOwner::Impl {
     void OnPlatformShowWindow(ImGuiViewport* viewport) {
         auto* record = FindRecord(viewport);
         if (record == nullptr || record->borrowed) {
-            LatchFatal(
-                MakeViewportError(ErrorCode::InvalidState,
-                                  "Platform_ShowWindow requires an owned auxiliary viewport"));
+            LatchFatal(Error(ErrorCode::InvalidState,
+                             "Platform_ShowWindow requires an owned auxiliary viewport",
+                             ErrorSubsystem::Editor));
             return;
         }
         switch (record->presentationState) {
@@ -801,9 +802,10 @@ struct ImGuiViewportOwner::Impl {
         case AuxiliaryViewportPresentationState::Visible:
         case AuxiliaryViewportPresentationState::Minimized:
         case AuxiliaryViewportPresentationState::Retiring:
-            LatchFatal(MakeViewportError(
-                ErrorCode::InvalidState,
-                "Platform_ShowWindow received an auxiliary viewport outside Hidden state"));
+            LatchFatal(
+                Error(ErrorCode::InvalidState,
+                      "Platform_ShowWindow received an auxiliary viewport outside Hidden state",
+                      ErrorSubsystem::Editor));
             break;
         }
     }
@@ -811,8 +813,9 @@ struct ImGuiViewportOwner::Impl {
     void OnPlatformSetWindowPosition(ImGuiViewport* viewport, ImVec2 position) {
         auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
-                                         "Platform_SetWindowPos has no live Duct window"));
+            LatchFatal(Error(ErrorCode::InvalidState,
+                             "Platform_SetWindowPos has no live Duct window",
+                             ErrorSubsystem::Editor));
             return;
         }
         const auto logical = RoundedPosition(position);
@@ -828,8 +831,9 @@ struct ImGuiViewportOwner::Impl {
     [[nodiscard]] auto OnPlatformGetWindowPosition(ImGuiViewport* viewport) -> ImVec2 {
         auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
-                                         "Platform_GetWindowPos has no live Duct window"));
+            LatchFatal(Error(ErrorCode::InvalidState,
+                             "Platform_GetWindowPos has no live Duct window",
+                             ErrorSubsystem::Editor));
             return {};
         }
         auto result = record->WindowRef()->GetPosition();
@@ -851,8 +855,9 @@ struct ImGuiViewportOwner::Impl {
     [[nodiscard]] auto OnPlatformGetWindowSize(ImGuiViewport* viewport) -> ImVec2 {
         auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            LatchFatal(MakeViewportError(ErrorCode::InvalidState,
-                                         "Platform_GetWindowSize has no live Duct window"));
+            LatchFatal(Error(ErrorCode::InvalidState,
+                             "Platform_GetWindowSize has no live Duct window",
+                             ErrorSubsystem::Editor));
             return {};
         }
         auto result = record->WindowRef()->GetLogicalSize();
@@ -870,9 +875,9 @@ struct ImGuiViewportOwner::Impl {
     [[nodiscard]] auto OnPlatformGetFramebufferScale(ImGuiViewport* viewport) -> ImVec2 {
         auto* record = FindRecord(viewport);
         if (record == nullptr || record->WindowRef() == nullptr) {
-            LatchFatal(
-                MakeViewportError(ErrorCode::InvalidState,
-                                  "Platform_GetWindowFramebufferScale has no live Duct window"));
+            LatchFatal(Error(ErrorCode::InvalidState,
+                             "Platform_GetWindowFramebufferScale has no live Duct window",
+                             ErrorSubsystem::Editor));
             return ImVec2(1.0F, 1.0F);
         }
         auto logical = record->WindowRef()->GetLogicalSize();
@@ -1898,9 +1903,9 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalFrameReportView& r
         if (unavailable.reason == rhi::PresentationUnavailableReason::SurfaceLost) {
             impl_->QueueFault(
                 SupplementalFaultStage::Acquire, record->WindowRef()->Id(), unavailable.target,
-                MakeViewportError(
-                    ErrorCode::BackendFailure,
-                    "Auxiliary presentation surface was lost while acquiring the target"));
+                Error(ErrorCode::BackendFailure,
+                      "Auxiliary presentation surface was lost while acquiring the target",
+                      ErrorSubsystem::Editor));
             impl_->RequestAuxiliaryRetirement(*record);
         }
     }
@@ -1930,10 +1935,11 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalFrameReportView& r
                                          ErrorSubsystem::Editor);
             }
             if (impl_->ConsumeInjectedFailure(SupplementalFaultStage::Present)) {
-                impl_->QueueFault(
-                    SupplementalFaultStage::Present, record->WindowRef()->Id(), target,
-                    MakeViewportError(ErrorCode::BackendFailure,
-                                      "Injected one-shot presentation-target present failure"));
+                impl_->QueueFault(SupplementalFaultStage::Present, record->WindowRef()->Id(),
+                                  target,
+                                  Error(ErrorCode::BackendFailure,
+                                        "Injected one-shot presentation-target present failure",
+                                        ErrorSubsystem::Editor));
                 impl_->RequestAuxiliaryRetirement(*record);
                 continue;
             }
@@ -1945,9 +1951,9 @@ auto ImGuiViewportOwner::ProcessFrameReport(const SupplementalFrameReportView& r
             if (notPresented->reason == rhi::NotPresentedReason::SurfaceLost) {
                 impl_->QueueFault(
                     SupplementalFaultStage::Present, record->WindowRef()->Id(), target,
-                    MakeViewportError(
-                        ErrorCode::BackendFailure,
-                        "Auxiliary presentation surface was lost while presenting the target"));
+                    Error(ErrorCode::BackendFailure,
+                          "Auxiliary presentation surface was lost while presenting the target",
+                          ErrorSubsystem::Editor));
                 impl_->RequestAuxiliaryRetirement(*record);
             }
         } else if (const auto* failed = std::get_if<rhi::FailedPresentationTarget>(&outcome)) {

@@ -31,9 +31,9 @@ struct VisiblePaneLocation {
 // and mount `projectedRoot` at that rect. `discardedRoot` is passed to FinalizeCommand.
 struct PreparedShowPane {
     AcceptedState candidate;
-    std::optional<LogicalRect> newWindowRect;
-    std::optional<NodeId> projectedRoot;
-    std::optional<NodeId> discardedRoot;
+    std::optional<LogicalRect> newWindowRect = std::nullopt;
+    std::optional<NodeId> projectedRoot = std::nullopt;
+    std::optional<NodeId> discardedRoot = std::nullopt;
 };
 
 [[nodiscard]] auto FindVisiblePaneLocation(const Layout& layout, const PaneStableKey& pane)

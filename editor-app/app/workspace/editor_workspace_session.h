@@ -64,9 +64,13 @@ class Session final {
         const SceneWorkspaceLayoutMetrics* metrics = nullptr;
     };
 
-    [[nodiscard]] auto Apply(const Intent& intent, const ApplyIntentDesc& desc = {})
-        -> Result<void>;
-    [[nodiscard]] auto Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc = {})
+    // Clang/gcc reject a defaulted ApplyIntentDesc argument inside this class definition because
+    // its default member initializers are needed before Session is complete; overloads keep the
+    // same call sites without the non-portable default argument.
+    [[nodiscard]] auto Apply(const Intent& intent) -> Result<void>;
+    [[nodiscard]] auto Apply(const Intent& intent, const ApplyIntentDesc& desc) -> Result<void>;
+    [[nodiscard]] auto Apply(std::span<const Intent> intents) -> Result<void>;
+    [[nodiscard]] auto Apply(std::span<const Intent> intents, const ApplyIntentDesc& desc)
         -> Result<void>;
 
     [[nodiscard]] auto ActivatePaneTab(const ActivatePaneTabIntent& intent) -> Result<void>;

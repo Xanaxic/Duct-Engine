@@ -18,7 +18,8 @@ namespace {
     -> Result<MonitorSelection> {
     if (monitor == nullptr) {
         return Result<MonitorSelection>::Err(
-            MakeStateError("Startup monitor selection returned a null monitor"));
+            Error(ErrorCode::InvalidState, "Startup monitor selection returned a null monitor",
+                  ErrorSubsystem::Platform));
     }
 
     MONITORINFO info{};
@@ -67,8 +68,10 @@ auto SelectInitialMonitor(SplashPlacement placement) -> Result<MonitorSelection>
     } else {
         monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONULL);
         if (monitor == nullptr) {
-            fallbackDiagnostic = MakeStateError(
-                "Cursor position did not resolve to a startup monitor; using the primary monitor");
+            fallbackDiagnostic = Error(
+                ErrorCode::InvalidState,
+                "Cursor position did not resolve to a startup monitor; using the primary monitor",
+                ErrorSubsystem::Platform);
         }
     }
 
@@ -91,8 +94,9 @@ auto SelectMonitorForSuggestedBounds(const RECT& suggestedBounds) -> Result<Moni
 
 auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection> {
     if (window == nullptr) {
-        return Result<MonitorSelection>::Err(
-            MakeStateError("Startup monitor query requires a valid HWND"));
+        return Result<MonitorSelection>::Err(Error(ErrorCode::InvalidState,
+                                                   "Startup monitor query requires a valid HWND",
+                                                   ErrorSubsystem::Platform));
     }
     RECT windowBounds{};
     if (!GetWindowRect(window, &windowBounds)) {
@@ -109,8 +113,9 @@ auto SelectMonitorForWindow(HWND window) -> Result<MonitorSelection> {
 
 auto QueryWindowDpi(HWND window) -> Result<std::uint32_t> {
     if (window == nullptr) {
-        return Result<std::uint32_t>::Err(
-            MakeStateError("Startup DPI query requires a valid HWND"));
+        return Result<std::uint32_t>::Err(Error(ErrorCode::InvalidState,
+                                                "Startup DPI query requires a valid HWND",
+                                                ErrorSubsystem::Platform));
     }
     const UINT dpi = GetDpiForWindow(window);
     if (dpi == 0) {
@@ -125,7 +130,9 @@ auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout, HMONITOR exp
                          std::optional<std::uint32_t> expectedDpi) -> Result<void> {
     if (window == nullptr || expectedMonitor == nullptr) {
         return Result<void>::Err(
-            MakeStateError("Startup physical layout application requires live native handles"));
+            Error(ErrorCode::InvalidState,
+                  "Startup physical layout application requires live native handles",
+                  ErrorSubsystem::Platform));
     }
     if (layout.clientSize.width == 0 || layout.clientSize.height == 0 ||
         layout.clientSize.width > static_cast<std::uint32_t>(INT_MAX) ||
@@ -152,7 +159,9 @@ auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout, HMONITOR exp
     if (client.right - client.left != static_cast<LONG>(layout.clientSize.width) ||
         client.bottom - client.top != static_cast<LONG>(layout.clientSize.height)) {
         return Result<void>::Err(
-            MakeStateError("Startup HWND did not accept the resolved physical client size"));
+            Error(ErrorCode::InvalidState,
+                  "Startup HWND did not accept the resolved physical client size",
+                  ErrorSubsystem::Platform));
     }
 
     RECT windowBounds{};
@@ -164,11 +173,14 @@ auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout, HMONITOR exp
         windowBounds.right - windowBounds.left != static_cast<LONG>(layout.clientSize.width) ||
         windowBounds.bottom - windowBounds.top != static_cast<LONG>(layout.clientSize.height)) {
         return Result<void>::Err(
-            MakeStateError("Startup HWND did not accept the resolved physical window bounds"));
+            Error(ErrorCode::InvalidState,
+                  "Startup HWND did not accept the resolved physical window bounds",
+                  ErrorSubsystem::Platform));
     }
     if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != expectedMonitor) {
-        return Result<void>::Err(
-            MakeStateError("Startup HWND did not remain on the selected monitor"));
+        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                       "Startup HWND did not remain on the selected monitor",
+                                       ErrorSubsystem::Platform));
     }
     if (expectedDpi.has_value()) {
         auto finalDpi = QueryWindowDpi(window);
@@ -177,7 +189,9 @@ auto ApplyPhysicalLayout(HWND window, const PhysicalLayout& layout, HMONITOR exp
         }
         if (finalDpi.Unwrap() != *expectedDpi) {
             return Result<void>::Err(
-                MakeStateError("Startup HWND DPI differs from the applied physical layout"));
+                Error(ErrorCode::InvalidState,
+                      "Startup HWND DPI differs from the applied physical layout",
+                      ErrorSubsystem::Platform));
         }
     }
     return Result<void>::Ok();

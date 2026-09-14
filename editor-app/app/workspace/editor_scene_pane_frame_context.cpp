@@ -11,10 +11,6 @@ namespace duct::editor {
 
 namespace {
 
-template <typename Value> [[nodiscard]] auto FrameError(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto ContentRect(const workspace::LogicalRect& rect) -> dgui::Rect {
     return {
         .min = {.x = rect.x, .y = rect.y},
@@ -36,7 +32,9 @@ void AppendIntents(std::vector<Intent>& destination, std::vector<Intent> source)
     -> Result<void> {
     DUCT_TRY(ValidateSurfaceAvailability(availability));
     if (availability.state != SurfaceAvailabilityState::Ready) {
-        return FrameError<void>(std::string(paneName) + " Pane is unavailable in the active frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(paneName) + " Pane is unavailable in the active frame",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }
@@ -59,11 +57,15 @@ void ScenePaneIntentCollector::Clear() noexcept {
 
 auto ScenePaneFrameContext::BeginFrame(const ScenePaneFrame& frame) -> Result<void> {
     if (activeFrame_ != nullptr || frame.frameSerial == 0) {
-        return FrameError<void>(
-            "Scene Pane frame context requires one non-zero active product frame");
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "Scene Pane frame context requires one non-zero active product frame",
+            ErrorSubsystem::Editor);
     }
     if (!frame.intents.Empty()) {
-        return FrameError<void>("Scene Pane product frame requires an empty intent collector");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene Pane product frame requires an empty intent collector",
+                                 ErrorSubsystem::Editor);
     }
     activeFrame_ = &frame;
     return Result<void>::Ok();
@@ -86,8 +88,10 @@ auto ScenePaneFrameContext::AbortFrame(std::uint64_t frameSerial) -> Result<void
 auto ScenePaneFrameContext::RequireFrame(std::uint64_t frameSerial) const
     -> Result<std::reference_wrapper<const ScenePaneFrame>> {
     if (activeFrame_ == nullptr || activeFrame_->frameSerial != frameSerial) {
-        return FrameError<std::reference_wrapper<const ScenePaneFrame>>(
-            "Scene Pane frame context does not own the requested product frame");
+        return Result<std::reference_wrapper<const ScenePaneFrame>>::Err(
+            ErrorCode::InvalidState,
+            "Scene Pane frame context does not own the requested product frame",
+            ErrorSubsystem::Editor);
     }
     return Result<std::reference_wrapper<const ScenePaneFrame>>::Ok(std::cref(*activeFrame_));
 }
@@ -95,8 +99,9 @@ auto ScenePaneFrameContext::RequireFrame(std::uint64_t frameSerial) const
 auto ScenePaneFrameContext::RequireActiveFrame() const
     -> Result<std::reference_wrapper<const ScenePaneFrame>> {
     if (activeFrame_ == nullptr) {
-        return FrameError<std::reference_wrapper<const ScenePaneFrame>>(
-            "Scene Pane provider requires an active product frame");
+        return Result<std::reference_wrapper<const ScenePaneFrame>>::Err(
+            ErrorCode::InvalidState, "Scene Pane provider requires an active product frame",
+            ErrorSubsystem::Editor);
     }
     return Result<std::reference_wrapper<const ScenePaneFrame>>::Ok(std::cref(*activeFrame_));
 }
@@ -145,7 +150,9 @@ auto ScenePaneFrameContext::OutputLogAvailability(std::uint64_t frameSerial) con
 auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().hierarchy.has_value()) {
-        return FrameError<void>("Hierarchy Pane has no typed product frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Hierarchy Pane has no typed product frame",
+                                 ErrorSubsystem::Editor);
     }
     const auto& pane = *frame.get().hierarchy;
     DUCT_TRY(RequireReady(pane.availability, "Hierarchy"));
@@ -160,7 +167,9 @@ auto ScenePaneFrameContext::DrawHierarchy(const PaneDrawContext& context) const 
 auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().inspector.has_value()) {
-        return FrameError<void>("Inspector Pane has no typed product frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Inspector Pane has no typed product frame",
+                                 ErrorSubsystem::Editor);
     }
     const auto& pane = *frame.get().inspector;
     DUCT_TRY(RequireReady(pane.availability, "Inspector"));
@@ -176,7 +185,9 @@ auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const 
 auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().assetBrowser.has_value()) {
-        return FrameError<void>("Asset Browser Pane has no typed product frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Asset Browser Pane has no typed product frame",
+                                 ErrorSubsystem::Editor);
     }
     const auto& pane = *frame.get().assetBrowser;
     DUCT_TRY(RequireReady(pane.availability, "Asset Browser"));
@@ -192,7 +203,8 @@ auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) con
 auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().console.has_value()) {
-        return FrameError<void>("Console Pane has no typed product frame");
+        return Result<void>::Err(ErrorCode::InvalidState, "Console Pane has no typed product frame",
+                                 ErrorSubsystem::Editor);
     }
     const auto& pane = *frame.get().console;
     DUCT_TRY(RequireReady(pane.availability, "Console"));
@@ -209,7 +221,9 @@ auto ScenePaneFrameContext::DrawConsole(const PaneDrawContext& context) const ->
 auto ScenePaneFrameContext::DrawOutputLog(const PaneDrawContext& context) const -> Result<void> {
     DUCT_TRY_ASSIGN(auto frame, RequireActiveFrame());
     if (!frame.get().outputLog.has_value()) {
-        return FrameError<void>("Output Log Pane has no typed product frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Output Log Pane has no typed product frame",
+                                 ErrorSubsystem::Editor);
     }
     const auto& pane = *frame.get().outputLog;
     DUCT_TRY(RequireReady(pane.availability, "Output Log"));

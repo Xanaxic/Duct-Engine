@@ -64,7 +64,6 @@ class StartupWindowCompositor;
 
 [[nodiscard]] auto MakeWin32Error(std::string_view operation, DWORD nativeCode) -> Error;
 [[nodiscard]] auto MakeHResultError(std::string_view operation, HRESULT nativeCode) -> Error;
-[[nodiscard]] auto MakeStateError(std::string message) -> Error;
 [[nodiscard]] auto MakeThreadExceptionError(std::string_view prefix,
                                             const std::exception* exception = nullptr) -> Error;
 [[nodiscard]] auto HasPerMonitorV2Awareness() noexcept -> bool;

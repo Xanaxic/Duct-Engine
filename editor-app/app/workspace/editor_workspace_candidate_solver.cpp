@@ -16,15 +16,12 @@ namespace duct::editor::workspace {
 
 namespace {
 
-template <typename Value> [[nodiscard]] auto CandidateError(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto FindNodeRect(const Geometry& geometry, NodeId nodeId) -> Result<LogicalRect> {
     const auto found = std::ranges::find(geometry.tree.nodes, nodeId, &NodeGeometry::nodeId);
     if (found == geometry.tree.nodes.end()) {
-        return CandidateError<LogicalRect>(
-            "Dock candidate geometry is missing a required node rectangle");
+        return Result<LogicalRect>::Err(
+            ErrorCode::InvalidState, "Dock candidate geometry is missing a required node rectangle",
+            ErrorSubsystem::Editor);
     }
     return Result<LogicalRect>::Ok(found->rect);
 }
@@ -34,8 +31,9 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
     const auto found =
         std::ranges::find(geometry.nodeSizeContracts, nodeId, &NodeSizeContract::nodeId);
     if (found == geometry.nodeSizeContracts.end()) {
-        return CandidateError<SizeContract>(
-            "Dock candidate geometry is missing a required size contract");
+        return Result<SizeContract>::Err(
+            ErrorCode::InvalidState, "Dock candidate geometry is missing a required size contract",
+            ErrorSubsystem::Editor);
     }
     return Result<SizeContract>::Ok(found->contract);
 }
@@ -48,7 +46,9 @@ template <typename Value> [[nodiscard]] auto CandidateError(std::string message)
             return Result<NodeId>::Ok(node.id);
         }
     }
-    return CandidateError<NodeId>("Dock candidate lost the moving Pane after normalization");
+    return Result<NodeId>::Err(ErrorCode::InvalidState,
+                               "Dock candidate lost the moving Pane after normalization",
+                               ErrorSubsystem::Editor);
 }
 
 struct SideColumn {
@@ -64,20 +64,23 @@ struct SideColumn {
     while (viewportBranch != state.anchors.mainWorkAreaRoot) {
         const auto parentId = FindParentSplit(state.layout, viewportBranch);
         if (!parentId.has_value()) {
-            return CandidateError<std::vector<SideColumn>>(
-                "Dock candidate lost the Viewport ancestor chain");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Dock candidate lost the Viewport ancestor chain",
+                ErrorSubsystem::Editor);
         }
         const auto* parentNode = FindNode(state.layout, *parentId);
         const auto* split =
             parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (split == nullptr) {
-            return CandidateError<std::vector<SideColumn>>(
-                "Dock candidate Viewport ancestor is not a split");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Dock candidate Viewport ancestor is not a split",
+                ErrorSubsystem::Editor);
         }
         const bool viewportIsFirst = split->first == viewportBranch;
         if (!viewportIsFirst && split->second != viewportBranch) {
-            return CandidateError<std::vector<SideColumn>>(
-                "Dock candidate split lost its Viewport branch");
+            return Result<std::vector<SideColumn>>::Err(
+                ErrorCode::InvalidState, "Dock candidate split lost its Viewport branch",
+                ErrorSubsystem::Editor);
         }
         if (split->axis == SplitAxis::LeftRight) {
             columns.push_back({
@@ -145,7 +148,9 @@ struct SideColumn {
                                        NodeId localSplit, SplitAxis axis, float requiredAxisLength)
     -> Result<void> {
     if (!std::isfinite(requiredAxisLength) || requiredAxisLength <= 0.0F) {
-        return CandidateError<void>("Dock candidate reflow requires a finite positive axis length");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Dock candidate reflow requires a finite positive axis length",
+                                 ErrorSubsystem::Editor);
     }
     float branchRequirement = requiredAxisLength;
     auto current = localSplit;
@@ -154,7 +159,9 @@ struct SideColumn {
         const auto* parent =
             parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
         if (parent == nullptr) {
-            return CandidateError<void>("Dock candidate reflow found an invalid ancestor");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Dock candidate reflow found an invalid ancestor",
+                                     ErrorSubsystem::Editor);
         }
         if (parent->axis != axis) {
             current = *parentId;
@@ -173,13 +180,17 @@ struct SideColumn {
         const float desiredBranchLength = std::max(currentBranchLength, branchRequirement);
         const float available = std::max(currentAvailable, desiredBranchLength + siblingMinimum);
         if (!std::isfinite(available) || available <= 0.0F) {
-            return CandidateError<void>("Dock candidate reflow produced invalid geometry");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Dock candidate reflow produced invalid geometry",
+                                     ErrorSubsystem::Editor);
         }
         const float firstLength =
             branchIsFirst ? desiredBranchLength : available - desiredBranchLength;
         const float ratio = firstLength / available;
         if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
-            return CandidateError<void>("Dock candidate reflow produced an invalid ratio");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Dock candidate reflow produced an invalid ratio",
+                                     ErrorSubsystem::Editor);
         }
         DUCT_TRY(SetSplitRatio(candidate.layout, *parentId, ratio));
         branchRequirement = available + solvedGeometry.splitterThickness;
@@ -225,13 +236,15 @@ auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneR
                 const auto* split =
                     splitNode == nullptr ? nullptr : std::get_if<BinarySplit>(&splitNode->content);
                 if (split == nullptr || split->axis != SplitAxis::LeftRight) {
-                    return CandidateError<DockCandidateOutcome>(
-                        "Local Side candidate requires a horizontal split");
+                    return Result<DockCandidateOutcome>::Err(
+                        ErrorCode::InvalidState, "Local Side candidate requires a horizontal split",
+                        ErrorSubsystem::Editor);
                 }
                 const bool columnIsFirst = split->first == sideColumn->root;
                 if (!columnIsFirst && split->second != sideColumn->root) {
-                    return CandidateError<DockCandidateOutcome>(
-                        "Local Side candidate lost its Side column");
+                    return Result<DockCandidateOutcome>::Err(
+                        ErrorCode::InvalidState, "Local Side candidate lost its Side column",
+                        ErrorSubsystem::Editor);
                 }
                 const auto sibling = columnIsFirst ? split->second : split->first;
                 DUCT_TRY_ASSIGN(const auto splitRect,
@@ -265,8 +278,9 @@ auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneR
     if (equalSplit != nullptr && equalSplit->requiresAlignedAncestorReflow) {
         const auto localSplit = FindParentSplit(candidate.layout, incomingGroup);
         if (!localSplit.has_value()) {
-            return CandidateError<DockCandidateOutcome>(
-                "Equal Pane candidate lost its committed split node");
+            return Result<DockCandidateOutcome>::Err(
+                ErrorCode::InvalidState, "Equal Pane candidate lost its committed split node",
+                ErrorSubsystem::Editor);
         }
         DUCT_TRY(FitAlignedAncestors(candidate, *geometry, *localSplit, equalSplit->axis,
                                      equalSplit->requiredAxisLength));

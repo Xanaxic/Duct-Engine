@@ -91,10 +91,6 @@ auto FolderLabel(const AssetBrowserCatalog& catalog, std::string_view folderId)
 
 namespace {
 
-[[nodiscard]] auto InvalidFolderEditState(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto CatalogContainsRelativeFolder(const ProjectAssetSnapshot& snapshot,
                                                  std::string_view folderId) -> Result<bool> {
     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
@@ -182,9 +178,12 @@ void ApplyFolderRenameDraft(AssetBrowserFolderEdit& edit, std::string draft) {
 auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit, ProjectAssets& assets,
                         std::string& feedback) -> Result<void> {
     if (!edit || edit->awaitingCatalog)
-        return InvalidFolderEditState("Folder rename commit requires an active folder rename");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Folder rename commit requires an active folder rename",
+                                 ErrorSubsystem::Editor);
     if (assets.IsScanning())
-        return InvalidFolderEditState("Folder rename requires an idle project");
+        return Result<void>::Err(ErrorCode::InvalidState, "Folder rename requires an idle project",
+                                 ErrorSubsystem::Editor);
     if (edit->draft == edit->previousName) {
         edit.reset();
         return Result<void>::Ok();

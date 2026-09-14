@@ -22,10 +22,6 @@ constexpr std::string_view kWorkspaceUnavailableLabel = "Workspace Unavailable";
 constexpr std::string_view kPanelsGroupId = "panels";
 constexpr std::string_view kUtilitiesGroupId = "utilities";
 
-template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 void AppendPaneCommands(const std::vector<MainMenuPaneItem>& source, bool interactionEnabled,
                         std::vector<editor_widgets::CommandMenuItem>& items) {
     items.reserve(items.size() + source.size());
@@ -83,8 +79,10 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
     for (const auto& descriptor : paneRegistry.Descriptors()) {
         const bool visible = visiblePanes.contains(descriptor.stableKey.value);
         if (!visible && !hiddenPanes.contains(descriptor.stableKey.value)) {
-            return InvalidState<MainMenuModel>(
-                "Workspace menu requires every registered Pane to be visible or hidden");
+            return Result<MainMenuModel>::Err(
+                ErrorCode::InvalidState,
+                "Workspace menu requires every registered Pane to be visible or hidden",
+                ErrorSubsystem::Editor);
         }
         auto& group = descriptor.category == PaneCategory::Panel ? model.workspace->panels
                                                                  : model.workspace->utilities;
@@ -101,8 +99,9 @@ auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const Main
                   const MainMenuDrawDesc& desc) -> Result<MainMenuResult> {
     MainMenuResult result;
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F) {
-        return InvalidState<MainMenuResult>(
-            "Product main menu requires a positive finite UI scale");
+        return Result<MainMenuResult>::Err(ErrorCode::InvalidState,
+                                           "Product main menu requires a positive finite UI scale",
+                                           ErrorSubsystem::Editor);
     }
 
     std::vector<editor_widgets::CommandMenuItem> panelItems;

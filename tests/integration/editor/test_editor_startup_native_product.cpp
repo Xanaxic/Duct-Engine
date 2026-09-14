@@ -76,7 +76,18 @@ TEST(EditorStartupNativeProduct, LoadsProductAssetsRendersUnicodeAndSwitchesDpiT
 
     auto initial = startup_detail::StartupWindowTestAccess::CurrentPhysicalLayout(window);
     ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
-    ExpectLayout(initial.Unwrap(), 50, 800, 450, 100);
+    // The product splash follows the cursor monitor, so the creation-time tier depends on the
+    // desktop; normalize to a fixed 1920x1080 work area before asserting the tiers.
+    const auto fixedHundredPercentWorkArea = CenteredWorkArea(initial.Unwrap(), 1920, 1080);
+    auto normalized = startup_detail::StartupWindowTestAccess::RequestDpiChangeForTest(
+        window, 96, fixedHundredPercentWorkArea);
+    ASSERT_TRUE(normalized.IsOk()) << normalized.GetError().Message();
+    auto normalizedBarrier =
+        startup_detail::StartupWindowTestAccess::ProbeResponsive(window, std::chrono::seconds{5});
+    ASSERT_TRUE(normalizedBarrier.IsOk()) << normalizedBarrier.GetError().Message();
+    auto atHundredPercent = startup_detail::StartupWindowTestAccess::CurrentPhysicalLayout(window);
+    ASSERT_TRUE(atHundredPercent.IsOk()) << atHundredPercent.GetError().Message();
+    ExpectLayout(atHundredPercent.Unwrap(), 50, 800, 450, 100);
 
     auto updated = window.Update(MakeSnapshot(1));
     ASSERT_TRUE(updated.IsOk()) << updated.GetError().Message();

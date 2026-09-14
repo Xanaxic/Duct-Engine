@@ -22,12 +22,6 @@ constexpr std::size_t kMaximumFilterLength = 1024;
     return found == rows.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto UnknownRow() -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "Scene visual review received an unknown hierarchy row",
-                             ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto BuildInspectorSections() -> std::vector<inspector::SectionModel> {
     static constexpr std::array kEnumOptions{
         inspector::EnumOptionModel{.label = "Opaque", .rawValue = 0},
@@ -279,7 +273,10 @@ auto SceneVisualReview::ApplyOne(const hierarchy::Intent& intent) -> Result<void
             } else if constexpr (std::is_same_v<Intent, hierarchy::SelectRowIntent>) {
                 auto* row = FindRow(rows_, value.key);
                 if (row == nullptr) {
-                    return UnknownRow();
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Scene visual review received an unknown hierarchy row",
+                        ErrorSubsystem::Editor);
                 }
                 if (!row->selectable) {
                     return Result<void>::Err(ErrorCode::InvalidData,
@@ -293,7 +290,10 @@ auto SceneVisualReview::ApplyOne(const hierarchy::Intent& intent) -> Result<void
             } else if constexpr (std::is_same_v<Intent, hierarchy::SetRowExpandedIntent>) {
                 auto* row = FindRow(rows_, value.key);
                 if (row == nullptr) {
-                    return UnknownRow();
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Scene visual review received an unknown hierarchy row",
+                        ErrorSubsystem::Editor);
                 }
                 if (!row->expandable) {
                     return Result<void>::Err(
@@ -305,7 +305,10 @@ auto SceneVisualReview::ApplyOne(const hierarchy::Intent& intent) -> Result<void
             } else if constexpr (std::is_same_v<Intent, hierarchy::SetRowVisibleIntent>) {
                 auto* row = FindRow(rows_, value.key);
                 if (row == nullptr) {
-                    return UnknownRow();
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Scene visual review received an unknown hierarchy row",
+                        ErrorSubsystem::Editor);
                 }
                 if (!row->visibilityActionEnabled) {
                     return Result<void>::Err(
@@ -317,7 +320,10 @@ auto SceneVisualReview::ApplyOne(const hierarchy::Intent& intent) -> Result<void
             } else if constexpr (std::is_same_v<Intent, hierarchy::SetRowLockedIntent>) {
                 auto* row = FindRow(rows_, value.key);
                 if (row == nullptr) {
-                    return UnknownRow();
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Scene visual review received an unknown hierarchy row",
+                        ErrorSubsystem::Editor);
                 }
                 if (!row->lockActionEnabled) {
                     return Result<void>::Err(

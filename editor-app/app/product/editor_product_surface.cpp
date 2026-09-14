@@ -161,10 +161,6 @@ struct PendingProductFrame {
     bool assetPathCancelled = false;
 };
 
-template <typename T> [[nodiscard]] auto InvalidState(std::string message) -> Result<T> {
-    return Result<T>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] auto LayoutContainsPane(const workspace::Layout& layout, const PaneStableKey& pane)
     -> bool {
     for (const auto& node : layout.nodes.Nodes()) {
@@ -1043,7 +1039,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     if (impl_->pending.has_value()) {
-        return InvalidState<void>("Editor product surface already has a pending frame");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Editor product surface already has a pending frame",
+                                 ErrorSubsystem::Editor);
     }
     if (desc.engine == nullptr || desc.engine->window == nullptr ||
         desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.chrome == nullptr ||
@@ -1146,7 +1144,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                           .noWindowBorder = true}));
     if (!root.IsVisible()) {
         DUCT_TRY(root.End());
-        return InvalidState<void>("Primary Editor product surface is not visible");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Primary Editor product surface is not visible",
+                                 ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.dguiFrame));
     const auto rootOrigin = canvas.WindowPosition();
@@ -1249,7 +1249,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         }
         const auto& accepted = impl_->workspaceSession->AcceptedState();
         if (!accepted.layout.floatingRoots.empty() && desc.managedWindows == nullptr) {
-            return InvalidState<void>("Floating Tool Windows require a managed window platform");
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Floating Tool Windows require a managed window platform",
+                                     ErrorSubsystem::Editor);
         }
         DUCT_TRY(impl_->floatingToolWindows.Reconcile(accepted.layout.floatingRoots, *desc.chrome));
         workspace::AcceptedState presentation = accepted;
@@ -1368,7 +1370,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                                  .surface = {.availability = availability}};
         }
         if (next.outputLog == nullptr) {
-            return InvalidState<void>("Output Log projection is missing");
+            return Result<void>::Err(ErrorCode::InvalidState, "Output Log projection is missing",
+                                     ErrorSubsystem::Editor);
         }
         paneFrame.outputLog = OutputLogPaneFrame{
             .availability = ready,
@@ -1502,7 +1505,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
 
 auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void> {
     if (!impl_ || !impl_->pending.has_value()) {
-        return InvalidState<void>("Editor product surface has no frame to commit");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Editor product surface has no frame to commit",
+                                 ErrorSubsystem::Editor);
     }
     auto pending = std::move(*impl_->pending);
     impl_->pending.reset();
@@ -1526,13 +1531,16 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
         auto created = [&]() -> Result<void> {
             if (!snapshot || snapshot->sessionEpoch != form.dialog.sessionEpoch)
-                return InvalidState<void>("Asset project session changed");
+                return Result<void>::Err(ErrorCode::InvalidState, "Asset project session changed",
+                                         ErrorSubsystem::Editor);
             if (form.dialog.refreshOnly)
                 return desc.domain->ProjectAssets().Refresh();
             if (form.action == asset_browser::Action::Trash) {
                 if (form.folderTrash) {
                     if (!form.dialog.canCommit)
-                        return InvalidState<void>("Folder cannot be moved to Trash");
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Folder cannot be moved to Trash",
+                                                 ErrorSubsystem::Editor);
                     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(form.parentFolderId));
                     std::filesystem::path activeSceneSource;
                     if (const auto* document = desc.domain->Documents().GetActiveDocument();
@@ -1552,15 +1560,19 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             if (name.empty() ||
                 (form.action != asset_browser::Action::Move && name.has_parent_path()) ||
                 name == "." || name == "..")
-                return InvalidState<void>("Enter one folder name");
+                return Result<void>::Err(ErrorCode::InvalidState, "Enter one folder name",
+                                         ErrorSubsystem::Editor);
             if (!form.parentFolderId.starts_with(kProjectContentRootId))
-                return InvalidState<void>("Folder is outside Content");
+                return Result<void>::Err(ErrorCode::InvalidState, "Folder is outside Content",
+                                         ErrorSubsystem::Editor);
             DUCT_TRY_ASSIGN(
                 auto parent,
                 io::PathFromUtf8(
                     std::string_view(form.parentFolderId).substr(kProjectContentRootId.size())));
             if (form.action == asset_browser::Action::NewFolder)
-                return InvalidState<void>("Asset dialog does not create folders");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Asset dialog does not create folders",
+                                         ErrorSubsystem::Editor);
             return desc.domain->ProjectAssets().Move(
                 form.assetId, form.action == asset_browser::Action::Rename ? parent / name : name);
         }();
@@ -1582,7 +1594,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                    std::holds_alternative<HideWorkspacePaneIntent>(intent);
         });
     if (workspaceGeometryRequired && !pending.workspaceGeometry.geometry.has_value()) {
-        return InvalidState<void>("Workspace intents require solved frame geometry");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Workspace intents require solved frame geometry",
+                                 ErrorSubsystem::Editor);
     }
     ProductUiState next = impl_->state;
     for (const auto& intent : pending.globalIntents) {
@@ -1619,7 +1633,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             auto placed =
                 pending.sceneDocumentGeneration == desc.domain->SceneEdit().DocumentGeneration()
                     ? desc.domain->PlaceAssetAtViewport(*drop)
-                    : InvalidState<void>("Scene document changed before asset drop");
+                    : Result<void>::Err(ErrorCode::InvalidState,
+                                        "Scene document changed before asset drop",
+                                        ErrorSubsystem::Editor);
             impl_->assetPlacementFeedback = placed.IsErr()
                                                 ? std::string(placed.GetError().Message())
                                                 : "Asset placed in Scene.";
@@ -1631,7 +1647,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 DUCT_TRY(next.sceneVisualReview->Apply(pending.paneIntents.hierarchy));
             } else {
                 if (!pending.hierarchy.has_value()) {
-                    return InvalidState<void>("Hierarchy intents lost their product projection");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Hierarchy intents lost their product projection",
+                                             ErrorSubsystem::Editor);
                 }
                 DUCT_TRY(DispatchHierarchyIntents(next.hierarchy, *pending.hierarchy,
                                                   pending.paneIntents.hierarchy,
@@ -1659,7 +1677,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 DUCT_TRY(next.assetBrowserVisualReview->Apply(pending.paneIntents.assetBrowser));
             } else {
                 if (!pending.assetBrowser.has_value()) {
-                    return InvalidState<void>("Asset Browser intents lost their projection");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Asset Browser intents lost their projection",
+                                             ErrorSubsystem::Editor);
                 }
                 auto assetCapabilities = OverlayAssetBrowserSessionCapabilities(
                     pending.assetBrowser->Capabilities(),
@@ -1703,7 +1723,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     }
                 }
                 if (pathAction && desc.domain->ProjectAssets().IsScanning())
-                    return InvalidState<void>("Asset operation requires an idle project");
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Asset operation requires an idle project",
+                                             ErrorSubsystem::Editor);
                 if (renameDraft && impl_->folderEdit)
                     ApplyFolderRenameDraft(*impl_->folderEdit, std::move(*renameDraft));
                 if (cancelRename)
@@ -1802,7 +1824,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 if (pathAction) {
                     const auto& snapshot = desc.domain->ProjectAssets().Snapshot();
                     if (!snapshot)
-                        return InvalidState<void>("Asset operation requires a catalog");
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Asset operation requires a catalog",
+                                                 ErrorSubsystem::Editor);
                     core::AssetId assetId{};
                     std::string value;
                     if (*pathAction != asset_browser::Action::NewFolder) {
@@ -1813,7 +1837,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                 return record.assetId && *record.assetId == assetId;
                             });
                         if (selected == snapshot->catalog.assets.end())
-                            return InvalidState<void>("Asset selection is stale");
+                            return Result<void>::Err(ErrorCode::InvalidState,
+                                                     "Asset selection is stale",
+                                                     ErrorSubsystem::Editor);
                         DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(selected->sourcePath));
                         DUCT_TRY_ASSIGN(
                             value,
@@ -1838,14 +1864,18 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         }
         if (!pending.paneIntents.outputLog.empty()) {
             if (pending.outputLog == nullptr) {
-                return InvalidState<void>("Output Log intents lost their product projection");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Output Log intents lost their product projection",
+                                         ErrorSubsystem::Editor);
             }
             DUCT_TRY(DispatchOutputLogIntents(next.outputLog, *pending.outputLog,
                                               pending.paneIntents.outputLog));
         }
         if (!pending.paneIntents.console.empty()) {
             if (!next.consoleVisualReview.has_value()) {
-                return InvalidState<void>("Console intents have no visual-review owner");
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Console intents have no visual-review owner",
+                                         ErrorSubsystem::Editor);
             }
             DUCT_TRY(next.consoleVisualReview->Apply(pending.paneIntents.console));
         }
@@ -1861,7 +1891,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     DUCT_TRY(impl_->workspaceSession->Apply(pending.workspaceIntents, workspaceApply));
 
     if (!pending.floatingWindowMaximizeRequests.empty() && desc.managedWindows == nullptr) {
-        return InvalidState<void>("Floating Tool Window actions require a managed window platform");
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Floating Tool Window actions require a managed window platform",
+                                 ErrorSubsystem::Editor);
     }
     for (const auto viewport : pending.floatingWindowMaximizeRequests) {
         DUCT_TRY(desc.managedWindows->ToggleMaximize(viewport));

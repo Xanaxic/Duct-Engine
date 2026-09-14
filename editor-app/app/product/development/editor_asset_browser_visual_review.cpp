@@ -45,10 +45,6 @@ constexpr std::string_view kReviewRootFolderId = "content:/";
            static_cast<std::uint8_t>(asset_browser::Menu::Filter);
 }
 
-[[nodiscard]] auto InvalidIntent(std::string message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Editor);
-}
-
 } // namespace
 
 auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
@@ -244,30 +240,41 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                 state_.selectedFolderId = state_.currentFolderId;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetSearchIntent>) {
                 if (value.search.size() > kMaximumSearchLength) {
-                    return InvalidIntent("Asset Browser visual review search is too long");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review search is too long",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.search = value.search;
                 state_.surface.contentScroll = 0.0F;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetFilterIntent>) {
                 if (!IsValidFilter(value.filter)) {
-                    return InvalidIntent("Asset Browser visual review filter is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review filter is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.filter = value.filter;
                 state_.surface.contentScroll = 0.0F;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetSortIntent>) {
                 if (!IsValidSort(value.sort)) {
-                    return InvalidIntent("Asset Browser visual review sort is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review sort is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.sort = value.sort;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetViewModeIntent>) {
                 if (!IsValidView(value.viewMode)) {
-                    return InvalidIntent("Asset Browser visual review view is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review view is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.viewMode = value.viewMode;
                 state_.surface.contentScroll = 0.0F;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetThumbnailSizeIntent>) {
                 if (!IsValidThumbnail(value.thumbnailSize)) {
-                    return InvalidIntent("Asset Browser visual review thumbnail size is invalid");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Asset Browser visual review thumbnail size is invalid",
+                        ErrorSubsystem::Editor);
                 }
                 state_.thumbnailSize = value.thumbnailSize;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourcesOpenIntent>) {
@@ -321,29 +328,43 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                                  std::is_same_v<Intent, asset_browser::CommitFolderRenameIntent> ||
                                  std::is_same_v<Intent, asset_browser::CancelFolderRenameIntent> ||
                                  std::is_same_v<Intent, asset_browser::TrashFolderIntent>) {
-                outcome = InvalidIntent("Asset Browser visual review rejects folder edit actions");
+                outcome =
+                    Result<void>::Err(ErrorCode::InvalidData,
+                                      "Asset Browser visual review rejects folder edit actions",
+                                      ErrorSubsystem::Editor);
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourceScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
-                    return InvalidIntent("Asset Browser visual review source scroll is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review source scroll is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.surface.sourceScroll = value.offset;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetContentScrollIntent>) {
                 if (!std::isfinite(value.offset) || value.offset < 0.0F) {
-                    return InvalidIntent("Asset Browser visual review content scroll is invalid");
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Asset Browser visual review content scroll is invalid",
+                        ErrorSubsystem::Editor);
                 }
                 state_.surface.contentScroll = value.offset;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetSourcesWidthIntent>) {
                 if (!std::isfinite(value.width) || value.width < 0.0F) {
-                    return InvalidIntent("Asset Browser visual review sources width is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review sources width is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.surface.preferredSourcesWidth = value.width;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetOpenMenuIntent>) {
                 if (!IsValidMenu(value.menu)) {
-                    return InvalidIntent("Asset Browser visual review menu is invalid");
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review menu is invalid",
+                                             ErrorSubsystem::Editor);
                 }
                 state_.surface.openMenu = value.menu;
             } else if constexpr (std::is_same_v<Intent, asset_browser::RequestActionIntent>) {
-                outcome = InvalidIntent("Asset Browser visual review rejects IO actions");
+                outcome = Result<void>::Err(ErrorCode::InvalidData,
+                                            "Asset Browser visual review rejects IO actions",
+                                            ErrorSubsystem::Editor);
             } else {
                 static_assert(asset_browser::kUnhandledIntent<Intent>,
                               "unhandled asset_browser::Intent alternative");

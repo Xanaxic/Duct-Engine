@@ -7,6 +7,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -18,6 +20,21 @@ using duct::jobs::JobCounter;
 using duct::jobs::JobDesc;
 using duct::jobs::JobSystem;
 using duct::jobs::JobSystemDesc;
+
+namespace {
+
+auto WaitUntilComplete(JobSystem& system, const JobCounter& counter) -> bool {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!system.IsComplete(counter)) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+} // namespace
 
 TEST(JobSystem, InitializeAndShutdownTransitionsState) {
     JobSystem system;
@@ -498,8 +515,119 @@ TEST(JobSystem, WorkerBodyExceptionIsReportedByWait) {
     ASSERT_TRUE(submitResult.IsOk());
 
     auto counter = std::move(submitResult).Unwrap();
+    ASSERT_TRUE(WaitUntilComplete(system, counter));
+    EXPECT_TRUE(system.IsComplete(counter));
+
     auto waitResult = system.Wait(counter);
     ASSERT_TRUE(waitResult.IsErr());
-    EXPECT_TRUE(waitResult.GetError().Code() == ErrorCode::JobExecutionFailed);
+    EXPECT_EQ(waitResult.GetError().Code(), ErrorCode::JobExecutionFailed);
+    EXPECT_NE(std::string(waitResult.GetError().Message()).find("worker job failed"),
+              std::string::npos);
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, FailedCounterStaysObservableUntilWaitedAndRecyclesWithNewGeneration) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    constexpr int kCycles = 8;
+    std::atomic<int> successes = 0;
+    JobCounter previousFailure;
+    for (int cycle = 0; cycle < kCycles; ++cycle) {
+        auto successSubmit = system.Submit(JobDesc{
+            .body = [&](JobContext&) { successes.fetch_add(1, std::memory_order_relaxed); },
+            .debugName = "failed-counter-cycle-success",
+        });
+        ASSERT_TRUE(successSubmit.IsOk()) << "cycle " << cycle;
+        auto successCounter = std::move(successSubmit).Unwrap();
+        ASSERT_TRUE(system.Wait(successCounter).IsOk()) << "cycle " << cycle;
+
+        auto failureSubmit = system.Submit(JobDesc{
+            .body = [](JobContext&) { throw std::runtime_error("failed-counter-cycle"); },
+            .debugName = "failed-counter-cycle-failure",
+        });
+        ASSERT_TRUE(failureSubmit.IsOk()) << "cycle " << cycle;
+        auto failureCounter = std::move(failureSubmit).Unwrap();
+        ASSERT_TRUE(WaitUntilComplete(system, failureCounter)) << "cycle " << cycle;
+        EXPECT_TRUE(system.IsComplete(failureCounter)) << "cycle " << cycle;
+
+        auto waitResult = system.Wait(failureCounter);
+        ASSERT_TRUE(waitResult.IsErr()) << "cycle " << cycle;
+        EXPECT_EQ(waitResult.GetError().Code(), ErrorCode::JobExecutionFailed) << "cycle " << cycle;
+        EXPECT_TRUE(system.Wait(failureCounter).IsOk()) << "cycle " << cycle;
+
+        if (!previousFailure.IsNull()) {
+            EXPECT_TRUE(system.IsComplete(previousFailure)) << "cycle " << cycle;
+            EXPECT_TRUE(system.Wait(previousFailure).IsOk()) << "cycle " << cycle;
+        }
+        previousFailure = failureCounter;
+    }
+
+    EXPECT_EQ(successes.load(std::memory_order_relaxed), kCycles);
+    EXPECT_TRUE(system.Wait(previousFailure).IsOk());
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
+TEST(JobSystem, RepeatedSuccessAndFailureCyclesKeepScratchAllocatorAtBaseline) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.singleThread = true}).IsOk());
+
+    constexpr int kCycles = 16;
+    std::size_t firstCycleHighWater = 0;
+    for (int cycle = 0; cycle < kCycles; ++cycle) {
+        auto successSubmit = system.Submit(JobDesc{
+            .body =
+                [](JobContext& context) {
+                    ASSERT_NE(context.scratchAllocator, nullptr);
+                    ASSERT_NE(context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                                  256U, 16U, duct::memory::AllocationDomain::Frame,
+                                  "scratch-cycle-success"}),
+                              nullptr);
+                },
+            .debugName = "scratch-cycle-success",
+        });
+        ASSERT_TRUE(successSubmit.IsOk()) << "cycle " << cycle;
+
+        auto failureSubmit = system.Submit(JobDesc{
+            .body =
+                [](JobContext& context) {
+                    ASSERT_NE(context.scratchAllocator, nullptr);
+                    ASSERT_NE(context.scratchAllocator->Allocate(duct::memory::AllocationDesc{
+                                  256U, 16U, duct::memory::AllocationDomain::Frame,
+                                  "scratch-cycle-failure"}),
+                              nullptr);
+                    throw std::runtime_error("scratch cycle failure");
+                },
+            .debugName = "scratch-cycle-failure",
+        });
+        ASSERT_TRUE(failureSubmit.IsErr()) << "cycle " << cycle;
+        EXPECT_EQ(failureSubmit.GetError().Code(), ErrorCode::JobExecutionFailed)
+            << "cycle " << cycle;
+
+        auto probeSubmit = system.Submit(JobDesc{
+            .body =
+                [&](JobContext& context) {
+                    ASSERT_NE(context.scratchAllocator, nullptr);
+                    auto reportResult = context.scratchAllocator->ReportLeaks();
+                    ASSERT_TRUE(reportResult.IsOk());
+                    const duct::memory::AllocationReport report = reportResult.Unwrap();
+                    EXPECT_EQ(report.totalLiveAllocationCount, 0U) << "cycle " << cycle;
+                    EXPECT_EQ(report.totalCurrentBytes, 0U) << "cycle " << cycle;
+
+                    const auto highWater =
+                        static_cast<duct::memory::ScratchAllocator*>(context.scratchAllocator)
+                            ->GetHighWaterBytes();
+                    if (cycle == 0) {
+                        firstCycleHighWater = highWater;
+                    } else {
+                        EXPECT_EQ(highWater, firstCycleHighWater) << "cycle " << cycle;
+                    }
+                },
+            .debugName = "scratch-cycle-probe",
+        });
+        ASSERT_TRUE(probeSubmit.IsOk()) << "cycle " << cycle;
+    }
+
+    EXPECT_GT(firstCycleHighWater, 0U);
     EXPECT_TRUE(system.Shutdown().IsOk());
 }

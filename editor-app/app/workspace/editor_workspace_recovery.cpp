@@ -22,10 +22,6 @@ namespace duct::editor::workspace {
 
 namespace {
 
-template <typename Value> [[nodiscard]] auto SessionError(std::string message) -> Result<Value> {
-    return Result<Value>::Err(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Editor);
-}
-
 [[nodiscard]] constexpr auto HasCapability(PaneCapabilities capabilities,
                                            PaneCapabilities required) noexcept -> bool {
     return (static_cast<std::uint8_t>(capabilities) & static_cast<std::uint8_t>(required)) != 0U;
@@ -53,7 +49,9 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
     if (placement == SceneDockPlacement::Right || placement == SceneDockPlacement::Bottom) {
         return Result<SplitPlacement>::Ok(SplitPlacement::After);
     }
-    return SessionError<SplitPlacement>("Workspace split intent requires a directional placement");
+    return Result<SplitPlacement>::Err(ErrorCode::InvalidState,
+                                       "Workspace split intent requires a directional placement",
+                                       ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] constexpr auto RecoveryPlacement(SplitAxis axis, SplitPlacement placement)
@@ -74,11 +72,15 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
     -> Result<SceneDockTarget> {
     const auto placement = RecoveryPlacement(recovery.axis, recovery.placement);
     if (!placement.has_value()) {
-        return SessionError<SceneDockTarget>("Workspace Split recovery identity is invalid");
+        return Result<SceneDockTarget>::Err(ErrorCode::InvalidState,
+                                            "Workspace Split recovery identity is invalid",
+                                            ErrorSubsystem::Editor);
     }
     const auto* node = FindNode(accepted.layout, recovery.targetNode);
     if (node == nullptr) {
-        return SessionError<SceneDockTarget>("Workspace Split recovery target no longer exists");
+        return Result<SceneDockTarget>::Err(ErrorCode::InvalidState,
+                                            "Workspace Split recovery target no longer exists",
+                                            ErrorSubsystem::Editor);
     }
     if (std::holds_alternative<PaneGroup>(node->content)) {
         return Result<SceneDockTarget>::Ok(SceneDockPaneTarget{
@@ -99,11 +101,15 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
             return Result<SceneDockTarget>::Ok(
                 SceneDockEdgeTarget{.scope = SceneDockScope::Local, .edge = SceneDockEdge::Bottom});
         }
-        return SessionError<SceneDockTarget>(
-            "Workspace viewport recovery only accepts Left, Right, or Bottom");
+        return Result<SceneDockTarget>::Err(
+            ErrorCode::InvalidState,
+            "Workspace viewport recovery only accepts Left, Right, or Bottom",
+            ErrorSubsystem::Editor);
     }
-    return SessionError<SceneDockTarget>(
-        "Workspace Split recovery target no longer identifies a product relationship");
+    return Result<SceneDockTarget>::Err(
+        ErrorCode::InvalidState,
+        "Workspace Split recovery target no longer identifies a product relationship",
+        ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto CloneFloatingRecoveryNode(const Layout& layout, NodeId source,
@@ -111,20 +117,24 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
                                              std::vector<bool>& visiting, NodeArena& clonedNodes)
     -> Result<NodeId> {
     if (!source.IsValid() || static_cast<std::size_t>(source.Value()) > clonedNodeIds.size()) {
-        return SessionError<NodeId>(
-            "Workspace floating recovery references an unknown source node");
+        return Result<NodeId>::Err(ErrorCode::InvalidState,
+                                   "Workspace floating recovery references an unknown source node",
+                                   ErrorSubsystem::Editor);
     }
     const auto index = static_cast<std::size_t>(source.Value() - 1U);
     if (clonedNodeIds[index].IsValid()) {
         return Result<NodeId>::Ok(clonedNodeIds[index]);
     }
     if (visiting[index]) {
-        return SessionError<NodeId>(
-            "Workspace floating recovery cannot clone a cyclic product tree");
+        return Result<NodeId>::Err(ErrorCode::InvalidState,
+                                   "Workspace floating recovery cannot clone a cyclic product tree",
+                                   ErrorSubsystem::Editor);
     }
     const auto* sourceNode = FindNode(layout, source);
     if (sourceNode == nullptr) {
-        return SessionError<NodeId>("Workspace floating recovery source node does not exist");
+        return Result<NodeId>::Err(ErrorCode::InvalidState,
+                                   "Workspace floating recovery source node does not exist",
+                                   ErrorSubsystem::Editor);
     }
 
     visiting[index] = true;
@@ -143,7 +153,9 @@ void ReplaceContainerRoot(SceneWorkspaceAnchors& anchors, NodeId oldRoot, NodeId
             .ratio = split->ratio,
         };
     } else {
-        return SessionError<NodeId>("Workspace floating recovery cannot contain the Viewport");
+        return Result<NodeId>::Err(ErrorCode::InvalidState,
+                                   "Workspace floating recovery cannot contain the Viewport",
+                                   ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto cloned, clonedNodes.AddNode(std::move(content)));
     visiting[index] = false;
@@ -158,15 +170,18 @@ ProjectFloatingRecoveryNode(const RecoveryTreeBlueprint& blueprint, NodeId sourc
                             std::unordered_set<std::uint32_t>& visiting, NodeArena& destination)
     -> Result<std::optional<NodeId>> {
     if (!visiting.insert(source.Value()).second) {
-        return SessionError<std::optional<NodeId>>(
-            "Workspace floating recovery blueprint contains a cycle");
+        return Result<std::optional<NodeId>>::Err(
+            ErrorCode::InvalidState, "Workspace floating recovery blueprint contains a cycle",
+            ErrorSubsystem::Editor);
     }
     const auto sourceNodeIterator = std::ranges::find(blueprint.nodes.Nodes(), source, &Node::id);
     const auto* sourceNode =
         sourceNodeIterator == blueprint.nodes.Nodes().end() ? nullptr : &*sourceNodeIterator;
     if (sourceNode == nullptr) {
-        return SessionError<std::optional<NodeId>>(
-            "Workspace floating recovery blueprint references an unknown node");
+        return Result<std::optional<NodeId>>::Err(
+            ErrorCode::InvalidState,
+            "Workspace floating recovery blueprint references an unknown node",
+            ErrorSubsystem::Editor);
     }
 
     if (const auto* group = std::get_if<PaneGroup>(&sourceNode->content)) {
@@ -195,8 +210,10 @@ ProjectFloatingRecoveryNode(const RecoveryTreeBlueprint& blueprint, NodeId sourc
 
     const auto* split = std::get_if<BinarySplit>(&sourceNode->content);
     if (split == nullptr) {
-        return SessionError<std::optional<NodeId>>(
-            "Workspace floating recovery blueprint cannot contain the Viewport");
+        return Result<std::optional<NodeId>>::Err(
+            ErrorCode::InvalidState,
+            "Workspace floating recovery blueprint cannot contain the Viewport",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto first, ProjectFloatingRecoveryNode(blueprint, split->first, hiddenPaneKeys,
                                                             activatedPane, visiting, destination));
@@ -242,8 +259,9 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
             continue;
         }
         if (paneGroup.IsValid()) {
-            return SessionError<std::optional<VisiblePaneLocation>>(
-                "Workspace Pane lookup found a Pane in multiple groups");
+            return Result<std::optional<VisiblePaneLocation>>::Err(
+                ErrorCode::InvalidState, "Workspace Pane lookup found a Pane in multiple groups",
+                ErrorSubsystem::Editor);
         }
         paneGroup = node.id;
     }
@@ -259,8 +277,9 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
             continue;
         }
         if (floatingRootIndex.has_value()) {
-            return SessionError<std::optional<VisiblePaneLocation>>(
-                "Workspace Pane lookup found multiple floating roots");
+            return Result<std::optional<VisiblePaneLocation>>::Err(
+                ErrorCode::InvalidState, "Workspace Pane lookup found multiple floating roots",
+                ErrorSubsystem::Editor);
         }
         floatingRootIndex = index;
     }
@@ -276,13 +295,16 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
         const auto current = pending.back();
         pending.pop_back();
         if (!visited.insert(current.Value()).second) {
-            return SessionError<std::size_t>(
-                "Workspace floating Pane count found an invalid product tree");
+            return Result<std::size_t>::Err(
+                ErrorCode::InvalidState,
+                "Workspace floating Pane count found an invalid product tree",
+                ErrorSubsystem::Editor);
         }
         const auto* node = FindNode(layout, current);
         if (node == nullptr) {
-            return SessionError<std::size_t>(
-                "Workspace floating Pane count references an unknown node");
+            return Result<std::size_t>::Err(
+                ErrorCode::InvalidState, "Workspace floating Pane count references an unknown node",
+                ErrorSubsystem::Editor);
         }
         if (const auto* group = std::get_if<PaneGroup>(&node->content)) {
             paneCount += group->tabs.size();
@@ -302,13 +324,16 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
         const auto current = pending.back();
         pending.pop_back();
         if (!visited.insert(current.Value()).second) {
-            return SessionError<std::optional<NodeId>>(
-                "Workspace Pane group lookup found an invalid product tree");
+            return Result<std::optional<NodeId>>::Err(
+                ErrorCode::InvalidState,
+                "Workspace Pane group lookup found an invalid product tree",
+                ErrorSubsystem::Editor);
         }
         const auto* node = FindNode(layout, current);
         if (node == nullptr) {
-            return SessionError<std::optional<NodeId>>(
-                "Workspace Pane group lookup references an unknown node");
+            return Result<std::optional<NodeId>>::Err(
+                ErrorCode::InvalidState, "Workspace Pane group lookup references an unknown node",
+                ErrorSubsystem::Editor);
         }
         if (std::holds_alternative<PaneGroup>(node->content)) {
             return Result<std::optional<NodeId>>::Ok(current);
@@ -340,8 +365,9 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
         }
     }
     if (panes.empty()) {
-        return SessionError<std::vector<PaneStableKey>>(
-            "Workspace floating recovery must contain at least one Pane");
+        return Result<std::vector<PaneStableKey>>::Err(
+            ErrorCode::InvalidState, "Workspace floating recovery must contain at least one Pane",
+            ErrorSubsystem::Editor);
     }
     return Result<std::vector<PaneStableKey>>::Ok(std::move(panes));
 }
@@ -353,8 +379,9 @@ void RemoveHiddenPane(AcceptedState& candidate, std::size_t hiddenPaneIndex) {
         maximumId = std::max(maximumId, group.id.Value());
     }
     if (maximumId == std::numeric_limits<std::uint32_t>::max()) {
-        return SessionError<RecoveryGroupId>(
-            "Workspace floating recovery group identity is exhausted");
+        return Result<RecoveryGroupId>::Err(
+            ErrorCode::InvalidState, "Workspace floating recovery group identity is exhausted",
+            ErrorSubsystem::Editor);
     }
     return Result<RecoveryGroupId>::Ok(RecoveryGroupId{maximumId + 1U});
 }
@@ -461,13 +488,15 @@ PrepareTargetSplitShowCandidate(const AcceptedState& accepted, std::size_t hidde
     }
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return SessionError<std::optional<AcceptedState>>(
-            "Workspace recovery placement is invalid");
+        return Result<std::optional<AcceptedState>>::Err(ErrorCode::InvalidState,
+                                                         "Workspace recovery placement is invalid",
+                                                         ErrorSubsystem::Editor);
     }
     const auto* paneTarget = std::get_if<SceneDockPaneTarget>(&target);
     if (paneTarget == nullptr) {
-        return SessionError<std::optional<AcceptedState>>(
-            "Workspace recovery split requires a Pane target");
+        return Result<std::optional<AcceptedState>>::Err(
+            ErrorCode::InvalidState, "Workspace recovery split requires a Pane target",
+            ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto split, ResolveDetachedSplit(geometry, paneRegistry, pane,
                                                      paneTarget->paneGroup, *placement));
@@ -490,14 +519,17 @@ PrepareTargetSplitShowCandidate(const AcceptedState& accepted, std::size_t hidde
     (void)sizeTier;
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
     if (!IsContainer(container)) {
-        return SessionError<std::optional<AcceptedState>>(
-            "Workspace Container recovery identity is invalid");
+        return Result<std::optional<AcceptedState>>::Err(
+            ErrorCode::InvalidState, "Workspace Container recovery identity is invalid",
+            ErrorSubsystem::Editor);
     }
     if ((container == Container::BottomStrip &&
          descriptor.get().category != PaneCategory::Utility) ||
         container == Container::MainWorkArea) {
-        return SessionError<std::optional<AcceptedState>>(
-            "Workspace Container recovery does not accept this Pane category");
+        return Result<std::optional<AcceptedState>>::Err(
+            ErrorCode::InvalidState,
+            "Workspace Container recovery does not accept this Pane category",
+            ErrorSubsystem::Editor);
     }
     AcceptedState candidate = accepted;
     RemoveHiddenPane(candidate, hiddenPaneIndex);
@@ -524,8 +556,9 @@ PrepareTargetSplitShowCandidate(const AcceptedState& accepted, std::size_t hidde
         break;
     case Container::MainWorkArea:
     default:
-        return SessionError<std::optional<AcceptedState>>(
-            "Workspace Container recovery identity is invalid");
+        return Result<std::optional<AcceptedState>>::Err(
+            ErrorCode::InvalidState, "Workspace Container recovery identity is invalid",
+            ErrorSubsystem::Editor);
     }
     return Result<std::optional<AcceptedState>>::Ok(std::move(candidate));
 }
@@ -588,8 +621,10 @@ PrepareFloatingShowRecovery(const AcceptedState& accepted, std::size_t hiddenPan
                                                 recoveryGroup.blueprint.root, hiddenPaneKeys, pane,
                                                 visiting, candidate.layout.nodes));
     if (!projectedRoot.has_value()) {
-        return SessionError<std::optional<PreparedShowPane>>(
-            "Workspace floating recovery cannot project an empty product tree");
+        return Result<std::optional<PreparedShowPane>>::Err(
+            ErrorCode::InvalidState,
+            "Workspace floating recovery cannot project an empty product tree",
+            ErrorSubsystem::Editor);
     }
 
     if (const auto* stored =
@@ -615,8 +650,9 @@ PrepareFloatingShowRecovery(const AcceptedState& accepted, std::size_t hiddenPan
             ? candidate.layout.floatingRoots.end()
             : std::ranges::find(candidate.layout.floatingRoots, visible->root, &FloatingRoot::root);
     if (floatingRoot == candidate.layout.floatingRoots.end()) {
-        return SessionError<std::optional<PreparedShowPane>>(
-            "Workspace floating recovery visible root no longer exists");
+        return Result<std::optional<PreparedShowPane>>::Err(
+            ErrorCode::InvalidState, "Workspace floating recovery visible root no longer exists",
+            ErrorSubsystem::Editor);
     }
     const auto oldRoot = floatingRoot->root;
     DUCT_TRY(ClearPaneTree(candidate.layout, oldRoot));
@@ -645,7 +681,8 @@ auto FindVisiblePaneLocation(const Layout& layout, const PaneStableKey& pane)
     -> Result<VisiblePaneLocation> {
     DUCT_TRY_ASSIGN(auto location, TryFindVisiblePaneLocation(layout, pane));
     if (!location.has_value()) {
-        return SessionError<VisiblePaneLocation>("Workspace Pane is not visible");
+        return Result<VisiblePaneLocation>::Err(
+            ErrorCode::InvalidState, "Workspace Pane is not visible", ErrorSubsystem::Editor);
     }
     return Result<VisiblePaneLocation>::Ok(*location);
 }
@@ -759,8 +796,9 @@ auto PrepareShowPane(const AcceptedState& accepted, const PaneStableKey& pane,
     DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
     const auto hiddenPaneIndex = FindHiddenPane(accepted.hidden, pane);
     if (!hiddenPaneIndex.has_value()) {
-        return SessionError<std::optional<PreparedShowPane>>(
-            "Workspace Pane show requires a hidden Pane");
+        return Result<std::optional<PreparedShowPane>>::Err(
+            ErrorCode::InvalidState, "Workspace Pane show requires a hidden Pane",
+            ErrorSubsystem::Editor);
     }
     const auto recovery = accepted.hidden.panes[*hiddenPaneIndex].recovery;
 
@@ -814,8 +852,10 @@ auto PrepareShowPane(const AcceptedState& accepted, const PaneStableKey& pane,
             const auto* target =
                 targetNode == nullptr ? nullptr : std::get_if<PaneGroup>(&targetNode->content);
             if (target == nullptr) {
-                return SessionError<std::optional<PreparedShowPane>>(
-                    "Workspace Pane group lookup references an unknown node");
+                return Result<std::optional<PreparedShowPane>>::Err(
+                    ErrorCode::InvalidState,
+                    "Workspace Pane group lookup references an unknown node",
+                    ErrorSubsystem::Editor);
             }
             const auto rank = UtilityPaneRank(pane, paneKeys);
             const auto insertion = std::ranges::find_if(target->tabs, [&](const auto& tab) {
@@ -842,8 +882,10 @@ auto PrepareShowPane(const AcceptedState& accepted, const PaneStableKey& pane,
             const auto* target =
                 targetNode == nullptr ? nullptr : std::get_if<PaneGroup>(&targetNode->content);
             if (target == nullptr) {
-                return SessionError<std::optional<PreparedShowPane>>(
-                    "Workspace Pane group lookup references an unknown node");
+                return Result<std::optional<PreparedShowPane>>::Err(
+                    ErrorCode::InvalidState,
+                    "Workspace Pane group lookup references an unknown node",
+                    ErrorSubsystem::Editor);
             }
             DUCT_TRY_ASSIGN(auto prepared,
                             PrepareTabShowCandidate(accepted, *hiddenPaneIndex, pane, *targetGroup,
@@ -874,7 +916,9 @@ auto PrepareCloseFloatingWindow(const AcceptedState& accepted, FloatingWindowId 
     const auto root =
         std::ranges::find(accepted.layout.floatingRoots, window, &FloatingRoot::windowId);
     if (root == accepted.layout.floatingRoots.end()) {
-        return SessionError<AcceptedState>("Floating Window close references an unknown Window");
+        return Result<AcceptedState>::Err(ErrorCode::InvalidState,
+                                          "Floating Window close references an unknown Window",
+                                          ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto blueprint, BuildFloatingRecoveryBlueprint(accepted.layout, root->root));
     DUCT_TRY_ASSIGN(auto panes, CollectRecoveryPanes(blueprint));

@@ -21,10 +21,6 @@ namespace {
 constexpr std::size_t kMaxIndexBytes = 64U * 1024U * 1024U;
 constexpr std::array<std::string_view, 2> kPurgeRoots{".duct/artifacts", ".duct/thumbnails"};
 
-auto CacheError(std::string message, ErrorCode code = ErrorCode::InvalidData) -> Error {
-    return Error(code, std::move(message), ErrorSubsystem::Tooling);
-}
-
 auto Folded(std::string text) -> std::string {
 #if defined(_WIN32)
     std::ranges::transform(text, text.begin(), [](unsigned char value) {
@@ -43,21 +39,26 @@ auto ReadBoundedFile(const std::filesystem::path& path, std::size_t limit)
         return Result<std::optional<std::vector<std::byte>>>::Ok(std::nullopt);
     }
     if (ec || !std::filesystem::is_regular_file(status)) {
-        return Result<std::optional<std::vector<std::byte>>>::Err(CacheError(
-            "Rebuildable cache requires a regular file: " + path.string(), ErrorCode::InvalidPath));
+        return Result<std::optional<std::vector<std::byte>>>::Err(Error(
+            ErrorCode::InvalidPath, "Rebuildable cache requires a regular file: " + path.string(),
+            ErrorSubsystem::Tooling));
     }
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg();
     if (!file || size < 0 || static_cast<std::uintmax_t>(size) > limit) {
-        return Result<std::optional<std::vector<std::byte>>>::Err(CacheError(
-            "Rebuildable cache file cannot be read within its byte limit: " + path.string()));
+        return Result<std::optional<std::vector<std::byte>>>::Err(
+            Error(ErrorCode::InvalidData,
+                  "Rebuildable cache file cannot be read within its byte limit: " + path.string(),
+                  ErrorSubsystem::Tooling));
     }
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!file || file.peek() != std::char_traits<char>::eof()) {
         return Result<std::optional<std::vector<std::byte>>>::Err(
-            CacheError("Rebuildable cache file changed or could not be read: " + path.string()));
+            Error(ErrorCode::InvalidData,
+                  "Rebuildable cache file changed or could not be read: " + path.string(),
+                  ErrorSubsystem::Tooling));
     }
     return Result<std::optional<std::vector<std::byte>>>::Ok(std::move(bytes));
 }
@@ -65,8 +66,9 @@ auto ReadBoundedFile(const std::filesystem::path& path, std::size_t limit)
 auto GenericRelative(const std::filesystem::path& path) -> Result<std::string> {
     if (path.empty() || path.is_absolute() || path.has_root_name() ||
         std::ranges::any_of(path, [](const auto& part) { return part == "." || part == ".."; })) {
-        return Result<std::string>::Err(CacheError(
-            "Rebuildable cache locator must be project-relative", ErrorCode::InvalidPath));
+        return Result<std::string>::Err(Error(ErrorCode::InvalidPath,
+                                              "Rebuildable cache locator must be project-relative",
+                                              ErrorSubsystem::Tooling));
     }
     return io::PathToGenericUtf8(path);
 }
@@ -155,8 +157,9 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
     }
     if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) {
         return Result<void>::Err(
-            CacheError("Rebuildable cache root cannot be inspected: " + directory.string(),
-                       ErrorCode::InvalidPath));
+            Error(ErrorCode::InvalidPath,
+                  "Rebuildable cache root cannot be inspected: " + directory.string(),
+                  ErrorSubsystem::Tooling));
     }
     const auto foldedRoot = Folded(std::string(purgeRoot));
     const bool keepAll = protection.wholeRoots.contains(foldedRoot);
@@ -164,13 +167,15 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
     for (auto it = std::filesystem::directory_iterator(directory, ec);
          it != std::filesystem::directory_iterator(); it.increment(ec)) {
         if (ec) {
-            return Result<void>::Err(CacheError(
-                "Cannot enumerate rebuildable cache: " + ec.message(), ErrorCode::InvalidPath));
+            return Result<void>::Err(Error(ErrorCode::InvalidPath,
+                                           "Cannot enumerate rebuildable cache: " + ec.message(),
+                                           ErrorSubsystem::Tooling));
         }
         const auto childStatus = it->symlink_status(ec);
         if (ec) {
-            return Result<void>::Err(CacheError(
-                "Cannot inspect rebuildable cache entry: " + ec.message(), ErrorCode::InvalidPath));
+            return Result<void>::Err(Error(
+                ErrorCode::InvalidPath, "Cannot inspect rebuildable cache entry: " + ec.message(),
+                ErrorSubsystem::Tooling));
         }
         if (std::filesystem::is_symlink(childStatus) || !std::filesystem::is_directory(childStatus))
             continue;
@@ -184,8 +189,9 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
         std::filesystem::remove_all(victim, ec);
         if (ec) {
             return Result<void>::Err(
-                CacheError("Cannot remove unreferenced cache directory: " + ec.message(),
-                           ErrorCode::PlatformFailure));
+                Error(ErrorCode::PlatformFailure,
+                      "Cannot remove unreferenced cache directory: " + ec.message(),
+                      ErrorSubsystem::Tooling));
         }
         ++removed;
     }
@@ -200,7 +206,7 @@ auto PurgeRebuildableProjectCache(const std::filesystem::path& projectRoot,
     const auto root = std::filesystem::canonical(projectRoot, ec);
     if (ec) {
         return Result<PurgeProjectCacheOutcome>::Err(
-            CacheError(ec.message(), ErrorCode::InvalidPath));
+            Error(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling));
     }
     DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::BeginExclusiveLock(root));
     ProtectionSet protection;

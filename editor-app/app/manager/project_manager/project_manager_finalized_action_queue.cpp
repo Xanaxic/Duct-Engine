@@ -6,17 +6,11 @@
 
 namespace duct::editor::project_manager {
 
-namespace {
-
-[[nodiscard]] auto InvalidTransition(const char* message) -> Result<void> {
-    return Result<void>::Err(ErrorCode::InvalidData, message, ErrorSubsystem::Editor);
-}
-
-} // namespace
-
 auto FinalizedActionQueue::BeginFrame() -> Result<void> {
     if (state_ != State::Idle) {
-        return InvalidTransition("ProjectManager action frame can only begin from idle");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager action frame can only begin from idle",
+                                 ErrorSubsystem::Editor);
     }
     intents_.clear();
     state_ = State::Collecting;
@@ -25,7 +19,9 @@ auto FinalizedActionQueue::BeginFrame() -> Result<void> {
 
 auto FinalizedActionQueue::Stage(ExternalIntent intent) -> Result<void> {
     if (state_ != State::Collecting) {
-        return InvalidTransition("ProjectManager actions can only be staged while collecting");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager actions can only be staged while collecting",
+                                 ErrorSubsystem::Editor);
     }
     intents_.push_back(std::move(intent));
     return Result<void>::Ok();
@@ -33,7 +29,9 @@ auto FinalizedActionQueue::Stage(ExternalIntent intent) -> Result<void> {
 
 auto FinalizedActionQueue::AbortFrame() -> Result<void> {
     if (state_ != State::Collecting) {
-        return InvalidTransition("ProjectManager action frame can only abort while collecting");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager action frame can only abort while collecting",
+                                 ErrorSubsystem::Editor);
     }
     intents_.clear();
     state_ = State::Idle;
@@ -42,7 +40,9 @@ auto FinalizedActionQueue::AbortFrame() -> Result<void> {
 
 auto FinalizedActionQueue::FinalizeFrame() -> Result<void> {
     if (state_ != State::Collecting) {
-        return InvalidTransition("ProjectManager action frame can only finalize while collecting");
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ProjectManager action frame can only finalize while collecting",
+                                 ErrorSubsystem::Editor);
     }
     state_ = State::Finalized;
     return Result<void>::Ok();

@@ -53,7 +53,7 @@
 
 - `GpuRuntime::CaptureLeakReport`、`GpuRuntime::CaptureLedgerSnapshot`、`RenderResidencyManager::CapturePressureSignal` 目前未找到直接产品调用点，结论限定到这些方法，不推广成“所有诊断 API 零调用”。`InvalidateForDeviceLost` 是改变资源状态的入口，不归只读采样。
 - 初稿“关闭时从不收集退休资源”已被间接调用链推翻，不据此先加析构兜底。健康 GPU 完成与 device lost 的终止依据必须区分；WaitIdle 返回也不能在设备失败时被当作完成证明。
-- [CI](../../.github/workflows/ci.yml) 的 ASan unit 步骤为 `-L unit -LE tools`；`-LE "gpu|window|vulkan"` 作用于 integration 步骤。不能说该目录所有代码进不了 ASan，也不能用计数测试代替 UAF 检测。当前无 Windows sanitizer preset 属覆盖缺口。
+- [CI](../../.github/workflows/ci.yml) 的 ASan unit 步骤为 `-L unit -LE tools`；`-LE "gpu|window|vulkan"` 作用于 integration 步骤。不能说该目录所有代码进不了 ASan，也不能用计数测试代替 UAF 检测。Windows ASan preset 已接入（§9，R08.4），但 MSVC 无 LSan：UAF/越界可查，泄漏需 WSL ASan+LSan（已裁定走 headless 驱动，不加 SDL X11 suppression）。
 - 静态对象、COM/ComPtr/RAII 和没有 detach 都不能单独证明无泄漏或无悬空回调。suppression 仅针对实测、定位后确认的来源，精确限制范围，不屏蔽整个 Duct 模块。
 - 未提交源码可作可复现测量；只有 HEAD 而没有对应构建产物也不够。版本规则见 §7。
 
@@ -217,13 +217,13 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 |---|---|
 | 初稿及关键断言复核 | 已完成本文列明的静态核对；不是完整全仓动态审计，§2.2 明示剩余范围 |
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
-| M1 GPU 读数与 staging 修复 | 未开始，合同已固定 |
+| M1 GPU 读数与 staging 修复 | 未开始，合同已固定；R08.4 已交付 ASan/LSan 武器并发现 JobSystem slots/freeSlots 无只读计数（并入 M1/R15.3 的读数补齐） |
 | M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
 | M2b / M2c | 未开始，先补齐合同；不按初稿修补 |
-| M3 计数与采样 | 未开始 |
-| M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件 |
+| M3 计数与采样 | 未开始；R08.4 已用 scratch allocator 做 16 轮“成功+失败”任务循环回归（live=0、高水位不随循环增长），作为计数回归先例 |
+| M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件。R08.4 首扫已产出：Windows ASan 199/199 无地址错误；WSL ASan+UBSan+LSan 第一方无泄漏、第三方 SDL3 X11 全局泄漏清单（证据 `build/wsl-verification/`） |
 | M5 其他风险归因 | §2.2 范围待完成 |
-| M6 持续防护 | 未接入；已有 CI 配置不等于新问题已覆盖 |
+| M6 持续防护 | 未接入；已有 CI 配置不等于新问题已覆盖。R08.4 WSL 扫暴露：skip 正则掩盖 27 例泄漏、unit 失败中止 integration、`.cmd` stub 在 Linux 不可执行；第三方泄漏已裁定走 headless 驱动、不加 suppression |
 
 初稿的关闭绝对断言、统一 P0、ASan 全排除、全局诊断零调用、CPU 两大来源排名、静态 suppression 和提交前禁测已撤销；staging 与启动失败事实保留。M1 合并必要观测与 staging 修复，避免原方案把同一问题拆成多轮构建。未实施结果不填入已完成栏。
 

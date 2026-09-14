@@ -65,21 +65,19 @@ struct ProjectPathLess {
     return left.filename().native() == right.filename().native();
 }
 
-// Same table as importer FileError: path/symlink -> InvalidPath; filesystem
+// Same error mapping as the importer: path/symlink -> InvalidPath; filesystem
 // inspect/read/remove -> PlatformFailure; limits and persistent payload -> InvalidData;
 // destination/identity collision -> AlreadyExists; missing -> FileNotFound;
 // identity/metadata race or mixed precondition -> InvalidState.
-Error WriteError(ErrorCode code, std::string message) {
-    return Error(code, std::move(message), ErrorSubsystem::Tooling);
-}
 
 auto ContainedPath(const std::filesystem::path& root, const std::filesystem::path& relative)
     -> Result<std::filesystem::path> {
     if (relative.empty() || relative.is_absolute() || relative.has_root_name() ||
         std::ranges::any_of(relative,
                             [](const auto& part) { return part == ".." || part == "."; })) {
-        return Result<std::filesystem::path>::Err(
-            WriteError(ErrorCode::InvalidPath, "Asset write path must be project-relative"));
+        return Result<std::filesystem::path>::Err(Error(ErrorCode::InvalidPath,
+                                                        "Asset write path must be project-relative",
+                                                        ErrorSubsystem::Tooling));
     }
     auto path = root;
     for (const auto& part : relative) {
@@ -97,20 +95,23 @@ auto ContainedPath(const std::filesystem::path& root, const std::filesystem::pat
             component.find_first_of(L":<>\"|?*") != std::wstring::npos ||
             std::ranges::any_of(component, [](wchar_t c) { return c < 32; }) ||
             component.size() > 255 || reserved) {
-            return Result<std::filesystem::path>::Err(WriteError(
-                ErrorCode::InvalidPath, "Asset path contains an unsupported Windows component"));
+            return Result<std::filesystem::path>::Err(Error(
+                ErrorCode::InvalidPath, "Asset path contains an unsupported Windows component",
+                ErrorSubsystem::Tooling));
         }
 #endif
         path /= part;
         std::error_code ec;
         const auto status = std::filesystem::symlink_status(path, ec);
         if (ec && ec != std::errc::no_such_file_or_directory) {
-            return Result<std::filesystem::path>::Err(WriteError(
-                ErrorCode::PlatformFailure, "Cannot inspect asset write path: " + ec.message()));
+            return Result<std::filesystem::path>::Err(
+                Error(ErrorCode::PlatformFailure,
+                      "Cannot inspect asset write path: " + ec.message(), ErrorSubsystem::Tooling));
         }
         if (std::filesystem::is_symlink(status)) {
-            return Result<std::filesystem::path>::Err(WriteError(
-                ErrorCode::InvalidPath, "Asset write paths cannot traverse symbolic links"));
+            return Result<std::filesystem::path>::Err(
+                Error(ErrorCode::InvalidPath, "Asset write paths cannot traverse symbolic links",
+                      ErrorSubsystem::Tooling));
         }
     }
     return Result<std::filesystem::path>::Ok(std::move(path));
@@ -125,23 +126,26 @@ auto ReadOptional(const std::filesystem::path& path, std::size_t limit = kMaxFil
         return Result<std::optional<std::vector<std::byte>>>::Ok(std::nullopt);
     }
     if (ec || !std::filesystem::is_regular_file(status)) {
-        return Result<std::optional<std::vector<std::byte>>>::Err(WriteError(
-            ErrorCode::InvalidData, "Asset transaction requires a regular file: " + path.string()));
+        return Result<std::optional<std::vector<std::byte>>>::Err(Error(
+            ErrorCode::InvalidData, "Asset transaction requires a regular file: " + path.string(),
+            ErrorSubsystem::Tooling));
     }
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg();
     if (!file || size < 0 || static_cast<std::uintmax_t>(size) > limit) {
-        return Result<std::optional<std::vector<std::byte>>>::Err(WriteError(
-            ErrorCode::InvalidData,
-            "Asset transaction file cannot be read within its byte limit: " + path.string()));
+        return Result<std::optional<std::vector<std::byte>>>::Err(
+            Error(ErrorCode::InvalidData,
+                  "Asset transaction file cannot be read within its byte limit: " + path.string(),
+                  ErrorSubsystem::Tooling));
     }
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!file || file.peek() != std::char_traits<char>::eof()) {
         return Result<std::optional<std::vector<std::byte>>>::Err(
-            WriteError(ErrorCode::InvalidState,
-                       "Asset transaction file changed or could not be read: " + path.string()));
+            Error(ErrorCode::InvalidState,
+                  "Asset transaction file changed or could not be read: " + path.string(),
+                  ErrorSubsystem::Tooling));
     }
     return Result<std::optional<std::vector<std::byte>>>::Ok(std::move(bytes));
 }
@@ -158,23 +162,26 @@ auto DirectoryIdentity(const std::filesystem::path& path) -> Result<std::string>
         path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE)
-        return Result<std::string>::Err(
-            WriteError(ErrorCode::PlatformFailure, "Cannot inspect relocation directory identity"));
+        return Result<std::string>::Err(Error(ErrorCode::PlatformFailure,
+                                              "Cannot inspect relocation directory identity",
+                                              ErrorSubsystem::Tooling));
     BY_HANDLE_FILE_INFORMATION information{};
     const bool read = GetFileInformationByHandle(handle, &information) != 0;
     CloseHandle(handle);
     if (!read || !(information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
         (information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        return Result<std::string>::Err(
-            WriteError(ErrorCode::InvalidData, "Relocation requires an ordinary directory"));
+        return Result<std::string>::Err(Error(ErrorCode::InvalidData,
+                                              "Relocation requires an ordinary directory",
+                                              ErrorSubsystem::Tooling));
     return Result<std::string>::Ok(std::to_string(information.dwVolumeSerialNumber) + ":" +
                                    std::to_string(information.nFileIndexHigh) + ":" +
                                    std::to_string(information.nFileIndexLow));
 #else
     struct stat information{};
     if (lstat(path.c_str(), &information) != 0 || !S_ISDIR(information.st_mode))
-        return Result<std::string>::Err(
-            WriteError(ErrorCode::PlatformFailure, "Cannot inspect relocation directory identity"));
+        return Result<std::string>::Err(Error(ErrorCode::PlatformFailure,
+                                              "Cannot inspect relocation directory identity",
+                                              ErrorSubsystem::Tooling));
     return Result<std::string>::Ok(std::to_string(information.st_dev) + ":" +
                                    std::to_string(information.st_ino));
 #endif
@@ -186,12 +193,14 @@ auto FindDirectoryWithIdentity(const std::filesystem::path& parent, const std::s
     for (auto it = std::filesystem::directory_iterator(parent, ec);
          it != std::filesystem::directory_iterator(); it.increment(ec)) {
         if (ec)
-            return Result<std::filesystem::path>::Err(WriteError(
-                ErrorCode::PlatformFailure, "Cannot inspect relocation parent: " + ec.message()));
+            return Result<std::filesystem::path>::Err(Error(
+                ErrorCode::PlatformFailure, "Cannot inspect relocation parent: " + ec.message(),
+                ErrorSubsystem::Tooling));
         const bool isDirectory = it->is_directory(ec);
         if (ec)
-            return Result<std::filesystem::path>::Err(WriteError(
-                ErrorCode::PlatformFailure, "Cannot inspect relocation entry: " + ec.message()));
+            return Result<std::filesystem::path>::Err(
+                Error(ErrorCode::PlatformFailure,
+                      "Cannot inspect relocation entry: " + ec.message(), ErrorSubsystem::Tooling));
         if (!isDirectory)
             continue;
         auto found = DirectoryIdentity(it->path());
@@ -199,10 +208,11 @@ auto FindDirectoryWithIdentity(const std::filesystem::path& parent, const std::s
             return Result<std::filesystem::path>::Ok(it->path());
     }
     if (ec)
-        return Result<std::filesystem::path>::Err(WriteError(
-            ErrorCode::PlatformFailure, "Cannot inspect relocation parent: " + ec.message()));
+        return Result<std::filesystem::path>::Err(
+            Error(ErrorCode::PlatformFailure, "Cannot inspect relocation parent: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     return Result<std::filesystem::path>::Err(
-        WriteError(ErrorCode::FileNotFound, "Relocation directory is missing"));
+        Error(ErrorCode::FileNotFound, "Relocation directory is missing", ErrorSubsystem::Tooling));
 }
 
 auto ApplyFile(const std::filesystem::path& path,
@@ -213,8 +223,9 @@ auto ApplyFile(const std::filesystem::path& path,
     std::error_code ec;
     std::filesystem::remove(path, ec);
     if (ec) {
-        return Result<void>::Err(WriteError(ErrorCode::PlatformFailure,
-                                            "Cannot remove transaction file: " + ec.message()));
+        return Result<void>::Err(Error(ErrorCode::PlatformFailure,
+                                       "Cannot remove transaction file: " + ec.message(),
+                                       ErrorSubsystem::Tooling));
     }
     return Result<void>::Ok();
 }
@@ -229,8 +240,9 @@ auto ValidateTarget(const std::filesystem::path& root, const std::filesystem::pa
     if (text == kJournalName || text == ".duct/assets.lock" ||
         text.starts_with(".duct/transactions/") || text.starts_with(".git/") || text == ".git" ||
         text == ".duct" || text == ".duct/transactions") {
-        return Result<std::filesystem::path>::Err(WriteError(
-            ErrorCode::InvalidPath, "Asset update targets transaction or repository control data"));
+        return Result<std::filesystem::path>::Err(Error(
+            ErrorCode::InvalidPath, "Asset update targets transaction or repository control data",
+            ErrorSubsystem::Tooling));
     }
     return ContainedPath(root, relative);
 }
@@ -238,23 +250,27 @@ auto ValidateTarget(const std::filesystem::path& root, const std::filesystem::pa
 auto CollectJournalPathStrings(const Json& journal) -> Result<std::vector<std::string>> {
     if (!journal.is_object())
         return Result<std::vector<std::string>>::Err(
-            WriteError(ErrorCode::InvalidData, "Asset transaction journal schema is invalid"));
+            Error(ErrorCode::InvalidData, "Asset transaction journal schema is invalid",
+                  ErrorSubsystem::Tooling));
     std::vector<std::string> locators;
     const auto takeString = [&](const Json& value) -> Result<void> {
         if (!value.is_string())
-            return Result<void>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset transaction journal path is invalid"));
+            return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                           "Asset transaction journal path is invalid",
+                                           ErrorSubsystem::Tooling));
         locators.push_back(value.get<std::string>());
         return Result<void>::Ok();
     };
     if (journal.contains("files")) {
         if (!journal.at("files").is_array())
             return Result<std::vector<std::string>>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset transaction journal schema is invalid"));
+                Error(ErrorCode::InvalidData, "Asset transaction journal schema is invalid",
+                      ErrorSubsystem::Tooling));
         for (const auto& file : journal.at("files")) {
             if (!file.is_object() || !file.contains("path"))
-                return Result<std::vector<std::string>>::Err(WriteError(
-                    ErrorCode::InvalidData, "Asset transaction journal schema is invalid"));
+                return Result<std::vector<std::string>>::Err(
+                    Error(ErrorCode::InvalidData, "Asset transaction journal schema is invalid",
+                          ErrorSubsystem::Tooling));
             DUCT_TRY(takeString(file.at("path")));
             if (file.contains("previousPathSpelling"))
                 DUCT_TRY(takeString(file.at("previousPathSpelling")));
@@ -265,7 +281,8 @@ auto CollectJournalPathStrings(const Json& journal) -> Result<std::vector<std::s
             continue;
         if (!journal.at(key).is_array())
             return Result<std::vector<std::string>>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset transaction journal schema is invalid"));
+                Error(ErrorCode::InvalidData, "Asset transaction journal schema is invalid",
+                      ErrorSubsystem::Tooling));
         for (const auto& item : journal.at(key))
             DUCT_TRY(takeString(item));
     }
@@ -273,7 +290,8 @@ auto CollectJournalPathStrings(const Json& journal) -> Result<std::vector<std::s
         const auto& move = journal.at("relocation");
         if (!move.is_object())
             return Result<std::vector<std::string>>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset transaction journal schema is invalid"));
+                Error(ErrorCode::InvalidData, "Asset transaction journal schema is invalid",
+                      ErrorSubsystem::Tooling));
         for (const char* key : {"source", "destination", "intermediate"}) {
             if (!move.contains(key))
                 continue;
@@ -311,32 +329,35 @@ auto ReadSession::Begin(const std::filesystem::path& root) -> Result<std::unique
     std::error_code ec;
     impl->lockAbsent = !std::filesystem::exists(impl->lockPath, ec);
     if (ec)
-        return Result<std::unique_ptr<ReadSession>>::Err(WriteError(
-            ErrorCode::PlatformFailure, "Cannot inspect asset query lock: " + ec.message()));
+        return Result<std::unique_ptr<ReadSession>>::Err(
+            Error(ErrorCode::PlatformFailure, "Cannot inspect asset query lock: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     if (!impl->lockAbsent) {
 #if defined(_WIN32)
         impl->lock = CreateFileW(impl->lockPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (impl->lock == INVALID_HANDLE_VALUE) {
-            return Result<std::unique_ptr<ReadSession>>::Err(WriteError(
-                ErrorCode::PlatformFailure,
-                "Asset writer is active or query lock is inaccessible; refresh when idle"));
+            return Result<std::unique_ptr<ReadSession>>::Err(
+                Error(ErrorCode::PlatformFailure,
+                      "Asset writer is active or query lock is inaccessible; refresh when idle",
+                      ErrorSubsystem::Tooling));
         }
 #else
         impl->lock = open(impl->lockPath.c_str(), O_RDONLY | O_CLOEXEC);
         if (impl->lock < 0 || flock(impl->lock, LOCK_SH | LOCK_NB) != 0) {
-            return Result<std::unique_ptr<ReadSession>>::Err(WriteError(
-                ErrorCode::PlatformFailure,
-                "Asset writer is active or query lock is inaccessible; refresh when idle"));
+            return Result<std::unique_ptr<ReadSession>>::Err(
+                Error(ErrorCode::PlatformFailure,
+                      "Asset writer is active or query lock is inaccessible; refresh when idle",
+                      ErrorSubsystem::Tooling));
         }
 #endif
     }
     DUCT_TRY_ASSIGN(auto journal, ContainedPath(root, std::filesystem::path(kJournalName)));
     const bool recoveryRequired = std::filesystem::exists(journal, ec);
     if (ec || recoveryRequired) {
-        return Result<std::unique_ptr<ReadSession>>::Err(
-            WriteError(ErrorCode::InvalidState,
-                       "Project asset transaction requires recovery before querying"));
+        return Result<std::unique_ptr<ReadSession>>::Err(Error(
+            ErrorCode::InvalidState, "Project asset transaction requires recovery before querying",
+            ErrorSubsystem::Tooling));
     }
     return Result<std::unique_ptr<ReadSession>>::Ok(
         std::unique_ptr<ReadSession>(new ReadSession(std::move(impl))));
@@ -349,8 +370,9 @@ auto ReadSession::ValidatePublication() const -> Result<void> {
     const bool writerAppeared = std::filesystem::exists(impl_->lockPath, ec);
     if (ec || writerAppeared)
         return Result<void>::Err(
-            WriteError(ErrorCode::InvalidState,
-                       "Asset writer appeared during query; refresh to read a consistent catalog"));
+            Error(ErrorCode::InvalidState,
+                  "Asset writer appeared during query; refresh to read a consistent catalog",
+                  ErrorSubsystem::Tooling));
     return Result<void>::Ok();
 }
 
@@ -401,14 +423,16 @@ struct WriteSession::Impl {
                 !journal.at("files").is_array() || journal.at("files").size() > kMaxUpdateCount ||
                 !journal.at("directories").is_array() ||
                 journal.at("directories").size() > kMaxUpdateCount) {
-                return Result<void>::Err(WriteError(ErrorCode::InvalidData,
-                                                    "Asset transaction journal schema is invalid"));
+                return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                               "Asset transaction journal schema is invalid",
+                                               ErrorSubsystem::Tooling));
             }
             const auto operation = journal.at("operation").get<std::string>();
             auto id = core::ParseGuid(operation);
             if (id.IsErr() || core::FormatGuid(id.Unwrap()) != operation) {
-                return Result<void>::Err(WriteError(
-                    ErrorCode::InvalidData, "Asset transaction journal operation id is invalid"));
+                return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                               "Asset transaction journal operation id is invalid",
+                                               ErrorSubsystem::Tooling));
             }
             DUCT_TRY_ASSIGN(
                 auto archive,
@@ -424,14 +448,16 @@ struct WriteSession::Impl {
             if (journal.at("schemaVersion").get<int>() >= 2) {
                 const auto& requested = journal.at("newDirectories");
                 if (!requested.is_array() || requested.size() > kMaxUpdateCount)
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Invalid directory creation journal"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Invalid directory creation journal",
+                                                   ErrorSubsystem::Tooling));
                 for (const auto& value : requested) {
                     DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(value.get<std::string>()));
                     DUCT_TRY_ASSIGN(auto path, ValidateTarget(root, relative));
                     if (!requestedDirectories.insert(path).second)
-                        return Result<void>::Err(WriteError(ErrorCode::InvalidData,
-                                                            "Duplicate directory creation target"));
+                        return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                       "Duplicate directory creation target",
+                                                       ErrorSubsystem::Tooling));
                 }
             }
             std::optional<DirectoryRelocation> relocation;
@@ -448,12 +474,14 @@ struct WriteSession::Impl {
                 DUCT_TRY_ASSIGN(auto from, ValidateTarget(root, source));
                 DUCT_TRY_ASSIGN(auto to, ValidateTarget(root, destination));
                 if (from.parent_path() != to.parent_path())
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Invalid directory relocation journal"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Invalid directory relocation journal",
+                                                   ErrorSubsystem::Tooling));
                 caseOnlyRelocation = EquivalentPaths(from, to) && !SameFilename(from, to);
                 if (EquivalentPaths(from, to) && SameFilename(from, to))
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Invalid directory relocation journal"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Invalid directory relocation journal",
+                                                   ErrorSubsystem::Tooling));
                 if (move.contains("intermediate")) {
                     DUCT_TRY_ASSIGN(auto intermediateRelative,
                                     io::PathFromUtf8(move.at("intermediate").get<std::string>()));
@@ -461,12 +489,14 @@ struct WriteSession::Impl {
                     if (!caseOnlyRelocation || intermediate.parent_path() != from.parent_path() ||
                         SameFilename(intermediate, from) || SameFilename(intermediate, to) ||
                         EquivalentPaths(intermediate, from) || EquivalentPaths(intermediate, to))
-                        return Result<void>::Err(WriteError(ErrorCode::InvalidData,
-                                                            "Invalid case-only recovery target"));
+                        return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                       "Invalid case-only recovery target",
+                                                       ErrorSubsystem::Tooling));
                     relocationIntermediate = std::move(intermediate);
                 } else if (caseOnlyRelocation) {
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Invalid case-only recovery target"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Invalid case-only recovery target",
+                                                   ErrorSubsystem::Tooling));
                 }
                 const auto identity = move.at("identity").get<std::string>();
                 DUCT_TRY_ASSIGN(auto live, FindDirectoryWithIdentity(from.parent_path(), identity));
@@ -475,15 +505,17 @@ struct WriteSession::Impl {
                 else if (relocationIntermediate && SameFilename(live, *relocationIntermediate))
                     directoryAtIntermediate = true;
                 else if (!SameFilename(live, from))
-                    return Result<void>::Err(WriteError(ErrorCode::InvalidState,
-                                                        "Directory recovery identity conflicts"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                                   "Directory recovery identity conflicts",
+                                                   ErrorSubsystem::Tooling));
                 relocation = DirectoryRelocation{source, destination};
                 if (directoryMoved && !journal.at("committed").get<bool>() && !caseOnlyRelocation) {
                     std::error_code ec;
                     const bool sourceExists = std::filesystem::exists(from, ec);
                     if (sourceExists || ec)
-                        return Result<void>::Err(WriteError(ErrorCode::InvalidState,
-                                                            "Directory recovery source conflicts"));
+                        return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                                       "Directory recovery source conflicts",
+                                                       ErrorSubsystem::Tooling));
                 }
             }
             // Validate the entire recovery set before restoring any file.
@@ -510,12 +542,14 @@ struct WriteSession::Impl {
                     if (recoveryTarget.parent_path() != target.parent_path() ||
                         ProjectPathLess{}(recoveryTarget, target) ||
                         ProjectPathLess{}(target, recoveryTarget))
-                        return Result<void>::Err(WriteError(ErrorCode::InvalidData,
-                                                            "Invalid case-only recovery target"));
+                        return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                       "Invalid case-only recovery target",
+                                                       ErrorSubsystem::Tooling));
                 }
                 if (!unique.insert(target).second)
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Duplicate journal target"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Duplicate journal target",
+                                                   ErrorSubsystem::Tooling));
                 if (journal.at("committed").get<bool>())
                     continue;
                 DUCT_TRY_ASSIGN(auto beforePath,
@@ -523,17 +557,18 @@ struct WriteSession::Impl {
                                                            std::to_string(index)));
                 DUCT_TRY_ASSIGN(auto before, ReadOptional(beforePath));
                 if (Digest(before) != entry.at("beforeHash").get<std::string>()) {
-                    return Result<void>::Err(WriteError(
-                        ErrorCode::InvalidState, "Asset recovery backup is missing or corrupted"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidState,
+                                                   "Asset recovery backup is missing or corrupted",
+                                                   ErrorSubsystem::Tooling));
                 }
                 DUCT_TRY_ASSIGN(auto live, ReadOptional(target));
                 const auto liveHash = Digest(live);
                 if (liveHash != entry.at("beforeHash").get<std::string>() &&
                     liveHash != entry.at("afterHash").get<std::string>()) {
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidState,
-                                   "Asset recovery conflicts with an external file change: " +
-                                       target.string()));
+                    return Result<void>::Err(Error(
+                        ErrorCode::InvalidState,
+                        "Asset recovery conflicts with an external file change: " + target.string(),
+                        ErrorSubsystem::Tooling));
                 }
                 recovery.push_back({std::move(recoveryTarget), std::move(before)});
             }
@@ -556,22 +591,25 @@ struct WriteSession::Impl {
                 if (!isParent ||
                     (directoryError && directoryError != std::errc::no_such_file_or_directory) ||
                     (std::filesystem::exists(status) && !std::filesystem::is_directory(status))) {
-                    return Result<void>::Err(
-                        WriteError(ErrorCode::InvalidData, "Invalid asset recovery directory"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Invalid asset recovery directory",
+                                                   ErrorSubsystem::Tooling));
                 }
                 directories.push_back(std::move(path));
             }
             for (const auto& requested : requestedDirectories)
                 if (std::ranges::find(directories, requested) == directories.end())
-                    return Result<void>::Err(WriteError(
-                        ErrorCode::InvalidData, "Missing directory creation recovery record"));
+                    return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                                   "Missing directory creation recovery record",
+                                                   ErrorSubsystem::Tooling));
             std::ranges::sort(directories, ProjectPathLess{});
             if (std::adjacent_find(directories.begin(), directories.end(),
                                    [](const auto& a, const auto& b) {
                                        return !ProjectPathLess{}(a, b) && !ProjectPathLess{}(b, a);
                                    }) != directories.end())
-                return Result<void>::Err(
-                    WriteError(ErrorCode::InvalidData, "Duplicate asset recovery directory"));
+                return Result<void>::Err(Error(ErrorCode::InvalidData,
+                                               "Duplicate asset recovery directory",
+                                               ErrorSubsystem::Tooling));
             if (journal.at("committed").get<bool>()) {
                 if (directoryAtIntermediate && relocation && relocationIntermediate)
                     DUCT_TRY(io::RenameDirectoryNoReplace(*relocationIntermediate,
@@ -597,8 +635,9 @@ struct WriteSession::Impl {
                     std::filesystem::remove(*it, ec);
                     if (ec)
                         return Result<void>::Err(
-                            WriteError(ErrorCode::PlatformFailure,
-                                       "Asset recovery directory conflict: " + ec.message()));
+                            Error(ErrorCode::PlatformFailure,
+                                  "Asset recovery directory conflict: " + ec.message(),
+                                  ErrorSubsystem::Tooling));
                 }
             }
             std::error_code ec;
@@ -606,18 +645,21 @@ struct WriteSession::Impl {
             std::filesystem::remove(journalPath, ec);
             if (ec)
                 return Result<void>::Err(
-                    WriteError(ErrorCode::PlatformFailure,
-                               "Cannot retire asset transaction journal: " + ec.message()));
+                    Error(ErrorCode::PlatformFailure,
+                          "Cannot retire asset transaction journal: " + ec.message(),
+                          ErrorSubsystem::Tooling));
             std::filesystem::remove_all(archive, ec);
             if (ec)
                 return Result<void>::Err(
-                    WriteError(ErrorCode::PlatformFailure,
-                               "Cannot clean asset transaction archive: " + ec.message()));
+                    Error(ErrorCode::PlatformFailure,
+                          "Cannot clean asset transaction archive: " + ec.message(),
+                          ErrorSubsystem::Tooling));
             return Result<void>::Ok();
         } catch (const Json::exception& error) {
             return Result<void>::Err(
-                WriteError(ErrorCode::InvalidData,
-                           "Invalid asset transaction journal: " + std::string(error.what())));
+                Error(ErrorCode::InvalidData,
+                      "Invalid asset transaction journal: " + std::string(error.what()),
+                      ErrorSubsystem::Tooling));
         }
     }
 };
@@ -642,28 +684,30 @@ auto WriteSession::Begin(const std::filesystem::path& projectRoot)
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
         return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure, "Project root is unavailable: " + ec.message()));
+            Error(ErrorCode::PlatformFailure, "Project root is unavailable: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto control, ContainedPath(impl->root, ".duct"));
     std::filesystem::create_directories(control, ec);
     if (ec)
         return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Cannot create project asset control directory: " + ec.message()));
+            Error(ErrorCode::PlatformFailure,
+                  "Cannot create project asset control directory: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto lockPath, ContainedPath(impl->root, ".duct/assets.lock"));
 #if defined(_WIN32)
     impl->lock = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (impl->lock == INVALID_HANDLE_VALUE) {
-        return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Project asset writer is busy or its lock cannot be opened"));
+        return Result<std::unique_ptr<WriteSession>>::Err(Error(
+            ErrorCode::PlatformFailure, "Project asset writer is busy or its lock cannot be opened",
+            ErrorSubsystem::Tooling));
     }
 #else
     impl->lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (impl->lock < 0 || flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
-        return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Project asset writer is busy or its lock cannot be opened"));
+        return Result<std::unique_ptr<WriteSession>>::Err(Error(
+            ErrorCode::PlatformFailure, "Project asset writer is busy or its lock cannot be opened",
+            ErrorSubsystem::Tooling));
     }
 #endif
     DUCT_TRY(impl->Recover());
@@ -673,7 +717,8 @@ auto WriteSession::Begin(const std::filesystem::path& projectRoot)
         ContainedPath(impl->root, std::filesystem::path(".duct/transactions") / operation));
     if (!std::filesystem::create_directories(impl->staging, ec) || ec) {
         return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure, "Cannot create unique asset staging directory"));
+            Error(ErrorCode::PlatformFailure, "Cannot create unique asset staging directory",
+                  ErrorSubsystem::Tooling));
     }
     return Result<std::unique_ptr<WriteSession>>::Ok(
         std::unique_ptr<WriteSession>(new WriteSession(std::move(impl))));
@@ -686,28 +731,30 @@ auto WriteSession::BeginExclusiveLock(const std::filesystem::path& projectRoot)
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
         return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure, "Project root is unavailable: " + ec.message()));
+            Error(ErrorCode::PlatformFailure, "Project root is unavailable: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto control, ContainedPath(impl->root, ".duct"));
     std::filesystem::create_directories(control, ec);
     if (ec)
         return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Cannot create project asset control directory: " + ec.message()));
+            Error(ErrorCode::PlatformFailure,
+                  "Cannot create project asset control directory: " + ec.message(),
+                  ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto lockPath, ContainedPath(impl->root, ".duct/assets.lock"));
 #if defined(_WIN32)
     impl->lock = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (impl->lock == INVALID_HANDLE_VALUE) {
-        return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Project asset writer is busy or its lock cannot be opened"));
+        return Result<std::unique_ptr<WriteSession>>::Err(Error(
+            ErrorCode::PlatformFailure, "Project asset writer is busy or its lock cannot be opened",
+            ErrorSubsystem::Tooling));
     }
 #else
     impl->lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (impl->lock < 0 || flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
-        return Result<std::unique_ptr<WriteSession>>::Err(
-            WriteError(ErrorCode::PlatformFailure,
-                       "Project asset writer is busy or its lock cannot be opened"));
+        return Result<std::unique_ptr<WriteSession>>::Err(Error(
+            ErrorCode::PlatformFailure, "Project asset writer is busy or its lock cannot be opened",
+            ErrorSubsystem::Tooling));
     }
 #endif
     return Result<std::unique_ptr<WriteSession>>::Ok(
@@ -722,8 +769,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     if (impl_->committed || (updates.empty() && newDirectories.empty() && !relocation) ||
         updates.size() + newDirectories.size() > kMaxUpdateCount) {
         return Result<CommitOutcome>::Err(
-            WriteError(ErrorCode::InvalidState,
-                       "Asset commit requires a nonempty, bounded, unpublished write set"));
+            Error(ErrorCode::InvalidState,
+                  "Asset commit requires a nonempty, bounded, unpublished write set",
+                  ErrorSubsystem::Tooling));
     }
     Json journal{{"schemaVersion", 3},           {"operation", impl_->staging.filename().string()},
                  {"committed", false},           {"files", Json::array()},
@@ -738,8 +786,8 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
             EquivalentPaths(source, destination) && !SameFilename(source, destination);
         if (source.parent_path() != destination.parent_path() || !newDirectories.empty() ||
             (EquivalentPaths(source, destination) && SameFilename(source, destination)))
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidData, "Invalid directory relocation"));
+            return Result<CommitOutcome>::Err(Error(
+                ErrorCode::InvalidData, "Invalid directory relocation", ErrorSubsystem::Tooling));
         std::error_code ec;
         if (caseOnly) {
             const auto intermediateRelative = relocation->destination.parent_path() /
@@ -749,8 +797,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
             DUCT_TRY_ASSIGN(auto intermediate, ValidateTarget(impl_->root, intermediateRelative));
             const bool intermediateExists = std::filesystem::exists(intermediate, ec);
             if (ec || intermediateExists)
-                return Result<CommitOutcome>::Err(
-                    WriteError(ErrorCode::AlreadyExists, "Directory destination conflicts"));
+                return Result<CommitOutcome>::Err(Error(ErrorCode::AlreadyExists,
+                                                        "Directory destination conflicts",
+                                                        ErrorSubsystem::Tooling));
             DUCT_TRY_ASSIGN(auto from, io::PathToGenericUtf8(relocation->source));
             DUCT_TRY_ASSIGN(auto to, io::PathToGenericUtf8(relocation->destination));
             DUCT_TRY_ASSIGN(auto intermediateText, io::PathToGenericUtf8(intermediateRelative));
@@ -763,8 +812,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         } else {
             const bool exists = std::filesystem::exists(destination, ec);
             if (exists || ec)
-                return Result<CommitOutcome>::Err(
-                    WriteError(ErrorCode::AlreadyExists, "Directory destination conflicts"));
+                return Result<CommitOutcome>::Err(Error(ErrorCode::AlreadyExists,
+                                                        "Directory destination conflicts",
+                                                        ErrorSubsystem::Tooling));
             DUCT_TRY_ASSIGN(auto identity, DirectoryIdentity(source));
             DUCT_TRY_ASSIGN(auto from, io::PathToGenericUtf8(relocation->source));
             DUCT_TRY_ASSIGN(auto to, io::PathToGenericUtf8(relocation->destination));
@@ -792,17 +842,20 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         std::error_code ec;
         const bool exists = std::filesystem::exists(target, ec);
         if (ec)
-            return Result<CommitOutcome>::Err(WriteError(
-                ErrorCode::PlatformFailure,
-                "Directory creation target exists, is duplicated, or cannot be inspected"));
+            return Result<CommitOutcome>::Err(
+                Error(ErrorCode::PlatformFailure,
+                      "Directory creation target exists, is duplicated, or cannot be inspected",
+                      ErrorSubsystem::Tooling));
         if (exists)
-            return Result<CommitOutcome>::Err(WriteError(
-                ErrorCode::AlreadyExists,
-                "Directory creation target exists, is duplicated, or cannot be inspected"));
+            return Result<CommitOutcome>::Err(
+                Error(ErrorCode::AlreadyExists,
+                      "Directory creation target exists, is duplicated, or cannot be inspected",
+                      ErrorSubsystem::Tooling));
         if (!unique.insert(target).second)
-            return Result<CommitOutcome>::Err(WriteError(
-                ErrorCode::InvalidData,
-                "Directory creation target exists, is duplicated, or cannot be inspected"));
+            return Result<CommitOutcome>::Err(
+                Error(ErrorCode::InvalidData,
+                      "Directory creation target exists, is duplicated, or cannot be inspected",
+                      ErrorSubsystem::Tooling));
         DUCT_TRY_ASSIGN(auto text, io::PathToGenericUtf8(relative));
         journal["newDirectories"].push_back(text);
         for (auto parent = relative; !parent.empty(); parent = parent.parent_path()) {
@@ -810,7 +863,7 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
                 std::filesystem::exists(preparationPath(impl_->root / parent), ec);
             if (ec)
                 return Result<CommitOutcome>::Err(
-                    WriteError(ErrorCode::PlatformFailure, ec.message()));
+                    Error(ErrorCode::PlatformFailure, ec.message(), ErrorSubsystem::Tooling));
             if (parentExists)
                 break;
             directories.insert(parent);
@@ -824,34 +877,39 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         const auto& update = updates[index];
         DUCT_TRY_ASSIGN(auto target, ValidateTarget(impl_->root, update.relativePath));
         if (!unique.insert(target).second)
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidData, "Duplicate asset write target"));
+            return Result<CommitOutcome>::Err(Error(
+                ErrorCode::InvalidData, "Duplicate asset write target", ErrorSubsystem::Tooling));
         if (update.bytes && update.bytes->size() > kMaxFileBytes)
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset update exceeds file byte limit"));
+            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
+                                                    "Asset update exceeds file byte limit",
+                                                    ErrorSubsystem::Tooling));
         const auto remaining = 4ULL * kMaxFileBytes - totalBytes;
         const auto afterSize = update.bytes ? update.bytes->size() : 0;
         if (afterSize > remaining)
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset preparation byte budget exceeded"));
+            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
+                                                    "Asset preparation byte budget exceeded",
+                                                    ErrorSubsystem::Tooling));
         DUCT_TRY_ASSIGN(auto before,
                         ReadOptional(preparationPath(target),
                                      std::min<std::size_t>(kMaxFileBytes, remaining - afterSize)));
         if (Digest(before) != update.expectedBeforeHash)
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidState, "Asset write precondition conflicts"));
+            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidState,
+                                                    "Asset write precondition conflicts",
+                                                    ErrorSubsystem::Tooling));
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous,
                             ValidateTarget(impl_->root, *update.previousPathSpelling));
             if (!before || !update.bytes || previous.parent_path() != target.parent_path() ||
                 ProjectPathLess{}(previous, target) || ProjectPathLess{}(target, previous))
-                return Result<CommitOutcome>::Err(
-                    WriteError(ErrorCode::InvalidData, "Invalid case-only file update"));
+                return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
+                                                        "Invalid case-only file update",
+                                                        ErrorSubsystem::Tooling));
         }
         totalBytes += (before ? before->size() : 0) + (update.bytes ? update.bytes->size() : 0);
         if (totalBytes > 4ULL * kMaxFileBytes)
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidData, "Asset update set exceeds byte limit"));
+            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
+                                                    "Asset update set exceeds byte limit",
+                                                    ErrorSubsystem::Tooling));
         if (before)
             DUCT_TRY(io::WriteBinaryFileAtomic(impl_->staging / "before" / std::to_string(index),
                                                *before));
@@ -874,8 +932,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
                     std::filesystem::exists(preparationPath(impl_->root / parent), ec);
                 if (ec)
                     return Result<CommitOutcome>::Err(
-                        WriteError(ErrorCode::PlatformFailure,
-                                   "Cannot inspect asset destination directory: " + ec.message()));
+                        Error(ErrorCode::PlatformFailure,
+                              "Cannot inspect asset destination directory: " + ec.message(),
+                              ErrorSubsystem::Tooling));
                 if (exists)
                     break;
                 directories.insert(parent);
@@ -895,15 +954,17 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     for (std::size_t index = 0; index < targets.size(); ++index) {
         DUCT_TRY_ASSIGN(auto current, ReadOptional(preparationPath(targets[index])));
         if (Digest(current) != journal["files"][index]["beforeHash"].get<std::string>())
-            return Result<CommitOutcome>::Err(WriteError(
-                ErrorCode::InvalidState,
-                "Asset destination changed during preparation: " + targets[index].string()));
+            return Result<CommitOutcome>::Err(
+                Error(ErrorCode::InvalidState,
+                      "Asset destination changed during preparation: " + targets[index].string(),
+                      ErrorSubsystem::Tooling));
     }
     const auto journalPath = impl_->root / std::filesystem::path(kJournalName);
     const auto journalText = journal.dump();
     if (journalText.size() > kMaxJournalBytes || directories.size() > kMaxUpdateCount) {
-        return Result<CommitOutcome>::Err(
-            WriteError(ErrorCode::InvalidData, "Asset transaction journal exceeds its size limit"));
+        return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
+                                                "Asset transaction journal exceeds its size limit",
+                                                ErrorSubsystem::Tooling));
     }
     DUCT_TRY(io::WriteTextFileAtomic(journalPath, journalText, "Prepare asset journal"));
     if (observe)
@@ -912,8 +973,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         std::error_code ec;
         std::filesystem::create_directory(impl_->root / directory, ec);
         if (ec) {
-            auto failure = WriteError(ErrorCode::PlatformFailure,
-                                      "Cannot create asset directory: " + ec.message());
+            auto failure =
+                Error(ErrorCode::PlatformFailure, "Cannot create asset directory: " + ec.message(),
+                      ErrorSubsystem::Tooling);
             auto restored = impl_->Recover();
             if (restored.IsErr())
                 failure = std::move(failure).WithRelated(std::move(restored).TakeError());
@@ -923,8 +985,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     if (relocation) {
         DUCT_TRY_ASSIGN(auto identity, DirectoryIdentity(impl_->root / relocation->source));
         if (identity != journal["relocation"]["identity"].get<std::string>())
-            return Result<CommitOutcome>::Err(
-                WriteError(ErrorCode::InvalidState, "Directory changed before relocation"));
+            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidState,
+                                                    "Directory changed before relocation",
+                                                    ErrorSubsystem::Tooling));
         auto relocated = Result<void>::Ok();
         if (relocationIntermediate) {
             relocated = io::RenameDirectoryNoReplace(impl_->root / relocation->source,
@@ -949,8 +1012,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     for (std::size_t index = 0; index < updates.size(); ++index) {
         DUCT_TRY_ASSIGN(auto current, ReadOptional(targets[index]));
         if (Digest(current) != updates[index].expectedBeforeHash)
-            return Result<CommitOutcome>::Err(WriteError(
-                ErrorCode::InvalidState, "Asset changed during publication; recovery required"));
+            return Result<CommitOutcome>::Err(Error(
+                ErrorCode::InvalidState, "Asset changed during publication; recovery required",
+                ErrorSubsystem::Tooling));
         auto applied = ApplyFile(targets[index], updates[index].bytes);
         if (applied.IsErr()) {
             auto failure = std::move(applied).TakeError();
@@ -986,8 +1050,9 @@ auto CollectUncommittedTransactionLocators(const std::filesystem::path& projectR
     std::error_code ec;
     const auto root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
-        return Result<std::optional<std::vector<std::string>>>::Err(WriteError(
-            ErrorCode::PlatformFailure, "Cannot inspect project for an uncommitted transaction"));
+        return Result<std::optional<std::vector<std::string>>>::Err(Error(
+            ErrorCode::PlatformFailure, "Cannot inspect project for an uncommitted transaction",
+            ErrorSubsystem::Tooling));
     DUCT_TRY_ASSIGN(auto journalPath, ContainedPath(root, std::filesystem::path(kJournalName)));
     DUCT_TRY_ASSIGN(auto bytes, ReadOptional(journalPath, kMaxJournalBytes));
     if (!bytes)
@@ -997,8 +1062,9 @@ auto CollectUncommittedTransactionLocators(const std::filesystem::path& projectR
         journal = Json::parse(reinterpret_cast<const char*>(bytes->data()),
                               reinterpret_cast<const char*>(bytes->data() + bytes->size()));
     } catch (const Json::exception&) {
-        return Result<std::optional<std::vector<std::string>>>::Err(WriteError(
-            ErrorCode::InvalidData, "Uncommitted asset transaction journal cannot be inspected"));
+        return Result<std::optional<std::vector<std::string>>>::Err(Error(
+            ErrorCode::InvalidData, "Uncommitted asset transaction journal cannot be inspected",
+            ErrorSubsystem::Tooling));
     }
     DUCT_TRY_ASSIGN(auto locators, CollectJournalPathStrings(journal));
     return Result<std::optional<std::vector<std::string>>>::Ok(std::move(locators));

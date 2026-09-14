@@ -548,6 +548,8 @@ preview/lab 只作为已有控件验证消费者，不复活被删除的 gallery
 
 从 R01/R06/R07 暴露的重复协议反查 `Result`、Error、assert、identity 容器与 traits。先查现有能力是否已经存在、是否使用错误；Result 的 Map/AndThen/宏迁移不重开。只对当前确实难表达的调用补最小设施。
 
+**用户裁定（2026-09-14）：**各模块同形状的错误构造 helper 必须收敛到一个公共最小入口（调用方传 `ErrorCode`/`ErrorSubsystem`/文案），只保留语义确实不同的；随后同步 error-policy.md 与受影响模块合同。
+
 头文件应自包含，公共模板不要依赖其他头偶然带入的类型；但不以“一类型一头”拆碎。审查 `.value/.Unwrap/GetError` 的失败语义和 move/copy 需要，保持非 void/void、引用结果和 cleanup 的区别。数学/哈希中的成熟算法名称与外部标准名不参加词汇运动。
 
 **验收：**受影响公共模板的真实不同消费者编译通过，编译期拒绝非法类型的检查仍有效；新能力替代本次真实绕行，未使用的新 helper 不合入。无问题的基础类型明确保留。
@@ -577,7 +579,9 @@ preview/lab 只作为已有控件验证消费者，不复活被删除的 gallery
 
 重复的结果/异常翻译可以局部集中；两个 RAII guard 即使形状相似，若管理不同活动计数就保留各自类型。只有证据证明是相同职责才合并。不要更换 enki 后端、引入通用 executor 或改变主线程工作执行位置。
 
-**验收：**提交与 shutdown 交错、等待中的关闭、主线程 pinned task、任务抛异常、失败 counter 复用/旧 generation、重复关闭及 owner-thread 限制。运行既有 job_system/parallel_for/shutdown targets；涉及并发同步需对应 sanitizer/压力证据，普通重命名不强制长压测。
+**验收：**提交与 shutdown 交错、等待中的关闭、主线程 pinned task、任务抛异常、失败 counter 复用/旧 generation、重复关闭及 owner-thread 限制。运行既有 job_system/parallel_for/shutdown targets。
+
+**用户裁定（2026-09-14）：**内存/并发验证使用重武器而不是"发现再说"——本批要接上可重复运行的 ASan 构建与压力循环，用于本次探查和回归复测；具体构建预设/接线在 R08 侦察后裁定，不改变产品默认构建。已知存在未被系统排查的内存泄漏，把本次发现与修复写回 R15 观测记录。
 
 <a id="r09"></a>
 ## R09 — Scene、ECS、序列化与编辑命令
@@ -1041,12 +1045,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R07 已提交（`0bc3c457`）；本会话 dirty：importer `FileError` 赋码、resolver 注释、计划索引。`origin/main` 为 `abb192ae` |
+| 施工 baseline | R07 已提交（`0bc3c457`）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。本会话 dirty：R08.1 收敛、R08.4 Jobs、ASan/LSan 武器及附带可移植/UB/测试确定性修复、`CMakePresets.json`、本计划与 memory 记录。`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03–R07 已提交、待用户验收。下一包 R08.1。门 A/B 不开 |
-| 受保护 dirty | importer `FileError` 与 WriteError 同表赋码、`FindLoadedResourceRef`/`ResolveRef` 互指注释、计划 F12/R07 索引与放置驻留义务。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）已提交；R02.4 进度与本会话 FileError 赋码未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R07 本批：resource 域 70/70（含异路径重入回滚 3 用例）；tools+editor 235/235（含发布后中断恢复 1 用例）；`duct_test_asset_database`/`duct_test_editor_utility_pane_integration`/`duct_editor_app` 构建通过；clang-format 改动文件、`check_error_policy`、`git diff --check` 通过。未跑 GPU（本组不触 GPU）；未跑人工视觉 |
+| 当前施工包 | R08.1 与 R08.4（Jobs + ASan/LSan 武器）已实现、全量验证绿、待提交与用户验收；R08.2/R08.3 未开工。门 A/B 不开 |
+| 受保护 dirty | 无其它会话 C++ dirty；importer `FileError` 赋码与 R08.1 同域收敛已合并进本包工作树 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛、R08.4 Jobs、ASan 预设、可移植/UB/测试修复与两份计划记录未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | R08.1/R08.4：主树 `--fresh` 后全量构建、全量 CTest `debug-msvc-ninja-no-benchmark` 最终 4147/4147 通过、0 失败（85 个 GPU/Disabled 跳过），MSVC 14.51；Windows ASan 树 199/199、无地址错误；WSL clang ASan+UBSan+LSan：build 714/714、integration 26/26、unit 第一方无泄漏（44 项失败全为第三方 SDL3 X11 全局）；改动文件 clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1361,6 +1365,33 @@ R07.4 | 待验收 | 已提交 `d0fefb88` / 未消费设施裁定
 缺口：人工视觉未签。
 ```
 
+```text
+R08.1 | 已实现、待提交与用户验收 | 工作树（baseline 1a35b2e7）/ 错误构造 helper 收敛
+删除的维护障碍：55 个同形状错误构造 helper（约 1080 个调用点、53 个文件）不再各自固定 ErrorCode/ErrorSubsystem/文案；调用点直接走 core 既有最小入口 `Result<T>::Err(code, message, subsystem)` / `Error(code, message, subsystem)`。engine 批 21 个（platform/startup_presentation/rendering rhi+d3d12+render_core/ui dgui+imgui_backend/application/jobs/tools editor_project），editor-app+tools 批 34 个（含 tools 的 FileError/WriteError/CacheError 等非 trailing 返回风格）。
+保留合同：带额外职责的 helper 未动（native code、上下文字段拼接、异常 what、分类：MakeRenameError/MakePropertyError/MakeWin32Error/MakeHResultError/MakeSdlWindowError/MakeThreadExceptionError/InvalidState(ResourceState)/AttachCleanupError；labs 全部）。错误码、subsystem、文案逐字保留；未新增 core 转发层——用户裁定"收成一个公共入口"即已有 `Result<T>::Err`/`Error`。
+验证：批 1 后全量构建 1344/1344（含 VS 14.51 更新后 --fresh 全量重建）；批 2 的 message-first helper（CacheError）内联参数顺序错误由构建拦截并修复 7 处，复建绿；两次全量 CTest 4140/4140、0 失败；clang-format 22.1.4 与 `git diff --check` 通过。
+阅读：错误构造只有一个公共入口；helper 只在确有额外职责时保留。
+缺口：机械内联对"message 在前"的 helper 形参顺序出过一次系统性错误（构建拦截，无测试影响）。
+```
+
+```text
+R08.4-ASan（用户裁定的内存验证设施）| 已实现、待提交 | CMakePresets.json + WSL 首扫（工作树）
+内容：Windows MSVC ASan 预设 `debug-msvc-vcpkg-ninja-asan` → `build/debug-msvc-asan`（独立树，`/fsanitize=address`、`/Ob0 /Od` 去 `/RTC1`、`/INCREMENTAL:NO`；test preset `debug-msvc-asan` 仿 Linux asan job）；WSL 复用既有树 `~/duct-verification/clang-asan-ubsan` 经 `tools/run_wsl_linux_verification.ps1 -Sanitizer asan-ubsan` 跑 ASan+UBSan+LSan。
+调试信息：仓库全局策略是 Embedded(/Z7)（根 CMakeLists 在 `project()` 前设置），CMake 会剥掉 CXX flags 里的 `/Zi`；ASan 预设改用 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=ProgramDatabase`，根文件加 `NOT DEFINED` 守卫后该覆盖生效（`build.ninja` 已确认 `-Zi`），默认树仍是 Embedded。
+首扫：Windows 8 目标 201/201 通过、无地址错误（带 `/Zi` 复验）；冒烟确证 ASan 生效。
+WSL 首扫：build 714/714，shader 校验/include 边界/audit 全过，integration 26/26；unit 3980 中 3934 过、46 失败 = 44 LSan + 1 UBSan + 1 Python 工具 Linux 兼容。44 项 LSan **全部是第三方 SDL3 3.4.10 X11 后端/libX11 全局**（`SDL_VideoInit`→`XrmInitialize`/`XSetLocaleModifiers` 等；第一方按合同调 `SDL_Quit()`），`SDL_VIDEODRIVER=dummy` 对照 0 泄漏；未发现第一方泄漏。证据：`build/wsl-verification/`（`run1.out.log`、`unit-leak-inventory.txt`、`repro-leak-*.out.log`）。
+附带修复（武器扫出）：Linux-only 编译回归 2 处（`Session::Apply` nested NSDMI 默认实参 → 重载；`PreparedShowPane` optional 补 `= std::nullopt`）；`tests/unit/core/test_sha256.cpp` 空输入 `memcpy(nullptr,..,0)` UB（UBSan）→ 空输入跳过拷贝；`EditorStartupNativeProduct` 创建期布局随光标监视器变化 → 先注入固定 96 DPI 工作区再断言层级。
+缺口：Windows ASan 无 LSan（已登 C2）；第三方 SDL3 X11 泄漏已裁定走 headless、不加 suppression；WSL unit 门禁存在 skip 正则掩盖泄漏 27 例、unit 失败即中止 integration、`.cmd` stub 在 Linux 不可执行（已登 C5）。
+```
+
+```text
+R08.4 | 已实现、待提交与用户验收 | 工作树（baseline 1a35b2e7）/ JobSystem 失败传播与生命周期
+修复：① ProjectAssets 写入消费（`editor_project_assets.cpp` Poll）先 epoch 早退、吞掉 Wait 失败 → Wait Err 检查提前，epoch 过期仍只表示结果无消费者；② 新发现真 bug：非 enki 线程 `Submit`/`ParallelFor` 因 `NO_THREAD_NUM` 越界读 enki 线程存储（真实 AV）→ 返回 `JobSubmitFailed` 显式拒绝（owner/worker 线程照常，pinned 不拦）；③ Wait 三处相同的“回收槽 + 失败翻译”收敛为 `ConsumeCompletedSlotUnlocked`（行为不变）。
+保留语义（注释 + `01-core/job-system.md` 写明）：`IsComplete` 只表示任务体结束、消费语义是 Wait；失败槽不自动回收（未观测失败不能静默丢弃）；pinned 失败重复上报只记录；Wait 1ms 轮询、Shutdown 无取消、双 RAII guard 不动。
+验证：失败 counter 消费前可重复观测/旧 generation 回收、worker 异常经 Wait 报 `JobExecutionFailed`、未观测失败在 Shutdown 报告、重复 Shutdown 幂等、非 owner 线程 Shutdown 拒绝、未注册线程提交拒绝（修复前该调用即 AV）、提交与 shutdown 交错、16 轮成功+失败循环 scratch allocator `live=0` 且高水位不随循环增长；jobs 目标 144/144；主树全量构建/CTest 4147/4147（0 失败）。
+缺口：JobSystem slots/freeSlots 无只读计数 API，失败槽有界性无法在不新增产品诊断字段下回归（属 M1/R15.3）；B5-3 无可注入 Wait 失败接缝，本批以代码顺序修复，回归钉死需后续补测试接缝。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**
@@ -1468,6 +1499,10 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | # | 事项 | 来源 | 处置建议 |
 |---|---|---|---|
 | C1 | UI 边界 checker 不是 CI 独立步骤（随 `pytest tools/tests`）；全仓尚有 83 条既有其它规则命中 | R00.3 | 归 R16；处理前不宣称全仓 UI 无违规 |
+| C2 | Windows ASan 无 LSan；Linux/WSL LSan 已可用（R08.4 首扫验证）。首扫第一方无泄漏，44 项失败全部为第三方 SDL3 X11 全局泄漏（`SDL_VIDEODRIVER=dummy` 对照为 0） | R08.4 武器 | 已裁定（2026-09-14）：WSL 泄漏门禁走 headless（`SDL_VIDEODRIVER=dummy`），不给 SDL X11 加 suppression；接线随 M6。Windows ASan 无 LSan 保持登记 |
+| C4 | Linux 手动门禁自 09-13 起未跑，R03/R05 引入 2 处 clang/gcc-only 编译回归（nested NSDMI 默认实参、missing-field-initializers）直到 R08.4 WSL 才扫出 | R08.4 武器 | 已修（重载 / `= std::nullopt`）；已裁定：提交后把 Linux build 纳入例行门禁，不靠有人想起去跑，接线随 R16/M6 |
+| C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 随 M6/R16 修脚本与测试；修复前 WSL unit 结果需人工拆分 |
+| C3 | VS 工具集更新（14.50→14.51）使既有构建树 `build.ninja` 指向已删编译器，需 `--fresh` + clean 全量重建 | 2026-09-14 本会话 | 环境事件、已恢复；GPU 树 `build/debug-msvc-ninja-gpu` 同风险，下次 GPU 门启用前需同样处理 |
 
 **D. 已裁定保留（备查，无需动作）**
 
