@@ -620,6 +620,12 @@ preview/lab 只作为已有控件验证消费者，不复活被删除的 gallery
 
 **验收：**合法往返、截断、错误checksum/type/schema、unknown component 保留、旧兼容fixture；camera/transform 关键数值与边界容差独立于生产常量。反射字段名、序列化 hash、GPU布局及持久键保持；不把运行时句柄写入持久数据。
 
+<a id="r09-5"></a>
+### R09.5 — 编辑动作的资源引用配对【有界裁定】
+
+放置资产（`editor_asset_placement.*`）与 `ResolveRef` load-fallback 的 AddRef 当前没有释放 owner（见 R00.1 未完义务）。先裁定所有权方向：场景/文档持有放置引用，场景关闭、切项目、工作台关闭时成对 `Unload`；实体删除暂不立即释放，避免与撤销/重做拉扯。渲染借用路径（`scene_renderer/loaded_mesh_resolver.h`）保持 borrow-only，不把加载下沉到绘制。若某个引用被确认为产品级整期保留，就在合同里写明为有意决定，而不是无 owner。
+
+**验收：**放置后渲染始终能借到资源；关闭场景/工作台后 `GetLoadedCount()` 回落（不得用计数不涨证明配对）；撤销/重做、重复放置/删除不产生悬空借用；编辑器会话内可见行为不变。`ResolveRef` 的测试消费者要么补上对称释放，要么随测试诚实标注借用边界。若用户选择整期驻留作为产品决定，本包改为把合同写明并关闭。
 
 <a id="r10"></a>
 ## R10 — Render runtime、FrameGraph 与资源驻留
@@ -1365,7 +1371,7 @@ R07.4 | 待验收 | 已提交 `d0fefb88` / 未消费设施裁定
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
-| editor 放置/`ResolveRef` 无配对 Unload | [06-resource.md](../architecture/02-systems/06-resource.md) | `PrepareMeshPlacement` 与 `ResolveRef` load-fallback 会 AddRef，整期驻留。禁止在放置函数末尾 Unload（Forward 是 `FindLoaded` 借用）。释放要挂会话或场景卸载，未做之前不要用 `loadedCount` 当泄漏检测 |
+| editor 放置/`ResolveRef` 无配对 Unload | [06-resource.md](../architecture/02-systems/06-resource.md) | `PrepareMeshPlacement` 与 `ResolveRef` load-fallback 会 AddRef，整期驻留。禁止在放置函数末尾 Unload（Forward 是 `FindLoaded` 借用）。释放要挂会话或场景卸载，未做之前不要用 `loadedCount` 当泄漏检测。**已指派 R09.5**：所有权裁定 + 成对释放 |
 
 **已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出。
 
