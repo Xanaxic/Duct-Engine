@@ -1037,10 +1037,10 @@ git diff --check
 |---|---|
 | 施工 baseline | 最近 R06 收尾/审查提交（`80939cc3` 起为文档维护）；开工时以 `git rev-parse HEAD` 为准；`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03–R05 已提交、待用户验收；R06.1–R06.4 与收尾（B1–B3 修复、A1 GPU 失败演练、D1 全仓格式化）已提交、待用户验收。下一包 R07.1。门 A/B 不开 |
-| 受保护 dirty | 无（工作树干净；本表维护中的改动属自身）。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）已提交；R02.4 进度未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R06 收尾：全量构建通过（1185 步）；全量 CTest 4134/4135（唯一失败为既有工具测试常量漂移，已随 `c0021c52` 修复后 `duct_py_tools_tests` 全绿）；GPU 树构建 + `duct_test_vulkan_clear` 通过；A1 三个 GPU 用例 3/3（坏 defaultScene 与缺 engine 资源两条在 bind 后失败、走 Impl 默认析构，成功 smoke 走 managed shutdown；GPU gate 开启时才运行，默认 CTest 中为 DISABLED；未跑 ASan）；格式检查全仓 1652 源文件 dry-run 通过。未跑人工视觉 |
+| 当前施工包 | R03–R06 已提交、待用户验收；R07.1–R07.4 施工完成、本批待验收。下一包 R08.1。门 A/B 不开 |
+| 受保护 dirty | R07 交付（未提交）：resource registry 回滚修复、tools 写会话收敛、模块合同与计划记录。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）已提交；R02.4 进度与 R07 交付未提交；未推送 |
+| C++/CTest/平台/GPU/人工UI | R07 本批：resource 域 70/70（含异路径重入回滚 3 用例）；tools+editor 235/235（含发布后中断恢复 1 用例）；`duct_test_asset_database`/`duct_test_editor_utility_pane_integration`/`duct_editor_app` 构建通过；clang-format 改动文件、`check_error_policy`、`git diff --check` 通过。未跑 GPU（本组不触 GPU）；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1313,6 +1313,37 @@ A1 GPU 失败演练（`ef474388`）：新 GPU 集成 target `duct_test_editor_re
 D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化）：657 个源文件按钉版 22.1.4 清账，生成文件排除；全量构建 1185 步 + 全量 CTest 4134/4135（唯一失败为既有 `kVersionV0/kVersionV1` 测试常量漂移，已修，`duct_py_tools_tests` 264 全绿）；此后 `check_clang_format.py` 从"假警报"变为真门禁。
 阅读：帧等待条件一眼看到"什么都没呈现才等"；关机静默收尾的取舍写进 `RequestOperatingSystemShutdown` 注释；格式化后新增行不再与既有行打架。
 缺口：浮窗 pacing 的真机手感与关机静默保存的产品味道待人工验收；GPU 树为独立验证树。
+```
+
+```text
+R07.1 | 待验收 | 未提交 / 资源获取/借用/释放合同
+删除的维护障碍：`Load`/`RegisterLoaded`（加引用）与 `FindLoaded`（借用）的所有权差异、`loadedCount` 是活槽数而非引用总数、handle `{index, generation}` 的 stale 规则、路径规范化、`Unload` 归零回收语义、两种解析入口（`ResolveRef` load-fallback vs `loaded_mesh_resolver` borrow-only）的并存理由，全部写进 `06-resource.md`；editor 放置资产引用不释放（整期驻留）声明为当前行为事实。
+保留合同：不为接口一致合并 `Load`/`FindLoaded`；不合并两处解析入口（所有权语义不同）；不新增第二资源管理器；不改任何 API 行为。`WriteSourceMeta` 零生产消费者保留（测试消费者真实，属 R07.4 式裁定）。
+验证：文档事实逐条对照源码；改动不涉及代码。
+缺口：无。
+```
+
+```text
+R07.2 | 待验收 | 未提交 / 加载回滚修复（F12 证实并修复）
+删除的维护障碍：`Registry::Load` 追加槽回滚的无条件 `slots_.pop_back()`——异路径重入（内层成功）后外层解码失败会删掉内层槽：内层资源被毁、外层槽泄漏、pathIndex/freeList 不一致。先失败证据：`inner resource destroyed by outer rollback`。
+修复：reserve 记录 `appendedSlot`；rollback 仅当"本次追加且仍是尾部"才 `pop_back`，否则复用分支同形状复位并归还 freeList（重入追加的槽保持完好）。回滚仍不 `++generation`（与现状一致，无 stale-handle 风险）。
+验证：新增 `ReentrantDifferentPathInnerSucceedsThenOuterDecodeFails`、`FreeSlotReuseRollbackKeepsSlotPathAndCountClean`、`LoadRollbackAllowsReloadSamePath`；resource 域 70/70。生产 Traits 均无重入，本修复加固的是合法扩展点契约。
+缺口：无。
+```
+
+```text
+R07.3 | 待验收 | 未提交 / 文件事务收敛（WriteError 码 + 重复协议）
+删除的维护障碍：`WriteError` 不再把一切折叠成 `InvalidState`——约 60 个调用点按来源显式传码（路径词法/符号链接→`InvalidPath`；平台调用失败/锁→`PlatformFailure`；超限与持久数据/JSON/journal→`InvalidData`；目录冲突→`AlreadyExists`；缺失→`FileNotFound`；取消保持 `OperationCancelled`），文案逐字节不变；混合/恢复冲突保留 `InvalidState`。发布前 sidecar 复核（Move/Trash/TrashFolder 三处逐行相同）收敛为 `ValidateSourceMetadataUnchanged`。
+保留（有实质差异/单转发，逐行核对后不合并）：locator 改写（Move 精确替换 vs RenameFolder 子树+碰撞检测+latestOutputPath）、before-hash 前置（仅一次调用，包装即转发）、`BeginExclusiveLock`/`Begin`、Trash/TrashFolder validate lambda、无 fsync（文档已承认）。
+验证：新用例 `RenameFolderInterruptedAfterFilePublishRecoversOnRefresh`（发布后中断→RecoveryRequired 拒写→Refresh 恢复：目录回迁、assetId/catalog/默认场景一致、恢复可写）；tools+editor 235/235；error policy 通过。
+缺口：编辑器级"真实 FS 占用/权限"注入不可靠（会连带阻塞 Commit 内联恢复），当前用既有 observe 接缝在 `FilePublished` 注入；WriteSession 级四阶段回滚已由参数化测试覆盖。
+```
+
+```text
+R07.4 | 待验收 | 未提交 / 未消费设施裁定
+裁定（写入 06-resource.md 与 06d）：`LoadPlan`/`BuildLoadPlan` 保留（真实集成消费者 `test_asset_to_frame_e2e`：batch 排序与环检测；对应 Planned Work）；`LoadQueue` 保留（v0、当前无 engine/editor/runtime 生产消费者、接线属 planned；引用 MEM-07 与 IG-026 已知缺口），不接进产品、不删除、不动构建面。importer 当前输入仅 glTF/GLB（Assimp+stb），副产物（.ducttex/.ductmat/manifest/journal）与临时 staging 分清；RF-12+ shipping cook 不在本包顺带补全。
+验证：调用图与 CMake 证据齐备；文档落点核对源码；本包不涉及代码改动。
+缺口：无。
 ```
 
 ```text
