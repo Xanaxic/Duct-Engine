@@ -78,6 +78,46 @@ auto duct::resource::Traits<ReentrantLoadResource>::LoadFromBytes(
     return duct::Result<ReentrantLoadResource>::Ok(ReentrantLoadResource());
 }
 
+duct::resource::Registry* gReentrantDifferentPathRegistry = nullptr;
+std::string gReentrantDifferentPathInner;
+duct::resource::Handle<duct::resource::RawData> gReentrantDifferentPathInnerHandle;
+
+struct ReentrantDifferentPathResource : public duct::resource::Resource {
+    ReentrantDifferentPathResource()
+        : duct::resource::Resource(
+              duct::resource::TypeHash("test.resource.ReentrantDifferentPathResource")) {}
+};
+
+DUCT_RESOURCE_TRAITS(ReentrantDifferentPathResource, "test.resource.ReentrantDifferentPathResource")
+
+auto duct::resource::Traits<ReentrantDifferentPathResource>::LoadFromBytes(
+    std::span<const std::byte> /*data*/) -> duct::Result<ReentrantDifferentPathResource> {
+    if (gReentrantDifferentPathRegistry != nullptr && !gReentrantDifferentPathInner.empty()) {
+        auto inner = gReentrantDifferentPathRegistry->Load<duct::resource::RawData>(
+            gReentrantDifferentPathInner);
+        if (inner.IsErr()) {
+            return duct::Result<ReentrantDifferentPathResource>::Err(std::move(inner).TakeError());
+        }
+        gReentrantDifferentPathInnerHandle = std::move(inner).Unwrap();
+    }
+    return duct::Result<ReentrantDifferentPathResource>::Err(duct::Error(
+        duct::ErrorCode::InvalidData, "outer decode failed", duct::ErrorSubsystem::Resource));
+}
+
+struct AlwaysDecodeFailResource : public duct::resource::Resource {
+    AlwaysDecodeFailResource()
+        : duct::resource::Resource(
+              duct::resource::TypeHash("test.resource.AlwaysDecodeFailResource")) {}
+};
+
+DUCT_RESOURCE_TRAITS(AlwaysDecodeFailResource, "test.resource.AlwaysDecodeFailResource")
+
+auto duct::resource::Traits<AlwaysDecodeFailResource>::LoadFromBytes(
+    std::span<const std::byte> /*data*/) -> duct::Result<AlwaysDecodeFailResource> {
+    return duct::Result<AlwaysDecodeFailResource>::Err(duct::Error(
+        duct::ErrorCode::InvalidData, "decode failure", duct::ErrorSubsystem::Resource));
+}
+
 // --- Helpers ---
 
 static std::filesystem::path CreateTempDir() {
@@ -626,5 +666,138 @@ TEST(ResourceRegistry, ReentrantSamePathLoadReturnsInvalidState) {
 
     gReentrantRegistry = nullptr;
     gReentrantPath.clear();
+    RemoveTempDir(tempDir);
+}
+
+TEST(ResourceRegistry, ReentrantDifferentPathInnerSucceedsThenOuterDecodeFails) {
+    auto tempDir = CreateTempDir();
+    WriteTestFile(tempDir, "outer.bin", "outer payload");
+    WriteTestFile(tempDir, "inner.bin", "inner payload");
+
+    duct::io::VFS vfs;
+    SetupVFS(vfs, tempDir);
+
+    duct::resource::Registry registry(vfs);
+    gReentrantDifferentPathRegistry = &registry;
+    gReentrantDifferentPathInner = "/test/inner.bin";
+    gReentrantDifferentPathInnerHandle = duct::resource::Handle<duct::resource::RawData>::Null();
+
+    // Outer decode fails after a successful different-path inner load.
+    auto outerResult = registry.Load<ReentrantDifferentPathResource>("/test/outer.bin");
+    ASSERT_TRUE(outerResult.IsErr());
+    EXPECT_EQ(outerResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(duct::FormatError(outerResult.GetError()).find("outer decode failed"),
+              std::string::npos);
+
+    // Inner resource must survive the outer rollback.
+    ASSERT_TRUE(!gReentrantDifferentPathInnerHandle.IsNull());
+    auto innerGet = registry.Get<duct::resource::RawData>(gReentrantDifferentPathInnerHandle);
+    ASSERT_TRUE(innerGet.IsOk()) << "inner resource destroyed by outer rollback";
+    auto& innerData = std::move(innerGet).Unwrap().get();
+    EXPECT_EQ(
+        std::string(reinterpret_cast<const char*>(innerData.GetData().data()), innerData.GetSize()),
+        "inner payload");
+
+    auto innerFind = registry.FindLoaded<duct::resource::RawData>("/test/inner.bin");
+    ASSERT_TRUE(innerFind.IsOk()) << "inner path index lost by outer rollback";
+    EXPECT_TRUE(innerFind.Unwrap() == gReentrantDifferentPathInnerHandle);
+
+    // Outer path must be fully rolled back: not found, then reload succeeds.
+    auto outerFind = registry.FindLoaded<ReentrantDifferentPathResource>("/test/outer.bin");
+    ASSERT_TRUE(outerFind.IsErr());
+    EXPECT_EQ(outerFind.GetError().Code(), duct::ErrorCode::ResourceNotFound);
+
+    auto reload = registry.Load<duct::resource::RawData>("/test/outer.bin");
+    ASSERT_TRUE(reload.IsOk()) << "outer path not reloadable after rollback";
+    auto reloadGet = registry.Get<duct::resource::RawData>(reload.Unwrap());
+    ASSERT_TRUE(reloadGet.IsOk());
+    auto& reloadData = std::move(reloadGet).Unwrap().get();
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(reloadData.GetData().data()),
+                          reloadData.GetSize()),
+              "outer payload");
+
+    // Only the inner and the reloaded outer resource remain.
+    EXPECT_EQ(registry.GetLoadedCount(), 2);
+    EXPECT_EQ(registry.GetSlotCount(), 2);
+
+    gReentrantDifferentPathRegistry = nullptr;
+    gReentrantDifferentPathInner.clear();
+    gReentrantDifferentPathInnerHandle = duct::resource::Handle<duct::resource::RawData>::Null();
+    RemoveTempDir(tempDir);
+}
+
+TEST(ResourceRegistry, FreeSlotReuseRollbackKeepsSlotPathAndCountClean) {
+    auto tempDir = CreateTempDir();
+    WriteTestFile(tempDir, "free_test.bin", "free test");
+    WriteTestFile(tempDir, "fail_test.bin", "fail test");
+
+    duct::io::VFS vfs;
+    SetupVFS(vfs, tempDir);
+
+    duct::resource::Registry registry(vfs);
+
+    // Occupy then release a slot so the free list is non-empty.
+    auto first = registry.Load<duct::resource::RawData>("/test/free_test.bin");
+    ASSERT_TRUE(first.IsOk());
+    auto firstHandle = std::move(first).Unwrap();
+    EXPECT_EQ(registry.GetSlotCount(), 1);
+    auto unload = registry.Unload<duct::resource::RawData>(firstHandle);
+    ASSERT_TRUE(unload.IsOk());
+    EXPECT_EQ(registry.GetLoadedCount(), 0);
+    EXPECT_EQ(registry.GetSlotCount(), 1);
+
+    // Failed decode on a fresh path must reuse and then return the free slot.
+    auto failResult = registry.Load<AlwaysDecodeFailResource>("/test/fail_test.bin");
+    ASSERT_TRUE(failResult.IsErr());
+    EXPECT_EQ(failResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    // Slot and path index must be clean.
+    auto findFail = registry.FindLoaded<AlwaysDecodeFailResource>("/test/fail_test.bin");
+    ASSERT_TRUE(findFail.IsErr());
+    EXPECT_EQ(findFail.GetError().Code(), duct::ErrorCode::ResourceNotFound);
+    EXPECT_EQ(registry.GetSlotCount(), 1);
+    EXPECT_EQ(registry.GetLoadedCount(), 0);
+
+    // The recycled slot is reusable for a successful load of the same path.
+    auto reload = registry.Load<duct::resource::RawData>("/test/fail_test.bin");
+    ASSERT_TRUE(reload.IsOk());
+    EXPECT_EQ(registry.GetSlotCount(), 1);
+    EXPECT_EQ(registry.GetLoadedCount(), 1);
+    auto reloadGet = registry.Get<duct::resource::RawData>(reload.Unwrap());
+    ASSERT_TRUE(reloadGet.IsOk());
+    auto& data = std::move(reloadGet).Unwrap().get();
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(data.GetData().data()), data.GetSize()),
+              "fail test");
+
+    RemoveTempDir(tempDir);
+}
+
+TEST(ResourceRegistry, LoadRollbackAllowsReloadSamePath) {
+    auto tempDir = CreateTempDir();
+    WriteTestFile(tempDir, "retry.bin", "retry");
+
+    duct::io::VFS vfs;
+    SetupVFS(vfs, tempDir);
+
+    duct::resource::Registry registry(vfs);
+
+    auto failResult = registry.Load<AlwaysDecodeFailResource>("/test/retry.bin");
+    ASSERT_TRUE(failResult.IsErr());
+    EXPECT_EQ(failResult.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(registry.GetLoadedCount(), 0);
+    EXPECT_EQ(registry.GetSlotCount(), 0);
+
+    auto retry = registry.Load<duct::resource::RawData>("/test/retry.bin");
+    ASSERT_TRUE(retry.IsOk());
+    auto handle = std::move(retry).Unwrap();
+    EXPECT_EQ(registry.GetSlotCount(), 1);
+    EXPECT_EQ(registry.GetLoadedCount(), 1);
+
+    auto getResult = registry.Get<duct::resource::RawData>(handle);
+    ASSERT_TRUE(getResult.IsOk());
+    auto& data = std::move(getResult).Unwrap().get();
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(data.GetData().data()), data.GetSize()),
+              "retry");
+
     RemoveTempDir(tempDir);
 }

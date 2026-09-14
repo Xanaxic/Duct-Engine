@@ -141,13 +141,14 @@ template <typename T> auto Registry::Load(std::string_view path) -> Result<Handl
 
     // Reserve a loading slot before reading bytes so re-entrant same-path loads are rejected.
     std::uint32_t slotIdx = 0;
-    const bool reusedFreeSlot = !freeList_.empty();
-    if (reusedFreeSlot) {
+    std::optional<std::size_t> appendedSlot;
+    if (!freeList_.empty()) {
         slotIdx = freeList_.back();
         freeList_.pop_back();
     } else {
         slotIdx = static_cast<std::uint32_t>(slots_.size());
         slots_.emplace_back();
+        appendedSlot = slotIdx;
     }
 
     {
@@ -161,16 +162,19 @@ template <typename T> auto Registry::Load(std::string_view path) -> Result<Handl
 
     const auto rollbackLoadingSlot = [&]() {
         pathIndex_.erase(normalizedPath);
-        if (reusedFreeSlot) {
-            Slot& slot = slots_[slotIdx];
-            slot.base.reset();
-            slot.path.clear();
-            slot.typeHash = 0;
-            slot.loading = false;
-            freeList_.push_back(slotIdx);
+        if (appendedSlot.has_value() && *appendedSlot + 1 == slots_.size()) {
+            // Still the tail: a re-entrant load did not commit a slot after ours.
+            slots_.pop_back();
             return;
         }
-        slots_.pop_back();
+        // Free-list slot, or a re-entrant load appended slots after ours: recycle this
+        // slot into the free list so the inner slots stay intact.
+        Slot& slot = slots_[slotIdx];
+        slot.base.reset();
+        slot.path.clear();
+        slot.typeHash = 0;
+        slot.loading = false;
+        freeList_.push_back(slotIdx);
     };
 
     // Read file via VFS.
