@@ -1035,10 +1035,10 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 本地 `main` HEAD `6eebae4b`（R06 收尾 + review 修正）；`origin/main` 为 `abb192ae` |
+| 施工 baseline | 最近 R06 收尾/审查提交（`80939cc3` 起为文档维护）；开工时以 `git rev-parse HEAD` 为准；`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
 | 当前施工包 | R03–R05 已提交、待用户验收；R06.1–R06.4 与收尾（B1–B3 修复、A1 GPU 失败演练、D1 全仓格式化）已提交、待用户验收。下一包 R07.1。门 A/B 不开 |
-| 受保护 dirty | 本总计划进度（记录更新中）。无其它会话 C++ dirty |
+| 受保护 dirty | 无（工作树干净；本表维护中的改动属自身）。无其它会话 C++ dirty |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）已提交；R02.4 进度未提交；未推送 |
 | C++/CTest/平台/GPU/人工UI | R06 收尾：全量构建通过（1185 步）；全量 CTest 4134/4135（唯一失败为既有工具测试常量漂移，已随 `c0021c52` 修复后 `duct_py_tools_tests` 全绿）；GPU 树构建 + `duct_test_vulkan_clear` 通过；A1 三个 GPU 用例 3/3（坏 defaultScene 与缺 engine 资源两条在 bind 后失败、走 Impl 默认析构，成功 smoke 走 managed shutdown；GPU gate 开启时才运行，默认 CTest 中为 DISABLED；未跑 ASan）；格式检查全仓 1652 源文件 dry-run 通过。未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
@@ -1307,7 +1307,7 @@ R06.4 | 已验收（review 通过）、收尾已提交 / 帧事务终结归属�
 ```text
 R06 收尾（B1–B3 / A1 / D1）| 已提交、待用户验收
 B1 帧节奏（`9321647b`）：`FrameNotPresented` 增 `supplementalPresented`；帧事务在 SubmittedTrackable 填"非 primary 已呈现"；`game_loop` 仅在本帧无任何呈现时 idle-wait。浮窗呈现不再被主窗陪等 16ms。
-B2 关闭来源（`9321647b`）：`CloseRequestOrigin{UserWindowClose,OperatingSystemShutdown}` 经 `IRenderPath::OnCloseRequested` 透传；OS shutdown 走 `DocumentController::RequestOperatingSystemShutdown` 静默收尾（能无对话框保存则保存、异步 Wait→Defer、无法静默保存则放弃并 Proceed），不进交互 dirty 确认；14 处实现/覆写同步。模拟测试：event_routing origin、控制器静默保存/放弃/失败仍 Proceed。
+B2 关闭来源（`9321647b` + PM 修正 `6eebae4b`）：`CloseRequestOrigin{UserWindowClose,OperatingSystemShutdown}` 经 `IRenderPath::OnCloseRequested` 透传；编辑器 OS shutdown 走 `DocumentController::RequestOperatingSystemShutdown` 静默收尾（能无对话框保存则保存、异步 Wait→Defer、无法静默保存则放弃并 Proceed），不进交互 dirty 确认；Project Manager 的 `NativeDialogCloseGuard` 也已吃 origin：OS 关机即使有 native dialog 也不 Defer、清 deferred 后 Proceed（用户关窗 + dialog 仍走原 Defer/恢复路径）；其余实现/覆写同步签名（labs 忽略 origin 非产品入口）。模拟测试：event_routing origin、控制器静默保存/放弃/失败仍 Proceed、PM guard OS 分支。
 B3 缩放事件（`9321647b`）：`WindowDisplayScaleChanged`（primary）触发 framebuffer extent 核对，与 Restored 同语义。
 A1 GPU 失败演练（`ef474388`）：新 GPU 集成 target `duct_test_editor_render_path_startup_failure_gpu`（真实窗口+RTX 2060+Vulkan 1.4 + required validation）。坏 defaultScene 与缺 engine 资源两条路径均在 `BindFrameLifecycle` 之后失败（OpenStartupScene / editor box LoadResourceNow），走 Impl 默认析构且 validation clean——这两条打到 M2a 窗口；第三条成功 Create 走 managed shutdown，是 smoke 不是该窗口。3/3 通过（GPU gate 开启时）；未覆盖 Application 侧丢弃窗口、无 bind 断言、无 ASan。GPU 树 `build/debug-msvc-ninja-gpu` 保留复用。
 D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化）：657 个源文件按钉版 22.1.4 清账，生成文件排除；全量构建 1185 步 + 全量 CTest 4134/4135（唯一失败为既有 `kVersionV0/kVersionV1` 测试常量漂移，已修，`duct_py_tools_tests` 264 全绿）；此后 `check_clang_format.py` 从"假警报"变为真门禁。
