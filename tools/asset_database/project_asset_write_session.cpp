@@ -65,6 +65,10 @@ struct ProjectPathLess {
     return left.filename().native() == right.filename().native();
 }
 
+// Same table as importer FileError: path/symlink -> InvalidPath; filesystem
+// inspect/read/remove -> PlatformFailure; limits and persistent payload -> InvalidData;
+// destination/identity collision -> AlreadyExists; missing -> FileNotFound;
+// identity/metadata race or mixed precondition -> InvalidState.
 Error WriteError(ErrorCode code, std::string message) {
     return Error(code, std::move(message), ErrorSubsystem::Tooling);
 }
@@ -128,7 +132,7 @@ auto ReadOptional(const std::filesystem::path& path, std::size_t limit = kMaxFil
     const auto size = file.tellg();
     if (!file || size < 0 || static_cast<std::uintmax_t>(size) > limit) {
         return Result<std::optional<std::vector<std::byte>>>::Err(WriteError(
-            ErrorCode::InvalidState,
+            ErrorCode::InvalidData,
             "Asset transaction file cannot be read within its byte limit: " + path.string()));
     }
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));

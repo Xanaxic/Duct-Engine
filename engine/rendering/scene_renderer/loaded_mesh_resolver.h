@@ -49,6 +49,9 @@ template <typename T>
     }
     std::string_view path = std::move(pathResult).Unwrap();
 
+    // Borrow only. Do not Load here: this is the renderer path that requires the
+    // resource to already be resident. ResolveRef in engine/resource is the
+    // get-or-create entry; merging the two would silently load during draw.
     auto foundResult = resources.FindLoaded<T>(path);
     if (foundResult.IsErr()) {
         return duct::Result<duct::resource::Handle<T>>::Err(std::move(foundResult).TakeError());

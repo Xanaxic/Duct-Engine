@@ -421,6 +421,7 @@ TEST_F(ProjectAssetImportTest, MoveCollisionPreservesSourceAndIndex) {
                                    "Content/Models/mesh.gltf", meta.Unwrap().assetId},
                                   cancelled);
     ASSERT_TRUE(moved.IsErr());
+    EXPECT_EQ(moved.GetError().Code(), ErrorCode::AlreadyExists);
     EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf")));
     EXPECT_EQ(ReadBytes(directory->Subpath(".duct/assets.json")), before);
     EXPECT_EQ(ReadBytes(directory->Subpath("Content/Models/mesh.bin")), "retain");

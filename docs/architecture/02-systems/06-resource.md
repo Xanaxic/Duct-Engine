@@ -70,8 +70,11 @@ standards:
 接线属 planned；引用内存专题 MEM-07（`docs/plans/memory-observation-plan.md`）与
 industrialization-gap IG-026 的已知缺口，不接进产品、不删除。
 
-当前行为事实（合同未声明）：`editor-app/app/product/editor_asset_placement.cpp` 放置资产时
-`Load` 得到的引用不释放，相关资源整期驻留 registry。
+当前行为事实（尚未有释放 owner）：`editor-app/app/product/editor_asset_placement.cpp` 放置资产时
+`Load` 得到的引用不释放，相关资源整期驻留 registry。`ResolveRef` 的 load-fallback 同样 AddRef
+且没有对称 Unload。不能在 `PrepareMeshPlacement` 末尾 Unload——Forward 走
+`FindLoadedResourceRef` 借用，卸掉会让下一帧绘制找不到资源。成对释放要挂在会话/场景卸载边界，
+未做之前不要用 `GetLoadedCount()` 当泄漏检测。见总计划 R00.1 未完义务。
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned

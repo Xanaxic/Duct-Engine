@@ -27,24 +27,14 @@
 #include <utility>
 #include <vector>
 
-#include <algorithm>
-#include <array>
-#include <cctype>
-#include <cstdint>
-#include <iterator>
-#include <map>
-#include <optional>
-#include <set>
-#include <span>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-
 namespace duct::asset_importer {
 namespace {
-auto FileError(std::string message) -> Error {
-    return Error(ErrorCode::InvalidState, std::move(message), ErrorSubsystem::Tooling);
+// Same table as WriteSession WriteError: path/symlink -> InvalidPath; filesystem
+// inspect/read/remove -> PlatformFailure; limits and persistent payload -> InvalidData;
+// destination/identity collision -> AlreadyExists; missing -> FileNotFound;
+// identity/metadata race or mixed precondition -> InvalidState.
+Error FileError(ErrorCode code, std::string message) {
+    return Error(code, std::move(message), ErrorSubsystem::Tooling);
 }
 auto PathError(std::string message) -> Error {
     return Error(ErrorCode::InvalidPath, std::move(message), ErrorSubsystem::Tooling);
@@ -105,7 +95,7 @@ auto ValidateSourceMetadataUnchanged(const std::filesystem::path& source,
     DUCT_TRY_ASSIGN(auto current, asset_database::LoadSourceMeta(source));
     DUCT_TRY_ASSIGN(auto currentBytes, asset_database::SerializeSourceMeta(current));
     if (currentBytes != expectedBytes)
-        return Result<void>::Err(FileError(std::string(message)));
+        return Result<void>::Err(FileError(ErrorCode::InvalidState, std::string(message)));
     return Result<void>::Ok();
 }
 auto ContentReferenceKind(std::string_view extension) -> std::string_view {
@@ -156,7 +146,8 @@ auto RemoveEmptiedDirectories(std::vector<std::filesystem::path> directories) ->
         std::error_code ec;
         std::filesystem::remove(directory, ec);
         if (ec)
-            return Result<void>::Err(FileError("Cannot remove emptied folder: " + ec.message()));
+            return Result<void>::Err(FileError(ErrorCode::PlatformFailure,
+                                               "Cannot remove emptied folder: " + ec.message()));
     }
     return Result<void>::Ok();
 }
@@ -172,27 +163,32 @@ struct PrepareBudgetAccount {
 
     auto ConsumeCount(std::size_t count = 1) -> Result<void> {
         if (ExceedsBudget(fileCount, count, limits.maxFileCount))
-            return Result<void>::Err(FileError("Asset prepare exceeds the file-count budget"));
+            return Result<void>::Err(
+                FileError(ErrorCode::InvalidData, "Asset prepare exceeds the file-count budget"));
         fileCount += count;
         return Result<void>::Ok();
     }
     auto ConsumeInput(std::uint64_t size) -> Result<void> {
         if (size > limits.maxFileBytes)
-            return Result<void>::Err(FileError("Asset prepare exceeds the per-file byte budget"));
+            return Result<void>::Err(FileError(ErrorCode::InvalidData,
+                                               "Asset prepare exceeds the per-file byte budget"));
         if (ExceedsBudget(inputBytes, size, limits.maxInputBytes))
-            return Result<void>::Err(FileError("Asset prepare exceeds the input byte budget"));
+            return Result<void>::Err(
+                FileError(ErrorCode::InvalidData, "Asset prepare exceeds the input byte budget"));
         inputBytes += size;
         return Result<void>::Ok();
     }
     auto ConsumeResident(std::uint64_t size) -> Result<void> {
         if (ExceedsBudget(residentBytes, size, limits.maxResidentBytes))
-            return Result<void>::Err(FileError("Asset prepare exceeds the resident memory budget"));
+            return Result<void>::Err(FileError(ErrorCode::InvalidData,
+                                               "Asset prepare exceeds the resident memory budget"));
         residentBytes += size;
         return Result<void>::Ok();
     }
     auto ConsumeStaging(std::uint64_t size) -> Result<void> {
         if (ExceedsBudget(stagingBytes, size, limits.maxStagingBytes))
-            return Result<void>::Err(FileError("Asset prepare exceeds the staging byte budget"));
+            return Result<void>::Err(
+                FileError(ErrorCode::InvalidData, "Asset prepare exceeds the staging byte budget"));
         stagingBytes += size;
         return Result<void>::Ok();
     }
@@ -205,8 +201,8 @@ auto FileSizeOrError(const std::filesystem::path& path) -> Result<std::uint64_t>
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec)
-        return Result<std::uint64_t>::Err(
-            FileError("Cannot inspect asset prepare input: " + ec.message()));
+        return Result<std::uint64_t>::Err(FileError(
+            ErrorCode::PlatformFailure, "Cannot inspect asset prepare input: " + ec.message()));
     return Result<std::uint64_t>::Ok(size);
 }
 auto ChargeExistingFile(PrepareBudgetAccount& budget, const std::filesystem::path& path)
@@ -220,14 +216,15 @@ auto ReadOperationFile(const std::filesystem::path& path, PrepareBudgetAccount& 
     const auto count = input.tellg();
     if (!input || count < 0)
         return Result<std::vector<std::byte>>::Err(
-            FileError("Cannot read bounded asset operation file"));
+            FileError(ErrorCode::PlatformFailure, "Cannot read bounded asset operation file"));
     const auto size = static_cast<std::uint64_t>(count);
     DUCT_TRY(budget.ChargeRead(size));
     std::vector<std::byte> bytes(static_cast<std::size_t>(size));
     input.seekg(0);
     input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!input || input.peek() != std::char_traits<char>::eof())
-        return Result<std::vector<std::byte>>::Err(FileError("Asset operation input changed"));
+        return Result<std::vector<std::byte>>::Err(
+            FileError(ErrorCode::InvalidState, "Asset operation input changed"));
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 auto LowerExtension(const std::filesystem::path& path) -> std::string {
@@ -242,7 +239,8 @@ auto ListSourcePackageInputs(const std::filesystem::path& source, PrepareBudgetA
     std::error_code ec;
     const auto absolute = std::filesystem::canonical(source, ec);
     if (ec)
-        return Result<std::vector<std::filesystem::path>>::Err(FileError(ec.message()));
+        return Result<std::vector<std::filesystem::path>>::Err(
+            FileError(ErrorCode::PlatformFailure, ec.message()));
     std::vector<std::filesystem::path> inputs{absolute};
     if (LowerExtension(absolute) == ".ductscene") {
         DUCT_TRY_ASSIGN(auto size, FileSizeOrError(absolute));
@@ -256,7 +254,8 @@ auto ListSourcePackageInputs(const std::filesystem::path& source, PrepareBudgetA
         const auto canonical = std::filesystem::canonical(input, ec);
         if (ec)
             return Result<std::vector<std::filesystem::path>>::Err(
-                FileError("Cannot inspect source package input: " + ec.message()));
+                FileError(ErrorCode::PlatformFailure,
+                          "Cannot inspect source package input: " + ec.message()));
         inputs.push_back(canonical);
     }
     return Result<std::vector<std::filesystem::path>>::Ok(std::move(inputs));
@@ -285,11 +284,13 @@ auto ChargePackageSnapshot(PrepareBudgetAccount& budget,
     for (std::size_t index = 0; index < inputs.size(); ++index) {
         DUCT_TRY_ASSIGN(auto size, FileSizeOrError(inputs[index]));
         if (size > budget.limits.maxFileBytes)
-            return Result<void>::Err(FileError("Asset prepare exceeds the per-file byte budget"));
+            return Result<void>::Err(FileError(ErrorCode::InvalidData,
+                                               "Asset prepare exceeds the per-file byte budget"));
         if (index > 0)
             DUCT_TRY(budget.ConsumeInput(size));
         if (ExceedsBudget(packageBytes, size, budget.limits.maxResidentBytes))
-            return Result<void>::Err(FileError("Asset prepare exceeds the resident memory budget"));
+            return Result<void>::Err(FileError(ErrorCode::InvalidData,
+                                               "Asset prepare exceeds the resident memory budget"));
         packageBytes += size;
     }
     DUCT_TRY(budget.ConsumeResident(packageBytes));
@@ -305,12 +306,14 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     const auto archive = TrashRoot(root, expectedId);
     const bool exists = std::filesystem::exists(archive / "record.json", ec);
     if (ec || exists)
-        return Result<PreparedTrashArchive>::Err(FileError("Asset already has a Trash record"));
+        return Result<PreparedTrashArchive>::Err(
+            FileError(ErrorCode::AlreadyExists, "Asset already has a Trash record"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
     DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
     if (metadata.assetId != expectedId)
-        return Result<PreparedTrashArchive>::Err(FileError("Trash source identity changed"));
+        return Result<PreparedTrashArchive>::Err(
+            FileError(ErrorCode::InvalidState, "Trash source identity changed"));
     DUCT_TRY_ASSIGN(auto metadataBytes, SerializeSourceMeta(metadata));
     DUCT_TRY_ASSIGN(auto inputs, ListSourcePackageInputs(source, budget));
     DUCT_TRY(ChargePackageSnapshot(budget, inputs));
@@ -368,8 +371,8 @@ auto PrepareRelocatedDefaultSceneUpdate(const std::filesystem::path& root,
     const auto digest = core::FormatSha256Hex(core::Sha256(bytes));
     DUCT_TRY_ASSIGN(auto project, config::ParseProjectManifest(bytes, manifestPath));
     if (project.id != expectedProjectId)
-        return Result<asset_database::FileUpdate>::Err(
-            FileError("Project identity changed before default scene relocation"));
+        return Result<asset_database::FileUpdate>::Err(FileError(
+            ErrorCode::InvalidState, "Project identity changed before default scene relocation"));
     project.defaultScene = relocatedDefaultScene;
     DUCT_TRY_ASSIGN(auto after, config::BuildProjectManifestBytes(project));
     return Result<asset_database::FileUpdate>::Ok({manifestRelative, std::move(after), {}, digest});
@@ -382,7 +385,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<CommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ErrorCode::PlatformFailure, ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto source = root / request.sourcePath;
@@ -392,25 +395,28 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         !IsContained(content, destination) || request.expectedSourceId.IsNull() ||
         source == destination || source.extension() != destination.extension())
         return Result<CommitOutcome>::Err(FileError(
+            ErrorCode::InvalidState,
             "Asset relocation requires distinct Content paths with the same source extension"));
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{PrepareBudget{}};
     const bool destinationExists = std::filesystem::exists(destination, ec);
     if (ec)
-        return Result<CommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ErrorCode::PlatformFailure, ec.message()));
     const bool caseOnly = destinationExists && source.parent_path() == destination.parent_path() &&
                           std::filesystem::equivalent(source, destination, ec);
     if (ec || (destinationExists && !caseOnly))
-        return Result<CommitOutcome>::Err(FileError("Asset destination already exists"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::AlreadyExists, "Asset destination already exists"));
     const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(destination), ec);
     if (ec || (sidecarExists && !caseOnly))
-        return Result<CommitOutcome>::Err(FileError("Asset destination identity already exists"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::AlreadyExists, "Asset destination identity already exists"));
     DUCT_TRY_ASSIGN(auto rawMetadata, ReadOperationFile(SourceMetaPathFor(source), budget));
     const auto metadataHash = core::FormatSha256Hex(core::Sha256(rawMetadata));
     DUCT_TRY_ASSIGN(auto metadata, ParseSourceMeta(rawMetadata));
     if (metadata.assetId != request.expectedSourceId)
         return Result<CommitOutcome>::Err(
-            FileError("Asset source identity changed before relocation"));
+            FileError(ErrorCode::InvalidState, "Asset source identity changed before relocation"));
     DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     DUCT_TRY(ValidateMetadataIdentities(identityIndex, source, metadata));
     DUCT_TRY_ASSIGN(auto metadataBefore, SerializeSourceMeta(metadata));
@@ -427,7 +433,8 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
             const bool exists = std::filesystem::exists(target, ec);
             if (ec || exists)
                 return Result<CommitOutcome>::Err(
-                    FileError("Asset dependency destination already exists: " + target.string()));
+                    FileError(ErrorCode::AlreadyExists,
+                              "Asset dependency destination already exists: " + target.string()));
         }
         updates.push_back(
             {target.lexically_relative(root), file.bytes,
@@ -447,12 +454,12 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
         DUCT_TRY_ASSIGN(auto newName, io::PathToGenericUtf8(destination.filename()));
         auto input = metadata.imported->inputFingerprints.extract(oldName);
         if (input.empty())
-            return Result<CommitOutcome>::Err(
-                FileError("Source provenance does not contain the source input"));
+            return Result<CommitOutcome>::Err(FileError(
+                ErrorCode::InvalidData, "Source provenance does not contain the source input"));
         input.key() = newName;
         if (!metadata.imported->inputFingerprints.insert(std::move(input)).inserted)
-            return Result<CommitOutcome>::Err(
-                FileError("Renamed source collides with a dependency locator"));
+            return Result<CommitOutcome>::Err(FileError(
+                ErrorCode::AlreadyExists, "Renamed source collides with a dependency locator"));
     }
     DUCT_TRY_ASSIGN(auto metadataAfter, SerializeSourceMeta(metadata));
     updates.push_back(
@@ -468,7 +475,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     for (auto& entry : entries) {
         if (entry.sourcePath == newLocator && entry.sourcePath != oldLocator)
             return Result<CommitOutcome>::Err(
-                FileError("Asset destination has an indexed identity"));
+                FileError(ErrorCode::AlreadyExists, "Asset destination has an indexed identity"));
         if (entry.sourcePath == oldLocator)
             entry.sourcePath = newLocator;
     }
@@ -481,8 +488,8 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
                                              "Asset metadata changed during relocation"));
     if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
         request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
-        return Result<CommitOutcome>::Err(
-            FileError("Asset relocation project manifest rewrite is incomplete"));
+        return Result<CommitOutcome>::Err(FileError(
+            ErrorCode::InvalidData, "Asset relocation project manifest rewrite is incomplete"));
     if (request.relocatedDefaultScene) {
         DUCT_TRY_ASSIGN(auto manifestUpdate,
                         PrepareRelocatedDefaultSceneUpdate(
@@ -511,7 +518,8 @@ auto RenameProjectFolder(
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(
+            FileError(ErrorCode::PlatformFailure, ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto folder = root / request.folderPath;
@@ -524,16 +532,18 @@ auto RenameProjectFolder(
     const auto folderStatus = std::filesystem::symlink_status(folder, ec);
     if (ec || !std::filesystem::is_directory(folderStatus) ||
         std::filesystem::is_symlink(folderStatus))
-        return Result<ProjectAssetFolderRenameOutcome>::Err(
-            FileError("Folder rename requires an existing Content directory"));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+            ErrorCode::FileNotFound, "Folder rename requires an existing Content directory"));
     const bool destinationExists = std::filesystem::exists(destination, ec);
     if (ec)
-        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(
+            FileError(ErrorCode::PlatformFailure, ec.message()));
     bool equivalentDestination = false;
     if (destinationExists) {
         equivalentDestination = std::filesystem::equivalent(folder, destination, ec);
         if (ec)
-            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
     }
     const bool caseOnly = equivalentDestination && !SameFilename(folder, destination);
     if (equivalentDestination && !caseOnly)
@@ -541,13 +551,13 @@ auto RenameProjectFolder(
             PathError("Folder rename destination already names this directory"));
     if (destinationExists && !caseOnly)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
-            FileError("Folder destination already exists"));
+            FileError(ErrorCode::AlreadyExists, "Folder destination already exists"));
     PrepareBudgetAccount budget{request.prepareBudget};
     std::vector<std::filesystem::path> files;
     std::filesystem::recursive_directory_iterator it(folder, ec), end;
     if (ec)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
-            FileError("Cannot read folder contents: " + ec.message()));
+            FileError(ErrorCode::PlatformFailure, "Cannot read folder contents: " + ec.message()));
     while (it != end) {
         if (cancelled.load())
             return Result<ProjectAssetFolderRenameOutcome>::Err(
@@ -555,24 +565,26 @@ auto RenameProjectFolder(
         DUCT_TRY(budget.ConsumeCount());
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
-            return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Folder rename cannot inspect a path or symbolic link"));
+            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+                ErrorCode::InvalidPath, "Folder rename cannot inspect a path or symbolic link"));
         if (std::filesystem::is_regular_file(status))
             files.push_back(it->path());
         else if (!std::filesystem::is_directory(status))
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Folder rename requires a tree of regular files and directories"));
+                FileError(ErrorCode::InvalidData,
+                          "Folder rename requires a tree of regular files and directories"));
         it.increment(ec);
         if (ec)
-            return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Cannot read folder contents: " + ec.message()));
+            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+                ErrorCode::PlatformFailure, "Cannot read folder contents: " + ec.message()));
     }
     std::size_t unregistered = 0;
     std::vector<FileUpdate> updates;
     std::set<std::filesystem::path> updateTargets;
     const auto appendUpdate = [&](FileUpdate update) -> Result<void> {
         if (!updateTargets.insert(update.relativePath).second)
-            return Result<void>::Err(FileError("Folder rename has a duplicated write target"));
+            return Result<void>::Err(
+                FileError(ErrorCode::AlreadyExists, "Folder rename has a duplicated write target"));
         updates.push_back(std::move(update));
         return Result<void>::Ok();
     };
@@ -585,7 +597,8 @@ auto RenameProjectFolder(
             continue;
         const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(file), ec);
         if (ec)
-            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
         if (!sidecarExists) {
             ++unregistered;
             continue;
@@ -598,7 +611,8 @@ auto RenameProjectFolder(
     std::filesystem::recursive_directory_iterator contentIt(content, ec), contentEnd;
     if (ec)
         return Result<ProjectAssetFolderRenameOutcome>::Err(
-            FileError("Cannot read Content for path dependents: " + ec.message()));
+            FileError(ErrorCode::PlatformFailure,
+                      "Cannot read Content for path dependents: " + ec.message()));
     while (contentIt != contentEnd) {
         if (cancelled.load())
             return Result<ProjectAssetFolderRenameOutcome>::Err(
@@ -607,16 +621,19 @@ auto RenameProjectFolder(
         const auto status = contentIt->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Folder rename cannot inspect a Content path or symbolic link"));
+                FileError(ErrorCode::InvalidPath,
+                          "Folder rename cannot inspect a Content path or symbolic link"));
         if (std::filesystem::is_regular_file(status))
             contentFiles.push_back(contentIt->path());
         else if (!std::filesystem::is_directory(status))
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Folder rename requires a tree of regular files and directories"));
+                FileError(ErrorCode::InvalidData,
+                          "Folder rename requires a tree of regular files and directories"));
         contentIt.increment(ec);
         if (ec)
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Cannot read Content for path dependents: " + ec.message()));
+                FileError(ErrorCode::PlatformFailure,
+                          "Cannot read Content for path dependents: " + ec.message()));
     }
     std::vector<std::filesystem::path> referrers;
     std::map<std::filesystem::path, std::vector<std::byte>> rewrittenSources;
@@ -727,7 +744,8 @@ auto RenameProjectFolder(
         DUCT_TRY_ASSIGN(
             auto message,
             ListingMessage("Unsupported path references prevent folder rename: ", root, referrers));
-        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(std::move(message)));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(
+            FileError(ErrorCode::InvalidData, std::move(message)));
     }
     struct SidecarSnapshot {
         std::filesystem::path file;
@@ -743,7 +761,8 @@ auto RenameProjectFolder(
             continue;
         const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(file), ec);
         if (ec)
-            return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderRenameOutcome>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
         if (!sidecarExists)
             continue;
         if (!UnderTree(folder, file) && !UnderTree(content, file))
@@ -761,10 +780,10 @@ auto RenameProjectFolder(
         DUCT_TRY_ASSIGN(auto latest, ParseSourceMeta(latestBytes));
         if (latest.assetId != sidecar.metadata.assetId)
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Source identity changed before folder rename"));
+                FileError(ErrorCode::InvalidState, "Source identity changed before folder rename"));
         if (core::FormatSha256Hex(core::Sha256(latestBytes)) != sidecar.digest)
             return Result<ProjectAssetFolderRenameOutcome>::Err(
-                FileError("Source metadata changed before folder rename"));
+                FileError(ErrorCode::InvalidState, "Source metadata changed before folder rename"));
     }
     for (auto& sidecar : sidecars) {
         if (cancelled.load())
@@ -790,7 +809,8 @@ auto RenameProjectFolder(
                     changed = true;
                 if (!nextFingerprints.emplace(std::move(key), std::move(digest)).second)
                     return Result<ProjectAssetFolderRenameOutcome>::Err(
-                        FileError("Folder rename collides with a dependency locator"));
+                        FileError(ErrorCode::AlreadyExists,
+                                  "Folder rename collides with a dependency locator"));
             }
             metadata.imported->inputFingerprints = std::move(nextFingerprints);
         }
@@ -810,7 +830,8 @@ auto RenameProjectFolder(
                     writer->CaptureBeforeHash(indexPath.lexically_relative(root)));
     const bool indexExists = std::filesystem::exists(indexPath, ec);
     if (ec)
-        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(ec.message()));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(
+            FileError(ErrorCode::PlatformFailure, ec.message()));
     if (indexExists) {
         DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
         DUCT_TRY_ASSIGN(auto fromLocator, io::PathToGenericUtf8(request.folderPath));
@@ -826,16 +847,16 @@ auto RenameProjectFolder(
                 continue;
             auto [mapped, inserted] = relocatedSources.emplace(*relocated, entry.sourcePath);
             if (!inserted && mapped->second != entry.sourcePath)
-                return Result<ProjectAssetFolderRenameOutcome>::Err(
-                    FileError("Folder rename collides with an indexed identity"));
+                return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+                    ErrorCode::AlreadyExists, "Folder rename collides with an indexed identity"));
             remapped.insert(*relocated);
         }
         for (const auto& entry : entries) {
             if (RelocateGenericLocator(entry.sourcePath, fromLocator, toLocator))
                 continue;
             if (remapped.contains(entry.sourcePath))
-                return Result<ProjectAssetFolderRenameOutcome>::Err(
-                    FileError("Folder destination has an indexed identity"));
+                return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+                    ErrorCode::AlreadyExists, "Folder destination has an indexed identity"));
         }
         for (auto& entry : entries) {
             auto relocated = RelocateGenericLocator(entry.sourcePath, fromLocator, toLocator);
@@ -861,8 +882,8 @@ auto RenameProjectFolder(
     }
     if (request.relocatedDefaultScene.has_value() != request.expectedProjectId.has_value() ||
         request.relocatedDefaultScene.has_value() != !request.projectManifestRelativePath.empty())
-        return Result<ProjectAssetFolderRenameOutcome>::Err(
-            FileError("Folder rename project manifest rewrite is incomplete"));
+        return Result<ProjectAssetFolderRenameOutcome>::Err(FileError(
+            ErrorCode::InvalidData, "Folder rename project manifest rewrite is incomplete"));
     if (request.relocatedDefaultScene) {
         DUCT_TRY_ASSIGN(auto manifestUpdate,
                         PrepareRelocatedDefaultSceneUpdate(
@@ -893,7 +914,8 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<ProjectAssetFolderTrashPlan>::Err(FileError(ec.message()));
+        return Result<ProjectAssetFolderTrashPlan>::Err(
+            FileError(ErrorCode::PlatformFailure, ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto folder = root / request.folderPath;
@@ -903,8 +925,8 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     const auto folderStatus = std::filesystem::symlink_status(folder, ec);
     if (ec || !std::filesystem::is_directory(folderStatus) ||
         std::filesystem::is_symlink(folderStatus))
-        return Result<ProjectAssetFolderTrashPlan>::Err(
-            FileError("Folder trash requires an existing Content directory"));
+        return Result<ProjectAssetFolderTrashPlan>::Err(FileError(
+            ErrorCode::FileNotFound, "Folder trash requires an existing Content directory"));
     ProjectAssetFolderTrashPlan plan;
     plan.folder = folder;
     plan.directories.push_back(folder);
@@ -913,7 +935,7 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     std::filesystem::recursive_directory_iterator it(folder, ec), end;
     if (ec)
         return Result<ProjectAssetFolderTrashPlan>::Err(
-            FileError("Cannot read folder contents: " + ec.message()));
+            FileError(ErrorCode::PlatformFailure, "Cannot read folder contents: " + ec.message()));
     while (it != end) {
         if (cancelled.load())
             return Result<ProjectAssetFolderTrashPlan>::Err(
@@ -921,19 +943,20 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
         DUCT_TRY(budget.ConsumeCount());
         const auto status = it->symlink_status(ec);
         if (ec || std::filesystem::is_symlink(status))
-            return Result<ProjectAssetFolderTrashPlan>::Err(
-                FileError("Folder trash cannot inspect a path or symbolic link"));
+            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(
+                ErrorCode::InvalidPath, "Folder trash cannot inspect a path or symbolic link"));
         if (std::filesystem::is_directory(status))
             plan.directories.push_back(it->path());
         else if (std::filesystem::is_regular_file(status))
             files.push_back(it->path());
         else
             return Result<ProjectAssetFolderTrashPlan>::Err(
-                FileError("Folder trash requires a tree of regular files and directories"));
+                FileError(ErrorCode::InvalidData,
+                          "Folder trash requires a tree of regular files and directories"));
         it.increment(ec);
         if (ec)
-            return Result<ProjectAssetFolderTrashPlan>::Err(
-                FileError("Cannot read folder contents: " + ec.message()));
+            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(
+                ErrorCode::PlatformFailure, "Cannot read folder contents: " + ec.message()));
     }
     std::set<std::filesystem::path> ownedInputs;
     std::vector<core::AssetId> sourceIds;
@@ -948,22 +971,24 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
             source.replace_extension();
             const bool sourceExists = std::filesystem::is_regular_file(source, ec);
             if (ec)
-                return Result<ProjectAssetFolderTrashPlan>::Err(FileError(ec.message()));
+                return Result<ProjectAssetFolderTrashPlan>::Err(
+                    FileError(ErrorCode::PlatformFailure, ec.message()));
             if (!sourceExists)
                 unregistered.push_back(file);
             continue;
         }
         const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(file), ec);
         if (ec)
-            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderTrashPlan>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
         if (!sidecarExists)
             continue;
         DUCT_TRY(ChargeExistingFile(budget, SourceMetaPathFor(file)));
         DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(file));
         DUCT_TRY(ValidateMetadataIdentities(identityIndex, file, metadata));
         if (std::ranges::find(sourceIds, metadata.assetId) != sourceIds.end())
-            return Result<ProjectAssetFolderTrashPlan>::Err(
-                FileError("Folder trash found a duplicated source identity"));
+            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(
+                ErrorCode::AlreadyExists, "Folder trash found a duplicated source identity"));
         sourceIds.push_back(metadata.assetId);
         DUCT_TRY_ASSIGN(auto inputs, ListSourcePackageInputs(file, budget));
         ownedInputs.insert(inputs.begin(), inputs.end());
@@ -982,12 +1007,14 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
             continue;
         const bool sidecarExists = std::filesystem::exists(SourceMetaPathFor(file), ec);
         if (ec)
-            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderTrashPlan>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
         if (sidecarExists)
             continue;
         const auto canonical = std::filesystem::canonical(file, ec);
         if (ec)
-            return Result<ProjectAssetFolderTrashPlan>::Err(FileError(ec.message()));
+            return Result<ProjectAssetFolderTrashPlan>::Err(
+                FileError(ErrorCode::PlatformFailure, ec.message()));
         if (ownedInputs.contains(canonical))
             continue;
         unregistered.push_back(file);
@@ -995,7 +1022,8 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     if (!unregistered.empty()) {
         DUCT_TRY_ASSIGN(auto message,
                         ListingMessage("Folder contains unregistered files: ", root, unregistered));
-        return Result<ProjectAssetFolderTrashPlan>::Err(FileError(std::move(message)));
+        return Result<ProjectAssetFolderTrashPlan>::Err(
+            FileError(ErrorCode::InvalidState, std::move(message)));
     }
     return Result<ProjectAssetFolderTrashPlan>::Ok(std::move(plan));
 }
@@ -1008,11 +1036,11 @@ auto TrashProjectFolder(
     using namespace asset_database;
     if (!validateReferences)
         return Result<CommitOutcome>::Err(
-            FileError("Folder trash requires a complete reference check"));
+            FileError(ErrorCode::InvalidState, "Folder trash requires a complete reference check"));
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<CommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ErrorCode::PlatformFailure, ec.message()));
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{request.prepareBudget};
     DUCT_TRY_ASSIGN(auto plan, CollectProjectFolderTrash(request, cancelled));
@@ -1050,7 +1078,8 @@ auto TrashProjectFolder(
             const auto captured = std::ranges::find(archive.package.files, packageFile,
                                                     &SourcePackageFile::sourcePath);
             if (captured == archive.package.files.end())
-                return Result<CommitOutcome>::Err(FileError("Missing captured dependency"));
+                return Result<CommitOutcome>::Err(
+                    FileError(ErrorCode::FileNotFound, "Missing captured dependency"));
             DUCT_TRY(budget.ConsumeCount());
             updates.push_back(
                 {relative, std::nullopt, {}, core::FormatSha256Hex(core::Sha256(captured->bytes))});
@@ -1066,7 +1095,7 @@ auto TrashProjectFolder(
     }
     if (updates.size() > kMaxFileCount)
         return Result<CommitOutcome>::Err(
-            FileError("Folder trash exceeds the write-set entry limit"));
+            FileError(ErrorCode::InvalidData, "Folder trash exceeds the write-set entry limit"));
     CommitOutcome outcome;
     if (!updates.empty()) {
         DUCT_TRY_ASSIGN(outcome, writer->Commit(updates, cancelled));
@@ -1087,17 +1116,19 @@ auto TrashProjectAsset(
     using namespace asset_database;
     if (!validateReferences || request.expectedSourceId.IsNull())
         return Result<CommitOutcome>::Err(
-            FileError("Trash requires a complete reference check and source identity"));
+            FileError(ErrorCode::InvalidState,
+                      "Trash requires a complete reference check and source identity"));
     std::error_code ec;
     const auto root = std::filesystem::canonical(request.projectRoot, ec);
     if (ec)
-        return Result<CommitOutcome>::Err(FileError(ec.message()));
+        return Result<CommitOutcome>::Err(FileError(ErrorCode::PlatformFailure, ec.message()));
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto source = root / request.sourcePath;
     if (request.sourcePath.is_absolute() || !IsContained(root, content) ||
         !IsContained(content, source))
-        return Result<CommitOutcome>::Err(FileError("Trash source must belong to Content"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::InvalidPath, "Trash source must belong to Content"));
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{PrepareBudget{}};
     DUCT_TRY_ASSIGN(auto prepared,
@@ -1119,7 +1150,7 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
     const auto root = std::filesystem::canonical(projectRoot, ec);
     if (ec || sourceId.IsNull())
         return Result<CommitOutcome>::Err(
-            FileError("Restore requires a project and source identity"));
+            FileError(ErrorCode::InvalidState, "Restore requires a project and source identity"));
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     PrepareBudgetAccount budget{PrepareBudget{}};
     const auto archive = TrashRoot(root, sourceId);
@@ -1130,27 +1161,31 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
     const auto source = root / relative;
     const auto content = contentRoot.is_absolute() ? contentRoot : root / contentRoot;
     if (!IsContained(root, content) || !IsContained(content, source))
-        return Result<CommitOutcome>::Err(FileError("Restore destination must belong to Content"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::InvalidPath, "Restore destination must belong to Content"));
     for (const auto& target : {source, SourceMetaPathFor(source)}) {
         const bool exists = std::filesystem::exists(target, ec);
         if (ec || exists)
-            return Result<CommitOutcome>::Err(
-                FileError("Restore destination conflicts with an existing file"));
+            return Result<CommitOutcome>::Err(FileError(
+                ErrorCode::AlreadyExists, "Restore destination conflicts with an existing file"));
     }
     DUCT_TRY_ASSIGN(
         auto metadataBytes,
         ReadOperationFile(SourceMetaPathFor(archive / "package" / source.filename()), budget));
     if (core::FormatSha256Hex(core::Sha256(metadataBytes)) != record.metadataHash)
-        return Result<CommitOutcome>::Err(FileError("Trash metadata fingerprint is invalid"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::InvalidData, "Trash metadata fingerprint is invalid"));
     DUCT_TRY_ASSIGN(auto metadata, LoadSourceMeta(archive / "package" / source.filename()));
     if (metadata.assetId != sourceId)
-        return Result<CommitOutcome>::Err(FileError("Trash identity does not match its record"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::InvalidState, "Trash identity does not match its record"));
     const auto identitySource = archive / "package" / source.filename();
     DUCT_TRY_ASSIGN(auto identityIndex, IdentityIndex::Build(root));
     DUCT_TRY(ValidateMetadataIdentities(identityIndex, identitySource, metadata));
     DUCT_TRY_ASSIGN(auto sourceName, io::PathToGenericUtf8(source.filename()));
     if (!record.inputHashes.contains(sourceName))
-        return Result<CommitOutcome>::Err(FileError("Trash record does not contain its source"));
+        return Result<CommitOutcome>::Err(
+            FileError(ErrorCode::InvalidData, "Trash record does not contain its source"));
     std::vector<FileUpdate> updates;
     std::size_t total = 0;
     for (const auto& [locator, expected] : record.inputHashes) {
@@ -1162,17 +1197,18 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
         DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(archived, budget));
         total += bytes.size();
         if (total > 1024ULL * 1024 * 1024 || core::FormatSha256Hex(core::Sha256(bytes)) != expected)
-            return Result<CommitOutcome>::Err(
-                FileError("Trash input fingerprint or byte limit is invalid"));
+            return Result<CommitOutcome>::Err(FileError(
+                ErrorCode::InvalidData, "Trash input fingerprint or byte limit is invalid"));
         const auto target = source.parent_path() / path;
         const bool exists = std::filesystem::exists(target, ec);
         if (ec)
-            return Result<CommitOutcome>::Err(FileError(ec.message()));
+            return Result<CommitOutcome>::Err(FileError(ErrorCode::PlatformFailure, ec.message()));
         if (exists) {
             DUCT_TRY_ASSIGN(auto current, ReadOperationFile(target, budget));
             if (current != bytes)
                 return Result<CommitOutcome>::Err(
-                    FileError("Restore dependency conflicts with an existing file"));
+                    FileError(ErrorCode::AlreadyExists,
+                              "Restore dependency conflicts with an existing file"));
         }
         const auto capturedHash = core::FormatSha256Hex(core::Sha256(bytes));
         if (!exists)

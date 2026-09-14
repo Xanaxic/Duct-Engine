@@ -134,7 +134,7 @@
 | F09 | 源码确认 | `Replication` 的 void `OnUpdate()` 在各分支重复存储 `lastError_`；正常空包与失败有明确区别 | R13.1：局部返回结果，保留 void adapter |
 | F10 | 专题静态结论，局部声明复核 | 内存专题记录启动失败 lifetime 顺序风险；R06.2/M2a 已修：`lifecycle`/waiter 前置，失败默认析构时借用者先结束 | R15.1 对接 M2a：失败创建/默认析构链已核对；A1 两条 bind 后失败路径已在 GPU 演练；Application 侧丢弃窗口/ASan 未覆盖 |
 | F11 | 专题静态结论 | staging record 追加后 inactive 记录未回收/复用的风险；CPU 元数据增长与 GPU 字节释放不同 | R15.1 对接 M1；进入 upload/retirement 整理前处理 |
-| F12 | 待证实候选 | Resource Load 的新槽失败回滚使用 `pop_back()`；若不同资源可在读取/解码期间重入并追加，需验证回滚是否仍移除正确槽 | R07.2：只在真实支持路径构造复现；不可先宣称现有运行 bug |
+| F12 | 已证实并修复 | Resource Load 新槽失败回滚曾无条件 `pop_back()`；异路径重入后外层失败会毁掉内层槽 | R07.2（`fc465fe9`）：只回滚自己的槽；内层存活测试 `inner resource destroyed by outer rollback` |
 | F13 | 构建脚本确认 | CI 是 manual-only；classify 固定输入 CI 文件，不是实际 diff | R16.3：明确 full audit 或真实 diff，两者择其当前合同；不擅改触发政策 |
 | F14 | 源码与合同确认 | Jobs shutdown、Scene rollback、PacketReader ReadBlob 游标回退都有真实职责 | 保留其语义；各域整理以行为回归保护 |
 
@@ -1035,11 +1035,11 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | 最近 R06 收尾/审查提交（`80939cc3` 起为文档维护）；开工时以 `git rev-parse HEAD` 为准；`origin/main` 为 `abb192ae` |
+| 施工 baseline | R07 已提交（`0bc3c457`）；本会话 dirty：importer `FileError` 赋码、resolver 注释、计划索引。`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R03–R06 已提交、待用户验收；R07.1–R07.4 施工完成、本批待验收。下一包 R08.1。门 A/B 不开 |
-| 受保护 dirty | R07 交付（未提交）：resource registry 回滚修复、tools 写会话收敛、模块合同与计划记录。无其它会话 C++ dirty |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）已提交；R02.4 进度与 R07 交付未提交；未推送 |
+| 当前施工包 | R03–R07 已提交、待用户验收。下一包 R08.1。门 A/B 不开 |
+| 受保护 dirty | importer `FileError` 与 WriteError 同表赋码、`FindLoadedResourceRef`/`ResolveRef` 互指注释、计划 F12/R07 索引与放置驻留义务。无其它会话 C++ dirty |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）已提交；R02.4 进度与本会话 FileError 赋码未提交；未推送 |
 | C++/CTest/平台/GPU/人工UI | R07 本批：resource 域 70/70（含异路径重入回滚 3 用例）；tools+editor 235/235（含发布后中断恢复 1 用例）；`duct_test_asset_database`/`duct_test_editor_utility_pane_integration`/`duct_editor_app` 构建通过；clang-format 改动文件、`check_error_policy`、`git diff --check` 通过。未跑 GPU（本组不触 GPU）；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
@@ -1316,15 +1316,15 @@ D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化�
 ```
 
 ```text
-R07.1 | 待验收 | 未提交 / 资源获取/借用/释放合同
+R07.1 | 待验收 | 已提交 `d0fefb88` / 资源获取/借用/释放合同
 删除的维护障碍：`Load`/`RegisterLoaded`（加引用）与 `FindLoaded`（借用）的所有权差异、`loadedCount` 是活槽数而非引用总数、handle `{index, generation}` 的 stale 规则、路径规范化、`Unload` 归零回收语义、两种解析入口（`ResolveRef` load-fallback vs `loaded_mesh_resolver` borrow-only）的并存理由，全部写进 `06-resource.md`；editor 放置资产引用不释放（整期驻留）声明为当前行为事实。
 保留合同：不为接口一致合并 `Load`/`FindLoaded`；不合并两处解析入口（所有权语义不同）；不新增第二资源管理器；不改任何 API 行为。`WriteSourceMeta` 零生产消费者保留（测试消费者真实，属 R07.4 式裁定）。
 验证：文档事实逐条对照源码；改动不涉及代码。
-缺口：无。
+缺口：放置/`ResolveRef` 无配对 Unload，记入 R00.1 未完义务，不能在放置函数末尾卸。
 ```
 
 ```text
-R07.2 | 待验收 | 未提交 / 加载回滚修复（F12 证实并修复）
+R07.2 | 待验收 | 已提交 `fc465fe9` / 加载回滚修复（F12 证实并修复）
 删除的维护障碍：`Registry::Load` 追加槽回滚的无条件 `slots_.pop_back()`——异路径重入（内层成功）后外层解码失败会删掉内层槽：内层资源被毁、外层槽泄漏、pathIndex/freeList 不一致。先失败证据：`inner resource destroyed by outer rollback`。
 修复：reserve 记录 `appendedSlot`；rollback 仅当"本次追加且仍是尾部"才 `pop_back`，否则复用分支同形状复位并归还 freeList（重入追加的槽保持完好）。回滚仍不 `++generation`（与现状一致，无 stale-handle 风险）。
 验证：新增 `ReentrantDifferentPathInnerSucceedsThenOuterDecodeFails`、`FreeSlotReuseRollbackKeepsSlotPathAndCountClean`、`LoadRollbackAllowsReloadSamePath`；resource 域 70/70。生产 Traits 均无重入，本修复加固的是合法扩展点契约。
@@ -1332,15 +1332,15 @@ R07.2 | 待验收 | 未提交 / 加载回滚修复（F12 证实并修复）
 ```
 
 ```text
-R07.3 | 待验收 | 未提交 / 文件事务收敛（WriteError 码 + 重复协议）
-删除的维护障碍：`WriteError` 不再把一切折叠成 `InvalidState`——约 60 个调用点按来源显式传码（路径词法/符号链接→`InvalidPath`；平台调用失败/锁→`PlatformFailure`；超限与持久数据/JSON/journal→`InvalidData`；目录冲突→`AlreadyExists`；缺失→`FileNotFound`；取消保持 `OperationCancelled`），文案逐字节不变；混合/恢复冲突保留 `InvalidState`。发布前 sidecar 复核（Move/Trash/TrashFolder 三处逐行相同）收敛为 `ValidateSourceMetadataUnchanged`。
+R07.3 | 待验收 | 已提交 `bd4ddc58` / 文件事务收敛（WriteError 码 + 重复协议）
+删除的维护障碍：`WriteError` 不再把一切折叠成 `InvalidState`——约 60 个调用点按来源显式传码（路径词法/符号链接→`InvalidPath`；平台调用失败/锁→`PlatformFailure`；超限与持久数据/JSON/journal→`InvalidData`；目录冲突→`AlreadyExists`；缺失→`FileNotFound`；取消保持 `OperationCancelled`），文案逐字节不变；混合/恢复冲突保留 `InvalidState`。发布前 sidecar 复核（Move/Trash/TrashFolder 三处逐行相同）收敛为 `ValidateSourceMetadataUnchanged`。importer `FileError` 随后按同一张表赋码（本会话 dirty），避免 WriteSession 有码、Move/Trash 仍全是 InvalidState。
 保留（有实质差异/单转发，逐行核对后不合并）：locator 改写（Move 精确替换 vs RenameFolder 子树+碰撞检测+latestOutputPath）、before-hash 前置（仅一次调用，包装即转发）、`BeginExclusiveLock`/`Begin`、Trash/TrashFolder validate lambda、无 fsync（文档已承认）。
 验证：新用例 `RenameFolderInterruptedAfterFilePublishRecoversOnRefresh`（发布后中断→RecoveryRequired 拒写→Refresh 恢复：目录回迁、assetId/catalog/默认场景一致、恢复可写）；tools+editor 235/235；error policy 通过。
 缺口：编辑器级"真实 FS 占用/权限"注入不可靠（会连带阻塞 Commit 内联恢复），当前用既有 observe 接缝在 `FilePublished` 注入；WriteSession 级四阶段回滚已由参数化测试覆盖。
 ```
 
 ```text
-R07.4 | 待验收 | 未提交 / 未消费设施裁定
+R07.4 | 待验收 | 已提交 `d0fefb88` / 未消费设施裁定
 裁定（写入 06-resource.md 与 06d）：`LoadPlan`/`BuildLoadPlan` 保留（真实集成消费者 `test_asset_to_frame_e2e`：batch 排序与环检测；对应 Planned Work）；`LoadQueue` 保留（v0、当前无 engine/editor/runtime 生产消费者、接线属 planned；引用 MEM-07 与 IG-026 已知缺口），不接进产品、不删除、不动构建面。importer 当前输入仅 glTF/GLB（Assimp+stb），副产物（.ducttex/.ductmat/manifest/journal）与临时 staging 分清；RF-12+ shipping cook 不在本包顺带补全。
 验证：调用图与 CMake 证据齐备；文档落点核对源码；本包不涉及代码改动。
 缺口：无。
@@ -1365,6 +1365,7 @@ R07.4 | 待验收 | 未提交 / 未消费设施裁定
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
+| editor 放置/`ResolveRef` 无配对 Unload | [06-resource.md](../architecture/02-systems/06-resource.md) | `PrepareMeshPlacement` 与 `ResolveRef` load-fallback 会 AddRef，整期驻留。禁止在放置函数末尾 Unload（Forward 是 `FindLoaded` 借用）。释放要挂会话或场景卸载，未做之前不要用 `loadedCount` 当泄漏检测 |
 
 **已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出。
 
@@ -1487,7 +1488,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | <a id="e07"></a>E07 | `editor-app/app/product/editor_project_assets.h`；`.cpp`中`ValidateWriteAdmission/SubmitWrite/ResolveSource/Reimport/Move` | receipt与epoch、重复准入、字符串身份、源资产/子资产解析 |
 | <a id="e08"></a>E08 | `editor-app/app/bootstrap/editor_app.cpp`；`tests/unit/editor_app/test_editor_run_outcome.cpp` | 重复失败翻译和成功状态合同 |
 | <a id="e09"></a>E09 | `engine/application/internal/render_frame_transaction.h`；`editor-app/app/render/editor_render_path.cpp`；application目录接线 | move-only单次终结、scene/lifecycle声明及应用帧组织；实际事务实现仍需按R06深读 |
-| <a id="e10"></a>E10 | `engine/resource/resource_registry.h`（Load/RegisterLoaded/FindLoaded/Get片段）与resource目录 | 获取/借用、generation、加载reservation/rollback；F12仍为候选 |
+| <a id="e10"></a>E10 | `engine/resource/resource_registry.h`（Load/RegisterLoaded/FindLoaded/Get片段）与resource目录 | 获取/借用、generation、加载 reservation/rollback；F12 已由 R07.2 修复 |
 | <a id="e11"></a>E11 | `engine/jobs/job_system.h`、`job_system.cpp`的Impl/guard片段 | owner-thread/Shutdown、TaskRecord、SchedulerUse与ActiveWait；不是全并发正确性证明 |
 | <a id="e12"></a>E12 | `engine/scene/scene_world.h`、`scene_subtree_snapshot.cpp`的操作/备份结构；`engine/ecs/scheduler.cpp`前段 | 持久身份、SetParentAt、回滚、dirty与调度顺序 |
 | <a id="e13"></a>E13 | `engine/rendering/render_runtime/render_runtime_instance.*`；`frame_graph/frame_graph_compile_plan.cpp`前段；`gpu_runtime/gpu_runtime_upload.cpp`前段 | runtime阶段、资源描述/initial-state约束、upload batch所有权 |
