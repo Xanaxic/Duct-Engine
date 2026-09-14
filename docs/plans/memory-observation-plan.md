@@ -218,7 +218,7 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 | 初稿及关键断言复核 | 已完成本文列明的静态核对；不是完整全仓动态审计，§2.2 明示剩余范围 |
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
 | M1 GPU 读数与 staging 修复 | 未开始，合同已固定 |
-| M2a 启动失败清理 | 已完成：成员序修复（R06.2）+ GPU 真实失败析构演练 3/3（A1：`duct_test_editor_render_path_startup_failure_gpu`，坏 defaultScene/缺 engine 资源两条路径） |
+| M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
 | M2b / M2c | 未开始，先补齐合同；不按初稿修补 |
 | M3 计数与采样 | 未开始 |
 | M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件 |

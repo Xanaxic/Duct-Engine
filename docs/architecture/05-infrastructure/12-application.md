@@ -667,10 +667,6 @@ while (!shouldQuit) {
   // Runtime scene mode then runs CameraSystem; editor external-camera mode
   // consumes the scene::CameraView submitted by the editor app instead.
 
-  if window minimized:
-    sleep 16 ms
-    continue
-
   completion = product_render_runtime::RenderOneFrame(app)
 
   if startupPending:
@@ -682,7 +678,9 @@ while (!shouldQuit) {
                               and visible Present; never retry Window.Show
     MarkReady             -> complete gate 18, MarkReady(), release transaction/writer,
                              reset Timer/GameClock/fixed-step accumulator
-  else if completion is FrameNotPresented:
+  else if completion is FrameNotPresented and not supplementalPresented:
+    // Sleep only when the frame presented nothing at all; a visible supplemental target keeps
+    // pacing from its own present instead of waiting on the hidden primary.
     WaitForEvents(16 ms)
 
   DUCT_PROFILE_FRAME()

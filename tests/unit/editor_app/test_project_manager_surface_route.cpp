@@ -497,10 +497,23 @@ TEST(ProjectManagerSurfaceRoute, OccupiedLaunchSinkRejectsCreateBeforeSideEffect
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogDefersCloseUntilOperationCompletes) {
     project_manager::NativeDialogCloseGuard closeGuard;
 
-    EXPECT_EQ(closeGuard.OnCloseRequested(true), duct::app::CloseDecision::Defer);
+    EXPECT_EQ(closeGuard.OnCloseRequested(duct::app::CloseRequestOrigin::UserWindowClose, true),
+              duct::app::CloseDecision::Defer);
     EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(true));
     EXPECT_TRUE(closeGuard.TakeDeferredQuitRequest(false));
     EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(false));
+}
+
+TEST(ProjectManagerSurfaceRoute, OperatingSystemShutdownClosesWithoutWaitingForTheDialog) {
+    project_manager::NativeDialogCloseGuard closeGuard;
+
+    EXPECT_EQ(closeGuard.OnCloseRequested(duct::app::CloseRequestOrigin::UserWindowClose, true),
+              duct::app::CloseDecision::Defer);
+    EXPECT_EQ(
+        closeGuard.OnCloseRequested(duct::app::CloseRequestOrigin::OperatingSystemShutdown, true),
+        duct::app::CloseDecision::Proceed);
+    EXPECT_FALSE(closeGuard.TakeDeferredQuitRequest(true))
+        << "an OS shutdown must not leave a deferred user close behind";
 }
 
 TEST(ProjectManagerSurfaceRoute, PendingNativeDialogConsumesInputButPassesWindowLifecycleEvents) {

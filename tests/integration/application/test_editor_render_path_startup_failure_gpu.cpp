@@ -195,6 +195,11 @@ void VerifyEditorRenderPathStartupFailure(EditorRenderPathStartupFailureScenario
         << duct::FormatError(createResult.GetError());
 }
 
+// Both failure cases fail after EditorRenderPath has bound its frame lifecycle to the scene, so
+// Application::Create tears the render path down through the default Impl destructor (no explicit
+// Shutdown) - the M2a member-order window. The corrupt scene fails in OpenStartupScene; the missing
+// engine resources fail in the editor box LoadResourceNow. The success case below exits through
+// the managed Application shutdown instead and is a smoke test, not an M2a window.
 TEST(EditorRenderPathStartupFailureGpu, VulkanCreateFailsOnCorruptDefaultSceneAndDestructsSafely) {
     VerifyEditorRenderPathStartupFailure(
         EditorRenderPathStartupFailureScenario{

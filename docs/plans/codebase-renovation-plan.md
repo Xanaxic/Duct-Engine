@@ -132,7 +132,7 @@
 | F07 | 合同与工具树确认 | 命名合同已停用全仓扫描/baseline，相关文件仍在 tools | R00.4：核对当前消费者后退出残留 |
 | F08 | 源码确认 | `RunEditor()` 的 Create 失败与 Run 失败重复取消/启动 gate/outcome 翻译 | R06.1：局部集中领域翻译 |
 | F09 | 源码确认 | `Replication` 的 void `OnUpdate()` 在各分支重复存储 `lastError_`；正常空包与失败有明确区别 | R13.1：局部返回结果，保留 void adapter |
-| F10 | 专题静态结论，局部声明复核 | 内存专题记录启动失败 lifetime 顺序风险；R06.2/M2a 已修：`lifecycle`/waiter 前置，失败默认析构时借用者先结束 | R15.1 对接 M2a：失败创建/默认析构链已核对；动态验证已落 A1 GPU 夹具（3/3） |
+| F10 | 专题静态结论，局部声明复核 | 内存专题记录启动失败 lifetime 顺序风险；R06.2/M2a 已修：`lifecycle`/waiter 前置，失败默认析构时借用者先结束 | R15.1 对接 M2a：失败创建/默认析构链已核对；A1 两条 bind 后失败路径已在 GPU 演练；Application 侧丢弃窗口/ASan 未覆盖 |
 | F11 | 专题静态结论 | staging record 追加后 inactive 记录未回收/复用的风险；CPU 元数据增长与 GPU 字节释放不同 | R15.1 对接 M1；进入 upload/retirement 整理前处理 |
 | F12 | 待证实候选 | Resource Load 的新槽失败回滚使用 `pop_back()`；若不同资源可在读取/解码期间重入并追加，需验证回滚是否仍移除正确槽 | R07.2：只在真实支持路径构造复现；不可先宣称现有运行 bug |
 | F13 | 构建脚本确认 | CI 是 manual-only；classify 固定输入 CI 文件，不是实际 diff | R16.3：明确 full audit 或真实 diff，两者择其当前合同；不擅改触发政策 |
@@ -1040,8 +1040,7 @@ git diff --check
 | 当前施工包 | R03–R05 已提交、待用户验收；R06.1–R06.4 与收尾（B1–B3 修复、A1 GPU 失败演练、D1 全仓格式化）已提交、待用户验收。下一包 R07.1。门 A/B 不开 |
 | 受保护 dirty | 本总计划进度（记录更新中）。无其它会话 C++ dirty |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）已提交；R02.4 进度未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R06 收尾：全量构建通过（1185 步）；全量 CTest 4134/4135（唯一失败为既有工具测试常量漂移，已随 `c0021c52` 修复后 `duct_py_tools_tests` 全绿）；GPU 树构建 + `duct_test_vulkan_clear` 通过、A1 三个 GPU 用例 3/3 通过（含两条真实启动失败析构，required validation clean）；格式检查全仓 1652 源文件 dry-run 通过。未跑人工视觉 |
-| C++/CTest/平台/GPU/人工UI | R06 本批：editor_app/application 相关目标构建通过；R06.2+M2a 五 target 111/111；R06.4 修复后五 target 112/112；clang-format 新增行合规（既有欠账未混入 diff）；`git diff --check`。未跑 GPU/全量 CTest/人工视觉；真实 Create 失败析构动态验证需 GPU/资源 fixture（缺口记录） |
+| C++/CTest/平台/GPU/人工UI | R06 收尾：全量构建通过（1185 步）；全量 CTest 4134/4135（唯一失败为既有工具测试常量漂移，已随 `c0021c52` 修复后 `duct_py_tools_tests` 全绿）；GPU 树构建 + `duct_test_vulkan_clear` 通过；A1 三个 GPU 用例 3/3（坏 defaultScene 与缺 engine 资源两条在 bind 后失败、走 Impl 默认析构，成功 smoke 走 managed shutdown；GPU gate 开启时才运行，默认 CTest 中为 DISABLED；未跑 ASan）；格式检查全仓 1652 源文件 dry-run 通过。未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1287,7 +1286,7 @@ R05.4 | 待验收 | 未提交 / 主题路径收口 + 覆盖复核
 R06.2 | 已验收（review 通过）、收尾已提交 / Application 局部所有权 + M2a 生命周期
 M2a 修复（侦察确认的确定性 UAF）：`EditorRenderPath::Impl` 的 `retirementWaiter`/`lifecycle` 原声明在 `scene`/`uiHost`/`workbench` 之后，逆序析构时 lifecycle 先于 scene 销毁；失败默认析构链 `~Instance → PipelineInstance::Shutdown → transientPool_->UnsubscribeFrom(*frameLifecycle_) → UnregisterRetirementSubscriber` 向已析构的 lifecycle 写（Create 内 step 14/15 及 application.cpp:684 后 :688/:700-709 丢弃 renderPathRuntime 两条路径触发）。修复：两成员前置于所有借用者并加析构序注释；正常 Shutdown 显式序不受影响；顺清 `if (impl_->scene) {}` 死代码。提交 `8164e8f9`。
 R06.2 复核：`Application::Create` 已是"局部 RAII → 成功后一次搬入 Impl"（config/plat/window/rhiDevice/runtimeState/gpuRuntime/renderPathRuntime 均局部，EngineContext 为借用组合点、每帧重建）；无 ReadyEngineContext/第二 coordinator；唯一半构造公布窗口 renderPathRuntime 由同一成员重排覆盖。未发现其他需修项。
-缺口已关闭：真实 Create 绑定后失败析构安全的动态验证已由 A1 落 GPU 集成夹具（下方收尾记录）；路径 2 不可达判定保留。
+缺口收窄（不宣称关闭）：两条真实失败路径（坏 defaultScene、缺 engine 资源）已由 A1 在 GPU 上演练并打到 bind 后默认析构窗口；仍未覆盖 Application::Create 在 render path 成功之后丢弃 renderPathRuntime 的窗口（application.cpp 约 681-686，仅编程错误可触发）、无 bind 断言、无 ASan，且 GPU 用例在默认 CTest（DUCT_ENABLE_GPU_TESTS=OFF）中为 DISABLED。路径 2 不可达判定保留。
 ```
 
 ```text
@@ -1310,14 +1309,14 @@ R06 收尾（B1–B3 / A1 / D1）| 已提交、待用户验收
 B1 帧节奏（`9321647b`）：`FrameNotPresented` 增 `supplementalPresented`；帧事务在 SubmittedTrackable 填"非 primary 已呈现"；`game_loop` 仅在本帧无任何呈现时 idle-wait。浮窗呈现不再被主窗陪等 16ms。
 B2 关闭来源（`9321647b`）：`CloseRequestOrigin{UserWindowClose,OperatingSystemShutdown}` 经 `IRenderPath::OnCloseRequested` 透传；OS shutdown 走 `DocumentController::RequestOperatingSystemShutdown` 静默收尾（能无对话框保存则保存、异步 Wait→Defer、无法静默保存则放弃并 Proceed），不进交互 dirty 确认；14 处实现/覆写同步。模拟测试：event_routing origin、控制器静默保存/放弃/失败仍 Proceed。
 B3 缩放事件（`9321647b`）：`WindowDisplayScaleChanged`（primary）触发 framebuffer extent 核对，与 Restored 同语义。
-A1 GPU 失败演练（`ef474388`）：新 GPU 集成 target `duct_test_editor_render_path_startup_failure_gpu`（真实窗口+RTX 2060+Vulkan 1.4 + required validation），两条真实失败路径（坏 defaultScene / 缺 engine 资源）均 Create 返回 Err 后走 Impl 默认析构且 validation clean，另一成功 smoke；3/3 通过，M2a 动态验证缺口关闭（GPU 树 `build/debug-msvc-ninja-gpu` 保留复用）。
-D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化）：662 源文件按钉版 22.1.4 清账，生成文件排除；全量构建 1185 步 + 全量 CTest 4134/4135（唯一失败为既有 `kVersionV0/kVersionV1` 测试常量漂移，已修，`duct_py_tools_tests` 264 全绿）；此后 `check_clang_format.py` 从"假警报"变为真门禁。
+A1 GPU 失败演练（`ef474388`）：新 GPU 集成 target `duct_test_editor_render_path_startup_failure_gpu`（真实窗口+RTX 2060+Vulkan 1.4 + required validation）。坏 defaultScene 与缺 engine 资源两条路径均在 `BindFrameLifecycle` 之后失败（OpenStartupScene / editor box LoadResourceNow），走 Impl 默认析构且 validation clean——这两条打到 M2a 窗口；第三条成功 Create 走 managed shutdown，是 smoke 不是该窗口。3/3 通过（GPU gate 开启时）；未覆盖 Application 侧丢弃窗口、无 bind 断言、无 ASan。GPU 树 `build/debug-msvc-ninja-gpu` 保留复用。
+D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化）：657 个源文件按钉版 22.1.4 清账，生成文件排除；全量构建 1185 步 + 全量 CTest 4134/4135（唯一失败为既有 `kVersionV0/kVersionV1` 测试常量漂移，已修，`duct_py_tools_tests` 264 全绿）；此后 `check_clang_format.py` 从"假警报"变为真门禁。
 阅读：帧等待条件一眼看到"什么都没呈现才等"；关机静默收尾的取舍写进 `RequestOperatingSystemShutdown` 注释；格式化后新增行不再与既有行打架。
 缺口：浮窗 pacing 的真机手感与关机静默保存的产品味道待人工验收；GPU 树为独立验证树。
 ```
 
 ```text
-轴色收口 | 待验收 | 未提交 / Gizmo 与 Inspector 共用主题轴色
+轴色收口 | 已提交 963999a8（随 R05 尾包）、待用户验收 / Gizmo 与 Inspector 共用主题轴色
 删除的维护障碍：视口网格/3D gizmo 走 CAD 红绿蓝，Inspector 细条走 Accent + 另一组绿蓝。
 保留合同：轴色数字只写在 `MakeEditorGraphiteSource` 的 `GizmoX`/`GizmoY`/`GizmoZ`；`GizmoX` 复制 `Accent`；Y/Z 为原 Inspector 细条 (104,160,108)/(98,130,186)；Inspector 与 Context Deck 读 `ProductPalette.gizmo*`；`duct_toolbar` 私有色不动；preview-only 表面不删。
 验证：`duct_test_ui_theme` 9/9；`duct_editor` 重链。未跑 GPU；人工视觉待签。
@@ -1331,7 +1330,7 @@ D1 全仓格式化（`c0021c52` 工具测试常量修正 + `1097b8c2` 格式化�
 
 | 义务 | 唯一合同 | 状态（2026-09-11 对照源码） |
 |---|---|---|
-| 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | M2a 已施工并 GPU 动态验证（R06.2 + A1，3/3）；M1 未开始；M2b/c 先补合同 |
+| 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | M2a 已施工（R06.2）且两条 bind 后失败路径已 GPU 演练（A1）；Application 侧丢弃窗口/ASan 未覆盖；M1 未开始；M2b/c 先补合同 |
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |

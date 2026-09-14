@@ -18,7 +18,8 @@ namespace project_manager {
 
 class NativeDialogCloseGuard {
   public:
-    [[nodiscard]] auto OnCloseRequested(bool hasPendingNativeDialog) noexcept -> app::CloseDecision;
+    [[nodiscard]] auto OnCloseRequested(app::CloseRequestOrigin origin,
+                                        bool hasPendingNativeDialog) noexcept -> app::CloseDecision;
     [[nodiscard]] auto TakeDeferredQuitRequest(bool hasPendingNativeDialog) noexcept -> bool;
 
   private:

@@ -133,8 +133,14 @@ constexpr std::uint32_t kFramesInFlight = 2;
 
 } // namespace
 
-auto NativeDialogCloseGuard::OnCloseRequested(bool hasPendingNativeDialog) noexcept
+auto NativeDialogCloseGuard::OnCloseRequested(app::CloseRequestOrigin origin,
+                                              bool hasPendingNativeDialog) noexcept
     -> app::CloseDecision {
+    if (origin == app::CloseRequestOrigin::OperatingSystemShutdown) {
+        // The OS will not wait for the modal dialog to finish; never defer an OS shutdown.
+        closeDeferred_ = false;
+        return app::CloseDecision::Proceed;
+    }
     if (!hasPendingNativeDialog) {
         closeDeferred_ = false;
         return app::CloseDecision::Proceed;
@@ -1086,7 +1092,7 @@ auto RenderPath::HandleEvent(app::EngineContext& engine, const platform::Event& 
     return Result<ER>::Ok(ER::PassThrough);
 }
 
-auto RenderPath::OnCloseRequested(app::EngineContext& /*engine*/, app::CloseRequestOrigin)
+auto RenderPath::OnCloseRequested(app::EngineContext& /*engine*/, app::CloseRequestOrigin origin)
     -> Result<app::CloseDecision> {
     if (impl_ == nullptr || impl_->surfaceRoute == nullptr) {
         return Result<app::CloseDecision>::Err(ErrorCode::NotInitialized,
@@ -1095,7 +1101,7 @@ auto RenderPath::OnCloseRequested(app::EngineContext& /*engine*/, app::CloseRequ
     }
     impl_->surfaceRoute->CancelActiveProjectScan();
     return Result<app::CloseDecision>::Ok(impl_->nativeDialogCloseGuard.OnCloseRequested(
-        impl_->surfaceRoute->HasPendingNativeDialog()));
+        origin, impl_->surfaceRoute->HasPendingNativeDialog()));
 }
 
 } // namespace duct::editor::project_manager
