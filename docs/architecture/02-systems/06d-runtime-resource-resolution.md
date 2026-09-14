@@ -33,7 +33,8 @@ hot reload 和 tool/runtime 边界。
 - `LoadResourceNow<T>()` 验证 request typeHash、registry typeHash，再通过 `resource::Registry::Load<T>()`
   同步加载。
 - `resource::LoadQueue` 是 owner-thread v0 队列；当前仍同步 drain，且状态不和后续 registry unload
-  完全同步。
+  完全同步。保留、不接进产品、不删除（R07.4 裁定）：当前无 engine/editor/runtime 生产消费者，
+  接线属 planned；已知缺口见内存专题 MEM-07 与 industrialization-gap IG-026。
 - `LoadAndMountManifest()` 位于 `duct_asset_manifest_io`，是 editor/tool/dev 便利函数，不是
   shipping runtime 依赖。
 

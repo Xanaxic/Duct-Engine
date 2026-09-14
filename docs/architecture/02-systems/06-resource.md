@@ -47,13 +47,31 @@ standards:
 | Registry | `AssetRegistry` 保存 `AssetId -> VFS path/typeHash`，并维护 path index 防止不同 `AssetId` 复用同一路径。 |
 | Runtime handles | `resource::Handle<T>` 是进程内 generation/index handle，不可序列化。 |
 | Persistent refs | `resource::Ref<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
-| Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`。 |
-| Resolve | `ResolveRef<T>()` 顺序为 cache validation -> type/path lookup -> weak loaded lookup -> load fallback。 |
+| Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`、`Unload<T>()`。 |
+| Resolve | `ResolveRef<T>()`（engine/resource）顺序为 cache validation -> type/path lookup -> weak loaded lookup（`FindLoaded` 借用）-> load fallback（`Load` AddRef）并写 cache；渲染层 `scene_renderer/loaded_mesh_resolver.h` 的 `FindLoadedResourceRef<T>()`/`FindLoadedMeshResource<T>()` 是 borrow-only（`FindLoaded`，无 load fallback），scene-renderer/Forward 生产使用。两者所有权语义不同，保留并存，不为接口一致合并。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
-| Load request | `resource::LoadRequest`、`LoadResourceNow<T>()`、`resource::LoadQueue`/load-plan v0。 |
+| Load request | `resource::LoadRequest`、`LoadResourceNow<T>()`、`LoadQueue`（v0，保留、无生产消费者）、`LoadPlan`/`BuildLoadPlan`（保留、有集成测试消费者）。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
+
+`resource::Registry` 的获取/借用/释放合同（R07.1）：`Load<T>()` 命中已加载资源时 AddRef，首次
+成功提交也 AddRef；`RegisterLoaded<T>()` AddRef；`FindLoaded<T>()` 只查不增（借用句柄，调用方不
+持有引用）；`Get<T>()`/`IsValid<T>()` 不增 refcount。`Unload<T>()` 释放一次引用，refcount 归零
+才回收槽位（erase `pathIndex_`、`++generation`、归还 `freeList_`、`--loadedCount_`）。
+`GetLoadedCount()` 是"活槽数"而非引用总数，不能用它不增长证明引用平衡；配对语义以
+`tests/unit/resource/test_resource_registry.cpp` 的 `RegistryUnloadDecRefThenDestroy` 为参照。
+`Handle<T>` = {index, generation}，stale 判定为越界、generation 不符、槽空或类型/状态不符。路径经
+`NormalizeResourcePath()` 规范化：反斜杠→正斜杠、折叠重复斜杠、去尾斜杠、拒绝 `..` traversal。
+
+未消费设施裁定（R07.4）：`LoadPlan`/`BuildLoadPlan` 保留——有真实集成消费者
+`tests/integration/asset_to_frame/test_asset_to_frame_e2e.cpp`（batch 排序与环检测语义），并对应
+下方 Planned Work 的 async load。`LoadQueue` 保留——v0、当前无 engine/editor/runtime 生产消费者、
+接线属 planned；引用内存专题 MEM-07（`docs/plans/memory-observation-plan.md`）与
+industrialization-gap IG-026 的已知缺口，不接进产品、不删除。
+
+当前行为事实（合同未声明）：`editor-app/app/product/editor_asset_placement.cpp` 放置资产时
+`Load` 得到的引用不释放，相关资源整期驻留 registry。
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned
