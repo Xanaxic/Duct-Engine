@@ -166,6 +166,34 @@ TEST(EditorCommandStack, ExecuteAfterUndoClearsRedo) {
     EXPECT_FALSE(stack.CanRedo());
 }
 
+// Product policy: undo history is never truncated to a capacity, so a long
+// sequence of undoable commands must still be fully walkable backwards.
+TEST(EditorCommandStack, UndoHistoryIsNotTruncatedForLongSequences) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+    constexpr int kCommandCount = 40;
+
+    for (int index = 0; index < kCommandCount; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+    ASSERT_EQ(value, kCommandCount);
+    ASSERT_TRUE(stack.CanUndo());
+
+    for (int index = 0; index < kCommandCount; ++index) {
+        ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    }
+    EXPECT_EQ(value, 0);
+    EXPECT_FALSE(stack.CanUndo());
+    EXPECT_TRUE(stack.CanRedo());
+
+    for (int index = 0; index < kCommandCount; ++index) {
+        ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    }
+    EXPECT_EQ(value, kCommandCount);
+    EXPECT_FALSE(stack.CanRedo());
+}
+
 TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {
     MockCommandContext ctx;
     duct::editor_framework::CommandStack stack;

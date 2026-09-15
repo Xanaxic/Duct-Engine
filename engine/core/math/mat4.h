@@ -190,7 +190,8 @@ struct alignas(16) float4x4 {
     }
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- reason: fovY/aspect/zNear/zFar are
-    // distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0, 0<zNear<zFar)
+    // distinct projection parameters; validated at runtime (fovY in (0,pi), aspect>0,
+    // kEpsilon<zNear<zFar)
     [[nodiscard]] static inline Result<float4x4>
     TryPerspective(float fovY, float aspect, float zNear,
                    float zFar) { // NOLINT(bugprone-easily-swappable-parameters)

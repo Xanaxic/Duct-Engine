@@ -1,5 +1,10 @@
 #include "engine/core/hash/crc32.h"
+#include "engine/core/hash/sha256.h"
+#include "engine/core/identity/entity_handle.h"
 #include "engine/core/math/quat.h"
+#include "engine/core/math/vec2.h"
+#include "engine/core/math/vec3.h"
+#include "engine/core/math/vec4.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
@@ -7,10 +12,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <limits>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#ifndef DUCT_BINARY_COMPAT_FIXTURE_DIR
+#error "DUCT_BINARY_COMPAT_FIXTURE_DIR must point to the checked-in binary compatibility fixtures"
+#endif
 
 using namespace duct;
 
@@ -52,6 +65,69 @@ DUCT_PROPERTY(rotation, "Rotation")
 DUCT_PROPERTY(scalar, "Scalar")
 DUCT_REFLECT_END()
 
+// One struct per codec family: the skip/read advance test below fans it out into
+// single-property component descs so each property type is measured on its own.
+// CodecMatrixData stays standard-layout (no std::string) so its enum property keeps
+// OffsetTrivialCopy storage; String lives in CodecTextData.
+enum class CodecMatrixMode : std::uint32_t {
+    First = 1,
+    Second = 2,
+};
+
+// float4 has alignas(16); containing struct padding is benign by design.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+struct CodecMatrixData {
+    std::uint8_t u8 = 0;
+    std::uint16_t u16 = 0;
+    std::uint32_t u32 = 0;
+    std::uint64_t u64 = 0;
+    float f32 = 0.0F;
+    double f64 = 0.0;
+    duct::math::float2 f2{};
+    duct::math::float3 f3{};
+    duct::math::float4 f4{};
+    duct::math::Quat quat{};
+    duct::ecs::EntityHandle handle{};
+    CodecMatrixMode mode = CodecMatrixMode::First;
+
+    DUCT_REFLECT()
+};
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+struct CodecTextData {
+    std::string text{};
+
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(CodecMatrixData, "duct::test::CodecMatrixData")
+DUCT_REGISTER_ENUM_BEGIN(CodecMatrixMode, "duct::test::CodecMatrixMode")
+DUCT_ENUM_VALUE(CodecMatrixMode, First)
+DUCT_ENUM_VALUE(CodecMatrixMode, Second)
+DUCT_REGISTER_ENUM_END(registry);
+DUCT_PROPERTY(u8, "U8")
+DUCT_PROPERTY(u16, "U16")
+DUCT_PROPERTY(u32, "U32")
+DUCT_PROPERTY(u64, "U64")
+DUCT_PROPERTY(f32, "F32")
+DUCT_PROPERTY(f64, "F64")
+DUCT_PROPERTY(f2, "F2")
+DUCT_PROPERTY(f3, "F3")
+DUCT_PROPERTY(f4, "F4")
+DUCT_PROPERTY(quat, "Quat")
+DUCT_PROPERTY(handle, "Handle")
+DUCT_ENUM_PROPERTY(mode, "Mode", "duct::test::CodecMatrixMode")
+DUCT_REFLECT_END()
+
+DUCT_REFLECT_BEGIN_STABLE(CodecTextData, "duct::test::CodecTextData")
+DUCT_PROPERTY(text, "Text")
+DUCT_REFLECT_END()
+
 struct CallbackAccessData {
     std::int32_t value = 0;
     std::int32_t valueSetterCount = 0;
@@ -71,6 +147,32 @@ namespace {
 constexpr std::uint64_t kCallbackAccessTypeHash = 0x43414C4C4241434BULL;
 constexpr std::uint64_t kFailingCallbackAccessTypeHash = 0x4641494C43414C4CULL;
 constexpr std::uint64_t kIntAndStringTypeHash = 0x494E54535452494EULL;
+
+// SHA-256 of tests/data/binary_compat/v1/empty-document-v1.bin (see that folder's README).
+// DUCT_BINARY_COMPAT_FIXTURE_DIR points at the version directory itself, like project_compat.
+constexpr std::string_view kHistoricalV1DocumentSha256 =
+    "954fcab9b8eff165557a5b2fa7f664281c19dddc36ef50a0d37f19efc909dcf9";
+
+auto ReadBinaryFile(const std::filesystem::path& path) -> std::vector<std::byte> {
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    if (!stream) {
+        ADD_FAILURE() << "Failed to open fixture: " << path.string();
+        return {};
+    }
+    const std::streamsize size = stream.tellg();
+    if (size < 0) {
+        ADD_FAILURE() << "Failed to read fixture size: " << path.string();
+        return {};
+    }
+    std::vector<std::byte> data(static_cast<std::size_t>(size));
+    stream.seekg(0, std::ios::beg);
+    stream.read(reinterpret_cast<char*>(data.data()), size);
+    if (!stream) {
+        ADD_FAILURE() << "Failed to read fixture: " << path.string();
+        return {};
+    }
+    return data;
+}
 
 auto GetCallbackValue(const void* object, void* outValue) -> Result<void> {
     if (object == nullptr || outValue == nullptr) {
@@ -335,6 +437,25 @@ TEST(BinaryReader, MagicMismatch) {
     ASSERT_TRUE(res.GetError().Code() == ErrorCode::InvalidData);
 }
 
+TEST(BinaryReader, HistoricalV1FixtureRejectedWithSchemaMismatch) {
+    const std::filesystem::path fixturePath =
+        std::filesystem::path{DUCT_BINARY_COMPAT_FIXTURE_DIR} / "empty-document-v1.bin";
+    const auto data = ReadBinaryFile(fixturePath);
+    ASSERT_FALSE(data.empty());
+    EXPECT_EQ(core::FormatSha256Hex(core::Sha256(std::span<const std::byte>{data})),
+              std::string{kHistoricalV1DocumentSha256});
+    // A genuine v1 document: v1 additive checksum in the footer, not a corrupted file.
+    EXPECT_EQ(ReadU32LE(data, 0), serial::kBinaryMagic);
+    EXPECT_EQ(ReadU32LE(data, 4), 1U);
+
+    core::TypeRegistry typeRegistry;
+    serial::BinaryReader reader(typeRegistry);
+    auto res = reader.BeginDocument(data);
+    ASSERT_TRUE(res.IsErr());
+    EXPECT_EQ(res.GetError().Code(), ErrorCode::SchemaVersionMismatch);
+    EXPECT_NE(std::string(res.GetError().Message()).find("v2"), std::string::npos);
+}
+
 TEST(BinaryReader, RejectsNonZeroHeaderFlags) {
     core::TypeRegistry typeRegistry;
     serial::ReflectionRegistry refReg(typeRegistry);
@@ -396,6 +517,30 @@ TEST(BinaryReader, TypeHashNotRegistered) {
     auto res = reader.ReadObject(&restored, TestData::StaticTypeHash());
     ASSERT_TRUE(res.IsErr());
     ASSERT_TRUE(res.GetError().Code() == ErrorCode::ComponentTypeNotFound);
+}
+
+TEST(BinaryReader, ExpectedTypeHashMismatchReturnsComponentTypeMismatch) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    ASSERT_TRUE(TestData::RegisterReflection(refReg).IsOk());
+
+    TestData obj{42, 3.14f, "test"};
+    serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&obj, TestData::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    serial::BinaryReader reader(typeRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+
+    TestData restored;
+    auto result = reader.ReadObject(&restored, TestData::StaticTypeHash() ^ 0x1ULL);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::ComponentTypeMismatch);
+    EXPECT_NE(std::string(result.GetError().Message()).find("expected"), std::string::npos);
+    // The mismatch is detected before any property is applied.
+    EXPECT_EQ(restored.id, 0);
+    EXPECT_TRUE(restored.name.empty());
 }
 
 TEST(BinaryReader, StoredTypeNameMismatchRejected) {
@@ -721,4 +866,169 @@ TEST(BinaryReader, StringLengthCannotReadPastObjectPayload) {
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(restored.prefix, -1);
     EXPECT_EQ(restored.text, "unchanged");
+}
+
+// The reader scans every payload twice: first with SkipPropertyValue (wire widths), then with
+// ReadPropertyValue (decode dispatch). ReadObject requires each pass to land exactly on the
+// declared dataSize, so a single-property object whose declared payload size matches the expected
+// wire width locks "skip advance == read advance" for that property type.
+TEST(BinaryReader, SkipAndReadAdvancesMatchForEveryCodec) {
+    core::TypeRegistry typeRegistry;
+    serial::ReflectionRegistry refReg(typeRegistry);
+    auto matrixRegistration = CodecMatrixData::RegisterReflection(refReg);
+    ASSERT_TRUE(matrixRegistration.IsOk()) << matrixRegistration.GetError().Message();
+    auto textRegistration = CodecTextData::RegisterReflection(refReg);
+    ASSERT_TRUE(textRegistration.IsOk()) << textRegistration.GetError().Message();
+
+    auto matrixTypeResult = typeRegistry.GetComponentType(CodecMatrixData::StaticTypeHash());
+    ASSERT_TRUE(matrixTypeResult.IsOk());
+    const auto& matrixDesc = matrixTypeResult.Unwrap().get();
+    auto textTypeResult = typeRegistry.GetComponentType(CodecTextData::StaticTypeHash());
+    ASSERT_TRUE(textTypeResult.IsOk());
+    const auto& textDesc = textTypeResult.Unwrap().get();
+
+    CodecMatrixData matrix;
+    matrix.u8 = 0xABU;
+    matrix.u16 = 0x1234U;
+    matrix.u32 = 0x89ABCDEFU;
+    matrix.u64 = 0x0123456789ABCDEFULL;
+    matrix.f32 = 1.5F;
+    matrix.f64 = -2.25;
+    matrix.f2 = duct::math::float2{1.0F, 2.0F};
+    matrix.f3 = duct::math::float3{1.0F, 2.0F, 3.0F};
+    matrix.f4 = duct::math::float4{1.0F, 2.0F, 3.0F, 4.0F};
+    matrix.quat = duct::math::Quat{0.1F, 0.2F, 0.3F, 0.4F};
+    matrix.handle = duct::ecs::EntityHandle{.index = 0x11223344U, .generation = 0x55667788U};
+    matrix.mode = CodecMatrixMode::Second;
+
+    CodecTextData text;
+    text.text = "advance";
+
+    CodecMatrixData restoredMatrix;
+    CodecTextData restoredText;
+
+    struct Case {
+        const core::PropertyInfo* property = nullptr;
+        const void* instance = nullptr;
+        void* restored = nullptr;
+        std::size_t ownerSize = 0;
+        std::size_t ownerAlignment = 0;
+        std::size_t expectedWireWidth = 0;
+    };
+
+    const auto matrixWireWidth = [](const core::PropertyInfo& property) -> std::size_t {
+        switch (property.type) {
+        case core::PropertyType::Uint8:
+            return 1;
+        case core::PropertyType::Uint16:
+            return 2;
+        case core::PropertyType::Uint32:
+        case core::PropertyType::Float32:
+            return 4;
+        case core::PropertyType::Uint64:
+        case core::PropertyType::Float64:
+        case core::PropertyType::Float2:
+        case core::PropertyType::EntityHandle:
+            return 8;
+        case core::PropertyType::Float3:
+            return 12;
+        case core::PropertyType::Float4:
+        case core::PropertyType::Quat:
+            return 16;
+        case core::PropertyType::Enum:
+            return property.size;
+        default:
+            return std::numeric_limits<std::size_t>::max();
+        }
+    };
+
+    std::vector<Case> cases;
+    for (const auto& property : matrixDesc.properties) {
+        cases.push_back({&property, &matrix, &restoredMatrix, sizeof(CodecMatrixData),
+                         alignof(CodecMatrixData), matrixWireWidth(property)});
+    }
+    ASSERT_EQ(textDesc.properties.size(), 1u);
+    cases.push_back({&textDesc.properties[0], &text, &restoredText, sizeof(CodecTextData),
+                     alignof(CodecTextData), sizeof(std::uint32_t) + text.text.size()});
+    ASSERT_EQ(cases.size(), 13u);
+
+    std::size_t coveredTypes = 0;
+    for (const auto& testCase : cases) {
+        const auto& property = *testCase.property;
+        core::ComponentTypeDesc singleDesc;
+        const std::string suffix = std::string{"duct::test::CodecMatrixSingle::"} + property.name;
+        singleDesc.typeHash = core::StableTypeHash(suffix);
+        singleDesc.typeName = suffix;
+        singleDesc.hasStableTypeName = true;
+        singleDesc.size = testCase.ownerSize;
+        singleDesc.alignment = testCase.ownerAlignment;
+        singleDesc.properties.push_back(property);
+        ASSERT_TRUE(typeRegistry.RegisterComponent(singleDesc).IsOk()) << property.name;
+
+        serial::BinaryWriter writer(typeRegistry);
+        writer.BeginDocument();
+        ASSERT_TRUE(
+            writer.WriteObject(testCase.instance, singleDesc.typeHash, serial::SchemaKind::TestOnly)
+                .IsOk())
+            << property.name;
+        auto data = writer.EndDocument().Unwrap();
+        EXPECT_EQ(ReadU32LE(data, FindFirstObjectDataSizeOffset(data)), testCase.expectedWireWidth)
+            << "declared payload bytes for " << property.name;
+
+        serial::BinaryReader reader(typeRegistry);
+        ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+        auto readResult =
+            reader.ReadObject(testCase.restored, singleDesc.typeHash, serial::SchemaKind::TestOnly);
+        ASSERT_TRUE(readResult.IsOk()) << property.name << ": " << readResult.GetError().Message();
+        EXPECT_TRUE(reader.HasReadAllObjects());
+
+        switch (property.type) {
+        case core::PropertyType::Uint8:
+            EXPECT_EQ(restoredMatrix.u8, matrix.u8);
+            break;
+        case core::PropertyType::Uint16:
+            EXPECT_EQ(restoredMatrix.u16, matrix.u16);
+            break;
+        case core::PropertyType::Uint32:
+            EXPECT_EQ(restoredMatrix.u32, matrix.u32);
+            break;
+        case core::PropertyType::Uint64:
+            EXPECT_EQ(restoredMatrix.u64, matrix.u64);
+            break;
+        case core::PropertyType::Float32:
+            EXPECT_FLOAT_EQ(restoredMatrix.f32, matrix.f32);
+            break;
+        case core::PropertyType::Float64:
+            EXPECT_DOUBLE_EQ(restoredMatrix.f64, matrix.f64);
+            break;
+        case core::PropertyType::Float2:
+            EXPECT_TRUE(restoredMatrix.f2 == matrix.f2);
+            break;
+        case core::PropertyType::Float3:
+            EXPECT_TRUE(restoredMatrix.f3 == matrix.f3);
+            break;
+        case core::PropertyType::Float4:
+            EXPECT_TRUE(restoredMatrix.f4 == matrix.f4);
+            break;
+        case core::PropertyType::Quat:
+            EXPECT_TRUE(restoredMatrix.quat == matrix.quat);
+            break;
+        case core::PropertyType::EntityHandle:
+            EXPECT_EQ(restoredMatrix.handle.index, matrix.handle.index);
+            EXPECT_EQ(restoredMatrix.handle.generation, matrix.handle.generation);
+            break;
+        case core::PropertyType::String:
+            EXPECT_EQ(restoredText.text, text.text);
+            break;
+        case core::PropertyType::Enum:
+            EXPECT_EQ(restoredMatrix.mode, matrix.mode);
+            break;
+        default:
+            FAIL() << "unexpected property type for " << property.name;
+            break;
+        }
+        ++coveredTypes;
+    }
+
+    EXPECT_EQ(coveredTypes, 13u);
 }

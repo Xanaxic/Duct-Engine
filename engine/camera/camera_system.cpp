@@ -1,6 +1,7 @@
 #include "camera_system.h"
 #include "camera_component.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/constants.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
@@ -74,14 +75,14 @@ void CameraSystem::OnUpdate() {
                               entity.index, static_cast<double>(camera.fovY));
                 return;
             }
-            if (!std::isfinite(camera.nearPlane) || camera.nearPlane <= 0.0F) {
-                DUCT_LOG_WARN(kLogCategory, "Camera entity %u: invalid nearPlane %.2f, skipping",
+            if (!std::isfinite(camera.nearPlane) || camera.nearPlane <= duct::math::kEpsilon) {
+                DUCT_LOG_WARN(kLogCategory, "Camera entity %u: invalid nearPlane %.6g, skipping",
                               entity.index, static_cast<double>(camera.nearPlane));
                 return;
             }
             if (!std::isfinite(camera.farPlane) || camera.farPlane <= camera.nearPlane) {
                 DUCT_LOG_WARN(kLogCategory,
-                              "Camera entity %u: invalid farPlane %.2f (near=%.2f), skipping",
+                              "Camera entity %u: invalid farPlane %.2f (near=%.6g), skipping",
                               entity.index, static_cast<double>(camera.farPlane),
                               static_cast<double>(camera.nearPlane));
                 return;
@@ -92,7 +93,7 @@ void CameraSystem::OnUpdate() {
                 camera.farPlane <= camera.nearPlane) {
                 DUCT_LOG_WARN(
                     kLogCategory,
-                    "Camera entity %u: invalid near/far for ortho (near=%.2f, far=%.2f), skipping",
+                    "Camera entity %u: invalid near/far for ortho (near=%.6g, far=%.2f), skipping",
                     entity.index, static_cast<double>(camera.nearPlane),
                     static_cast<double>(camera.farPlane));
                 return;

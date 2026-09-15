@@ -93,6 +93,15 @@ void WriteU64LE(std::vector<std::byte>& data, std::size_t offset, std::uint64_t 
     }
 }
 
+[[nodiscard]] auto ReadU64LE(const std::vector<std::byte>& data, std::size_t offset)
+    -> std::uint64_t {
+    std::uint64_t value = 0;
+    for (int i = 0; i < 8; ++i) {
+        value |= static_cast<std::uint64_t>(data[offset + static_cast<std::size_t>(i)]) << (i * 8);
+    }
+    return value;
+}
+
 [[nodiscard]] auto ComputeChecksum(const std::vector<std::byte>& data) -> std::uint64_t {
     const auto footerOffset = data.size() - sizeof(std::uint64_t);
     const auto crc = duct::core::Crc32(data.data() + sizeof(duct::serial::BinaryHeader),
@@ -223,6 +232,28 @@ TEST(PersistentSchemaGate, TestOnlySchemaAllowsEntityHandleCodecExplicitly) {
                     .IsOk());
 
     EXPECT_TRUE(restored.entity == original.entity);
+}
+
+TEST(PersistentSchemaGate, TestOnlyEntityHandleCodecGoldenLayout) {
+    // Wire-layout lock for the shared EntityHandle codec: u64, low 32 bits index,
+    // high 32 bits generation, little-endian.
+    duct::core::TypeRegistry typeRegistry;
+    duct::serial::ReflectionRegistry reflection(typeRegistry);
+    ASSERT_TRUE(RuntimeHandleComponent::RegisterReflection(reflection).IsOk());
+
+    RuntimeHandleComponent original{.entity = duct::ecs::EntityHandle{0x89ABCDEFU, 0x01234567U}};
+    duct::serial::BinaryWriter writer(typeRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer
+                    .WriteObject(&original, RuntimeHandleComponent::StaticTypeHash(),
+                                 duct::serial::SchemaKind::TestOnly)
+                    .IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    const auto payloadOffset = FindFirstObjectDataSizeOffset(data) + sizeof(std::uint32_t);
+    ASSERT_TRUE(payloadOffset + sizeof(std::uint64_t) <= data.size());
+    const auto packed = ReadU64LE(data, payloadOffset);
+    EXPECT_EQ(packed, 0x0123456789ABCDEFULL);
 }
 
 TEST(PersistentSchemaGate, PersistentPilotSkipsRuntimeOnlyField) {
@@ -395,7 +426,7 @@ TEST(PersistentSchemaGate, MalformedSchemaRejectsUndersizedCodecStorage) {
 
     const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
     ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(std::string(result.GetError().Message()).find("binary codec width") !=
+    EXPECT_TRUE(std::string(result.GetError().Message()).find("smaller than the decoded value") !=
                 std::string::npos);
 }
 

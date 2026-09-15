@@ -36,7 +36,12 @@ namespace {
     return width == 1 || width == 2 || width == 4 || width == 8;
 }
 
-[[nodiscard]] auto SerializedCodecWidth(duct::core::PropertyType type) noexcept -> std::size_t {
+/// In-memory bytes required by the reader's decoded C++ value for one property type (`String`
+/// decodes to `std::string`, so its storage requirement is `sizeof(std::string)`). This is a
+/// storage-layout fact used to validate `PropertyInfo::size`, not a wire width; the wire widths
+/// used by `BinaryReader::SkipPropertyValue` live in `SerializedCodecWidth`. `Enum` is validated
+/// against `PropertyInfo::size` directly, and unsupported types return 0.
+[[nodiscard]] auto DecodedValueStorageWidth(duct::core::PropertyType type) noexcept -> std::size_t {
     switch (type) {
     case duct::core::PropertyType::Bool:
     case duct::core::PropertyType::Int8:
@@ -53,8 +58,6 @@ namespace {
     case duct::core::PropertyType::Uint64:
     case duct::core::PropertyType::Float64:
         return 8;
-    case duct::core::PropertyType::EntityHandle:
-        return sizeof(duct::ecs::EntityHandle);
     case duct::core::PropertyType::String:
         return sizeof(std::string);
     case duct::core::PropertyType::Float2:
@@ -64,13 +67,13 @@ namespace {
     case duct::core::PropertyType::Float4:
     case duct::core::PropertyType::Quat:
         return sizeof(float) * 4U;
+    case duct::core::PropertyType::EntityHandle:
+        return sizeof(duct::ecs::EntityHandle);
     case duct::core::PropertyType::AssetId:
         return sizeof(duct::core::AssetId);
     case duct::core::PropertyType::SceneEntityId:
         return sizeof(duct::core::SceneEntityId);
     case duct::core::PropertyType::Enum:
-        // Enum width is property-specific because it follows the C++ underlying type.
-        return 0;
     case duct::core::PropertyType::Unknown:
     case duct::core::PropertyType::Double2:
     case duct::core::PropertyType::Double3:
@@ -301,10 +304,10 @@ namespace {
             return enumResult;
         }
     } else {
-        const auto codecWidth = SerializedCodecWidth(property.type);
-        if (codecWidth == 0 || property.size < codecWidth) {
+        const auto storageWidth = DecodedValueStorageWidth(property.type);
+        if (storageWidth == 0 || property.size < storageWidth) {
             return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
-                                     "property storage is smaller than the binary codec width");
+                                     "property storage is smaller than the decoded value");
         }
     }
 
@@ -370,6 +373,53 @@ namespace {
 }
 
 } // namespace
+
+auto SerializedCodecWidth(duct::core::PropertyType type) noexcept -> std::size_t {
+    switch (type) {
+    case duct::core::PropertyType::Bool:
+    case duct::core::PropertyType::Int8:
+    case duct::core::PropertyType::Uint8:
+        return 1;
+    case duct::core::PropertyType::Int16:
+    case duct::core::PropertyType::Uint16:
+        return 2;
+    case duct::core::PropertyType::Int32:
+    case duct::core::PropertyType::Uint32:
+    case duct::core::PropertyType::Float32:
+        return 4;
+    case duct::core::PropertyType::Int64:
+    case duct::core::PropertyType::Uint64:
+    case duct::core::PropertyType::Float64:
+        return 8;
+    case duct::core::PropertyType::EntityHandle:
+        // Wire layout is PackEntityHandle's u64: low 32 bits index, high 32 bits generation.
+        return 8;
+    case duct::core::PropertyType::String:
+        // Length-prefixed (u32 byte count + raw bytes); SkipPropertyValue advances explicitly.
+        return 0;
+    case duct::core::PropertyType::Float2:
+        return sizeof(float) * 2U;
+    case duct::core::PropertyType::Float3:
+        return sizeof(float) * 3U;
+    case duct::core::PropertyType::Float4:
+    case duct::core::PropertyType::Quat:
+        return sizeof(float) * 4U;
+    case duct::core::PropertyType::AssetId:
+        return sizeof(duct::core::AssetId);
+    case duct::core::PropertyType::SceneEntityId:
+        return sizeof(duct::core::SceneEntityId);
+    case duct::core::PropertyType::Enum:
+        // Width follows the property's underlying storage (PropertyInfo::size).
+        return 0;
+    case duct::core::PropertyType::Unknown:
+    case duct::core::PropertyType::Double2:
+    case duct::core::PropertyType::Double3:
+    case duct::core::PropertyType::Double4:
+    case duct::core::PropertyType::ResourceHandle:
+        return 0;
+    }
+    return 0;
+}
 
 auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,
                       const duct::core::PropertyInfo& property, SchemaKind schemaKind)

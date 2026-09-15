@@ -2,9 +2,11 @@
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <utility>
 
 using namespace duct;
 
@@ -25,6 +27,40 @@ DUCT_VERSION(2)
 DUCT_PROPERTY(fieldC_v2, "Field C V2")
 DUCT_REFLECT_END()
 
+namespace {
+
+// Schema version 1 of the same stable type: only the first two fields.
+[[nodiscard]] auto MakeEvolvedV1Description() -> core::ComponentTypeDesc {
+    core::ComponentTypeDesc desc;
+    desc.typeHash = EvolvedComponent::StaticTypeHash();
+    desc.typeName = std::string{EvolvedComponent::StaticTypeName()};
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(EvolvedComponent);
+    desc.alignment = alignof(EvolvedComponent);
+    desc.schemaVersion = 1;
+    desc.properties.push_back({
+        .name = "fieldA",
+        .offset = offsetof(EvolvedComponent, fieldA),
+        .size = sizeof(int),
+        .type = core::PropertyType::Int32,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
+    });
+    desc.properties.push_back({
+        .name = "fieldB",
+        .offset = offsetof(EvolvedComponent, fieldB),
+        .size = sizeof(float),
+        .type = core::PropertyType::Float32,
+        .hints = core::PropertyHints::None,
+        .version = 1,
+        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
+    });
+    return desc;
+}
+
+} // namespace
+
 // Test: Write with v1 schema (first 2 props), read with v2 schema (all 3 props)
 TEST(SchemaEvolution, SchemaEvolution) {
     // ---- Setup writer registry with "v1" description ----
@@ -35,31 +71,7 @@ TEST(SchemaEvolution, SchemaEvolution) {
     // Write an object — it has all 3 fields but the schema version says v2
     // We want to simulate writing with v1, so manually create a v1 description
     core::TypeRegistry v1Registry;
-    core::ComponentTypeDesc v1Desc;
-    v1Desc.typeHash = EvolvedComponent::StaticTypeHash();
-    v1Desc.typeName = std::string{EvolvedComponent::StaticTypeName()};
-    v1Desc.hasStableTypeName = true;
-    v1Desc.size = sizeof(EvolvedComponent);
-    v1Desc.alignment = alignof(EvolvedComponent);
-    v1Desc.schemaVersion = 1;
-    v1Desc.properties.push_back({
-        .name = "fieldA",
-        .offset = offsetof(EvolvedComponent, fieldA),
-        .size = sizeof(int),
-        .type = core::PropertyType::Int32,
-        .hints = core::PropertyHints::None,
-        .version = 1,
-        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
-    });
-    v1Desc.properties.push_back({
-        .name = "fieldB",
-        .offset = offsetof(EvolvedComponent, fieldB),
-        .size = sizeof(float),
-        .type = core::PropertyType::Float32,
-        .hints = core::PropertyHints::None,
-        .version = 1,
-        .access = core::PropertyAccessor{.kind = core::PropertyAccessKind::OffsetTrivialCopy},
-    });
+    auto v1Desc = MakeEvolvedV1Description();
     ASSERT_TRUE(v1Registry.RegisterComponent(std::move(v1Desc)).IsOk());
 
     // Write with v1 registry
@@ -95,4 +107,47 @@ TEST(SchemaEvolution, SchemaEvolution) {
     ASSERT_TRUE(restored.fieldB == 200.0f);
     // v2-only field should keep its default (not overwritten since it wasn't in v1 data)
     ASSERT_TRUE(restored.fieldC_v2 == 999);
+}
+
+// Test: A document stored with a newer schema must be rejected outright. The
+// local schema cannot know the newer layout, so decoding a prefix as if it were
+// the local layout (or routing it through an unknown-component path) is not an
+// option; the reader must return SchemaVersionMismatch.
+TEST(SchemaEvolution, StoredNewerSchemaRejected) {
+    core::TypeRegistry writerRegistry;
+    serial::ReflectionRegistry writerRefReg(writerRegistry);
+    ASSERT_TRUE(EvolvedComponent::RegisterReflection(writerRefReg).IsOk());
+
+    EvolvedComponent original;
+    original.fieldA = 100;
+    original.fieldB = 200.0f;
+    original.fieldC_v2 = 300;
+
+    serial::BinaryWriter writer(writerRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&original, EvolvedComponent::StaticTypeHash()).IsOk());
+    auto data = writer.EndDocument().Unwrap();
+
+    // The reader only knows schema v1 of the same stable type; the stored object says v2.
+    core::TypeRegistry readerRegistry;
+    auto v1Desc = MakeEvolvedV1Description();
+    ASSERT_TRUE(readerRegistry.RegisterComponent(std::move(v1Desc)).IsOk());
+
+    EvolvedComponent restored;
+    restored.fieldA = 7;
+    restored.fieldB = 7.0f;
+    restored.fieldC_v2 = 7;
+
+    serial::BinaryReader reader(readerRegistry);
+    ASSERT_TRUE(reader.BeginDocument(data).IsOk());
+    auto readRes = reader.ReadObject(&restored, EvolvedComponent::StaticTypeHash());
+
+    ASSERT_TRUE(readRes.IsErr());
+    EXPECT_EQ(readRes.GetError().Code(), ErrorCode::SchemaVersionMismatch);
+    EXPECT_NE(std::string(readRes.GetError().Message()).find("newer"), std::string::npos);
+    // Rejected before any property was applied.
+    EXPECT_EQ(restored.fieldA, 7);
+    EXPECT_EQ(restored.fieldB, 7.0f);
+    EXPECT_EQ(restored.fieldC_v2, 7);
+    EXPECT_FALSE(reader.HasReadAllObjects());
 }

@@ -162,7 +162,7 @@ class SceneSnapshotOperations final {
     static auto CaptureParentMetadata(const World& scene, Entity entity,
                                       SubtreeSnapshot::EntitySnapshot& snapshot)
         -> duct::Result<void>;
-    static auto CaptureComponents(const World& scene, Entity entity,
+    static auto CaptureComponents(const World& scene, Entity entity, SceneId sceneId,
                                   SubtreeSnapshot::EntitySnapshot& snapshot) -> duct::Result<void>;
 
     static auto PreflightRestore(const World& scene, const SubtreeSnapshot& snapshot)
@@ -898,15 +898,9 @@ auto SceneSnapshotOperations::CaptureParentMetadata(const World& scene, Entity e
     return duct::Result<void>::Ok();
 }
 
-auto SceneSnapshotOperations::CaptureComponents(const World& scene, Entity entity,
+auto SceneSnapshotOperations::CaptureComponents(const World& scene, Entity entity, SceneId sceneId,
                                                 SubtreeSnapshot::EntitySnapshot& snapshot)
     -> duct::Result<void> {
-    const auto sceneId = scene.GetSceneId(entity);
-    if (!sceneId.has_value()) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Scene subtree entity has no persistent SceneEntityId",
-                                       duct::ErrorSubsystem::Application);
-    }
     auto componentResult = scene.world_->ForEachComponentOnEntity(
         entity, [&](const duct::ecs::ComponentPresence& component) -> duct::Result<void> {
             if (scene.snapshotCodecs_.Contains(component.type)) {
@@ -929,7 +923,7 @@ auto SceneSnapshotOperations::CaptureComponents(const World& scene, Entity entit
                                            "No Scene snapshot codec is registered for component " +
                                                std::string(component.diagnosticName) +
                                                " on SceneEntityId " +
-                                               duct::core::FormatGuid(*sceneId),
+                                               duct::core::FormatGuid(sceneId),
                                            duct::ErrorSubsystem::Application);
         });
     if (componentResult.IsErr()) {
@@ -963,7 +957,7 @@ auto SceneSnapshotOperations::CaptureEntity(const World& scene, Entity entity,
         snapshot.hasUnknownComponents = true;
         snapshot.unknownComponents = unknown->second;
     }
-    DUCT_TRY(CaptureComponents(scene, entity, snapshot));
+    DUCT_TRY(CaptureComponents(scene, entity, *sceneId, snapshot));
     return duct::Result<SubtreeSnapshot::EntitySnapshot>::Ok(std::move(snapshot));
 }
 

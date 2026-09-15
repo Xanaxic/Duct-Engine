@@ -27,6 +27,10 @@ duct_add_gtest(duct_test_binary_reader
     LABELS "unit;persistence"
 )
 
+target_compile_definitions(duct_test_binary_reader PRIVATE
+    DUCT_BINARY_COMPAT_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/binary_compat/v1"
+)
+
 duct_add_gtest(duct_test_schema_evolution
     SOURCES test_schema_evolution.cpp
     LIBS

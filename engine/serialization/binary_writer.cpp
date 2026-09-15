@@ -441,10 +441,8 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
     }
     case duct::core::PropertyType::EntityHandle: {
         return WriteWithPropertyValue<duct::ecs::EntityHandle>(
-            prop, data, [this](const duct::ecs::EntityHandle& h) {
-                std::uint64_t val = (static_cast<std::uint64_t>(h.generation) << 32) | h.index;
-                WriteU64(val);
-            });
+            prop, data,
+            [this](const duct::ecs::EntityHandle& h) { WriteU64(PackEntityHandle(h)); });
     }
     case duct::core::PropertyType::AssetId: {
         return WriteWithPropertyValue<duct::core::AssetId>(prop, data,

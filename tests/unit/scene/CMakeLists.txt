@@ -63,6 +63,10 @@ duct_add_gtest(duct_test_scene_serializer
     LABELS "unit;persistence;asset-identity"
 )
 
+target_compile_definitions(duct_test_scene_serializer PRIVATE
+    DUCT_SCENE_COMPAT_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/scene_compat/v5"
+)
+
 duct_add_gtest(duct_test_mesh_renderer_component
     SOURCES test_mesh_renderer_component.cpp
     LIBS

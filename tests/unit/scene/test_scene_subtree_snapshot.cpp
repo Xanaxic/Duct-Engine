@@ -35,6 +35,10 @@ struct FailingRestoreComponent {
     std::uint32_t value = 0;
 };
 
+struct PoisoningRestoreComponent {
+    std::uint32_t value = 0;
+};
+
 using duct::ecs::EntityHandle;
 using Snapshot = duct::scene::SubtreeSnapshot;
 
@@ -188,6 +192,52 @@ TEST(SceneSubtreeSnapshot, RestoreRestoresSiblingOrder) {
               externalSiblingId);
 }
 
+// Locked semantics: CaptureSubtree copies the subtree at capture time.
+// RestoreSubtree only recreates entities whose SceneEntityIds are currently
+// absent (a collision is AlreadyExists) and never merges post-capture changes
+// into a live entity; after the live subtree is removed, the restore reproduces
+// the capture-time components/name/hierarchy and uses the captured sibling
+// index among whatever siblings exist at restore time.
+TEST(SceneSubtreeSnapshot, CaptureIsPointInTimeAndRestoreNeverMergesPostCaptureChanges) {
+    SiblingFixture fixture;
+    fixture.Setup();
+    ASSERT_TRUE(fixture.sceneWorld.SetName(fixture.root, "CapturedName").IsOk());
+    const auto rootId = fixture.sceneWorld.GetSceneId(fixture.root).value();
+    const auto externalId = fixture.sceneWorld.GetSceneId(fixture.external).value();
+    auto snapshotResult = fixture.sceneWorld.CaptureSubtree(fixture.root);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+
+    ASSERT_TRUE(fixture.sceneWorld.SetName(fixture.root, "ChangedAfterCapture").IsOk());
+    ASSERT_TRUE(fixture.world.AddComponent<duct::scene::MeshRenderer>(fixture.root).IsOk());
+    const auto lateSibling = fixture.sceneWorld.CreateEntity().Unwrap();
+    const auto lateSiblingId = fixture.sceneWorld.GetSceneId(lateSibling).value();
+    ASSERT_TRUE(fixture.sceneWorld.SetParentAt(lateSibling, fixture.external, 0).IsOk());
+    ASSERT_TRUE(fixture.sceneWorld.DestroyEntity(fixture.externalSibling).IsOk());
+    const auto entityCountWithLiveRoot = fixture.world.GetEntityCount();
+
+    const auto liveRestore = fixture.sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(liveRestore.IsErr());
+    EXPECT_EQ(liveRestore.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(fixture.world.GetEntityCount(), entityCountWithLiveRoot);
+    EXPECT_EQ(fixture.sceneWorld.GetName(fixture.root), "ChangedAfterCapture");
+    EXPECT_TRUE(fixture.world.HasComponent<duct::scene::MeshRenderer>(fixture.root));
+
+    ASSERT_TRUE(fixture.sceneWorld.DestroyEntity(fixture.root).IsOk());
+    ASSERT_TRUE(fixture.sceneWorld.RestoreSubtree(snapshot).IsOk());
+
+    const auto restoredRoot = fixture.sceneWorld.FindBySceneId(rootId);
+    ASSERT_TRUE(restoredRoot.has_value());
+    EXPECT_EQ(fixture.sceneWorld.GetName(*restoredRoot), "CapturedName");
+    EXPECT_FALSE(fixture.world.HasComponent<duct::scene::MeshRenderer>(*restoredRoot));
+    const auto externalChildren =
+        fixture.sceneWorld.GetChildren(fixture.sceneWorld.FindBySceneId(externalId).value());
+    ASSERT_EQ(externalChildren.size(), 2U);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(externalChildren[0]).value(), rootId);
+    EXPECT_EQ(fixture.sceneWorld.GetSceneId(externalChildren[1]).value(), lateSiblingId);
+}
+
 TEST(SceneSubtreeSnapshot, RestoreRestoresUnknownBytes) {
     SiblingFixture fixture;
     fixture.Setup();
@@ -331,13 +381,23 @@ TEST(SceneSubtreeSnapshot, RestoreRollbackRestoresDirtyQueueExactly) {
             });
     ASSERT_TRUE(codecResult.IsOk());
 
+    const auto external = sceneWorld.CreateEntity().Unwrap();
     const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(source, external).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(source, "rollback-tag").IsOk());
+    const auto sourceId = sceneWorld.GetSceneId(source).value();
+    auto& unknownStore = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
+    unknownStore.byEntity[sourceId] = {duct::scene::UnknownComponentRecord{.typeHash = 0x1234}};
     ASSERT_TRUE(
         world.AddComponent<FailingRestoreComponent>(source, FailingRestoreComponent{3}).IsOk());
     auto snapshotResult = CaptureAndDestroy(sceneWorld, source);
     ASSERT_TRUE(snapshotResult.IsOk());
     auto snapshot = std::move(snapshotResult).Unwrap();
+
     const auto survivor = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(survivor, "survivor-tag").IsOk());
+    const auto survivorId = sceneWorld.GetSceneId(survivor).value();
+    unknownStore.byEntity[survivorId] = {duct::scene::UnknownComponentRecord{.typeHash = 0x5678}};
     auto& queue = world.GetSingleton<duct::scene::TransformDirtyQueue>().Unwrap().get();
     queue.entities = {survivor};
     queue.queued = {survivor};
@@ -350,9 +410,85 @@ TEST(SceneSubtreeSnapshot, RestoreRollbackRestoresDirtyQueueExactly) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(world.GetEntityCount(), entityCountBefore);
     EXPECT_FALSE(sceneWorld.FindBySceneId(snapshot.RootId()).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(sourceId).has_value());
+    EXPECT_EQ(sceneWorld.FindBySceneId(survivorId).value(), survivor);
+    EXPECT_FALSE(sceneWorld.FindByTag("rollback-tag").has_value());
+    EXPECT_EQ(sceneWorld.FindByTag("survivor-tag").value(), survivor);
+    EXPECT_FALSE(sceneWorld.HasUnknownComponents(sourceId));
+    const auto survivorUnknown = sceneWorld.GetUnknownComponents(survivorId);
+    ASSERT_EQ(survivorUnknown.size(), 1U);
+    EXPECT_EQ(survivorUnknown.front().typeHash, 0x5678U);
+    EXPECT_TRUE(sceneWorld.GetChildren(external).empty());
     const auto queueAfter = QueueSnapshot(world);
     EXPECT_EQ(queueAfter.first, queueBefore.first);
     EXPECT_EQ(queueAfter.second, queueBefore.second);
+}
+
+// The restore path mutates tags, unknown records, hierarchy links and indices
+// before the final world validation. This codec restores successfully but
+// corrupts a pre-existing external parent's Children list, so the validation
+// fails after those mutations and the rollback must restore every one of them.
+TEST(SceneSubtreeSnapshot, RestoreFailureRestoresIndicesTagsUnknownAndExternalChildren) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    Initialize(sceneWorld);
+
+    const auto external = sceneWorld.CreateEntity().Unwrap();
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(source, external).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(source, "source-tag").IsOk());
+    const auto sourceId = sceneWorld.GetSceneId(source).value();
+    auto& unknownStore = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
+    unknownStore.byEntity[sourceId] = {duct::scene::UnknownComponentRecord{.typeHash = 0x1234}};
+
+    const auto survivor = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(survivor, "survivor-tag").IsOk());
+    const auto survivorId = sceneWorld.GetSceneId(survivor).value();
+    unknownStore.byEntity[survivorId] = {duct::scene::UnknownComponentRecord{.typeHash = 0x5678}};
+
+    const auto codecResult =
+        sceneWorld.RegisterSnapshotCodec<PoisoningRestoreComponent, std::uint32_t>(
+            "test::PoisoningRestoreComponent",
+            [](const PoisoningRestoreComponent& value) -> duct::Result<std::uint32_t> {
+                return duct::Result<std::uint32_t>::Ok(value.value);
+            },
+            [external, survivor](duct::ecs::World& restoreWorld, EntityHandle,
+                                 const std::uint32_t&) -> duct::Result<void> {
+                auto* children = restoreWorld.TryGetComponent<duct::scene::Children>(external);
+                EXPECT_NE(children, nullptr);
+                if (children != nullptr) {
+                    children->entities = {survivor};
+                }
+                return duct::Result<void>::Ok();
+            });
+    ASSERT_TRUE(codecResult.IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<PoisoningRestoreComponent>(source, PoisoningRestoreComponent{5}).IsOk());
+
+    auto snapshotResult = CaptureAndDestroy(sceneWorld, source);
+    ASSERT_TRUE(snapshotResult.IsOk());
+    auto snapshot = std::move(snapshotResult).Unwrap();
+    ASSERT_TRUE(sceneWorld.GetChildren(external).empty());
+    ASSERT_FALSE(sceneWorld.FindByTag("source-tag").has_value());
+    ASSERT_FALSE(sceneWorld.HasUnknownComponents(sourceId));
+    const auto entityCountBefore = world.GetEntityCount();
+    const auto queueBefore = QueueSnapshot(world);
+
+    const auto result = sceneWorld.RestoreSubtree(snapshot);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetEntityCount(), entityCountBefore);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(sourceId).has_value());
+    EXPECT_FALSE(sceneWorld.FindByTag("source-tag").has_value());
+    EXPECT_EQ(sceneWorld.FindByTag("survivor-tag").value(), survivor);
+    EXPECT_FALSE(sceneWorld.HasUnknownComponents(sourceId));
+    EXPECT_EQ(sceneWorld.GetUnknownComponents(survivorId).size(), 1U);
+    EXPECT_TRUE(sceneWorld.GetChildren(external).empty());
+    const auto queueAfter = QueueSnapshot(world);
+    EXPECT_EQ(queueAfter.first, queueBefore.first);
+    EXPECT_EQ(queueAfter.second, queueBefore.second);
+    EXPECT_TRUE(sceneWorld.CaptureSubtree(survivor).IsOk());
 }
 
 TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHandles) {

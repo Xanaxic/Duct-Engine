@@ -43,6 +43,9 @@ class BinaryReader {
     [[nodiscard]] auto ReadU16(ReadCursor& cursor) const -> duct::Result<std::uint16_t>;
     [[nodiscard]] auto ReadByte(ReadCursor& cursor) const -> duct::Result<std::byte>;
 
+    [[nodiscard]] auto SkipBytes(ReadCursor& cursor, std::size_t byteCount) const
+        -> duct::Result<void>;
+
     [[nodiscard]] auto SkipPropertyValue(const duct::core::PropertyInfo& prop,
                                          ReadCursor& cursor) const -> duct::Result<void>;
 

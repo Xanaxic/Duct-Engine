@@ -1,5 +1,6 @@
 #include "engine/camera/camera_component.h"
 #include "engine/core/hash/crc32.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/epsilon.h"
@@ -22,11 +23,20 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <initializer_list>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#ifndef DUCT_SCENE_COMPAT_FIXTURE_DIR
+#error "DUCT_SCENE_COMPAT_FIXTURE_DIR must point to the checked-in scene compatibility fixtures"
+#endif
 
 using namespace duct;
 
@@ -42,6 +52,10 @@ DUCT_REFLECT_END()
 namespace {
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353U;
+
+// SHA-256 of tests/data/scene_compat/v5/empty-scene-v5.scene (see that folder's README).
+constexpr std::string_view kSyntheticV5SceneSha256 =
+    "f9c9cf6a75646619117437862268abfa69576011eb903626abf4735cf761d355";
 
 struct SceneHeader {
     std::uint32_t magic = 0;
@@ -90,6 +104,34 @@ auto ReadU32Le(const std::vector<std::byte>& data, std::size_t at) -> std::uint3
     return static_cast<std::uint32_t>(data[at]) | (static_cast<std::uint32_t>(data[at + 1]) << 8) |
            (static_cast<std::uint32_t>(data[at + 2]) << 16) |
            (static_cast<std::uint32_t>(data[at + 3]) << 24);
+}
+
+void WriteU32Le(std::vector<std::byte>& data, std::size_t at, std::uint32_t value) {
+    data[at] = static_cast<std::byte>(value & 0xFFU);
+    data[at + 1] = static_cast<std::byte>((value >> 8U) & 0xFFU);
+    data[at + 2] = static_cast<std::byte>((value >> 16U) & 0xFFU);
+    data[at + 3] = static_cast<std::byte>((value >> 24U) & 0xFFU);
+}
+
+auto ReadFileBytes(const std::filesystem::path& path) -> std::vector<std::byte> {
+    std::ifstream stream(path, std::ios::binary | std::ios::ate);
+    if (!stream) {
+        ADD_FAILURE() << "Failed to open fixture: " << path.string();
+        return {};
+    }
+    const std::streamsize size = stream.tellg();
+    if (size < 0) {
+        ADD_FAILURE() << "Failed to read fixture size: " << path.string();
+        return {};
+    }
+    std::vector<std::byte> data(static_cast<std::size_t>(size));
+    stream.seekg(0, std::ios::beg);
+    stream.read(reinterpret_cast<char*>(data.data()), size);
+    if (!stream) {
+        ADD_FAILURE() << "Failed to read fixture: " << path.string();
+        return {};
+    }
+    return data;
 }
 
 auto ReadU64Le(const std::vector<std::byte>& data, std::size_t at) -> std::uint64_t {
@@ -154,6 +196,45 @@ auto ParseRecords(const std::vector<std::byte>& data) -> std::vector<SceneRecord
         records.push_back(std::move(record));
     }
     return records;
+}
+
+// Locates one component record by (entity, typeHash) and exposes the byte ranges
+// needed to damage the record independently of its payload CRC.
+struct RecordLocation {
+    std::size_t payloadOffset = 0;
+    std::size_t payloadSize = 0;
+    std::size_t payloadCrcOffset = 0;
+};
+
+auto FindRecord(const std::vector<std::byte>& data, core::SceneEntityId entity,
+                std::uint64_t typeHash) -> std::optional<RecordLocation> {
+    const auto header = ParseHeader(data);
+    std::size_t offset = 12 + static_cast<std::size_t>(header.entityCount) * 16;
+    const auto metadataSize = ReadU32Le(data, offset);
+    offset += 4 + metadataSize;
+    const auto recordCount = ReadU32Le(data, offset);
+    offset += 4;
+
+    for (std::uint32_t i = 0; i < recordCount; ++i) {
+        const auto recordEntity = ReadSceneEntityIdLe(data, offset);
+        offset += 16;
+        const auto recordTypeHash = ReadU64Le(data, offset);
+        offset += 8;
+        offset += 4; // schemaVersion
+        const auto payloadSize = ReadU32Le(data, offset);
+        offset += 4;
+        const auto payloadCrcOffset = offset;
+        offset += 4;
+        if (recordEntity == entity && recordTypeHash == typeHash) {
+            return RecordLocation{
+                .payloadOffset = offset,
+                .payloadSize = payloadSize,
+                .payloadCrcOffset = payloadCrcOffset,
+            };
+        }
+        offset += payloadSize;
+    }
+    return std::nullopt;
 }
 
 // Appends one component record (unknown or known) to a serialized v6 file,
@@ -525,6 +606,31 @@ TEST(SceneSerializer, NonCurrentVersionReturnsSchemaMismatch) {
         ASSERT_TRUE(result.GetError().Code() == ErrorCode::SchemaVersionMismatch);
         ASSERT_EQ(world.GetEntityCount(), 0u);
     }
+}
+
+// Synthetic outer-format fixture: a v5 scene shell around embedded document bytes that use the
+// v1 binary inner format. It is not the output of any revision's writer; it only locks the outer
+// scene version gate (the current reader rejects it at the entry check below).
+TEST(SceneSerializer, SyntheticV5OuterFormatFixtureRejectedWithSchemaMismatch) {
+    const std::filesystem::path fixturePath =
+        std::filesystem::path{DUCT_SCENE_COMPAT_FIXTURE_DIR} / "empty-scene-v5.scene";
+    const auto data = ReadFileBytes(fixturePath);
+    ASSERT_FALSE(data.empty());
+    EXPECT_EQ(core::FormatSha256Hex(core::Sha256(std::span<const std::byte>{data})),
+              std::string{kSyntheticV5SceneSha256});
+    // Synthetic v5 outer shell with an intact header, not a corrupted file.
+    EXPECT_EQ(ReadU32Le(data, 0), kSceneMagic);
+    EXPECT_EQ(ReadU32Le(data, 4), 5U);
+
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::World sceneWorld(world);
+    scene::Serializer serializer(typeRegistry);
+
+    auto result = serializer.Load(sceneWorld, data);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::SchemaVersionMismatch);
+    EXPECT_EQ(world.GetEntityCount(), 0u);
 }
 
 TEST(SceneSerializer, TruncatedHeaderReturnsError) {
@@ -1007,6 +1113,50 @@ TEST(SceneSerializer, CorruptedRecordPayloadCrcRejected) {
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(std::string(result.GetError().Message()).find("CRC") != std::string::npos);
     ASSERT_EQ(world2.GetEntityCount(), 0u);
+}
+
+TEST(SceneSerializer, EmbeddedDocumentChecksumRejectedWithValidRecordCrc) {
+    // A component payload is its own binary document with its own checksum. Damage only
+    // the nested document and repair the outer record CRC: Load must reach the nested
+    // checksum gate, not stop at the record CRC.
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::World sceneWorld(world);
+    scene::Serializer serializer(typeRegistry);
+
+    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(id.has_value());
+
+    auto saveResult = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saveResult.IsOk());
+    auto data = saveResult.Unwrap();
+
+    auto location = FindRecord(data, id.value(), scene::Transform::StaticTypeHash());
+    ASSERT_TRUE(location.has_value());
+    ASSERT_GT(location->payloadSize, sizeof(serial::BinaryHeader) + sizeof(std::uint64_t));
+
+    // Flip the last payload byte of the nested document: BeginDocument still parses
+    // its header and tables, so ValidateChecksum is the gate that must reject.
+    const std::size_t corruptAt =
+        location->payloadOffset + location->payloadSize - sizeof(std::uint64_t) - 1U;
+    data[corruptAt] ^= std::byte{0xFF};
+
+    const auto payloadCrc = duct::core::Crc32(std::span<const std::byte>{
+        data.data() + static_cast<std::ptrdiff_t>(location->payloadOffset), location->payloadSize});
+    WriteU32Le(data, location->payloadCrcOffset, payloadCrc);
+
+    ecs::World world2;
+    scene::World sceneWorld2(world2);
+    auto loadResult = serializer.Load(sceneWorld2, data);
+    ASSERT_TRUE(loadResult.IsErr());
+    EXPECT_NE(std::string(loadResult.GetError().Message()).find("Checksum validation failed"),
+              std::string::npos);
+    EXPECT_EQ(std::string(loadResult.GetError().Message()).find("payload CRC mismatch"),
+              std::string::npos);
+    EXPECT_EQ(world2.GetEntityCount(), 0u);
+    EXPECT_EQ(sceneWorld2.EntityCount(), 0u);
+    EXPECT_TRUE(StoreOf(world2).byEntity.empty());
 }
 
 TEST(SceneSerializer, UnknownMetadataFlagRejected) {

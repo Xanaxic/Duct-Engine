@@ -407,47 +407,23 @@ auto BinaryReader::ReadByte(BinaryReader::ReadCursor& cursor) const -> duct::Res
     return duct::Result<std::byte>::Ok(impl_->data[cursor.offset++]);
 }
 
+auto BinaryReader::SkipBytes(BinaryReader::ReadCursor& cursor, std::size_t byteCount) const
+    -> duct::Result<void> {
+    if (cursor.offset > cursor.limit || cursor.limit - cursor.offset < byteCount) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Read beyond data boundary",
+                                       duct::ErrorSubsystem::Serialization);
+    }
+    cursor.offset += byteCount;
+    return duct::Result<void>::Ok();
+}
+
 auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
                                      BinaryReader::ReadCursor& cursor) const -> duct::Result<void> {
-    auto skipU32Values = [this, &cursor](int count) -> duct::Result<void> {
-        for (int i = 0; i < count; ++i) {
-            auto res = ReadU32(cursor);
-            if (res.IsErr())
-                return duct::Result<void>::Err(std::move(res).TakeError());
-        }
-        return duct::Result<void>::Ok();
-    };
-
-    switch (prop.type) {
-    case duct::core::PropertyType::Bool:
-    case duct::core::PropertyType::Int8:
-    case duct::core::PropertyType::Uint8: {
-        auto res = ReadByte(cursor);
-        if (res.IsErr())
-            return duct::Result<void>::Err(std::move(res).TakeError());
-        return duct::Result<void>::Ok();
-    }
-    case duct::core::PropertyType::Int16:
-    case duct::core::PropertyType::Uint16: {
-        auto res = ReadU16(cursor);
-        if (res.IsErr())
-            return duct::Result<void>::Err(std::move(res).TakeError());
-        return duct::Result<void>::Ok();
-    }
-    case duct::core::PropertyType::Int32:
-    case duct::core::PropertyType::Uint32:
-    case duct::core::PropertyType::Float32:
-        return skipU32Values(1);
-    case duct::core::PropertyType::Int64:
-    case duct::core::PropertyType::Uint64:
-    case duct::core::PropertyType::Float64:
-    case duct::core::PropertyType::EntityHandle: {
-        auto res = ReadU64(cursor);
-        if (res.IsErr())
-            return duct::Result<void>::Err(std::move(res).TakeError());
-        return duct::Result<void>::Ok();
-    }
-    case duct::core::PropertyType::String: {
+    // Scans the payload of the current schema without decoding. Every branch must consume exactly
+    // the same bytes as ReadPropertyValue so the declared dataSize check below stays meaningful.
+    if (prop.type == duct::core::PropertyType::String) {
+        // Length-prefixed on the wire: u32 byte count followed by raw bytes; the codec-width
+        // table has no fixed width for String.
         auto lenRes = ReadU32(cursor);
         if (lenRes.IsErr())
             return duct::Result<void>::Err(std::move(lenRes).TakeError());
@@ -460,56 +436,29 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         cursor.offset += len;
         return duct::Result<void>::Ok();
     }
-    case duct::core::PropertyType::Float2:
-        return skipU32Values(2);
-    case duct::core::PropertyType::Float3:
-        return skipU32Values(3);
-    case duct::core::PropertyType::Float4:
-    case duct::core::PropertyType::Quat:
-        return skipU32Values(4);
-    case duct::core::PropertyType::Enum: {
+
+    if (prop.type == duct::core::PropertyType::Enum) {
+        // Enum width follows the property's underlying storage, not a type-wide wire width.
         switch (prop.size) {
-        case 1: {
-            auto res = ReadByte(cursor);
-            if (res.IsErr())
-                return duct::Result<void>::Err(std::move(res).TakeError());
-            return duct::Result<void>::Ok();
-        }
-        case 2: {
-            auto res = ReadU16(cursor);
-            if (res.IsErr())
-                return duct::Result<void>::Err(std::move(res).TakeError());
-            return duct::Result<void>::Ok();
-        }
+        case 1:
+        case 2:
         case 4:
-            return skipU32Values(1);
-        case 8: {
-            auto res = ReadU64(cursor);
-            if (res.IsErr())
-                return duct::Result<void>::Err(std::move(res).TakeError());
-            return duct::Result<void>::Ok();
-        }
+        case 8:
+            return SkipBytes(cursor, prop.size);
         default:
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Unsupported enum storage width in SkipPropertyValue",
                                            duct::ErrorSubsystem::Serialization);
         }
     }
-    case duct::core::PropertyType::AssetId:
-    case duct::core::PropertyType::SceneEntityId: {
-        auto hiRes = ReadU64(cursor);
-        if (hiRes.IsErr())
-            return duct::Result<void>::Err(std::move(hiRes).TakeError());
-        auto loRes = ReadU64(cursor);
-        if (loRes.IsErr())
-            return duct::Result<void>::Err(std::move(loRes).TakeError());
-        return duct::Result<void>::Ok();
-    }
-    default:
+
+    const auto width = SerializedCodecWidth(prop.type);
+    if (width == 0) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "Unsupported PropertyType in SkipPropertyValue",
                                        duct::ErrorSubsystem::Serialization);
     }
+    return SkipBytes(cursor, width);
 }
 
 auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void* buffer,
@@ -662,11 +611,7 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         auto res = ReadU64(cursor);
         if (res.IsErr())
             return duct::Result<void>::Err(std::move(res).TakeError());
-        auto val = res.Unwrap();
-        duct::ecs::EntityHandle value;
-        value.index = static_cast<std::uint32_t>(val & 0xFFFFFFFF);
-        value.generation = static_cast<std::uint32_t>((val >> 32) & 0xFFFFFFFF);
-        return ApplyDecodedProperty(prop, buffer, value);
+        return ApplyDecodedProperty(prop, buffer, UnpackEntityHandle(res.Unwrap()));
     }
     case duct::core::PropertyType::AssetId: {
         duct::core::AssetId id;

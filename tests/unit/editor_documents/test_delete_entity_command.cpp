@@ -171,6 +171,56 @@ TEST_F(DeleteEntityCommandTest, NestedDeletesSupportRepeatedUndoRedoCycle) {
     verifyRestoredHierarchy();
 }
 
+TEST_F(DeleteEntityCommandTest, ExecuteAfterUndoInvalidatesRedoBranch) {
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    const auto firstId = sceneWorld.GetSceneId(first).value();
+    const auto secondId = sceneWorld.GetSceneId(second).value();
+    duct::editor_documents::SceneCommandContext context(sceneWorld);
+
+    auto firstDelete = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, firstId);
+    ASSERT_TRUE(firstDelete.IsOk());
+    ASSERT_TRUE(commandStack.Execute(std::move(firstDelete).Unwrap(), context).IsOk());
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    ASSERT_TRUE(commandStack.CanRedo());
+    ASSERT_TRUE(sceneWorld.FindBySceneId(firstId).has_value());
+
+    auto secondDelete = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, secondId);
+    ASSERT_TRUE(secondDelete.IsOk());
+    ASSERT_TRUE(commandStack.Execute(std::move(secondDelete).Unwrap(), context).IsOk());
+
+    EXPECT_FALSE(commandStack.CanRedo());
+    const auto redo = commandStack.Redo(context);
+    ASSERT_TRUE(redo.IsErr());
+    EXPECT_EQ(redo.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(firstId).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(secondId).has_value());
+}
+
+TEST_F(DeleteEntityCommandTest, ApplyAfterExternalDeleteFailsWithoutSideEffects) {
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
+    const auto rootId = sceneWorld.GetSceneId(root).value();
+    const auto childId = sceneWorld.GetSceneId(child).value();
+    auto command = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, rootId);
+    ASSERT_TRUE(command.IsOk());
+    ASSERT_TRUE(sceneWorld.DestroyEntity(root).IsOk());
+    duct::editor_documents::SceneCommandContext context(sceneWorld);
+    const auto entityCountBefore = world.GetEntityCount();
+
+    const auto result = commandStack.Execute(std::move(command).Unwrap(), context);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(world.GetEntityCount(), entityCountBefore);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(rootId).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(childId).has_value());
+    EXPECT_FALSE(commandStack.CanUndo());
+    EXPECT_FALSE(commandStack.CanRedo());
+    EXPECT_FALSE(commandStack.IsDirty());
+}
+
 TEST_F(DeleteEntityCommandTest, CameraComponentRestoredButSaveStillForbidden) {
     ASSERT_TRUE(duct::camera::RegisterSceneSnapshot(sceneWorld).IsOk());
     const auto entity = sceneWorld.CreateEntity().Unwrap();

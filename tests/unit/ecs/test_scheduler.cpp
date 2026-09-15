@@ -2,8 +2,12 @@
 #include "engine/ecs/system.h"
 #include "engine/ecs/world.h"
 
+#include "engine/core/error/error_code.h"
+
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <string>
 #include <vector>
 
 using namespace duct::ecs;
@@ -100,6 +104,61 @@ TEST(Scheduler, ResourceWriteWriteConflictSerializes) {
     EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
 }
 
+// write/write conflict on the same component also serializes, low id first.
+TEST(Scheduler, ComponentWriteWriteConflictSerializes) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem first(w, log, 1, SystemAccess{}.Writes<CompX>());
+    RecordingSystem second(w, log, 2, SystemAccess{}.Writes<CompX>());
+
+    Scheduler sched(w);
+    sched.RegisterSystem(Stage::Update, first);
+    sched.RegisterSystem(Stage::Update, second);
+    ASSERT_TRUE(sched.Build().IsOk());
+
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], 1);
+    EXPECT_EQ(log[1], 2);
+}
+
+// write/read conflict on the same resource serializes, low id first.
+TEST(Scheduler, ResourceWriteReadConflictSerializes) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem writer(w, log, 1, SystemAccess{}.WritesResource<RenderViewDataResource>());
+    RecordingSystem reader(w, log, 2, SystemAccess{}.ReadsResource<RenderViewDataResource>());
+
+    Scheduler sched(w);
+    sched.RegisterSystem(Stage::Update, writer);
+    sched.RegisterSystem(Stage::Update, reader);
+    ASSERT_TRUE(sched.Build().IsOk());
+
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], 1);
+    EXPECT_EQ(log[1], 2);
+}
+
+// read/read on the same resource does not conflict, so both share one bucket.
+TEST(Scheduler, ResourceReadReadDoesNotConflict) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem first(w, log, 1, SystemAccess{}.ReadsResource<RenderViewDataResource>());
+    RecordingSystem second(w, log, 2, SystemAccess{}.ReadsResource<RenderViewDataResource>());
+
+    Scheduler sched(w);
+    sched.RegisterSystem(Stage::Update, first);
+    sched.RegisterSystem(Stage::Update, second);
+    ASSERT_TRUE(sched.Build().IsOk());
+
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 1u);
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+}
+
 // Explicit before/after edge orders otherwise-independent systems.
 TEST(Scheduler, ExplicitAfterEdgeOrders) {
     World w;
@@ -170,6 +229,78 @@ TEST(Scheduler, AddDependencyRejectsInvalidEdges) {
     EXPECT_TRUE(sched.AddDependency(preUpdateId, updateId).IsErr());
     EXPECT_TRUE(sched.AddDependency(preUpdateId, preUpdateId).IsErr());
     EXPECT_TRUE(sched.AddDependency(preUpdateId, 99).IsErr());
+}
+
+// AddDependency invalidates a prior Build(); Execute must fail until rebuilt
+// and the rebuilt graph honours the new edge.
+TEST(Scheduler, AddDependencyInvalidatesBuild) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem first(w, log, 1, SystemAccess{});
+    RecordingSystem second(w, log, 2, SystemAccess{});
+
+    Scheduler sched(w);
+    const SystemId firstId = sched.RegisterSystem(Stage::Update, first);
+    const SystemId secondId = sched.RegisterSystem(Stage::Update, second);
+    ASSERT_TRUE(sched.Build().IsOk());
+    ASSERT_TRUE(sched.AddDependency(firstId, secondId).IsOk());
+
+    EXPECT_TRUE(sched.Execute().IsErr());
+
+    ASSERT_TRUE(sched.Build().IsOk());
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], 1);
+    EXPECT_EQ(log[1], 2);
+}
+
+// Repeated AddDependency calls and repeated before/after entries are
+// deduplicated and do not break the build.
+TEST(Scheduler, DuplicateDependenciesAreDeduplicatedWithoutBreakingBuild) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem first(w, log, 1, SystemAccess{});
+
+    SystemAccess secondAccess;
+    secondAccess.after.push_back(0);
+    secondAccess.after.push_back(0);
+    RecordingSystem second(w, log, 2, secondAccess);
+
+    Scheduler sched(w);
+    const SystemId firstId = sched.RegisterSystem(Stage::Update, first);
+    const SystemId secondId = sched.RegisterSystem(Stage::Update, second);
+    ASSERT_TRUE(sched.AddDependency(firstId, secondId).IsOk());
+    ASSERT_TRUE(sched.AddDependency(firstId, secondId).IsOk());
+
+    ASSERT_TRUE(sched.Build().IsOk());
+    EXPECT_EQ(sched.BucketCount(Stage::Update), 2u);
+    EXPECT_EQ(sched.BucketSystems(Stage::Update, 0), (std::vector<SystemId>{firstId}));
+    EXPECT_EQ(sched.BucketSystems(Stage::Update, 1), (std::vector<SystemId>{secondId}));
+
+    ASSERT_TRUE(sched.Execute().IsOk());
+    ASSERT_EQ(log.size(), 2u);
+    EXPECT_EQ(log[0], 1);
+    EXPECT_EQ(log[1], 2);
+}
+
+// Two AddDependency edges that close a cycle are accepted on insertion and
+// reported by Build as InvalidData.
+TEST(Scheduler, AddDependencyCycleFailsBuildWithInvalidData) {
+    World w;
+    std::vector<int> log;
+    RecordingSystem first(w, log, 1, SystemAccess{});
+    RecordingSystem second(w, log, 2, SystemAccess{});
+
+    Scheduler sched(w);
+    const SystemId firstId = sched.RegisterSystem(Stage::Update, first);
+    const SystemId secondId = sched.RegisterSystem(Stage::Update, second);
+    ASSERT_TRUE(sched.AddDependency(firstId, secondId).IsOk());
+    ASSERT_TRUE(sched.AddDependency(secondId, firstId).IsOk());
+
+    const auto result = sched.Build();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("Cycle"), std::string::npos);
 }
 
 // Explicit ordering can reverse registration order for conflicting systems
@@ -391,4 +522,93 @@ TEST(Scheduler, SyncPointPlaybackFailureStopsRun) {
     auto result = sched.Execute();
     EXPECT_TRUE(result.IsErr());
     EXPECT_FALSE(trailingRan); // halted at the failed sync point
+}
+
+// ── ECB success-path boundaries ──
+
+namespace {
+
+// Records a deferred entity creation; optionally forces a sync point at the end
+// of its bucket.
+class EcbCreateSystem : public System {
+  public:
+    EcbCreateSystem(World& world, ECB& ecb, bool requiresSyncPoint)
+        : System(world), ecb_(ecb), requiresSyncPoint_(requiresSyncPoint) {}
+
+    void OnUpdate() override { (void)ecb_.CreateEntity(); }
+
+    [[nodiscard]] auto DeclareAccess() const -> SystemAccess override {
+        SystemAccess access = SystemAccess{}.Writes<CompX>();
+        access.requiresSyncPoint = requiresSyncPoint_;
+        return access;
+    }
+
+  private:
+    ECB& ecb_;
+    bool requiresSyncPoint_ = false;
+};
+
+class EntityCountObserver : public System {
+  public:
+    EntityCountObserver(World& world, std::size_t& observed, SystemAccess access)
+        : System(world), observed_(observed), access_(std::move(access)) {}
+
+    void OnUpdate() override { observed_ = world_.GetEntityCount(); }
+
+    [[nodiscard]] auto DeclareAccess() const -> SystemAccess override { return access_; }
+
+  private:
+    std::size_t& observed_;
+    SystemAccess access_;
+};
+
+} // namespace
+
+// A sync point at the end of a bucket plays the recorded ECB commands back
+// before the next bucket runs.
+TEST(Scheduler, SyncPointPlaybackIsVisibleToLaterBuckets) {
+    World w;
+    const std::size_t countBefore = w.GetEntityCount();
+    std::size_t observedByLaterBucket = 0;
+
+    Scheduler sched(w);
+    EcbCreateSystem recorder(w, sched.GetECB(), true);
+    EntityCountObserver observer(w, observedByLaterBucket, SystemAccess{}.Reads<CompX>());
+    sched.RegisterSystem(Stage::Update, recorder);
+    sched.RegisterSystem(Stage::Update, observer);
+    ASSERT_TRUE(sched.Build().IsOk());
+    ASSERT_EQ(sched.BucketCount(Stage::Update), 2u);
+
+    ASSERT_TRUE(sched.Execute().IsOk());
+
+    EXPECT_EQ(observedByLaterBucket, countBefore + 1);
+    EXPECT_EQ(w.GetEntityCount(), countBefore + 1);
+}
+
+// Without a sync point, recorded ECB commands stay invisible to every
+// remaining bucket of the frame and are only applied by the end-of-frame flush.
+TEST(Scheduler, EcbCommandsWithoutSyncPointAreNotVisibleUntilFrameEnd) {
+    World w;
+    const std::size_t countBefore = w.GetEntityCount();
+    std::size_t observedInOwnBucket = 0;
+    std::size_t observedByLaterBucket = 0;
+
+    Scheduler sched(w);
+    EcbCreateSystem recorder(w, sched.GetECB(), false);
+    EntityCountObserver sameBucket(w, observedInOwnBucket, SystemAccess{});
+    EntityCountObserver laterBucket(w, observedByLaterBucket, SystemAccess{}.Reads<CompX>());
+    const SystemId recorderId = sched.RegisterSystem(Stage::Update, recorder);
+    const SystemId sameBucketId = sched.RegisterSystem(Stage::Update, sameBucket);
+    const SystemId laterBucketId = sched.RegisterSystem(Stage::Update, laterBucket);
+    ASSERT_TRUE(sched.Build().IsOk());
+    ASSERT_EQ(sched.BucketCount(Stage::Update), 2u);
+    EXPECT_EQ(sched.BucketSystems(Stage::Update, 0),
+              (std::vector<SystemId>{recorderId, sameBucketId}));
+    EXPECT_EQ(sched.BucketSystems(Stage::Update, 1), (std::vector<SystemId>{laterBucketId}));
+
+    ASSERT_TRUE(sched.Execute().IsOk());
+
+    EXPECT_EQ(observedInOwnBucket, countBefore);
+    EXPECT_EQ(observedByLaterBucket, countBefore);
+    EXPECT_EQ(w.GetEntityCount(), countBefore + 1);
 }

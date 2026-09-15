@@ -36,6 +36,8 @@ struct CameraComponent {
     float fovY = duct::math::kPi / 4.0f;
     float nearPlane = 0.1f;
     float farPlane = 1000.0f;
+    // Half-height of the orthographic view volume in world units; the half-width is
+    // half-height * viewport aspect.
     float orthoSize = 10.0f;
     std::int32_t priority = 0;
     bool active = true;

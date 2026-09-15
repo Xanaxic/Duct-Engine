@@ -3,6 +3,7 @@
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/viewport.h"
 
+#include "engine/core/math/constants.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ecs/world.h"
@@ -25,6 +26,24 @@ using duct::tests::scene::AddTransformDirty;
 [[nodiscard]] auto AddLocalToWorld(duct::ecs::World& world, duct::ecs::EntityHandle entity)
     -> bool {
     return world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk();
+}
+
+[[nodiscard]] auto AddActiveCamera(duct::ecs::World& world, float3 position, std::int32_t priority,
+                                   float nearPlane) -> duct::ecs::EntityHandle {
+    auto entity = world.CreateEntity();
+    EXPECT_TRUE(!entity.IsNull());
+    auto transformResult = world.AddComponent<duct::scene::Transform>(entity);
+    EXPECT_TRUE(transformResult.IsOk());
+    transformResult.Unwrap().get().position = position;
+    EXPECT_TRUE(AddLocalToWorld(world, entity));
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto camResult = world.AddComponent<duct::camera::CameraComponent>(entity);
+    EXPECT_TRUE(camResult.IsOk());
+    auto& cam = camResult.Unwrap().get();
+    cam.priority = priority;
+    cam.nearPlane = nearPlane;
+    cam.active = true;
+    return entity;
 }
 
 // ===========================================================================
@@ -176,6 +195,52 @@ TEST(CameraSystem, InvalidFovSkipsCamera) {
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
     EXPECT_TRUE(view.hasActiveCamera == false);
+}
+
+// ===========================================================================
+// nearPlane in (0, kEpsilon] is rejected at camera validation, matching the
+// TryPerspective lower bound (kEpsilon < zNear); it must not pass validation
+// and only fail later while building the projection matrix.
+// ===========================================================================
+
+TEST(CameraSystem, NearPlaneAtEpsilonBoundarySkipsCamera) {
+    duct::ecs::World world;
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0F / 9.0F});
+    (void)AddActiveCamera(world, float3{0.0F, 0.0F, 5.0F}, 0, duct::math::kEpsilon);
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    duct::camera::CameraSystem cs(world);
+    cs.OnUpdate();
+
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
+    ASSERT_TRUE(viewResult.IsOk());
+    const auto& view = viewResult.Unwrap().get();
+    EXPECT_TRUE(view.hasActiveCamera == false);
+    EXPECT_TRUE(view.projectionMatrix == float4x4::Identity());
+}
+
+TEST(CameraSystem, InvalidNearPlaneFallsBackToNextCamera) {
+    duct::ecs::World world;
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0F / 9.0F});
+    // Higher priority, but its nearPlane is inside (0, kEpsilon]. Rejecting it during
+    // camera validation keeps the valid lower-priority camera; letting it through
+    // would fail projection building and clear the whole view.
+    (void)AddActiveCamera(world, float3{10.0F, 0.0F, 5.0F}, 10, 1.0e-7F);
+    (void)AddActiveCamera(world, float3{1.0F, 0.0F, 5.0F}, 0, 0.1F);
+
+    duct::scene::ComputeWorldTransforms cwt(world);
+    cwt.OnUpdate();
+
+    duct::camera::CameraSystem cs(world);
+    cs.OnUpdate();
+
+    auto viewResult = world.GetSingleton<duct::scene::CameraView>();
+    ASSERT_TRUE(viewResult.IsOk());
+    const auto& view = viewResult.Unwrap().get();
+    EXPECT_TRUE(view.hasActiveCamera == true);
+    EXPECT_TRUE(std::abs(view.cameraPosition.x - 1.0F) < 0.001F);
 }
 
 // ===========================================================================

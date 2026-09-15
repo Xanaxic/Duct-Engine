@@ -222,12 +222,14 @@ Persistent v0 拒绝：
 - 没有 binary codec 的 property type；
 - 缺失 accessor；
 - callback accessor 缺少 getter 或 setter；
-- storage size 小于 codec width；
+- storage size 小于 decoded value 的存储宽度；
 - property offset/size 超出 component storage；
 - `OffsetTrivialCopy` 用于非标量类型。
 - `Enum` 缺少 `enumHash`、底层宽度不是 1 / 2 / 4 / 8、enum metadata 未注册、property size 与注册 metadata 不一致，或写入/读取的 raw value 未出现在注册的 `EnumTypeDesc::values` 中。
 
 `SchemaKind::Transient` 和 `SchemaKind::TestOnly` 是显式 escape hatch，只能用于临时数据或测试，不得用于 scene/save/prefab/project/shipping data。
+
+`serial::SerializedCodecWidth(PropertyType)` 单处定义 reader 按线格式跳过属性时消耗的固定宽度（`String` 按 u32 长度前缀显式推进，`Enum` 用 `PropertyInfo::size`，不支持的类型为 0）；它不表示内存存储宽度，schema validation 用属性元数据独立校验。Skip 用于按**当前** schema 扫描 payload 并核对 object 声明的 `dataSize`，旧版本 schema 在读取入口即按 `SchemaVersionMismatch` 拒绝，不做跨版本跳过。`EntityHandle` 的 u64 编码（低 32 位 index、高 32 位 generation）由 `serial::PackEntityHandle` / `serial::UnpackEntityHandle` 单处定义，writer 与 reader 不得各自复制布局。
 
 ---
 
