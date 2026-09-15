@@ -39,6 +39,9 @@ class CVarBase {
     virtual const char* GetTypeInfo() const = 0;
     virtual std::string GetAsString() const = 0;
     virtual CVarSnapshotValue GetSnapshotValue() const = 0;
+    /// bool CVars accept true/false/1/0/yes/no/on/off case-insensitively. This set is wider than
+    /// the engine.toml subset, whose booleans accept only literal true/false; the two input
+    /// formats are not unified.
     [[nodiscard]] virtual Result<void> SetFromString(const std::string& value) = 0;
     [[nodiscard]] virtual Result<void> LoadFromConfigString(const std::string& value,
                                                             CVarLoadToken token) = 0;

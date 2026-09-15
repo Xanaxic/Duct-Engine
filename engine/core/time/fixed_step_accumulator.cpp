@@ -6,9 +6,6 @@ namespace duct::time {
 
 namespace {
 
-constexpr float kMinTickRateHz = 1.0F;
-constexpr float kMaxTickRateHz = 1000.0F;
-
 [[nodiscard]] auto SanitizeTickRate(float tickRateHz) noexcept -> float {
     if (!std::isfinite(tickRateHz) || tickRateHz < kMinTickRateHz) {
         return kMinTickRateHz;

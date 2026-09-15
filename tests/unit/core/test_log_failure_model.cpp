@@ -8,6 +8,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <mutex>
@@ -177,6 +178,38 @@ TEST(LogFailureModel, ExplicitConsoleOnlyInitSucceedsWithInvalidFilePath) {
     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(duct::log::GetHealth().initialized);
     EXPECT_TRUE(duct::log::Shutdown().IsOk());
+}
+
+TEST(LogFailureModel, RepeatedInitWhileInitializedKeepsOneSinkRegistration) {
+    (void)duct::log::Shutdown();
+    const std::string testLogPath = "duct_engine_repeated_init.log";
+    const duct::log::Config config{
+        .enableConsoleSink = false,
+        .enableFileSink = true,
+        .filePath = testLogPath.c_str(),
+        .truncateFile = true,
+    };
+    ASSERT_TRUE(duct::log::Init(config).IsOk());
+    ASSERT_TRUE(duct::log::Init(config).IsOk());
+
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    duct::log::Write(duct::log::Level::Info, duct::log::Category{"RepeatedInit"}, "marker-line");
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+    ASSERT_TRUE(duct::log::Shutdown().IsOk());
+
+    std::ifstream stream(testLogPath);
+    ASSERT_TRUE(stream.is_open());
+    const std::string content((std::istreambuf_iterator<char>(stream)),
+                              std::istreambuf_iterator<char>());
+    stream.close();
+    std::filesystem::remove(testLogPath);
+
+    std::size_t occurrences = 0;
+    for (std::size_t pos = content.find("marker-line"); pos != std::string::npos;
+         pos = content.find("marker-line", pos + 1)) {
+        ++occurrences;
+    }
+    EXPECT_EQ(occurrences, 1U) << "second Init must not register another file sink";
 }
 
 TEST(LogFailureModel, AddSinkRejectsNull) {

@@ -4,6 +4,12 @@
 
 namespace duct::time {
 
+/// Supported simulation tick-rate range in Hz. The persisted config validation
+/// boundary and this accumulator's sanitizer share this range; each keeps its
+/// own invalid-value handling (Err at the config boundary, clamp here).
+inline constexpr float kMinTickRateHz = 1.0F;
+inline constexpr float kMaxTickRateHz = 1000.0F;
+
 /// Pure fixed-timestep accumulator.
 ///
 /// Decouples simulation rate from variable frame rate using the standard
@@ -14,8 +20,9 @@ namespace duct::time {
 /// and discards any leftover accumulated time beyond that budget.
 class FixedStepAccumulator {
   public:
-    /// \param tickRateHz Fixed simulation frequency in Hz. Invalid values are
-    /// sanitized to the minimum supported tick rate.
+    /// \param tickRateHz Fixed simulation frequency in Hz. Non-finite values and
+    /// values outside [kMinTickRateHz, kMaxTickRateHz] are clamped to the
+    /// nearest bound.
     /// \param maxStepsPerFrame Upper bound on fixed steps run in one frame.
     /// Zero is clamped to one step.
     FixedStepAccumulator(float tickRateHz, std::uint32_t maxStepsPerFrame) noexcept;

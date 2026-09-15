@@ -10,6 +10,9 @@
 
 namespace duct::log {
 
+/// Bounded ring of owned log entries used by log unit tests and benchmarks to
+/// exercise ownership, eviction, and lost counts. It is not part of the product
+/// sink path; product history is owned by recent_log.h.
 class RingBuffer {
   public:
     explicit RingBuffer(std::size_t capacity);

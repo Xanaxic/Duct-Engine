@@ -1047,10 +1047,10 @@ git diff --check
 |---|---|
 | 施工 baseline | R07 已提交（`0bc3c457`）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。本会话 dirty：R08.1 收敛、R08.4 Jobs、ASan/LSan 武器及附带可移植/UB/测试确定性修复、`CMakePresets.json`、本计划与 memory 记录。`origin/main` 为 `abb192ae` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R08.1 与 R08.4（Jobs + ASan/LSan 武器）已实现、全量验证绿、待提交与用户验收；R08.2/R08.3 未开工。门 A/B 不开 |
+| 当前施工包 | R08 代码面已完工：R08.1/R08.4 已提交（`3249f3a9`/`e508fcf1`）；R08.2、R08.3 已实现并验证、待提交与用户验收。下一包 R09。门 A/B 不开 |
 | 受保护 dirty | 无其它会话 C++ dirty；importer `FileError` 赋码与 R08.1 同域收敛已合并进本包工作树 |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛、R08.4 Jobs、ASan 预设、可移植/UB/测试修复与两份计划记录未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R08.1/R08.4：主树 `--fresh` 后全量构建、全量 CTest `debug-msvc-ninja-no-benchmark` 最终 4147/4147 通过、0 失败（85 个 GPU/Disabled 跳过），MSVC 14.51；Windows ASan 树 199/199、无地址错误；WSL clang ASan+UBSan+LSan：build 714/714、integration 26/26、unit 第一方无泄漏（44 项失败全为第三方 SDL3 X11 全局）；改动文件 clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
+| C++/CTest/平台/GPU/人工UI | R08.2/R08.3 最终全量：主树全量构建绿、全量 CTest `debug-msvc-ninja-no-benchmark` **4157/4157 通过、0 失败**（5 个 symlink 用例本机 skip、85 个 GPU/Disabled 跳过）；R08.2 定向 398/398 + 180/180；R08.3 定向 66/66；WSL clang ASan+UBSan+LSan：build 714/714、integration 26/26、unit 第一方无泄漏；改动文件 clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1392,6 +1392,21 @@ R08.4 | 已实现、待提交与用户验收 | HEAD `3249f3a9` + 本轮精修工
 缺口：JobSystem slots/freeSlots 无只读计数 API，失败槽有界性无法在不新增产品诊断字段下回归（属 M1/R15.3）；B5-3 无可注入 Wait 失败接缝。
 ```
 
+```text
+R08.2 | 已实现、待提交与用户验收 | 工作树 / IO、路径与配置的边界去重
+删除的维护障碍：三套相对路径 `..` 扫描、两套 IsContained、两套保留名、两套大小写折叠——按语义逐行核对后，通用词法谓词收敛进 `core/io/path_codec`（`ContainsParentTraversal`/`IsPathContained`/`IsPathStrictlyContained`），保留名与 host-case 策略留在写闸门模块 `tools/asset_database`（未扩大 engine 公共面）；`VFS::PathEscapesRoot`、`project_config::PathEscapesRoot`、folder/catalog 各特例因输入空间/规则集不同保留并记录。写路径三条证明链（产品资源根、项目 Content、场景保存）复核后不重开。
+行为修复（隔离说明）：`editor_project_paths.cpp` 的 `%APPDATA%` 改 `_wdupenv_s` + 宽路径构造，消除非 UTF-8 代码页错解；`02-core-foundation.md` 与头注释写明四类配置语义（engine_config 缺失=默认+WARN、project 缺失=Err、非法=Err、unsupported=Err）；bool 接受集不统一（engine.toml 子集 vs cvar），只记录差异。
+验证：新增 7 用例（词法包含/严格包含/父目录、保留名、EnvVar Unicode）；构建 5 库 + 20 测试目标；测试两轮 398/398、180/180；clang-format 与 `git diff --check` 通过。
+缺口：symlink 包含性用例在本机 Access denied（新增 2 与既有 3 同样 skip），只有逻辑层证据；需在有链接权限的环境复跑。
+```
+
+```text
+R08.3 | 已实现、待提交与用户验收 | 工作树 / 日志、时间、内存与反射复核
+结论：tickRate `[1,1000] Hz` 收敛为唯一来源（`core/time/fixed_step_accumulator.h` 常量，config 侧派生整型边界）；config Err 与 accumulator 静默 clamp 的差异按裁定保留（行为不变）。`log_ring_buffer` 标注为测试/bench 设施（产品历史归 `recent_log`）。复核并记录：日志类别无重复注册（补最小重复 Init 用例）、`FrameLifecycle::Diagnostics` 无容量与 OutputLogStore 频道增长归 R15、四类反射注册表用途不同不合并、allocator/GPU 计数产品零调用归 R15、swizzle 生成入口与已提交 `.inl` 逐行一致。
+验证：定向 66/66；构建、clang-format、`git diff --check` 通过。
+缺口：game_loop 无独立运行时测试，tickRate 以数值/顺序等价 + config/time 回归证明，未做真机帧循环。
+```
+
 ### R00.1 未完义务索引
 
 **仍未完（行为 / 人工门 / 已裁定未施工）**
@@ -1502,6 +1517,8 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C2 | Windows ASan 无 LSan；Linux/WSL LSan 已可用（R08.4 首扫验证）。首扫第一方无泄漏，44 项失败全部为第三方 SDL3 X11 全局泄漏（`SDL_VIDEODRIVER=dummy` 对照为 0） | R08.4 武器 | 已裁定（2026-09-14）：WSL 泄漏门禁走 headless（`SDL_VIDEODRIVER=dummy`），不给 SDL X11 加 suppression；接线随 M6。Windows ASan 无 LSan 保持登记 |
 | C4 | Linux 手动门禁自 09-13 起未跑，R03/R05 引入 2 处 clang/gcc-only 编译回归（nested NSDMI 默认实参、missing-field-initializers）直到 R08.4 WSL 才扫出 | R08.4 武器 | 已修（重载 / `= std::nullopt`）；已裁定：提交后把 Linux build 纳入例行门禁，不靠有人想起去跑，接线随 R16/M6 |
 | C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 随 M6/R16 修脚本与测试；修复前 WSL unit 结果需人工拆分 |
+| C6 | 360 安全卫士在每次重链后约 30 秒内删除 `duct_test_world.exe`（复现 3 次），全量 CTest 出现 `duct_test_world_NOT_BUILT` 占位失败 | R08.2/R08.3 收尾 | 已解决：用户卸载 360 后 exe 不再被删；最终全量 CTest 4157/4157 通过（含 world 29 例） |
+| C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 预热（先跑一次 `--gtest_list_tests`）或复制运行可解；是否给个别目标加 `DISCOVERY_TIMEOUT` 随 R16/M6 决定 |
 | C3 | VS 工具集更新（14.50→14.51）使既有构建树 `build.ninja` 指向已删编译器，需 `--fresh` + clean 全量重建 | 2026-09-14 本会话 | 环境事件、已恢复；GPU 树 `build/debug-msvc-ninja-gpu` 同风险，下次 GPU 门启用前需同样处理 |
 
 **D. 已裁定保留（备查，无需动作）**

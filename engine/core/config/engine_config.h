@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
+#include "engine/core/time/fixed_step_accumulator.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -9,8 +10,10 @@
 
 namespace duct::config {
 
-inline constexpr int kMinSimulationTickRate = 1;
-inline constexpr int kMaxSimulationTickRate = 1000;
+// The fixed-step time contract owns the supported tick-rate range; the parser's
+// integer bounds are derived from that single Hz source so they cannot drift.
+inline constexpr int kMinSimulationTickRate = static_cast<int>(time::kMinTickRateHz);
+inline constexpr int kMaxSimulationTickRate = static_cast<int>(time::kMaxTickRateHz);
 
 /// Product rendering backend selected by engine configuration.
 /// Core owns the persisted vocabulary and intentionally does not depend on RHI types.
@@ -75,8 +78,11 @@ struct EngineConfig {
 };
 
 /// Load EngineConfig from the TOML-compatible config file.
-/// Missing files return default config; malformed supported keys return Err.
-/// Unknown sections and keys are ignored for forward compatibility.
+/// A missing or unopenable file is not an error: the defaults below are returned with a warning.
+/// A malformed supported key or an explicitly unsupported value returns Err. Unknown sections and
+/// keys are ignored for forward compatibility.
+/// The `true`/`false` subset here is intentionally narrower than the bool CVar set (see
+/// CVar<bool>); the two input formats keep their own value syntax.
 [[nodiscard]] auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig>;
 
 /// Deprecated compatibility adapter retained for one migration cycle. filePath is UTF-8 text;
