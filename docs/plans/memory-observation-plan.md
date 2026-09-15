@@ -64,7 +64,7 @@
 | M0 | 修订合同、总计划引用、共享夹具位置 | 本轮文档工作；完成状态见 §9 |
 | M1 | GPU 分项读数、staging 记录回收及回归 | 合同已固定；获得该批实现任务即可执行。先用新增读数观察旧错误，再修记录管理，集中验证 |
 | M2a | Editor 启动失败的 lifecycle 存活期 | 合同已固定；可独立于 M1 实施，实际共享构建树不得并发 Ninja |
-| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 本文固定调查范围和验收目标，尚未授权猜测跨 owner 新 API。先完成该子项的合同补齐，由把关者写回施工决定后实施；不阻塞 M1/M2a |
+| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 合同已补并实施（§4.3，2026-09-16），已验收（`af4c58e2`）；真实后端 lost 注入仍缺（renovation B6） |
 | M3 | owner 计数与日常采样接线 | 按 §4.4 的最小口径实施；采样的正式 GPU 读数依赖 M1，退出结论依赖对应 M2 子项 |
 | M4 | 现状测量与验收基线 | 现状测量在版本可对应、指标可解释时即可开始，不要求先修完；受影响场景修复后在同配置复测，才能标对应约束通过 |
 | M5 | 其余增长与保留策略归因 | 分 owner 推进 §2.2；已确认的引用/清理错误可交回把关者形成明确修复，不以“风格冻结”搁置，也不扩成任意淘汰策略 |
@@ -114,10 +114,10 @@
 
 **M2b/M2c 闭合合同（2026-09-16 裁定，负责判断者）。**
 
-- **M2b 终态**：在既有退出链路上补一个可核对的终态，不为析构新增隐式工作。`Application` 析构在 `Path().Shutdown` 完成、`WaitIdle` 已按现政策尝试之后、`gpuRuntime.reset()` 之前调用一次最终 `CollectRetired()`，并记录一份终态 `LedgerSnapshot`（allocations live/retiring、staging/upload/readback/descriptor 计数）与主/浮动 presentation 退休结果；不要求全为零，要求每一项差异可解释。runtime retiring 为零不当作全资源结束证明；`WaitIdle` 不进入 `~Runtime`。仅当回归证明有遗漏才补清理。
+- **M2b 终态**：在既有退出链路上补一个可核对的终态，不为析构新增隐式工作。`Application` 析构在 `Path().Shutdown` 完成、`WaitIdle` 已按现政策尝试之后、`gpuRuntime.reset()` 之前调用一次最终 `CollectRetired()`，并记录一份终态 `LedgerSnapshot`（allocations live/retiring、staging/upload/readback/descriptor 计数）与主呈现退休结果；浮动呈现退休结果由 UI 浮动视口 owner 在自身关闭时记录（成功/放弃）。不要求全为零，要求每一项差异可解释。runtime retiring 为零不当作全资源结束证明；`WaitIdle` 不进入 `~Runtime`。仅当回归证明有遗漏才补清理。
 - **M2c 原则**：设备失效后 completion 不可得也不需要伪造。owner 一律走「放弃」语义：不请求 completed token、不在 lost 设备上调用 `Destroy*`、不清零冒充已退休；只丢弃本代记录并保留 DeviceLost 事实（一次明确日志/诊断，含 owner 与记录数）。失效事实源统一为 `rhi::Device::IsDeviceLost()`；不接线 `DeviceLostObserverRegistry`（保持零生产订阅者），不新增 observer 架构。
-- **M2c 路径级**：editor/PM `Shutdown` 与 scene adapter `Shutdown` 在 `IsDeviceLost()` 时先调 `lifecycle->AbandonDeviceLostFrames()`（现有语义：Destroyed、清 slot、不发 retired/canceled），跳过 `DrainUiFramesForTransition` 的等待与 Idle 要求（CPU 侧 UI discard 与 owner 关闭保留），不再以 drain 失败 terminate。**不放宽 drain 的 Idle 公共合同**（健康路径的 Idle 保证与 Fatal 政策不变），(a) Abandon 为选定语义，(b) 放宽 Idle 不采纳。
-- **M2c owner 级**：销毁辅助（residency `RetireOrFatal`、`MaterialBindings`、`PostChain`/tonemap、`FrameTargetManager`、UI 浮动视口 owner）在 lost 时进入同一 abandon 分支：不 Fatal、不发 token、不调 lost 设备的销毁。residency 以现有 `InvalidateForDeviceLost()` 作为生产入口（由 lost 关闭路径调用）；其余 owner 在各自 `Retire*OrFatal` 内先查 `device.IsDeviceLost()` 走同一语义。Transient pool 在 lost 时跳过 `WaitIdle` 与 completed token，走既有失败回退（unsubscribe + reset，不 Destroy、不 abort）。
+- **M2c 路径级**：editor/PM `Shutdown` 与 scene adapter `Shutdown` 在 `IsDeviceLost()` 时：若 lifecycle 尚未进入 DeviceLost，先经现有 `NotifyDeviceLost` 使其进入该态，再调 `lifecycle->AbandonDeviceLostFrames()`（该方法仅在 DeviceLost 态合法；现有语义：Destroyed、清 slot、不发 retired/canceled），跳过 `DrainUiFramesForTransition` 的等待与 Idle 要求（CPU 侧 UI discard 与 owner 关闭保留），不再以 drain 失败 terminate。**不放宽 drain 的 Idle 公共合同**（健康路径的 Idle 保证与 Fatal 政策不变），(a) Abandon 为选定语义，(b) 放宽 Idle 不采纳。
+- **M2c owner 级**：销毁辅助（residency `RetireOrFatal`、`MaterialBindings`、`PostChain`/tonemap、`FrameTargetManager`、UI 浮动视口 owner）在 lost 时进入同一 abandon 分支：不 Fatal、不发 token、不调 lost 设备的销毁。residency 以现有 `InvalidateForDeviceLost()` 作为生产入口（由 lost 关闭路径调用）；其余 owner 在各自 `Retire*OrFatal` 内先查 `device.IsDeviceLost()` 走同一语义。Transient pool 在 lost 时跳过 `WaitIdle` 与 completed token，走既有失败回退（unsubscribe + reset，不 Destroy、不 abort）。**边界**：禁止的是等待/伪造完成证明与 Fatal，不是一切 `Destroy*`；对 lost 设备调用无记账的即时句柄销毁（pass 的 pipeline/layout/shader、UI 后端的 font atlas/texture assets/registry/renderer 等）合法且不依赖完成证明，这些 owner 不强制加 lost 门控；持有 retirement/完成证明记账的 owner 才必须走 abandon 分支。
 - **Application 与错误政策**：lost 时走同一 lost 关闭路径；`WaitIdle` 保持只记日志；最终 collect 在 lost 下不强推（进度不可推进），记录 abandoned 计数；不引入设备恢复。lost 关闭路径保留一个明确的 DeviceLost 结果/日志（不是成功，也不是 Fatal）；健康路径失败政策不变。C17 的 terminate 由本路径消除，而非改 drain。
 - **验证与门禁**：Mock/后端可控 DeviceLost 覆盖路径与各 owner（不 Fatal、不发出 token、不调用 lost 设备 Destroy、lifecycle 进入 Destroyed）。健康退出 GPU 门沿用现有 editor GPU 冒烟与波次 A 整链用例；lost 的真实后端注入接缝当前不存在，登记为阻塞项（未具备前明确写“阻塞认证”，不伪造）。
 
@@ -228,7 +228,7 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
 | M1 GPU 读数与 staging 修复 | 已实现并本地验证（2026-09-15）：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。未提交、待验收；JobSystem slots/freeSlots 只读计数仍按 R15.3 处理 |
 | M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
-| M2b / M2c | 未开始，先补齐合同；不按初稿修补 |
+| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已验收（`af4c58e2`）；真实后端 lost 注入仍缺（renovation B6） |
 | M3 计数与采样 | 未开始；R08.4 已用 scratch allocator 做 16 轮“成功+失败”任务循环回归（live=0、高水位不随循环增长），作为计数回归先例 |
 | M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件。R08.4 首扫已产出：Windows ASan 199/199 无地址错误；WSL ASan+UBSan+LSan 第一方无泄漏、第三方 SDL3 X11 全局泄漏清单（证据 `build/wsl-verification/`） |
 | M5 其他风险归因 | §2.2 范围待完成 |
