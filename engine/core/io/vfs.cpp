@@ -1,12 +1,12 @@
 #include "engine/core/io/vfs.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
 #include <fstream>
 #include <limits>
-#include <sstream>
 #include <system_error>
 
 namespace duct::io {
@@ -72,14 +72,7 @@ void CollapseDuplicateSlashes(std::string& path) {
 }
 
 [[nodiscard]] auto ContainsTraversalSegment(std::string_view normalizedPath) -> bool {
-    std::istringstream segStream{std::string(normalizedPath)};
-    std::string segment;
-    while (std::getline(segStream, segment, '/')) {
-        if (segment == "..") {
-            return true;
-        }
-    }
-    return false;
+    return ContainsParentTraversal(std::filesystem::path{std::string(normalizedPath)});
 }
 
 [[nodiscard]] auto PathEscapesRoot(const std::filesystem::path& resolved,
@@ -369,18 +362,10 @@ auto VFS::Resolve(std::string_view virtualPath) const -> Result<std::filesystem:
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     // Reject ".." path traversal at the string level before filesystem resolution
-    // Check for ".." path segments
-    {
-        std::istringstream segStream(normalized);
-        std::string segment;
-        while (std::getline(segStream, segment, '/')) {
-            if (segment == "..") {
-                return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
-                                                          "Path traversal rejected: '" +
-                                                              std::string(virtualPath) + "'",
-                                                          duct::ErrorSubsystem::IO);
-            }
-        }
+    if (ContainsTraversalSegment(normalized)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Path traversal rejected: '" + std::string(virtualPath) + "'",
+            duct::ErrorSubsystem::IO);
     }
 
     // Find all matching mounts
@@ -431,14 +416,8 @@ auto VFS::Exists(std::string_view virtualPath) const -> bool {
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     // Reject ".." path traversal
-    {
-        std::istringstream segStream(normalized);
-        std::string segment;
-        while (std::getline(segStream, segment, '/')) {
-            if (segment == "..") {
-                return false;
-            }
-        }
+    if (ContainsTraversalSegment(normalized)) {
+        return false;
     }
 
     auto matchingMounts = FindMatchingMounts(normalized);

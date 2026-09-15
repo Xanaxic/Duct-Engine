@@ -110,6 +110,15 @@ RecordMeshArtifact(duct::asset_database::AssetDatabase& database, duct::core::As
 
 } // namespace
 
+TEST(AssetDatabase, ReservedWindowsDeviceNamesAreRecognizedLexically) {
+    using duct::asset_database::IsReservedWindowsDeviceName;
+    for (const auto* name : {"CON", "con", "nul.txt", "COM1", "lpt9", "AUX", "CONIN$", "CONOUT$"})
+        EXPECT_TRUE(IsReservedWindowsDeviceName(name)) << name;
+    EXPECT_TRUE(IsReservedWindowsDeviceName("COM\xC2\xB9"));
+    for (const auto* name : {"CONS", "COM", "COM10", "LPT", "MYCON", "..foo", ""})
+        EXPECT_FALSE(IsReservedWindowsDeviceName(name)) << name;
+}
+
 TEST(AssetDatabase, IdentityIndexScansTheProjectOncePerBuild) {
     auto tempDir = MakeTempDir("identity_index_once");
     ASSERT_TRUE(tempDir.has_value());

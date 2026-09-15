@@ -127,13 +127,11 @@ namespace {
                                  "CreateProjectFromTemplate: invalid " + std::string(label),
                                  ErrorSubsystem::Editor);
     }
-    for (const auto& component : relative) {
-        if (component == "..") {
-            return Result<void>::Err(ErrorCode::InvalidPath,
-                                     "CreateProjectFromTemplate: " + std::string(label) +
-                                         " escapes project root",
-                                     ErrorSubsystem::Editor);
-        }
+    if (io::ContainsParentTraversal(relative)) {
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "CreateProjectFromTemplate: " + std::string(label) +
+                                     " escapes project root",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }

@@ -8,6 +8,7 @@
 #include "engine/core/io/vfs.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,17 +24,20 @@ struct ResolvedDefaultScenePath {
 };
 
 // Read an environment variable, returning an empty optional when unset/empty.
-// Uses _dupenv_s on MSVC (std::getenv trips the C4996 deprecation, which is a
-// build error under warnings-as-errors) and std::getenv elsewhere.
+// MSVC reads wide text: narrow std::getenv trips the C4996 deprecation (a build error under
+// warnings-as-errors) and converts through the active code page, which mangles non-ASCII values
+// such as a Unicode user profile path in %APPDATA%. Variable names here are ASCII and are widened
+// for the wide CRT call; other platforms read native bytes.
 [[nodiscard]] auto EnvVar(const char* name) -> std::optional<std::filesystem::path> {
-#if defined(_MSC_VER)
-    char* buffer = nullptr;
+#if defined(_MSC_VER) && defined(_WIN32)
+    const std::wstring wideName(name, name + std::strlen(name));
+    wchar_t* buffer = nullptr;
     std::size_t size = 0;
-    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
+    if (_wdupenv_s(&buffer, &size, wideName.c_str()) != 0 || buffer == nullptr) {
         return std::nullopt;
     }
     std::optional<std::filesystem::path> result;
-    if (buffer[0] != '\0') {
+    if (buffer[0] != L'\0') {
         result = std::filesystem::path{buffer};
     }
     std::free(buffer);

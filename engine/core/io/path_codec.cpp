@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
@@ -91,6 +92,24 @@ namespace {
 }
 
 } // namespace
+
+auto IsPathContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
+    const auto relative = path.lexically_relative(root);
+    return !relative.empty() && !relative.is_absolute() &&
+           std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+}
+
+auto IsPathStrictlyContained(const std::filesystem::path& root, const std::filesystem::path& path)
+    -> bool {
+    const auto relative = path.lexically_relative(root);
+    return !relative.empty() && !relative.is_absolute() &&
+           std::ranges::none_of(relative,
+                                [](const auto& part) { return part == ".." || part == "."; });
+}
+
+auto ContainsParentTraversal(const std::filesystem::path& path) -> bool {
+    return std::ranges::any_of(path, [](const auto& part) { return part == ".."; });
+}
 
 auto PathFromUtf8(std::string_view utf8Path) -> Result<std::filesystem::path> {
     if (!IsValidUtf8(utf8Path)) {

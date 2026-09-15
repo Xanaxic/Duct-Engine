@@ -23,12 +23,6 @@
 namespace duct::asset_database {
 namespace {
 
-bool IsContained(const std::filesystem::path& root, const std::filesystem::path& path) {
-    const auto relative = path.lexically_relative(root);
-    return !relative.empty() && !relative.is_absolute() &&
-           std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
-}
-
 [[nodiscard]] auto MaterialNameFromFingerprint(std::string_view fingerprint) -> std::string {
     const auto first = fingerprint.find(':');
     if (first == std::string_view::npos) {
@@ -110,7 +104,7 @@ auto PathExists(const std::filesystem::path& path) -> Result<bool> {
 // Reject link traversal, including links in parents, before reading project-owned metadata.
 auto ValidateContainedPath(const std::filesystem::path& root, const std::filesystem::path& path)
     -> Result<void> {
-    if (!IsContained(root, path)) {
+    if (!io::IsPathContained(root, path)) {
         return Result<void>::Err(ErrorCode::InvalidPath, "Asset path escapes project root",
                                  ErrorSubsystem::Tooling);
     }
@@ -128,7 +122,7 @@ auto ValidateContainedPath(const std::filesystem::path& root, const std::filesys
                                      ErrorSubsystem::Tooling);
         }
         const auto canonical = std::filesystem::weakly_canonical(current, ec);
-        if (ec || !IsContained(root, canonical)) {
+        if (ec || !io::IsPathContained(root, canonical)) {
             return Result<void>::Err(ErrorCode::InvalidPath,
                                      "Asset path resolves outside project root",
                                      ErrorSubsystem::Tooling);
@@ -214,7 +208,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
         return Result<Catalog>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
     }
     catalog.contentRoot = std::filesystem::canonical(query.contentRoot, ec);
-    if (ec || !IsContained(catalog.projectRoot, catalog.contentRoot)) {
+    if (ec || !io::IsPathContained(catalog.projectRoot, catalog.contentRoot)) {
         return Result<Catalog>::Err(ErrorCode::InvalidPath,
                                     "Content directory must be inside the project",
                                     ErrorSubsystem::Tooling);
@@ -243,7 +237,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                                         ErrorSubsystem::Tooling);
         }
         const bool inContent =
-            IsContained(catalog.contentRoot, path) && path != catalog.contentRoot;
+            io::IsPathContained(catalog.contentRoot, path) && path != catalog.contentRoot;
         if (std::filesystem::is_directory(status)) {
             if (path == catalog.projectRoot / ".git" || path == catalog.projectRoot / ".duct") {
                 it.disable_recursion_pending();

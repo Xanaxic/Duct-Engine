@@ -283,6 +283,23 @@ TEST_F(ProjectAssetQueryTest, ContentRootEscapeIsRejected) {
     EXPECT_EQ(read.GetError().Code(), ErrorCode::InvalidPath);
 }
 
+TEST_F(ProjectAssetQueryTest, SymlinkedDirectoryEscapeIsRejected) {
+    auto outside = tests::TempDir::Create("asset_catalog_outside").Unwrap();
+    {
+        std::ofstream stream(outside.Subpath("secret.gltf"), std::ios::binary);
+        stream << "outside";
+    }
+    std::error_code ec;
+    std::filesystem::create_directory_symlink(outside.Path(), query.contentRoot / "linked", ec);
+    if (ec) {
+        GTEST_SKIP() << "Directory symlink creation is unavailable on this platform: "
+                     << ec.message();
+    }
+    auto read = Read();
+    ASSERT_TRUE(read.IsErr());
+    EXPECT_EQ(read.GetError().Code(), ErrorCode::InvalidPath);
+}
+
 TEST_F(ProjectAssetQueryTest, MissingArtifactRetainsRecordedVersion) {
     Write("box.gltf");
     auto database = CreateDatabase(query.projectRoot);

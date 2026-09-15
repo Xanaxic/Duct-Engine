@@ -44,3 +44,27 @@ TEST(PathCodec, LongPathTextIsNeverTruncated) {
     EXPECT_EQ(encoded.Unwrap(), source);
     EXPECT_GT(encoded.Unwrap().size(), 260U);
 }
+
+TEST(PathCodec, ContainmentIsLexicalAndIncludesTheRootItself) {
+    EXPECT_TRUE(duct::io::IsPathContained("root", "root/child"));
+    EXPECT_TRUE(duct::io::IsPathContained("root", "root"));
+    EXPECT_FALSE(duct::io::IsPathContained("root", "other"));
+    EXPECT_FALSE(duct::io::IsPathContained("root", "root/../other"));
+    EXPECT_FALSE(duct::io::IsPathContained("root/a", "root"));
+    EXPECT_FALSE(duct::io::IsPathContained("root", "root/child/../../other"));
+}
+
+TEST(PathCodec, StrictContainmentRejectsTheRootAndLiteralDotComponents) {
+    EXPECT_TRUE(duct::io::IsPathStrictlyContained("root", "root/child"));
+    EXPECT_FALSE(duct::io::IsPathStrictlyContained("root", "root"));
+    EXPECT_FALSE(duct::io::IsPathStrictlyContained("root", "root/./child"));
+    EXPECT_FALSE(duct::io::IsPathStrictlyContained("root", "root/../root/child"));
+}
+
+TEST(PathCodec, ParentTraversalMatchesWholeComponentsOnly) {
+    EXPECT_TRUE(duct::io::ContainsParentTraversal("a/../b"));
+    EXPECT_TRUE(duct::io::ContainsParentTraversal(".."));
+    EXPECT_FALSE(duct::io::ContainsParentTraversal("a/b"));
+    EXPECT_FALSE(duct::io::ContainsParentTraversal("..foo"));
+    EXPECT_FALSE(duct::io::ContainsParentTraversal("."));
+}

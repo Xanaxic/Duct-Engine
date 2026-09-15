@@ -5,9 +5,12 @@
 #include "engine/core/io/vfs.h"
 #include "tests/shared/temp_dir.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <optional>
+#include <string>
 
 namespace {
 
@@ -177,3 +180,48 @@ TEST(EditorProjectPaths, MissingProjectMountReturnsError) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }
+
+#if defined(_WIN32)
+TEST(EditorProjectPaths, ResolvesUnicodeUserConfigBaseFromEnvironment) {
+    auto temp = duct::tests::TempDir::Create("editor_project_paths_unicode_env").Unwrap();
+    const auto base = temp.Path() / std::filesystem::path{L"用户🚀"};
+    ASSERT_TRUE(std::filesystem::create_directory(base));
+
+    wchar_t* previous = nullptr;
+    std::size_t previousSize = 0;
+    const bool hadPrevious =
+        _wdupenv_s(&previous, &previousSize, L"APPDATA") == 0 && previous != nullptr;
+    const std::wstring previousValue = hadPrevious ? std::wstring{previous} : std::wstring{};
+    std::free(previous);
+
+    ASSERT_EQ(_wputenv_s(L"APPDATA", base.c_str()), 0);
+    auto result = duct::editor::ResolveSettingsPath();
+    ASSERT_EQ(_wputenv_s(L"APPDATA", previousValue.c_str()), 0);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().lexically_relative(base),
+              std::filesystem::path("Duct/Editor/editor_settings.toml"));
+}
+#else
+TEST(EditorProjectPaths, ResolvesUnicodeUserConfigBaseFromEnvironment) {
+    auto temp = duct::tests::TempDir::Create("editor_project_paths_unicode_env").Unwrap();
+    const auto base = temp.Path() / std::filesystem::path{u8"用户🚀"};
+    ASSERT_TRUE(std::filesystem::create_directory(base));
+
+    const char* previous = std::getenv("XDG_CONFIG_HOME");
+    const std::optional<std::string> previousValue =
+        previous == nullptr ? std::nullopt : std::optional<std::string>{previous};
+
+    ASSERT_EQ(setenv("XDG_CONFIG_HOME", base.c_str(), 1), 0);
+    auto result = duct::editor::ResolveSettingsPath();
+    if (previousValue.has_value()) {
+        EXPECT_EQ(setenv("XDG_CONFIG_HOME", previousValue->c_str(), 1), 0);
+    } else {
+        EXPECT_EQ(unsetenv("XDG_CONFIG_HOME"), 0);
+    }
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().lexically_relative(base),
+              std::filesystem::path("Duct/Editor/editor_settings.toml"));
+}
+#endif

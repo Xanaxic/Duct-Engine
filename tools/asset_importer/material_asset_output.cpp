@@ -1,5 +1,6 @@
 #include "tools/asset_importer/material_asset_output.h"
 
+#include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -163,10 +164,6 @@ constexpr std::array kTextureRoles{
         }
     }
     return false;
-}
-
-[[nodiscard]] auto ContainsParentTraversal(const std::filesystem::path& path) -> bool {
-    return std::any_of(path.begin(), path.end(), [](const auto& part) { return part == ".."; });
 }
 
 [[nodiscard]] auto PathStartsWith(const std::filesystem::path& path,
@@ -399,7 +396,7 @@ auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::
     std::string decoded = std::move(decodedResult).Unwrap();
 
     std::filesystem::path decodedPath(decoded);
-    if (ContainsParentTraversal(decodedPath)) {
+    if (io::ContainsParentTraversal(decodedPath)) {
         return Result<std::filesystem::path>::Err(ErrorCode::InvalidData,
                                                   "Path traversal detected in texture URI: " + uri,
                                                   duct::ErrorSubsystem::Tooling);

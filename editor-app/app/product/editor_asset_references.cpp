@@ -23,20 +23,14 @@
 namespace duct::editor {
 namespace {
 
-auto IsContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
-    const auto relative = path.lexically_relative(root);
-    return !relative.empty() && !relative.is_absolute() &&
-           std::ranges::none_of(relative,
-                                [](const auto& part) { return part == ".." || part == "."; });
-}
 auto InDeletionSet(const std::filesystem::path& path, const std::filesystem::path& source,
                    std::span<const std::filesystem::path> deletionSet) -> bool {
     if (path == source || path == asset_database::SourceMetaPathFor(source) ||
-        IsContained(source, path))
+        io::IsPathStrictlyContained(source, path))
         return true;
     return std::ranges::any_of(deletionSet, [&](const auto& root) {
         return path == root || path == asset_database::SourceMetaPathFor(root) ||
-               IsContained(root, path);
+               io::IsPathStrictlyContained(root, path);
     });
 }
 auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
@@ -219,10 +213,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         const bool metadata = extension == ".ductmeta";
         const bool manifest = extension == ".ductmanifest";
         const bool material = extension == ".ductmat";
-        const auto relative = path.lexically_relative(content);
-        const bool inContent =
-            !relative.empty() && !relative.is_absolute() &&
-            std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+        const bool inContent = io::IsPathContained(content, path);
         if (!sceneFile && !gltf && !metadata && !manifest && !material) {
             constexpr std::array leaves{".bin", ".png", ".jpg",      ".jpeg",    ".tga",    ".bmp",
                                         ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};

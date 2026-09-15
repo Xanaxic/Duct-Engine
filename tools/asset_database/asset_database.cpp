@@ -33,6 +33,45 @@
 
 namespace duct::asset_database {
 
+auto IsReservedWindowsDeviceName(std::string_view component) -> bool {
+    const auto dot = component.find('.');
+    auto stem = std::string(component.substr(0, dot));
+    std::ranges::transform(stem, stem.begin(), [](unsigned char value) {
+        return static_cast<char>(value >= 'a' && value <= 'z' ? value - 'a' + 'A' : value);
+    });
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" ||
+        stem == "CONOUT$") {
+        return true;
+    }
+    if (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+        stem[3] >= '1' && stem[3] <= '9') {
+        return true;
+    }
+    return (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+           (stem.substr(3) == "\xC2\xB9" || stem.substr(3) == "\xC2\xB2" ||
+            stem.substr(3) == "\xC2\xB3");
+}
+
+auto ComparePathTextHostCase(const std::filesystem::path& left, const std::filesystem::path& right)
+    -> int {
+#if defined(_WIN32)
+    const auto leftText = left.generic_wstring();
+    const auto rightText = right.generic_wstring();
+    const int comparison =
+        CompareStringOrdinal(leftText.c_str(), static_cast<int>(leftText.size()), rightText.c_str(),
+                             static_cast<int>(rightText.size()), TRUE);
+    if (comparison == CSTR_LESS_THAN) {
+        return -1;
+    }
+    if (comparison == CSTR_GREATER_THAN) {
+        return 1;
+    }
+    return 0;
+#else
+    return left.compare(right);
+#endif
+}
+
 auto ValidateContentName(std::string_view name) -> Result<void> {
     const auto invalid = [](std::string message) {
         return Result<void>::Err(ErrorCode::InvalidPath, std::move(message),
@@ -45,17 +84,7 @@ auto ValidateContentName(std::string_view name) -> Result<void> {
     if (name.find_first_of("/\\<>:\"|?*") != std::string_view::npos ||
         std::ranges::any_of(name, [](unsigned char value) { return value < 32; }))
         return invalid("Content name contains a reserved character");
-    auto stem = std::string(name.substr(0, name.find('.')));
-    std::ranges::transform(stem, stem.begin(), [](unsigned char value) {
-        return static_cast<char>(value >= 'a' && value <= 'z' ? value - 'a' + 'A' : value);
-    });
-    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" ||
-        stem == "CONOUT$" ||
-        (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
-         stem[3] >= '1' && stem[3] <= '9') ||
-        ((stem.starts_with("COM") || stem.starts_with("LPT")) &&
-         (stem.substr(3) == "\xC2\xB9" || stem.substr(3) == "\xC2\xB2" ||
-          stem.substr(3) == "\xC2\xB3")))
+    if (IsReservedWindowsDeviceName(name.substr(0, name.find('.'))))
         return invalid("Content name is reserved by the filesystem");
     return Result<void>::Ok();
 }
@@ -65,15 +94,7 @@ auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool 
     auto rightPath = io::PathFromUtf8(right);
     if (leftPath.IsErr() || rightPath.IsErr())
         return left == right;
-#if defined(_WIN32)
-    const auto leftText = leftPath.Unwrap().native();
-    const auto rightText = rightPath.Unwrap().native();
-    return CompareStringOrdinal(leftText.c_str(), static_cast<int>(leftText.size()),
-                                rightText.c_str(), static_cast<int>(rightText.size()),
-                                TRUE) == CSTR_EQUAL;
-#else
-    return leftPath.Unwrap() == rightPath.Unwrap();
-#endif
+    return ComparePathTextHostCase(leftPath.Unwrap(), rightPath.Unwrap()) == 0;
 }
 
 namespace {

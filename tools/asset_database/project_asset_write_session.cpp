@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -43,15 +42,7 @@ constexpr std::string_view kJournalName = ".duct/asset-transaction.json";
 
 struct ProjectPathLess {
     bool operator()(const std::filesystem::path& left, const std::filesystem::path& right) const {
-#if defined(_WIN32)
-        const auto leftText = left.generic_wstring();
-        const auto rightText = right.generic_wstring();
-        return CompareStringOrdinal(leftText.c_str(), static_cast<int>(leftText.size()),
-                                    rightText.c_str(), static_cast<int>(rightText.size()),
-                                    TRUE) == CSTR_LESS_THAN;
-#else
-        return left < right;
-#endif
+        return ComparePathTextHostCase(left, right) < 0;
     }
 };
 
@@ -83,14 +74,9 @@ auto ContainedPath(const std::filesystem::path& root, const std::filesystem::pat
     for (const auto& part : relative) {
 #if defined(_WIN32)
         const auto& component = part.native();
-        auto device = component.substr(0, component.find(L'.'));
-        std::ranges::transform(device, device.begin(), [](wchar_t c) { return std::towupper(c); });
+        const auto componentText = io::PathToUtf8(part);
         const bool reserved =
-            device == L"CON" || device == L"PRN" || device == L"AUX" || device == L"NUL" ||
-            device == L"CONIN$" || device == L"CONOUT$" ||
-            (device.size() == 4 && (device.starts_with(L"COM") || device.starts_with(L"LPT")) &&
-             ((device[3] >= L'1' && device[3] <= L'9') || device[3] == L'\u00b9' ||
-              device[3] == L'\u00b2' || device[3] == L'\u00b3'));
+            componentText.IsErr() || IsReservedWindowsDeviceName(componentText.Unwrap());
         if (component.empty() || component.back() == L'.' || component.back() == L' ' ||
             component.find_first_of(L":<>\"|?*") != std::wstring::npos ||
             std::ranges::any_of(component, [](wchar_t c) { return c < 32; }) ||

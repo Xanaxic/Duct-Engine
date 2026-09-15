@@ -26,6 +26,16 @@ namespace duct::asset_database {
 /// True when two UTF-8 content names collide under the host filesystem's case rules.
 [[nodiscard]] auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool;
 
+/// True when one UTF-8 path component (text before the first '.') names a Windows reserved device.
+/// Lexical and host-independent, so content stays portable when a project is edited on POSIX.
+[[nodiscard]] auto IsReservedWindowsDeviceName(std::string_view component) -> bool;
+
+/// Compare two native path texts under the host filesystem's case rules: Windows compares generic
+/// path text ordinally and case-insensitively; other platforms compare path elements byte-wise.
+/// Negative, zero, or positive; the filesystem is not consulted.
+[[nodiscard]] auto ComparePathTextHostCase(const std::filesystem::path& left,
+                                           const std::filesystem::path& right) -> int;
+
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 2;
 inline constexpr std::string_view kAssetDatabaseDirectoryName = ".duct";

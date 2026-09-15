@@ -38,12 +38,6 @@ namespace {
                                 const std::filesystem::path& right) noexcept -> bool {
     return left.filename().native() == right.filename().native();
 }
-auto IsContained(const std::filesystem::path& root, const std::filesystem::path& path) -> bool {
-    const auto relative = path.lexically_relative(root);
-    return !relative.empty() && !relative.is_absolute() &&
-           std::ranges::none_of(relative,
-                                [](const auto& part) { return part == ".." || part == "."; });
-}
 auto IsSidecarPath(const std::filesystem::path& path) -> bool {
     return path.extension() == ".ductmeta";
 }
@@ -401,8 +395,9 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     const auto source = root / request.sourcePath;
     const auto destination = root / request.destinationPath;
     if (request.sourcePath.is_absolute() || request.destinationPath.is_absolute() ||
-        !IsContained(root, content) || !IsContained(content, source) ||
-        !IsContained(content, destination) || request.expectedSourceId.IsNull() ||
+        !io::IsPathStrictlyContained(root, content) ||
+        !io::IsPathStrictlyContained(content, source) ||
+        !io::IsPathStrictlyContained(content, destination) || request.expectedSourceId.IsNull() ||
         source == destination || source.extension() != destination.extension())
         return Result<CommitOutcome>::Err(
             Error(ErrorCode::InvalidState,
@@ -545,8 +540,9 @@ auto RenameProjectFolder(
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto folder = root / request.folderPath;
     const auto destination = RelocateUnder(folder, folder, folder.parent_path() / namePath);
-    if (!IsContained(root, content) || !IsContained(content, folder) ||
-        !IsContained(content, destination) || folder == content)
+    if (!io::IsPathStrictlyContained(root, content) ||
+        !io::IsPathStrictlyContained(content, folder) ||
+        !io::IsPathStrictlyContained(content, destination) || folder == content)
         return Result<ProjectAssetFolderRenameOutcome>::Err(Error(
             ErrorCode::InvalidPath, "Folder rename cannot target Content root or leave Content",
             ErrorSubsystem::Tooling));
@@ -959,7 +955,8 @@ auto CollectProjectFolderTrash(const ProjectAssetFolderTrashRequest& request,
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto folder = root / request.folderPath;
-    if (!IsContained(root, content) || !IsContained(content, folder) || folder == content)
+    if (!io::IsPathStrictlyContained(root, content) ||
+        !io::IsPathStrictlyContained(content, folder) || folder == content)
         return Result<ProjectAssetFolderTrashPlan>::Err(Error(
             ErrorCode::InvalidPath, "Folder trash cannot target Content root or leave Content",
             ErrorSubsystem::Tooling));
@@ -1118,7 +1115,8 @@ auto TrashProjectFolder(
     }
     for (const auto& archive : prepared) {
         for (const auto& packageFile : archive.packageContentFiles) {
-            if (!IsContained(plan.folder, packageFile) && packageFile != plan.folder)
+            if (!io::IsPathStrictlyContained(plan.folder, packageFile) &&
+                packageFile != plan.folder)
                 continue;
             const auto relative = packageFile.lexically_relative(root);
             if (deleteTargets.contains(relative))
@@ -1178,8 +1176,8 @@ auto TrashProjectAsset(
     const auto content =
         request.contentRoot.is_absolute() ? request.contentRoot : root / request.contentRoot;
     const auto source = root / request.sourcePath;
-    if (request.sourcePath.is_absolute() || !IsContained(root, content) ||
-        !IsContained(content, source))
+    if (request.sourcePath.is_absolute() || !io::IsPathStrictlyContained(root, content) ||
+        !io::IsPathStrictlyContained(content, source))
         return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidPath,
                                                 "Trash source must belong to Content",
                                                 ErrorSubsystem::Tooling));
@@ -1215,7 +1213,8 @@ auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
     DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(record.sourcePath));
     const auto source = root / relative;
     const auto content = contentRoot.is_absolute() ? contentRoot : root / contentRoot;
-    if (!IsContained(root, content) || !IsContained(content, source))
+    if (!io::IsPathStrictlyContained(root, content) ||
+        !io::IsPathStrictlyContained(content, source))
         return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidPath,
                                                 "Restore destination must belong to Content",
                                                 ErrorSubsystem::Tooling));

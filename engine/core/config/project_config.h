@@ -21,6 +21,9 @@ struct Project {
     std::filesystem::path engineConfigPath;
 };
 
+/// Load an existing project manifest. A missing file, a malformed or unsupported document, an
+/// unknown key or section, and a missing required key all return Err; required fields have no
+/// default-filled fallback.
 [[nodiscard]] auto LoadProject(const std::filesystem::path& projectPath) -> Result<Project>;
 [[nodiscard]] auto ParseProjectManifest(std::span<const std::byte> bytes,
                                         const std::filesystem::path& projectPath)

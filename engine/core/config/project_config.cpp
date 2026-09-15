@@ -61,15 +61,6 @@ struct ProjectFields {
     return false;
 }
 
-[[nodiscard]] auto ContainsTraversalSegment(const std::filesystem::path& path) -> bool {
-    for (const auto& part : path) {
-        if (part == "..") {
-            return true;
-        }
-    }
-    return false;
-}
-
 [[nodiscard]] auto ValidateRelativePathText(std::string_view text, std::string_view key)
     -> Result<std::filesystem::path> {
     if (parse::Trim(text).empty()) {
@@ -84,7 +75,7 @@ struct ProjectFields {
             ErrorCode::InvalidPath, std::string(key) + " must be relative to the project",
             duct::ErrorSubsystem::Core);
     }
-    if (ContainsTraversalSegment(path)) {
+    if (io::ContainsParentTraversal(path)) {
         return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath, std::string(key) + " must not contain '..' segments",
             duct::ErrorSubsystem::Core);
@@ -550,7 +541,7 @@ namespace {
                                      " must be relative to the project (got absolute path)",
                                  duct::ErrorSubsystem::Core);
     }
-    if (ContainsTraversalSegment(path)) {
+    if (io::ContainsParentTraversal(path)) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  std::string(key) + " must not contain '..' segments",
                                  duct::ErrorSubsystem::Core);

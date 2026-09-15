@@ -226,6 +226,14 @@ the additive compatibility default `Vulkan`; an unknown or malformed supported v
 `FileCorrupted` and never falls back to another backend. Mapping this Core value to window-surface
 intent and RHI backend selection belongs to Application.
 
+Engine config has four distinct outcomes that must not collapse into one fallback: a missing or
+unopenable file returns the additive defaults with a warning; a malformed supported key or an
+explicitly unsupported value returns `FileCorrupted`; unknown sections and keys are ignored for
+forward compatibility. Its boolean subset is narrower than the CVar bool grammar: `[window]
+resizable` and `high_dpi` accept only literal `true`/`false`, while bool CVars also accept
+`1`/`0`/`yes`/`no`/`on`/`off` case-insensitively. The two input formats keep their own value syntax
+and are not unified.
+
 ## Project Manifest Contract
 
 Core owns the minimal project manifest parser because editor, runtime, and future tools all need the
@@ -236,7 +244,9 @@ key/value format. Version `1` is the only accepted format. The manifest must pro
 `ProjectId`, project name, `content_root`, `default_scene`, and an optional `engine_config`
 relative to the project root. Missing required keys, duplicate keys, unknown keys/sections, absolute
 paths, root-relative paths, traversal, missing content roots, and missing project-owned engine
-configs return `Err`; there is no path-hash identity or generated GUID fallback.
+configs return `Err`; there is no path-hash identity or generated GUID fallback. A missing project
+file, an unsupported version, and a malformed document are also `Err`: project fields are required,
+not default-filled.
 
 `LoadProject(const std::filesystem::path&)` is the authoritative native-path entry. The retained
 `const char*` overload is a UTF-8 compatibility adapter and delegates through `duct::io::PathFromUtf8`;

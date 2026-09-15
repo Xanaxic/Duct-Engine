@@ -5,6 +5,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
@@ -41,12 +42,7 @@ namespace {
     if (relative.empty() || relative.is_absolute()) {
         return true;
     }
-    for (const auto& part : relative) {
-        if (part == "..") {
-            return true;
-        }
-    }
-    return false;
+    return io::ContainsParentTraversal(relative);
 }
 
 [[nodiscard]] auto NextSceneSaveRequestId() -> std::uint64_t {

@@ -175,6 +175,27 @@ TEST_F(ProjectAssetWriteSessionTest, DuplicateTargetsAreRejectedBeforePublicatio
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath("source.glb")));
 }
 
+TEST_F(ProjectAssetWriteSessionTest, SymlinkEscapeCannotPublishOutsideTheProject) {
+    auto outside = duct::tests::TempDir::Create("asset_write_session_outside").Unwrap();
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content")));
+    std::error_code ec;
+    std::filesystem::create_directory_symlink(outside.Path(), directory->Subpath("Content/linked"),
+                                              ec);
+    if (ec) {
+        GTEST_SKIP() << "Directory symlink creation is unavailable on this platform: "
+                     << ec.message();
+    }
+
+    auto acquired = WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
+    const std::array updates{FileUpdate{"Content/linked/escape.glb", Bytes("escape")}};
+    const std::atomic_bool cancelled = false;
+    auto committed = acquired.Unwrap()->Commit(updates, cancelled);
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), ErrorCode::InvalidPath);
+    EXPECT_FALSE(std::filesystem::exists(outside.Path() / "escape.glb"));
+}
+
 TEST_F(ProjectAssetWriteSessionTest, ReopenRecoversAnInterruptedUncommittedWriteSet) {
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
