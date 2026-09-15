@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/product/editor_placement_resource_lease.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/jobs/job_system.h"
@@ -42,6 +43,7 @@ struct MeshPlacementAssets {
     core::AssetId meshId;
     core::AssetId materialId;
     std::string name;
+    PlacementResourceLease lease;
 };
 
 struct ProjectAssetSnapshot {

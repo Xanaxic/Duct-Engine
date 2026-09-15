@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/log/log.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
@@ -26,6 +27,8 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr log::Category kLogCategory{"SceneEditCoordinator"};
 
 [[nodiscard]] auto ToolName(ToolId tool) -> std::string_view {
     switch (tool) {
@@ -282,10 +285,16 @@ auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Res
     const auto entityId = command->EntityId();
     DUCT_TRY(activeDocument_->CommandStack().Execute(std::move(command),
                                                      activeDocument_->CommandContext()));
-    return RequestSelection(SelectionRequest{
-        .source = SelectionSource::Create,
-        .target = entityId,
-    });
+    // The command is committed at this point; selecting the new entity is a follow-up
+    // step and its failure must not rewrite the completed placement as an error.
+    if (auto selected = RequestSelection(SelectionRequest{
+            .source = SelectionSource::Create,
+            .target = entityId,
+        });
+        selected.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, selected.GetError());
+    }
+    return Result<void>::Ok();
 }
 
 auto SceneEditCoordinator::ReconcileSelection() -> Result<void> {

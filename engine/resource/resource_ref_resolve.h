@@ -57,8 +57,10 @@ template <typename T>
         return Result<Handle<T>>::Err(std::move(foundResult).TakeError());
     }
 
-    // Load-fallback: first resolve AddRefs. scene_renderer::FindLoadedResourceRef is
-    // borrow-only and must stay that way.
+    // Load-fallback: only this branch AddRefs. The returned reference is owned by the
+    // caller and must be paired with Unload; cache hits above and FindLoaded-based
+    // resolution are borrows that add no reference. scene_renderer::FindLoadedResourceRef
+    // is borrow-only and must stay that way.
     auto loadResult = resources.Load<T>(path);
     if (!loadResult) {
         return Result<Handle<T>>::Err(std::move(loadResult).TakeError());

@@ -15,6 +15,9 @@
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -689,6 +692,19 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_NE(document, nullptr);
     ASSERT_TRUE(document->CommandStack().Undo(document->CommandContext()).IsOk());
     EXPECT_FALSE(sceneWorld.FindBySceneId(*sceneId));
+    // The entity is gone but the session placement lease still holds the references;
+    // the render borrow path must resolve mesh and material after the delete.
+    resource::Ref<resource::MeshResource> meshBorrow;
+    meshBorrow.assetId = id;
+    auto borrowedMesh =
+        scene_renderer::FindLoadedResourceRef(meshBorrow, resources.assets, resources.resources);
+    ASSERT_TRUE(borrowedMesh.IsOk()) << borrowedMesh.GetError().Message();
+    EXPECT_TRUE(resources.resources.IsValid(borrowedMesh.Unwrap()));
+    resource::Ref<resource::MaterialResource> materialBorrow;
+    materialBorrow.assetId = materialId;
+    auto borrowedMaterial = scene_renderer::FindLoadedResourceRef(materialBorrow, resources.assets,
+                                                                  resources.resources);
+    ASSERT_TRUE(borrowedMaterial.IsOk()) << borrowedMaterial.GetError().Message();
     ASSERT_TRUE(document->CommandStack().Redo(document->CommandContext()).IsOk());
     ASSERT_TRUE(sceneWorld.FindBySceneId(*sceneId));
     ASSERT_TRUE(document->Save().IsOk());
@@ -711,6 +727,124 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_TRUE(domain.BeginFrame(reopenedScene).IsOk());
     EXPECT_TRUE(domain.PlaceAsset(payload, {}).IsErr());
     EXPECT_FALSE(domain.Documents().GetActiveDocument()->IsDirty());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Shutdown();
+}
+
+TEST_F(EditorProjectAssetsTest,
+       RepeatedPlacementHoldsOneSlotAndSessionCloseReleasesPlacementResources) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    assets.Close();
+    project.defaultScene = "Main.ductscene";
+    test_support::BoxResourceHarness resources;
+    ASSERT_TRUE(resources.Initialize().IsOk());
+    ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    resources.Bind(engine);
+    const auto beforeSession = resources.resources.GetLoadedCount();
+    DomainSession domain;
+    auto initialized = domain.Initialize(engine);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    const auto sessionBaseline = resources.resources.GetLoadedCount();
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+    ASSERT_TRUE(domain.PlaceAsset(payload, {1.0F, 0.0F, 0.0F}).IsOk());
+    const auto placedCount = resources.resources.GetLoadedCount();
+    EXPECT_GT(placedCount, sessionBaseline);
+    ASSERT_TRUE(domain.PlaceAsset(payload, {2.0F, 0.0F, 0.0F}).IsOk());
+    EXPECT_EQ(resources.resources.GetLoadedCount(), placedCount);
+    const auto meshPath = std::string(resources.assets.GetPath(id).Unwrap());
+    EXPECT_TRUE(resources.resources.FindLoaded<resource::MeshResource>(meshPath).IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Shutdown();
+    EXPECT_EQ(resources.resources.GetLoadedCount(), beforeSession);
+}
+
+TEST_F(EditorProjectAssetsTest, RepeatedPlacementHoldsASingleReferencePerPlacedResource) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    assets.Close();
+    project.defaultScene = "Main.ductscene";
+    test_support::BoxResourceHarness resources;
+    ASSERT_TRUE(resources.Initialize().IsOk());
+    ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    resources.Bind(engine);
+    DomainSession domain;
+    auto initialized = domain.Initialize(engine);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+    ASSERT_TRUE(domain.PlaceAsset(payload, {1.0F, 0.0F, 0.0F}).IsOk());
+    ASSERT_TRUE(domain.PlaceAsset(payload, {2.0F, 0.0F, 0.0F}).IsOk());
+
+    const auto meshPath = std::string(resources.assets.GetPath(id).Unwrap());
+    auto found = resources.resources.FindLoaded<resource::MeshResource>(meshPath);
+    ASSERT_TRUE(found.IsOk());
+    ASSERT_TRUE(resources.resources.Unload<resource::MeshResource>(found.Unwrap()).IsOk());
+    EXPECT_FALSE(resources.resources.IsValid(found.Unwrap()));
+    EXPECT_TRUE(resources.resources.FindLoaded<resource::MeshResource>(meshPath).IsErr());
+
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Shutdown();
+}
+
+TEST_F(EditorProjectAssetsTest, PlaceMeshFailureReleasesPreparedPlacementReferences) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    assets.Close();
+    project.defaultScene = "Main.ductscene";
+    test_support::BoxResourceHarness resources;
+    ASSERT_TRUE(resources.Initialize().IsOk());
+    ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    resources.Bind(engine);
+    DomainSession domain;
+    auto initialized = domain.Initialize(engine);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    const auto sessionBaseline = resources.resources.GetLoadedCount();
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+
+    domain.EditContext().sceneWorld = nullptr;
+    EXPECT_TRUE(domain.PlaceAsset(payload, {1.0F, 0.0F, 0.0F}).IsErr());
+    EXPECT_EQ(resources.resources.GetLoadedCount(), sessionBaseline);
+
+    domain.EditContext().sceneWorld = &sceneWorld;
     ASSERT_TRUE(domain.EndFrame().IsOk());
     domain.Shutdown();
 }
@@ -763,15 +897,18 @@ TEST_F(EditorProjectAssetsTest, PlacementRejectsMultipleSubmeshesAndMissingArtif
     Complete();
     const auto id = asset_database::LoadSourceMeta(source).Unwrap().assetId;
     resource::Registry resources(vfs);
+    const auto emptyCount = resources.GetLoadedCount();
     const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
     auto placed = assets.PrepareMeshPlacement(payload, resources);
     ASSERT_TRUE(placed.IsErr());
     EXPECT_NE(placed.GetError().Message().find("submesh"), std::string_view::npos);
+    EXPECT_EQ(resources.GetLoadedCount(), emptyCount);
     const auto& records = assets.Snapshot()->catalog.assets;
     const auto root = std::ranges::find_if(records, [&](const auto& r) { return r.assetId == id; });
     ASSERT_NE(root, records.end());
     ASSERT_TRUE(std::filesystem::remove(project.projectRoot / root->artifact->latestOutputPath));
     EXPECT_TRUE(assets.PrepareMeshPlacement(payload, resources).IsErr());
+    EXPECT_EQ(resources.GetLoadedCount(), emptyCount);
 }
 
 TEST_F(EditorProjectAssetsTest, MissingSourceKeepsPublishedRuntimeArtifactAvailableOnReopen) {

@@ -2,7 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/scene_command_support_internal.h"
 
 #include <string>
 #include <utility>
@@ -10,18 +10,6 @@
 namespace duct::editor_documents {
 
 namespace {
-
-[[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx,
-                                     std::string_view commandName) -> Result<scene::World*> {
-    auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
-    if (sceneContext == nullptr) {
-        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
-                                          std::string(commandName) +
-                                              ": expected SceneCommandContext",
-                                          duct::ErrorSubsystem::Editor);
-    }
-    return Result<scene::World*>::Ok(&sceneContext->World());
-}
 
 [[nodiscard]] auto ResolveRoot(scene::World& world, core::SceneEntityId rootId,
                                std::string_view commandName) -> Result<ecs::EntityHandle> {
@@ -50,7 +38,7 @@ auto DeleteEntityCommand::Create(scene::World& world, core::SceneEntityId rootId
 }
 
 auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
-    auto worldResult = ResolveSceneWorld(ctx, "DeleteEntityCommand");
+    auto worldResult = detail::ResolveSceneWorld(ctx, "DeleteEntityCommand");
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
@@ -66,7 +54,7 @@ auto DeleteEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Resul
 }
 
 auto DeleteEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
-    return ResolveSceneWorld(ctx, "DeleteEntityCommand").AndThen([&](auto world) {
+    return detail::ResolveSceneWorld(ctx, "DeleteEntityCommand").AndThen([&](auto world) {
         return world->RestoreSubtree(snapshot_);
     });
 }

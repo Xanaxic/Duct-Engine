@@ -70,11 +70,19 @@ standards:
 接线属 planned；引用内存专题 MEM-07（`docs/plans/memory-observation-plan.md`）与
 industrialization-gap IG-026 的已知缺口，不接进产品、不删除。
 
-当前行为事实（尚未有释放 owner）：`editor-app/app/product/editor_asset_placement.cpp` 放置资产时
-`Load` 得到的引用不释放，相关资源整期驻留 registry。`ResolveRef` 的 load-fallback 同样 AddRef
-且没有对称 Unload。不能在 `PrepareMeshPlacement` 末尾 Unload——Forward 走
-`FindLoadedResourceRef` 借用，卸掉会让下一帧绘制找不到资源。成对释放要挂在会话/场景卸载边界，
-未做之前不要用 `GetLoadedCount()` 当泄漏检测。见总计划 R00.1 未完义务。
+放置引用合同（R09.5）：`PrepareMeshPlacement` 与 `DomainSession::PlaceAsset` 通过
+`editor-app/app/product/editor_placement_resource_lease.h` 的 move-only `PlacementResourceLease`
+持有加载引用。会话内同一 runtime handle 只保留一条引用；重复 `Load` 命中已持有 handle 时立刻
+`Unload` 多余引用。lease 由 `DomainSession::Impl` 持有，随会话/工作台关闭（`Impl` 析构，与
+editorBox 释放并列）和进程退出成对释放；`PrepareMeshPlacement` 早退与 `PlaceMesh` 失败会释放
+本次已 AddRef 的引用。
+场景替换暂不释放：编辑器当前没有"打开场景时加载资源"的路径（`OpenScene`/`SceneBinding` 只解码
+ECS 组件），重开场景依赖常驻资源，Forward 继续走 `FindLoadedResourceRef` 借用，因此不存在场景级
+配对释放；"打开时加载 + 场景级释放"登记为后续缺口（见 Planned Work，指向 R15.3）。
+`GetLoadedCount()` 是活槽数而不是引用总数，只能用于相对基线的槽位回落观察（例如会话关闭后），
+不能当引用计数或泄漏判据。`ResolveRef` 的 load-fallback 仍 AddRef 且 engine 内没有产品 release
+owner，其合同是调用方负责配对 `Unload`；单元测试已为每条 fallback 引用补上对称 `Unload`。
+见总计划 R09.5。
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned
@@ -158,6 +166,9 @@ prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，
 - Promote source asset identity from tool-side artifact database to project-owned asset database.
 - Replace dev manifest mounting with cook/pack bundle mounting for shipping runtime.
 - Add async load ownership, cancellation, dependency plan execution, and residency policy.
+- Add scene-open resource resolution with scene-scoped release: `OpenScene`/`SceneBinding` currently
+  decode ECS components only, so reopened scenes rely on session-resident placement references
+  (R15.3).
 - Add hot reload transactions: failed reload keeps old resource alive and reports the failure.
 - Add resource memory/residency stats after GPU memory and descriptor ownership are implemented.
 

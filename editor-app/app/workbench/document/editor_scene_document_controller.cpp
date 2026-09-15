@@ -220,7 +220,6 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
     ecs::World loadedWorld;
     scene::World loadedSceneWorld{loadedWorld};
     DUCT_TRY_ASSIGN(auto loadReport, desc_.serializer->Load(loadedSceneWorld, bytes.Unwrap()));
-    DUCT_TRY(loadedSceneWorld.RebuildIndices());
 
     auto source = ClassifySceneDocumentPath(*selectedPath, ProjectContentRoot());
     if (source.IsErr()) {
@@ -245,6 +244,8 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
 
     ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());
     desc_.sceneWorld->GetWorld() = std::move(loadedWorld);
+    // Indices built on the temporary wrapper are dropped with it; indices are only
+    // rebuilt here, on the world adopted into the active SceneWorld.
     auto rebuilt = desc_.sceneWorld->RebuildIndices();
     if (rebuilt.IsErr()) {
         desc_.sceneWorld->GetWorld() = std::move(previousWorld);

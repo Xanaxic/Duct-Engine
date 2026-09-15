@@ -9,6 +9,8 @@ add_library(duct_editor_documents STATIC
     reparent_entity_command.h
     reparent_entity_command.cpp
     scene_command_context.h
+    scene_command_support_internal.h
+    scene_command_support_internal.cpp
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp
     set_transform_command.h
@@ -44,6 +46,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     reparent_entity_command.h
     reparent_entity_command.cpp
     scene_command_context.h
+    scene_command_support_internal.h
+    scene_command_support_internal.cpp
     set_trivial_reflected_property_command.h
     set_trivial_reflected_property_command.cpp
     set_transform_command.h

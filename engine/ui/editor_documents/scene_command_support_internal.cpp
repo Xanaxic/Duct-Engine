@@ -1,0 +1,63 @@
+#include "engine/ui/editor_documents/scene_command_support_internal.h"
+
+#include "engine/core/error/error_code.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
+
+#include <string>
+#include <utility>
+
+namespace duct::editor_documents::detail {
+
+auto ResolveSceneWorld(editor_framework::ICommandContext& ctx, std::string_view commandName)
+    -> Result<scene::World*> {
+    auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
+    if (sceneContext == nullptr) {
+        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
+                                          std::string(commandName) +
+                                              ": expected SceneCommandContext",
+                                          duct::ErrorSubsystem::Editor);
+    }
+    return Result<scene::World*>::Ok(&sceneContext->World());
+}
+
+auto RollbackCreatedEntity(scene::World& world, ecs::EntityHandle entity, Error error)
+    -> Result<void> {
+    auto rollback = world.DestroyEntity(entity);
+    if (rollback.IsErr()) {
+        error = std::move(error).WithRelated(std::move(rollback).TakeError());
+    }
+    return Result<void>::Err(std::move(error));
+}
+
+auto RevertCreatedEntity(editor_framework::ICommandContext& ctx, core::SceneEntityId entityId,
+                         std::string_view commandName) -> Result<void> {
+    auto worldResult = ResolveSceneWorld(ctx, commandName);
+    if (worldResult.IsErr()) {
+        return Result<void>::Err(std::move(worldResult).TakeError());
+    }
+    scene::World& world = *worldResult.Unwrap();
+
+    auto entity = world.FindBySceneId(entityId);
+    if (!entity.has_value()) {
+        return Result<void>::Err(ErrorCode::EntityNotFound,
+                                 std::string(commandName) +
+                                     ": created SceneEntityId not found during revert",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (!world.GetChildren(*entity).empty()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 std::string(commandName) +
+                                     ": refusing to revert while the created entity owns children",
+                                 duct::ErrorSubsystem::Editor);
+    }
+
+    auto destroyed = world.DestroyEntity(*entity);
+    if (destroyed.IsErr()) {
+        return duct::PropagateError(std::move(destroyed).TakeError(),
+                                    std::string(commandName) + ": destroy entity");
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace duct::editor_documents::detail

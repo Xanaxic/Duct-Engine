@@ -139,15 +139,15 @@ void LogSceneLoadReport(const scene::LoadReport& report) {
 
 struct DomainSession::Impl {
     ~Impl() {
-        if (resources == nullptr) {
-            return;
+        if (resources != nullptr) {
+            if (resources->IsValid(editorBoxMaterial)) {
+                (void)resources->Unload(editorBoxMaterial);
+            }
+            if (resources->IsValid(editorBoxMesh)) {
+                (void)resources->Unload(editorBoxMesh);
+            }
         }
-        if (resources->IsValid(editorBoxMaterial)) {
-            (void)resources->Unload(editorBoxMaterial);
-        }
-        if (resources->IsValid(editorBoxMesh)) {
-            (void)resources->Unload(editorBoxMesh);
-        }
+        placementLease.Release();
     }
 
     bool initialized = false;
@@ -185,6 +185,7 @@ struct DomainSession::Impl {
     resource::Registry* resources = nullptr;
     resource::Handle<resource::MeshResource> editorBoxMesh{};
     resource::Handle<resource::MaterialResource> editorBoxMaterial{};
+    PlacementResourceLease placementLease{};
     bool navigationCaptured = false;
 };
 
@@ -666,8 +667,13 @@ auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 wor
             ErrorSubsystem::Editor);
     DUCT_TRY_ASSIGN(auto assets,
                     impl_->projectAssets.PrepareMeshPlacement(payload, *impl_->resources));
-    return impl_->sceneEdit->PlaceMesh(
+    auto placed = impl_->sceneEdit->PlaceMesh(
         {worldPosition, assets.meshId, assets.materialId, std::move(assets.name)});
+    if (placed.IsErr()) {
+        return Result<void>::Err(std::move(placed).TakeError());
+    }
+    impl_->placementLease.Adopt(std::move(assets.lease));
+    return Result<void>::Ok();
 }
 
 auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)

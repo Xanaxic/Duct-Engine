@@ -33,16 +33,6 @@ auto EnsureUnknownComponentStore(duct::ecs::World& world) -> UnknownComponentSto
     return world.SetSingleton<UnknownComponentStore>();
 }
 
-auto RequireTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity)
-    -> duct::Result<void> {
-    if (world.TryGetComponent<TransformDirty>(entity) == nullptr) {
-        return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
-                                       "TransformDirty component required",
-                                       duct::ErrorSubsystem::Application);
-    }
-    return duct::Result<void>::Ok();
-}
-
 void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
     children.entities.erase(std::remove(children.entities.begin(), children.entities.end(), child),
                             children.entities.end());
@@ -198,7 +188,9 @@ auto World::SetTransform(duct::ecs::EntityHandle entity, Transform value) -> duc
                                        duct::ErrorSubsystem::Application);
     }
 
-    auto dirtyResult = RequireTransformDirty(*world_, entity);
+    // Validate the full dirty protocol (component + queue singleton) before
+    // writing, so a failed mark never leaves a new Transform value behind.
+    auto dirtyResult = ValidateTransformDirtyTarget(*world_, entity);
     if (dirtyResult.IsErr()) {
         return dirtyResult;
     }
@@ -496,7 +488,10 @@ auto World::SetTag(duct::ecs::EntityHandle entity, std::string tag) -> duct::Res
     if (existing != nullptr) {
         existing->value = tag;
     } else {
-        (void)world_->AddComponent<Tag>(entity, tag);
+        auto added = world_->AddComponent<Tag>(entity, tag);
+        if (added.IsErr()) {
+            return duct::Result<void>::Err(std::move(added).TakeError());
+        }
     }
 
     tagIndex_[tag] = entity;

@@ -127,6 +127,10 @@ TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
     EXPECT_TRUE(!cached.IsNull());
     EXPECT_TRUE(cached == handle);
 
+    auto unloadResult = resources.Unload<duct::resource::RawData>(handle);
+    EXPECT_TRUE(unloadResult.IsOk());
+    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+
     RemoveTempDir(tempDir);
 }
 
@@ -153,6 +157,10 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceViaRegisterLoaded) {
     auto handle = std::move(result).Unwrap();
     EXPECT_TRUE(handle == regHandle);
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
+
+    auto unloadResult = resources.Unload<duct::resource::MeshResource>(regHandle);
+    EXPECT_TRUE(unloadResult.IsOk());
+    EXPECT_TRUE(resources.GetLoadedCount() == 0);
 }
 
 TEST(ResourceRefResolve, ResolveRefRepeatHitsCache) {
@@ -262,6 +270,10 @@ TEST(ResourceRefResolve, ResolveRefCopiedCacheInvalidates) {
     EXPECT_TRUE(!handle2.IsNull());
     EXPECT_TRUE(resources.GetLoadedCount() == 1);
 
+    auto unloadResult2 = resources.Unload<duct::resource::RawData>(handle2);
+    EXPECT_TRUE(unloadResult2.IsOk());
+    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+
     RemoveTempDir(tempDir);
 }
 
@@ -300,6 +312,10 @@ TEST(ResourceRefResolve, ResolveRefStaleCacheReResolves) {
 
     // New generation should differ from old.
     EXPECT_TRUE(h2 != h1);
+
+    auto u2 = resources.Unload<duct::resource::RawData>(h2);
+    EXPECT_TRUE(u2.IsOk());
+    EXPECT_TRUE(resources.GetLoadedCount() == 0);
 
     RemoveTempDir(tempDir);
 }

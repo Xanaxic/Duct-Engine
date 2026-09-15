@@ -244,6 +244,34 @@ TEST(SceneWorld, SetTransformWritesValueAndMarksDirty) {
     ASSERT_TRUE(queue.entities[0] == entity);
 }
 
+TEST(SceneWorld, SetTransformWithoutDirtyQueueFailsWithoutWriting) {
+    ecs::World world;
+    scene::World sceneWorld(world);
+
+    // Replace the ECS world behind the facade with a fresh one that never had
+    // the TransformDirtyQueue singleton established.
+    world = ecs::World{};
+
+    auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::Transform>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::TransformDirty>(entity, scene::TransformDirty{}).IsOk());
+
+    scene::Transform requested;
+    requested.position = duct::math::float3{3.0F, 4.0F, 5.0F};
+
+    auto result = sceneWorld.SetTransform(entity, requested);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::ComponentRequired);
+    EXPECT_EQ(result.GetError().Message(), "TransformDirtyQueue singleton required");
+
+    const auto* stored = world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(stored, nullptr);
+    EXPECT_FLOAT_EQ(stored->position.x, 0.0F);
+    EXPECT_FLOAT_EQ(stored->position.y, 0.0F);
+    EXPECT_FLOAT_EQ(stored->position.z, 0.0F);
+}
+
 TEST(SceneWorld, TransformDirtyApiRejectsInvalidAndIncompleteEntities) {
     ecs::World world;
     scene::World sceneWorld(world);
@@ -466,6 +494,24 @@ TEST(SceneWorld, RebuildIndicesDetectsDuplicates) {
     auto result = sceneWorld.RebuildIndices();
     ASSERT_TRUE(result.IsErr());
     ASSERT_TRUE(result.GetError().Code() == ErrorCode::AlreadyExists);
+}
+
+TEST(SceneWorld, RebuildIndicesDetectsDuplicateSceneEntityIds) {
+    ecs::World world;
+    scene::World sceneWorld(world);
+
+    auto e1 = sceneWorld.CreateEntity().Unwrap();
+    auto e2 = sceneWorld.CreateEntity().Unwrap();
+
+    // Manually mutate SceneId to create a duplicate persistent identity.
+    const auto firstId = sceneWorld.GetSceneId(e1).value();
+    auto& sceneId = world.GetComponent<scene::SceneId>(e2).Unwrap().get();
+    sceneId.value = firstId;
+
+    auto result = sceneWorld.RebuildIndices();
+    ASSERT_TRUE(result.IsErr());
+    ASSERT_TRUE(result.GetError().Code() == ErrorCode::AlreadyExists);
+    EXPECT_EQ(result.GetError().Message(), "Duplicate SceneEntityId in scene");
 }
 
 TEST(SceneWorld, InvalidHandleReturnsError) {

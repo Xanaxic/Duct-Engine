@@ -6,39 +6,13 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_command_context.h"
+#include "engine/ui/editor_documents/scene_command_support_internal.h"
 
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace duct::editor_documents {
-
-namespace {
-
-[[nodiscard]] auto ResolveSceneWorld(editor_framework::ICommandContext& ctx,
-                                     std::string_view commandName) -> Result<scene::World*> {
-    auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);
-    if (sceneContext == nullptr) {
-        return Result<scene::World*>::Err(ErrorCode::ComponentTypeMismatch,
-                                          std::string(commandName) +
-                                              ": expected SceneCommandContext",
-                                          duct::ErrorSubsystem::Editor);
-    }
-    return Result<scene::World*>::Ok(&sceneContext->World());
-}
-
-[[nodiscard]] auto RollbackCreatedEntity(scene::World& world, ecs::EntityHandle entity, Error error)
-    -> Result<void> {
-    auto rollback = world.DestroyEntity(entity);
-    if (rollback.IsErr()) {
-        error = std::move(error).WithRelated(std::move(rollback).TakeError());
-    }
-    return Result<void>::Err(std::move(error));
-}
-
-} // namespace
 
 CreateMeshEntityCommand::CreateMeshEntityCommand(CreateMeshEntityDesc desc)
     : entityId_(desc.entityId), name_(std::move(desc.name)),
@@ -64,7 +38,7 @@ auto CreateMeshEntityCommand::Create(CreateMeshEntityDesc desc)
 }
 
 auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
-    auto worldResult = ResolveSceneWorld(ctx, "CreateMeshEntityCommand");
+    auto worldResult = detail::ResolveSceneWorld(ctx, "CreateMeshEntityCommand");
     if (worldResult.IsErr()) {
         return Result<void>::Err(std::move(worldResult).TakeError());
     }
@@ -80,7 +54,7 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
     if (!name_.empty()) {
         auto named = world.SetName(entity, name_);
         if (named.IsErr()) {
-            return RollbackCreatedEntity(
+            return detail::RollbackCreatedEntity(
                 world, entity,
                 std::move(named).TakeError().WithContext("CreateMeshEntityCommand: set name"));
         }
@@ -88,16 +62,17 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
 
     auto transformed = world.SetTransform(entity, transform_);
     if (transformed.IsErr()) {
-        return RollbackCreatedEntity(world, entity,
-                                     std::move(transformed)
-                                         .TakeError()
-                                         .WithContext("CreateMeshEntityCommand: set transform"));
+        return detail::RollbackCreatedEntity(
+            world, entity,
+            std::move(transformed)
+                .TakeError()
+                .WithContext("CreateMeshEntityCommand: set transform"));
     }
 
     if (parentId_.has_value()) {
         auto parent = world.FindBySceneId(*parentId_);
         if (!parent.has_value()) {
-            return RollbackCreatedEntity(
+            return detail::RollbackCreatedEntity(
                 world, entity,
                 Error(ErrorCode::EntityNotFound,
                       "CreateMeshEntityCommand: parent SceneEntityId not found in SceneWorld",
@@ -105,7 +80,7 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
         }
         auto parented = world.SetParent(entity, *parent);
         if (parented.IsErr()) {
-            return RollbackCreatedEntity(
+            return detail::RollbackCreatedEntity(
                 world, entity,
                 std::move(parented).TakeError().WithContext("CreateMeshEntityCommand: set parent"));
         }
@@ -116,7 +91,7 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
     renderer.materialRef.assetId = materialAssetId_;
     auto added = world.GetWorld().AddComponent<scene::MeshRenderer>(entity, renderer);
     if (added.IsErr()) {
-        return RollbackCreatedEntity(
+        return detail::RollbackCreatedEntity(
             world, entity,
             std::move(added).TakeError().WithContext("CreateMeshEntityCommand: add MeshRenderer"));
     }
@@ -124,32 +99,7 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
 }
 
 auto CreateMeshEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
-    auto worldResult = ResolveSceneWorld(ctx, "CreateMeshEntityCommand");
-    if (worldResult.IsErr()) {
-        return Result<void>::Err(std::move(worldResult).TakeError());
-    }
-    scene::World& world = *worldResult.Unwrap();
-
-    auto entity = world.FindBySceneId(entityId_);
-    if (!entity.has_value()) {
-        return Result<void>::Err(
-            ErrorCode::EntityNotFound,
-            "CreateMeshEntityCommand: created SceneEntityId not found during revert",
-            duct::ErrorSubsystem::Editor);
-    }
-    if (!world.GetChildren(*entity).empty()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "CreateMeshEntityCommand: refusing to revert while the created entity owns children",
-            duct::ErrorSubsystem::Editor);
-    }
-
-    auto destroyed = world.DestroyEntity(*entity);
-    if (destroyed.IsErr()) {
-        return duct::PropagateError(std::move(destroyed).TakeError(),
-                                    "CreateMeshEntityCommand: destroy entity");
-    }
-    return Result<void>::Ok();
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateMeshEntityCommand");
 }
 
 auto CreateMeshEntityCommand::Label() const -> std::string_view {

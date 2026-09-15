@@ -631,6 +631,13 @@ preview/lab 只作为已有控件验证消费者，不复活被删除的 gallery
 
 **验收：**放置后渲染始终能借到资源；关闭场景/工作台后 `GetLoadedCount()` 回落（不得用计数不涨证明配对）；撤销/重做、重复放置/删除不产生悬空借用；编辑器会话内可见行为不变。`ResolveRef` 的测试消费者要么补上对称释放，要么随测试诚实标注借用边界。若用户选择整期驻留作为产品决定，本包改为把合同写明并关闭。
 
+**R09 施工裁定（2026-09-15，负责判断者）：**
+- R09.1：`SetTransform` 改为先验 dirty queue 再写值（失败不落地）；OpenScene 删除建在临时 wrapper 上的无效 `RebuildIndices`（其余重建未证明可减就不减）；`SetTag` 的 `AddComponent` 失败不得写 `tagIndex_`；命令层 `ResolveSceneWorld`/回滚 helper/Revert 序列收敛为同域私有算法；`velocity_integrator`/replication 的直写+标脏保留（刻意的消费者）；`CreateEntityCommand` 保留并标注无产品消费者，不并入。
+- R09.2：RestoreContext 全部保留（回滚材料）；preflight 与提交之间隔 codec 回调，不去重；全局/子树校验与 siblingIndex 三处上界保留并记录；撤销历史"不截断"固化为测试；只做同函数内重复取值的小清理；补 capture 后变更与 restore 失败断言等缺口用例。
+- R09.3：不合 scheduler/jobs、不动数据结构（无测量证据）；补测试缺口（组件 write-write、资源 read-write/read-read、sync 播放成功可见性、帧末 flush、依赖失效 build、重复边去重）；`mainThreadOnly` 无消费与 render 域不聚合 LastError 记录为合同/缺口。
+- R09.4：字段宽度知识归 `serialization` schema；scene 手写 LE 复用 serialization 低层须先证明不扩大 networking 与依赖方向；`EntityHandle` pack/unpack 收敛到 serialization 内部；补 P1 覆盖（内嵌 checksum 破坏、ComponentTypeMismatch、stored-newer-schema、磁盘旧 fixture）；数学只统一 near 下界口径到 `kEpsilon` 并给 `orthoSize` 半高语义注释，其余数值/矩阵约定/精度/NaN 处理不动并记录缺口。
+- R09.5：所有权方向按计划——会话/文档持有放置 lease，释放时机=场景替换、工作台关闭、进程退出；实体删除不释放；先确认"打开既有场景时资源如何加载"是否存在，若不存在则停止 wiring 并回报；无论结果，`PrepareMeshPlacement` 失败路径必须回收已 AddRef 的资源。
+
 <a id="r10"></a>
 ## R10 — Render runtime、FrameGraph 与资源驻留
 
@@ -1045,12 +1052,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R07 已提交（`0bc3c457`）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。本会话 dirty：R08.1 收敛、R08.4 Jobs、ASan/LSan 武器及附带可移植/UB/测试确定性修复、`CMakePresets.json`、本计划与 memory 记录。`origin/main` 为 `abb192ae` |
+| 施工 baseline | HEAD `0b38e68e`；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。R08 全部已提交（`3249f3a9`、`e508fcf1`、`bf0767c5`、`954af546`、`4da9a28c`、`0b38e68e`）。本会话 dirty：R09.1 首批 + R09.5（待提交）。`origin/main` 为 `3249f3a9`，本地领先 5 个提交、未推送 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R08 代码面已完工：R08.1/R08.4 已提交（`3249f3a9`/`e508fcf1`）；R08.2、R08.3 已实现并验证、待提交与用户验收。下一包 R09。门 A/B 不开 |
-| 受保护 dirty | 无其它会话 C++ dirty；importer `FileError` 赋码与 R08.1 同域收敛已合并进本包工作树 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛、R08.4 Jobs、ASan 预设、可移植/UB/测试修复与两份计划记录未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R08.2/R08.3 审查修正后：主树全量构建 764/764 绿；全量 CTest 4159/4160，唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` 目录 ACL 损坏（无提权无法删除，见 C8；替代 basetemp 手工跑 264/264 通过）；5 个 symlink 用例本机 skip、85 个 GPU/Disabled 跳过；定向 path_codec/VFS/time 54/54、asset_database 84/84、importer 16/16；WSL clang ASan+UBSan+LSan 此前已绿；clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
+| 当前施工包 | R09 进行中：R09.1 首批（SetTransform 前置校验/SetTag 不写索引/OpenScene 无效重建/命令层收敛）与 R09.5（放置引用会话 lease + 失败回滚）已实现，全量 CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，见 C8）。R09 剩余：R09.2、R09.4、R09.3 与 R09.1 余项。门 A/B 不开 |
+| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 仅本包 R09.1 首批 + R09.5 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 `0b38e68e` 已提交；R09.1 首批与 R09.5 已实现、待提交；未推送（本地领先 `origin/main` 5 个提交） |
+| C++/CTest/平台/GPU/人工UI | 本轮：主树全量构建 764/764 绿；全量 CTest 4164/4165，唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` 目录 ACL 损坏（无提权无法删除，见 C8；替代 basetemp 手工跑 264/264 通过）；5 个 symlink 用例本机 skip、85 个 GPU/Disabled 跳过；定向 7 目标 86/86、随后 5 目标 96/96、放置组 124/124；WSL clang ASan+UBSan+LSan 此前已绿；clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1330,7 +1337,7 @@ R07.1 | 待验收 | 已提交 `d0fefb88` / 资源获取/借用/释放合同
 删除的维护障碍：`Load`/`RegisterLoaded`（加引用）与 `FindLoaded`（借用）的所有权差异、`loadedCount` 是活槽数而非引用总数、handle `{index, generation}` 的 stale 规则、路径规范化、`Unload` 归零回收语义、两种解析入口（`ResolveRef` load-fallback vs `loaded_mesh_resolver` borrow-only）的并存理由，全部写进 `06-resource.md`；editor 放置资产引用不释放（整期驻留）声明为当前行为事实。
 保留合同：不为接口一致合并 `Load`/`FindLoaded`；不合并两处解析入口（所有权语义不同）；不新增第二资源管理器；不改任何 API 行为。`WriteSourceMeta` 零生产消费者保留（测试消费者真实，属 R07.4 式裁定）。
 验证：文档事实逐条对照源码；改动不涉及代码。
-缺口：放置/`ResolveRef` 无配对 Unload，记入 R00.1 未完义务，不能在放置函数末尾卸。
+缺口：放置/`ResolveRef` 无配对 Unload，记入 R00.1 未完义务，不能在放置函数末尾卸（已由 R09.5 闭合）。
 ```
 
 ```text
@@ -1366,7 +1373,7 @@ R07.4 | 待验收 | 已提交 `d0fefb88` / 未消费设施裁定
 ```
 
 ```text
-R08.1 | 已实现、待提交与用户验收 | 工作树（baseline 1a35b2e7）/ 错误构造 helper 收敛
+R08.1 | 已提交、待用户验收 | `3249f3a9` / 错误构造 helper 收敛
 删除的维护障碍：55 个同形状错误构造 helper（约 1080 个调用点、53 个文件）不再各自固定 ErrorCode/ErrorSubsystem/文案；调用点直接走 core 既有最小入口 `Result<T>::Err(code, message, subsystem)` / `Error(code, message, subsystem)`。engine 批 21 个（platform/startup_presentation/rendering rhi+d3d12+render_core/ui dgui+imgui_backend/application/jobs/tools editor_project），editor-app+tools 批 34 个（含 tools 的 FileError/WriteError/CacheError 等非 trailing 返回风格）。
 保留合同：带额外职责的 helper 未动（native code、上下文字段拼接、异常 what、分类：MakeRenameError/MakePropertyError/MakeWin32Error/MakeHResultError/MakeSdlWindowError/MakeThreadExceptionError/InvalidState(ResourceState)/AttachCleanupError；labs 全部）。错误码、subsystem、文案逐字保留；未新增 core 转发层——用户裁定"收成一个公共入口"即已有 `Result<T>::Err`/`Error`。
 验证：批 1 后全量构建 1344/1344（含 VS 14.51 更新后 --fresh 全量重建）；批 2 的 message-first helper（CacheError）内联参数顺序错误由构建拦截并修复 7 处，复建绿；两次全量 CTest 4140/4140、0 失败；clang-format 22.1.4 与 `git diff --check` 通过。
@@ -1375,7 +1382,7 @@ R08.1 | 已实现、待提交与用户验收 | 工作树（baseline 1a35b2e7）/
 ```
 
 ```text
-R08.4-ASan（用户裁定的内存验证设施）| 已实现、待提交 | CMakePresets.json + WSL 首扫（工作树）
+R08.4-ASan（用户裁定的内存验证设施）| 已提交、待验收 | `3249f3a9` / CMakePresets.json + WSL 首扫
 内容：Windows MSVC ASan 预设 `debug-msvc-vcpkg-ninja-asan` → `build/debug-msvc-asan`（独立树，`/fsanitize=address`、`/Ob0 /Od` 去 `/RTC1`、`/INCREMENTAL:NO`；test preset `debug-msvc-asan` 仿 Linux asan job）；WSL 复用既有树 `~/duct-verification/clang-asan-ubsan` 经 `tools/run_wsl_linux_verification.ps1 -Sanitizer asan-ubsan` 跑 ASan+UBSan+LSan。
 调试信息：仓库全局策略是 Embedded(/Z7)（根 CMakeLists 在 `project()` 前设置），CMake 会剥掉 CXX flags 里的 `/Zi`；ASan 预设改用 `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=ProgramDatabase`，根文件加 `NOT DEFINED` 守卫后该覆盖生效（`build.ninja` 已确认 `-Zi`），默认树仍是 Embedded。
 首扫：Windows 8 目标 201/201 通过、无地址错误（带 `/Zi` 复验）；冒烟确证 ASan 生效。
@@ -1385,7 +1392,7 @@ WSL 首扫：build 714/714，shader 校验/include 边界/audit 全过，integra
 ```
 
 ```text
-R08.4 | 已实现、待提交与用户验收 | HEAD `3249f3a9` + 本轮精修工作树 / JobSystem 失败传播与生命周期
+R08.4 | 已提交、待用户验收 | `e508fcf1` / JobSystem 失败传播与生命周期
 修复：① ProjectAssets Poll 先检查 Wait 失败；② 非本实例线程 `Submit`/`ParallelFor` 拒绝（owner 或正在执行本实例任务的 worker；不用 enki `GetThreadNum()` 当身份）；③ Wait 在锁内取出失败并回收槽，异常对象在锁外销毁。
 保留语义（注释 + `01-core/job-system.md` 写明）：`IsComplete` 只表示任务体结束、消费语义是 Wait；失败槽不自动回收（未观测失败不能静默丢弃）；pinned 失败重复上报只记录；Wait 1ms 轮询、Shutdown 无取消、双 RAII guard 不动。
   验证：失败 counter 在未 Wait 窗口经其它 Submit 触发回收扫描后仍报原失败、旧 generation 不误伤仍在运行的新任务、worker 异常经 Wait 报 `JobExecutionFailed`、未观测失败在 Shutdown 报告、重复 Shutdown 幂等、非 owner 线程 Shutdown 拒绝、未注册线程与跨 JobSystem worker 提交拒绝、提交与 shutdown 交错且至少排空一条已接受子任务、单线程 owner 内联任务未退出时 Shutdown 会等待、单线程非 owner 常规 Submit 拒绝、16 轮单线程 scratch `live=0` 且高水位不涨。本轮精修后补跑 jobs 目标。
@@ -1393,23 +1400,40 @@ R08.4 | 已实现、待提交与用户验收 | HEAD `3249f3a9` + 本轮精修工
 ```
 
 ```text
-R08.2 | 已实现、待提交与用户验收 | 工作树 / IO、路径与配置的边界去重
+R08.2 | 已提交、待用户验收 | `bf0767c5` / IO、路径与配置的边界去重
 删除的维护障碍：三套相对路径 `..` 扫描、两套 IsContained、两套保留名、两套大小写折叠——按语义逐行核对后，通用词法谓词收敛进 `core/io/path_codec`（`ContainsParentTraversal`/`IsPathContained`/`IsPathStrictlyContained`），保留名与 host-case 策略留在写闸门模块 `tools/asset_database`（未扩大 engine 公共面）；`VFS::PathEscapesRoot`、`project_config::PathEscapesRoot`、folder/catalog 各特例因输入空间/规则集不同保留并记录。写路径三条证明链（产品资源根、项目 Content、场景保存）复核后不重开。
 行为修复（隔离说明）：`editor_project_paths.cpp` 的 `%APPDATA%` 改 `_wdupenv_s` + 宽路径构造，消除非 UTF-8 代码页错解；`02-core-foundation.md` 与头注释写明四类配置语义（engine_config 缺失=默认+WARN、project 缺失=Err、非法=Err、unsupported=Err）；bool 接受集不统一（engine.toml 子集 vs cvar），只记录差异。
 验证：新增 7 用例（词法包含/严格包含/父目录、保留名、EnvVar Unicode）；构建 5 库 + 20 测试目标；测试两轮 398/398、180/180；clang-format 与 `git diff --check` 通过。
 缺口：symlink 包含性用例在本机 Access denied（新增 2 与既有 3 同样 skip），只有逻辑层证据；需在有链接权限的环境复跑。
-审查修正（2026-09-15，待提交）：`VFS::ContainsTraversalSegment` 恢复为虚拟路径文本按 `/` 切段（不再经 `std::filesystem::path` 的窄构造，并移除因此多余的 `path_codec.h` include）；写闸门补 UTF-8 上标设备名（`COM¹`）的 Commit 拒绝，用例经 `io::PathFromUtf8` 构造、不依赖活动代码页；path_codec 补前缀碰撞/字面大小写/UTF-8/drive/UNC/分隔符边界用例；`FixedStepAccumulator` 补 1001 Hz clamp 用例。同批修掉审查暴露的环境敏感混用：`project_asset_catalog` 用已 canonical 的 contentRoot 校验、importer 对绝对 input/output 做 weakly_canonical、共享 `TempDir` 返回 canonical 路径（8.3 短名 `%TEMP%` 下原先 24+87 个用例误报路径逃逸）。
+审查修正（2026-09-15，`4da9a28c`）：`VFS::ContainsTraversalSegment` 恢复为虚拟路径文本按 `/` 切段（不再经 `std::filesystem::path` 的窄构造，并移除因此多余的 `path_codec.h` include）；写闸门补 UTF-8 上标设备名（`COM¹`）的 Commit 拒绝，用例经 `io::PathFromUtf8` 构造、不依赖活动代码页；path_codec 补前缀碰撞/字面大小写/UTF-8/drive/UNC/分隔符边界用例；`FixedStepAccumulator` 补 1001 Hz clamp 用例。同批修掉审查暴露的环境敏感混用：`project_asset_catalog` 用已 canonical 的 contentRoot 校验、importer 对绝对 input/output 做 weakly_canonical、共享 `TempDir` 返回 canonical 路径（8.3 短名 `%TEMP%` 下原先 24+87 个用例误报路径逃逸）。
 ```
 
 ```text
-R08.2-审查修正 | 已实现、待提交 | 工作树（HEAD `954af546`）/ VFS 虚拟路径与工具路径包含性
+R08.2-审查修正 | 已提交、待验收 | `4da9a28c` / VFS 虚拟路径与工具路径包含性
 删除的维护障碍：VFS 的 `..` 判断不再绕回 `std::filesystem::path`；catalog/importer 的 canonical 与 raw 拼写混用不再把合法路径判成逃逸（8.3 短名环境可复现）。
 验证：全量构建 764/764；全量 CTest 4159/4160（唯一失败见 C8）；定向 path_codec/VFS/time 54/54、asset_database 84/84、importer 16/16；clang-format 与 diff check 通过。
 缺口：symlink 用例仍需有链接权限环境复跑。
 ```
 
 ```text
-R08.3 | 已实现、待提交与用户验收 | 工作树 / 日志、时间、内存与反射复核
+R09.1-首批 | 已实现、待提交与用户验收 | 工作树（HEAD `0b38e68e`）/ Scene 写协议与命令收敛
+修复：`SetTransform` 改为先验 `ValidateTransformDirtyTarget`（组件+queue 单例）再写值，单例缺失不再留下已改 Transform；`SetTag` 的 `AddComponent` 失败返回 Err 且不写 `tagIndex_`；OpenScene 删除建在即将丢弃的临时 wrapper 上的无效 `RebuildIndices`（其余重建保留，未证明可减不擅自减）；editor_documents 新增私有 `scene_command_support_internal.{h,cpp}`（`editor_documents::detail`），4 份 `ResolveSceneWorld`、2 份 `RollbackCreatedEntity`、2 份同形 Revert 序列合一，错误码/文案逐字不变；`CreateEntityCommand` 保留并标注无产品消费者（仅测试构造）。
+验证：定向 7 目标 86/86；随后 5 目标 96/96；放置组 124/124；全量构建 764/764（本轮全量）；全量 CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，C8）；clang-format 10 文件与 `git diff --check` 通过。
+缺口：`SetTag` 失败分支与 `scene::World` 的"无单例世界"只能靠替换 ECS registry 构造，缺最小 fault-injection 接缝；`ClearParent` 弱校验与 `IsAncestor` 已有环时 fail-open 保留为记录项（本轮未动）。
+```
+
+```text
+R09.5 | 已实现、待提交与用户验收 | 工作树（HEAD `0b38e68e`）/ 放置引用 lease 与失败回滚
+关键事实：打开既有场景没有资源加载路径（`LoadPlan` 无 editor 消费者），重开场景能渲染依赖放置期的常驻引用——因此按 R09 裁定**不做"场景替换即释放"**。
+实现：新增 move-only `PlacementResourceLease`（`editor-app/app/product/editor_placement_resource_lease.{h,cpp}`，只依赖 `engine/resource`），同 handle 只持一条引用（重复 Load 的多余引用立即 Unload）；`DomainSession::Impl` 持有会话 lease，`~Impl` 与 editorBox 释放并列；`PrepareMeshPlacement` 所有失败路径由局部 lease 析构回收（mesh/material/每个贴图 handle 不再丢弃）；`DomainSession::PlaceAsset` 失败不 Adopt；`MeshPlacementAssets` 携带 move-only lease（4 处测试编译点同步）。
+合同：`06-resource.md` 写明放置引用归属/释放时机（会话、工作台关闭、进程退出）、`GetLoadedCount()` 口径、`ResolveRef` 调用方配对责任；"打开场景时加载 + 场景级释放"登记 Planned Work 指向 R15.3。
+验收：放置后渲染始终能借到资源；工作台关闭/进程退出 `GetLoadedCount()` 回落；场景替换保持借用（无打开时加载，R15.3 承接）。
+验证：定向 124/124（含重复放置单引用、会话关闭回落、PlaceMesh 失败基线不变、多子网格/缺 artifact 失败基线不变）；`ResolveRef` 测试补对称 Unload；全量 CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，C8）；格式与 diff check 通过。
+缺口：进程退出释放未单独测试（同一 `~Impl` 链）；`Registry` 无公开引用计数，单引用只能间接证明（`Unload`+`FindLoaded`）；`PlaceMesh` 失败借用可写 `sceneWorld` 测试字段而非专用接缝。
+```
+
+```text
+R08.3 | 已提交、待用户验收 | `954af546` / 日志、时间、内存与反射复核
 结论：tickRate `[1,1000] Hz` 收敛为唯一来源（`core/time/fixed_step_accumulator.h` 常量，config 侧派生整型边界）；config Err 与 accumulator 静默 clamp 的差异按裁定保留（行为不变）。`log_ring_buffer` 标注为测试/bench 设施（产品历史归 `recent_log`）。复核并记录：日志类别无重复注册（补最小重复 Init 用例）、`FrameLifecycle::Diagnostics` 无容量与 OutputLogStore 频道增长归 R15、四类反射注册表用途不同不合并、allocator/GPU 计数产品零调用归 R15、swizzle 生成入口与已提交 `.inl` 逐行一致。
 验证：定向 66/66；构建、clang-format、`git diff --check` 通过。
 缺口：game_loop 无独立运行时测试，tickRate 以数值/顺序等价 + config/time 回归证明，未做真机帧循环。
@@ -1425,9 +1449,8 @@ R08.3 | 已实现、待提交与用户验收 | 工作树 / 日志、时间、内
 | PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
 | Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
-| editor 放置/`ResolveRef` 无配对 Unload | [06-resource.md](../architecture/02-systems/06-resource.md) | `PrepareMeshPlacement` 与 `ResolveRef` load-fallback 会 AddRef，整期驻留。禁止在放置函数末尾 Unload（Forward 是 `FindLoaded` 借用）。释放要挂会话或场景卸载，未做之前不要用 `loadedCount` 当泄漏检测。**已指派 R09.5**：所有权裁定 + 成对释放 |
 
-**已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出。
+**已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出；editor 放置/`ResolveRef` 引用配对（R09.5，[06-resource.md](../architecture/02-systems/06-resource.md)）——放置引用由编辑器会话 lease 持有，会话/工作台关闭与进程退出成对释放；场景替换按裁定保持借用（无打开时加载，R15.3 承接）；`ResolveRef` load-fallback 为调用方配对 `Unload` 合同（单测已配对）。
 
 **纯历史：** 已废弃的全仓命名整改计划已离开 `plans/`；`docs/archive/**`；专题 `plans/evidence/**` 本轮不搬。
 
@@ -1528,6 +1551,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C6 | 360 安全卫士在每次重链后约 30 秒内删除 `duct_test_world.exe`（复现 3 次），全量 CTest 出现 `duct_test_world_NOT_BUILT` 占位失败 | R08.2/R08.3 收尾 | 已解决：用户卸载 360 后 exe 不再被删；最终全量 CTest 4157/4157 通过（含 world 29 例） |
 | C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 预热（先跑一次 `--gtest_list_tests`）或复制运行可解；是否给个别目标加 `DISCOVERY_TIMEOUT` 随 R16/M6 决定 |
 | C8 | 仓库根 `.pytest-managed`（`pytest.ini` 的 basetemp）被写成拒绝访问的 ACL，未提权无法删除/改名，导致 `duct_py_tools_tests` 全部 fixture setup 失败 | R08.2/R08.3 审查修正 | 需在管理员 shell 执行 `takeown /F ".pytest-managed" /A` 后 `rd /S /Q ".pytest-managed"`；本轮用 `--basetemp` 替代目录验证 264/264 通过 |
+| C9 | 场景/registry 测试缺最小故障注入接缝：`SetTag` 的 `AddComponent` 失败、`scene::World` 无单例世界都只能整体替换 registry 模拟；`PlaceMesh` 失败借用可写测试字段 | R09.1/R09.5 | 随 R16/M6 评估加最小 `RemoveSingleton`/faults 接缝；此前失败分支回归只能间接 |
 | C3 | VS 工具集更新（14.50→14.51）使既有构建树 `build.ninja` 指向已删编译器，需 `--fresh` + clean 全量重建 | 2026-09-14 本会话 | 环境事件、已恢复；GPU 树 `build/debug-msvc-ninja-gpu` 同风险，下次 GPU 门启用前需同样处理 |
 
 **D. 已裁定保留（备查，无需动作）**

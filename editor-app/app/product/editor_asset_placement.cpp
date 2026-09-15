@@ -16,6 +16,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                                          resource::Registry& resources)
     -> Result<MeshPlacementAssets> {
     using namespace asset_database;
+    PlacementResourceLease lease(resources);
     if (!CanImport() || !snapshot_ || payload.projectId != project_->id ||
         payload.sessionEpoch != epoch_ || payload.assetId.IsNull())
         return Result<MeshPlacementAssets>::Err(
@@ -93,6 +94,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                       ErrorSubsystem::Editor));
     }
     DUCT_TRY_ASSIGN(auto meshHandle, resources.Load<resource::MeshResource>(meshPath));
+    lease.Hold(meshHandle);
     DUCT_TRY_ASSIGN(auto mesh, resources.Get(meshHandle));
     DUCT_TRY(resource::ValidateMeshAsset(mesh.get()));
     const auto& submeshes = mesh.get().GetAsset().submeshes;
@@ -112,6 +114,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                   ErrorSubsystem::Editor));
     DUCT_TRY_ASSIGN(auto materialPath, registry_->GetPath(material->assetId));
     DUCT_TRY_ASSIGN(auto materialHandle, resources.Load<resource::MaterialResource>(materialPath));
+    lease.Hold(materialHandle);
     DUCT_TRY_ASSIGN(auto materialResource, resources.Get(materialHandle));
     DUCT_TRY(resource::ValidateMaterial(materialResource.get()));
     const auto& value = materialResource.get();
@@ -134,10 +137,11 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
                       ErrorSubsystem::Editor));
         DUCT_TRY_ASSIGN(auto texturePath, registry_->GetPath(maps[index]));
         DUCT_TRY_ASSIGN(auto texture, resources.Load<resource::TextureResource>(texturePath));
-        (void)texture;
+        lease.Hold(texture);
     }
     DUCT_TRY_ASSIGN(auto sourcePath, io::PathFromUtf8(record->sourcePath));
     DUCT_TRY_ASSIGN(auto name, io::PathToGenericUtf8(sourcePath.stem()));
-    return Result<MeshPlacementAssets>::Ok({payload.assetId, material->assetId, std::move(name)});
+    return Result<MeshPlacementAssets>::Ok(
+        {payload.assetId, material->assetId, std::move(name), std::move(lease)});
 }
 } // namespace duct::editor

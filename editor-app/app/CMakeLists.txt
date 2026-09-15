@@ -60,6 +60,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_asset_browser_folder_edit.cpp
     product/editor_asset_references.h
     product/editor_asset_references.cpp
+    product/editor_placement_resource_lease.h
+    product/editor_placement_resource_lease.cpp
     product/editor_asset_placement.cpp
     product/editor_domain_session.h
     product/editor_domain_session.cpp
