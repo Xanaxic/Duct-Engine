@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -100,6 +101,31 @@ void AddScenePass(Graph& graph, ResourceHandle color, ResourceHandle depth) {
     auto depthAttachment =
         builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store);
     ASSERT_TRUE(depthAttachment.IsOk()) << depthAttachment.GetError().Message();
+}
+
+TEST(AnalyticGridOverlay, CreateAndShutdownPairDeviceResources) {
+    MockDevice device;
+    auto shaderLibraryResult = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibraryResult.IsOk()) << shaderLibraryResult.GetError().Message();
+    auto shaderLibrary = std::move(shaderLibraryResult).Unwrap();
+    auto pass = AnalyticGridPass::Create(duct::render_overlays::AnalyticGridPassCreateDesc{
+        .device = &device,
+        .shaderLibrary = &shaderLibrary,
+    });
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+    ASSERT_EQ(device.GetShaderCount(), 2U);
+    ASSERT_EQ(device.GetPipelineCount(), 1U);
+
+    pass.Unwrap()->Shutdown();
+
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetShaderCount());
+         ++index) {
+        EXPECT_TRUE(device.GetShaderDestroyed(index));
+    }
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetPipelineCount());
+         ++index) {
+        EXPECT_TRUE(device.GetPipelineDestroyed(index));
+    }
 }
 
 TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
@@ -196,6 +222,15 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     EXPECT_EQ(depthAttachments[0].storeOp, duct::rhi::StoreOp::None);
 
     pass.Unwrap()->Shutdown();
+
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetPipelineCount());
+         ++index) {
+        EXPECT_TRUE(device.GetPipelineDestroyed(index));
+    }
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetShaderCount());
+         ++index) {
+        EXPECT_TRUE(device.GetShaderDestroyed(index));
+    }
 }
 
 TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {

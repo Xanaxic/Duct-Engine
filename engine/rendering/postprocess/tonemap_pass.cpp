@@ -7,6 +7,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
+#include "engine/rendering/shader_system/shader_types.h"
 
 #include <array>
 #include <string>
@@ -18,17 +19,6 @@ namespace {
 
 [[nodiscard]] auto IsDefinedFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined;
-}
-
-[[nodiscard]] auto ExpectedShaderFormatForBackend(rhi::Backend backend) noexcept
-    -> rhi::ShaderBytecodeFormat {
-    switch (backend) {
-    case rhi::Backend::Vulkan:
-        return rhi::ShaderBytecodeFormat::Spirv;
-    case rhi::Backend::D3D12:
-        return rhi::ShaderBytecodeFormat::Dxil;
-    }
-    return rhi::ShaderBytecodeFormat::Undefined;
 }
 
 [[nodiscard]] auto MakeTonemapShaderDesc(const ShaderBytecodeView& shader,
@@ -46,7 +36,8 @@ namespace {
 [[nodiscard]] auto ValidateTonemapShader(const ShaderBytecodeView& shader,
                                          rhi::ShaderStage expectedStage, rhi::Backend backend,
                                          const char* label) -> Result<rhi::ShaderModuleDesc> {
-    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedShaderFormatForBackend(backend);
+    const rhi::ShaderBytecodeFormat expectedFormat =
+        shader::ExpectedBytecodeFormatForBackend(backend);
     if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<rhi::ShaderModuleDesc>::Err(ErrorCode::InvalidData,
                                                   std::string(label) + ": unsupported RHI backend",

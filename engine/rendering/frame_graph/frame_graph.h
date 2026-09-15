@@ -46,7 +46,9 @@ struct ExecuteContext {
 using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
 // Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
-// after-resource's first use; this record is for debug dump and failure attribution.
+// after-resource's first use; this record is for debug dump and failure attribution. The current
+// physicalize producer resolves the group/ref fields but leaves the pass-index fields at
+// kInvalidPassIndex; consumers use the record's presence, not its indices.
 struct AliasHazard {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     ResourceHandle beforeResource = kInvalidResourceHandle;
@@ -57,10 +59,14 @@ struct AliasHazard {
 };
 
 // A ready-to-emit aliasing barrier produced by the physicalize step. The physicalize step
-// resolves the backing block range and before/after RHI handles; Execute emits one
+// resolves the backing block range and both placed resource refs; Execute emits one
 // ResourceBarrierDesc{kind=Aliasing} per entry whose afterPassIndex matches the pass about to
-// run. beforeRef may be invalid (kind=None) when the slot is fresh (no prior content to alias
-// over). afterRef must always identify exactly one placed Texture or Buffer handle.
+// run. Every entry pairs two placed members of one alias group — `before` is the member whose
+// last use precedes `after`'s first use — so both refs identify exactly one placed Texture or
+// Buffer handle. `before` is never the fresh-slot None case here: the range's first use needs no
+// aliasing barrier because no prior alias exists. (RHI ResourceAliasingBarrierDesc accepts an
+// invalid `before` for a fresh slot per the D3D12/Vulkan barrier contracts; physicalization does
+// not produce that shape.)
 struct AliasBarrier {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     rhi::BackingBlockHandle backingBlock{};
@@ -249,7 +255,9 @@ class Graph {
 
     [[nodiscard]] auto GetCompilePlan() const -> Result<std::reference_wrapper<const CompilePlan>>;
     // Query the compiled graph's live transient-resource demand without exposing alias-plan
-    // internals to frame drivers. Imported/history-only graphs return false.
+    // internals to frame drivers. Demand is measured post-cull, matching the physicalization
+    // planner: resources whose only uses were culled do not count. Imported/history-only graphs
+    // return false.
     [[nodiscard]] auto RequiresTransientPhysicalization() const -> Result<bool>;
     [[nodiscard]] auto GetLastDebugDump() const noexcept -> const DebugDump& {
         return lastDebugDump_;

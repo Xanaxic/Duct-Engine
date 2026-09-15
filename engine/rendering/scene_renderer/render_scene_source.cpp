@@ -45,9 +45,6 @@ namespace {
 }
 
 [[nodiscard]] auto AspectFromExtent(const render::Extent2D& extent) noexcept -> float {
-    if (extent.width == 0 || extent.height == 0) {
-        return 16.0F / 9.0F;
-    }
     return static_cast<float>(extent.width) / static_cast<float>(extent.height);
 }
 

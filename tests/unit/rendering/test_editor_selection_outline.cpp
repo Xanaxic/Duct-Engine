@@ -275,6 +275,31 @@ TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
     pass.Unwrap()->Shutdown();
 }
 
+TEST(EditorSelectionOutline, CreateAndShutdownPairDeviceResources) {
+    duct::tests::rendering::MockDevice device;
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
+    auto pass = duct::render_overlays::EditorSelectionOutlinePass::Create(
+        {.device = &device, .shaderLibrary = &shaderLibrary.Unwrap()});
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+    ASSERT_EQ(device.GetShaderCount(), 2U);
+    ASSERT_EQ(device.GetPipelineCount(), 1U);
+
+    pass.Unwrap()->Shutdown();
+
+    EXPECT_TRUE(device.GetSamplerDestroyed(1));
+    EXPECT_TRUE(device.GetLayoutDestroyed(1));
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetShaderCount());
+         ++index) {
+        EXPECT_TRUE(device.GetShaderDestroyed(index));
+    }
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetPipelineCount());
+         ++index) {
+        EXPECT_TRUE(device.GetPipelineDestroyed(index));
+    }
+    EXPECT_EQ(device.GetAllocateBindGroupCount(), 0U);
+}
+
 TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::tests::rendering::MockDevice device;
     auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
@@ -377,6 +402,18 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     auto executed = graph.Execute(device, commandList, physicalization.Unwrap());
     ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
     pass.Unwrap()->Shutdown();
+
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetShaderCount());
+         ++index) {
+        EXPECT_TRUE(device.GetShaderDestroyed(index));
+    }
+    for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetPipelineCount());
+         ++index) {
+        EXPECT_TRUE(device.GetPipelineDestroyed(index));
+    }
+    EXPECT_TRUE(device.GetSamplerDestroyed(1));
+    EXPECT_TRUE(device.GetBindGroupFreed(1));
+    EXPECT_TRUE(device.GetBindGroupFreed(2));
 }
 
 TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {

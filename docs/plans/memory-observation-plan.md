@@ -26,10 +26,10 @@
 | ID / 类型 | 触发与当前结论 | 实际管理者、证据与缺口 |
 |---|---|---|
 | MEM-01 / P1 / 对象失效 | Editor 已绑定 lifecycle 后，启动 gate completion 或 Workbench 初始化失败，默认析构使 lifecycle 先于 scene 结束；scene 的 Shutdown 随后访问已销毁的订阅发布者。静态调用链成立，尚未运行复现 | `editor-app/app/render/editor_render_path.cpp` 的 Impl 声明、Create、默认析构；`render_runtime_instance.cpp` 的析构/Shutdown；`transient_resource_pool.cpp` 的 Destroy/UnsubscribeFrom |
-| MEM-02 / P1 / 元数据增长 | `StageUpload` 的 StagingCopy 分支每次追加 `stagingRingRecords`，完成/失败路径只使记录 inactive；没有删除或复用。连续上传会扩大 CPU 历史记录及扫描工作，不代表 GPU staging 字节不释放 | `gpu_runtime_upload.cpp` 的 StageUpload、MarkUploadResident、FailUpload；`gpu_runtime_retirement.cpp` 的 CollectRetired；`gpu_runtime_internal.h` 的 StagingRingInFlightBytes/范围分配扫描。需重复上传回归与前后测量 |
+| MEM-02 / P1 / 元数据增长 | `StageUpload` 的 StagingCopy 分支每次追加 `stagingRingRecords`；修复前记录从不删除（`active` 位创建后不再变化），连续上传会扩大 CPU 记录及扫描工作，不代表 GPU staging 字节不释放。M1 已改为证明后于完成/失败边界 erase | `gpu_runtime_upload.cpp` 的 StageUpload、MarkUploadResident、FailUpload；`gpu_runtime_retirement.cpp` 的 CollectRetired；`gpu_runtime_internal.h` 的 StagingRingInFlightBytes/范围分配扫描。需重复上传回归与前后测量 |
 | MEM-03 / P1 / 设备失效收尾 | residency 的失效通知没有生产调用点，Vulkan 已 lost 时拒绝完成退休 token，仍持有资源的清理可走 Fatal。FrameTargetManager 等也有同类清理；不是已证实的 UAF，不能只修 residency | `render_residency_manager.cpp` 的 InvalidateForDeviceLost/RetireOrFatal，`forward_frame_target_manager.cpp` 的 RetireTextureOrFatal，`vk_frame_executor.cpp` 的 IssueCompletedRetirementToken。完整终止政策待 M2c 闭合 |
 | MEM-04 / P2 / 退出验证缺口 | Application 没有直接写 CollectRetired，但调用的销毁链会执行；“最后一帧永远收不掉”的初稿结论撤销。应检查全部 owner 结束后的剩余项及检查点 | `application.cpp` 析构 → render path Shutdown → Forward DestroyOwners；`gpu_runtime_retirement.cpp` 的 RetireWithToken 会 CollectRetired，`postprocess/tonemap_pass.cpp` 的 DestroyTonemapPassResources 也会调用。尚未证明最终各域均已结束 |
-| MEM-05 / P2 / 观测口径不足 | `runtimeAllocationCount` 合并 Live/Retiring；staging 仅有 active bytes，inactive 历史记录可增长而读数归零 | `gpu_runtime_diagnostics.cpp` 的 CaptureLedgerSnapshot。要补条数/容量，不改既有字段含义；现有函数持锁扫描，并非 O(1) |
+| MEM-05 / P2 / 观测口径不足 | `runtimeAllocationCount` 合并 Live/Retiring；staging 修复前仅有 in-flight bytes 读数，记录增长而读数归零。M1 已补 allocation Live/Retiring 与 staging 记录数/容器容量分项 | `gpu_runtime_diagnostics.cpp` 的 CaptureLedgerSnapshot。条数/容量是新增字段，既有字段含义未改；现有函数持锁扫描，并非 O(1) |
 | MEM-06 / 产品保留策略 | 撤销栈无预算上限，删除命令保留子树快照；有 merge 和清除 redo 分支，不是所有操作都只增不减。是否为最大 CPU 来源尚未测量 | `editor_command_stack.h/.cpp`、`delete_entity_command.h`、`scene_subtree_snapshot.h`。ICommand 和 ErasedComponentBlob 没有深层字节接口，不能声称只读一个现成数就能算完整内存 |
 | MEM-07 / 潜在增长，当前无产品接线 | ResourceLoadQueue 的请求和 ticket 索引保留已完成/失败/取消记录；当前未找到 engine/editor/runtime 产品实例调用 | `resource_load_queue.h/.cpp`。记录为设施风险；不为测试先把它接入产品，不算真实 Editor 已观察到的增长 |
 | MEM-08 / P2 / 部分观测缺失 | residency 的 Metrics 统计 Resident，符合这些字段名称；缺其他状态总览不等于现有字段错误。GetLoadedCount 只有资源个数，不能证明引用平衡或字节有界 | `RenderResidencyManager::RecomputeMetrics`；`ResourceRegistry::GetLoadedCount`、Load/AddRef/Unload。同一资源反复 Load 可能只增引用而不增 loaded count，必须单独验证 |
@@ -80,11 +80,11 @@
 
 **固定步骤。**
 
-1. 在现有 GpuRuntimeLedgerSnapshot 中增加 allocation 的 Live/Retiring 分项，以及 staging 记录总数、active 数、容器容量。保持 `runtimeAllocationCount` 等现有字段含义；不把逻辑字节、后端分配和进程字节相加。
-2. 先用旧记录管理跑同一 runtime 的多轮 Stage → Submit/完成 → Consume/Collect，证明 active/in-flight 已下降但历史记录仍按次数增长。不能只检查原有 `stagingRingInFlightBytes == 0`。
-3. 回收或复用 inactive staging 记录。允许在既有安全完成/失败清理边界压缩记录，或使用私有空闲槽复用；执行者可选较直接的写法，但必须检查全部扫描、ticket generation 和失败回滚消费者。禁止清除仍 active/pending 的范围，不能把容量改成累计上传次数。
+1. 在现有 GpuRuntimeLedgerSnapshot 中增加 allocation 的 Live/Retiring 分项，以及 staging 记录总数、容器容量。保持 `runtimeAllocationCount` 等现有字段含义；不把逻辑字节、后端分配和进程字节相加。
+2. 先用旧记录管理跑同一 runtime 的多轮 Stage → Submit/完成 → Consume/Collect，证明 in-flight 字节已下降但历史记录仍按次数增长。不能只检查原有 `stagingRingInFlightBytes == 0`。
+3. 回收或复用已获完成证明的 staging 记录。允许在既有安全完成/失败清理边界删除记录（本实现为证明后立即 erase，无 inactive 中间态），或使用私有空闲槽复用；执行者可选较直接的写法，但必须检查全部扫描、ticket generation 和失败回滚消费者。禁止清除仍未完成或未证完成的范围，不能把容量改成累计上传次数。
 4. 回归包括：固定并发量重复多个等长循环后存储有界；未完成的上传仍占用范围；完成后可复用；失败/取消/重复终结；旧 ticket 不能命中新代记录。沿真实 UploadBuffer/UploadTexture2D 路径补至少一种实际消费者验证，不能仅调计数 accessor。
-5. 同输入记录修复前后总记录数、active 数、容量与阶段耗时；不虚构 FPS 改善。记录历史扫描消除情况，相关 benchmark 只在需要耗时结论时执行。
+5. 同输入记录修复前后总记录数、容量与阶段耗时；不虚构 FPS 改善。记录历史扫描消除情况，相关 benchmark 只在需要耗时结论时执行。
 
 **诊断边界。** 本批允许完整快照继续按需扫描，记录复杂度和锁范围；不把它直接放到每帧。resident 与其他状态可在单独只读快照分项，保持原 Metrics 的 Resident 含义，不为制造中间态修改资源状态机。
 
@@ -179,7 +179,7 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 | 场景 | 必查内容 | 不得误判 |
 |---|---|---|
 | 连续帧、暂停/最小化/无新工作 | 实际帧/事件等待入口是否仍服务完成退休，pending 是否推进 | 没有进入帧函数不能说“每帧已有 Collect，所以覆盖” |
-| staging 固定并发量反复上传 | total/active/capacity、in-flight bytes、旧 ticket 拒绝、完成后复用 | active bytes 归零不证明历史记录被回收 |
+| staging 固定并发量反复上传 | total/capacity、in-flight bytes、旧 ticket 拒绝、完成后复用 | in-flight bytes 归零不证明历史记录被回收 |
 | 固定资源 A/B 与持续新增资源 | refcount、loaded count、residency 大小、策略与释放边界 | 两种工作负载不共用“内存应相等”判据 |
 | 同控制器切换空/固定实体场景，加载失败 | 旧场景保留、失败候选清理、文档/资源引用与任务结束 | 换一个新进程不能代替同一会话循环 |
 | 缩放恢复原尺寸、浮动窗口开关 | 主/浮动 presentation 退休、原生句柄、slot/tombstone | 峰值容量保留不自动是泄漏，重复同峰值仍增长需归因 |
@@ -217,7 +217,7 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 |---|---|
 | 初稿及关键断言复核 | 已完成本文列明的静态核对；不是完整全仓动态审计，§2.2 明示剩余范围 |
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
-| M1 GPU 读数与 staging 修复 | 未开始，合同已固定；R08.4 已交付 ASan/LSan 武器并发现 JobSystem slots/freeSlots 无只读计数（并入 M1/R15.3 的读数补齐） |
+| M1 GPU 读数与 staging 修复 | 已实现并本地验证（2026-09-15）：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。未提交、待验收；JobSystem slots/freeSlots 只读计数仍按 R15.3 处理 |
 | M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
 | M2b / M2c | 未开始，先补齐合同；不按初稿修补 |
 | M3 计数与采样 | 未开始；R08.4 已用 scratch allocator 做 16 轮“成功+失败”任务循环回归（live=0、高水位不随循环增长），作为计数回归先例 |

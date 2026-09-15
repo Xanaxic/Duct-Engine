@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
-"""Validate GLSL shader sources against committed SPIR-V binaries."""
+"""Validate GLSL shader sources, committed bytecode artifacts, and the package manifest.
+
+Checks cover three layers:
+  - GLSL sources are recompiled and compared against the committed SPIR-V disassembly.
+  - Committed DXIL artifacts are structural DXBC containers and match the manifest sha256.
+  - Manifest reflection names match the shader source identifiers for every declared slot, and a
+    manifest group name must map to a single declared descriptor set per stage source.
+
+See shaders/README.md for the ShaderPackage contract.
+"""
 
 import argparse
 import difflib
+import hashlib
+import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -37,8 +49,127 @@ PACKAGE_STAGES = {
     "callable",
 }
 PACKAGE_FORMATS = {"spirv", "dxil"}
+PACKAGE_FIELDS = 11
 RESOURCE_TYPES = {"uniform", "combined_image_sampler"}
 STAGE_MASKS = {"vertex", "fragment", "compute"}
+SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+# DXBC/DXIL container header: fourCC, 16-byte digest, 16-bit version major/minor,
+# totalSize, chunkCount, then chunkCount chunk offsets. Mirrors DxilContainerHeader in
+# DirectXShaderCompiler include/dxc/DxilContainer/DxilContainer.h (HeaderFourCC, Hash,
+# Version, ContainerSizeInBytes, PartCount, PartOffset[]).
+DXBC_MAGIC = b"DXBC"
+DXBC_HEADER_SIZE = 32
+
+# Product passes that consume shader reflection names. Material texture slots 1-4 are
+# pinned here so manifest drift such as the earlier `OcclusionTexture` row fails the
+# gate; every pinned name must also be declared by the GLSL source.
+REQUIRED_SAMPLED_SLOT_NAMES = {
+    ("scene_renderer.forward", "standard_pbr", "fragment"): {
+        ("Material", 1): "albedoTexture",
+        ("Material", 2): "normalTexture",
+        ("Material", 3): "metallicRoughnessTexture",
+        ("Material", 4): "emissiveTexture",
+    },
+}
+
+# Manifest reflection rows whose name intentionally does not match a GLSL identifier.
+# Each entry is (package, variant, stage, group, slot) with the reason it is exempt.
+SOURCE_MATCH_EXEMPTIONS = {
+    # The ImGui renderer owns this reflection contract and reads group/name/slot from
+    # the manifest (engine/ui/imgui_backend/imgui_rhi_renderer.cpp); the GLSL source
+    # declares uTexture instead. Renaming requires an engine/ui change outside this
+    # contract.
+    ("ui.imgui", "default", "fragment", "UiTexture", 0): "ImGui renderer reflection contract",
+    # The skybox fragment shader samples only the environment cubemap at slot 1 and
+    # reads no frame data; the Frame and remaining Environment declarations mirror the
+    # shared scene descriptor ABI so the pipeline layout stays complete.
+    ("scene_renderer.skybox", "default", "fragment", "Frame", 0):
+        "shared frame ABI is declared by the vertex stage",
+    ("scene_renderer.skybox", "default", "fragment", "Environment", 0):
+        "shared environment ABI is declared by the scene shader",
+    ("scene_renderer.skybox", "default", "fragment", "Environment", 2):
+        "shared environment ABI is declared by the scene shader",
+    ("scene_renderer.skybox", "default", "fragment", "Environment", 3):
+        "shared environment ABI is declared by the scene shader",
+    ("scene_renderer.skybox", "default", "fragment", "Environment", 4):
+        "shared environment ABI is declared by the scene shader",
+}
+
+# Push constant rows that are fixed by a consumer contract rather than the GLSL block
+# name: the ImGui renderer validates the `Transform` push name directly.
+SOURCE_MATCH_PUSH_EXEMPTIONS = {
+    ("ui.imgui", "default", "vertex"): "ImGui renderer push constant contract",
+}
+
+GLSL_LAYOUT_BINDING_RE = re.compile(
+    r"layout\s*\(\s*set\s*=\s*(\d+)\s*,\s*binding\s*=\s*(\d+)\s*\)\s*([^\n]*)")
+GLSL_PUSH_BLOCK_RE = re.compile(r"layout\s*\(\s*push_constant\s*\)\s*uniform\s+([A-Za-z_]\w*)")
+GLSL_DECLARATION_QUALIFIERS = {
+    "uniform",
+    "buffer",
+    "readonly",
+    "writeonly",
+    "coherent",
+    "volatile",
+    "restrict",
+}
+GLSL_DECLARATION_TYPES_RE = re.compile(r"^(?:sampler|texture|image|subpassInput)")
+
+
+def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
+    """Return (declared sampler/uniform names per (descriptor set, binding), push constant names)."""
+    declared: dict[tuple[int, int], set[str]] = {}
+    push_blocks: set[str] = set()
+    text = source.read_text(encoding="utf-8")
+    for match in GLSL_LAYOUT_BINDING_RE.finditer(text):
+        descriptor_set = int(match.group(1))
+        binding = int(match.group(2))
+        name = None
+        for token in match.group(3).replace("{", " ").replace(";", " ").split():
+            clean = token.strip(",()[]")
+            if not clean or clean in GLSL_DECLARATION_QUALIFIERS:
+                continue
+            if GLSL_DECLARATION_TYPES_RE.match(clean):
+                continue
+            name = clean
+            break
+        if name is not None:
+            declared.setdefault((descriptor_set, binding), set()).add(name)
+    for match in GLSL_PUSH_BLOCK_RE.finditer(text):
+        push_blocks.add(match.group(1))
+    return declared, push_blocks
+
+
+def ValidateDxilContainer(artifact: Path, data: bytes) -> list[str]:
+    """Validate the committed DXIL artifact is a structurally complete DXBC container."""
+    issues: list[str] = []
+    if len(data) < DXBC_HEADER_SIZE:
+        issues.append(f"DXIL container is truncated: {artifact}")
+        return issues
+    if data[:4] != DXBC_MAGIC:
+        issues.append(f"DXIL container is missing the DXBC magic: {artifact}")
+        return issues
+    major, minor, total_size, chunk_count = struct.unpack_from("<HHII", data, 20)
+    if major != 1:
+        issues.append(
+            f"DXIL container has an unsupported major version {major}.{minor}: {artifact}")
+    if total_size != len(data):
+        issues.append(
+            f"DXIL container length {len(data)} does not match its totalSize {total_size}: "
+            f"{artifact}")
+    if chunk_count == 0:
+        issues.append(f"DXIL container declares no chunks: {artifact}")
+    offsets_end = DXBC_HEADER_SIZE + 4 * chunk_count
+    if chunk_count > 0 and offsets_end > len(data):
+        issues.append(f"DXIL container chunk table is truncated: {artifact}")
+        return issues
+    for index in range(chunk_count):
+        offset = struct.unpack_from("<I", data, DXBC_HEADER_SIZE + 4 * index)[0]
+        if offset + 8 > len(data):
+            issues.append(
+                f"DXIL container chunk {index} offset {offset} is out of bounds: {artifact}")
+    return issues
 
 
 def ResolveTool(explicit_path: str | None, fallback_name: str) -> str | None:
@@ -190,6 +321,123 @@ def ValidateShader(source: Path, root: Path, build_dir: Path, glslang: str, spir
                               compiled_disasm)
 
 
+def ValidateArtifactHash(manifest: Path, line_number: int, artifact_path: Path,
+                         declared_hash: str, issues: list[str]) -> None:
+    if not SHA256_HEX_RE.match(declared_hash):
+        issues.append(
+            f"{manifest}:{line_number}: package artifact sha256 must be 64 hex characters")
+        return
+    actual_hash = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    if actual_hash != declared_hash.lower():
+        issues.append(
+            f"{manifest}:{line_number}: artifact sha256 mismatch for {artifact_path.name}: "
+            f"manifest declares {declared_hash.lower()}, file hashes to {actual_hash}")
+
+
+def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
+                            packages: set[tuple[str, str, str]],
+                            resource_rows: list[tuple[int, str, str, str, str, str, int, str]],
+                            push_rows: list[tuple[int, str, str, str, str]],
+                            issues: list[str]) -> None:
+    declarations: dict[tuple[str, str, str],
+                       tuple[dict[tuple[int, int], set[str]], set[str]]] = {}
+
+    def SourceDeclarations(key: tuple[str, str, str]) -> tuple[dict[tuple[int, int], set[str]],
+                                                             set[str]]:
+        if key not in declarations:
+            source = glsl_sources.get(key)
+            if source is None or not source.is_file():
+                declarations[key] = ({}, set())
+            else:
+                declarations[key] = ParseGlslDeclarations(source)
+        return declarations[key]
+
+    def SourceLabel(key: tuple[str, str, str]) -> str:
+        source = glsl_sources.get(key)
+        if source is None:
+            return "no SPIR-V package row"
+        return str(source)
+
+    rows_by_stage: dict[tuple[str, str, str], dict[tuple[str, int], tuple[str, str, int]]] = {}
+    for line_number, package_id, variant, stage, group, name, slot, resource_type in resource_rows:
+        rows_by_stage.setdefault((package_id, variant, stage), {})[(group, slot)] = (
+            name, resource_type, line_number)
+
+    for key, required in REQUIRED_SAMPLED_SLOT_NAMES.items():
+        if key not in packages:
+            continue
+        rows = rows_by_stage.get(key, {})
+        for (group, slot), expected_name in required.items():
+            row = rows.get((group, slot))
+            if row is None:
+                issues.append(
+                    f"{key[0]}/{key[1]}/{key[2]}: missing required {group} sampled slot {slot} "
+                    f"named {expected_name}")
+                continue
+            name, resource_type, line_number = row
+            if name != expected_name:
+                issues.append(
+                    f"{key[0]}/{key[1]}/{key[2]}:{line_number}: {group} slot {slot} must be named "
+                    f"{expected_name}, found {name}")
+            if resource_type != "combined_image_sampler":
+                issues.append(
+                    f"{key[0]}/{key[1]}/{key[2]}:{line_number}: {group} slot {slot} must be a "
+                    "combined_image_sampler")
+
+    group_sets: dict[tuple[str, str, str, str], tuple[set[int], int]] = {}
+    for line_number, package_id, variant, stage, group, name, slot, _type in resource_rows:
+        key = (package_id, variant, stage)
+        declared_bindings, _push_blocks = SourceDeclarations(key)
+        declared_names = {
+            declared_name
+            for (_set, binding), names in declared_bindings.items()
+            if binding == slot
+            for declared_name in names
+        }
+        if name in declared_names:
+            declared_sets = {
+                declared_set
+                for (declared_set, binding), names in declared_bindings.items()
+                if binding == slot and name in names
+            }
+            group_key = (package_id, variant, stage, group)
+            previous = group_sets.get(group_key)
+            if previous is None:
+                group_sets[group_key] = (declared_sets, line_number)
+            else:
+                implied_sets, first_line = previous
+                consistent = implied_sets & declared_sets
+                if not consistent:
+                    issues.append(
+                        f"resource {group}|{name}|{slot} at line {line_number} declares descriptor "
+                        f"set(s) {sorted(declared_sets)}, but {group} rows in {SourceLabel(key)} "
+                        f"already use set(s) {sorted(implied_sets)} (first at line {first_line})")
+                else:
+                    group_sets[group_key] = (consistent, first_line)
+            continue
+        if (package_id, variant, stage, group, slot) in SOURCE_MATCH_EXEMPTIONS:
+            continue
+        if declared_names:
+            issues.append(
+                f"resource {group}|{name}|{slot} does not match the GLSL declaration at line "
+                f"{line_number} (found {sorted(declared_names)} in {SourceLabel(key)})")
+        else:
+            issues.append(
+                f"resource {group}|{name}|{slot} at line {line_number} has no declaration in "
+                f"{SourceLabel(key)}")
+
+    for line_number, package_id, variant, stage, name in push_rows:
+        key = (package_id, variant, stage)
+        _declared_bindings, push_blocks = SourceDeclarations(key)
+        if name in push_blocks:
+            continue
+        if (package_id, variant, stage) in SOURCE_MATCH_PUSH_EXEMPTIONS:
+            continue
+        issues.append(
+            f"push constant {name} at line {line_number} has no matching GLSL block in "
+            f"{SourceLabel(key)}")
+
+
 def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
     manifest = shader_root / PACKAGE_MANIFEST
     if not manifest.is_file():
@@ -197,6 +445,9 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
         return
 
     packages: set[tuple[str, str, str]] = set()
+    glsl_sources: dict[tuple[str, str, str], Path] = {}
+    resource_rows: list[tuple[int, str, str, str, str, str, int, str]] = []
+    push_rows: list[tuple[int, str, str, str, str]] = []
     version_seen = False
     for line_number, raw_line in enumerate(manifest.read_text(encoding="utf-8").splitlines(),
                                            start=1):
@@ -206,16 +457,17 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
         parts = line.split("|")
         row = parts[0]
         if row == "version":
-            if parts != ["version", "1"]:
+            if parts != ["version", "2"]:
                 issues.append(f"{manifest}:{line_number}: unsupported manifest version row")
             version_seen = True
             continue
         if row == "package":
-            if len(parts) != 10:
-                issues.append(f"{manifest}:{line_number}: package row must have 10 fields")
+            if len(parts) != PACKAGE_FIELDS:
+                issues.append(
+                    f"{manifest}:{line_number}: package row must have {PACKAGE_FIELDS} fields")
                 continue
             (_, package_id, variant, major, minor, stage, entry, bytecode_format, artifact,
-             compiler_version) = parts
+             compiler_version, artifact_sha256) = parts
             if not package_id or not variant or not entry:
                 issues.append(f"{manifest}:{line_number}: package id/variant/entry must be set")
             if not compiler_version:
@@ -230,10 +482,18 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             artifact_path = shader_root / artifact
             if not artifact_path.is_file():
                 issues.append(f"{manifest}:{line_number}: missing package artifact: {artifact_path}")
-            elif bytecode_format == "spirv" and artifact_path.suffix != ".spv":
-                issues.append(f"{manifest}:{line_number}: SPIR-V package artifact must be .spv")
-            elif bytecode_format == "dxil" and artifact_path.suffix != ".dxil":
-                issues.append(f"{manifest}:{line_number}: DXIL package artifact must be .dxil")
+            else:
+                if bytecode_format == "spirv" and artifact_path.suffix != ".spv":
+                    issues.append(f"{manifest}:{line_number}: SPIR-V package artifact must be .spv")
+                elif bytecode_format == "dxil" and artifact_path.suffix != ".dxil":
+                    issues.append(f"{manifest}:{line_number}: DXIL package artifact must be .dxil")
+                ValidateArtifactHash(manifest, line_number, artifact_path, artifact_sha256, issues)
+                if bytecode_format == "dxil":
+                    for problem in ValidateDxilContainer(artifact_path,
+                                                         artifact_path.read_bytes()):
+                        issues.append(f"{manifest}:{line_number}: {problem}")
+            if bytecode_format == "spirv":
+                glsl_sources[(package_id, variant, stage)] = artifact_path.with_suffix(".glsl")
             packages.add((package_id, variant, stage))
             continue
         if row == "resource":
@@ -248,6 +508,7 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 issues.append(f"{manifest}:{line_number}: resource group/name must be set")
             if not slot.isdecimal():
                 issues.append(f"{manifest}:{line_number}: resource slot must be numeric")
+                continue
             if resource_type not in RESOURCE_TYPES:
                 issues.append(
                     f"{manifest}:{line_number}: unsupported resource type: {resource_type}")
@@ -255,6 +516,8 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 if stage_mask not in STAGE_MASKS:
                     issues.append(
                         f"{manifest}:{line_number}: unsupported resource stage mask: {stage_mask}")
+            resource_rows.append(
+                (line_number, package_id, variant, stage, group, name, int(slot), resource_type))
             continue
         if row == "push":
             if len(parts) != 8:
@@ -271,6 +534,7 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 if stage_mask not in STAGE_MASKS:
                     issues.append(
                         f"{manifest}:{line_number}: unsupported push stage mask: {stage_mask}")
+            push_rows.append((line_number, package_id, variant, stage, name))
             continue
         if row == "vertex":
             if len(parts) != 9:
@@ -289,6 +553,8 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
 
     if not version_seen:
         issues.append(f"{manifest}: missing version row")
+
+    ValidateReflectionNames(glsl_sources, packages, resource_rows, push_rows, issues)
 
 
 def main() -> int:

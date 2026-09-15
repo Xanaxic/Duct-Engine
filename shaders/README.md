@@ -8,6 +8,9 @@ not as a public contract of ad hoc shader file paths.
 
 - Product runtime code loads versioned ShaderPackage entries from `shader_packages.ductshader` and
   does not require a shader compiler.
+- Package rows carry a trailing `artifact_sha256` field after `compiler_version`. The runtime
+  verifies the artifact sha256 while loading and rejects mismatches; the package rows keep their
+  existing keys and the manifest is `version|2`.
 - Package entries must declare the bytecode artifact and compiler version used to produce it.
 - Direct `.spv` / `.dxil` path loading is reserved for explicit tools, tests, samples, and
   migration bridges.
@@ -16,9 +19,20 @@ not as a public contract of ad hoc shader file paths.
 - Every GLSL stage source must have a matching committed `.spv` next to it. Product HLSL stage
   sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
   package artifact.
+- Manifest `resource` and `push` names are the shader source identifiers (`albedoTexture`,
+  `MaterialUniforms`, `ModelPushConstant`, ...). Validation cross-checks them against the GLSL
+  declarations and pins the standard PBR material sampled slots 1-4. The manifest has no `set`
+  column: validation derives each group's descriptor set from the declarations of its named
+  bindings and rejects a group whose rows map to more than one set in the same stage source.
+  Names fixed by an external consumer contract (the ImGui renderer reflection shape) and the
+  skybox fragment rows that mirror the shared scene descriptor ABI are the only recorded
+  exceptions.
 - Committed `.spv` files must validate with `spirv-val`, match regenerated SPIR-V disassembly, and
   be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
-  must be generated with the manifest-declared DXC version and covered by the package manifest.
+  must be generated with the manifest-declared DXC version, hash to the manifest value, match the
+  DXBC container structure, and be covered by the package manifest. Deeper DXIL validation
+  (disassembly, validator version, DXIL validator) is not available without a DXC toolchain and is
+  tracked as a gap.
 
 ## Clip-space ABI
 

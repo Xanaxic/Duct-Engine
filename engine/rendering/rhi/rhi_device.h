@@ -305,6 +305,4 @@ auto CreateDevice(const Config& config, const AdapterInfo& adapter, const platfo
 auto CreateDevice(const Config& config, const platform::Window& window)
     -> Result<DeviceCreateResult>;
 
-[[nodiscard]] const char* BackendName(Backend backend) noexcept;
-
 } // namespace duct::rhi

@@ -38,9 +38,23 @@ duct_add_gtest(duct_test_application_render_path
     LIBS
         duct_application
         duct_render_core
+        duct_render_runtime
+        duct_frame_graph
+        duct_gpu_runtime
+        duct_shader_system
+        duct_render_pipeline_forward_runtime_provider
+        duct_resource
+        duct_ecs
+        duct_scene
+        duct_camera
+        duct_jobs
         duct_rhi
         duct_core
     LABELS "unit;application"
+)
+target_compile_definitions(duct_test_application_render_path PRIVATE
+    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
+    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_event_routing

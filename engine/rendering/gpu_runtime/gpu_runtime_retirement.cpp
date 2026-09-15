@@ -167,23 +167,18 @@ void Runtime::CollectRetired() {
             if (state_->device->IsGpuProgressRetired(record.retireToken.progress)) {
                 record.state = TicketState::Resident;
                 record.targetResidencyPublished = true;
-                for (auto& ringRecord : state_->stagingRingRecords) {
-                    if (ringRecord.active && ringRecord.ticket == record.ticket) {
-                        ringRecord.active = false;
-                        break;
-                    }
-                }
+                ReleaseStagingRingRecordLocked(*state_, record.ticket);
             } else if (record.state == TicketState::Submitted) {
                 record.state = TicketState::WaitingForGpu;
             }
         }
     }
-    for (auto& ringRecord : state_->stagingRingRecords) {
-        if (ringRecord.active && ringRecord.submitted &&
-            state_->device->IsGpuProgressRetired(ringRecord.retireToken.progress)) {
-            ringRecord.active = false;
-        }
-    }
+    // A failed upload that was already submitted has no live ticket in the loop above; its ring
+    // bytes stay occupied until the device proves the submitted work retired.
+    std::erase_if(state_->stagingRingRecords, [&](const auto& record) {
+        return record.submitted &&
+               state_->device->IsGpuProgressRetired(record.retireToken.progress);
+    });
 
     for (auto& record : state_->readbacks) {
         if (record.state == TicketState::Submitted || record.state == TicketState::WaitingForGpu) {

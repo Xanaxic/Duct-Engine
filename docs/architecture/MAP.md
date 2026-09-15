@@ -167,6 +167,7 @@ flowchart TB
   m_post_processing --> m_rendering_rhi
   m_post_processing --> m_gpu_runtime
   m_post_processing --> m_render_core
+  m_post_processing --> m_pipeline_cache
   m_resource --> m_core
   m_resource -. planned .-> m_ecs
   m_resource -. planned .-> m_gpu_runtime
@@ -575,7 +576,7 @@ flowchart TB
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |
 | gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
 | import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database |
-| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core |
+| post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core, pipeline-cache |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-runtime, gpu-upload |

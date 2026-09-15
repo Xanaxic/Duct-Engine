@@ -11,6 +11,8 @@ enum class Backend : std::uint8_t {
     D3D12,
 };
 
+[[nodiscard]] const char* BackendName(Backend backend) noexcept;
+
 // Validation is a runtime diagnostics policy, not a physical GPU capability.
 //
 // Optional preserves normal product startup when host diagnostics are unavailable while still

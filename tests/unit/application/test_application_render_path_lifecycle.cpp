@@ -5,15 +5,30 @@
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/application/scene_render_path_adapter.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
+#include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,6 +36,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#ifndef DUCT_SHADER_PACKAGE_ROOT
+#define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
+#endif
 
 namespace {
 
@@ -174,7 +193,8 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
             }
             auto pass = context.frameGraph.GetBuilder().BeginPass(
                 "test_contract_transient_write", duct::frame_graph::PassType::Compute,
-                [](duct::frame_graph::ExecuteContext&) { return Result<void>::Ok(); });
+                [](duct::frame_graph::ExecuteContext&) { return Result<void>::Ok(); },
+                duct::frame_graph::Builder::PassOptions{.hasSideEffects = true});
             if (pass.IsErr()) {
                 return pass;
             }
@@ -1775,4 +1795,231 @@ TEST(ApplicationRenderPathLifecycle, ProductFrameCollectsCompletedResourcesBefor
     ASSERT_TRUE(rendered.IsErr());
     EXPECT_EQ(rendered.GetError().Message(), "test tick failed");
     EXPECT_TRUE(device.GetBufferDestroyed(buffer.Unwrap().index));
+}
+
+namespace {
+
+constexpr duct::core::AssetId kSceneAdapterEnvironmentAssetId{0x7A11, 1};
+
+[[nodiscard]] auto MakeTestEnvironmentResource() -> duct::resource::EnvironmentResource {
+    duct::resource::EnvironmentResourceDesc desc;
+    desc.envCubemapSize = 1;
+    desc.envCubemapMipLevels = 1;
+    desc.irradianceSize = 1;
+    desc.prefilterSize = 1;
+    desc.prefilterMipLevels = 1;
+    desc.maxPrefilterLod = 0.0F;
+    desc.envCubemapPixels = std::vector<std::byte>(6U * 8U, std::byte{0});
+    desc.irradiancePixels = std::vector<std::byte>(6U * 8U, std::byte{0});
+    desc.prefilterPixels = std::vector<std::byte>(6U * 8U, std::byte{0});
+    auto created = duct::resource::CreateEnvironmentResource(std::move(desc));
+    EXPECT_TRUE(created.IsOk()) << created.GetError().Message();
+    return std::move(created).Unwrap();
+}
+
+struct SceneAdapterHarness {
+    SceneAdapterHarness()
+        : resources(vfs), sceneWorld(world), transforms(world), cameraSystem(world) {}
+
+    [[nodiscard]] auto Create() -> bool {
+        device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+        if (!jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk()) {
+            ADD_FAILURE() << "JobSystem initialize failed";
+            return false;
+        }
+        auto gpu =
+            duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+        if (!gpu.IsOk()) {
+            ADD_FAILURE() << gpu.GetError().Message();
+            return false;
+        }
+        gpuRuntime = std::move(gpu).Unwrap();
+
+        const auto environmentType =
+            duct::resource::Traits<duct::resource::EnvironmentResource>::GetTypeHash();
+        auto registeredAsset = assets.RegisterAsset(kSceneAdapterEnvironmentAssetId,
+                                                    "/adapter/environment.env", environmentType);
+        if (registeredAsset.IsErr()) {
+            ADD_FAILURE() << registeredAsset.GetError().Message();
+            return false;
+        }
+        auto loadedEnvironment =
+            resources.RegisterLoaded("/adapter/environment.env", MakeTestEnvironmentResource());
+        if (loadedEnvironment.IsErr()) {
+            ADD_FAILURE() << loadedEnvironment.GetError().Message();
+            return false;
+        }
+
+        auto mountedEngineResources = vfs.Mount(duct::io::MountDesc{
+            .virtualRoot = "/engine",
+            .physicalRoot = DUCT_ENGINE_RESOURCE_DIR,
+            .priority = 200,
+        });
+        if (mountedEngineResources.IsErr()) {
+            ADD_FAILURE() << mountedEngineResources.GetError().Message();
+            return false;
+        }
+        auto registeredBrdfLut = assets.RegisterAsset(
+            duct::scene_renderer::kBrdfLutAssetId, duct::scene_renderer::kBrdfLutVfsPath,
+            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
+        if (registeredBrdfLut.IsErr()) {
+            ADD_FAILURE() << registeredBrdfLut.GetError().Message();
+            return false;
+        }
+
+        auto environmentEntity = sceneWorld.CreateEntity();
+        if (environmentEntity.IsErr()) {
+            ADD_FAILURE() << environmentEntity.GetError().Message();
+            return false;
+        }
+        auto environmentComponent =
+            world.AddComponent<duct::scene::EnvironmentComponent>(environmentEntity.Unwrap());
+        if (environmentComponent.IsErr()) {
+            ADD_FAILURE() << environmentComponent.GetError().Message();
+            return false;
+        }
+        environmentComponent.Unwrap().get().environment.assetId = kSceneAdapterEnvironmentAssetId;
+        environmentComponent.Unwrap().get().isActive = true;
+
+        auto cameraEntity = sceneWorld.CreateEntity();
+        if (cameraEntity.IsErr()) {
+            ADD_FAILURE() << cameraEntity.GetError().Message();
+            return false;
+        }
+        auto cameraComponent =
+            world.AddComponent<duct::camera::CameraComponent>(cameraEntity.Unwrap());
+        if (cameraComponent.IsErr()) {
+            ADD_FAILURE() << cameraComponent.GetError().Message();
+            return false;
+        }
+        cameraComponent.Unwrap().get().active = true;
+
+        context = EngineContext{
+            .rhiDevice = &device,
+            .primaryPresentationTarget = device.PrimaryPresentationTarget(),
+            .vfs = &vfs,
+            .assetRegistry = &assets,
+            .resourceRegistry = &resources,
+            .world = &world,
+            .sceneWorld = &sceneWorld,
+            .computeWorldTransforms = &transforms,
+            .cameraSystem = &cameraSystem,
+            .gpuRuntime = &*gpuRuntime,
+            .jobSystem = &jobs,
+        };
+        auto created = duct::app::SceneRenderPathAdapter::Create(context, DUCT_SHADER_PACKAGE_ROOT);
+        if (created.IsErr()) {
+            ADD_FAILURE() << created.GetError().Message();
+            return false;
+        }
+        adapter = std::move(created).Unwrap();
+        return true;
+    }
+
+    [[nodiscard]] auto BindFrame(std::uint32_t slot, std::uint64_t serial) -> bool {
+        auto bound = adapter->BindFrameResourceContext(FrameResourceContext{
+            .frameSlot = slot,
+            .framesInFlight = 2,
+            .frameSerial = serial,
+        });
+        if (bound.IsErr()) {
+            ADD_FAILURE() << bound.GetError().Message();
+            return false;
+        }
+        return true;
+    }
+
+    void Shutdown() {
+        if (adapter) {
+            adapter->Shutdown(duct::app::RenderPathShutdownContext{
+                context, duct::app::RenderPathShutdownDisposition::NormalExit});
+            adapter.reset();
+        }
+        EXPECT_TRUE(jobs.Shutdown().IsOk());
+    }
+
+    MockDevice device;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources;
+    duct::resource::AssetRegistry assets;
+    duct::ecs::World world;
+    duct::scene::World sceneWorld;
+    duct::scene::ComputeWorldTransforms transforms;
+    duct::camera::CameraSystem cameraSystem;
+    duct::jobs::JobSystem jobs;
+    std::optional<duct::gpu_runtime::Runtime> gpuRuntime;
+    EngineContext context;
+    std::unique_ptr<duct::app::SceneRenderPathAdapter> adapter;
+};
+
+} // namespace
+
+TEST(ApplicationRenderPathLifecycle, SceneRenderPathAdapterDirectFrameBuildsGraphAndAborts) {
+    SceneAdapterHarness harness;
+    ASSERT_TRUE(harness.Create());
+
+    ASSERT_TRUE(harness.adapter->BeginFrame(harness.context).IsOk());
+    ASSERT_TRUE(harness.BindFrame(0, 1));
+    ASSERT_TRUE(harness.adapter->AcquireFrameOutputs(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->BeginFrameGraphBuild(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->Tick(harness.context).IsOk());
+
+    auto primary =
+        harness.device.GetPresentationTargetInfo(harness.device.PrimaryPresentationTarget());
+    ASSERT_TRUE(primary.IsOk()) << primary.GetError().Message();
+    const duct::rhi::AcquiredPresentationTarget acquired[]{
+        {.target = harness.device.PrimaryPresentationTarget(), .info = primary.Unwrap()},
+    };
+    duct::frame_graph::Graph graph;
+    duct::app::RenderPathFrameContext graphContext{
+        .engine = harness.context,
+        .frameGraph = graph,
+        .renderFrameResource =
+            FrameResourceContext{.frameSlot = 0, .framesInFlight = 2, .frameSerial = 1},
+        .acquiredPresentationTargets = acquired,
+    };
+    auto built = harness.adapter->BuildFrameGraph(graphContext);
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+
+    ASSERT_TRUE(harness.adapter->PrepareFrameSubmission().IsOk());
+    ASSERT_TRUE(
+        harness.adapter->AbortPreparedFrame(duct::render::FrameAbortReason::ValidationFailed)
+            .IsOk());
+    EXPECT_TRUE(harness.adapter->CurrentFrameSlot().IsErr());
+
+    ASSERT_TRUE(harness.adapter->BeginFrame(harness.context).IsOk());
+    ASSERT_TRUE(harness.BindFrame(1, 2));
+    ASSERT_TRUE(harness.adapter->AcquireFrameOutputs(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->BeginFrameGraphBuild(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->Tick(harness.context).IsOk());
+    ASSERT_TRUE(
+        harness.adapter->AbortFrame(duct::render::FrameAbortReason::ValidationFailed).IsOk());
+    EXPECT_TRUE(harness.adapter->CurrentFrameSlot().IsErr());
+    harness.Shutdown();
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     SceneRenderPathAdapterAbortAfterPreparedSubmissionFailsWithoutStaleTokenAdvance) {
+    SceneAdapterHarness harness;
+    ASSERT_TRUE(harness.Create());
+
+    ASSERT_TRUE(harness.adapter->BeginFrame(harness.context).IsOk());
+    ASSERT_TRUE(harness.BindFrame(0, 1));
+    ASSERT_TRUE(harness.adapter->AcquireFrameOutputs(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->BeginFrameGraphBuild(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->Tick(harness.context).IsOk());
+    ASSERT_TRUE(harness.adapter->PrepareFrameSubmission().IsOk());
+
+    auto aborted = harness.adapter->AbortFrame(duct::render::FrameAbortReason::ValidationFailed);
+    ASSERT_TRUE(aborted.IsErr());
+    EXPECT_EQ(aborted.GetError().Code(), duct::ErrorCode::InvalidState);
+
+    EXPECT_TRUE(harness.adapter->Tick(harness.context).IsErr())
+        << "the runtime/input layer must be invalidated even when the lifecycle abort fails";
+    EXPECT_TRUE(harness.adapter->CurrentFrameSlot().IsErr());
+    auto next = harness.adapter->BeginFrame(harness.context);
+    ASSERT_TRUE(next.IsErr())
+        << "the failed abort must terminate instead of advancing the stale frame token";
+    EXPECT_EQ(next.GetError().Code(), duct::ErrorCode::DeviceLost);
+    harness.Shutdown();
 }

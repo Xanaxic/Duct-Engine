@@ -1211,6 +1211,22 @@ TEST(PhysicalizeAliasingBarrier, ExecuteEmitsAliasingBarrierBeforeAfterResourceF
     // The physicalization must have produced at least one alias barrier.
     ASSERT_FALSE(physicalization.aliasBarriers.empty());
 
+    // Each barrier pairs two placed members of the group: both refs are real placed Texture
+    // handles (never the fresh-slot None shape), the range covers the merged backing block, and
+    // emission is scheduled at the after-resource's first-use pass.
+    ASSERT_EQ(physicalization.aliasBarriers.size(), 1U);
+    const auto& alias = physicalization.aliasBarriers[0];
+    EXPECT_TRUE(alias.before.IsValid());
+    EXPECT_TRUE(alias.after.IsValid());
+    EXPECT_EQ(alias.before.kind, duct::rhi::AliasedResourceKind::Texture);
+    EXPECT_EQ(alias.after.kind, duct::rhi::AliasedResourceKind::Texture);
+    EXPECT_EQ(alias.before.texture, physicalization.textureHandles.at(first));
+    EXPECT_EQ(alias.after.texture, physicalization.textureHandles.at(second));
+    EXPECT_EQ(alias.offset, 0U);
+    EXPECT_EQ(alias.size, physPlan.aliasGroups[0].mergedBackingSize);
+    EXPECT_EQ(alias.aliasGroupIndex, physPlan.aliasGroups[0].groupIndex);
+    EXPECT_NE(alias.afterPassIndex, duct::frame_graph::kInvalidPassIndex);
+
     // Execute the graph with the physicalization. The MockCommandList records every barrier.
     MockCommandList cmdList;
     auto execute = graph.Execute(device, cmdList, physicalization);

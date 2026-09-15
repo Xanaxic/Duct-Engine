@@ -173,10 +173,8 @@ auto Instance::PipelineId() const noexcept -> render::PipelineId {
 void Instance::ClearInputSlot() noexcept {
     inputState_ = FrameInputState::NoActiveInputs;
     activeToken_.reset();
-    activeSerial_ = {};
     activeFrameKind_ = render::FrameKind::Scene;
     activeOutputSet_ = {};
-    consumedOutput_ = false;
 }
 
 void Instance::InvalidateFrameInputs() noexcept {
@@ -231,10 +229,8 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
     }
     transactionSerial_ = snapshot.serial;
     activeToken_ = frameToken;
-    activeSerial_ = snapshot.serial;
     activeFrameKind_ = snapshot.kind;
     activeOutputSet_ = snapshot.outputSet;
-    consumedOutput_ = false;
     inputState_ = FrameInputState::AwaitingInputs;
     return Result<void>::Ok();
 }
@@ -260,8 +256,8 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
     if (tokenValidation.IsErr()) {
         return tokenValidation;
     }
-    if (snapshot.serial != activeSerial_ || request.frameKind != activeFrameKind_ ||
-        snapshot.kind != activeFrameKind_) {
+    if (!transactionSerial_.has_value() || snapshot.serial != *transactionSerial_ ||
+        request.frameKind != activeFrameKind_ || snapshot.kind != activeFrameKind_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderViewRequest does not match the active snapshot identity",
                                  duct::ErrorSubsystem::Rendering);
@@ -283,19 +279,12 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             "RenderViewRequest extent does not match the snapshot output extent",
             duct::ErrorSubsystem::Rendering);
     }
-    if (consumedOutput_) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderRuntimeInstance already consumed a view request for this "
-                                 "output",
-                                 duct::ErrorSubsystem::Rendering);
-    }
     auto captureRequest = ToCaptureRequest(request, cameraSource_);
     if (captureRequest.IsErr()) {
         return Result<void>::Err(std::move(captureRequest).TakeError());
     }
 
     inputState_ = FrameInputState::Consuming;
-    consumedOutput_ = true;
     auto capture = std::move(captureRequest).Unwrap();
     capture.serial = snapshot.serial;
     auto captured = sceneSource_->Capture(capture);
@@ -339,7 +328,7 @@ auto Instance::BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                  "RenderRuntimeInstance BuildFrameGraph requires a prepared frame",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (snapshot.serial != activeSerial_) {
+    if (!transactionSerial_.has_value() || snapshot.serial != *transactionSerial_) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "RenderRuntimeInstance BuildFrameGraph snapshot serial does not match the prepared "

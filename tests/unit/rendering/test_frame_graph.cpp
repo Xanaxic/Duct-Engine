@@ -247,6 +247,40 @@ TEST(FrameGraph, CompiledEmptyGraphDoesNotRequirePhysicalization) {
     EXPECT_FALSE(requirement.Unwrap());
 }
 
+TEST(FrameGraph, CulledOnlyTransientGraphDoesNotRequirePhysicalization) {
+    // The only transient is written by a side-effect-free pass whose output nobody consumes, so
+    // the pass is culled. Post-cull demand is zero: the requirement query and the physicalization
+    // planner must agree that there is nothing to physicalize.
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto culled = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    ASSERT_TRUE(
+        builder.BeginPass("unused_output", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(culled, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    const auto& plan = planResult.Unwrap().get();
+    EXPECT_TRUE(plan.execution.passes.empty());
+    EXPECT_TRUE(plan.aliasPlan.allocations.empty());
+
+    auto requirement = graph.RequiresTransientPhysicalization();
+    ASSERT_TRUE(requirement.IsOk()) << requirement.GetError().Message();
+    EXPECT_FALSE(requirement.Unwrap());
+
+    MockDevice device;
+    duct::frame_graph::TransientBudgetInput budget{};
+    budget.enableAliasing = true;
+    auto physPlan = duct::frame_graph::BuildPhysicalizationPlan(plan, device, budget);
+    ASSERT_TRUE(physPlan.IsOk()) << physPlan.GetError().Message();
+    EXPECT_TRUE(physPlan.Unwrap().aliasGroups.empty());
+    EXPECT_TRUE(physPlan.Unwrap().allocations.empty());
+}
+
 TEST(FrameGraph, GetCompilePlanBeforeCompileFails) {
     duct::frame_graph::Graph graph;
 
@@ -363,6 +397,149 @@ TEST(FrameGraph, ExecuteMultiplePassesInPlanOrder) {
     EXPECT_EQ(order[0], 1);
     EXPECT_EQ(order[1], 2);
     EXPECT_EQ(order[2], 3);
+}
+
+TEST(FrameGraph, ExecutionOrderIsDeclarationOrderForDiamondDependencies) {
+    // Passes 1 and 2 both consume pass 0's output independently, and pass 3 consumes both. A
+    // topological schedule could legally run 2 before 1; the model's contract is declaration
+    // order plus culling, so the observed order must stay 0, 1, 2, 3.
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto source =
+        builder.ImportBuffer("Source", duct::rhi::BufferHandle{41, 1}, MakeImportedBufferDesc());
+    const auto left =
+        builder.ImportBuffer("Left", duct::rhi::BufferHandle{42, 1}, MakeImportedBufferDesc());
+    const auto right =
+        builder.ImportBuffer("Right", duct::rhi::BufferHandle{43, 1}, MakeImportedBufferDesc());
+    std::vector<int> order;
+
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_source", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   order.push_back(0);
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(source, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_left", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   order.push_back(1);
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(source, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(left, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(builder
+                    .BeginPass("produce_right", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   order.push_back(2);
+                                   return duct::Result<void>::Ok();
+                               })
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(source, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(right, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(builder
+                    .BeginPass("consume_both", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   order.push_back(3);
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(left, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(right, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    ASSERT_EQ(planResult.Unwrap().get().execution.passes.size(), 4U);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
+    ASSERT_EQ(order.size(), 4U);
+    EXPECT_EQ(order[0], 0);
+    EXPECT_EQ(order[1], 1);
+    EXPECT_EQ(order[2], 2);
+    EXPECT_EQ(order[3], 3);
+}
+
+TEST(FrameGraph, CyclicPassDependenciesCannotBeExpressed) {
+    // A cycle would need one pass to consume a resource another pass writes later in declaration
+    // order. The model has no topological scheduler: it rejects the backward edge at Compile
+    // instead of reordering, so cyclic graphs are not expressible.
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto firstOutput = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
+    const auto secondOutput = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
+
+    ASSERT_TRUE(builder
+                    .BeginPass("first", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(secondOutput, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(firstOutput, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("second", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(firstOutput, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::ComputeShader,
+                          duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(secondOutput, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    auto result = graph.Compile();
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("read before write"),
+              std::string::npos);
 }
 
 TEST(FrameGraph, ExecuteStopsAtFirstFailureAndReportsPassName) {
@@ -617,8 +794,10 @@ TEST(FrameGraph, TransientBufferCanBeDeclaredAndReferencedByPlan) {
     auto& builder = graph.GetBuilder();
     const auto buffer = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
     ASSERT_NE(buffer, duct::frame_graph::kInvalidResourceHandle);
-    ASSERT_TRUE(
-        builder.BeginPass("compute", duct::frame_graph::PassType::Compute, OkCallback()).IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("compute", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(builder
                     .Write(buffer, duct::rhi::ResourceState::ShaderWrite,
                            duct::frame_graph::FrameAccessStage::ComputeShader,
@@ -1266,6 +1445,55 @@ TEST(FrameGraph, TransientBufferBarrierFailsExplicitlyWhenPhysicalBackingIsAbsen
     EXPECT_NE(graph.GetLastDebugDump().text.find("write_buffer"), std::string::npos);
 }
 
+TEST(FrameGraph, ExecuteBarrierResolutionFailureLeavesNoPartiallyEmittedBatch) {
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto imported = builder.ImportBuffer("FrameConstants", duct::rhi::BufferHandle{31, 1},
+                                               MakeImportedBufferDesc());
+    const auto transient = builder.CreateBuffer(MakeBufferDesc()).Unwrap();
+    bool failingPassExecuted = false;
+
+    ASSERT_TRUE(builder
+                    .BeginPass("write_imported", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(imported, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_transient", duct::frame_graph::PassType::Compute,
+                               [&](ExecuteContext&) {
+                                   failingPassExecuted = true;
+                                   return duct::Result<void>::Ok();
+                               },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(transient, duct::rhi::ResourceState::ShaderWrite,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
+                           duct::frame_graph::FrameQueueIntent::Compute)
+                    .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    MockDevice device;
+    MockCommandList cmdList;
+    auto result = graph.Execute(device, cmdList, {});
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("physical buffer handle"),
+              std::string::npos);
+    EXPECT_FALSE(failingPassExecuted);
+    // The first pass's resolvable barrier batch was emitted; the failing pass's batch resolved
+    // none of its barriers and must not emit a partial transition.
+    EXPECT_EQ(cmdList.events.size(), 1U);
+    EXPECT_EQ(cmdList.events[0].buffer, (duct::rhi::BufferHandle{31, 1}));
+    EXPECT_NE(graph.GetLastDebugDump().text.find("write_transient"), std::string::npos);
+}
+
 TEST(FrameGraph, ExecuteAppliesPresentationBarriersBeforePassAndFinalPresent) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
@@ -1364,15 +1592,17 @@ TEST(FrameGraph, CompileProducesConservativeNoReuseAliasPolicy) {
     auto& builder = graph.GetBuilder();
     const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
     const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    ASSERT_TRUE(
-        builder.BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback())
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_first", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(first, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
-    ASSERT_TRUE(
-        builder.BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback())
-            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
     ASSERT_TRUE(
         builder.SetColorAttachment(second, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
             .IsOk());
@@ -1824,9 +2054,15 @@ TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
     const auto& physPlan = result.Unwrap();
     // RHI merge rejected → two sole-occupant groups instead of one shared group.
     EXPECT_GE(physPlan.aliasGroups.size(), 2U);
+    bool sawRhiRejectionReason = false;
     for (const auto& group : physPlan.aliasGroups) {
         EXPECT_EQ(group.members.size(), 1U);
+        if (group.rejectionReason.find("memoryTypeBits") != std::string::npos) {
+            sawRhiRejectionReason = true;
+        }
     }
+    EXPECT_TRUE(sawRhiRejectionReason)
+        << "A sole-occupant group split by an RHI merge rejection must carry the device's reason";
 }
 
 TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {

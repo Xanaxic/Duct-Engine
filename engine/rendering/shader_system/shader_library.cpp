@@ -1,6 +1,7 @@
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/hash/sha256.h"
 
 #include <algorithm>
 #include <fstream>
@@ -161,17 +162,6 @@ constexpr const char* kPackageManifestName = "shader_packages.ductshader";
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
-[[nodiscard]] auto ExpectedFormatForBackend(rhi::Backend backend) noexcept
-    -> rhi::ShaderBytecodeFormat {
-    switch (backend) {
-    case rhi::Backend::Vulkan:
-        return rhi::ShaderBytecodeFormat::Spirv;
-    case rhi::Backend::D3D12:
-        return rhi::ShaderBytecodeFormat::Dxil;
-    }
-    return rhi::ShaderBytecodeFormat::Undefined;
-}
-
 [[nodiscard]] auto MatchesPackageKey(const Package& package, const Id& id,
                                      const std::string& variant, Stage stage) noexcept -> bool {
     return package.id == id && package.variant == variant && package.stage == stage;
@@ -244,7 +234,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "version") {
-            if (parts.size() != 2 || parts[1] != "1") {
+            if (parts.size() != 2 || parts[1] != "2") {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "unsupported shader package manifest version",
                                             duct::ErrorSubsystem::Rendering);
@@ -252,7 +242,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "package") {
-            if (parts.size() != 10) {
+            if (parts.size() != 11) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid package row at line " +
                                                 std::to_string(lineNumber),
@@ -264,6 +254,13 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                     "shader package compiler version must not be empty at line " +
                         std::to_string(lineNumber),
                     duct::ErrorSubsystem::Rendering);
+            }
+            auto declaredDigest = core::ParseSha256Hex(parts[10]);
+            if (declaredDigest.IsErr()) {
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid shader package artifact sha256 at line " +
+                                                std::to_string(lineNumber),
+                                            duct::ErrorSubsystem::Rendering);
             }
             auto major = ParseU32(parts[3], "package major");
             if (major.IsErr()) {
@@ -284,6 +281,13 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             auto bytecode = ReadBinaryFile(packageRoot / parts[8]);
             if (bytecode.IsErr()) {
                 return Result<Library>::Err(std::move(bytecode).TakeError());
+            }
+            if (core::Sha256(bytecode.Unwrap()) != declaredDigest.Unwrap()) {
+                return Result<Library>::Err(ErrorCode::FileCorrupted,
+                                            "shader package artifact sha256 mismatch at line " +
+                                                std::to_string(lineNumber) + ": " +
+                                                (packageRoot / parts[8]).string(),
+                                            duct::ErrorSubsystem::Rendering);
             }
             Package package;
             package.id = Id{parts[1]};
@@ -445,7 +449,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
 }
 
 auto Library::FindVariant(const VariantKey& key, rhi::Backend backend) const -> Result<Package> {
-    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
+    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedBytecodeFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
                      [&key](const Package& package) { return package.id == key.shader; });
@@ -502,7 +506,7 @@ auto Library::FindVariant(const VariantKey& key, rhi::Backend backend) const -> 
 
 auto Library::FindVariantStage(const VariantKey& key, Stage stage, rhi::Backend backend) const
     -> Result<Package> {
-    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedFormatForBackend(backend);
+    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedBytecodeFormatForBackend(backend);
     const auto packageStart =
         std::find_if(packages_.begin(), packages_.end(),
                      [&key](const Package& package) { return package.id == key.shader; });

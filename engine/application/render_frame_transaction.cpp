@@ -645,10 +645,16 @@ struct RenderFrameTransaction::Impl {
 
         auto submitOutcome = std::move(submitResult).Unwrap();
         if (auto* untrackable = std::get_if<rhi::UntrackableSubmission>(&submitOutcome)) {
-            // Untrackable path: the physicalized frame's transient resources are neither submitted
-            // (SubmitPhysicalizedFrame) nor aborted (AbortPhysicalizedFrame) here. Ownership falls
-            // to the pool's device-owned generation teardown after this device-lost transition;
-            // do not add a submit/abort here or the resources are released twice.
+            // Untrackable path: GPU execution was submitted but its progress cannot be tracked, so
+            // the frame is neither submitted (SubmitPhysicalizedFrame) nor aborted
+            // (AbortPhysicalizedFrame) here — the pre-submit rollback token does not prove
+            // completion and must not be reused. The lifecycle frame slot is left in
+            // SubmittedPending and the DeviceLost transition dispatches no retirement subscriber,
+            // so the TransientResourcePool entry stays active and its Lookup rejects the slot as
+            // in-use instead of reusing it. Reclaiming that pool entry belongs to the owning
+            // pipeline's Shutdown: it waits for device idle and then destroys the whole pool
+            // generation with an already-completed token. Do not add a submit/abort here or the
+            // resources are released twice.
             phase = Phase::SubmittedUntrackable;
             auto error = std::move(*untrackable)
                              .TakeError()

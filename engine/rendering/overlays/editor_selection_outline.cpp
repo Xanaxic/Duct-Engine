@@ -41,17 +41,6 @@ static_assert(sizeof(SelectionOutlinePushConstants) == 48);
            color.w <= 1.0F;
 }
 
-[[nodiscard]] auto ExpectedShaderFormatForBackend(rhi::Backend backend) noexcept
-    -> rhi::ShaderBytecodeFormat {
-    switch (backend) {
-    case rhi::Backend::Vulkan:
-        return rhi::ShaderBytecodeFormat::Spirv;
-    case rhi::Backend::D3D12:
-        return rhi::ShaderBytecodeFormat::Dxil;
-    }
-    return rhi::ShaderBytecodeFormat::Undefined;
-}
-
 [[nodiscard]] auto FindPackage(const shader::Library& library, const char* shaderId,
                                shader::Stage stage, rhi::Backend backend)
     -> Result<shader::Package> {
@@ -158,7 +147,7 @@ auto EditorSelectionOutlinePass::Initialize(const EditorSelectionOutlinePassCrea
 
     device_ = desc.device;
     const auto backend = device_->GetBackend();
-    const auto expectedFormat = ExpectedShaderFormatForBackend(backend);
+    const auto expectedFormat = shader::ExpectedBytecodeFormatForBackend(backend);
     if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "EditorSelectionOutlinePass unsupported RHI backend",

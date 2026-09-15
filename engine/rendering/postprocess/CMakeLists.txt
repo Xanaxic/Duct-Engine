@@ -16,6 +16,7 @@ target_link_libraries(duct_postprocess PUBLIC
     duct_gpu_runtime
     duct_frame_graph
     duct_render_core
+    duct_shader_system
 )
 
 target_compile_features(duct_postprocess PUBLIC cxx_std_20)

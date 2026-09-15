@@ -673,7 +673,6 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
         ringRecord.ticket = record.ticket;
         ringRecord.offset = stagingOffset;
         ringRecord.size = stagingAllocatedBytes;
-        ringRecord.active = true;
         state_->stagingRingRecords.push_back(ringRecord);
     }
     return Result<UploadTicket>::Ok(record.ticket);
@@ -1046,12 +1045,10 @@ auto Runtime::AdvanceUploadSubmittedByRenderOwner(UploadTicket ticket,
 
     record.retireToken = token;
     record.state = TicketState::Submitted;
-    for (auto& ringRecord : state_->stagingRingRecords) {
-        if (ringRecord.active && ringRecord.ticket == ticket) {
-            ringRecord.retireToken = token;
-            ringRecord.submitted = true;
-            break;
-        }
+    const auto ringRecord = FindStagingRingRecordLocked(*state_, ticket);
+    if (ringRecord != state_->stagingRingRecords.end()) {
+        ringRecord->retireToken = token;
+        ringRecord->submitted = true;
     }
     return Result<void>::Ok();
 }
@@ -1097,12 +1094,7 @@ auto Runtime::MarkUploadResident(UploadTicket ticket, const UploadVisibilityProo
         }
         record.state = TicketState::Resident;
         record.targetResidencyPublished = true;
-        for (auto& ringRecord : state_->stagingRingRecords) {
-            if (ringRecord.active && ringRecord.ticket == ticket) {
-                ringRecord.active = false;
-                break;
-            }
-        }
+        ReleaseStagingRingRecordLocked(*state_, ticket);
         return Result<void>::Ok();
     }
     if (record.state != TicketState::Submitted && record.state != TicketState::WaitingForGpu) {
@@ -1120,12 +1112,7 @@ auto Runtime::MarkUploadResident(UploadTicket ticket, const UploadVisibilityProo
 
     record.state = TicketState::Resident;
     record.targetResidencyPublished = true;
-    for (auto& ringRecord : state_->stagingRingRecords) {
-        if (ringRecord.active && ringRecord.ticket == ticket) {
-            ringRecord.active = false;
-            break;
-        }
-    }
+    ReleaseStagingRingRecordLocked(*state_, ticket);
     return Result<void>::Ok();
 }
 
@@ -1221,13 +1208,10 @@ auto Runtime::FailUpload(UploadTicket ticket) -> Result<void> {
     }
     record.state = TicketState::Failed;
     record.targetResidencyPublished = false;
-    for (auto& ringRecord : state_->stagingRingRecords) {
-        if (ringRecord.active && ringRecord.ticket == ticket) {
-            if (!ringRecord.submitted || !ringRecord.retireToken.IsValid()) {
-                ringRecord.active = false;
-            }
-            break;
-        }
+    const auto ringRecord = FindStagingRingRecordLocked(*state_, ticket);
+    if (ringRecord != state_->stagingRingRecords.end() &&
+        (!ringRecord->submitted || !ringRecord->retireToken.IsValid())) {
+        state_->stagingRingRecords.erase(ringRecord);
     }
     QueueReusableUpload(*state_, record);
     return Result<void>::Ok();

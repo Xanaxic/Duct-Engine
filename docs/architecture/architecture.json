@@ -569,7 +569,8 @@
         "core",
         "rendering-rhi",
         "gpu-runtime",
-        "render-core"
+        "render-core",
+        "pipeline-cache"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -2087,6 +2088,11 @@
     {
       "from": "post-processing",
       "to": "render-core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "post-processing",
+      "to": "pipeline-cache",
       "kind": "depends_on"
     },
     {

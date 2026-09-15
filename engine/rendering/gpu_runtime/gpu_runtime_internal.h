@@ -466,7 +466,6 @@ struct Runtime::State {
         std::uint64_t size = 0;
         rhi::GpuRetirementToken retireToken{};
         bool submitted = false;
-        bool active = false;
     };
 
     rhi::Device* device = nullptr;
@@ -497,14 +496,28 @@ struct Runtime::State {
     std::vector<std::uint32_t> freeReadbackIndices;
 };
 
+// Every stored record still reserves its range; records are erased only after completion proof.
 [[nodiscard]] inline auto StagingRingInFlightBytes(const auto& state) noexcept -> std::uint64_t {
     std::uint64_t inFlight = 0;
     for (const auto& record : state.stagingRingRecords) {
-        if (record.active) {
-            inFlight += record.size;
-        }
+        inFlight += record.size;
     }
     return inFlight;
+}
+
+[[nodiscard]] inline auto FindStagingRingRecordLocked(auto& state, UploadTicket ticket) {
+    return std::find_if(state.stagingRingRecords.begin(), state.stagingRingRecords.end(),
+                        [ticket](const auto& record) { return record.ticket == ticket; });
+}
+
+// Drops the CPU-side staging range record reserved by `ticket`. The caller must hold the state
+// mutex and must already have completion proof (synchronous copy or retired GPU progress); ranges
+// with pending GPU work must keep their record until CollectRetired observes the retirement.
+inline void ReleaseStagingRingRecordLocked(auto& state, UploadTicket ticket) noexcept {
+    const auto record = FindStagingRingRecordLocked(state, ticket);
+    if (record != state.stagingRingRecords.end()) {
+        state.stagingRingRecords.erase(record);
+    }
 }
 
 [[nodiscard]] inline auto ReadbackQueueInFlightBytes(const auto& state) noexcept -> std::uint64_t {
@@ -617,7 +630,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
     -> rhi::GpuProgressValue {
     rhi::GpuProgressValue earliest{};
     for (const auto& record : state.stagingRingRecords) {
-        if (!record.active || !record.submitted || !record.retireToken.IsValid()) {
+        if (!record.submitted || !record.retireToken.IsValid()) {
             continue;
         }
         if (!earliest.IsValid() || record.retireToken.progress < earliest) {
@@ -657,8 +670,7 @@ inline void FreeDescriptorRecordLocked(auto& state, DescriptorAllocation allocat
          candidate += requiredAlignment) {
         bool overlaps = false;
         for (const auto& record : state.stagingRingRecords) {
-            if (record.active &&
-                RangesOverlap(candidate, alignedSize, record.offset, record.size)) {
+            if (RangesOverlap(candidate, alignedSize, record.offset, record.size)) {
                 overlaps = true;
                 break;
             }

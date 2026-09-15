@@ -9,6 +9,7 @@
 #include "project_manager_surface_route.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/core/error/error_code.h"
@@ -917,16 +918,27 @@ auto RenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
         discard = impl_->uiHost->DiscardFinalizedFrame();
     }
+    const auto serial = impl_->activeSerial;
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
-    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
+    if (abort.IsErr()) {
+        auto error = std::move(abort).TakeError();
+        if (discard.IsErr()) {
+            error = std::move(error).WithRelated(std::move(discard).TakeError());
+        }
+        auto terminal = impl_->lifecycle->NotifyDeviceLost(
+            "ProjectManager render frame abort failed; the aborted frame cannot be safely reused");
+        if (terminal.IsErr()) {
+            error = std::move(error).WithRelated(std::move(terminal).TakeError().WithContext(
+                "ProjectManager terminal lifecycle transition after frame abort failure"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    auto retire = impl_->lifecycle->RetireFrame(serial);
+    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(serial);
     if (discard.IsErr()) {
         return discard;
-    }
-    if (abort.IsErr()) {
-        return abort;
     }
     if (retire.IsErr()) {
         return retire;
@@ -939,20 +951,19 @@ auto RenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Result<v
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
-    Result<void> discard = Result<void>::Ok();
+    std::vector<Error> cleanupFailures;
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
-        discard = impl_->uiHost->DiscardFinalizedFrame();
+        auto discard = impl_->uiHost->DiscardFinalizedFrame();
+        if (discard.IsErr()) {
+            cleanupFailures.push_back(std::move(discard).TakeError().WithContext(
+                "ProjectManager UI finalized frame discard failed"));
+        }
     }
-    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
+    auto cleanup = app::detail::CompletePreparedFrameAbort(
+        *impl_->lifecycle, impl_->activeSerial, std::move(cleanupFailures), "ProjectManager");
     impl_->activeToken.reset();
     impl_->activeFrameResource.reset();
-    if (retire.IsErr()) {
-        return retire;
-    }
-    if (discard.IsErr()) {
-        return discard;
-    }
-    return impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
+    return cleanup;
 }
 
 auto RenderPath::NotifySubmittedFrameDeviceLost(std::string_view message) -> Result<void> {

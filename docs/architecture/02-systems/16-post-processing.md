@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/postprocess/
 group: renderer
 cmake_targets: [duct_postprocess]
-depends_on: [core, rendering-rhi, gpu-runtime, render-core]
+depends_on: [core, rendering-rhi, gpu-runtime, render-core, pipeline-cache]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -27,6 +27,7 @@ standards:
 
 - `03a-rendering-rhi.md` — Frame Graph、RHI、Compute Shader、Vulkan 管线状态管理、资源屏障。所有后处理 Pass 通过 Frame Graph 声明输入/输出资源，不直接依赖 Scene 或 Scene Renderer
 - `02-core-foundation.md` — Math（SIMD 向量运算、Halton 序列生成）
+- `03f-pipeline-cache.md` — shader package bytecode 格式与 backend 对应关系（`shader::ExpectedBytecodeFormatForBackend`）
 
 ---
 

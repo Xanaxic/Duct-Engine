@@ -22,7 +22,7 @@ namespace duct::render_overlays {
 
 namespace {
 constexpr const char* kPassName = "analytic_grid_overlay";
-constexpr const char* kPushConstantName = "Grid";
+constexpr const char* kPushConstantName = "AnalyticGridPushConstants";
 constexpr std::uint32_t kGridVertexCount = 6;
 
 struct alignas(16) AnalyticGridPushConstants {
@@ -79,17 +79,6 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     };
     return channel(color.x) | (channel(color.y) << 8U) | (channel(color.z) << 16U) |
            (channel(color.w) << 24U);
-}
-
-[[nodiscard]] auto ExpectedShaderFormatForBackend(rhi::Backend backend) noexcept
-    -> rhi::ShaderBytecodeFormat {
-    switch (backend) {
-    case rhi::Backend::Vulkan:
-        return rhi::ShaderBytecodeFormat::Spirv;
-    case rhi::Backend::D3D12:
-        return rhi::ShaderBytecodeFormat::Dxil;
-    }
-    return rhi::ShaderBytecodeFormat::Undefined;
 }
 
 [[nodiscard]] auto FindAnalyticGridPackage(const shader::Library& library, shader::Stage stage,
@@ -306,7 +295,8 @@ auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc) -> Res
     }
 
     const rhi::Backend backend = desc.device->GetBackend();
-    const rhi::ShaderBytecodeFormat expectedFormat = ExpectedShaderFormatForBackend(backend);
+    const rhi::ShaderBytecodeFormat expectedFormat =
+        shader::ExpectedBytecodeFormatForBackend(backend);
     if (expectedFormat == rhi::ShaderBytecodeFormat::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AnalyticGridOverlayPass unsupported RHI backend",

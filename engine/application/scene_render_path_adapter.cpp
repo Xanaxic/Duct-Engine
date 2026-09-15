@@ -369,16 +369,30 @@ auto SceneRenderPathAdapter::AbortFrame(render::FrameAbortReason reason) -> Resu
     if (!impl_->activeToken.has_value()) {
         return Result<void>::Ok();
     }
+    const auto serial = impl_->activeSerial;
     auto abortResult = impl_->lifecycle->Abort(*impl_->activeToken, reason);
-    auto pipelineEndResult = impl_->renderRuntime->EndFrame(impl_->activeSerial, false);
+    auto pipelineEndResult = impl_->renderRuntime->EndFrame(serial, false);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
-    auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto cancellationResult = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
     impl_->activeFrameResource.reset();
     if (abortResult.IsErr()) {
-        return abortResult;
+        auto error = std::move(abortResult).TakeError();
+        if (pipelineEndResult.IsErr()) {
+            error = std::move(error).WithRelated(
+                std::move(pipelineEndResult)
+                    .TakeError()
+                    .WithContext("Scene runtime EndFrame failed after lifecycle abort failure"));
+        }
+        auto terminal = impl_->lifecycle->NotifyDeviceLost(
+            "Scene product render frame abort failed; the aborted frame cannot be safely reused");
+        if (terminal.IsErr()) {
+            error = std::move(error).WithRelated(std::move(terminal).TakeError().WithContext(
+                "Scene product terminal lifecycle transition after frame abort failure"));
+        }
+        return Result<void>::Err(std::move(error));
     }
+    auto retireResult = impl_->lifecycle->RetireFrame(serial);
+    auto cancellationResult = impl_->lifecycle->CancelUnsubmittedFrame(serial);
     if (pipelineEndResult.IsErr()) {
         return pipelineEndResult;
     }

@@ -73,6 +73,14 @@ struct MockSampler {
     bool destroyed = false;
 };
 
+struct MockShader {
+    bool destroyed = false;
+};
+
+struct MockPipeline {
+    bool destroyed = false;
+};
+
 class MockCommandList final : public duct::rhi::CommandList {
   public:
     auto Begin() -> duct::Result<void> override {
@@ -1673,27 +1681,51 @@ class MockDevice final : public duct::rhi::Device {
                 duct::ErrorSubsystem::Rendering);
         }
         const std::uint32_t index = nextShaderIndex_++;
+        if (index >= shaders_.size()) {
+            shaders_.resize(index + 1);
+        }
+        shaders_[index] = MockShader{};
         return duct::Result<duct::rhi::ShaderHandle>::Ok(duct::rhi::ShaderHandle(index, 1));
     }
 
-    void DestroyShaderModule(duct::rhi::ShaderHandle) noexcept override {}
+    void DestroyShaderModule(duct::rhi::ShaderHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < shaders_.size()) {
+            shaders_[handle.index].destroyed = true;
+        }
+    }
 
     [[nodiscard]] auto CreatePipelineLayout(const duct::rhi::PipelineLayoutDesc&)
         -> duct::Result<duct::rhi::PipelineHandle> override {
         const std::uint32_t index = nextPipelineIndex_++;
+        if (index >= pipelines_.size()) {
+            pipelines_.resize(index + 1);
+        }
+        pipelines_[index] = MockPipeline{};
         return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
     }
 
-    void DestroyPipelineLayout(duct::rhi::PipelineHandle) noexcept override {}
+    void DestroyPipelineLayout(duct::rhi::PipelineHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < pipelines_.size()) {
+            pipelines_[handle.index].destroyed = true;
+        }
+    }
 
     [[nodiscard]] auto CreateGraphicsPipeline(const duct::rhi::GraphicsPipelineDesc& desc)
         -> duct::Result<duct::rhi::PipelineHandle> override {
         graphicsPipelineFormats_.push_back(desc.colorAttachmentFormat);
         const std::uint32_t index = nextPipelineIndex_++;
+        if (index >= pipelines_.size()) {
+            pipelines_.resize(index + 1);
+        }
+        pipelines_[index] = MockPipeline{};
         return duct::Result<duct::rhi::PipelineHandle>::Ok(duct::rhi::PipelineHandle(index, 1));
     }
 
-    void DestroyGraphicsPipeline(duct::rhi::PipelineHandle) noexcept override {}
+    void DestroyGraphicsPipeline(duct::rhi::PipelineHandle handle) noexcept override {
+        if (handle.IsValid() && handle.index < pipelines_.size()) {
+            pipelines_[handle.index].destroyed = true;
+        }
+    }
 
     [[nodiscard]] auto CreateAccelerationStructure(const duct::rhi::AccelerationStructureDesc& desc)
         -> duct::Result<duct::rhi::AccelerationStructureHandle> override {
@@ -1960,6 +1992,10 @@ class MockDevice final : public duct::rhi::Device {
         return index < bindGroups_.size() && bindGroups_[index].freed;
     }
 
+    [[nodiscard]] auto GetLayoutDestroyed(std::uint32_t index) const -> bool {
+        return index < layouts_.size() && layouts_[index].destroyed;
+    }
+
     [[nodiscard]] auto GetLastAllocatedBindGroup() const -> duct::rhi::BindGroupHandle {
         if (nextBindGroupIndex_ <= 1U) {
             return {};
@@ -1999,6 +2035,19 @@ class MockDevice final : public duct::rhi::Device {
     [[nodiscard]] auto GetSamplerDestroyed(std::uint32_t index) const -> bool {
         return index < samplers_.size() && samplers_[index].destroyed;
     }
+
+    [[nodiscard]] auto GetShaderDestroyed(std::uint32_t index) const -> bool {
+        return index < shaders_.size() && shaders_[index].destroyed;
+    }
+
+    [[nodiscard]] auto GetPipelineDestroyed(std::uint32_t index) const -> bool {
+        return index < pipelines_.size() && pipelines_[index].destroyed;
+    }
+
+    // Created handles occupy slots [1, count]; slot 0 is the never-created default.
+    [[nodiscard]] auto GetPipelineCount() const -> std::size_t { return nextPipelineIndex_ - 1U; }
+
+    [[nodiscard]] auto GetShaderCount() const -> std::size_t { return nextShaderIndex_ - 1U; }
 
     [[nodiscard]] auto GetSamplerDesc(duct::rhi::SamplerHandle handle) const
         -> const duct::rhi::SamplerDesc& {
@@ -2223,6 +2272,8 @@ class MockDevice final : public duct::rhi::Device {
     std::vector<MockTexture> textures_{};
     std::vector<MockAccelerationStructure> accelerationStructures_{};
     std::vector<MockSampler> samplers_{};
+    std::vector<MockShader> shaders_{};
+    std::vector<MockPipeline> pipelines_{};
     std::vector<MockBindGroupLayout> layouts_{};
     std::vector<MockBindGroup> bindGroups_{};
     std::vector<MockBackingBlock> backingBlocks_{{}};

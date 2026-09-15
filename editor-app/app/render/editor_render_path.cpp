@@ -163,36 +163,11 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
     };
 }
 
-[[nodiscard]] auto ResolveViewportFallbackExtent(app::EngineContext& engine)
-    -> Result<render::Extent2D> {
+[[nodiscard]] auto ResolvePresentationTargetInfo(app::EngineContext& engine)
+    -> Result<rhi::PresentationTargetInfo> {
     if (engine.rhiDevice == nullptr) {
-        return Result<render::Extent2D>::Err(ErrorCode::InvalidData,
-                                             "Editor composite setup requires an RHI device",
-                                             duct::ErrorSubsystem::Editor);
-    }
-    auto targetInfoResult =
-        engine.rhiDevice->GetPresentationTargetInfo(engine.primaryPresentationTarget);
-    if (targetInfoResult.IsErr()) {
-        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
-                                    "Editor composite presentation target query failed");
-    }
-    const auto targetInfo = targetInfoResult.Unwrap();
-    return Result<render::Extent2D>::Ok(
-        render::Extent2D{.width = targetInfo.width, .height = targetInfo.height});
-}
-
-[[nodiscard]] auto BuildEditorCompositeOutputSet(app::EngineContext& engine,
-                                                 const render_runtime::Instance* scene,
-                                                 render::Extent2D viewportExtent)
-    -> Result<render::OutputSetDesc> {
-    if (engine.rhiDevice == nullptr) {
-        return Result<render::OutputSetDesc>::Err(ErrorCode::InvalidData,
-                                                  "Editor composite setup requires an RHI device",
-                                                  duct::ErrorSubsystem::Editor);
-    }
-    if (viewportExtent.width == 0 || viewportExtent.height == 0) {
-        return Result<render::OutputSetDesc>::Err(
-            ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero",
+        return Result<rhi::PresentationTargetInfo>::Err(
+            ErrorCode::InvalidData, "Editor composite setup requires an RHI device",
             duct::ErrorSubsystem::Editor);
     }
     auto targetInfoResult =
@@ -201,7 +176,18 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
         return duct::PropagateError(std::move(targetInfoResult).TakeError(),
                                     "Editor composite presentation target query failed");
     }
-    const auto targetInfo = targetInfoResult.Unwrap();
+    return Result<rhi::PresentationTargetInfo>::Ok(targetInfoResult.Unwrap());
+}
+
+[[nodiscard]] auto BuildEditorCompositeOutputSet(const render_runtime::Instance* scene,
+                                                 render::Extent2D viewportExtent,
+                                                 const rhi::PresentationTargetInfo& targetInfo)
+    -> Result<render::OutputSetDesc> {
+    if (viewportExtent.width == 0 || viewportExtent.height == 0) {
+        return Result<render::OutputSetDesc>::Err(
+            ErrorCode::InvalidData, "Editor composite viewport output extent must be non-zero",
+            duct::ErrorSubsystem::Editor);
+    }
 
     render::OutputSetDesc outputSet;
     outputSet.outputs.push_back(render::OutputDesc{
@@ -232,12 +218,14 @@ constexpr std::uint32_t kEditorFramesInFlight = 2;
 [[nodiscard]] auto BuildEditorCompositeSetupDesc(app::EngineContext& engine,
                                                  const render_runtime::Instance* scene)
     -> Result<render::SetupDesc> {
-    auto fallbackViewportExtent = ResolveViewportFallbackExtent(engine);
-    if (fallbackViewportExtent.IsErr()) {
-        return Result<render::SetupDesc>::Err(std::move(fallbackViewportExtent).TakeError());
+    auto targetInfo = ResolvePresentationTargetInfo(engine);
+    if (targetInfo.IsErr()) {
+        return Result<render::SetupDesc>::Err(std::move(targetInfo).TakeError());
     }
-    auto outputSetResult =
-        BuildEditorCompositeOutputSet(engine, scene, fallbackViewportExtent.Unwrap());
+    const auto resolvedTarget = targetInfo.Unwrap();
+    auto outputSetResult = BuildEditorCompositeOutputSet(
+        scene, render::Extent2D{.width = resolvedTarget.width, .height = resolvedTarget.height},
+        resolvedTarget);
     if (outputSetResult.IsErr()) {
         return Result<render::SetupDesc>::Err(std::move(outputSetResult).TakeError());
     }
@@ -623,9 +611,14 @@ struct EditorRenderPath::Impl {
                 "EditorRenderPath scene frame requires active same-frame UI layout preparation",
                 duct::ErrorSubsystem::Editor);
         }
+        auto targetInfo = ResolvePresentationTargetInfo(engine);
+        if (targetInfo.IsErr()) {
+            return Result<void>::Err(std::move(targetInfo).TakeError());
+        }
         auto outputSet = BuildEditorCompositeOutputSet(
-            engine, scene.get(),
-            render::Extent2D{.width = viewportSize.width, .height = viewportSize.height});
+            scene.get(),
+            render::Extent2D{.width = viewportSize.width, .height = viewportSize.height},
+            targetInfo.Unwrap());
         if (outputSet.IsErr()) {
             return Result<void>::Err(std::move(outputSet).TakeError());
         }
@@ -1206,12 +1199,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     }
     const auto* primaryTarget =
         context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
-    const rhi::FrameResourceContext rhiFrameResource{
-        .frameSlot = context.renderFrameResource->frameSlot,
-        .framesInFlight = context.renderFrameResource->framesInFlight,
-        .frameSerial = context.renderFrameResource->frameSerial,
-    };
-    const std::uint32_t renderFrameSlot = context.renderFrameResource->frameSlot;
+    const rhi::FrameResourceContext& rhiFrameResource = *sceneFrameResource;
+    const std::uint32_t renderFrameSlot = rhiFrameResource.frameSlot;
     if (primaryTarget != nullptr) {
         const auto acquiredInfo = primaryTarget->info;
         auto& presentationOutput = impl_->setupDesc.outputSet.outputs[1];
@@ -1465,14 +1454,14 @@ auto EditorRenderPath::BeginFrame(app::EngineContext& engine) -> Result<void> {
     impl_->activeSnapshot.reset();
     impl_->frameContext = render::FrameContext{};
 
-    auto fallbackViewportExtent = ResolveViewportFallbackExtent(engine);
-    if (fallbackViewportExtent.IsErr()) {
-        return Result<void>::Err(std::move(fallbackViewportExtent).TakeError());
+    auto targetInfo = ResolvePresentationTargetInfo(engine);
+    if (targetInfo.IsErr()) {
+        return Result<void>::Err(std::move(targetInfo).TakeError());
     }
-    const auto fallbackViewportExtentValue = fallbackViewportExtent.Unwrap();
+    const auto resolvedTarget = targetInfo.Unwrap();
     impl_->fallbackViewportSize = ViewportSize{
-        .width = fallbackViewportExtentValue.width,
-        .height = fallbackViewportExtentValue.height,
+        .width = resolvedTarget.width,
+        .height = resolvedTarget.height,
     };
     impl_->renderFramePreparationActive = true;
     return Result<void>::Ok();
@@ -1521,20 +1510,38 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
         discard = impl_->uiHost->DiscardFinalizedFrame();
     }
+    const auto serial = impl_->activeSerial;
     auto abort = impl_->lifecycle->Abort(*impl_->activeToken, reason);
-    auto pipelineEnd = impl_->scene->EndFrame(impl_->activeSerial, false);
+    auto pipelineEnd = impl_->scene->EndFrame(serial, false);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
     impl_->renderFramePreparationActive = false;
     impl_->fallbackViewportSize.reset();
-    auto retire = impl_->lifecycle->RetireFrame(impl_->activeSerial);
-    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(impl_->activeSerial);
+    if (abort.IsErr()) {
+        auto error = std::move(abort).TakeError();
+        if (discard.IsErr()) {
+            error = std::move(error).WithRelated(std::move(discard).TakeError());
+        }
+        if (pipelineEnd.IsErr()) {
+            error = std::move(error).WithRelated(
+                std::move(pipelineEnd)
+                    .TakeError()
+                    .WithContext("Editor scene runtime EndFrame failed "
+                                 "after lifecycle abort failure"));
+        }
+        auto terminal = impl_->lifecycle->NotifyDeviceLost(
+            "Editor render frame abort failed; the aborted frame cannot be safely reused");
+        if (terminal.IsErr()) {
+            error = std::move(error).WithRelated(std::move(terminal).TakeError().WithContext(
+                "Editor terminal lifecycle transition after frame abort failure"));
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    auto retire = impl_->lifecycle->RetireFrame(serial);
+    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(serial);
     if (discard.IsErr()) {
         return discard;
-    }
-    if (abort.IsErr()) {
-        return abort;
     }
     if (pipelineEnd.IsErr()) {
         return pipelineEnd;

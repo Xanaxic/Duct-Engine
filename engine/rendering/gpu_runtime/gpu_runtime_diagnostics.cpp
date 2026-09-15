@@ -12,6 +12,9 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     snapshot.bindlessHighWaterMarks = state_->bindlessHighWaterMarks;
     snapshot.stagingRingCapacityBytes = state_->stagingRingCapacityBytes;
     snapshot.stagingRingInFlightBytes = StagingRingInFlightBytes(*state_);
+    snapshot.stagingRingRecordCount = static_cast<std::uint32_t>(state_->stagingRingRecords.size());
+    snapshot.stagingRingRecordCapacity =
+        static_cast<std::uint32_t>(state_->stagingRingRecords.capacity());
     snapshot.readbackQueueInFlightBytes = ReadbackQueueInFlightBytes(*state_);
     snapshot.pressureLevel = state_->pressureLevel;
 
@@ -25,10 +28,15 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     }
 
     for (const auto& record : state_->allocations) {
-        if (record.state == AllocationRecordState::Live ||
-            record.state == AllocationRecordState::Retiring) {
-            ++snapshot.runtimeAllocationCount;
-            snapshot.liveRuntimeAllocationBytes += record.desc.size;
+        if (record.state == AllocationRecordState::Free) {
+            continue;
+        }
+        ++snapshot.runtimeAllocationCount;
+        snapshot.liveRuntimeAllocationBytes += record.desc.size;
+        if (record.state == AllocationRecordState::Live) {
+            ++snapshot.runtimeAllocationLiveCount;
+        } else {
+            ++snapshot.runtimeAllocationRetiringCount;
         }
     }
     for (const auto& record : state_->descriptors) {

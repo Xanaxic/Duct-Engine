@@ -211,6 +211,8 @@ struct RayTracingPipelineDescriptor {
 [[nodiscard]] auto HashReflection(const Reflection& reflection) noexcept -> std::uint64_t;
 [[nodiscard]] auto HashPipelineLayoutDescriptor(const PipelineLayoutDescriptor& layout) noexcept
     -> std::uint64_t;
+[[nodiscard]] auto ExpectedBytecodeFormatForBackend(rhi::Backend backend) noexcept
+    -> rhi::ShaderBytecodeFormat;
 [[nodiscard]] auto ValidatePackageForBackend(const Package& package, rhi::Backend backend)
     -> Result<void>;
 [[nodiscard]] auto BuildPipelineLayoutDescriptor(const Reflection& reflection)

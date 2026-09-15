@@ -800,6 +800,13 @@ void AnalyzeAliasPlan(CompilePlan& plan) {
         if (!IsTransientAllocatableResource(resource)) {
             continue;
         }
+        // Allocation demand is live demand. A transient whose only uses were culled has no
+        // post-cull lifetime interval, needs no backing range, and is skipped by
+        // BuildPhysicalizationPlan for the same reason. Keeping the two calibers aligned makes
+        // RequiresTransientPhysicalization() exactly "the planner has work to do".
+        if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
+            continue;
+        }
         TransientAllocation allocation{
             .resource = resource.handle,
             .allocationIndex = static_cast<std::uint32_t>(plan.aliasPlan.allocations.size()),

@@ -2,12 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 
 namespace {
 
@@ -28,6 +30,11 @@ using namespace duct::shader;
     std::memcpy(bytes.data(), &magic, sizeof(magic));
     return bytes;
 }
+
+constexpr std::string_view kSpirvMagicSha256 =
+    "b263db113857145cd1ec390021310f185f50bd5e3027f4111c1c5d9b7c0890a4";
+constexpr std::string_view kDxbcTestSha256 =
+    "178f669166308fb53d9cac1fb6f2350675bae55f9fb473cfcca8bc0e9282dc30";
 
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
     auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
@@ -70,6 +77,41 @@ TEST(ShaderLibrary, LooksUpSpecificStageWithoutPathContract) {
               fragmentPackage.Unwrap().bytecode.contentHash);
 }
 
+TEST(ShaderLibrary, StandardPbrMaterialSamplersMatchForwardShaderContract) {
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+
+    VariantKey key;
+    key.shader = Id{"scene_renderer.forward"};
+    key.variant = "standard_pbr";
+    key.entryPoint = EntryPointId{"main"};
+    auto fragmentPackage =
+        library.Unwrap().FindVariantStage(key, Stage::Fragment, rhi::Backend::Vulkan);
+    ASSERT_TRUE(fragmentPackage.IsOk()) << fragmentPackage.GetError().Message();
+    const auto& resources = fragmentPackage.Unwrap().reflection.resources;
+
+    struct ExpectedSampler {
+        const char* name;
+        std::uint32_t slot;
+    };
+    const std::array<ExpectedSampler, 4> expected{{
+        {"albedoTexture", 1},
+        {"normalTexture", 2},
+        {"metallicRoughnessTexture", 3},
+        {"emissiveTexture", 4},
+    }};
+    for (const ExpectedSampler& sampler : expected) {
+        const auto it = std::find_if(
+            resources.begin(), resources.end(), [&sampler](const ResourceBinding& binding) {
+                return binding.group.value == "Material" && binding.slot == sampler.slot;
+            });
+        ASSERT_NE(it, resources.end()) << sampler.name;
+        EXPECT_EQ(it->name, sampler.name);
+        EXPECT_EQ(it->type, rhi::BindingType::CombinedImageSampler);
+        EXPECT_TRUE(rhi::HasAllFlags(it->stages, rhi::ShaderStageMask::Fragment));
+    }
+}
+
 TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     const std::filesystem::path packageRoot =
         std::filesystem::path{::testing::TempDir()} / "duct_shader_system_dxil_package";
@@ -88,13 +130,16 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
     }
     {
         std::ofstream manifest(packageRoot / "shader_packages.ductshader");
-        manifest << "version|1\n"
+        manifest << "version|2\n"
                  << "package|d3d12.forward|standard_pbr|1|0|vertex|main|spirv|"
-                    "vulkan_forward.vs.spv|glslang-test-spirv-v1\n"
-                 << "resource|d3d12.forward|standard_pbr|vertex|Frame|PerFrame|0|uniform|vertex\n"
+                    "vulkan_forward.vs.spv|glslang-test-spirv-v1|"
+                 << kSpirvMagicSha256 << "\n"
+                 << "resource|d3d12.forward|standard_pbr|vertex|Frame|SceneFrameUniforms|0|uniform|"
+                    "vertex\n"
                  << "vertex|d3d12.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n"
                  << "package|d3d12.forward|standard_pbr|1|0|vertex|main|dxil|"
-                    "d3d12_forward.vs.dxil|dxc-test-dxil-v1\n";
+                    "d3d12_forward.vs.dxil|dxc-test-dxil-v1|"
+                 << kDxbcTestSha256 << "\n";
     }
 
     auto library = Library::LoadFromPackageRoot(packageRoot);
@@ -135,9 +180,10 @@ TEST(ShaderLibrary, LoadsCrLfManifestWithoutPollutingPackageFields) {
     }
     {
         std::ofstream manifest(packageRoot / "shader_packages.ductshader", std::ios::binary);
-        manifest << "version|1\r\n"
+        manifest << "version|2\r\n"
                  << "package|crlf.shader|standard|1|0|vertex|main|spirv|crlf.vs.spv|"
-                    "glslang-test-crlf-v1\r\n";
+                    "glslang-test-crlf-v1|"
+                 << kSpirvMagicSha256 << "\r\n";
     }
 
     auto library = Library::LoadFromPackageRoot(packageRoot);

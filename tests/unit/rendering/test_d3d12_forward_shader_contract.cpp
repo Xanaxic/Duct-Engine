@@ -31,6 +31,9 @@ using namespace duct::shader;
     return bytes;
 }
 
+constexpr auto kSpirvMagicSha256 =
+    "b263db113857145cd1ec390021310f185f50bd5e3027f4111c1c5d9b7c0890a4";
+
 [[nodiscard]] auto ReadTextFile(const std::filesystem::path& path) -> std::string {
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) {
@@ -53,12 +56,14 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
     }
     {
         std::ofstream manifest(packageRoot / "shader_packages.ductshader");
-        manifest << "version|1\n"
-                 << "package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|"
-                    "forward.vs.spv|glslang-test-spirv-v1\n"
-                 << "resource|scene_renderer.forward|standard_pbr|vertex|Frame|PerFrame|0|"
-                    "uniform|vertex\n"
-                 << "vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
+        manifest
+            << "version|2\n"
+            << "package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|"
+               "forward.vs.spv|glslang-test-spirv-v1|"
+            << kSpirvMagicSha256 << "\n"
+            << "resource|scene_renderer.forward|standard_pbr|vertex|Frame|SceneFrameUniforms|0|"
+               "uniform|vertex\n"
+            << "vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|12\n";
     }
 
     auto library = Library::LoadFromPackageRoot(packageRoot);

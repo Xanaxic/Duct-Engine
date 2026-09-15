@@ -140,21 +140,28 @@ struct PlannableResource {
     return resource.initPolicy != TransientInitializationPolicy::Uninitialized;
 }
 
+struct MergeAttempt {
+    std::optional<rhi::MergedBackingRequirement> merged;
+    // Non-empty only when the RHI rejected the union. Lifetime overlap and unprovable
+    // initialization are ordinary "not this group" outcomes and leave this empty.
+    std::string rhiRejectionReason;
+};
+
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any
-// current member, and the RHI must accept the merged requirements.
+// current member, and the RHI must accept the merged requirements. An RHI rejection carries the
+// device's reason so the sole-occupant group created for the candidate can explain why.
 [[nodiscard]] auto TryMergeIntoGroup(rhi::Device& device,
                                      const std::vector<PlannableResource>& groupMembers,
-                                     const PlannableResource& candidate)
-    -> std::optional<rhi::MergedBackingRequirement> {
+                                     const PlannableResource& candidate) -> MergeAttempt {
     if (!CanAliasBackingRange(candidate)) {
-        return std::nullopt;
+        return {};
     }
     for (const auto& member : groupMembers) {
         if (!CanAliasBackingRange(member)) {
-            return std::nullopt;
+            return {};
         }
         if (IntervalsOverlap(member.interval, candidate.interval)) {
-            return std::nullopt;
+            return {};
         }
     }
     std::vector<rhi::PlacedResourceRequirements> unionReqs;
@@ -164,10 +171,18 @@ struct PlannableResource {
     }
     unionReqs.push_back(candidate.requirements);
     auto mergeResult = device.MergePlacedRequirements(unionReqs);
-    if (mergeResult.IsErr() || !mergeResult.Unwrap().compatible) {
-        return std::nullopt;
+    if (mergeResult.IsErr()) {
+        return MergeAttempt{.rhiRejectionReason = std::string(mergeResult.GetError().Message())};
     }
-    return mergeResult.Unwrap();
+    auto merged = std::move(mergeResult).Unwrap();
+    if (!merged.compatible) {
+        return MergeAttempt{
+            .rhiRejectionReason = merged.rejectionReason != nullptr
+                                      ? std::string(merged.rejectionReason)
+                                      : "RHI rejected the merged backing requirement",
+        };
+    }
+    return MergeAttempt{.merged = std::move(merged)};
 }
 
 } // namespace
@@ -249,6 +264,7 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
 
         std::uint32_t joinedGroupIndex = kInvalidResourceIndex;
         rhi::MergedBackingRequirement merged{};
+        std::string rhiRejectionReason;
 
         if (canAlias) {
             for (std::size_t gi = 0; gi < groupMembers.size(); ++gi) {
@@ -259,11 +275,14 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                 if (firstMember.requirements.resourceKind != candidate.requirements.resourceKind) {
                     continue;
                 }
-                auto mergeOpt = TryMergeIntoGroup(device, groupMembers[gi], candidate);
-                if (mergeOpt.has_value()) {
+                auto attempt = TryMergeIntoGroup(device, groupMembers[gi], candidate);
+                if (attempt.merged.has_value()) {
                     joinedGroupIndex = static_cast<std::uint32_t>(gi);
-                    merged = mergeOpt.value();
+                    merged = std::move(attempt.merged).value();
                     break;
+                }
+                if (!attempt.rhiRejectionReason.empty()) {
+                    rhiRejectionReason = std::move(attempt.rhiRejectionReason);
                 }
             }
         }
@@ -276,7 +295,7 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
                 .mergedBackingAlignment = candidate.requirements.backingBlockAlignment,
                 .mergedCompatibilityKey = candidate.requirements.memoryCompatibilityMask,
                 .budgetClass = rhi::GpuMemoryBudgetClass::Transient,
-                .rejectionReason = {},
+                .rejectionReason = std::move(rhiRejectionReason),
             };
             result.aliasGroups.push_back(newGroup);
             groupMembers.push_back({candidate});

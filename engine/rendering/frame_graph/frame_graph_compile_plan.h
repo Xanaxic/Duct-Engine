@@ -400,7 +400,8 @@ struct AliasGroup {
 
 enum class AliasPolicy : std::uint8_t {
     // Compile() default. Compile is pure CPU and cannot query device capabilities or budget, so it
-    // cannot enable physical aliasing. Every transient resource gets a sole-occupant allocation.
+    // cannot enable physical aliasing. Every transient resource with a post-cull live use gets a
+    // sole-occupant allocation.
     ConservativeNoReuse,
     // A physicalization planner examined device capabilities and/or budget and decided aliasing
     // must stay disabled for this frame (e.g. budget pressure too high, or aliasing disabled by

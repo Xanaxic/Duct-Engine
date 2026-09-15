@@ -124,10 +124,8 @@ class Instance final {
     FrameInputState inputState_ = FrameInputState::NoActiveInputs;
     std::optional<render::FrameSerial> transactionSerial_;
     std::optional<render::FrameToken> activeToken_;
-    render::FrameSerial activeSerial_{};
     render::FrameKind activeFrameKind_ = render::FrameKind::Scene;
     render::OutputSetDesc activeOutputSet_{};
-    bool consumedOutput_ = false;
 };
 
 } // namespace duct::render_runtime

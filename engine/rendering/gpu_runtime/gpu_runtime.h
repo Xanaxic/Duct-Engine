@@ -403,6 +403,8 @@ struct BindlessTableCapacities {
 
 struct LedgerSnapshot {
     std::uint32_t runtimeAllocationCount = 0;
+    std::uint32_t runtimeAllocationLiveCount = 0;
+    std::uint32_t runtimeAllocationRetiringCount = 0;
     std::uint32_t committedRhiResourceMirrorCount = 0;
     std::uint64_t liveRuntimeAllocationBytes = 0;
     std::uint32_t descriptorLiveCount = 0;
@@ -416,6 +418,11 @@ struct LedgerSnapshot {
     std::uint32_t uploadTicketCount = 0;
     std::uint32_t readbackTicketCount = 0;
     std::uint64_t stagingRingCapacityBytes = 0;
+    // CPU-side staging range metadata: stored records still reserving ring bytes, and stored
+    // record slots. Distinct from stagingRingInFlightBytes, which is the logical GPU staging byte
+    // occupancy of the same records.
+    std::uint32_t stagingRingRecordCount = 0;
+    std::uint32_t stagingRingRecordCapacity = 0;
     std::uint64_t stagingRingInFlightBytes = 0;
     std::uint64_t readbackQueueInFlightBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
