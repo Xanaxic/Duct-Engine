@@ -821,6 +821,8 @@ M1 对应 staging记录管理与分项读数，M2a 对应 Editor 启动失败的
 
 M2b 健康退出与 M2c device-lost全链终止仍按专题要求补齐跨owner合同，不能把“可以收尾”写成“全部资源已完成”。**纯CPU/UI局部整改不必等待整个memory专题；触及这些生命周期的包必须等待对应前置。**
 
+**2026-09-16 更新：**M2b/M2c 跨 owner 合同已补（memory 专题 §4.3「M2b/M2c 闭合合同」）：M2b 补 Application 最终 `CollectRetired` + 终态快照；M2c 选定 Abandon 语义（`AbandonDeviceLostFrames` + owner 级 abandon 分支），不放宽 drain Idle；C17 由 lost 关闭路径消除。实施入下一波次，R10.3 待其完成。
+
 **验收：**专题具名回归和必要原生/GPU证明；记录CPU元数据与GPU字节不同口径；源码静态风险、最小复现和实际运行分别标识。保留专题已撤回的错误推论，不复述“退出从不CollectRetired”等已被推翻结论。
 
 <a id="r15-2"></a>
@@ -1065,7 +1067,7 @@ git diff --check
 |---|---|
 | 施工 baseline | HEAD `bcc6380f`（R10 波次 A 已提交）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。工作树 clean（波次 A 记录随 `bcc6380f` 提交）。`origin/main` 为 `3249f3a9`，本地领先 8 个提交、未推送 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R10 波次 A 已提交（`bcc6380f`，验收范围仅 R15.1/M1 + R10.1/R10.2/R10.4）。下一波次：先闭合 M2b/M2c 终止政策（DeviceLost 后 Shutdown/drain 的 Abandon 或放宽 Idle 决定），再进 R10.3；C13 入口校验随 R10.3。GPU 真机门与 R10.4 人工画面比较仍挂 B5。门 A/B 不开 |
+| 当前施工包 | R10 波次 A 已提交（`bcc6380f`，验收范围仅 R15.1/M1 + R10.1/R10.2/R10.4）。下一波次：M2b/M2c 实施（合同已补，memory §4.3）→ 随后 R10.3（含 C13 入口校验）。GPU 真机门与 R10.4 人工画面比较仍挂 B5；lost 真实注入挂 B6。门 A/B 不开 |
 | 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为本包 R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4 与计划/内存记录） |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；未推送（本地领先 `origin/main` 8 个提交） |
 | C++/CTest/平台/GPU/人工UI | R09 收尾全量：CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，C8；替代 basetemp 264/264）。R10 波次 A：定向构建一次因宏逗号失败（`test_frame_graph.cpp:1493`）后修复续建，合计 69 唯一步骤；12 目标 320/320（修复 7 项测试侧失败：post-cull 语义下旧 app 图整段 cull、BRDF LUT 装载缺口、MockDevice 1-based 句柄 vs 0-based 遍历）；审查修正后复跑 gpu_runtime 36/36、application 50/50、PM surface route 30/30，GPU 整链目标编译链接并可 `--gtest_list_tests`（未执行）；`python tools/validate_shaders.py --root .` 与工具测试 7/7 有日志；clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
@@ -1614,6 +1616,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | B3 | 循环级集成 | R06.3 | 无 game_loop 级集成测试（最小化+浮窗、不忙循环仅间接覆盖） |
 | B4 | 编辑器级真实 FS 注入 | R07.3 | 锁/权限注入会连带阻塞 Commit 内联恢复；当前用既有 observe 接缝；WriteSession 四阶段已参数化覆盖 |
 | B5 | R10 波次 A 的 GPU 门禁 | R10.1/R10.4 | 2 个整链 GPU 用例（`duct_test_editor_render_path_startup_failure_gpu`）已编译链接、`--gtest_list_tests` 可加载，日常 DISABLED 未执行；R10.4 真实画面人工比较未做；GPU 树启用前先按 C3 处理，再跑 |
+| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | 路径/owner 级用 Mock/可控 DeviceLost 验证；真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证 |
 
 **C. 工具/门禁**
 
@@ -1635,7 +1638,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C14 | `stagingRingRecordCapacity` 为 vector 高水位：并发峰值后容量保留、不随循环增长；严格归零需 idle 边界 shrink | R15.1/M1 | M3/M4 观测时判断是否需要 shrink 策略；不在无观测前加每帧整理 |
 | C15 | `AliasGroup::rejectionReason` 的唯一 DebugDump 路径结构上只看 compile-plan 的 groups（恒空）；`CompilePlan::validationErrors`、`budgetSnapshot`、`PhysicalizeResult::diagnostics`、`AliasHazard` pass 索引无 producer/consumer | R10.2 | 结构整理或下一波次评估让 DebugDump 读 physicalization 侧 groups，或登记为 advisory；不为接而造消费者 |
 | C16 | manifest 仍无 set 列；名称锁按 (stage,binding,name) 匹配，并新增同源「group↔set 一致」校验（从 GLSL `layout(set=...)` 声明推导，跨文件 group 语义与豁免行不锁定）；tonemap/outline 的 GLSL 与 HLSL 标识符拼写不同，manifest 取 GLSL 名 | R10.4 | 若未来多 set 或 HLSL 成为权威 source，扩展 manifest 列并升版本；README 已记录 |
-| C17 | DeviceLost 后 `EditorRenderPath::Shutdown` 经 `DrainUiFramesForTransition`（要求 Idle）会 `std::terminate`；本波新增两条 DeviceLost 入口使其更可达（既有模式，`FailSubmittedTracking` 早已可达） | R10.1 审查 | M2b/M2c 闭合时决定：给 `AbandonDeviceLostFrames` 生产调用者，或放宽 drain 合同；在此之前不改终止政策 |
+| C17 | DeviceLost 后 `EditorRenderPath::Shutdown` 经 `DrainUiFramesForTransition`（要求 Idle）会 `std::terminate`；本波新增两条 DeviceLost 入口使其更可达（既有模式，`FailedSubmittedTracking` 早已可达） | R10.1 审查 | 已裁定（2026-09-16，memory §4.3）：选 Abandon + owner abandon 分支，不放宽 drain；实施入 M2b/M2c 批次，完成后销项 |
 | C18 | 三条 `IFrameLifecyclePath` 实现（editor、scene adapter、PM）各自维护 Abort 失败合同，仅 scene adapter 可直测；PM 用 concrete lifecycle、构造需真实平台 fixture，无故障注入接缝 | R10.1 审查 | 若再出现同类路径分歧，在 application 层提供统一测试夹具/接缝，而不是每条 path 复制测试 |
 
 **D. 已裁定保留（备查，无需动作）**
