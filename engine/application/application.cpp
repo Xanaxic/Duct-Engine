@@ -747,11 +747,27 @@ Application::~Application() {
             });
             impl_->renderPathRuntime_.reset();
         }
+
+        // Terminal runtime record: the last GPU-runtime user has stopped, so collect once more
+        // before the runtime is destroyed. Device loss (including one observed by the render-path
+        // shutdown above) makes retirement progress unobtainable; capture the abandoned records
+        // instead of forcing another collection. Counts are recorded, not required to reach zero.
+        const bool deviceLost = impl_->rhiDevice_->IsDeviceLost();
+        std::optional<gpu_runtime::LedgerSnapshot> finalLedger;
+        if (auto* gpuRuntime = impl_->runtimeState_->gpuRuntime.get(); gpuRuntime != nullptr) {
+            if (!deviceLost) {
+                gpuRuntime->CollectRetired();
+            }
+            finalLedger = gpuRuntime->CaptureLedgerSnapshot();
+        }
         impl_->runtimeState_->gpuRuntime.reset();
+
+        std::string_view primaryRetirement = "no primary presentation target";
         if (impl_->primaryPresentationTarget_.IsValid()) {
             auto retirement =
                 impl_->rhiDevice_->ReleasePresentationTarget(impl_->primaryPresentationTarget_);
             if (retirement.IsErr()) {
+                primaryRetirement = "release failed";
                 DUCT_LOG_ERROR(kLogCategory, "Primary presentation target release failed: %s",
                                std::string(retirement.GetError().Message()).c_str());
             } else {
@@ -759,24 +775,58 @@ Application::~Application() {
                 auto serviced = impl_->rhiDevice_->ServicePresentationRetirements(
                     rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
                 if (serviced.IsErr()) {
+                    primaryRetirement = "retirement service failed";
                     DUCT_LOG_ERROR(kLogCategory,
                                    "Primary presentation retirement service failed: %s",
                                    std::string(serviced.GetError().Message()).c_str());
                 } else {
                     auto retired = impl_->rhiDevice_->IsPresentationTargetRetired(ticket);
-                    if (retired.IsErr() || !retired.Unwrap()) {
-                        const std::string diagnostic =
-                            retired.IsErr()
-                                ? std::string(retired.GetError().Message())
-                                : "retirement service returned before the target was retired";
+                    if (retired.IsErr()) {
+                        primaryRetirement = "retirement check failed";
                         DUCT_LOG_ERROR(kLogCategory,
                                        "Primary presentation target retirement incomplete: %s",
-                                       diagnostic.c_str());
+                                       std::string(retired.GetError().Message()).c_str());
+                    } else if (!retired.Unwrap()) {
+                        primaryRetirement = "retirement incomplete";
+                        DUCT_LOG_ERROR(kLogCategory,
+                                       "Primary presentation target retirement incomplete: %s",
+                                       "retirement service returned before the target was retired");
+                    } else {
+                        primaryRetirement = "retired";
                     }
                 }
             }
             impl_->primaryPresentationTarget_.Reset();
         }
+
+        // One terminal record covering the ledger snapshot and the primary presentation
+        // retirement result. Floating presentation retirement is serviced by the owning render
+        // path during its Shutdown. A lost device keeps an explicit Error result (not success,
+        // not Fatal, no recovery).
+        const log::Level terminalLevel = deviceLost ? log::Level::Error : log::Level::Info;
+        if (finalLedger.has_value()) {
+            const auto& ledger = *finalLedger;
+            log::WriteAt(terminalLevel, kLogCategory, __FILE__, __LINE__,
+                         "GPU runtime closed (%s): allocations live=%u retiring=%u, staging "
+                         "records=%u/%u (%llu in-flight bytes), upload tickets=%u, readback "
+                         "tickets=%u (%llu in-flight bytes), descriptors live=%u retired=%u; "
+                         "primary presentation retirement: %.*s",
+                         deviceLost ? "device lost, records abandoned" : "healthy",
+                         ledger.runtimeAllocationLiveCount, ledger.runtimeAllocationRetiringCount,
+                         ledger.stagingRingRecordCount, ledger.stagingRingRecordCapacity,
+                         static_cast<unsigned long long>(ledger.stagingRingInFlightBytes),
+                         ledger.uploadTicketCount, ledger.readbackTicketCount,
+                         static_cast<unsigned long long>(ledger.readbackQueueInFlightBytes),
+                         ledger.descriptorLiveCount, ledger.descriptorRetiredCount,
+                         static_cast<int>(primaryRetirement.size()), primaryRetirement.data());
+        } else {
+            log::WriteAt(terminalLevel, kLogCategory, __FILE__, __LINE__,
+                         "No GPU runtime was live at shutdown (%s); primary presentation "
+                         "retirement: %.*s",
+                         deviceLost ? "device lost" : "healthy",
+                         static_cast<int>(primaryRetirement.size()), primaryRetirement.data());
+        }
+
         impl_->rhiDevice_.reset();
         DUCT_LOG_INFO(kLogCategory, "RHI device shut down");
     }

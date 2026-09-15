@@ -1,6 +1,7 @@
 #include "tonemap_pass.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -10,12 +11,15 @@
 #include "engine/rendering/shader_system/shader_types.h"
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <utility>
 
 namespace duct::postprocess {
 
 namespace {
+
+constexpr log::Category kLogCategory{"Tonemap"};
 
 [[nodiscard]] auto IsDefinedFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined;
@@ -203,6 +207,21 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     resources.vertexShader = vertexShader.Unwrap();
 
     auto fail = [&runtime, &device, &resources](Error error) -> Result<TonemapPassResources> {
+        if (device.IsDeviceLost()) {
+            const auto abandonedRecordCount =
+                static_cast<std::uint32_t>(resources.vertexShader.IsValid()) +
+                static_cast<std::uint32_t>(resources.fragmentShader.IsValid()) +
+                static_cast<std::uint32_t>(resources.bindGroupLayout.IsValid()) +
+                static_cast<std::uint32_t>(resources.bindGroup.IsValid()) +
+                static_cast<std::uint32_t>(resources.sceneColorSampler.IsValid()) +
+                static_cast<std::uint32_t>(resources.pipelineLayout.IsValid()) +
+                static_cast<std::uint32_t>(resources.pipeline.IsValid());
+            DUCT_LOG_ERROR(kLogCategory,
+                           "device lost: abandoning %u partially created tonemap records",
+                           abandonedRecordCount);
+            resources = {};
+            return Result<TonemapPassResources>::Err(std::move(error));
+        }
         auto token = device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
                                                           "tonemap_resource_create_failure");
         if (token.IsErr()) {

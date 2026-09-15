@@ -12,6 +12,8 @@ namespace duct::render_pipeline_forward {
 
 namespace {
 
+constexpr log::Category kLogCategory{"ForwardFrameTargetManager"};
+
 [[nodiscard]] auto IsDefinedFormat(rhi::Format format) noexcept -> bool {
     return format != rhi::Format::Undefined;
 }
@@ -24,6 +26,12 @@ void RetireTextureOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::TextureHandle h
     if (gpuRuntime == nullptr) {
         Fatal("ForwardFrameTargetManager",
               "Forward frame target manager: missing GpuRuntime for resource retirement");
+    }
+    if (gpuRuntime->GetDevice().IsDeviceLost()) {
+        // Device-lost abandonment: the record is dropped by the caller without a completion token.
+        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning forward frame target record '%s'",
+                       debugName);
+        return;
     }
     auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {

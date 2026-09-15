@@ -9,6 +9,8 @@
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/log_sinks.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
@@ -111,6 +113,27 @@ class TestRetirementWaiter final : public duct::render::IFrameRetirementWaiter {
     std::optional<FrameSerial> completedSerial_;
     FrameSerial lastWaitedSerial_{};
     std::uint32_t waitCount_ = 0;
+};
+
+class CapturingLogSink final : public duct::log::Sink {
+  public:
+    auto Write(const duct::log::Entry& entry) -> Result<void> override {
+        entries.push_back(duct::log::OwnedEntry::From(entry));
+        return Result<void>::Ok();
+    }
+
+    auto Flush() -> Result<void> override { return Result<void>::Ok(); }
+
+    std::vector<duct::log::OwnedEntry> entries;
+};
+
+class LogSessionGuard {
+  public:
+    LogSessionGuard() { (void)duct::log::Shutdown(); }
+    ~LogSessionGuard() { (void)duct::log::Shutdown(); }
+
+    LogSessionGuard(const LogSessionGuard&) = delete;
+    auto operator=(const LogSessionGuard&) -> LogSessionGuard& = delete;
 };
 
 struct TestRenderPathFailureConfig {
@@ -2022,4 +2045,85 @@ TEST(ApplicationRenderPathLifecycle,
         << "the failed abort must terminate instead of advancing the stale frame token";
     EXPECT_EQ(next.GetError().Code(), duct::ErrorCode::DeviceLost);
     harness.Shutdown();
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     SceneAdapterLostShutdownAbandonsFramesAndKeepsDeviceLostRecord) {
+    const LogSessionGuard logSession;
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
+                                 .enableFileSink = false,
+                                 .filePath = "",
+                                 .truncateFile = false})
+                    .IsOk());
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    auto sink = std::make_unique<CapturingLogSink>();
+    const auto* capture = sink.get();
+    ASSERT_TRUE(duct::log::AddSink(std::move(sink)).IsOk());
+
+    const auto runScenario = [&](bool deviceReportsLost) {
+        SceneAdapterHarness harness;
+        ASSERT_TRUE(harness.Create());
+
+        ASSERT_TRUE(harness.adapter->BeginFrame(harness.context).IsOk());
+        ASSERT_TRUE(harness.BindFrame(0, 1));
+        ASSERT_TRUE(harness.adapter->AcquireFrameOutputs(harness.context).IsOk());
+        ASSERT_TRUE(harness.adapter->BeginFrameGraphBuild(harness.context).IsOk());
+        ASSERT_TRUE(harness.adapter->Tick(harness.context).IsOk());
+        ASSERT_TRUE(harness.adapter->PrepareFrameSubmission().IsOk());
+        // The transaction's device-lost entry for a frame whose GPU completion can no longer be
+        // proven; only the first scenario additionally marks the mock device itself lost.
+        ASSERT_TRUE(
+            harness.adapter->NotifySubmittedFrameDeviceLost("unit-test device loss").IsOk());
+        if (deviceReportsLost) {
+            harness.device.NotifyDeviceLost();
+            harness.device.SetFailNextCompletedToken(true);
+        }
+
+        harness.adapter->Shutdown(duct::app::RenderPathShutdownContext{
+            harness.context, duct::app::RenderPathShutdownDisposition::NormalExit});
+
+        auto afterShutdown = harness.adapter->BeginFrame(harness.context);
+        ASSERT_TRUE(afterShutdown.IsErr());
+        EXPECT_NE(std::string(afterShutdown.GetError().Message()).find("Destroyed"),
+                  std::string::npos)
+            << afterShutdown.GetError().Message();
+
+        EXPECT_EQ(harness.device.GetSubmitAndPresentCount(), 0U);
+        EXPECT_EQ(harness.device.GetAbortPresentationBatchCount(), 0U);
+        if (deviceReportsLost) {
+            auto completed = harness.device.IssueCompletedRetirementToken(
+                duct::rhi::GpuQueueClass::Graphics, "lost-shutdown probe");
+            ASSERT_TRUE(completed.IsErr());
+            EXPECT_NE(std::string(completed.GetError().Message())
+                          .find("mock completed token creation failed"),
+                      std::string::npos)
+                << "a device-lost close must not request a completed retirement token";
+        }
+
+        harness.adapter.reset();
+        EXPECT_TRUE(harness.jobs.Shutdown().IsOk());
+    };
+    runScenario(true);
+    runScenario(false);
+
+    ASSERT_TRUE(duct::log::Flush().IsOk());
+    std::size_t lostRecords = 0;
+    bool sawDeviceLostRecord = false;
+    bool sawFrameLifecycleLostRecord = false;
+    for (const auto& entry : capture->entries) {
+        if (entry.category != "SceneRenderPathAdapter" || entry.level != duct::log::Level::Error ||
+            entry.message.find("closed without GPU retirement") == std::string::npos) {
+            continue;
+        }
+        ++lostRecords;
+        EXPECT_NE(entry.message.find("abandoned in-flight frames=1"), std::string::npos)
+            << entry.message;
+        sawDeviceLostRecord =
+            sawDeviceLostRecord || entry.message.find("device lost=yes") != std::string::npos;
+        sawFrameLifecycleLostRecord = sawFrameLifecycleLostRecord ||
+                                      entry.message.find("device lost=no") != std::string::npos;
+    }
+    EXPECT_EQ(lostRecords, 2U);
+    EXPECT_TRUE(sawDeviceLostRecord);
+    EXPECT_TRUE(sawFrameLifecycleLostRecord);
 }

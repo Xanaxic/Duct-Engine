@@ -1186,21 +1186,35 @@ void ImGuiViewportOwner::Shutdown() noexcept {
         (void)impl_->platform->SetPointerCapture(std::nullopt);
         ImGui::DestroyPlatformWindows();
 
-        auto drain =
-            ServiceRetirements(rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
-        if (drain.IsErr() || !impl_->retiringWindows.empty()) {
-            impl_->device->WaitIdle();
-            drain =
+        const bool deviceLost = impl_->device != nullptr && impl_->device->IsDeviceLost();
+        const std::size_t retiringAtShutdown = impl_->retiringWindows.size();
+        if (!deviceLost) {
+            auto drain =
                 ServiceRetirements(rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+            if (drain.IsErr() || !impl_->retiringWindows.empty()) {
+                impl_->device->WaitIdle();
+                drain = ServiceRetirements(
+                    rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+            }
+            if (drain.IsErr()) {
+                DUCT_LOG_ERROR_OBJECT(kLogCategory, drain.GetError());
+            }
+            if (!impl_->retiringWindows.empty()) {
+                duct::Fatal("ImGuiViewportBackend",
+                            "Shutdown could not prove auxiliary presentation retirement before "
+                            "native window destruction");
+            }
+        } else if (!impl_->retiringWindows.empty()) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "device lost: abandoning %zu auxiliary presentation retirements without "
+                           "GPU retirement proof",
+                           impl_->retiringWindows.size());
         }
-        if (drain.IsErr()) {
-            DUCT_LOG_ERROR_OBJECT(kLogCategory, drain.GetError());
-        }
-        if (!impl_->retiringWindows.empty()) {
-            duct::Fatal("ImGuiViewportBackend",
-                        "Shutdown could not prove auxiliary presentation retirement before native "
-                        "window destruction");
-        }
+        DUCT_LOG_INFO(kLogCategory,
+                      "auxiliary presentation owner closed: %zu window retirements proven, %zu "
+                      "abandoned without GPU proof",
+                      retiringAtShutdown - impl_->retiringWindows.size(),
+                      impl_->retiringWindows.size());
 
         const bool hasOwnedViewport =
             std::any_of(impl_->records.begin(), impl_->records.end(), [](const auto& entry) {
@@ -1230,8 +1244,8 @@ void ImGuiViewportOwner::Shutdown() noexcept {
     }
     impl_->records.clear();
     impl_->viewportByWindow.clear();
-    // The terminal checks above prove this is empty before native Window
-    // destructors may run.
+    // The healthy path above proved retirement before native Window destructors may run; a
+    // device-lost close drops any unproven window leases here instead of fabricating proof.
     impl_->retiringWindows.clear();
     impl_->faults.clear();
     impl_->fatalError.reset();

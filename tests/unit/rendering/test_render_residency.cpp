@@ -753,6 +753,39 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
     EXPECT_EQ(harness.manager->Metrics().residentBytes, 0U);
 }
 
+TEST(RenderResidencyManager, DeviceLostShutdownAbandonsRecordsWithoutDestroyingOnLostDevice) {
+    ResidencyHarness harness;
+
+    auto mesh = MakeTriangleMesh();
+    auto meshResult = harness.manager->GetOrUploadMesh(Handle<MeshResource>{12, 1}, mesh);
+    ASSERT_TRUE(meshResult.IsOk()) << meshResult.GetError().Message();
+    const auto vertexBuffer = meshResult.Unwrap().get().vertexBuffer;
+    const auto indexBuffer = meshResult.Unwrap().get().indexBuffer;
+
+    auto texture = MakeTexture(1, 1);
+    const duct::render_residency::TexturePolicy texturePolicy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    auto textureResult =
+        harness.manager->GetOrUploadTexture(Handle<TextureResource>{13, 1}, texture, texturePolicy);
+    ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
+    const auto textureHandle = textureResult.Unwrap().get().texture;
+    const auto samplerHandle = textureResult.Unwrap().get().sampler;
+
+    harness.device.NotifyDeviceLost();
+    harness.manager->Shutdown();
+
+    // The lost shutdown routes through InvalidateForDeviceLost and then abandons the generation:
+    // no completion token and no Destroy* on the lost device, records dropped.
+    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_FALSE(harness.device.GetBufferDestroyed(vertexBuffer.index));
+    EXPECT_FALSE(harness.device.GetBufferDestroyed(indexBuffer.index));
+    EXPECT_FALSE(harness.device.GetTextureDestroyed(textureHandle.index));
+    EXPECT_FALSE(harness.device.GetSamplerDestroyed(samplerHandle.index));
+    EXPECT_EQ(harness.manager->Metrics().residentBytes, 0U);
+}
+
 TEST(RenderResidencyManager, NonCopyableNonMovable) {
     static_assert(!std::is_copy_constructible_v<Manager>);
     static_assert(!std::is_copy_assignable_v<Manager>);

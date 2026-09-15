@@ -622,6 +622,85 @@ TEST(Postprocess, CreateAndDestroyResources) {
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerIndex));
 }
 
+TEST(Postprocess, DeviceLostDestroyResourcesOrFatalAbandonsTonemapResourcesWithoutToken) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    duct::postprocess::PostChain chain;
+    auto configured = chain.Configure(duct::postprocess::PostChainConfig{
+        .gpuRuntime = &runtime,
+        .tonemapVertexShader =
+            {
+                .format = ShaderBytecodeFormat::Spirv,
+                .bytecode = shaderBytes,
+                .entryPoint = "main",
+            },
+        .tonemapFragmentShader =
+            {
+                .format = ShaderBytecodeFormat::Spirv,
+                .bytecode = shaderBytes,
+                .entryPoint = "main",
+            },
+    });
+    ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
+    auto prepared = chain.Prepare(Format::R8G8B8A8_UNorm);
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+    const auto shaderCount = device.GetShaderCount();
+    const auto pipelineCount = device.GetPipelineCount();
+    const auto bindGroupCount = device.GetAllocateBindGroupCount();
+    const auto samplerCount = device.GetSamplerCreateCount();
+
+    device.NotifyDeviceLost();
+    chain.DestroyResourcesOrFatal();
+
+    // Abandoned instead of retired: the tonemap records are dropped without a completed token and
+    // without calling Destroy* on the lost device.
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    EXPECT_FALSE(chain.HasPreparedTonemap());
+    for (std::size_t index = 1; index <= shaderCount; ++index) {
+        EXPECT_FALSE(device.GetShaderDestroyed(static_cast<std::uint32_t>(index)));
+    }
+    for (std::size_t index = 1; index <= pipelineCount; ++index) {
+        EXPECT_FALSE(device.GetPipelineDestroyed(static_cast<std::uint32_t>(index)));
+    }
+    for (std::size_t index = 1; index <= bindGroupCount; ++index) {
+        EXPECT_FALSE(device.GetBindGroupFreed(static_cast<std::uint32_t>(index)));
+    }
+    for (std::size_t index = 1; index <= samplerCount; ++index) {
+        EXPECT_FALSE(device.GetSamplerDestroyed(static_cast<std::uint32_t>(index)));
+    }
+}
+
+TEST(Postprocess, DeviceLostCreateFailureDropsPartialTonemapRecordsWithoutToken) {
+    MockDevice device;
+    auto runtimeResult = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shaderBytes = MakeTestSpirvBytes();
+    const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
+    device.SetFailNextCreateSampler(true);
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+    const auto shaderCountBefore = device.GetShaderCount();
+    const auto bindGroupCountBefore = device.GetAllocateBindGroupCount();
+
+    device.NotifyDeviceLost();
+    auto created = CreateTonemapPassResources(runtime, createDesc);
+
+    // The failure cleanup abandons the partially created records: no completed token, no Destroy*.
+    ASSERT_TRUE(created.IsErr());
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    for (std::size_t index = 1; index <= shaderCountBefore + 2U; ++index) {
+        EXPECT_FALSE(device.GetShaderDestroyed(static_cast<std::uint32_t>(index)));
+    }
+    for (std::size_t index = 1; index <= bindGroupCountBefore + 1U; ++index) {
+        EXPECT_FALSE(device.GetBindGroupFreed(static_cast<std::uint32_t>(index)));
+    }
+}
+
 TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     MockDevice device;
     auto runtimeResult = CreateTestGpuRuntime(device);

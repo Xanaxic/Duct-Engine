@@ -367,6 +367,10 @@ class MockDevice final : public duct::rhi::Device {
         return deviceLostObservers_.HasDeviceLost();
     }
 
+    // Test-only trigger: marks the mock device lost the same way a backend records a native
+    // device-lost failure, so shutdown/abandon paths can be exercised without a real device.
+    void NotifyDeviceLost() { deviceLostObservers_.NotifyOnce(duct::rhi::DeviceLostInfo{}); }
+
     [[nodiscard]] auto RegisterDeviceLostObserver(duct::rhi::DeviceLostObserverCallback callback)
         -> duct::Result<duct::rhi::DeviceLostObserverId> override {
         return deviceLostObservers_.Register(std::move(callback));
@@ -611,7 +615,7 @@ class MockDevice final : public duct::rhi::Device {
         activeAcquiredTargets_.clear();
         return duct::Result<void>::Ok();
     }
-    void WaitIdle() noexcept override {}
+    void WaitIdle() noexcept override { ++waitIdleCount_; }
     [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)
         -> duct::Result<void> override {
         ++waitForFrameCompletionCount_;
@@ -1979,6 +1983,8 @@ class MockDevice final : public duct::rhi::Device {
         return allocateBindGroupCount_;
     }
 
+    [[nodiscard]] auto GetWaitIdleCount() const -> std::size_t { return waitIdleCount_; }
+
     [[nodiscard]] auto GetWaitForFrameCompletionCount() const -> std::size_t {
         return waitForFrameCompletionCount_;
     }
@@ -2366,6 +2372,7 @@ class MockDevice final : public duct::rhi::Device {
     std::size_t updateBindGroupCount_ = 0;
     std::size_t allocateBindGroupCount_ = 0;
     std::size_t waitForFrameCompletionCount_ = 0;
+    std::size_t waitIdleCount_ = 0;
     std::function<void()> updateBindGroupCallback_{};
     duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
     std::vector<MockPresentationTargetRecord> presentationTargets_{};

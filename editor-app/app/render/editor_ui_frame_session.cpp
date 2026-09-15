@@ -1,5 +1,7 @@
 #include "editor-app/app/render/editor_ui_frame_session.h"
 
+#include "editor_product_ui_host.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/platform/window.h"
 #include "engine/ui/dgui/dgui_context.h"
@@ -33,6 +35,9 @@ UiFrameSession::UiFrameSession(UiFrameSession&& other) noexcept
     other.hostToken_ = ui_runtime::HostFrameToken{};
     other.dguiFrame_.reset();
     other.active_ = false;
+    if (active_ && owner_ != nullptr) {
+        owner_->activeFrameSession_ = this;
+    }
 }
 
 auto UiFrameSession::operator=(UiFrameSession&& other) noexcept -> UiFrameSession& {
@@ -56,7 +61,16 @@ auto UiFrameSession::operator=(UiFrameSession&& other) noexcept -> UiFrameSessio
     other.hostToken_ = ui_runtime::HostFrameToken{};
     other.dguiFrame_.reset();
     other.active_ = false;
+    if (active_ && owner_ != nullptr) {
+        owner_->activeFrameSession_ = this;
+    }
     return *this;
+}
+
+void UiFrameSession::ClearActiveRegistration() noexcept {
+    if (owner_ != nullptr && owner_->activeFrameSession_ == this) {
+        owner_->activeFrameSession_ = nullptr;
+    }
 }
 
 auto UiFrameSession::Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
@@ -99,6 +113,7 @@ auto UiFrameSession::Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& ba
     session.hostToken_ = hostToken;
     session.dguiFrame_ = std::move(dguiFrame).Unwrap();
     session.active_ = true;
+    owner.activeFrameSession_ = &session;
     return Result<UiFrameSession>::Ok(std::move(session));
 }
 
@@ -146,6 +161,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
     }
     auto ended = backend_->EndFrame(*window_, hostToken_);
     if (ended.IsErr()) {
+        ClearActiveRegistration();
         active_ = false;
         owner_ = nullptr;
         backend_ = nullptr;
@@ -155,6 +171,7 @@ auto UiFrameSession::End() -> Result<imgui_backend::FinalizedFrameToken> {
         dguiFrame_.reset();
         return Result<imgui_backend::FinalizedFrameToken>::Err(std::move(ended).TakeError());
     }
+    ClearActiveRegistration();
     active_ = false;
     owner_ = nullptr;
     backend_ = nullptr;
@@ -182,6 +199,7 @@ auto UiFrameSession::Abort() -> Result<void> {
     if (result.IsOk() && aborted.IsErr()) {
         result = aborted;
     }
+    ClearActiveRegistration();
     active_ = false;
     owner_ = nullptr;
     backend_ = nullptr;

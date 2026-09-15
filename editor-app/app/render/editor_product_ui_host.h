@@ -101,6 +101,11 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto HasFinalizedFrame() const noexcept -> bool;
     [[nodiscard]] auto DiscardFinalizedFrame() -> Result<void>;
 
+    // Device-lost close seam: drops an active or finalized UI frame without a drain or GPU
+    // retirement proof, so the host can be shut down on a lost device. The healthy path keeps
+    // AbortFrame/DiscardFinalizedFrame and the drain contract.
+    [[nodiscard]] auto DiscardFramesForLostClose() -> Result<void>;
+
     [[nodiscard]] auto RenderFinalizedFrame(rhi::CommandList& commandList, std::uint32_t frameSlot,
                                             render::FrameSerial renderSerial) -> Result<void>;
     [[nodiscard]] auto
@@ -168,6 +173,9 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto Runtime() noexcept -> dgui::Runtime&;
 
   private:
+    friend class UiFrameSession;
+
+    [[nodiscard]] auto AbortActiveFrame() -> Result<void>;
     [[nodiscard]] auto InitializeGeneration(app::EngineContext& engine) -> Result<void>;
     [[nodiscard]] auto ResolveScaleEnvironment(platform::Window& window, float userScale) const
         -> Result<ui_runtime::ScaleEnvironment>;
@@ -183,6 +191,9 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     dgui::Runtime dguiRuntime_{};
     InteractiveResizeController resizeController_{};
     std::optional<imgui_backend::FinalizedFrameToken> finalizedFrame_;
+    // The frame session currently between BeginFrame and FinalizeFrame/AbortFrame; it keeps this
+    // pointer up to date across moves so a device-lost close can abort the frame without it.
+    UiFrameSession* activeFrameSession_ = nullptr;
     UiHostState state_ = UiHostState::Cold;
     ui_runtime::ScaleEnvironment scaleEnvironment_{};
     std::optional<ui_runtime::ScaleEnvironment> requestedScaleEnvironment_;

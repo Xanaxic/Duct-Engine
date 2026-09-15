@@ -935,6 +935,38 @@ TEST(ImGuiViewportBackend, RealReleaseFailureHoldsWindowLeaseUntilRetryAndStaysF
     EXPECT_TRUE(diagnostics.Unwrap().stickyFatalError);
 }
 
+TEST(ImGuiViewportBackend, DeviceLostShutdownDropsUnprovenAuxiliaryRetirementWithoutFatal) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0x1A61U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    platformIo.Renderer_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.RendererUserData, nullptr);
+    harness.device.SetFailNextReleasePresentationTarget(true);
+    platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+    auto diagnostics = harness.viewports.GetDiagnostics();
+    ASSERT_TRUE(diagnostics.IsOk());
+    ASSERT_EQ(diagnostics.Unwrap().retiringWindowLeases, 1U);
+
+    // Device-lost shutdown abandons the unproven retirement instead of terminating the process.
+    harness.device.NotifyDeviceLost();
+    harness.viewports.Shutdown();
+
+    EXPECT_FALSE(harness.viewports.IsRequired());
+}
+
 TEST(ImGuiViewportBackend, AuxiliaryPresentationEligibilityTracksItsExplicitLifecycle) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);

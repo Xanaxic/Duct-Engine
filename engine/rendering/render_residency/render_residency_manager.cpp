@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/log/log.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_assets/geometry/geometry_asset.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
@@ -28,6 +29,7 @@ namespace {
 
 constexpr std::size_t kMaterialUniformBytes = 64;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
+constexpr log::Category kLogCategory{"RenderResidency"};
 
 struct MaterialUniforms {
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -1415,6 +1417,14 @@ void Manager::InvalidateForDeviceLost() noexcept {
     }
     deviceLost_ = true;
     ++metrics_.deviceLostInvalidationCount;
+    std::size_t abandonedRecordCount = meshes_.size() + textures_.size() +
+                                       explicitTextures_.size() + materials_.size() +
+                                       explicitMaterials_.size() + environments_.size();
+    if (inertEnvironmentCreated_) {
+        ++abandonedRecordCount;
+    }
+    DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning %zu residency records",
+                   abandonedRecordCount);
     for (auto& [key, record] : meshes_) {
         (void)key;
         record.state = State::DeviceLost;
@@ -1528,6 +1538,11 @@ void Manager::DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept {
 void Manager::Shutdown() noexcept {
     if (shutdown_) {
         return;
+    }
+    if (device_ != nullptr && device_->IsDeviceLost()) {
+        // Device-lost shutdown abandons this generation: records are dropped through the
+        // deviceLost_ gate without requesting completion tokens or calling into the lost device.
+        InvalidateForDeviceLost();
     }
     lastShutdownDestroyOrder_.clear();
     lastShutdownDestroyOrder_.push_back(DestroyKind::Environment);

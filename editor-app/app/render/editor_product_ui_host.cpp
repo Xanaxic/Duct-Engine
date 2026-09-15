@@ -290,6 +290,50 @@ auto ProductUiHost::DiscardFinalizedFrame() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto ProductUiHost::DiscardFramesForLostClose() -> Result<void> {
+    if (state_ == UiHostState::Cold || state_ == UiHostState::Destroyed) {
+        return Result<void>::Ok();
+    }
+    std::optional<Error> failure;
+    if (finalizedFrame_.has_value()) {
+        auto discarded = DiscardFinalizedFrame();
+        if (discarded.IsErr()) {
+            failure = std::move(discarded).TakeError();
+        }
+    }
+    if (state_ == UiHostState::FrameActive) {
+        auto aborted = AbortActiveFrame();
+        if (aborted.IsErr()) {
+            if (failure.has_value()) {
+                failure = std::move(*failure).WithRelated(std::move(aborted).TakeError());
+            } else {
+                failure = std::move(aborted).TakeError();
+            }
+        }
+    }
+    if (failure.has_value()) {
+        return Result<void>::Err(std::move(*failure));
+    }
+    return Result<void>::Ok();
+}
+
+auto ProductUiHost::AbortActiveFrame() -> Result<void> {
+    if (state_ != UiHostState::FrameActive || activeFrameSession_ == nullptr ||
+        !activeFrameSession_->IsActive()) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "EditorProductUiHost::AbortActiveFrame requires the active UI frame session",
+            duct::ErrorSubsystem::Editor);
+    }
+    auto aborted = activeFrameSession_->Abort();
+    if (aborted.IsErr()) {
+        TransitionToFailed();
+        return aborted;
+    }
+    state_ = UiHostState::Ready;
+    return Result<void>::Ok();
+}
+
 auto ProductUiHost::RenderFinalizedFrame(rhi::CommandList& commandList, std::uint32_t frameSlot,
                                          render::FrameSerial renderSerial) -> Result<void> {
     if (state_ != UiHostState::Ready) {

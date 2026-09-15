@@ -1030,11 +1030,12 @@ void PipelineInstance::Shutdown() {
     if (frameState_.State() == PipelineFrameState::ShutDown) {
         return;
     }
-    if (device_.rhiDevice != nullptr) {
+    const bool deviceLost = device_.rhiDevice != nullptr && device_.rhiDevice->IsDeviceLost();
+    if (device_.rhiDevice != nullptr && !deviceLost) {
         device_.rhiDevice->WaitIdle();
     }
     if (transientPool_.has_value()) {
-        if (ledgerSink_.has_value() && device_.rhiDevice != nullptr) {
+        if (ledgerSink_.has_value() && device_.rhiDevice != nullptr && !deviceLost) {
             auto token = device_.rhiDevice->IssueCompletedRetirementToken(
                 rhi::GpuQueueClass::Graphics, "forward_transient_pool_shutdown");
             if (token.IsOk()) {
@@ -1047,8 +1048,15 @@ void PipelineInstance::Shutdown() {
                     (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
                 }
             }
-        } else if (frameLifecycle_ != nullptr) {
-            (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+        } else {
+            if (deviceLost) {
+                DUCT_LOG_ERROR(kLogCategory,
+                               "device lost: abandoning the transient pool without completed "
+                               "retirement proof; unsubscribing and dropping the generation");
+            }
+            if (frameLifecycle_ != nullptr) {
+                (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+            }
         }
         transientPool_.reset();
         ledgerSink_.reset();

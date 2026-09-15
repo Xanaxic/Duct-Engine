@@ -361,6 +361,31 @@ TEST(ForwardFrameTargets, CreateFailureKeepsPreviousPersistentRecord) {
     targets.DestroyResourcesOrFatal();
 }
 
+TEST(ForwardFrameTargets, DeviceLostDestroyResourcesAbandonsViewportColorWithoutDeviceDestroy) {
+    MockDevice device;
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    FrameTargets targets;
+    auto configured = ConfigureFrameTargets(targets, device, runtime);
+    ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
+    auto persistent = targets.EnsurePersistentTargets();
+    ASSERT_TRUE(persistent.IsOk()) << persistent.GetError().Message();
+    ASSERT_TRUE(targets.PersistentOutput().has_value());
+    const auto textureIndex = targets.PersistentOutput()->texture.index;
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+
+    device.NotifyDeviceLost();
+    targets.DestroyResourcesOrFatal();
+
+    // Abandoned instead of retired: no completed token was requested and the lost device was not
+    // asked to destroy the record.
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    EXPECT_FALSE(device.GetTextureDestroyed(textureIndex));
+    EXPECT_FALSE(targets.PersistentOutput().has_value());
+}
+
 TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     MockDevice device;
     auto runtimeResult =

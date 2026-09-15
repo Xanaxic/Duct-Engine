@@ -46,6 +46,7 @@ class UiFrameSession final {
     [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
     [[nodiscard]] auto BelongsTo(const ProductUiHost& owner) const noexcept -> bool;
+    void ClearActiveRegistration() noexcept;
 
     ProductUiHost* owner_ = nullptr;
     imgui_backend::ImGuiBackend* backend_ = nullptr;

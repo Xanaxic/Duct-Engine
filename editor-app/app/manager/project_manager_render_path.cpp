@@ -790,23 +790,70 @@ void RenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->surfaceRoute) {
         impl_->surfaceRoute->CancelActiveProjectScan();
     }
-    if (impl_->uiHost) {
-        if (impl_->uiHost->HasFinalizedFrame()) {
-            auto discarded = impl_->uiHost->DiscardFinalizedFrame();
-            if (discarded.IsErr()) {
-                DUCT_LOG_FATAL(kLogCategory,
-                               "Project Manager Product UI Host finalized frame discard during "
-                               "shutdown failed: %s",
-                               std::string(discarded.GetError().Message()).c_str());
-                std::terminate();
+    const bool deviceLost = engine.rhiDevice != nullptr && engine.rhiDevice->IsDeviceLost();
+    const bool frameLifecycleLost =
+        impl_->lifecycle.has_value() &&
+        impl_->lifecycle->State() == render::FrameLifecycleState::DeviceLost;
+    if (deviceLost || frameLifecycleLost) {
+        // Device-lost close: GPU completion can no longer be proven, so abandon the frame
+        // bookkeeping instead of waiting for an idle lifecycle or requesting completion from a
+        // lost device. AbandonDeviceLostFrames is only legal from DeviceLost, so a lost device
+        // enters that state explicitly first. The CPU-side UI discard and the owner shutdown
+        // below stay in place.
+        const std::uint32_t abandonedFrames =
+            impl_->lifecycle.has_value() ? impl_->lifecycle->InFlightCount() : 0U;
+        bool lifecycleLost = frameLifecycleLost;
+        if (deviceLost && !lifecycleLost && impl_->lifecycle.has_value()) {
+            auto terminal = impl_->lifecycle->NotifyDeviceLost(
+                "Project Manager render path closed on a device that reported lost");
+            if (terminal.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Project Manager device-lost shutdown could not enter DeviceLost: %s",
+                              std::string(terminal.GetError().Message()).c_str());
+            } else {
+                lifecycleLost = true;
             }
         }
-        auto drained = impl_->DrainUiFramesForTransition(engine);
-        if (drained.IsErr()) {
-            DUCT_LOG_FATAL(kLogCategory,
-                           "Project Manager Product UI Host drain during shutdown failed: %s",
-                           std::string(drained.GetError().Message()).c_str());
-            std::terminate();
+        if (lifecycleLost) {
+            auto abandoned = impl_->lifecycle->AbandonDeviceLostFrames();
+            if (abandoned.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Project Manager device-lost shutdown could not abandon frames: %s",
+                              std::string(abandoned.GetError().Message()).c_str());
+            }
+        }
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Project Manager render path closed without GPU retirement (device lost=%s, "
+                       "lifecycle DeviceLost=%s); abandoned in-flight frames=%u",
+                       deviceLost ? "yes" : "no", lifecycleLost ? "yes" : "no", abandonedFrames);
+    }
+    if (impl_->uiHost) {
+        if (deviceLost || frameLifecycleLost) {
+            auto discarded = impl_->uiHost->DiscardFramesForLostClose();
+            if (discarded.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory,
+                               "Project Manager Product UI Host lost-close frame discard "
+                               "failed: %s",
+                               std::string(discarded.GetError().Message()).c_str());
+            }
+        } else {
+            if (impl_->uiHost->HasFinalizedFrame()) {
+                auto discarded = impl_->uiHost->DiscardFinalizedFrame();
+                if (discarded.IsErr()) {
+                    DUCT_LOG_FATAL(kLogCategory,
+                                   "Project Manager Product UI Host finalized frame discard during "
+                                   "shutdown failed: %s",
+                                   std::string(discarded.GetError().Message()).c_str());
+                    std::terminate();
+                }
+            }
+            auto drained = impl_->DrainUiFramesForTransition(engine);
+            if (drained.IsErr()) {
+                DUCT_LOG_FATAL(kLogCategory,
+                               "Project Manager Product UI Host drain during shutdown failed: %s",
+                               std::string(drained.GetError().Message()).c_str());
+                std::terminate();
+            }
         }
         if (impl_->uiHostRetirementSubscriberRegistered) {
             auto unregistered =

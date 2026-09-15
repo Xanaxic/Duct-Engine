@@ -260,18 +260,58 @@ void SceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32_t 
 }
 
 void SceneRenderPathAdapter::Shutdown(RenderPathShutdownContext context) {
-    if (impl_ && impl_->renderRuntime) {
-        if (impl_->activeToken.has_value()) {
-            auto abortResult = AbortFrame(render::FrameAbortReason::Shutdown);
-            if (abortResult.IsErr()) {
-                DUCT_LOG_WARN(kLogCategory, "Scene product shutdown abort failed: %s",
-                              std::string(abortResult.GetError().Message()).c_str());
+    if (!impl_ || !impl_->renderRuntime) {
+        return;
+    }
+    const bool deviceLost =
+        context.engine.rhiDevice != nullptr && context.engine.rhiDevice->IsDeviceLost();
+    const bool frameLifecycleLost =
+        impl_->lifecycle.has_value() &&
+        impl_->lifecycle->State() == render::FrameLifecycleState::DeviceLost;
+    if (deviceLost || frameLifecycleLost) {
+        // Device-lost close: GPU completion can no longer be proven, so abandon the frame
+        // bookkeeping instead of aborting/waiting, and never request completion from a lost
+        // device. AbandonDeviceLostFrames is only legal from DeviceLost, so a lost device enters
+        // that state explicitly first. The owner shutdown below stays responsible for the
+        // device-owned generation.
+        const std::uint32_t abandonedFrames =
+            impl_->lifecycle.has_value() ? impl_->lifecycle->InFlightCount() : 0U;
+        bool lifecycleLost = frameLifecycleLost;
+        if (deviceLost && !lifecycleLost && impl_->lifecycle.has_value()) {
+            auto terminal = impl_->lifecycle->NotifyDeviceLost(
+                "Scene product render path closed on a device that reported lost");
+            if (terminal.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Scene product device-lost shutdown could not enter DeviceLost: %s",
+                              std::string(terminal.GetError().Message()).c_str());
+            } else {
+                lifecycleLost = true;
             }
         }
-        (void)context;
-        impl_->renderRuntime->Shutdown();
-        impl_->renderRuntime.reset();
+        if (lifecycleLost) {
+            auto abandoned = impl_->lifecycle->AbandonDeviceLostFrames();
+            if (abandoned.IsErr()) {
+                DUCT_LOG_WARN(kLogCategory,
+                              "Scene product device-lost shutdown could not abandon frames: %s",
+                              std::string(abandoned.GetError().Message()).c_str());
+            }
+        }
+        impl_->activeToken.reset();
+        impl_->activeSnapshot.reset();
+        impl_->activeFrameResource.reset();
+        DUCT_LOG_ERROR(kLogCategory,
+                       "Scene product render path closed without GPU retirement (device lost=%s, "
+                       "lifecycle DeviceLost=%s); abandoned in-flight frames=%u",
+                       deviceLost ? "yes" : "no", lifecycleLost ? "yes" : "no", abandonedFrames);
+    } else if (impl_->activeToken.has_value()) {
+        auto abortResult = AbortFrame(render::FrameAbortReason::Shutdown);
+        if (abortResult.IsErr()) {
+            DUCT_LOG_WARN(kLogCategory, "Scene product shutdown abort failed: %s",
+                          std::string(abortResult.GetError().Message()).c_str());
+        }
     }
+    impl_->renderRuntime->Shutdown();
+    impl_->renderRuntime.reset();
 }
 
 auto SceneRenderPathAdapter::BeginFrame(EngineContext& engine) -> Result<void> {

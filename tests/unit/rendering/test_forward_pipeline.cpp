@@ -14,6 +14,7 @@
 #include "engine/core/math/vec4.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -31,10 +32,12 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/preview_sample_scene.h"
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -780,4 +783,191 @@ TEST(ForwardRenderPipeline, RejectsSubmitLeadBeyondSharedResourceLifetime) {
     EXPECT_TRUE(instance.Unwrap()->BindFrameLifecycle(safe.Unwrap()).IsOk());
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(ForwardRenderPipeline, DeviceLostShutdownAbandonsTransientPoolWithoutCompletedToken) {
+    duct::tests::rendering::MockDevice device;
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
+    auto library = std::move(shaderLibrary).Unwrap();
+
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
+    ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
+    auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
+                                               vfs, assets, resources);
+    ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
+    auto sceneSource = std::move(sourceResult).Unwrap();
+    auto instance = CreateAllowNoEnvironmentPipeline(
+        MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library, *sceneSource);
+    ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
+
+    // Drive the pipeline's own frame path so the real FrameTargets publishes SceneColor and the
+    // transient pool materializes it, instead of hand-declaring a detached graph.
+    auto capture = CaptureForwardTestFrame(*sceneSource);
+    ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
+    const duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
+    duct::render::FrameToken frameToken;
+    auto begin = instance.Unwrap()->BeginFrame(duct::render::FrameBeginContext{
+        .snapshot = snapshot,
+        .frameToken = frameToken,
+    });
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto settings =
+        instance.Unwrap()->SetFrameSettings(duct::render_pipeline_forward::PipelineFrameSettings{
+            .serial = kForwardTestSerial,
+            .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+        });
+    ASSERT_TRUE(settings.IsOk()) << settings.GetError().Message();
+    duct::render::FrameContext frameContext;
+    auto extract = instance.Unwrap()->Extract(duct::render::ExtractContext{
+        .snapshot = snapshot,
+        .frameContext = frameContext,
+    });
+    ASSERT_TRUE(extract.IsOk()) << extract.GetError().Message();
+
+    auto rollbackToken = device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics,
+                                                              "device_lost_pipeline_test");
+    ASSERT_TRUE(rollbackToken.IsOk()) << rollbackToken.GetError().Message();
+    auto presentation =
+        duct::tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+    ASSERT_TRUE(presentation.IsOk()) << presentation.GetError().Message();
+    auto active = std::move(presentation).Unwrap();
+    const duct::rhi::FrameResourceContext frame = active.frame;
+    instance.Unwrap()->SetFrameResourceContext(frame);
+
+    duct::frame_graph::Graph graph;
+    auto built = instance.Unwrap()->BuildGraph(duct::render::GraphBuildContext{
+        .snapshot = snapshot,
+        .frameGraph = graph,
+        .frameContext = frameContext,
+        .acquiredPresentationTargets = active.acquired,
+    });
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    const auto publishedSceneColor = instance.Unwrap()->GetPublishedSceneColor();
+    ASSERT_TRUE(publishedSceneColor.has_value())
+        << "the pipeline's own graph build must publish SceneColor";
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    auto physicalized =
+        instance.Unwrap()->PhysicalizeFrameGraph(graph, frame, rollbackToken.Unwrap());
+    ASSERT_TRUE(physicalized.IsOk()) << physicalized.GetError().Message();
+    const auto& physicalizedTextures = physicalized.Unwrap().textureHandles;
+    ASSERT_FALSE(physicalizedTextures.empty())
+        << "the lost-shutdown test needs physicalized transient entries";
+    ASSERT_NE(physicalizedTextures.find(publishedSceneColor->texture.resource),
+              physicalizedTextures.end())
+        << "the lost-shutdown test needs a physicalized SceneColor transient";
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+    const auto waitIdleBefore = device.GetWaitIdleCount();
+    const auto bufferCount = device.GetMockBufferCount();
+    std::vector<std::uint32_t> bufferDestroyCounts;
+    bufferDestroyCounts.reserve(bufferCount);
+    for (std::size_t index = 1; index <= bufferCount; ++index) {
+        bufferDestroyCounts.push_back(
+            device.GetBufferDestroyCount(static_cast<std::uint32_t>(index)));
+    }
+    const auto textureCount = device.GetTextureCreateCount();
+    std::vector<std::uint32_t> textureDestroyCounts;
+    textureDestroyCounts.reserve(textureCount);
+    for (std::size_t index = 1; index <= textureCount; ++index) {
+        textureDestroyCounts.push_back(
+            device.GetTextureDestroyCount(static_cast<std::uint32_t>(index)));
+    }
+
+    device.NotifyDeviceLost();
+    instance.Unwrap()->Shutdown();
+
+    // The transient pool holds a successfully physicalized in-flight frame when the device is
+    // lost, so Shutdown takes the existing abandonment fallback: no completed token was requested,
+    // no WaitIdle was issued, and the gated owners did not destroy GPU resources through the lost
+    // device.
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    EXPECT_EQ(device.GetWaitIdleCount(), waitIdleBefore);
+    for (std::size_t index = 1; index <= bufferCount; ++index) {
+        EXPECT_EQ(device.GetBufferDestroyCount(static_cast<std::uint32_t>(index)),
+                  bufferDestroyCounts[index - 1]);
+    }
+    for (std::size_t index = 1; index <= textureCount; ++index) {
+        EXPECT_EQ(device.GetTextureDestroyCount(static_cast<std::uint32_t>(index)),
+                  textureDestroyCounts[index - 1]);
+    }
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDeviceDestroy) {
+    duct::tests::rendering::MockDevice device;
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+
+    const auto frameGroup = duct::shader::BindingGroupId{.value = "Frame"};
+    const auto materialGroup = duct::shader::BindingGroupId{.value = "Material"};
+    duct::shader::PipelineLayoutDescriptor sceneLayout;
+    sceneLayout.groups.push_back(duct::shader::PipelineLayoutGroup{
+        .group = frameGroup,
+        .resources =
+            {
+                duct::shader::ResourceBinding{
+                    .group = frameGroup,
+                    .name = "frame_uniforms",
+                    .slot = 0,
+                    .type = duct::rhi::BindingType::UniformBuffer,
+                    .stages =
+                        duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment,
+                },
+            },
+    });
+    sceneLayout.groups.push_back(duct::shader::PipelineLayoutGroup{
+        .group = materialGroup,
+        .resources =
+            {
+                duct::shader::ResourceBinding{
+                    .group = materialGroup,
+                    .name = "material_uniforms",
+                    .slot = 0,
+                    .type = duct::rhi::BindingType::UniformBuffer,
+                    .stages = duct::rhi::ShaderStageMask::Fragment,
+                },
+            },
+    });
+
+    auto bindingsResult =
+        duct::render_pipeline_forward::MaterialBindings::Create(device, gpuRuntime, sceneLayout);
+    ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
+    auto bindings = std::move(bindingsResult).Unwrap();
+    const auto frameBindGroup = bindings->FrameBindGroup();
+    const auto frameLayout = bindings->FrameLayout();
+    const auto materialLayout = bindings->MaterialLayout();
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+    const auto destroyedBuffersBefore = device.GetDestroyedCount();
+
+    device.NotifyDeviceLost();
+    bindings.reset();
+
+    // Abandoned instead of retired: no completed token, no Destroy* through the lost device, and
+    // the destructor drops the frame records without terminating.
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    EXPECT_EQ(device.GetDestroyedCount(), destroyedBuffersBefore);
+    EXPECT_FALSE(device.GetBindGroupFreed(frameBindGroup.index));
+    EXPECT_FALSE(device.GetLayoutDestroyed(frameLayout.index));
+    EXPECT_FALSE(device.GetLayoutDestroyed(materialLayout.index));
 }

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/log/log.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_material_support.h"
@@ -19,6 +20,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <array>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <utility>
@@ -26,6 +28,8 @@
 namespace duct::render_pipeline_forward {
 
 namespace {
+
+constexpr log::Category kLogCategory{"ForwardMaterialBindings"};
 
 void RetireBufferOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::BufferHandle handle,
                          const char* debugName) noexcept {
@@ -35,6 +39,10 @@ void RetireBufferOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::BufferHandle han
     if (gpuRuntime == nullptr) {
         Fatal("ForwardMaterialBindings",
               "Forward material bindings: missing GpuRuntime for resource retirement");
+    }
+    if (gpuRuntime->GetDevice().IsDeviceLost()) {
+        // Device-lost abandonment: the record is dropped by the caller without a completion token.
+        return;
     }
     auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
@@ -50,6 +58,10 @@ void RetireBindGroupOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::BindGroupHand
     if (gpuRuntime == nullptr) {
         Fatal("ForwardMaterialBindings",
               "Forward material bindings: missing GpuRuntime for resource retirement");
+    }
+    if (gpuRuntime->GetDevice().IsDeviceLost()) {
+        // Device-lost abandonment: the record is dropped by the caller without a completion token.
+        return;
     }
     auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
     if (retired.IsErr()) {
@@ -321,6 +333,16 @@ void MaterialBindings::Destroy() noexcept {
     if (device_ == nullptr) {
         return;
     }
+    const bool deviceLost = device_->IsDeviceLost();
+    if (deviceLost) {
+        const auto abandonedRecordCount =
+            static_cast<std::uint32_t>(frameBindGroup_.IsValid()) +
+            static_cast<std::uint32_t>(frameUbo_.IsValid()) +
+            static_cast<std::uint32_t>(frameBindGroupLayout_.IsValid()) +
+            static_cast<std::uint32_t>(materialBindGroupLayout_.IsValid());
+        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning %u forward material binding records",
+                       abandonedRecordCount);
+    }
     if (frameBindGroup_.IsValid()) {
         RetireBindGroupOrFatal(gpuRuntime_, frameBindGroup_,
                                "scene_renderer_frame_bind_group_destroy");
@@ -330,12 +352,17 @@ void MaterialBindings::Destroy() noexcept {
         RetireBufferOrFatal(gpuRuntime_, frameUbo_, "scene_renderer_frame_ubo_destroy");
         frameUbo_.Reset();
     }
-    if (frameBindGroupLayout_.IsValid()) {
-        device_->DestroyBindGroupLayout(frameBindGroupLayout_);
+    if (!deviceLost) {
+        if (frameBindGroupLayout_.IsValid()) {
+            device_->DestroyBindGroupLayout(frameBindGroupLayout_);
+            frameBindGroupLayout_.Reset();
+        }
+        if (materialBindGroupLayout_.IsValid()) {
+            device_->DestroyBindGroupLayout(materialBindGroupLayout_);
+            materialBindGroupLayout_.Reset();
+        }
+    } else {
         frameBindGroupLayout_.Reset();
-    }
-    if (materialBindGroupLayout_.IsValid()) {
-        device_->DestroyBindGroupLayout(materialBindGroupLayout_);
         materialBindGroupLayout_.Reset();
     }
     device_ = nullptr;

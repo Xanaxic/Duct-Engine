@@ -7,11 +7,14 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <cstdint>
 #include <utility>
 
 namespace duct::postprocess {
 
 namespace {
+
+constexpr log::Category kLogCategory{"PostChain"};
 
 [[nodiscard]] auto HasTonemapResources(const TonemapPassResources& resources) noexcept -> bool {
     return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
@@ -37,6 +40,20 @@ namespace {
     -> Result<void> {
     if (!HasTonemapResources(resources)) {
         resources.outputFormat = rhi::Format::Undefined;
+        return Result<void>::Ok();
+    }
+    if (gpuRuntime != nullptr && gpuRuntime->GetDevice().IsDeviceLost()) {
+        const auto abandonedRecordCount =
+            static_cast<std::uint32_t>(resources.vertexShader.IsValid()) +
+            static_cast<std::uint32_t>(resources.fragmentShader.IsValid()) +
+            static_cast<std::uint32_t>(resources.bindGroupLayout.IsValid()) +
+            static_cast<std::uint32_t>(resources.bindGroup.IsValid()) +
+            static_cast<std::uint32_t>(resources.sceneColorSampler.IsValid()) +
+            static_cast<std::uint32_t>(resources.pipelineLayout.IsValid()) +
+            static_cast<std::uint32_t>(resources.pipeline.IsValid());
+        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning %u tonemap records (%s)",
+                       abandonedRecordCount, debugName);
+        resources = {};
         return Result<void>::Ok();
     }
     return IssueCompletedRetirementToken(gpuRuntime, debugName).AndThen([&](auto token) {
