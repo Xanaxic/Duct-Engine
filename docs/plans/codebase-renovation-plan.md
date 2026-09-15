@@ -1063,11 +1063,11 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | HEAD `9901f805`（R09.2/R09.3/R09.4 已提交）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。本会话 dirty：R10 波次 A（R15.1/M1 + R10.1/R10.2/R10.4 与计划/内存记录）。`origin/main` 为 `3249f3a9`，本地领先 7 个提交、未推送 |
+| 施工 baseline | HEAD `bcc6380f`（R10 波次 A 已提交）；VS 工具集 2026-09-14 更新至 14.51 后主树已 `--fresh` 全量重建。工作树 clean（波次 A 记录随 `bcc6380f` 提交）。`origin/main` 为 `3249f3a9`，本地领先 8 个提交、未推送 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R10 波次 A 代码面已完工并定向验证：R15.1/M1（staging 记录回收与分项读数，36/36）、R10.1（帧阶段收敛 + AbortFrame/所有权证据 + 覆盖，render_runtime 46/46、application 50/50）、R10.2（post-cull 口径统一、CompilePlan golden、诊断核对，frame_graph 70/70、physicalize 23/23）、R10.4（manifest v2 + 哈希、名称锁、DXIL 容器校验、映射收敛，shader 系列全绿）；共 12 目标 320/320。R10.3 待下一波次（M1 已到位）；GPU 真机门与 R10.4 人工画面比较待做。门 A/B 不开 |
+| 当前施工包 | R10 波次 A 已提交（`bcc6380f`，验收范围仅 R15.1/M1 + R10.1/R10.2/R10.4）。下一波次：先闭合 M2b/M2c 终止政策（DeviceLost 后 Shutdown/drain 的 Abandon 或放宽 Idle 决定），再进 R10.3；C13 入口校验随 R10.3。GPU 真机门与 R10.4 人工画面比较仍挂 B5。门 A/B 不开 |
 | 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为本包 R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4 与计划/内存记录） |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4）已实现并定向验证、待提交与用户验收；未推送（本地领先 `origin/main` 7 个提交） |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；未推送（本地领先 `origin/main` 8 个提交） |
 | C++/CTest/平台/GPU/人工UI | R09 收尾全量：CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，C8；替代 basetemp 264/264）。R10 波次 A：定向构建一次因宏逗号失败（`test_frame_graph.cpp:1493`）后修复续建，合计 69 唯一步骤；12 目标 320/320（修复 7 项测试侧失败：post-cull 语义下旧 app 图整段 cull、BRDF LUT 装载缺口、MockDevice 1-based 句柄 vs 0-based 遍历）；审查修正后复跑 gpu_runtime 36/36、application 50/50、PM surface route 30/30，GPU 整链目标编译链接并可 `--gtest_list_tests`（未执行）；`python tools/validate_shaders.py --root .` 与工具测试 7/7 有日志；clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
 | 最早的安全前置 | R15.1/M1 已执行（波次 A）；触及 R10.3 失败退出前先闭合 M2b/M2c 终止政策 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
@@ -1469,7 +1469,7 @@ R09.4 | 已提交 `9901f805`、待用户验收 | 序列化与数学覆盖
 ```
 
 ```text
-R15.1-M1 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/ staging 记录回收与分项读数
+R15.1-M1 | 已提交 `bcc6380f`、待用户验收 | 波次 A / staging 记录回收与分项读数
 关键事实（recon 纠正）：记录区不是 `UploadBatch::Impl`（只持 copies/tickets），而是 `Runtime::State::stagingRingRecords`（`gpu_runtime_internal.h`），由 `StageUpload` 只 push；“只增无回收”成立，`CollectRetired` 是 gpu_runtime 内唯一 GPU 资源回收闸门。
 实现：`LedgerSnapshot` 增 `runtimeAllocationLive/RetiringCount`、`stagingRingRecordCount/RecordCapacity`（CPU 记录数与容器容量分项）；上传提交/错误路径按 ticket 释放记录，`CollectRetired` 在 retired 证明后释放，失败提交路径 `erase_if` 回收残留；无 WaitIdle、不吞错、终止政策未动。
 验证：回归先行——旧记录管理下 5 个新用例全红（记录数 64、容量 94 超期望），修后绿；`duct_test_gpu_runtime` 36/36；历史扫描规模从累计上传次数降为未释放范围数。
@@ -1477,7 +1477,7 @@ R15.1-M1 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/
 ```
 
 ```text
-R10.1 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/ 帧阶段与数据收敛
+R10.1 | 已提交 `bcc6380f`、待用户验收 | 波次 A / 帧阶段与数据收敛
 收敛（真同形）：删 `activeSerial_`（与 `transactionSerial_` 同值双存）；editor `BuildFrameGraph` 同阶段两个等价 `rhi::FrameResourceContext` 合一次；同阶段一次 `GetPresentationTargetInfo`（去掉 setup 构建的二次查询与二次 extent 读）；`AspectFromExtent` 零回退（Capture 入口已拒绝 0 extent）。保留：`Extract` 的非零+等 output extent 是两个合同；outputSet 每帧重建（输入会变）；Physicalize/Submit/Abort 属不同 phase；capture/pipeline request 不同域。
 修复：`AbortFrame` 三处实现（editor、`scene_render_path_adapter`、审查补的 `ProjectManagerRenderPath`）在 `lifecycle->Abort` 失败后不再用过期 serial 推进，保留输入层 invalidate/UI discard 后转 `NotifyDeviceLost` 明确终止；PM `AbortPreparedFrame` 与 `CompletePreparedFrameAbort` 对齐（无 pipeline EndFrame，属路径差异）；`SubmittedUntrackable` 完成证明主体查清——lifecycle slot 停 `SubmittedPending` 且不派发订阅者，pool 条目保持 active、`Lookup` 判 in-use 不复用，真正回收在 owning pipeline `Shutdown`（`WaitIdle`+整代 `Destroy`），无需事务内归还。
 记录：pipeline registry `Find` 有生产消费者（`Create`）保留；`Size` 无树内消费者但为扩展形状保留。
@@ -1486,7 +1486,7 @@ R10.1 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/ �
 ```
 
 ```text
-R10.2 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/ FrameGraph 编译与 physicalization
+R10.2 | 已提交 `bcc6380f`、待用户验收 | 波次 A / FrameGraph 编译与 physicalization
 口径统一：`AnalyzeAliasPlan` 跳过无 post-cull 生命周期的 transient，与 `BuildPhysicalizationPlan` 逐字一致；`RequiresTransientPhysicalization` 恢复 live-demand 语义（`ConservativeNoReuse` 注释同步）。
 修正：`AliasBarrier.before/after` 注释与实现自洽（均为同组已放置成员；invalid before 是后端可接受形态而不是 physicalize 产物）；sole-occupant group 补 `rejectionReason`（带 RHI 真实拒绝原因）。
 验收按模型语义：无依赖图；顺序=声明序+Cull；新增菱形声明序、环由 read-before-write 拒绝、cull-only 图不要求 physicalization、Execute barrier 解析失败不留半批；默认 Forward CompilePlan DebugDump 全文 golden 已锁（现有设施，未新建）。
@@ -1497,7 +1497,7 @@ alias 语义引用官方文档（Vulkan Memory Aliasing、D3D12 `D3D12_RESOURCE_
 ```
 
 ```text
-R10.4 | 已实现、待提交与用户验收 | 波次 A（HEAD `9901f805`）/ Pipeline、Shader、Postprocess、Overlay
+R10.4 | 已提交 `bcc6380f`、待用户验收 | 波次 A / Pipeline、Shader、Postprocess、Overlay
 manifest：反射名漂移修复（名称必须为 shader 标识符，`emissiveTexture` 等）；package 行新增 `artifact_sha256`，格式升 `version|2`（裁定者复裁：10 字段与 `version|1` 不兼容，升版本保持身份诚实），运行时强制哈希校验（不一致 `FileCorrupted`）。
 工具：`validate_shaders.py` 锁 (stage,binding,name)、4 个 Material 采样槽与同源 group↔set 一致性；`validate_shaders.py` 侧执行完整 DXIL 容器校验（magic/头/大小/偏移/主版本+manifest 哈希，按官方 `DxilContainerHeader`）；运行时在 Library 强制哈希后仅查 DXBC magic/大小，反汇编/验证器留缺口；新增工具测试含漂移/哈希/DXIL/group↔set 负例。
 收敛：6 处 backend→bytecode 映射合为 `shader::ExpectedBytecodeFormatForBackend`；组角色名/编号三轨合为一表。保留：`ui.imgui` 名（外部消费者合同）、push/格式常量、skybox 5 条无 shader 对应资源行、tonemap 的 `TonemapParams` 与 manifest 无 push 行（记录）。
