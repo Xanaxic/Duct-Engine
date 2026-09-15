@@ -80,6 +80,9 @@ TEST(FixedStepAccumulator, InvalidTickRateSanitized) {
 
     FixedStepAccumulator negative{-30.0F, kMaxSteps};
     EXPECT_GT(negative.FixedDeltaSeconds(), 0.0F);
+
+    FixedStepAccumulator tooHigh{1001.0F, kMaxSteps};
+    EXPECT_FLOAT_EQ(tooHigh.FixedDeltaSeconds(), 1.0F / 1000.0F);
 }
 
 TEST(FixedStepAccumulator, ZeroMaxStepsClampedToOne) {

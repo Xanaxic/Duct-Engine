@@ -32,8 +32,12 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     if (ec)
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath, ec.message(),
                                                       ErrorSubsystem::Tooling);
-    const auto input =
-        request.inputPath.is_absolute() ? request.inputPath : root / request.inputPath;
+    auto input = request.inputPath.is_absolute()
+                     ? std::filesystem::weakly_canonical(request.inputPath, ec)
+                     : root / request.inputPath;
+    if (ec)
+        return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                      ErrorSubsystem::Tooling);
     const bool copyPackage = !request.destinationSourcePath.empty();
     const auto identityPath = copyPackage ? root / request.destinationSourcePath : input;
     if (copyPackage && (request.destinationSourcePath.is_absolute() ||
@@ -50,6 +54,13 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 ErrorSubsystem::Tooling);
     }
     auto output = request.outputPath.is_absolute() ? request.outputPath : root / request.outputPath;
+    if (request.outputPath.is_absolute()) {
+        std::error_code outputEc;
+        if (auto canonicalOutput = std::filesystem::weakly_canonical(output, outputEc);
+            !outputEc) {
+            output = std::move(canonicalOutput);
+        }
+    }
     const auto requestedOutput = output.lexically_relative(root);
     if (requestedOutput.empty() || requestedOutput.is_absolute() ||
         std::ranges::any_of(requestedOutput, [](const auto& part) { return part == ".."; }))

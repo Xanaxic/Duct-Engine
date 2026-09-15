@@ -1050,7 +1050,7 @@ git diff --check
 | 当前施工包 | R08 代码面已完工：R08.1/R08.4 已提交（`3249f3a9`/`e508fcf1`）；R08.2、R08.3 已实现并验证、待提交与用户验收。下一包 R09。门 A/B 不开 |
 | 受保护 dirty | 无其它会话 C++ dirty；importer `FileError` 赋码与 R08.1 同域收敛已合并进本包工作树 |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛、R08.4 Jobs、ASan 预设、可移植/UB/测试修复与两份计划记录未提交；未推送 |
-| C++/CTest/平台/GPU/人工UI | R08.2/R08.3 最终全量：主树全量构建绿、全量 CTest `debug-msvc-ninja-no-benchmark` **4157/4157 通过、0 失败**（5 个 symlink 用例本机 skip、85 个 GPU/Disabled 跳过）；R08.2 定向 398/398 + 180/180；R08.3 定向 66/66；WSL clang ASan+UBSan+LSan：build 714/714、integration 26/26、unit 第一方无泄漏；改动文件 clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
+| C++/CTest/平台/GPU/人工UI | R08.2/R08.3 审查修正后：主树全量构建 764/764 绿；全量 CTest 4159/4160，唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` 目录 ACL 损坏（无提权无法删除，见 C8；替代 basetemp 手工跑 264/264 通过）；5 个 symlink 用例本机 skip、85 个 GPU/Disabled 跳过；定向 path_codec/VFS/time 54/54、asset_database 84/84、importer 16/16；WSL clang ASan+UBSan+LSan 此前已绿；clang-format 22.1.4 与 `git diff --check` 通过。未跑 GPU 树；未跑人工视觉 |
 | 最早的安全前置 | 触及对应生命周期前，按 R15.1 分别重核并执行 M1 / M2a |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1398,6 +1398,14 @@ R08.2 | 已实现、待提交与用户验收 | 工作树 / IO、路径与配置�
 行为修复（隔离说明）：`editor_project_paths.cpp` 的 `%APPDATA%` 改 `_wdupenv_s` + 宽路径构造，消除非 UTF-8 代码页错解；`02-core-foundation.md` 与头注释写明四类配置语义（engine_config 缺失=默认+WARN、project 缺失=Err、非法=Err、unsupported=Err）；bool 接受集不统一（engine.toml 子集 vs cvar），只记录差异。
 验证：新增 7 用例（词法包含/严格包含/父目录、保留名、EnvVar Unicode）；构建 5 库 + 20 测试目标；测试两轮 398/398、180/180；clang-format 与 `git diff --check` 通过。
 缺口：symlink 包含性用例在本机 Access denied（新增 2 与既有 3 同样 skip），只有逻辑层证据；需在有链接权限的环境复跑。
+审查修正（2026-09-15，待提交）：`VFS::ContainsTraversalSegment` 恢复为虚拟路径文本按 `/` 切段（不再经 `std::filesystem::path` 的窄构造，并移除因此多余的 `path_codec.h` include）；写闸门补 UTF-8 上标设备名（`COM¹`）的 Commit 拒绝，用例经 `io::PathFromUtf8` 构造、不依赖活动代码页；path_codec 补前缀碰撞/字面大小写/UTF-8/drive/UNC/分隔符边界用例；`FixedStepAccumulator` 补 1001 Hz clamp 用例。同批修掉审查暴露的环境敏感混用：`project_asset_catalog` 用已 canonical 的 contentRoot 校验、importer 对绝对 input/output 做 weakly_canonical、共享 `TempDir` 返回 canonical 路径（8.3 短名 `%TEMP%` 下原先 24+87 个用例误报路径逃逸）。
+```
+
+```text
+R08.2-审查修正 | 已实现、待提交 | 工作树（HEAD `954af546`）/ VFS 虚拟路径与工具路径包含性
+删除的维护障碍：VFS 的 `..` 判断不再绕回 `std::filesystem::path`；catalog/importer 的 canonical 与 raw 拼写混用不再把合法路径判成逃逸（8.3 短名环境可复现）。
+验证：全量构建 764/764；全量 CTest 4159/4160（唯一失败见 C8）；定向 path_codec/VFS/time 54/54、asset_database 84/84、importer 16/16；clang-format 与 diff check 通过。
+缺口：symlink 用例仍需有链接权限环境复跑。
 ```
 
 ```text
@@ -1519,6 +1527,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 随 M6/R16 修脚本与测试；修复前 WSL unit 结果需人工拆分 |
 | C6 | 360 安全卫士在每次重链后约 30 秒内删除 `duct_test_world.exe`（复现 3 次），全量 CTest 出现 `duct_test_world_NOT_BUILT` 占位失败 | R08.2/R08.3 收尾 | 已解决：用户卸载 360 后 exe 不再被删；最终全量 CTest 4157/4157 通过（含 world 29 例） |
 | C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 预热（先跑一次 `--gtest_list_tests`）或复制运行可解；是否给个别目标加 `DISCOVERY_TIMEOUT` 随 R16/M6 决定 |
+| C8 | 仓库根 `.pytest-managed`（`pytest.ini` 的 basetemp）被写成拒绝访问的 ACL，未提权无法删除/改名，导致 `duct_py_tools_tests` 全部 fixture setup 失败 | R08.2/R08.3 审查修正 | 需在管理员 shell 执行 `takeown /F ".pytest-managed" /A` 后 `rd /S /Q ".pytest-managed"`；本轮用 `--basetemp` 替代目录验证 264/264 通过 |
 | C3 | VS 工具集更新（14.50→14.51）使既有构建树 `build.ninja` 指向已删编译器，需 `--fresh` + clean 全量重建 | 2026-09-14 本会话 | 环境事件、已恢复；GPU 树 `build/debug-msvc-ninja-gpu` 同风险，下次 GPU 门启用前需同样处理 |
 
 **D. 已裁定保留（备查，无需动作）**

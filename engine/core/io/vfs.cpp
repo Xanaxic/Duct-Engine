@@ -1,7 +1,6 @@
 #include "engine/core/io/vfs.h"
 
 #include "engine/core/error/assert.h"
-#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
 #include <algorithm>
@@ -72,7 +71,22 @@ void CollapseDuplicateSlashes(std::string& path) {
 }
 
 [[nodiscard]] auto ContainsTraversalSegment(std::string_view normalizedPath) -> bool {
-    return ContainsParentTraversal(std::filesystem::path{std::string(normalizedPath)});
+    // Virtual paths stay UTF-8 text split on '/'; never round-trip them through
+    // std::filesystem::path, whose narrow constructor is code-page dependent.
+    std::size_t begin = 0;
+    while (begin < normalizedPath.size()) {
+        const std::size_t end = normalizedPath.find('/', begin);
+        const std::string_view segment = normalizedPath.substr(
+            begin, end == std::string_view::npos ? std::string_view::npos : end - begin);
+        if (segment == "..") {
+            return true;
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        begin = end + 1;
+    }
+    return false;
 }
 
 [[nodiscard]] auto PathEscapesRoot(const std::filesystem::path& resolved,

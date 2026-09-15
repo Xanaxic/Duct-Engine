@@ -68,3 +68,33 @@ TEST(PathCodec, ParentTraversalMatchesWholeComponentsOnly) {
     EXPECT_FALSE(duct::io::ContainsParentTraversal("..foo"));
     EXPECT_FALSE(duct::io::ContainsParentTraversal("."));
 }
+
+TEST(PathCodec, ContainmentRejectsPrefixCollisionsAndLiteralCaseMismatch) {
+    EXPECT_FALSE(duct::io::IsPathContained("root", "rootXY"));
+    EXPECT_FALSE(duct::io::IsPathContained("Root", "root/child"));
+    EXPECT_TRUE(duct::io::IsPathContained("root", "root/"));
+    EXPECT_FALSE(duct::io::IsPathContained("root", ""));
+}
+
+TEST(PathCodec, ContainmentComparesUtf8ComponentsThroughPathFromUtf8) {
+    auto root = duct::io::PathFromUtf8(Utf8(u8"项目"));
+    auto child = duct::io::PathFromUtf8(Utf8(u8"项目/场景🚀"));
+    auto sibling = duct::io::PathFromUtf8(Utf8(u8"项目2"));
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    ASSERT_TRUE(child.IsOk()) << child.GetError().Message();
+    ASSERT_TRUE(sibling.IsOk()) << sibling.GetError().Message();
+
+    EXPECT_TRUE(duct::io::IsPathContained(root.Unwrap(), child.Unwrap()));
+    EXPECT_FALSE(duct::io::IsPathContained(root.Unwrap(), sibling.Unwrap()));
+}
+
+#if defined(_WIN32)
+TEST(PathCodec, ContainmentKeepsDriveUncAndNativeSeparatorSemantics) {
+    EXPECT_TRUE(duct::io::IsPathContained("C:/root", "C:/root/child"));
+    EXPECT_FALSE(duct::io::IsPathContained("C:/root", "D:/root/child"));
+    EXPECT_FALSE(duct::io::IsPathContained("root", "C:/root/child"));
+    EXPECT_TRUE(duct::io::IsPathContained("//server/share", "//server/share/a"));
+    EXPECT_FALSE(duct::io::IsPathContained("//server/share", "//server/other/a"));
+    EXPECT_TRUE(duct::io::IsPathContained("root", "root\\child"));
+}
+#endif

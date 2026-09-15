@@ -213,7 +213,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                                     "Content directory must be inside the project",
                                     ErrorSubsystem::Tooling);
     }
-    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, query.contentRoot));
+    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, catalog.contentRoot));
     DUCT_TRY_ASSIGN(auto readSession, ReadSession::Begin(catalog.projectRoot));
     std::set<std::filesystem::path> sources;
     catalog.folders.push_back("");

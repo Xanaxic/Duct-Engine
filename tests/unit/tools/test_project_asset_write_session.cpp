@@ -1,5 +1,6 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/project_asset_write_session.h"
 
@@ -119,9 +120,16 @@ TEST_F(ProjectAssetWriteSessionTest, WindowsDevicePathsAreRejectedBeforePublicat
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk());
     const std::atomic_bool cancelled = false;
-    for (const auto* path : {"Content/NUL.glb", "Content/COM1.bin", "Content/AUX", "Content/a:b"}) {
-        const std::array updates{FileUpdate{path, Bytes("source")}};
-        EXPECT_TRUE(acquired.Unwrap()->Commit(updates, cancelled).IsErr()) << path;
+    // Build the UTF-8 spellings through PathFromUtf8: a bare narrow path literal would depend on
+    // the active code page and could reach the gate as an encoding failure instead.
+    for (const auto name :
+         {std::string_view{"Content/NUL.glb"}, std::string_view{"Content/COM1.bin"},
+          std::string_view{"Content/AUX"}, std::string_view{"Content/a:b"},
+          std::string_view{"Content/COM\xC2\xB9.glb"}}) {
+        auto path = io::PathFromUtf8(name);
+        ASSERT_TRUE(path.IsOk()) << path.GetError().Message();
+        const std::array updates{FileUpdate{std::move(path).Unwrap(), Bytes("source")}};
+        EXPECT_TRUE(acquired.Unwrap()->Commit(updates, cancelled).IsErr()) << name;
     }
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content")));
 }

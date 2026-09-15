@@ -54,6 +54,13 @@ class TempDir {
                                         "Failed to create temp directory: " + dir.string(),
                                         duct::ErrorSubsystem::Core);
         }
+        // temp_directory_path() can be an 8.3 short name; product code canonicalizes paths, so
+        // tests must hand over the canonical spelling or containment checks see a spelling
+        // mismatch. Best effort: keep the created path when canonicalization fails.
+        ec.clear();
+        if (auto canonical = std::filesystem::canonical(dir, ec); !ec) {
+            dir = std::move(canonical);
+        }
         return Result<TempDir>::Ok(TempDir(std::move(dir)));
     }
 
