@@ -5,7 +5,7 @@
 ## 运行
 
 ```powershell
-node tools/tests/geometry_lab/run.cjs
+node labs/geometry_lab/run.cjs
 ```
 
 需要 Node、Playwright 与本机 Edge。默认读取当前机器的 Codex bundled Node modules；
@@ -34,6 +34,8 @@ runner 启动临时本地 HTTP 服务和全新无头浏览器上下文，完成�
 - UI 平滑/修改器/UV 参数；修改器旋转；应用前缀和撤销；无效参数与坏文件保持源场景。
 - JSON 往返、OBJ 求值面和角点法线、MTL 引用完整性；Prefab 存源、编辑、保存、解包。
 - WebGL 启动、file:// 离线软件回退及未捕获页面异常。
+- `interaction_checks.cjs`：倒角手柄方向、取消、快捷键水平调值、超限数值不提交、限制后反向拖动立即响应，以及重复错误过期和主动消息记录。
+- `mesh_edit_checks.cjs`：平滑和 Relax、软影响连通性、法线偏移保存/撤销、F 范围取消、无效参数回退、多个 Mesh 范围隔离、球面倒角角部，以及相机旋转复用求值/GPU 缓冲。
 
 直接诊断接口只用于确定性夹具和算法读取；标作真实输入的项目使用 Playwright 鼠标/键盘。
 通过不代表任意凹角倒角、全局自交、全部原型旧工具组合或大场景性能都已验证。

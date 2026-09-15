@@ -6,8 +6,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const moduleRoot = process.env.GEOMETRY_NODE_MODULES || 'C:/Users/Administrator/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules';
 const { chromium } = createRequire(path.join(moduleRoot, '_geometry.cjs'))('playwright');
-const root = path.resolve(__dirname, '../../..');
-const html = path.join(root, 'docs/reference/editor-scene-authoring/Duct_Geometry_Lab_v4.html');
+const html = path.join(__dirname, 'Duct_Geometry_Lab_v4.html');
 const output = process.env.GEOMETRY_TEST_OUTPUT || path.join(require('node:os').tmpdir(), 'duct-geometry-tests');
 fs.mkdirSync(output, { recursive: true });
 const results = [], errors = [];
@@ -164,6 +163,8 @@ async function run(name, fn) {
         const detail=await page.evaluate(()=>{const m=DuctLab.modeling.primitive('block',2,2,2),shared=m.f.filter(f=>f.vs.includes(0)&&f.vs.includes(1)).map(f=>f.id).sort().join('|');m.hardEdges=[shared];m.creases=[{faces:shared,amount:1}];m.modifiers=[{type:'subdivision',level:1,crease:0},{type:'array',axis:0,spacing:3,count:2}];const out=DuctLab.modeling.evaluate(m);return {hard:out.hardEdges.length,crease:out.creases.length};});
         assert.equal(detail.hard,4);assert.equal(detail.crease,4);return detail;
     });
+    await require('./mesh_edit_checks.cjs')(page, run, assert, output);
+    await require('./interaction_checks.cjs')(page, run, assert, output);
     await run('offline file opening and software renderer fallback',async()=>{
         const software=await browser.newPage({viewport:{width:1280,height:900}});
         await software.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return /^webgl|experimental-webgl/.test(type)?null:original.call(this,type,...args);};});

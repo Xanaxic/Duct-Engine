@@ -18,6 +18,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
 #labContent{gap:10px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#586151 transparent}.viewtop{height:32px}.viewtop #triBtn.active{color:#9cd5dc;background:#344a4e;border-color:#588087}.tree-row{height:25px}.source-banner~.toast{top:auto}.modal{max-height:88vh}.modal-body{font-size:12px;line-height:1.9}.modal h3{font-size:14px;color:#d6c09c}.reference{font-size:10px}.viewport-max .workspace{grid-template-columns:0 0 minmax(0,1fr) 0;grid-template-rows:minmax(0,1fr) 0}.viewport-max .toolpanel,.viewport-max .rail,.viewport-max .rightcol,.viewport-max .lab{visibility:hidden}
 .viewport-max .lab{visibility:hidden}.dock-collapsed .workspace{grid-template-rows:minmax(0,1fr) 30px}.dock-collapsed #labContent{display:none}
 @media(max-width:1400px){:root{--left:214px;--right:235px;--dock:150px}.modebar .domains button{padding:0 6px}.mode-operations button{padding:0 5px;font-size:10px}.context-path{display:none}.scene-title{left:48%}.mainbar .inactive-tab{padding:0 10px}.asset-card{min-width:203px;height:100px}.lab-intro{min-width:169px;max-width:169px}.source-banner{font-size:10px}}
+#reports{position:relative;margin-left:8px}#reports summary{cursor:pointer;color:#999}#reportList{position:absolute;bottom:25px;left:0;width:340px;max-height:210px;overflow:auto;background:#222426;border:1px solid #494b4d;padding:10px;z-index:30;white-space:normal}#reportList>div{padding:5px 0;border-bottom:1px solid #343638}#statusTool{max-width:45vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style><style>
 :root{--left:207px;--right:240px;--dock:136px;--panel:#232426;--line:#343638}
 .titlebar{background:#171719}.mainbar{background:#222325}.toolpanel{background:#242527}.rail{background:#212224}.panel-title{background:#202123}.rightcol{background:#202123}.viewport{background:#34383b}
@@ -35,7 +36,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
 <div class="app">
 <header class="titlebar"><div class="brand"><svg aria-label="Duct" viewbox="0 0 26 26"><path d="M3 3h10c8 0 11 4 11 10s-3 10-11 10H3v-6h4v2h6c5 0 7-2 7-6s-2-6-7-6H7v2H3z" fill="#cdc8bd"></path><path d="M3 11h11v4H3z" fill="#f7931a"></path></svg>DUCT <b>EDITOR</b></div><span class="menutext">File</span><span class="menutext">Edit</span><span class="menutext">Create</span><span class="menutext">Scene</span><span class="menutext">Tools</span><span class="menutext">Window</span><span class="scene-title" id="sceneTitle">Geometry_Playground.ductlab</span><span class="spacer"></span><span class="buildtag">GEOMETRY / 04</span></header>
 <div class="mainbar"><button class="iconbutton" data-action="new" data-icon="file" data-tip="New"></button><button class="iconbutton" data-action="import" data-icon="folder" data-tip="Open"></button><button class="iconbutton" data-action="save" data-icon="save" data-tip="Save · Ctrl S"></button><span class="divider"></span><button class="iconbutton" data-action="undo" data-icon="undo" data-tip="撤销 · Ctrl Z" id="undoBtn"></button><button class="iconbutton" data-action="redo" data-icon="redo" data-tip="重做 · Ctrl Shift Z / Ctrl Y" id="redoBtn"></button><span class="divider"></span><div class="maintab current" style="display:flex;align-items:center;gap:7px"><span data-icon="scene"></span>Scene</div><span class="inactive-tab"><span data-icon="material"></span>Materials</span><span class="inactive-tab"><span data-icon="animation"></span>Animation</span><span class="spacer"></span><span class="tag"></span><span class="divider"></span><label class="export-option"><input id="exportTri" type="checkbox"/> Export tris</label><button class="ghost" data-action="export" data-icon="export" data-tip="Export package">Export</button><button class="helpbutton" data-action="help" data-icon="help" data-tip="使用文档 · F1">文档</button></div>
-<div class="modebar"><div class="domains" id="domains"></div><span class="divider"></span><button class="iconbutton" data-action="scope" data-icon="unlock" data-tip="Lock selection scope" id="scopeLock"></button><span class="divider"></span><div class="mode-operations" id="operations"></div><div class="context-path" id="contextPath">OBJECT · WORLD</div></div>
+<div class="modebar"><div class="domains" id="domains"></div><span class="divider"></span><button class="iconbutton" data-action="scope" data-icon="unlock" data-tip="锁定 / 退出编辑范围 · Alt L" id="scopeLock"></button><span class="divider"></span><div class="mode-operations" id="operations"></div><div class="context-path" id="contextPath">OBJECT · WORLD</div></div>
 <main class="workspace">
 <nav class="rail" id="rail"></nav>
 <aside class="toolpanel"><div class="panel-title"><span id="toolIcon"></span><span id="toolName">Move</span><span class="shortcut" id="toolKey">W</span></div><div class="panel-scroll" id="toolOptions"></div></aside>
@@ -43,7 +44,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
 <aside class="rightcol"><section class="hierarchy"><div class="pane-header"><span data-icon="hierarchy"></span>Hierarchy<span class="spacer"></span><span class="footer-label" id="objectCount"></span></div><div class="searchwrap"><span data-icon="search"></span><input aria-label="筛选几何对象" class="searchfield" id="treeSearch" placeholder="Filter geometry…"/></div><div class="tree" id="tree"></div></section><section class="inspector"><div class="pane-header"><span data-icon="inspector"></span>Inspector<span class="spacer"></span><span class="footer-label">SELECTION</span></div><div class="inspect-body" id="inspector"></div></section></aside>
 <section class="lab"><div class="lab-header"><span class="lab-placeholder">Assets</span><button class="active" data-icon="prefab" data-lab="assets">Prefabs</button><button class="lab-tab active" data-icon="geometry" data-lab="scenes">Scenes</button><button class="lab-tab" data-icon="history" data-lab="history">History <span id="historyCount">0</span></button><span class="spacer"></span><span class="footer-label"></span><button class="iconbutton" data-action="dock" data-icon="chevron" data-tip="收起 / 展开模块库"></button></div><div class="lab-content" id="labContent"></div></section>
 </main>
-<footer class="statusbar"><span id="statusSelection">1 Object Selected</span><span class="divider" style="height:12px"></span><span id="statusTool">Tool: Move</span><span id="statusMessage"></span><span class="spacer"></span><span id="autosaveStatus">Local session</span><span class="online">OFFLINE / LOCAL</span><span class="divider" style="height:12px"></span><button data-action="help">F1 · 文档</button></footer>
+<footer class="statusbar"><span id="statusSelection">1 Object Selected</span><span class="divider" style="height:12px"></span><span id="statusTool">Tool: Move</span><span id="statusMessage" role="status" aria-live="polite"></span><details id="reports"><summary>记录</summary><div id="reportList">暂无消息</div></details><span class="spacer"></span><span id="autosaveStatus">Local session</span><span class="online">OFFLINE / LOCAL</span><span class="divider" style="height:12px"></span><button data-action="help">F1 · 文档</button></footer>
 </div>
 <div class="contextmenu hidden" id="contextmenu"></div><div class="tooltip hidden" id="tooltip"></div><div id="modalRoot"></div><input accept=".json,.ductlab" hidden="" id="fileInput" type="file"/>
 <script>/* Duct Geometry Lab · interaction prototype.
@@ -77,7 +78,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     } }); }
     let serial = 100;
     const uid = p => p + (serial++);
-    const STATE = { objects: [], domain: 'object', tool: 'move', selection: [], cache: {}, scopeLocked: false, scopeOids: [], pivot: 'center', space: 'world', snap: true, grid: .25, xray: false, wire: true, marquee: 'intersect', primitive: 'block', width: 3, depth: 3, height: 2, segments: 16, placement: 'ground', continuous: false, delta: [0, 0, 0], camera: { target: [0, 1, 0], yaw: rad(40), pitch: rad(27), distance: 20, view: 'perspective' }, sceneName: 'Geometry_Playground', preset: 'playground', lab: 'scenes', op: null, dirty: false };
+    const STATE = { objects: [], domain: 'object', tool: 'move', selection: [], cache: {}, scopeLocked: false, scopeMids: [], pivot: 'center', space: 'world', snap: true, grid: .25, xray: false, wire: true, marquee: 'intersect', primitive: 'block', width: 3, depth: 3, height: 2, segments: 16, placement: 'ground', continuous: false, delta: [0, 0, 0], camera: { target: [0, 1, 0], yaw: rad(40), pitch: rad(27), distance: 20, view: 'perspective' }, sceneName: 'Geometry_Playground', preset: 'playground', lab: 'scenes', op: null, dirty: false };
     let history = [], cursor = -1, hover = null, pointer = null, gizmo = [], createDraft = null, cutStart = null, cutHover = null, selectionRect = null, toastTimer = 0, tipTimer = 0, lastMouse = [0, 0], width = 800, height = 600, dpr = 1, needRender = true, frameCache = [], autoTimer = 0, uiBusy = false;
     const canvas = $('#glcanvas'), overlay = $('#overlay'), ctx = overlay.getContext('2d');
     let gl;
@@ -165,11 +166,11 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         n[1] += (a[2] - b[2]) * (a[0] + b[0]);
         n[2] += (a[0] - b[0]) * (a[1] + b[1]);
     } return vnorm(n); }
-    function faceArea(m, f) { return polygonArea(m, f); }
+    function faceArea(m, f) { if(f.vs.length===3){const [a,b,c]=f.vs.map(i=>m.v[i]);return vlen(vcross(vsub(b,a),vsub(c,a)))*.5;} return polygonArea(m, f); }
     function basisForNormal(n) { const u = vnorm(vcross(Math.abs(n[1]) > .95 ? [0, 0, 1] : [0, 1, 0], n)); return { u, v: vcross(n, u), n }; }
     function cross2(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
     function insideTri(p, a, b, c) { return cross2(a, b, p) >= -EPS && cross2(b, c, p) >= -EPS && cross2(c, a, p) >= -EPS; }
-    function triangles(m, f) { return triangulatePolygon(m, f); }
+    function triangles(m, f) { if(f.vs.length===3)return faceArea(m,f)>1e-12?[[...f.vs]]:[]; return triangulatePolygon(m, f); }
     const edgeKey = (a, b) => a < b ? `${a}_${b}` : `${b}_${a}`;
     function findObject(id) { return STATE.objects.find(o => o.id === id); }
     function locate(mid) { for (const o of STATE.objects) {
@@ -189,7 +190,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     function isSel(s) { const k = selKey(s); return STATE.selection.some(x => selKey(x) === k); }
     function selectedTargets() {
         const result = new Map();
-        function add(mid, ids) { if (!result.has(mid))
+        function add(mid, ids) { const q=locate(mid); if (!q || !scopeAllows(q.o,q.m)) return; if (!result.has(mid))
             result.set(mid, new Set()); ids.forEach(i => result.get(mid).add(i)); }
         for (const s of STATE.selection) {
             const o = findObject(s.oid);
@@ -281,16 +282,44 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         return null; const inv = 1 / det, tvec = vsub(ray.o, a), u = vdot(tvec, p) * inv; if (u < -.00001 || u > 1.00001)
         return null; const q = vcross(tvec, e1), v = vdot(ray.d, q) * inv; if (v < -.00001 || u + v > 1.00001)
         return null; const t = vdot(e2, q) * inv; return t > .00001 ? t : null; }
-    function pickFace(x, y, allowLocked = false) { const ray = screenRay(x, y); let result = null, best = Infinity; for (const t of frameCache) {
-        if (!allowLocked && !scopeAllows(t.o))
-            continue;
-        if (STATE.domain === 'face' && !findFace(t.m, t.f.id)) continue;
-        const hit = rayTriangle(ray, ...t.p);
-        if (hit !== null && hit < best) {
-            best = hit;
-            result = { type: 'face', oid: t.o.id, mid: t.m.id, id: t.f.id, point: vadd(ray.o, vmul(ray.d, hit)), distance: hit };
+    function triangleTree(items) {
+        if(!items.length)return null;
+        const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+        for(const t of items)for(const p of t.p)for(let k=0;k<3;k++){min[k]=Math.min(min[k],p[k]);max[k]=Math.max(max[k],p[k]);}
+        if(items.length<=8)return {min,max,items};
+        const extent=vsub(max,min),axis=extent.indexOf(Math.max(...extent));
+        const sorted=items.slice().sort((a,b)=>a.p.reduce((n,p)=>n+p[axis],0)-b.p.reduce((n,p)=>n+p[axis],0));
+        const middle=sorted.length>>1;
+        return {min,max,left:triangleTree(sorted.slice(0,middle)),right:triangleTree(sorted.slice(middle))};
+    }
+    function rayBounds(ray,node,limit) {
+        let near=0,far=limit;
+        for(let k=0;k<3;k++) {
+            if(Math.abs(ray.d[k])<1e-12){if(ray.o[k]<node.min[k]-1e-8||ray.o[k]>node.max[k]+1e-8)return false;continue;}
+            const a=(node.min[k]-ray.o[k])/ray.d[k],b=(node.max[k]-ray.o[k])/ray.d[k];
+            near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));if(far<near-1e-8)return false;
         }
-    } return result; }
+        return true;
+    }
+    function queryTriangles(tree,ray,limit,accept=()=>true) {
+        let hit=null;const pending=tree?[tree]:[];
+        while(pending.length){const node=pending.pop();if(!rayBounds(ray,node,limit))continue;
+            if(node.items)for(const t of node.items){if(!accept(t))continue;const distance=rayTriangle(ray,...t.p);
+                if(distance!==null&&distance<limit){limit=distance;hit={t,distance};}}
+            else pending.push(node.left,node.right);
+        }
+        return hit;
+    }
+
+    function pickFace(x,y,allowLocked=false) {
+        const ray=screenRay(x,y);let result=null,best=Infinity;
+        for(const {o,m,entry} of renderMeshes) {
+            if(!allowLocked&&!scopeAllows(o,m))continue;
+            const hit=queryTriangles(entry.tree,ray,best,t=>STATE.domain!=='face'||!!findFace(m,t.f.id));
+            if(hit){best=hit.distance;result={type:'face',oid:o.id,mid:m.id,id:hit.t.f.id,point:vadd(ray.o,vmul(ray.d,best)),distance:best};}
+        }
+        return result;
+    }
     function distSegment(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l, 0, 1) : 0; return { d: Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy), t, point: [a[0] + dx * t, a[1] + dy * t] }; }
     function pick(x, y) {
         if (['object', 'mesh', 'face'].includes(STATE.domain)) {
@@ -305,6 +334,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             if (!scopeAllows(o))
                 continue;
             for (const m of o.meshes) {
+                if (!scopeAllows(o,m)) continue;
                 if (STATE.domain === 'vertex') {
                     for (const i of new Set(m.f.flatMap(f => f.vs))) {
                         const p = m.v[i], s = project(p), d = Math.hypot(s[0] - x, s[1] - y);
@@ -674,18 +704,28 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         uiBusy = false;
     } mark(); }
     const cardSVG = { playground: '<path d="M3 31l24 11 22-12-23-11zM9 29V12l17-8 16 8v14M9 12l17 8 16-8M26 20v20M18 33v-9l13-6 10 5v10"/>', extrude: '<path d="M9 20l16-8 16 8-16 8zM9 20v16l16 8 16-8V20M25 28v16M25 2v16M20 7l5-5 5 5M10 12l15-7 15 7"/>', bridge: '<path d="M3 22l12-7 9 5-12 7zM29 21l12-7 9 5-12 7zM12 27l17-6M24 20l17-6M18 24l12-7M23 23l12-7M3 22v9l9 6v-10M38 26v9l12-7v-9"/>', empty: '<path d="M3 27l24 13 23-13-24-12zM15 21l24 13M26 15l-23 12M27 40V15M14 34l24-13M27 4v10M22 9h10"/>' };
-    function toast(text, error = false) {
+    const reportState = {context:'',seen:new Set(),items:[]};
+    function clearFeedback() {
         clearTimeout(toastTimer);
-        const el = $('#toast');
-        if (!error) {
-            el.classList.remove('show');
-            $('#statusMessage').textContent = String(text).split('；')[0];
-            toastTimer = setTimeout(() => { $('#statusMessage').textContent = ''; }, 2400);
-            return;
-        }
-        el.textContent = text;
-        el.classList.add('error', 'show');
-        toastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+        $('#statusMessage').textContent='';
+        $('#toast').classList.remove('show');
+    }
+    function toast(text, error = false) {
+        const message=String(text),context=STATE.tool+JSON.stringify(STATE.selection);
+        if(context!==reportState.context){reportState.context=context;reportState.seen.clear();}
+        const previous=reportState.items[0];
+        if(previous?.message===message)previous.count++;
+        else reportState.items.unshift({message,error,count:1});
+        reportState.items.length=Math.min(30,reportState.items.length);
+        $('#reportList').innerHTML=reportState.items.map(r=>`<div>${r.error?'⚠ ':''}${esc(r.message)}${r.count>1?' × '+r.count:''}</div>`).join('');
+        // Keep the full last report available to diagnostics; never float it over the model.
+        $('#toast').textContent=message;
+        $('#toast').classList.remove('show');
+        if(error&&reportState.seen.has(message))return;
+        reportState.seen.add(message);
+        clearFeedback();
+        $('#statusMessage').textContent=message.split('；')[0];
+        toastTimer=setTimeout(clearFeedback,error?2500:1800);
     }
     // One pointer gesture owns one transaction. Modifier keys are sampled at begin;
     // Shift never changes an already-running Move into an Extrude midway.
@@ -786,6 +826,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                 continue;
             }
             for (const m of o.meshes) {
+                if (!scopeAllows(o,m)) continue;
                 if (STATE.domain === 'mesh') {
                     if (accept(m.v))
                         result.push({ type: 'mesh', oid: o.id, mid: m.id });
@@ -818,8 +859,8 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     Object.assign(opNames, { bevel: 'Bevel · 单边倒角', thicken: 'Thicken · 平面加厚', subdivide: 'Subdivide · 四分面', loop: 'Loop Cut · 环切', triangulate: 'Triangulate · 转为三角面', flip: 'Flip · 翻转面', fill: 'Fill · 封口' });
     const MAT = { concrete: { label: '混凝土', color: '#adb1ad' }, plaster: { label: '浅灰抹灰', color: '#d0cec4' }, brick: { label: '砖石', color: '#ad806a' }, metal: { label: '金属', color: '#74838b' }, trim: { label: '工业橙', color: '#bb773e' }, dark: { label: '深灰', color: '#5d6668' } };
     function invalidateLast() { V2.last = null; }
-    function snapshot() { return { objects: clone(STATE.objects), selection: clone(STATE.selection), domain: STATE.domain, scopeLocked: STATE.scopeLocked, scopeOids: [...STATE.scopeOids], sceneName: STATE.sceneName, preset: STATE.preset, groups: clone(STATE.groups), assets: clone(STATE.assets), prefabEdit: clone(STATE.prefabEdit), isolated: clone(STATE.isolated) }; }
-    function restore(s) { STATE.objects = clone(s.objects); STATE.selection = clone(s.selection || []); STATE.domain = s.domain || 'object'; STATE.scopeLocked = !!s.scopeLocked; STATE.scopeOids = [...(s.scopeOids || [])]; STATE.sceneName = s.sceneName || 'Untitled'; STATE.preset = s.preset || ''; STATE.groups = clone(s.groups || {}); STATE.assets = clone(s.assets || []); STATE.prefabEdit = clone(s.prefabEdit || null); STATE.isolated = clone(s.isolated || null); STATE.cache = {}; hover = null; rebuild(); }
+    function snapshot() { return { objects: clone(STATE.objects), selection: clone(STATE.selection), domain: STATE.domain, scopeLocked: STATE.scopeLocked, scopeMids: [...STATE.scopeMids], sceneName: STATE.sceneName, preset: STATE.preset, groups: clone(STATE.groups), assets: clone(STATE.assets), prefabEdit: clone(STATE.prefabEdit), isolated: clone(STATE.isolated) }; }
+    function restore(s, refresh = true) { STATE.objects = clone(s.objects); STATE.selection = clone(s.selection || []); STATE.domain = s.domain || 'object'; STATE.scopeLocked = !!s.scopeLocked; STATE.scopeMids = [...(s.scopeMids || [])]; STATE.sceneName = s.sceneName || 'Untitled'; STATE.preset = s.preset || ''; STATE.groups = clone(s.groups || {}); STATE.assets = clone(s.assets || []); STATE.prefabEdit = clone(s.prefabEdit || null); STATE.isolated = clone(s.isolated || null); STATE.cache = {}; hover = null; if (refresh) rebuild(); }
     function beginHistory(before) { if (history[cursor])
         history[cursor].state = clone(before); }
     function pushHistory(label) { const s = snapshot(); history.splice(cursor + 1); history.push({ label, state: s, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) }); if (history.length > 81)
@@ -839,7 +880,49 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     function selectedObjects() { return [...new Set(STATE.selection.map(s => s.oid))].map(findObject).filter(Boolean); }
     function editableError() { if (STATE.domain !== 'object' && selectedObjects().some(o => o.prefab))
         return '这是关联 Prefab 实例。请在右侧“编辑源”或“解包为独立几何”。'; return ''; }
-    function scopeAllows(o) { return o.visible && !o.locked && (!STATE.isolated || STATE.isolated.includes(o.id)) && (!STATE.scopeLocked || STATE.scopeOids.includes(o.id)) && (STATE.domain === 'object' || !o.prefab); }
+    function meshVisible(o, m) {
+        return !!o?.visible && (!STATE.isolated || STATE.isolated.includes(m.id));
+    }
+    function scopeAllows(o, m = null) {
+        if (!o || o.locked || (STATE.domain !== 'object' && o.prefab)) return false;
+        const allows = mesh => meshVisible(o, mesh) && (!STATE.scopeLocked || STATE.scopeMids.includes(mesh.id));
+        return m ? allows(m) : o.meshes.some(allows);
+    }
+    function scopeSelection(items) {
+        const result = [];
+        for (const item of items) {
+            if (!validSel(item)) continue;
+            const o = findObject(item.oid);
+            if (item.type === 'object') {
+                const meshes = o.meshes.filter(m => scopeAllows(o, m));
+                if (meshes.length === o.meshes.length) result.push(item);
+                else for (const m of meshes) result.push({type:'mesh',oid:o.id,mid:m.id});
+            } else if (scopeAllows(o, locate(item.mid)?.m)) result.push(item);
+        }
+        return [...new Map(result.map(item => [selKey(item), item])).values()];
+    }
+    function pruneEditRange() {
+        const ids = new Set(STATE.objects.flatMap(o => o.meshes.map(m => m.id)));
+        STATE.scopeMids = STATE.scopeMids.filter(id => ids.has(id));
+        if (!STATE.scopeMids.length) STATE.scopeLocked = false;
+        if (STATE.isolated) {
+            STATE.isolated = STATE.isolated.filter(id => ids.has(id));
+            if (!STATE.isolated.length) STATE.isolated = null;
+        }
+    }
+    function toggleEditRange() {
+        if (pointer || createDraft || V2.placement) { toast('先完成或取消当前操作'); return; }
+        if (STATE.scopeLocked) { STATE.scopeLocked=false; STATE.scopeMids=[]; }
+        else {
+            STATE.scopeMids = [...selectedTargets().keys()];
+            if (!STATE.scopeMids.length) { toast('先选中一个或多个网格'); return; }
+            STATE.scopeLocked=true;
+        }
+        STATE.selection=scopeSelection(STATE.selection);STATE.cache={};
+        if(STATE.domain==='object'&&STATE.selection.some(s=>s.type==='mesh'))STATE.domain='mesh';
+        updateUI();mark();
+    }
+
     function rawEdges(m) { const map = new Map(); for (const f of m.f)
         for (let i = 0; i < f.vs.length; i++) {
             const a = f.vs[i], b = f.vs[(i + 1) % f.vs.length], key = edgeKey(a, b);
@@ -848,29 +931,54 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             map.get(key).faces.push(f.id);
         } return map; }
     function edges(m) { const entry = V2.meshCache.get(m); return entry && entry.f === m.f && entry.count === m.f.length && entry.v === m.v.length ? entry.edges : rawEdges(m); }
-    function rebuild() { for (const id of Object.keys(STATE.groups))
-        if (!STATE.objects.some(o => o.group === id))
-            delete STATE.groups[id]; V2.meshCache = new WeakMap(); V2.visibility.clear(); STATE.selection = STATE.selection.filter(validSel); frameCache = []; for (const o of STATE.objects) {
-        if (!o.visible || (STATE.isolated && !STATE.isolated.includes(o.id)))
-            continue;
-        for (const m of o.meshes) {
-            const entry = { f: m.f, count: m.f.length, v: m.v.length, edges: rawEdges(m), normals: new Map(), tris: new Map() };
-            V2.meshCache.set(m, entry);
-            let display;
-            try { display = evaluateMesh(m); entry.error = ''; }
-            catch (error) { display = m; entry.error = error.message; }
-            entry.display = display;
-            const cornerNormals = shadingNormals(display);
-            for (const f of display.f) {
-                const n = normal(display, f), ts = triangles(display, f);
-                entry.normals.set(f.id, n);
-                entry.tris.set(f.id, ts);
-                for (const t of ts)
-                    frameCache.push({ o, m, f: findFace(m, f.sourceId || f.id) || f, p: t.map(i => display.v[i]), n, ns: t.map(i => cornerNormals.get(f.id + ':' + i) || n) });
+    const displayCache = new Map();
+    let renderMeshes = [];
+    const geometryMetrics = { evaluations: 0, surfaceUploads: 0, interactionMs: 0 };
+    function rebuild() {
+        for (const id of Object.keys(STATE.groups))
+            if (!STATE.objects.some(o => o.group === id)) delete STATE.groups[id];
+        pruneEditRange();
+        V2.meshCache = new WeakMap(); V2.visibility.clear();
+        STATE.selection = scopeSelection(STATE.selection);
+        frameCache = []; renderMeshes = [];
+        const alive = new Set();
+        for (const o of STATE.objects) for (const m of o.meshes) {
+            alive.add(m.id);
+            if (!meshVisible(o, m)) continue;
+            const signature = JSON.stringify(m);
+            let entry = displayCache.get(m.id);
+            if (!entry || entry.signature !== signature) {
+                entry = { signature, edges: rawEdges(m), normals: new Map(), tris: new Map() };
+                try { entry.display = evaluateMesh(m); entry.error = ''; }
+                catch (error) { entry.display = m; entry.error = error.message; }
+                geometryMetrics.evaluations++;
+                const display = entry.display, normals = shadingNormals(display);
+                const sourceFaces = new Map(m.f.map(f => [f.id, f]));
+                entry.triangles = [];
+                entry.displayEdges = rawEdges(display);
+                for (const f of display.f) {
+                    const n = normal(display, f), ts = triangles(display, f);
+                    entry.normals.set(f.id, n); entry.tris.set(f.id, ts);
+                    for (const t of ts) entry.triangles.push({
+                        f: sourceFaces.get(f.sourceId || f.id) || f,
+                        p: t.map(i => display.v[i]), n,
+                        ns: t.map(i => normals.get(f.id + ':' + i) || n)
+                    });
+                }
+                entry.tree=triangleTree(entry.triangles);
+                displayCache.set(m.id, entry);
             }
+            V2.meshCache.set(m, { ...entry, f: m.f, count: m.f.length, v: m.v.length });
+            V2.meshCache.set(entry.display, { edges: entry.displayEdges, f: entry.display.f,
+                count: entry.display.f.length, v: entry.display.v.length });
+            renderMeshes.push({o,m,entry});
+            for (const t of entry.triangles) frameCache.push({ ...t, o, m });
         }
-    } V2.revision++; mark(); }
-    function setSelection(items, mode = 'replace') {
+        for (const id of displayCache.keys()) if (!alive.has(id)) displayCache.delete(id);
+        V2.revision++; mark();
+    }
+    function setSelection(items, mode = 'replace') { clearFeedback();
+        if(pointer?.kind==='meshEdit')finishMeshEdit(true);
         invalidateLast();
         V3.loopPreview = null;
         const set = new Map(STATE.selection.map(s => [selKey(s), s]));
@@ -895,12 +1003,15 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             else
                 set.set(k, s);
         }
-        STATE.selection = [...set.values()].filter(s => validSel(s) && scopeAllows(findObject(s.oid)));
+        STATE.selection = scopeSelection([...set.values()]);
         STATE.cache[STATE.domain] = clone(STATE.selection);
         updateUI();
         mark();
     }
     function changeDomain(domain, convert = false) {
+        if(domain==='object' && (STATE.scopeLocked || STATE.isolated) && STATE.objects.some(o=>o.meshes.some(m=>scopeAllows(o,m))&&!o.meshes.every(m=>scopeAllows(o,m)))) {
+            domain='mesh';toast('当前编辑范围包含子网格，保持 Mesh 层级；Alt L 可退出范围');
+        }
         if (pointer?.before)
             cancelPointer();
         if (createDraft)
@@ -963,6 +1074,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                     STATE.selection = [{ type: 'face', oid: h.oid, mid: h.mid, id: h.id }];
             }
         }
+        STATE.selection = scopeSelection(STATE.selection);
         if (['extrude', 'inset', 'thicken'].includes(STATE.tool) && domain !== 'face')
             STATE.tool = 'move';
         if (STATE.tool === 'extend' && domain !== 'edge')
@@ -972,7 +1084,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         updateUI();
         mark();
     }
-    function setTool(tool) { if (pointer?.before)
+    function setTool(tool) { clearFeedback(); if (pointer?.before)
         cancelPointer(); if (createDraft)
         cancelOperation(); if (V2.placement)
         cancelPlacement(); cancelCut(); V2.loop = null; V4.loopBlocked = false; invalidateLast(); if (['extrude', 'inset', 'thicken'].includes(tool) && STATE.domain !== 'face')
@@ -1045,6 +1157,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         runCommand(kind);
     }
     function runCommand(kind, params = {}) {
+        STATE.selection = scopeSelection(STATE.selection);
         const reason = allowed(kind);
         if (reason) {
             toast(reason, true);
@@ -1430,7 +1543,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         return; const o = os[0], a = STATE.assets.find(a => a.id === o.prefab.assetId); if (!a) {
         toast('Prefab 源不存在。', true);
         return;
-    } const before = snapshot(); STATE.prefabEdit = { before, sourceId: o.id, assetId: a.id, frame: clone(o.prefab.frame) }; delete o.prefab; STATE.isolated = [o.id]; STATE.domain = 'object'; STATE.selection = [{ type: 'object', oid: o.id }]; invalidateLast(); beginHistory(before); pushHistory('Edit Prefab Source · ' + a.name); updateUI(); toast('正在原位编辑源；完成后点击“保存源”，所有实例保持各自位置同步更新。'); }
+    } const before = snapshot(); STATE.prefabEdit = { before, sourceId: o.id, assetId: a.id, frame: clone(o.prefab.frame) }; delete o.prefab; STATE.isolated = o.meshes.map(m => m.id); STATE.domain = 'object'; STATE.selection = [{ type: 'object', oid: o.id }]; invalidateLast(); beginHistory(before); pushHistory('Edit Prefab Source · ' + a.name); updateUI(); toast('正在原位编辑源；完成后点击“保存源”，所有实例保持各自位置同步更新。'); }
     function finishPrefabEdit(cancel = false) { const edit = STATE.prefabEdit; if (!edit)
         return; if (cancel) {
         const before = snapshot();
@@ -1579,7 +1692,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         STATE.selection = selected ? (Array.isArray(selected) ? selected : [selected]) : [];
         STATE.domain = selected ? (Array.isArray(selected) ? selected[0].type : selected.type) : 'object';
         STATE.scopeLocked = false;
-        STATE.scopeOids = [];
+        STATE.scopeMids = [];
         STATE.sceneName = { studio:'Geometry_Studio', playground: 'Courtyard', bevel: 'Chamfer', loops: 'Quad_Strips', extrude: 'Wall', bridge: 'Connection', roof: 'Roof', empty: 'Untitled' }[which] || 'Untitled';
         STATE.preset = which;
         STATE.tool = which === 'empty' ? 'create' : 'move';
@@ -1699,21 +1812,28 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
             gpu.surface={program,buffer:gl.createBuffer(),matrix:gl.getUniformLocation(program,'matrix'),eye:gl.getUniformLocation(program,'eye'),attributes:['position','normal','color','uvCheck'].map(x=>gl.getAttribLocation(program,x))};
         }
-        const g=gpu.surface,data=[];
+        const g=gpu.surface;
+        const style = JSON.stringify([STATE.selection, hover, STATE.objects.map(o => [o.id,o.color]), MAT]);
+        if (g.revision !== V2.revision || g.style !== style) {
+        const data=[];
         for(const t of frameCache){let color=hex(MAT[t.f.material]?.color||t.f.color||t.o.color);if(selectedFace(t.o,t.m,t.f))color=color.map((v,i)=>v*.86+[.94,.52,.22][i]*.14);if(hoverFace(t.o,t.m,t.f))color=color.map(v=>Math.min(1,v*1.12));
             const uv=t.m.uvSettings||{},basis=basisForNormal(t.n),angle=rad(uv.rotation||0);
             for(let i=0;i<3;i++){const p=t.p[i],u=vdot(p,basis.u),v=vdot(p,basis.v);data.push(...p,...(t.ns?.[i]||t.n),...color,(u*Math.cos(angle)-v*Math.sin(angle))*(uv.scale||1)+(uv.u||0),(u*Math.sin(angle)+v*Math.cos(angle))*(uv.scale||1)+(uv.v||0),uv.checker?1:0);}
         }
         gl.useProgram(g.program);gl.bindBuffer(gl.ARRAY_BUFFER,g.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);
-        g.attributes.forEach((attribute,i)=>{gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,3,gl.FLOAT,false,48,i*12);});gl.uniformMatrix4fv(g.matrix,false,matrix());gl.uniform3fv(g.eye,cameraBasis().e);gl.enable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,data.length/12);g.attributes.forEach(a=>gl.disableVertexAttribArray(a));
+        g.count=data.length/12;g.revision=V2.revision;g.style=style;geometryMetrics.surfaceUploads++;
+        }
+        gl.useProgram(g.program);gl.bindBuffer(gl.ARRAY_BUFFER,g.buffer);
+        g.attributes.forEach((attribute,i)=>{gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,3,gl.FLOAT,false,48,i*12);});gl.uniformMatrix4fv(g.matrix,false,matrix());gl.uniform3fv(g.eye,cameraBasis().e);gl.enable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,g.count);g.attributes.forEach(a=>gl.disableVertexAttribArray(a));
     }
     function renderGpu() { gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(.207, .238, .25, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); const grid = []; for (let i = -60; i <= 60; i++) {
         const c = i % 5 === 0 ? [.29, .32, .32, .85] : [.245, .285, .285, .6];
         grid.push(-60, -.012, i, ...c, 60, -.012, i, ...c, i, -.012, -60, ...c, i, -.012, 60, ...c);
     } drawGL(grid, gl.LINES); drawGL([-60, -.011, 0, .5, .3, .2, .8, 60, -.011, 0, .5, .3, .2, .8, 0, -.011, -60, .2, .38, .52, .9, 0, -.011, 60, .2, .38, .52, .9], gl.LINES); const lines = []; gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); drawSurface(); gl.disable(gl.POLYGON_OFFSET_FILL); for (const o of STATE.objects) {
-        if (!o.visible || (STATE.isolated && !STATE.isolated.includes(o.id)))
+        if (!o.visible || (STATE.isolated && !o.meshes.some(m => STATE.isolated.includes(m.id))))
             continue;
         for (const source of o.meshes) {
+            if (!meshVisible(o, source)) continue;
             const m = ['object','mesh'].includes(STATE.domain) ? (V2.meshCache.get(source)?.display || source) : source;
             const es = edges(m);
             for (const e of es.values()) {
@@ -1745,15 +1865,14 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         const z = SW.depth[y * SW.w + x];
         return sp[2] <= z + .035;
     } return visiblePoint(p); }
-    function visiblePoint(p) { const key = p.map(x => x.toFixed(4)).join(','), cached = V2.visibility.get(key); if (cached !== undefined)
-        return cached; const sp = project(p); if (sp[2] < .02)
-        return false; const ray = screenRay(sp[0], sp[1]), target = vdot(vsub(p, ray.o), ray.d); let ok = true; for (const t of frameCache) {
-        const hit = rayTriangle(ray, ...t.p);
-        if (hit !== null && hit < target - .018) {
-            ok = false;
-            break;
-        }
-    } V2.visibility.set(key, ok); return ok; }
+    function visiblePoint(p) {
+        const key=p.map(x=>x.toFixed(4)).join(','),cached=V2.visibility.get(key);
+        if(cached!==undefined)return cached;
+        const sp=project(p);if(sp[2]<.02)return false;
+        const ray=screenRay(sp[0],sp[1]),target=vdot(vsub(p,ray.o),ray.d)-.018;
+        const ok=!renderMeshes.some(({o,m,entry})=>(!STATE.scopeLocked||scopeAllows(o,m))&&queryTriangles(entry.tree,ray,target));
+        V2.visibility.set(key,ok);return ok;
+    }
     function drawScreenLine(a, b, color, lw, through = false, dashed = false) { const pa = project(a), pb = project(b); if (pa[2] < .025 && pb[2] < .025)
         return; const steps = clamp(Math.ceil(Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) / 9), 2, 180); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.setLineDash(dashed ? [3, 4] : []); ctx.beginPath(); let last = false; for (let i = 0; i <= steps; i++) {
         const t = i / steps, p = vlerp(a, b, t), s = project(p), visible = s[2] > .025 && (through || depthVisible(p));
@@ -1778,9 +1897,10 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
         for (const o of STATE.objects) {
-            if (!o.visible || (STATE.isolated && !STATE.isolated.includes(o.id)))
+            if (!o.visible || (STATE.isolated && !o.meshes.some(m => STATE.isolated.includes(m.id))))
                 continue;
             for (const source of o.meshes) {
+            if (!meshVisible(o, source)) continue;
                 const m=!gl&&['object','mesh'].includes(STATE.domain)?(V2.meshCache.get(source)?.display||source):source;
                 const es = edges(m);
                 for (const e of es.values()) {
@@ -1802,7 +1922,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                                 }
                             }
                 }
-                if (STATE.domain === 'vertex' && scopeAllows(o))
+                if (STATE.domain === 'vertex' && scopeAllows(o,source))
                     for (const i of new Set(m.f.flatMap(f => f.vs))) {
                         const p = m.v[i], s = project(p);
                         if (s[2] < .025 || s[0] < 0 || s[0] > width || s[1] < 0 || s[1] > height)
@@ -1829,6 +1949,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                 for (let i = 0; i < f.vs.length; i++)
                     drawScreenLine(q.m.v[f.vs[i]], q.m.v[f.vs[(i + 1) % f.vs.length]], s === STATE.selection.at(-1) ? '#ffd292' : '#f4a347', 1.8, STATE.xray);
             }
+        drawMeshEditOverlay();
         drawKnifeOverlay();
         drawTopologyOverlays();
         if (selectionRect) {
@@ -1858,15 +1979,30 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             return [{ name: 'X', v: b.u, color: '#d9785f' }, { name: 'Y', v: n, color: '#b2c77b' }, { name: 'Z', v: b.v, color: '#79a8cb' }];
         }
     } return [{ name: 'X', v: [1, 0, 0], color: '#e28b6e' }, { name: 'Y', v: [0, 1, 0], color: '#b5c883' }, { name: 'Z', v: [0, 0, 1], color: '#7aaac9' }]; }
+    function bevelHandle() {
+        const item=[...STATE.selection].reverse().find(s=>s.type==='edge');
+        if(item){
+            const q=locate(item.mid),edge=q&&edges(q.m).get(item.id);
+            if(edge&&edge.faces.length===2){
+                const pivot=avg([q.m.v[edge.a],q.m.v[edge.b]]);
+                const inward=vnorm(vmul(vadd(...edge.faces.map(id=>normal(q.m,findFace(q.m,id)))),-1));
+                const a=project(pivot),b=project(vadd(pivot,inward));
+                const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+                if(length>8)return {pivot,direction:[dx/length,dy/length],label:'宽度'};
+            }
+        }
+        return {pivot:selectionCenter(),direction:[1,0],label:'宽度 ↔'};
+    }
     function drawGizmo() {
-        const pivot = pointer?.kind === 'bevel' && pointer.pivot ? pointer.pivot : selectionCenter(), sp = project(pivot);
+        const handle=STATE.tool==='bevel'?(pointer?.kind==='bevel'?pointer.handle:bevelHandle()):null;
+        const pivot = handle?.pivot || selectionCenter(), sp = project(pivot);
         if (sp[2] < .025)
             return;
         const b = cameraBasis(), len = 84 / (b.ortho ? b.scale : b.focal / sp[2]);
         let axes = gizmoAxes();
         const tool = STATE.tool, normalTools = ['extrude', 'thicken'].includes(tool);
         if (tool === 'inset' || tool === 'bevel') {
-            const end = [sp[0] + 78, sp[1] - 8, sp[2]], g = { name: tool === 'bevel' ? 'BEVEL' : 'INSET', kind: tool, v: b.r, pivot, start: sp, end, len };
+            const direction=handle?.direction||[1,0],end = [sp[0] + 78*direction[0], sp[1] + 78*direction[1], sp[2]], g = { name: tool === 'bevel' ? 'BEVEL' : 'INSET', kind: tool, v: b.r, pivot, start: sp, end, len };
             ctx.strokeStyle = '#f5a646';
             ctx.fillStyle = '#f5a646';
             ctx.lineWidth = 2.5;
@@ -1882,7 +2018,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             ctx.closePath();
             ctx.fill();
             ctx.font = '11px Consolas';
-            ctx.fillText(tool === 'bevel' ? 'BEVEL' : 'INSET', end[0] + 12, end[1] + 4);
+            ctx.fillText(handle?.label || 'INSET', end[0] + 12, end[1] + 4);
             gizmo.push(g);
             return;
         }
@@ -2293,7 +2429,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             toast(e.message, true);
         }
     }
-    function cancelPointer() {
+    function cancelPointer() { clearFeedback();
         const p = pointer;
         pointer = null;
         V2.pending = null;
@@ -2331,7 +2467,8 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             const p = pointer, dx = x - p.last[0], dy = y - p.last[1];
             if (Math.hypot(x - p.start[0], y - p.start[1]) > 5)
                 p.moved = true;
-            if (p.kind === 'loopSlide') {
+            if (p.kind === 'meshEdit') { meshEditMove(x,y); }
+            else if (p.kind === 'loopSlide') {
                 updateLoopSlide(x, y, e);
             }
             else if (p.kind === 'knifeDown') {
@@ -2444,7 +2581,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         V2.pending = null;
         pointerMoveNow(e);
     } }
-    function tick() { const now = performance.now(), dt = Math.min(.05, (now - V2.lastFrame) / 1000); V2.lastFrame = now; flushMove(); if (pointer?.kind === 'look') {
+    function tick() { const now = performance.now(), dt = Math.min(.05, (now - V2.lastFrame) / 1000); V2.lastFrame = now; const inputStart=performance.now(); flushMove(); geometryMetrics.interactionMs=performance.now()-inputStart; if (pointer?.kind === 'look') {
         const b = cameraBasis(), keys = V2.keys;
         let d = [0, 0, 0];
         if (keys.has('w'))
@@ -2476,6 +2613,11 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             const [x, y] = eventXY(e);
             lastMouse = [x, y];
             e.preventDefault();
+            if (pointer?.kind === 'meshEdit') {
+                if(pointer.radiusAdjust){if(e.button===2)pointer.settings.radius=pointer.radiusAdjust.radius;pointer.radiusAdjust=null;pointer.start=[x,y];pointer.initialValue=pointer.action==='offset'?pointer.settings.offset:pointer.settings.strength;updateMeshEdit();updateOptions();}
+                else if(e.button===0||e.button===2)finishMeshEdit(e.button===2);
+                return;
+            }
             if (pointer?.kind === 'loopSlide') {
                 if (e.button === 0) finishLoopSlide(false);
                 else if (e.button === 2) finishLoopSlide(true);
@@ -2550,6 +2692,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             const [x, y] = eventXY(e), p = pointer;
             if (!p)
                 return;
+            if (p.kind === 'meshEdit') return;
             if (p.kind === 'loopSlide') {
                 p.held = false;
                 if (p.moved) finishLoopSlide(false);
@@ -2635,6 +2778,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                 selectConnected();
         });
         overlay.addEventListener('wheel', e => {
+            if(pointer?.kind==='meshEdit'){e.preventDefault();pointer.settings.soft=true;pointer.settings.radius=clamp(pointer.settings.radius*Math.exp(-Math.sign(e.deltaY)*.12),.001,1000);updateMeshEdit();updateOptions();return;}
             e.preventDefault();
             flushMove();
             if (pointer?.kind === 'loopSlide') {
@@ -2685,6 +2829,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             continue;
         }
         for (const m of o.meshes) {
+                if (!scopeAllows(o,m)) continue;
             if (STATE.domain === 'mesh')
                 all.push({ type: 'mesh', oid: o.id, mid: m.id });
             else if (STATE.domain === 'face')
@@ -2720,6 +2865,9 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                 }
                 return;
             }
+            if (meshEditKey(e)) return;
+            if (e.altKey && !ctrl && key==='l') { e.preventDefault();toggleEditRange();return; }
+            if (e.altKey && !ctrl && key==='s') { e.preventDefault();beginMeshEdit('offset');return; }
             if (pointer?.kind === 'look') {
                 if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key))
                     e.preventDefault();
@@ -2959,7 +3107,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         $('#operations').innerHTML = ops.map(([a, t]) => { const reason = ['cut', 'loop'].includes(a) ? '' : allowed(a); return `<button data-action="${a}" ${reason ? 'disabled' : ''} class="${STATE.tool === a ? 'active' : ''}" data-tip="${reason || operationTips[a] || t}">${icon({ connected: 'connect', combine: 'mesh' }[a] || a)}<span class="optext">${t}</span></button>`; }).join('') + `<button data-action="more" class="iconbutton" data-tip="更多几何操作 · 空格">•••</button><span class="divider"></span><button data-action="delete" ${!STATE.selection.length ? 'disabled' : ''} data-tip="删除后直接生效 · Ctrl Z 撤销">${icon('trash')}</button>`;
         $('#scopeLock').classList.toggle('active', STATE.scopeLocked);
         $('#scopeLock').innerHTML = icon(STATE.scopeLocked ? 'lock' : 'unlock');
-        $('#contextPath').textContent = `${STATE.space.toUpperCase()}${STATE.scopeLocked ? ' · SCOPE' : ''}`;
+        $('#contextPath').textContent = `${STATE.space.toUpperCase()}${STATE.scopeLocked ? ' · 编辑范围：'+STATE.scopeMids.length+' 个网格 · Alt L 退出' : ''}`;
     }
     function updateTools() {
         const items = [['select', 'select'], ['move', 'move'], ['rotate', 'rotate'], ['scale', 'scale'], ['sep'], ['create', 'geometry'], ['extrude', 'extrude'], ['inset', 'inset'], ['bevel', 'bevel'], ['cut', 'cut'], ['loop', 'loop']];
@@ -2982,7 +3130,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             html += '</div>';
         }
         if (tool === 'bevel' && l?.kind !== 'bevel') {
-            html += section('BEVEL', field('Offset / m', num('bevelWidth', STATE.bevel, .01, 0)) + field('Segments', num('bevelSegments', STATE.bevelSegments, 1, 1, 8)) + check('bevelClamp', 'Clamp overlap', STATE.bevelClamp) + `<button class="subtle wide" data-action="applyBevel">应用数值</button>`);
+            html += section('BEVEL', field('宽度 / m', num('bevelWidth', STATE.bevel, .01, 0)) + field('Segments', num('bevelSegments', STATE.bevelSegments, 1, 1, 8)) + check('bevelClamp', 'Clamp overlap', STATE.bevelClamp) + `<button class="subtle wide" data-action="applyBevel">应用数值</button>`);
         }
         else if (tool === 'create') {
             html += section('GEOMETRY', `<div class="primitives">${[['block', 'Block', 'cube'], ['cylinder', 'Cylinder', 'cylinder'], ['wedge', 'Wedge', 'wedge'], ['plane', 'Plane', 'plane'], ['uvsphere', 'UV Sphere', 'sphere'], ['icosphere', 'Icosphere', 'ico']].map(([p, t, i]) => `<button class="primitive ${STATE.primitive === p ? 'active' : ''}" data-primitive="${p}">${icon(i)}${t}</button>`).join('')}</div>`);
@@ -3109,7 +3257,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     }
     function updateStatus() {
         $('#statusSelection').textContent = `${STATE.selection.length} ${domainNames[STATE.domain]}`;
-        $('#statusTool').textContent = toolNames[STATE.tool] || STATE.tool;
+        $('#statusTool').textContent = pointer?.kind==='bevel' ? `倒角 · 宽度 ${fmt(pointer.value,3)} m · ${pointer.segments} 段${pointer.limited?' · 已达可用宽度':''}${pointer.error?' · 当前值不可用':''} · Esc 取消` : STATE.tool==='bevel' ? '倒角 · 拖动宽度手柄 / Ctrl B · 滚轮调整分段' : toolNames[STATE.tool] || STATE.tool;
         $('#sceneTitle').textContent = STATE.sceneName + '.ductlab' + (STATE.dirty ? ' •' : '');
         $('#viewportMode').textContent = STATE.domain.toUpperCase();
         $('#viewportHint').textContent = '';
@@ -3214,7 +3362,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         STATE.isolated = null;
         STATE.preset = '';
         STATE.scopeLocked = false;
-        STATE.scopeOids = [];
+        STATE.scopeMids = [];
         V2.meshCache = new WeakMap();
         const err = validateGeometry();
         if (err)
@@ -3333,6 +3481,11 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         return;
     } rebuild(); STATE.delta = tool === 'scale' ? [1, 1, 1] : [0, 0, 0]; invalidateLast(); beginHistory(before); pushHistory(tool + ' · 精确输入'); }
     function action(name) {
+        if(['prefab','combine','separate','group','ungroup','editPrefab','unpack','array'].includes(name) && selectedObjects().some(o=>!o.meshes.every(m=>scopeAllows(o,m)))) {
+            toast('该操作作用于整个对象；请先退出子网格编辑范围',true);return;
+        }
+        if(pointer?.kind==='meshEdit') { if(name==='undo'||name==='cancel'){finishMeshEdit(true);return;} finishMeshEdit(true); }
+        STATE.selection = scopeSelection(STATE.selection);
         if (name === 'planarize') { planarizeSelection(); return; }
         if (name === 'checkTopology') { STATE.checkTopology = !STATE.checkTopology; mark(); updateUI(); return; }
         if (['bevel', 'loopSlide'].includes(pointer?.kind) && !['undo', 'redo', 'cancel', 'grid', 'wire', 'xray', 'triView'].includes(name))
@@ -3436,24 +3589,13 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             updateUI();
             return;
         }
-        if (name === 'scope') {
-            if (STATE.scopeLocked) {
-                STATE.scopeLocked = false;
-                STATE.scopeOids = [];
-            }
-            else {
-                STATE.scopeOids = selectedObjects().map(o => o.id);
-                STATE.scopeLocked = !!STATE.scopeOids.length;
-            }
-            updateUI();
-            return;
-        }
+        if (name === 'scope') { toggleEditRange(); return; }
         if (name === 'isolate') {
             if (STATE.prefabEdit) {
                 toast('源编辑使用单独的保存 / 放弃入口。');
                 return;
             }
-            STATE.isolated = STATE.isolated ? null : selectedObjects().map(o => o.id);
+            STATE.isolated = STATE.isolated ? null : STATE.scopeLocked ? [...STATE.scopeMids] : [...selectedTargets().keys()];
             if (!STATE.isolated?.length)
                 STATE.isolated = null;
             rebuild();
@@ -3760,11 +3902,12 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             return; tipTimer = setTimeout(() => { const t = $('#tooltip'); t.textContent = el.dataset.tip; t.classList.remove('hidden'); const r = el.getBoundingClientRect(); t.style.left = clamp(r.left, 6, window.innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = clamp(r.bottom + 7, 6, window.innerHeight - t.offsetHeight - 8) + 'px'; }, 600); });
         document.addEventListener('pointerout', () => { clearTimeout(tipTimer); $('#tooltip').classList.add('hidden'); });
         window.addEventListener('pointerdown', () => { clearTimeout(tipTimer); $('#tooltip').classList.add('hidden'); });
+        window.addEventListener('keydown', () => { clearTimeout(tipTimer); $('#tooltip').classList.add('hidden'); });
     }
     const V3 = { loopPreview: null, bevelInfo: {}, details: new Set(), lastToast: '' };
     const V4 = { cut: null, cutPaths: [], cutError: '', loopBlocked: false };
     Object.assign(STATE, { cutThrough: false, cutExtend: true, cutAngle: false, checkTopology: false });
-    const USER_GUIDE = "# Duct Geometry Studio — 使用说明\n\n面向建筑、关卡结构和可复用模块的单文件离线交互原型。用桌面 Chrome 或 Edge 打开 `Duct_Geometry_Lab_v4.html`。无需联网、安装依赖或运行服务器。界面只保留工具、参数和必要反馈；F1／右上角“文档”下载本说明。\n\n\n## 先用这三条路线试一圈\n\n1. 打开默认 Studio 场景。点击圆角块，滚动左侧工具参数到底部，切换 Bevel 修改器、改宽度和分段。对比 Flat、Smooth、Angle。选中紫色球看 Icosphere；橙色球是 UV Sphere。Scene 栏可切到 Empty 从头做。\n2. 创建 Plane：B → Plane → 左侧“按尺寸创建 · 原点”。切到 Face（3）选面，选 Extrude 拖手柄；“独立面片挤出封底”默认开启，可向上或向下挤成实体。对已是实体的面继续挤出，不额外叠加底盖。Ctrl+B 修边，Esc 取消，Ctrl+Z 撤销。\n3. 选对象 → 左侧 MODIFIERS 添加 Subdivision；保留低模源，改 Level、折痕。需要壳体时给开放 Plane 加 Solidify，再细分；实体不要再 Solidify。加 Array 做重复构件，旋转对象后重复方向也随对象转。Ctrl+S 保存 JSON，Export 导出求值后的模型。\n\n左侧和右侧面板均可滚动。修改器不是 F9 最近操作：前者一直保存在源模型里，后者只回改刚才那次命令。\n\n## 编辑源、预览和导出\n\n编辑源保留四边面、多边形和必要的三角面。修改器顺序求值，再实时三角化送去显示；不是每帧把源网格破坏成三角形。编辑时选源笼架；显示表面不等于可直接编辑的源面。生成的新面要先“应用到此项”才能编辑。\n\nInspector 的 SOURCE VERTS / SOURCE FACES 是编辑源，DISPLAY TRIS 是修改器之后实际显示的三角形数。Tri 只是显示叠加；Triangulate 是可撤销的源拓扑命令；Export tris 只改变 OBJ。\n\n### 基础体和圆柱端盖\n\nUV Sphere 由经纬线构成，极点是共享顶点；Icosphere 从二十面体递归细分，Level 1–4。两者并非同一种球换个名字。球的宽、高、深可分别调整。\n\nCylinder 支持 N-gon、中心三角扇和开放端盖。N-gon 默认保留建模源面，显示耳切只是派生结果，并不违规；需要上下各一个真实中心顶点和放射三角形时选“中心三角扇”。锚点可选“底部中心”或“几何中心”，这是创建时的放置基准，不是完整自定义 Pivot 编辑器。\n\n### 平滑表面不等于改变形状\n\nFlat 保持面感；Smooth 平滑相邻面光照；Angle 仅在夹角阈值以内平滑。加权法线按面面积加权，减少小倒角面拉歪大面的光照。Edge 模式可标记/清除硬边；硬边控制光照，折痕控制细分形状，二者分别设置。\n\nSmooth 不增加几何，也不会把剪影变圆；Bevel 增加倒角带，Subdivision 才改变整体曲面。WebGL 使用插值角点法线与简单棚拍光照，不是生产 PBR、阴影或法线贴图系统。软件回退用颜色插值近似，视觉不与 WebGL 完全一致。\n\n### 修改器栈\n\n- Subdivision：Catmull–Clark，Level 0–3，全边折痕 0–1，也读取选中边的折痕；开放边界保持边界规则。\n- Bevel：全网格的非共面边，宽度、分段，自动保守限幅；局部选边倒角用 Ctrl+B。\n- Solidify：开放表面变成有厚度的壳体，厚度和偏移可调。\n- Mirror：在局部包围盒中心加偏移的平面裁半、镜像并焊接平面接缝，不是任意手选半边或世界原点镜像。\n- Array：局部轴向、数量、间距；复制网格，不自动焊接相邻副本。\n\n顺序从上到下。可开关、上移、删除；“应用到此项”将该项及其之前的求值结果写回源，剩余修改器继续保留。应用可撤销。Object/Mesh 整体变换带着修改器坐标系一起变换；点、边、面编辑只改源笼架。最多 6 项；细分单步最多 24,000 面，求值结果最多 50,000 顶点。预算拒绝是同步检查，不是可取消的后台工作线程。\n\n参数编辑失败整次回退；源编辑导致修改器失败时显示源和错误，不能把失败结果导出为成功模型。不是所有合法网格都适合任何修改器顺序。应用后硬边/折痕需要按新拓扑重新标记；局部拓扑切割不保证所有语义标签都能继承。\n\n右侧 PLANAR UV 支持重复尺度、旋转、U/V 偏移与 WebGL 棋盘格。它是逐面世界空间平面投影，不是无缝曲面展开；变换后投影会改变。OBJ 输出相应 UV、角点法线和 MTL 颜色，没有贴图贴附或 UV 岛编辑器。\n\n\n## 1. 视口操作\n\n### 整个物体直接倒角\n\nObject 模式选择对象，或 Mesh 模式选择内部网格 → **Ctrl+B** → 移动鼠标调宽度、滚轮调分段 → **单击完成**。右键／Esc 取消。\n\n不需要先转 Edge、全选所有边。Face 模式作用于所选面的边，Edge 模式作用于指定边。多个对象／Mesh 可批量处理；任一目标不满足条件时整次拒绝，不只改一半。\n\n也可以点 Bevel 工具，直接拖动 BEVEL 手柄，松手完成。提交后左侧最近操作参数可以修正宽度／分段，沿原始输入重新计算，不重复叠加、不增加第二个撤销节点。\n\n分段范围 1–8。Clamp Overlap 默认开启，超过安全宽度会限幅并显示有效宽度。当前要求闭合流形、朝向一致，所选边的邻面共面；按局部边邻接生成倒角，允许一个 Mesh 有多个独立闭合分量，不再用整个 Mesh 的凸性一刀切。朝内绕序会提示“修复朝向”，不是误报凹面。多段轮廓使用二次曲线，角部使用扇形补面，不承诺精确圆弧半径或任意凹角求交。整体倒角会跳过共面内边；它不应把平面上的每条分割线也变成沟槽。\n\n### 环切后直接滑动\n\n**Ctrl+R → 悬停面选择环切方向 → 第一次单击 → 移动鼠标定位 → 第二次单击完成。**\n\n无需打开参数面板，也无需 Enter。鼠标沿屏幕上对应的边方向移动：横向、纵向和斜向都支持。悬停面靠近不同边可选择不同的切线走向，初始预览居中。\n\n第一次按下后不松开，直接拖动再松手，也能完成定位。进入滑动后：\n\n| 输入 | 效果 |\n|---|---|\n| 移动鼠标 | 沿原始四边面条带滑动切线 |\n| 滚轮 | 1–16 条切线；多条保持等距，一起偏移 |\n| Shift | 精细移动 |\n| Ctrl | 按比例十分之一吸附 |\n| 输入数字 | 指定沿参考边的百分比；数字不切换选择层级 |\n| 左键／拖动后松手 | 提交 |\n| 右键 | 回到居中位置并提交 |\n| Esc | 完全取消这一刀，恢复原几何 |\n\n滑动预览不写撤销历史；提交只有一步。完成后仍可继续环切。左侧 Cuts、Position / % 是精确修正入口，不是主要交互路径。\n\n**环切沿连续四边面传播。**在三角面、多边面、端盖或无法明确决定下一条边的位置停止，不猜测穿过任意面。已有局部切割造成邻面的边界增加共线顶点时，该面也可能不再是四顶点面，环切会在那里停止。这是当前拓扑规则，不是显示三角形参与了环切。\n\n### Cut 在视口画切线\n\n**K → 第一点 → 移动鼠标看切线 → 第二点完成。**也支持**按下、拖过表面、松手完成**。工具保持激活，可以接着下一刀；未完成时右键／Esc 取消这一刀。\n\nCut 不再要求先精确点中同一面的两条边。可以从几何外侧开始，划过表面，在另一侧结束；也可以跨相邻多个面。预览显示真正将被切开的线段和交点，不是仅显示一条没有几何含义的屏幕线。\n\n| 设置／输入 | 含义 |\n|---|---|\n| Extend to boundary | 默认开启。端点在面内部时，将该面上的切线延伸到面边界；避免产生悬空、没有闭合区域的边 |\n| Z／Through | 在当前目标 Mesh 范围内切穿前后表面；默认只切可见表面 |\n| A／Angle，或按住 Shift | 45° 屏幕方向约束 |\n| 靠近已有顶点／边中点 | 自动吸附并显示 VERTEX／MIDPOINT |\n| Ctrl | 临时停止顶点／中点吸附 |\n\n从已有选中对象所在表面开始，使用对应编辑范围；从其他对象表面开始可以重新定位目标。Through 不表示不加区分地切开场景中所有东西。单刀是屏幕直线在目标表面的投影分割，不是实体布尔切除；关闭 Extend to boundary 后，需要画出的线段覆盖实际面边界。当前不提供面内部任意闭合多段线开洞，也不支持在面内部随意留下悬挂的切线。\n\nCut 使用可编辑多边形的真实边界。相邻面共享的边被切中时，会共享同一个新增顶点，并同步相邻面的边界。面材质保留。非共面、扭曲的面不强行切割：可先选面执行 Planarize，或明确把源面 Triangulate 后再处理。遇到不成立的结果会拒绝本刀，原几何不变。\n\n## 2. 多边形、三角形与资产\n\n**编辑源是多边形，显示三角形是派生数据。**立方体默认是 6 个四边面，显示为 12 个三角形。五边面、圆柱多边形端盖不因边数多就自动算错误；建筑平面可以保留完整面。更需要注意的是非共面、自交、退化以及不连续的边界。\n\n本版三角化保留源面边界上的共线顶点，使相邻源面分割得到的边段也存在于显示／导出三角形中。显示三角形仍映射回原来的源 Face，不能被当作 Cut 或 Loop Cut 的隐形结构边。\n\n| 入口 | 是否修改编辑源 |\n|---|---|\n| 视口 **Tri** | 否。只显示内部三角线；仍选整个源面 |\n| 右上角 **Export tris** | 否。OBJ 输出为三角面；JSON 仍保留多边形 |\n| 面操作 **Triangulate** | 是。明确把源多边形拆成三角面，可撤销 |\n| Inspector **Check** | 否。突出显示非共面源面 |\n| 单面 **Planarize** | 是。把该面的顶点投影到其平均平面；共享这些顶点的相邻面也会随之改变，可撤销 |\n\n不会为了“引擎最终使用三角形”而提前把全部编辑源拆碎，也不会为了“标准四边面”偷偷补边、合并面或删除用户分割。最终交换模型可以三角化；可编辑源单独保留。当前无完整的全局自相交检查，不应把 Check 当成生产资源验收器。\n\n## 3. 连续操作与基础快捷键\n\n变换、挤出、延伸、内插、加厚等仍以视口为主，拖动后松手提交。Esc 取消当前手势，不留下半成品。确定性的 Delete、Dissolve、Weld 等命令执行后可撤销，不统一追加 Enter 确认。\n\n| 功能 | 输入 |\n|---|---|\n| Vertex／Edge／Face | 1／2／3 |\n| Mesh／Object | 4／5 |\n| Select／Move／Rotate／Scale | Q／W／E／R |\n| 挤出面、延伸开放边 | Shift+拖动 Move，或 Shift+E |\n| 内插／倒角 | I／Ctrl+B |\n| 创建／切割／环切 | B／K／Ctrl+R |\n| 桥接／焊接 | J／M |\n| 删除／溶解 | Delete／Shift+Delete |\n| 相连选择 | L |\n| 全选／反选 | Ctrl+A／Ctrl+I |\n| 扩选／缩选 | Ctrl+加号／Ctrl+减号 |\n| 撤销／重做 | Ctrl+Z／Ctrl+Shift+Z |\n| 聚焦／最大化视口 | F／Ctrl+Space |\n| 最近操作参数／说明文档 | F9／F1 |\n\n面移动不增加拓扑；Shift 拖动才挤出。新端面继续选中，便于接着构造。数值输入优先于快捷键。最近操作修正基于原始输入重算；新操作或新选择会结束这次修正上下文，不是永久修改器栈。\n\n基础功能保留：Create、Transform、Extrude、Extend、Inset、Thicken、Cut、Loop Cut、Bridge、Bevel、Subdivide、Weld、Dissolve、Fill、Flip、Triangulate。Inset 限单个凸平面；Thicken 限相连且法线一致的共面开放面片；Bridge 要求相容的边界，并非任意布尔连接。\n\n## 4. 环选择与导航\n\n| 输入 | 行为 |\n|---|---|\n| 单击／Shift+单击 | 替换选择／加选 |\n| Ctrl+单击／Ctrl+Shift+单击 | 切换单项／减选 |\n| Alt+单击边 | 边环 |\n| Alt+单击面 | 按靠近的边确定四边面带方向 |\n| Ctrl+Alt+单击边 | 跨四边面相对边的边带（edge ring） |\n| Shift+Alt+单击 | 加选整环；整环已选则移除 |\n| 双击边／双击面 | 边环／相连共面 |\n| RMB+WASD/QE | 飞行导航 |\n| Alt+LMB 拖动 | 环绕相机；不会顺带改变环选择 |\n| MMB 拖动／滚轮 | 平移／缩放 |\n\nAlt 悬停预览选择范围，短单击与超过阈值的拖动分开识别。边环按邻接拓扑行走，在极点或分叉停止，不把 N-gon 周界偷偷当边环。要选整个圆柱端盖的一圈，Face 模式选端盖 → 左侧“选面周界”；三角扇端盖先选其全部三角面后，周界命令只选外圈，不选内部辐射边。右键导航中的 W 不会切换工具。Loop Slide／Cut 等已有手势中的右键优先处理该手势，再回到普通导航。\n\n右键菜单／Selection 折叠区保留边环、边带、开放边界、锐边、共面、扩选、缩选。Snap 区分位移增量与世界网格；Ctrl 临时关闭普通变换吸附，V 在移动时吸附目标顶点。独立自定义枢轴编辑、完整曲面吸附尚未实现。\n\n## 5. 组合、Prefab 与保存\n\n**Group** 保持对象独立，只建立整体选择关系。**Combine** 合为一个含多个 Mesh 的对象，不自动焊接。**Separate** 把 Mesh 拆回对象。它们都不是几何布尔。\n\n选中墙段、门框、楼梯等几何 → 存为 Prefab → 从下方模块库放置关联实例。双击实例进入源编辑，保存源后同步其他实例，各自位置、旋转和缩放保持不变；解包仅解除该实例关联。Prefab 实例的整体倒角会被阻止，需先编辑源或解包，不会暗改所有实例。源修改影响多个实例，因此仍保留显式“保存源”，与普通拖动提交区别对待。无嵌套 Prefab／复杂逐属性覆盖。\n\nCtrl+S 保存 JSON。当前保存 schema 5，接受 schema 1–5 的原型 JSON；不符合几何约束的旧文件会明确拒绝，不偷偷修复。浏览器恢复键 duct_geometry_studio 独立于原归档版本；file:// 存储是否持久取决于浏览器策略，重要内容请另存 JSON。撤销保留最近 80 次，不是永久版本历史。\n\n导出可包含 OBJ／MTL、场景 JSON、Prefab 局部源与模型，单位米、Y 向上。`Export tris` 只影响模型输出，JSON 保留源多边形。**这是交换资产，不是 Duct 正式运行时资源格式。**没有碰撞生成、光照贴图 UV、完整 UV 编辑或引擎资源烘焙链。\n\n## 6. 明确范围\n\n这是可操作的 UX 与几何原型，不是可直接复制的生产几何内核。当前没有通用布尔、任意凹模型倒角、完整非流形修复、全局自相交检查、任意边界拓扑重建或复杂折线 Knife。自动回归覆盖 Edge 浏览器 WebGL 路径、真实鼠标手势和离线 file:// 软件回退。它不是用户人工验收、引擎 GPU gate 或大场景性能基准。完整 UV 展开、布尔、任意拓扑标签迁移、后台取消求值和正式 Duct 接入仍未实现。\n\n## 7. 参考\n\n交互取舍参考以下官方／Valve 托管文档，不宣称复制其完整行为或内核：\n\n- Source 2 Basic Construction / Mesh Editing 2：<https://developer.valvesoftware.com/wiki/Source_2_Docs/Level_Design/Basic_Construction/Mesh_Editing_2>\n- Source 2 Basic Construction / Mesh Editing 1：<https://developer.valvesoftware.com/wiki/Source_2_Docs/Level_Design/Basic_Construction/Mesh_Editing_1>\n- Blender Loop Cut and Slide：<https://docs.blender.org/manual/en/latest/modeling/meshes/editing/edge/loopcut_slide.html>\n- Blender Loop Cut Tool：<https://docs.blender.org/manual/en/latest/modeling/meshes/tools/loop.html>\n- Blender Triangulate Modifier：<https://docs.blender.org/manual/en/latest/modeling/modifiers/generate/triangulate.html>\n";
+    const USER_GUIDE = "# Duct Geometry Studio — 使用说明\n\n面向建筑、关卡结构和可复用模块的单文件离线交互原型。用桌面 Chrome 或 Edge 打开 `Duct_Geometry_Lab_v4.html`。无需联网、安装依赖或运行服务器。界面只保留工具、参数和必要反馈；F1／右上角“文档”下载本说明。\n\n\n## 先用这三条路线试一圈\n\n1. 打开默认 Studio 场景。点击圆角块，滚动左侧工具参数到底部，切换 Bevel 修改器、改宽度和分段。对比 Flat、Smooth、Angle。选中紫色球看 Icosphere；橙色球是 UV Sphere。Scene 栏可切到 Empty 从头做。\n2. 创建 Plane：B → Plane → 左侧“按尺寸创建 · 原点”。切到 Face（3）选面，选 Extrude 拖手柄；“独立面片挤出封底”默认开启，可向上或向下挤成实体。对已是实体的面继续挤出，不额外叠加底盖。Ctrl+B 修边，Esc 取消，Ctrl+Z 撤销。\n3. 选对象 → 左侧 MODIFIERS 添加 Subdivision；保留低模源，改 Level、折痕。需要壳体时给开放 Plane 加 Solidify，再细分；实体不要再 Solidify。加 Array 做重复构件，旋转对象后重复方向也随对象转。Ctrl+S 保存 JSON，Export 导出求值后的模型。\n\n左侧和右侧面板均可滚动。修改器不是 F9 最近操作：前者一直保存在源模型里，后者只回改刚才那次命令。\n\n## 编辑源、预览和导出\n\n编辑源保留四边面、多边形和必要的三角面。修改器顺序求值，再实时三角化送去显示；不是每帧把源网格破坏成三角形。编辑时选源笼架；显示表面不等于可直接编辑的源面。生成的新面要先“应用到此项”才能编辑。\n\nInspector 的 SOURCE VERTS / SOURCE FACES 是编辑源，DISPLAY TRIS 是修改器之后实际显示的三角形数。Tri 只是显示叠加；Triangulate 是可撤销的源拓扑命令；Export tris 只改变 OBJ。\n\n### 基础体和圆柱端盖\n\nUV Sphere 由经纬线构成，极点是共享顶点；Icosphere 从二十面体递归细分，Level 1–4。两者并非同一种球换个名字。球的宽、高、深可分别调整。\n\nCylinder 支持 N-gon、中心三角扇和开放端盖。N-gon 默认保留建模源面，显示耳切只是派生结果，并不违规；需要上下各一个真实中心顶点和放射三角形时选“中心三角扇”。锚点可选“底部中心”或“几何中心”，这是创建时的放置基准，不是完整自定义 Pivot 编辑器。\n\n### 平滑表面不等于改变形状\n\nFlat 保持面感；Smooth 平滑相邻面光照；Angle 仅在夹角阈值以内平滑。加权法线按面面积加权，减少小倒角面拉歪大面的光照。Edge 模式可标记/清除硬边；硬边控制光照，折痕控制细分形状，二者分别设置。\n\nSURFACE 中的 Smooth 着色不增加几何，也不会把剪影变圆；Bevel 增加倒角带，Subdivision 才改变整体曲面。WebGL 使用插值角点法线与简单棚拍光照，不是生产 PBR、阴影或法线贴图系统。软件回退用颜色插值近似，视觉不与 WebGL 完全一致。\n\n### 修改器栈\n\n- Subdivision：Catmull–Clark，Level 0–3，全边折痕 0–1，也读取选中边的折痕；开放边界保持边界规则。\n- Bevel：全网格的非共面边，宽度、分段，自动保守限幅；局部选边倒角用 Ctrl+B。\n- Solidify：开放表面变成有厚度的壳体，厚度和偏移可调。\n- Mirror：在局部包围盒中心加偏移的平面裁半、镜像并焊接平面接缝，不是任意手选半边或世界原点镜像。\n- Array：局部轴向、数量、间距；复制网格，不自动焊接相邻副本。\n\n顺序从上到下。可开关、上移、删除；“应用到此项”将该项及其之前的求值结果写回源，剩余修改器继续保留。应用可撤销。Object/Mesh 整体变换带着修改器坐标系一起变换；点、边、面编辑只改源笼架。最多 6 项；细分单步最多 24,000 面，求值结果最多 50,000 顶点。预算拒绝是同步检查，不是可取消的后台工作线程。\n\n参数编辑失败整次回退；源编辑导致修改器失败时显示源和错误，不能把失败结果导出为成功模型。不是所有合法网格都适合任何修改器顺序。应用后硬边/折痕需要按新拓扑重新标记；局部拓扑切割不保证所有语义标签都能继承。\n\n右侧 PLANAR UV 支持重复尺度、旋转、U/V 偏移与 WebGL 棋盘格。它是逐面世界空间平面投影，不是无缝曲面展开；变换后投影会改变。OBJ 输出相应 UV、角点法线和 MTL 颜色，没有贴图贴附或 UV 岛编辑器。\n\n\n## 1. 视口操作\n\n### 整个物体直接倒角\n\nObject 模式选择对象，或 Mesh 模式选择内部网格 → **Ctrl+B** → 移动鼠标调宽度、滚轮调分段 → **单击完成**。右键／Esc 取消。\n\n不需要先转 Edge、全选所有边。Face 模式作用于所选面的边，Edge 模式作用于指定边。多个对象／Mesh 可批量处理；任一目标不满足条件时整次拒绝，不只改一半。\n\n也可以点 Bevel 工具，直接拖动 BEVEL 手柄，松手完成。提交后左侧最近操作参数可以修正宽度／分段，沿原始输入重新计算，不重复叠加、不增加第二个撤销节点。\n\n分段范围 1–8。Clamp Overlap 默认开启，超过安全宽度会限幅并显示有效宽度。当前要求闭合流形、朝向一致，所选边的邻面共面；按局部边邻接生成倒角，允许一个 Mesh 有多个独立闭合分量，不再用整个 Mesh 的凸性一刀切。朝内绕序会提示“修复朝向”，不是误报凹面。多段截面使用圆弧；规则交汇使用球面补角，平面角盖保留多边形，其他交汇使用边界三角化。宽度按边收缩与曲面相交检查限幅，不保证任意凹角都能构造。整体倒角会跳过共面内边；它不应把平面上的每条分割线也变成沟槽。\n\n### 环切后直接滑动\n\n**Ctrl+R → 悬停面选择环切方向 → 第一次单击 → 移动鼠标定位 → 第二次单击完成。**\n\n无需打开参数面板，也无需 Enter。鼠标沿屏幕上对应的边方向移动：横向、纵向和斜向都支持。悬停面靠近不同边可选择不同的切线走向，初始预览居中。\n\n第一次按下后不松开，直接拖动再松手，也能完成定位。进入滑动后：\n\n| 输入 | 效果 |\n|---|---|\n| 移动鼠标 | 沿原始四边面条带滑动切线 |\n| 滚轮 | 1–16 条切线；多条保持等距，一起偏移 |\n| Shift | 精细移动 |\n| Ctrl | 按比例十分之一吸附 |\n| 输入数字 | 指定沿参考边的百分比；数字不切换选择层级 |\n| 左键／拖动后松手 | 提交 |\n| 右键 | 回到居中位置并提交 |\n| Esc | 完全取消这一刀，恢复原几何 |\n\n滑动预览不写撤销历史；提交只有一步。完成后仍可继续环切。左侧 Cuts、Position / % 是精确修正入口，不是主要交互路径。\n\n**环切沿连续四边面传播。**在三角面、多边面、端盖或无法明确决定下一条边的位置停止，不猜测穿过任意面。已有局部切割造成邻面的边界增加共线顶点时，该面也可能不再是四顶点面，环切会在那里停止。这是当前拓扑规则，不是显示三角形参与了环切。\n\n### Cut 在视口画切线\n\n**K → 第一点 → 移动鼠标看切线 → 第二点完成。**也支持**按下、拖过表面、松手完成**。工具保持激活，可以接着下一刀；未完成时右键／Esc 取消这一刀。\n\nCut 不再要求先精确点中同一面的两条边。可以从几何外侧开始，划过表面，在另一侧结束；也可以跨相邻多个面。预览显示真正将被切开的线段和交点，不是仅显示一条没有几何含义的屏幕线。\n\n| 设置／输入 | 含义 |\n|---|---|\n| Extend to boundary | 默认开启。端点在面内部时，将该面上的切线延伸到面边界；避免产生悬空、没有闭合区域的边 |\n| Z／Through | 在当前目标 Mesh 范围内切穿前后表面；默认只切可见表面 |\n| A／Angle，或按住 Shift | 45° 屏幕方向约束 |\n| 靠近已有顶点／边中点 | 自动吸附并显示 VERTEX／MIDPOINT |\n| Ctrl | 临时停止顶点／中点吸附 |\n\n从已有选中对象所在表面开始，使用对应编辑范围；从其他对象表面开始可以重新定位目标。Through 不表示不加区分地切开场景中所有东西。单刀是屏幕直线在目标表面的投影分割，不是实体布尔切除；关闭 Extend to boundary 后，需要画出的线段覆盖实际面边界。当前不提供面内部任意闭合多段线开洞，也不支持在面内部随意留下悬挂的切线。\n\nCut 使用可编辑多边形的真实边界。相邻面共享的边被切中时，会共享同一个新增顶点，并同步相邻面的边界。面材质保留。非共面、扭曲的面不强行切割：可先选面执行 Planarize，或明确把源面 Triangulate 后再处理。遇到不成立的结果会拒绝本刀，原几何不变。\n\n## 2. 多边形、三角形与资产\n\n**编辑源是多边形，显示三角形是派生数据。**立方体默认是 6 个四边面，显示为 12 个三角形。五边面、圆柱多边形端盖不因边数多就自动算错误；建筑平面可以保留完整面。更需要注意的是非共面、自交、退化以及不连续的边界。\n\n本版三角化保留源面边界上的共线顶点，使相邻源面分割得到的边段也存在于显示／导出三角形中。显示三角形仍映射回原来的源 Face，不能被当作 Cut 或 Loop Cut 的隐形结构边。\n\n| 入口 | 是否修改编辑源 |\n|---|---|\n| 视口 **Tri** | 否。只显示内部三角线；仍选整个源面 |\n| 右上角 **Export tris** | 否。OBJ 输出为三角面；JSON 仍保留多边形 |\n| 面操作 **Triangulate** | 是。明确把源多边形拆成三角面，可撤销 |\n| Inspector **Check** | 否。突出显示非共面源面 |\n| 单面 **Planarize** | 是。把该面的顶点投影到其平均平面；共享这些顶点的相邻面也会随之改变，可撤销 |\n\n不会为了“引擎最终使用三角形”而提前把全部编辑源拆碎，也不会为了“标准四边面”偷偷补边、合并面或删除用户分割。最终交换模型可以三角化；可编辑源单独保留。当前无完整的全局自相交检查，不应把 Check 当成生产资源验收器。\n\n## 网格整理与编辑范围\n\n选择顶点、边、面或整个 Mesh 后，左侧“网格整理”提供：\n\n- 平滑：调整顶点位置，减小起伏；普通平滑可能收缩形体。\n- Relax：调整顶点分布，并投回原局部三角表面；不增加或重建拓扑。\n- 法线偏移：沿原顶点法线移动；正值向外、负值向内，Alt+S 启动。\n\n工具进入预览后，左右拖动调幅度，也可输入数值。Enter／左键确认，Esc／右键取消；一次确认对应一次撤销。默认保护开放边界和硬边，可在参数中关闭。\n\nO 切换软影响。F 进入范围调整，左右移动改变外圈半径，Enter／左键确认范围，Esc 只取消这次范围调整。滚轮也可调半径。内圈由“核心范围”比例控制。圆圈是范围提示，实际权重按网格连接距离计算，附近不相连的片段不受影响。退出工具后 F 仍用于聚焦选择。\n\n选中一个或多个 Mesh 后按 Alt+L，或点击顶部范围锁，锁定编辑范围。锁定期间可以清空、重选点边面，其他 Mesh 不参与拾取和修改；再次 Alt+L 退出。H 可单独隐藏范围外网格，再按 H 恢复。只锁定对象中部分 Mesh 时，禁止会连带修改整个对象的组合／Prefab 等操作。\n\n这些工具直接编辑源顶点；不自动应用修改器，也没有雕刻笔刷或动态加密。无效预览回到本次操作前的源网格。\n\n## 3. 连续操作与基础快捷键\n\n变换、挤出、延伸、内插、加厚等仍以视口为主，拖动后松手提交。Esc 取消当前手势，不留下半成品。确定性的 Delete、Dissolve、Weld 等命令执行后可撤销，不统一追加 Enter 确认。\n\n| 功能 | 输入 |\n|---|---|\n| Vertex／Edge／Face | 1／2／3 |\n| Mesh／Object | 4／5 |\n| Select／Move／Rotate／Scale | Q／W／E／R |\n| 挤出面、延伸开放边 | Shift+拖动 Move，或 Shift+E |\n| 内插／倒角 | I／Ctrl+B |\n| 创建／切割／环切 | B／K／Ctrl+R |\n| 桥接／焊接 | J／M |\n| 删除／溶解 | Delete／Shift+Delete |\n| 相连选择 | L |\n| 全选／反选 | Ctrl+A／Ctrl+I |\n| 扩选／缩选 | Ctrl+加号／Ctrl+减号 |\n| 撤销／重做 | Ctrl+Z／Ctrl+Shift+Z |\n| 聚焦／最大化视口 | F／Ctrl+Space |\n| 最近操作参数／说明文档 | F9／F1 |\n\n面移动不增加拓扑；Shift 拖动才挤出。新端面继续选中，便于接着构造。数值输入优先于快捷键。最近操作修正基于原始输入重算；新操作或新选择会结束这次修正上下文，不是永久修改器栈。\n\n基础功能保留：Create、Transform、Extrude、Extend、Inset、Thicken、Cut、Loop Cut、Bridge、Bevel、Subdivide、Weld、Dissolve、Fill、Flip、Triangulate。Inset 限单个凸平面；Thicken 限相连且法线一致的共面开放面片；Bridge 要求相容的边界，并非任意布尔连接。\n\n## 4. 环选择与导航\n\n| 输入 | 行为 |\n|---|---|\n| 单击／Shift+单击 | 替换选择／加选 |\n| Ctrl+单击／Ctrl+Shift+单击 | 切换单项／减选 |\n| Alt+单击边 | 边环 |\n| Alt+单击面 | 按靠近的边确定四边面带方向 |\n| Ctrl+Alt+单击边 | 跨四边面相对边的边带（edge ring） |\n| Shift+Alt+单击 | 加选整环；整环已选则移除 |\n| 双击边／双击面 | 边环／相连共面 |\n| RMB+WASD/QE | 飞行导航 |\n| Alt+LMB 拖动 | 环绕相机；不会顺带改变环选择 |\n| MMB 拖动／滚轮 | 平移／缩放 |\n\nAlt 悬停预览选择范围，短单击与超过阈值的拖动分开识别。边环按邻接拓扑行走，在极点或分叉停止，不把 N-gon 周界偷偷当边环。要选整个圆柱端盖的一圈，Face 模式选端盖 → 左侧“选面周界”；三角扇端盖先选其全部三角面后，周界命令只选外圈，不选内部辐射边。右键导航中的 W 不会切换工具。Loop Slide／Cut 等已有手势中的右键优先处理该手势，再回到普通导航。\n\n右键菜单／Selection 折叠区保留边环、边带、开放边界、锐边、共面、扩选、缩选。Snap 区分位移增量与世界网格；Ctrl 临时关闭普通变换吸附，V 在移动时吸附目标顶点。独立自定义枢轴编辑、完整曲面吸附尚未实现。\n\n## 5. 组合、Prefab 与保存\n\n**Group** 保持对象独立，只建立整体选择关系。**Combine** 合为一个含多个 Mesh 的对象，不自动焊接。**Separate** 把 Mesh 拆回对象。它们都不是几何布尔。\n\n选中墙段、门框、楼梯等几何 → 存为 Prefab → 从下方模块库放置关联实例。双击实例进入源编辑，保存源后同步其他实例，各自位置、旋转和缩放保持不变；解包仅解除该实例关联。Prefab 实例的整体倒角会被阻止，需先编辑源或解包，不会暗改所有实例。源修改影响多个实例，因此仍保留显式“保存源”，与普通拖动提交区别对待。无嵌套 Prefab／复杂逐属性覆盖。\n\nCtrl+S 保存 JSON。当前保存 schema 5，接受 schema 1–5 的原型 JSON；不符合几何约束的旧文件会明确拒绝，不偷偷修复。浏览器恢复键 duct_geometry_studio 独立于原归档版本；file:// 存储是否持久取决于浏览器策略，重要内容请另存 JSON。撤销保留最近 80 次，不是永久版本历史。\n\n导出可包含 OBJ／MTL、场景 JSON、Prefab 局部源与模型，单位米、Y 向上。`Export tris` 只影响模型输出，JSON 保留源多边形。**这是交换资产，不是 Duct 正式运行时资源格式。**没有碰撞生成、光照贴图 UV、完整 UV 编辑或引擎资源烘焙链。\n\n## 6. 明确范围\n\n这是可操作的 UX 与几何原型，不是可直接复制的生产几何内核。当前没有通用布尔、任意凹模型倒角、完整非流形修复、全局自相交检查、任意边界拓扑重建或复杂折线 Knife。自动回归覆盖 Edge 浏览器 WebGL 路径、真实鼠标手势和离线 file:// 软件回退。它不是用户人工验收、引擎 GPU gate 或大场景性能基准。完整 UV 展开、布尔、任意拓扑标签迁移、后台取消求值和正式 Duct 接入仍未实现。\n\n## 7. 参考\n\n交互取舍参考以下官方／Valve 托管文档，不宣称复制其完整行为或内核：\n\n- Source 2 Basic Construction / Mesh Editing 2：<https://developer.valvesoftware.com/wiki/Source_2_Docs/Level_Design/Basic_Construction/Mesh_Editing_2>\n- Source 2 Basic Construction / Mesh Editing 1：<https://developer.valvesoftware.com/wiki/Source_2_Docs/Level_Design/Basic_Construction/Mesh_Editing_1>\n- Blender Loop Cut and Slide：<https://docs.blender.org/manual/en/latest/modeling/meshes/editing/edge/loopcut_slide.html>\n- Blender Loop Cut Tool：<https://docs.blender.org/manual/en/latest/modeling/meshes/tools/loop.html>\n- Blender Triangulate Modifier：<https://docs.blender.org/manual/en/latest/modeling/modifiers/generate/triangulate.html>\n\n\n## 倒角交互与消息记录\n\n选边后激活倒角，拖动边旁的宽度手柄调整；Ctrl+B 使用左右移动调宽度，滚轮调分段。拖到可用宽度上限后往回拖立即减小。输入数值超限时保留当前操作，请减小数值或 Esc 取消，不会自动确认较小值。\n\n普通不可执行提示在底栏短暂显示，同一选区、工具下的重复错误不会延长显示时间；底栏“记录”可展开完整原因。选择改变、切换工具或取消后旧提示清除。视口不再悬浮显示普通错误。\n";
     Object.assign(STATE, { bevelSegments: 1, bevelClamp: true, loopCuts: 1, bevel: .1 });
     Object.assign(toolNames, { bevel: 'Bevel', extrude: 'Extrude', extend: 'Extend', inset: 'Inset', loop: 'Loop Cut', thicken: 'Thicken' });
     Object.assign(keyNames, { bevel: 'Ctrl B' });
@@ -3917,7 +4060,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         const out = [], mids = new Set(STATE.selection.flatMap(s => s.type === 'object' ? (findObject(s.oid)?.meshes.map(m => m.id) || []) : [s.mid]));
         for (const mid of mids) {
             const q = locate(mid);
-            if (!q || !scopeAllows(q.o))
+            if (!q || !scopeAllows(q.o,q.m))
                 continue;
             const es = rawEdges(q.m);
             if (kind === 'loop' || kind === 'ring') {
@@ -4023,32 +4166,100 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         if(!chosen.length) throw Error('所选边共面，没有可倒角的折角');
         return {chosen,es};
     }
-    function localBevel(source, keys, requested, segments=1, clampOverlap=true) {
+    function checkSurfaceIntersections(m) {
+        const records=[];
+        for(const f of m.f)for(const indices of triangles(m,f)) {
+            const points=indices.map(i=>m.v[i]),box=bound(points);
+            records.push({face:f.id,indices,points,p:points,n:vnorm(vcross(vsub(points[1],points[0]),vsub(points[2],points[0]))),...box});
+        }
+        const crosses=(a,b)=>{
+            for(let i=0;i<3;i++) {
+                const p=a[i],delta=vsub(a[(i+1)%3],p),length=vlen(delta);
+                if(length<1e-9)continue;
+                const distance=rayTriangle({o:p,d:vmul(delta,1/length)},...b);
+                if(distance!==null&&distance>1e-7&&distance<length-1e-7)return true;
+            }
+            return false;
+        };
+        const checkPair=(a,b)=>{
+                if(a.face===b.face||a.indices.filter(v=>b.indices.includes(v)).length>=2)return;
+                if([1,2].some(k=>a.max[k]<b.min[k]-1e-8||b.max[k]<a.min[k]-1e-8))return;
+                const n=a.n,distances=b.points.map(p=>vdot(vsub(p,a.points[0]),n));
+                const separated=ds=>(ds.every(d=>d>=-1e-8)&&ds.some(d=>d>1e-8))||(ds.every(d=>d<=1e-8)&&ds.some(d=>d< -1e-8));
+                if(separated(distances)||separated(a.points.map(p=>vdot(vsub(p,b.points[0]),b.n))))return;
+                const coplanar=distances.every(d=>Math.abs(d)<1e-8);
+                let intersects=false;
+                if(coplanar) {
+                    const basis=basisForNormal(n),project=p=>[vdot(p,basis.u),vdot(p,basis.v)];
+                    const ap=a.points.map(project),bp=b.points.map(project);
+                    for(let x=0;x<3;x++)for(let y=0;y<3;y++)
+                        if(segmentsCross2(ap[x],ap[(x+1)%3],bp[y],bp[(y+1)%3]))intersects=true;
+                    const inside=(p,t)=>{const c=t.map((v,k)=>cross2(v,t[(k+1)%3],p));return c.every(v=>v>1e-8)||c.every(v=>v< -1e-8);};
+                    if(ap.some(p=>inside(p,bp))||bp.some(p=>inside(p,ap)))intersects=true;
+                } else intersects=crosses(a.points,b.points)||crosses(b.points,a.points);
+                if(intersects)throw Error('倒角曲面相交，请减小宽度或调整相交处的选边');
+        };
+        const tree=triangleTree(records),pending=tree?[[tree,tree]]:[];
+        while(pending.length) {
+            const [a,b]=pending.pop();
+            if([0,1,2].some(k=>a.max[k]<b.min[k]-1e-8||b.max[k]<a.min[k]-1e-8))continue;
+            if(a===b) {
+                if(a.items){for(let i=0;i<a.items.length;i++)for(let j=i+1;j<a.items.length;j++)checkPair(a.items[i],a.items[j]);}
+                else pending.push([a.left,a.left],[a.left,a.right],[a.right,a.right]);
+            } else if(a.items&&b.items) {
+                for(const first of a.items)for(const second of b.items)checkPair(first,second);
+            } else if(!a.items)pending.push([a.left,b],[a.right,b]);
+            else pending.push([a,b.left],[a,b.right]);
+        }
+    }
+
+    function localBevel(source,keys,requested,segments=1,clampOverlap=true) {
+        try { return bevelGeometry(source,keys,requested,segments,clampOverlap); }
+        catch(error) {
+            if(!clampOverlap||!error.message.includes('曲面相交'))throw error;
+            let low=0,high=requested,result=null;
+            for(let i=0;i<10;i++) {
+                const width=(low+high)/2;
+                try {const candidate=bevelGeometry(source,keys,width,segments,true);result=candidate;low=width;}
+                catch(failure){if(!failure.message.includes('曲面相交'))throw failure;high=width;}
+            }
+            if(!result||result.width<1e-6)throw error;
+            return result;
+        }
+    }
+    function bevelGeometry(source, keys, requested, segments=1, clampOverlap=true) {
         if(requested<1e-6)return {mesh:clone(source),width:0,created:new Set()};
         segments=clamp(Math.round(segments),1,8);
         const {chosen,es}=bevelPlan(source,keys), chosenKeys=new Set(chosen.map(e=>e.key)), touched=new Set(chosen.flatMap(e=>[e.a,e.b]));
-        let limit=Infinity;
-        for(const f of source.f)if(f.vs.some(i=>touched.has(i)))for(let j=0;j<f.vs.length;j++)limit=Math.min(limit,vlen(vsub(source.v[f.vs[j]],source.v[f.vs[(j+1)%f.vs.length]]))*.22);
-        if(requested>limit&&!clampOverlap)throw Error('倒角超出局部安全宽度 '+fmt(limit,3)+' m');
-        const w=Math.min(requested,limit), positions=new Map();
+        const offsets=new Map();
         // Offset only selected edge boundaries inside each incident source face.
         for(const f of source.f) {
             const n=normal(source,f);
             for(let j=0;j<f.vs.length;j++) {
                 const i=f.vs[j], prev=f.vs[(j+f.vs.length-1)%f.vs.length], next=f.vs[(j+1)%f.vs.length], p=source.v[i];
                 const a=vnorm(vsub(p,source.v[prev])), b=vnorm(vsub(source.v[next],p));
-                const da=chosenKeys.has(edgeKey(prev,i))?w:0, db=chosenKeys.has(edgeKey(i,next))?w:0;
+                const da=chosenKeys.has(edgeKey(prev,i))?1:0, db=chosenKeys.has(edgeKey(i,next))?1:0;
                 let q=p;
                 if(da||db) {
                     const den=vdot(vcross(a,b),n);
                     if(Math.abs(den)<1e-7)throw Error('倒角端点邻边共线，先溶解共线分割或选择完整边链');
                     const A=vadd(p,vmul(vcross(n,a),da)),B=vadd(p,vmul(vcross(n,b),db));
                     q=vadd(A,vmul(a,vdot(vcross(vsub(B,A),b),n)/den));
-                    if(vlen(vsub(q,p))>Math.min(vlen(vsub(source.v[prev],p)),vlen(vsub(source.v[next],p)))*.48)throw Error('倒角角部空间不足，请减小宽度');
                 }
-                positions.set(f.id+':'+i,q);
+                offsets.set(f.id+':'+i,vsub(q,p));
             }
         }
+        let limit=Infinity;
+        // Offset intersections move linearly with width. Limit at actual edge collapse,
+        // including acute angles, instead of using a fraction of an unrelated short edge.
+        for(const f of source.f)for(let j=0;j<f.vs.length;j++) {
+            const a=f.vs[j],b=f.vs[(j+1)%f.vs.length],edge=vsub(source.v[b],source.v[a]),length=vlen(edge);
+            const rate=vdot(vsub(offsets.get(f.id+':'+b),offsets.get(f.id+':'+a)),vmul(edge,1/length));
+            if(rate< -1e-9)limit=Math.min(limit,length/-rate*.98);
+        }
+        if(requested>limit&&!clampOverlap)throw Error('倒角在 '+fmt(limit,3)+' m 处将使邻边重叠');
+        const w=Math.min(requested,limit),positions=new Map();
+        for(const f of source.f)for(const i of f.vs)positions.set(f.id+':'+i,vadd(source.v[i],vmul(offsets.get(f.id+':'+i),w)));
         const m={...clone(source),v:[],f:[]}, registry=new Map(),created=new Set();
         const id=p=>{const key=p.map(x=>Math.round(x/1e-8)).join(',');if(!registry.has(key)){registry.set(key,m.v.length);m.v.push([...p]);}return registry.get(key);};
         for(const f of source.f) {
@@ -4063,29 +4274,102 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             vs=vs.filter((x,i)=>x!==vs[(i+vs.length-1)%vs.length]);
             m.f.push({...f,vs});
         }
-        for(const e of chosen) {
-            const f=findFace(source,e.faces[0]),j=f.vs.findIndex((a,k)=>edgeKey(a,f.vs[(k+1)%f.vs.length])===e.key),a=f.vs[j],b=f.vs[(j+1)%f.vs.length];
-            let row=[id(positions.get(e.faces[0]+':'+a)),id(positions.get(e.faces[0]+':'+b))];
-            for(let step=1;step<=segments;step++){
-                const t=step/segments, next=[a,b].map(i=>{
-                    const p0=positions.get(e.faces[0]+':'+i),p1=positions.get(e.faces[1]+':'+i);
-                    // Quadratic round profile remains inside the local corner envelope.
-                    return id(vadd(vadd(vmul(p0,(1-t)*(1-t)),vmul(source.v[i],2*t*(1-t))),vmul(p1,t*t)));
+        const cornerArcs = new Map();
+        for (const e of chosen) {
+            const f = findFace(source,e.faces[0]);
+            const j = f.vs.findIndex((a,k) => edgeKey(a,f.vs[(k+1)%f.vs.length])===e.key);
+            const a=f.vs[j], b=f.vs[(j+1)%f.vs.length];
+            const n0=normal(source,f), n1=normal(source,findFace(source,e.faces[1]));
+            const cosine=clamp(vdot(n0,n1),-1,1), angle=Math.acos(cosine);
+            const arcs=[a,b].map(i => {
+                const p0=positions.get(e.faces[0]+':'+i),p1=positions.get(e.faces[1]+':'+i);
+                const dn=vsub(n1,n0), radius=vdot(vsub(p1,p0),dn)/vdot(dn,dn);
+                const c0=vsub(p0,vmul(n0,radius)),c1=vsub(p1,vmul(n1,radius));
+                if (!cornerArcs.has(i)) cornerArcs.set(i,[]);
+                const arc={p0,p1,c0,c1,radius};cornerArcs.get(i).push(arc);return arc;
+            });
+            let row=arcs.map(arc=>id(arc.p0));
+            for(let step=1;step<=segments;step++) {
+                const t=step/segments;
+                const next=arcs.map(arc=>{
+                    if(step===segments)return id(arc.p1);
+                    // Circular normal section; interpolate centers at unequal edge terminations.
+                    const direction=vmul(vadd(vmul(n0,Math.sin((1-t)*angle)),vmul(n1,Math.sin(t*angle))),1/Math.sin(angle));
+                    return id(vadd(vlerp(arc.c0,arc.c1,t),vmul(direction,arc.radius)));
                 });
                 const fid='bevel.'+source.f.length+'.'+e.key+'.'+step;
-                m.f.push({id:fid,sourceId:f.sourceId||f.id,material:f.material,vs:[row[1],row[0],next[0],next[1]]});created.add(fid);row=next;
+                m.f.push({id:fid,sourceId:f.sourceId||f.id,material:f.material,vs:[row[1],row[0],next[0],next[1]]});
+                created.add(fid);row=next;
             }
         }
-        // Fill residual vertex boundaries using their actual directed topology.
-        const boundary=[...rawEdges(m).values()].filter(e=>e.faces.length===1).map(e=>{const f=findFace(m,e.faces[0]),i=f.vs.findIndex((v,j)=>edgeKey(v,f.vs[(j+1)%f.vs.length])===e.key);return [f.vs[(i+1)%f.vs.length],f.vs[i]];});
-        while(boundary.length){
+        // Boundary loops belong to vertex junctions. Flat terminations stay a single polygon;
+        // rounded junctions interpolate the boundary onto a shared spherical patch.
+        const boundary=[...rawEdges(m).values()].filter(e=>e.faces.length===1).map(e=>{
+            const f=findFace(m,e.faces[0]),i=f.vs.findIndex((v,j)=>edgeKey(v,f.vs[(j+1)%f.vs.length])===e.key);
+            return [f.vs[(i+1)%f.vs.length],f.vs[i]];
+        });
+        const addCorner=vs=>{const fid='corner.'+m.f.length;
+            m.f.push({id:fid,material:source.f[0].material,vs});created.add(fid);};
+        while(boundary.length) {
             const [a,b]=boundary.shift(),loop=[a,b];
-            while(loop.at(-1)!==a){const candidates=boundary.map((e,i)=>e[0]===loop.at(-1)?i:-1).filter(i=>i>=0);if(candidates.length!==1)throw Error('倒角角部连接不唯一，请调整选边');const [edge]=boundary.splice(candidates[0],1);loop.push(edge[1]);if(loop.length>1000)throw Error('倒角边界超出范围');}
+            while(loop.at(-1)!==a) {
+                const candidates=boundary.map((e,i)=>e[0]===loop.at(-1)?i:-1).filter(i=>i>=0);
+                if(candidates.length!==1)throw Error('倒角角部连接不唯一，请调整选边');
+                const [edge]=boundary.splice(candidates[0],1);loop.push(edge[1]);
+                if(loop.length>1000)throw Error('倒角边界超出范围');
+            }
             loop.pop();if(loop.length<3)continue;
-            const center=id(avg(loop.map(i=>m.v[i])));
-            for(let j=0;j<loop.length;j++){const fid='corner.'+m.f.length;m.f.push({id:fid,material:source.f[0].material,vs:[loop[j],loop[(j+1)%loop.length],center]});created.add(fid);}
+            const cap={vs:loop}, points=loop.map(i=>m.v[i]);
+            if(!isWarped(m,cap)) { addCorner(loop);continue; }
+            const centroid=avg(points);
+            const vertex=[...touched].sort((a,b)=>vdist(source.v[a],centroid)-vdist(source.v[b],centroid))[0];
+            const arcs=cornerArcs.get(vertex)||[];
+            const centers=arcs.flatMap(arc=>[arc.c0,arc.c1]);
+            const center=avg(centers),radius=centers.length?Math.abs(arcs[0].radius):0;
+            const spherical=radius>1e-7 && centers.every(c=>vdist(c,center)<1e-6) &&
+                points.every(p=>Math.abs(vdist(p,center)-radius)<1e-6);
+            if(!spherical) {
+                // A ruled junction with unequal offsets is triangulated from its perimeter.
+                // No invented center vertex pulls the corner inward.
+                const ts=triangles(m,cap);
+                if(ts.length!==loop.length-2)throw Error('倒角交点无法形成有效曲面，请减小宽度');
+                ts.forEach(addCorner);continue;
+            }
+            const corners=loop.map((index,k)=>arcs.some(arc=>vdist(m.v[index],arc.p0)<1e-7||vdist(m.v[index],arc.p1)<1e-7)?k:-1).filter(k=>k>=0);
+            if(corners.length===3&&loop.length===segments*3&&corners.every((k,i)=>((corners[(i+1)%3]-k+loop.length)%loop.length)===segments)) {
+                const boundary=loop.slice(corners[0]).concat(loop.slice(0,corners[0]));
+                const directions=[0,segments,2*segments].map(k=>vnorm(vsub(m.v[boundary[k]],center)));
+                const grid=new Map(),at=(i,j)=>grid.get(i+':'+j),n=segments;
+                for(let i=0;i<=n;i++)for(let j=0;j<=n-i;j++) {
+                    let vertex;
+                    if(j===0)vertex=boundary[i];
+                    else if(i===0)vertex=boundary[(3*n-j)%(3*n)];
+                    else if(i+j===n)vertex=boundary[n+j];
+                    else {const direction=vnorm(vadd(vmul(directions[0],1-(i+j)/n),vadd(vmul(directions[1],i/n),vmul(directions[2],j/n))));vertex=id(vadd(center,vmul(direction,radius)));}
+                    grid.set(i+':'+j,vertex);
+                }
+                for(let i=0;i<n;i++)for(let j=0;j<n-i;j++) {
+                    addCorner([at(i,j),at(i+1,j),at(i,j+1)]);
+                    if(i+j<n-1)addCorner([at(i+1,j),at(i+1,j+1),at(i,j+1)]);
+                }
+                continue;
+            }
+            const pole=vnorm(vsub(centroid,center));
+            let ring=loop;
+            const rings=Math.max(1,Math.ceil(segments/2));
+            for(let step=1;step<rings;step++) {
+                const t=step/rings,next=points.map(p=>id(vadd(center,vmul(vnorm(vlerp(vnorm(vsub(p,center)),pole,t)),radius))));
+                for(let j=0;j<ring.length;j++) {
+                    const k=(j+1)%ring.length;
+                    addCorner([ring[j],ring[k],next[k]]);addCorner([ring[j],next[k],next[j]]);
+                }
+                ring=next;
+            }
+            const top=id(vadd(center,vmul(pole,radius)));
+            for(let j=0;j<ring.length;j++)addCorner([ring[j],ring[(j+1)%ring.length],top]);
         }
         meshCheck(m,true);
+        checkSurfaceIntersections(m);
         if(signedVolume(m)<=0)throw Error('倒角结果体积无效');
         return {mesh:m,width:w,created};
     }
@@ -4155,10 +4439,13 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             toast(e.message, true);
             return false;
         }
-        const before = snapshot(), previousTool = STATE.tool, p = project(selectionCenter()), b = cameraBasis();
+        clearFeedback();
+        const handle=bevelHandle();
+        if(floating){handle.direction=[1,0];handle.label='宽度 ↔';}
+        const before = snapshot(), previousTool = STATE.tool, p = project(handle.pivot), b = cameraBasis();
         invalidateLast();
         STATE.tool = 'bevel';
-        pointer = { kind: 'bevel', pivot: selectionCenter(), before, previousTool, floating, pid, start: [x, y], last: [x, y], scale: b.ortho ? b.scale : b.focal / p[2], value: 0, requested: 0, segments: STATE.bevelSegments, clamp: STATE.bevelClamp, numeric: '', moved: false, error: '', lastValid: null };
+        pointer = { kind: 'bevel', handle, pivot: handle.pivot, before, previousTool, floating, pid, start: [x, y], last: [x, y], scale: b.ortho ? b.scale : b.focal / p[2], value: 0, requested: 0, segments: STATE.bevelSegments, clamp: STATE.bevelClamp, numeric: '', moved: false, error: '', lastValid: null };
         updateUI();
         mark();
         return true;
@@ -4170,7 +4457,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         p.last = [x, y];
         p.ctrl = ctrl;
         p.precision = precision;
-        let value = Math.max(0, ((x - p.start[0]) - (y - p.start[1]) * .35) / Math.max(p.scale, 1));
+        let value = Math.max(0, ((x - p.start[0])*p.handle.direction[0] + (y - p.start[1])*p.handle.direction[1]) / Math.max(p.scale, 1));
         if (precision)
             value *= .1;
         if (STATE.snap && !ctrl) {
@@ -4182,7 +4469,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         p.requested = value;
         p.moved = p.moved || value > 1e-6;
         p.error = '';
-        restore(p.before);
+        restore(p.before, false);
         try {
             doBevel(value, p.segments, p.clamp);
             V2.meshCache = new WeakMap();
@@ -4191,11 +4478,12 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
                 throw Error(error);
             p.value = V3.bevelInfo.effective;
             p.limited = V3.bevelInfo.limited;
+            if(p.limited&&p.numeric===''){const distance=p.value*p.scale/(precision ? .1 : 1);p.start=[x-p.handle.direction[0]*distance,y-p.handle.direction[1]*distance];}
             p.lastValid = snapshot();
         }
         catch (e) {
             p.error = e.message;
-            restore(p.lastValid || p.before);
+            restore(p.lastValid || p.before, false);
         }
         rebuild();
         mark();
@@ -4204,6 +4492,8 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         const p = pointer;
         if (p?.kind !== 'bevel')
             return;
+        if(p.numeric!==''&&p.limited){toast('输入宽度超出可用范围，请减小数值或取消',true);return;}
+        clearFeedback();
         pointer = null;
         STATE.bevelSegments = p.segments;
         STATE.bevelClamp = p.clamp;
@@ -4217,7 +4507,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         }
         rebuild();
         beginHistory(p.before);
-        STATE.tool = p.floating ? (p.previousTool === 'bevel' ? 'move' : p.previousTool) : 'bevel';
+        STATE.tool = p.floating ? p.previousTool : 'bevel';
         pushHistory('Bevel · ' + fmt(p.value, 3) + ' m / ' + p.segments);
         V2.last = { kind: 'bevel', before: p.before, index: cursor, value: p.value, requested: p.requested, segments: p.segments, clamp: p.clamp, limited: p.limited, units: 'm' };
         STATE.bevel = p.value;
@@ -4312,12 +4602,12 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         else if (STATE.tool === 'loop' && V4.loopBlocked && !pointer)
             drawCompactReadout('Loop', '路径终止：非四边面');
         if (STATE.checkTopology) {
-            for (const o of STATE.objects) if (o.visible && (!STATE.isolated || STATE.isolated.includes(o.id)))
+            for (const o of STATE.objects) if (o.visible && (!STATE.isolated || o.meshes.some(m => STATE.isolated.includes(m.id))))
                 for (const m of o.meshes) for (const f of m.f) if (isWarped(m,f))
                     for (let i=0;i<f.vs.length;i++) drawScreenLine(m.v[f.vs[i]], m.v[f.vs[(i+1)%f.vs.length]], '#e88f74', 2.5, STATE.xray);
         }
         if (pointer?.kind === 'bevel')
-            drawCompactReadout('Bevel   ' + fmt(pointer.value, 3) + ' m   /   ' + pointer.segments + ' seg' + (pointer.limited ? '   MAX' : ''), pointer.error);
+            updateStatus();
     }
     function segmentedCylinder(name, radius, height, segments = 16, rows = 4, center = [0, 0, 0]) {
         const v = [], fs = [];
@@ -4397,7 +4687,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         invalidateLast(); rebuild(); beginHistory(before); pushHistory('Planarize · 平面化');
     }
     function bevelTargets() {
-        const by = new Map(), add = (mid, key) => { if (!by.has(mid)) by.set(mid, new Set()); by.get(mid).add(key); };
+        const by = new Map(), add = (mid, key) => { const q=locate(mid); if (!q || !scopeAllows(q.o,q.m)) return; if (!by.has(mid)) by.set(mid, new Set()); by.get(mid).add(key); };
         for (const s of STATE.selection) {
             const o = findObject(s.oid);
             if (!o || o.locked || !o.visible) continue;
@@ -4430,7 +4720,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     function loopHoverAt(x, y) {
         let h = pickFace(x, y), candidate = null;
         if (h) {
-            const q = locate(h.mid); if (!q || !scopeAllows(q.o) || q.o.prefab) return null;
+            const q = locate(h.mid); if (!q || !scopeAllows(q.o,q.m) || q.o.prefab) return null;
             const f = findFace(q.m, h.id);
             let best = Infinity;
             for (let i = 0; i < f.vs.length; i++) {
@@ -4464,7 +4754,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     function applySlidePreview() {
         const p = pointer;
         if (p?.kind !== 'loopSlide') return;
-        restore(p.before);
+        restore(p.before, false);
         try {
             const plan = loopPlan(p.mid, p.key, p.t);
             if (!plan) throw Error('环切路径失效');
@@ -4546,7 +4836,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         if (length2 < 9) return { paths: [], error: '' };
         const paths = []; let warped = 0;
         for (const mid of mids) {
-            const q = locate(mid); if (!q || q.o.prefab || !scopeAllows(q.o)) continue;
+            const q = locate(mid); if (!q || q.o.prefab || !scopeAllows(q.o,q.m)) continue;
             for (const f of q.m.f) {
                 const p = f.vs.map(i => project(q.m.v[i]));
                 if (p.some(v => v[2] < .025)) continue;
@@ -4700,10 +4990,10 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     }
 
     function meshComponents(m) {
-        const es=rawEdges(m), adj=new Map(m.f.map(f=>[f.id,[]]));
+        const es=rawEdges(m), adj=new Map(m.f.map(f=>[f.id,[]])), faces=new Map(m.f.map(f=>[f.id,f]));
         for(const e of es.values()) if(e.faces.length===2) {adj.get(e.faces[0]).push(e.faces[1]);adj.get(e.faces[1]).push(e.faces[0]);}
         const seen=new Set(), result=[];
-        for(const f of m.f) if(!seen.has(f.id)) { const ids=[f.id];seen.add(f.id);for(let i=0;i<ids.length;i++)for(const id of adj.get(ids[i]))if(!seen.has(id)){seen.add(id);ids.push(id);}result.push(ids.map(id=>findFace(m,id))); }
+        for(const f of m.f) if(!seen.has(f.id)) { const ids=[f.id];seen.add(f.id);for(let i=0;i<ids.length;i++)for(const id of adj.get(ids[i]))if(!seen.has(id)){seen.add(id);ids.push(id);}result.push(ids.map(id=>faces.get(id))); }
         return result;
     }
     function signedVolume(m, faces=m.f) {
@@ -4725,12 +5015,13 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         }
     }
     function meshCheck(m, closed=false) {
+        const faces = new Map(m.f.map(f => [f.id, f]));
         for(const f of m.f) {
             if(new Set(f.vs).size!==f.vs.length||triangles(m,f).length!==f.vs.length-2)throw Error('几何边界重叠或退化，请减小参数');
         }
         for(const e of rawEdges(m).values()) {
             if(e.faces.length>2||(closed&&e.faces.length!==2))throw Error('操作没有形成闭合流形表面');
-            if(e.faces.length===2){const a=findFace(m,e.faces[0]),b=findFace(m,e.faces[1]);const dir=f=>f.vs.some((v,i)=>v===e.a&&f.vs[(i+1)%f.vs.length]===e.b);
+            if(e.faces.length===2){const a=faces.get(e.faces[0]),b=faces.get(e.faces[1]);const dir=f=>f.vs.some((v,i)=>v===e.a&&f.vs[(i+1)%f.vs.length]===e.b);
                 if(dir(a)===dir(b))throw Error('相邻面朝向冲突：请先点「修复朝向」');}
         }
     }
@@ -4747,9 +5038,11 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             for(const v of [e.a,e.b]) {const ka=a+':'+v,kb=b+':'+v;if(!adjacency.has(ka))adjacency.set(ka,[]);if(!adjacency.has(kb))adjacency.set(kb,[]);adjacency.get(ka).push(b);adjacency.get(kb).push(a);}
         }
         for(const [v,faces] of incident) for(const f of faces) {
+            if(result.has(f.id+':'+v))continue;
             if(settings.mode==='flat'){result.set(f.id+':'+v,normals.get(f.id));continue;}
             const queue=[f.id],seen=new Set(queue);for(let k=0;k<queue.length;k++)for(const id of adjacency.get(queue[k]+':'+v)||[])if(!seen.has(id)){seen.add(id);queue.push(id);}
-            result.set(f.id+':'+v,vnorm(queue.reduce((sum,id)=>vadd(sum,vmul(normals.get(id),settings.weighted?areas.get(id):1)),[0,0,0])));
+            const n=vnorm(queue.reduce((sum,id)=>vadd(sum,vmul(normals.get(id),settings.weighted?areas.get(id):1)),[0,0,0]));
+            for(const id of queue)result.set(id+':'+v,n);
         }
         return result;
     }
@@ -4841,8 +5134,212 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         return {...m,evaluationNotes};
     }
 
-    function modelingTargets() {return [...new Set(STATE.selection.flatMap(s=>s.type==='object'?(findObject(s.oid)?.meshes||[]).map(m=>m.id):s.mid?[s.mid]:[]))].map(id=>locate(id)).filter(Boolean);}
+    const meshEditSettings = { strength: .4, iterations: 3, offset: .1, soft: false, radius: 1, core: .25, boundary: true };
+    const meshEditNames = { smooth: '平滑顶点', relax: '理顺网格', offset: '沿法线偏移' };
+
+    function meshEditTopology(m) {
+        const neighbors=m.v.map(()=>new Set()), normals=m.v.map(()=>[0,0,0]);
+        const pinned=new Set(), faces=m.v.map(()=>[]), hard=new Set(m.hardEdges||[]);
+        for(const f of m.f) {
+            const n=vmul(normal(m,f),faceArea(m,f));
+            const ts=triangles(m,f).map(t=>t.map(i=>m.v[i]));
+            for(const i of f.vs) { normals[i]=vadd(normals[i],n);faces[i].push(...ts); }
+        }
+        for(const e of rawEdges(m).values()) {
+            neighbors[e.a].add(e.b);neighbors[e.b].add(e.a);
+            if(e.faces.length!==2 || hard.has(e.faces.slice().sort().join('|'))) {pinned.add(e.a);pinned.add(e.b);}
+        }
+        return {neighbors,normals:normals.map(vnorm),pinned,faces};
+    }
+    function meshEditDistances(m, neighbors, seeds) {
+        const distances=m.v.map(()=>Infinity), heap=[];
+        const push=(vertex,distance)=>{
+            let i=heap.length;heap.push([vertex,distance]);
+            while(i){const p=(i-1)>>1;if(heap[p][1]<=distance)break;heap[i]=heap[p];i=p;}
+            heap[i]=[vertex,distance];
+        };
+        for(const i of seeds){distances[i]=0;push(i,0);}
+        while(heap.length) {
+            const [vertex,distance]=heap[0],last=heap.pop();
+            if(heap.length){let i=0;while(i*2+1<heap.length){let child=i*2+1;if(child+1<heap.length&&heap[child+1][1]<heap[child][1])child++;if(heap[child][1]>=last[1])break;heap[i]=heap[child];i=child;}heap[i]=last;}
+            if(distance!==distances[vertex])continue;
+            for(const next of neighbors[vertex]) {
+                const d=distance+vdist(m.v[vertex],m.v[next]);
+                if(d<distances[next]){distances[next]=d;push(next,d);}
+            }
+        }
+        return distances;
+    }
+    function closestTrianglePoint(p,a,b,c) {
+        const ab=vsub(b,a),ac=vsub(c,a),ap=vsub(p,a),d1=vdot(ab,ap),d2=vdot(ac,ap);
+        if(d1<=0&&d2<=0)return a;
+        const bp=vsub(p,b),d3=vdot(ab,bp),d4=vdot(ac,bp);
+        if(d3>=0&&d4<=d3)return b;
+        const vc=d1*d4-d3*d2;
+        if(vc<=0&&d1>=0&&d3<=0)return vadd(a,vmul(ab,d1/(d1-d3)));
+        const cp=vsub(p,c),d5=vdot(ab,cp),d6=vdot(ac,cp);
+        if(d6>=0&&d5<=d6)return c;
+        const vb=d5*d2-d1*d6;
+        if(vb<=0&&d2>=0&&d6<=0)return vadd(a,vmul(ac,d2/(d2-d6)));
+        const va=d3*d6-d5*d4;
+        if(va<=0&&d4-d3>=0&&d5-d6>=0)return vadd(b,vmul(vsub(c,b),(d4-d3)/((d4-d3)+(d5-d6))));
+        const inv=1/(va+vb+vc);return vadd(a,vadd(vmul(ab,vb*inv),vmul(ac,vc*inv)));
+    }
+    function meshEditWeights(target,settings) {
+        return target.source.v.map((_,i)=>{
+            if(settings.boundary&&target.topology.pinned.has(i))return 0;
+            if(target.seeds.has(i))return 1;
+            if(!settings.soft)return 0;
+            const d=target.distances[i],inner=settings.radius*settings.core;
+            if(d>=settings.radius)return 0;
+            if(d<=inner)return 1;
+            const t=(d-inner)/(settings.radius-inner);return 1-t*t*(3-2*t);
+        });
+    }
+    function deformMesh(target,kind,settings) {
+        const source=target.source,topology=target.topology,weights=meshEditWeights(target,settings);
+        let vertices=source.v.map(p=>[...p]);
+        if(kind==='offset')return vertices.map((p,i)=>vadd(p,vmul(topology.normals[i],settings.offset*weights[i])));
+        for(let pass=0;pass<settings.iterations;pass++) {
+            const previous=vertices;
+            vertices=previous.map((p,i)=>{
+                if(!weights[i]||!topology.neighbors[i].size)return p;
+                let delta=vsub(avg([...topology.neighbors[i]].map(j=>previous[j])),p);
+                if(kind==='relax')delta=vsub(delta,vmul(topology.normals[i],vdot(delta,topology.normals[i])));
+                const candidate=vadd(p,vmul(delta,settings.strength*weights[i]));
+                if(kind!=='relax')return candidate;
+                // Project onto the original local surface, not a moving smoothing result.
+                let best=p,distance=Infinity;
+                for(const triangle of topology.faces[i]) {
+                    const point=closestTrianglePoint(candidate,...triangle),d=vdist(point,candidate);
+                    if(d<distance){best=point;distance=d;}
+                }
+                return [...best];
+            });
+        }
+        return vertices;
+    }
+    function beginMeshEdit(kind) {
+        if(!meshEditNames[kind])return false;
+        if(pointer?.kind==='meshEdit')finishMeshEdit(true);
+        if(pointer||createDraft||V2.placement){toast('先完成或取消当前操作');return false;}
+        STATE.selection=scopeSelection(STATE.selection);
+        const selected=selectedTargets();
+        if(!selected.size){toast('先选择网格、面、边或顶点',true);return false;}
+        if(selectedObjects().some(o=>o.prefab)){toast('先编辑 Prefab 源或解包',true);return false;}
+        const targets=[];
+        for(const [mid,seeds] of selected) {
+            const source=clone(locate(mid).m),topology=meshEditTopology(source);
+            targets.push({mid,source,seeds,topology,distances:meshEditDistances(source,topology.neighbors,seeds)});
+        }
+        const center=selectionCenter(),screen=project(center),basis=cameraBasis();
+        pointer={kind:'meshEdit',action:kind,before:snapshot(),targets,start:[...lastMouse],last:[...lastMouse],
+            center,scale:basis.ortho?basis.scale:basis.focal/screen[2],settings:{...meshEditSettings},
+            value:kind==='offset'?meshEditSettings.offset:meshEditSettings.strength,numeric:'',error:'',floating:true,moved:false};
+        pointer.initialValue=pointer.value;
+        invalidateLast();updateMeshEdit();updateUI();mark();return true;
+    }
+    function updateMeshEdit() {
+        const p=pointer;if(p?.kind!=='meshEdit')return false;
+        const start=performance.now();
+        try {
+            const settings=p.settings;
+            if(!Number.isFinite(settings.strength)||settings.strength<0||settings.strength>1||
+                !Number.isInteger(settings.iterations)||settings.iterations<1||settings.iterations>20||
+                !Number.isFinite(settings.offset)||Math.abs(settings.offset)>100||
+                !Number.isFinite(settings.radius)||settings.radius<.001||settings.radius>1000||
+                !Number.isFinite(settings.core)||settings.core<0||settings.core>.95)throw Error('参数超出允许范围');
+            const results=p.targets.map(target=>{
+                const q=locate(target.mid);if(!q||!scopeAllows(q.o,q.m))throw Error('编辑范围已改变，请取消后重试');
+                const m={...target.source,v:deformMesh(target,p.action,settings)};
+                meshCheck(m);
+                for(let i=0;i<m.f.length;i++)if(vdot(normal(m,m.f[i]),normal(target.source,target.source.f[i]))<=0)
+                    throw Error('变形会翻转面，请减小幅度');
+                return {m,target};
+            });
+            for(const {m,target} of results)locate(target.mid).m.v=m.v;
+            p.error='';p.moved=true;
+        } catch(error) {
+            p.error=error.message;
+            for(const target of p.targets){const q=locate(target.mid);if(q)q.m.v=clone(target.source.v);}
+        }
+        rebuild();
+        const evaluationError=p.targets.map(t=>V2.meshCache.get(locate(t.mid)?.m)?.error).find(Boolean);
+        if(!p.error&&evaluationError){p.error=evaluationError;for(const t of p.targets)locate(t.mid).m.v=clone(t.source.v);rebuild();}
+        geometryMetrics.interactionMs=performance.now()-start;mark();return !p.error;
+    }
+    function finishMeshEdit(cancel=false) {
+        const p=pointer;if(p?.kind!=='meshEdit')return;
+        pointer=null;
+        if(cancel||p.error){restore(p.before);if(!cancel&&p.error)toast(p.error,true);}
+        else {
+            Object.assign(meshEditSettings,p.settings);
+            if(p.targets.some(t=>JSON.stringify(t.source.v)!==JSON.stringify(locate(t.mid).m.v))){beginHistory(p.before);pushHistory(meshEditNames[p.action]);}
+        }
+        updateUI();mark();
+    }
+    function meshEditMove(x,y) {
+        const p=pointer;if(p?.kind!=='meshEdit')return;
+        p.last=[x,y];
+        if(p.radiusAdjust) p.settings.radius=clamp(p.radiusAdjust.radius*Math.exp((x-p.radiusAdjust.x)/150),.001,1000);
+        else if(p.numeric!=='') {
+            const n=Number(p.numeric);if(!Number.isFinite(n))return;
+            if(p.action==='offset')p.settings.offset=n;else p.settings.strength=clamp(n,0,1);
+        } else if(p.action==='offset')p.settings.offset=p.initialValue+(x-p.start[0])/Math.max(1,p.scale);
+        else p.settings.strength=clamp(p.initialValue+(x-p.start[0])/250,0,1);
+        updateMeshEdit();
+    }
+    function meshEditKey(e) {
+        const p=pointer;if(p?.kind!=='meshEdit')return false;
+        const key=e.key.toLowerCase();e.preventDefault();
+        if(key==='escape') {
+            if(p.radiusAdjust){p.settings.radius=p.radiusAdjust.radius;p.radiusAdjust=null;updateMeshEdit();}
+            else finishMeshEdit(true);
+        } else if(key==='enter') {
+            if(p.radiusAdjust){p.radiusAdjust=null;p.start=[...p.last];p.initialValue=p.action==='offset'?p.settings.offset:p.settings.strength;}
+            else finishMeshEdit();
+        } else if(key==='f'){p.settings.soft=true;p.radiusAdjust={x:p.last[0],radius:p.settings.radius};}
+        else if(key==='o'){p.settings.soft=!p.settings.soft;updateMeshEdit();}
+        else if((e.ctrlKey||e.metaKey)&&key==='z')finishMeshEdit(true);
+        else if(/^[0-9.\-]$/.test(e.key)&&!p.radiusAdjust){p.numeric+=e.key;meshEditMove(...p.last);}
+        else if(key==='backspace'){p.numeric=p.numeric.slice(0,-1);meshEditMove(...p.last);}
+        updateOptions();mark();return true;
+    }
+    function meshEditOptions() {
+        const p=pointer?.kind==='meshEdit'?pointer:null,settings=p?.settings||meshEditSettings;
+        const number=(key,label,min,max,step)=>field(label,`<input data-mesh-edit="${key}" type="number" value="${settings[key]}" min="${min}" max="${max}" step="${step}">`);
+        const check=(key,label)=>`<label class="checkrow">${label}<input data-mesh-edit="${key}" type="checkbox" ${settings[key]?'checked':''}></label>`;
+        return section('网格整理',`<div class="compact-buttons">${Object.entries(meshEditNames).map(([key,name])=>`<button class="subtle ${p?.action===key?'active':''}" data-mesh-tool="${key}">${name}</button>`).join('')}</div>`+
+            (p?`<p class="hint">预览 · ${meshEditNames[p.action]}<br>拖动调幅度 · F 调范围 · Enter 确认 · Esc 取消</p>`:'<p class="hint">作用于当前选择 · Alt S 沿法线偏移</p>')+
+            (p?.action==='offset'?number('offset','偏移 / m',-100,100,.01):number('strength','强度',0,1,.05)+number('iterations','迭代',1,20,1))+
+            check('boundary','保护边界 / 硬边')+check('soft','软影响 · O')+
+            (settings.soft?number('radius','影响半径 / m',.001,1000,.1)+number('core','核心范围',0,.95,.05):'')+
+            (p?`<div class="compact-buttons"><button class="subtle" data-mesh-finish="apply" ${p.error?'disabled':''}>确认</button><button class="subtle" data-mesh-finish="cancel">取消</button></div>${p.error?`<div class="op-invalid">${esc(p.error)}</div>`:''}`:''));
+    }
+    function drawMeshEditOverlay() {
+        const p=pointer;if(p?.kind!=='meshEdit')return;
+        const center=project(p.center),radius=p.settings.radius*p.scale;
+        if(p.settings.soft&&center[2]>.02){ctx.save();ctx.strokeStyle='#f7ab50';ctx.lineWidth=1.5;
+            for(const r of [radius,radius*p.settings.core]){if(r<1)continue;ctx.beginPath();ctx.arc(center[0],center[1],r,0,Math.PI*2);ctx.stroke();}ctx.restore();}
+        const value=p.action==='offset'?fmt(p.settings.offset,3)+' m':fmt(p.settings.strength,2);
+        ctx.save();ctx.fillStyle='#ffe0b3';ctx.font='12px sans-serif';
+        ctx.fillText(`${meshEditNames[p.action]} ${value}${p.radiusAdjust?' · 调整范围':''}${p.error?' · '+p.error:''}`,20,height-35);ctx.restore();
+    }
+    document.addEventListener('click',e=>{
+        const button=e.target.closest('button');if(!button)return;
+        if(button.dataset.meshTool)beginMeshEdit(button.dataset.meshTool);
+        if(button.dataset.meshFinish)finishMeshEdit(button.dataset.meshFinish==='cancel');
+    });
+    document.addEventListener('change',e=>{
+        const key=e.target.dataset.meshEdit;if(!key)return;
+        const settings=pointer?.kind==='meshEdit'?pointer.settings:meshEditSettings;
+        settings[key]=e.target.type==='checkbox'?e.target.checked:Number(e.target.value);
+        if(pointer?.kind==='meshEdit')updateMeshEdit();updateOptions();mark();
+    });
+
+    function modelingTargets() {return [...selectedTargets().keys()].map(id=>locate(id));}
     function modelingTransaction(label, fn) {
+        STATE.selection = scopeSelection(STATE.selection);
         if(pointer||createDraft||V2.placement){toast('先完成或取消当前手势',true);return false;}
         const before=snapshot();
         try {if(selectedObjects().some(o=>o.locked))throw Error('先解锁对象');if(selectedObjects().some(o=>o.prefab))throw Error('先编辑 Prefab 源或解包');fn();V2.meshCache=new WeakMap();const err=validateGeometry();if(err)throw Error(err);for(const q of modelingTargets())evaluateMesh(q.m);rebuild();if(JSON.stringify(before)!==JSON.stringify(snapshot())){invalidateLast();beginHistory(before);pushHistory(label);}updateUI();return true;}
@@ -4877,6 +5374,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
         if(STATE.tool==='create')html+=section('CONSTRUCTION',field('端盖',select('capType',[['ngon','N-gon'],['fan','中心三角扇'],['open','开放']],STATE.capType))+field('锚点',select('createAnchor',[['bottom','底部中心'],['center','几何中心']],STATE.createAnchor))+(STATE.primitive==='uvsphere'?field('经线',`<input data-model-setting="segments" type="number" min="3" max="64" value="${STATE.segments}">`)+field('纬线',`<input data-model-setting="sphereRings" type="number" min="3" max="32" value="${STATE.sphereRings}">`):'')+(STATE.primitive==='icosphere'?field('级别',`<input data-model-setting="icoLevel" type="number" min="1" max="4" value="${STATE.icoLevel}">`):'')+'<button class="subtle wide" data-model-action="create">按尺寸创建 · 原点</button>');
         if(['extrude','move'].includes(STATE.tool)&&STATE.domain==='face')html+=`<label class="checkrow">独立面片挤出封底<input type="checkbox" data-model-setting="closeExtrusion" ${STATE.closeExtrusion?'checked':''}></label>`;
         const targets=modelingTargets();if(!targets.length)return html;
+        html+=meshEditOptions();
         const m=targets[0].m,s=m.surface||{mode:'flat',angle:45};
         html+=section('SURFACE',`<div class="segmented">${['flat','smooth','angle'].map(x=>`<button data-model-shade="${x}" class="${s.mode===x?'active':''}">${{flat:'Flat',smooth:'Smooth',angle:'Angle'}[x]}</button>`).join('')}</div>`+field('平滑角度',`<input data-model-surface="angle" type="number" min="0" max="180" value="${s.angle??45}">`)+`<label class="checkrow">加权法线<input data-model-surface="weighted" type="checkbox" ${s.weighted?'checked':''}></label><div class="compact-buttons"><button class="subtle" data-model-action="orient">修复朝向</button>${STATE.domain==='face'?'<button class="subtle" data-model-action="perimeter">选面周界</button>':''}${STATE.domain==='edge'?'<button class="subtle" data-model-action="hard">标记硬边</button><button class="subtle" data-model-action="soft">清除硬边</button><button class="subtle" data-model-action="crease">折痕 1</button><button class="subtle" data-model-action="uncrease">折痕 0</button>':''}</div>`);
         html+=section('MODIFIERS',`<div class="compact-buttons">${[['subdivision','Subdivision'],['bevel','Bevel'],['solidify','Solidify'],['mirror','Mirror'],['array','Array']].map(([v,t])=>`<button class="subtle" data-model-add="${v}">${t}</button>`).join('')}</div><p class="hint">编辑源网格 · 修改器实时预览<br>保存保留参数；应用后可编辑结果。</p>`+(m.modifiers||[]).map((mod,i)=>{
@@ -4952,7 +5450,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
     hydrate();
     updateUI();
     resize();
-    window.DuctLab = { version: '0.5.0', getState: () => clone({ ...STATE, op: null }), stats: () => ({ objects: STATE.objects.length, meshes: STATE.objects.reduce((n, o) => n + o.meshes.length, 0), ...topologyStats(STATE.objects.flatMap(o => o.meshes)), selection: clone(STATE.selection), domain: STATE.domain, tool: STATE.tool, undo: cursor, history: history.length, error: validateGeometry(), webgl: !!gl, renderer: gl ? 'WebGL' : 'Software z-buffer', renderMs: V2.renderMs }), project: p => project(p), gizmo: () => clone(gizmo), pick: (x, y) => pick(x, y), faceAt: (x, y) => pickFace(x, y), cutAt: (x, y) => cutCandidate(x, y), command: action, loadPreset: which => loadPreset(which), select: items => setSelection(items), setDomain: changeDomain, setTool, getLast: () => V2.last ? clone({ kind: V2.last.kind, value: V2.last.value, index: V2.last.index, units: V2.last.units, segments: V2.last.segments, t: V2.last.t, limited: V2.last.limited, requested: V2.last.requested }) : null, history: () => history.map(h => h.label),
+    window.DuctLab = { version: '0.5.0', getState: () => clone({ ...STATE, op: null }), stats: () => ({ displayTriangles:frameCache.length, objects: STATE.objects.length, meshes: STATE.objects.reduce((n, o) => n + o.meshes.length, 0), ...topologyStats(STATE.objects.flatMap(o => o.meshes)), selection: clone(STATE.selection), domain: STATE.domain, tool: STATE.tool, undo: cursor, history: history.length, error: validateGeometry(), webgl: !!gl, renderer: gl ? 'WebGL' : 'Software z-buffer', renderMs: V2.renderMs, interactionMs:geometryMetrics.interactionMs, evaluations:geometryMetrics.evaluations, surfaceUploads:geometryMetrics.surfaceUploads, cachedMeshes:displayCache.size }), project: p => project(p), gizmo: () => clone(gizmo), pick: (x, y) => pick(x, y), faceAt: (x, y) => pickFace(x, y), cutAt: (x, y) => cutCandidate(x, y), command: action, loadPreset: which => loadPreset(which), select: items => setSelection(items), setDomain: changeDomain, setTool, getLast: () => V2.last ? clone({ kind: V2.last.kind, value: V2.last.value, index: V2.last.index, units: V2.last.units, segments: V2.last.segments, t: V2.last.t, limited: V2.last.limited, requested: V2.last.requested }) : null, history: () => history.map(h => h.label),
         gesture: () => pointer ? { kind: pointer.kind, action: pointer.action, value: pointer.value, error: pointer.error, segments: pointer.segments, floating: pointer.floating, t: pointer.t, count: pointer.count } : null,
         loopAt: loopSelectionAt, loopHoverAt,
         knifePreview: (a,b,mids,through=false,extend=true) => clone(knifePlan(a,b,mids,through,extend)),
@@ -4966,6 +5464,7 @@ input[type=number]{appearance:textfield;-moz-appearance:textfield}input[type=num
             STATE[key] = value;
             updateUI();
         } },
+        meshEdit: {begin:beginMeshEdit, finish:finishMeshEdit, settings:values=>{const target=pointer?.kind==='meshEdit'?pointer.settings:meshEditSettings;Object.assign(target,values);if(pointer?.kind==='meshEdit')updateMeshEdit();updateOptions();}, state:()=>pointer?.kind==='meshEdit'?clone({action:pointer.action,settings:pointer.settings,error:pointer.error}):null},
         modeling: { primitive: primitiveMesh, evaluate: m => clone(evaluateMesh(m)), bevel: (m,keys,w,segments=1) => localBevel(m,keys,w,segments,true).mesh, orient: m => {const copy=clone(m);orientMesh(copy);return copy;}, normals: m => [...shadingNormals(m)], check: meshCheck, addModifier, modifierControl, settings: values => Object.assign(STATE,values) },
         loadDocument: async (data) => importFile(new File([JSON.stringify(data)], 'scene.json', { type: 'application/json' })),
         document: documentData, exportFiles, archive: tri => Array.from(zipBytes(exportFiles(tri))), validateDocument, render: () => { mark(); render(); } };
