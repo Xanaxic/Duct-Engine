@@ -800,6 +800,11 @@ shader stage/entry、反射绑定、alignment/格式、CPU/GPU 共享数据、li
 
 **验收：**截断prefix/body、超长长度、空payload、未知ID、重复announce、错误schema、原子应用失败不留下半变更；合法wire fixture不变。没有新漏洞证据时不扩功能，也不移除pilot只因消费者少。
 
+**R13 施工裁定（2026-09-16，负责判断者，基点 `05010e4a`）：**
+- **R13.1**：`CaptureSystem`/`ApplySystem` 收敛为同域私有 `Result<void>` 单操作 + void override 一次赋值；现状并非"同一错误存两遍"，按"每个失败分支复制同一出口"收敛。保留：入口清零、失败后下一次成功清错、空包=正常成功、schema 校验先于 ECS/transport、Apply 每 step 一包、sync point、`mainThreadOnly` 仅声明。Error 字段（code/message/subsystem/origin/contexts）逐字段不变，不加 `PropagateError` 上下文帧。补回归：失败→空包成功清错、队列满 Send 失败进入 `LastError`、多实体触发编码超包、schema/缺 step 负例的错误码与根因断言。不动 `VelocityIntegrator`，不抽公共基类，不引入真实 transport。
+- **R13.2**：① **原子 apply**：现跨实体/后续组件失败会留下前段写入，与验收"不留下半变更"冲突——做两阶段（先全量 resolve/decode 暂存，成功后再统一写值与 `MarkTransformDirty`），wire 字节、错误码与失败点不变；batch-D "apply 中途失败立即停止"按本计划验收更新措辞。② 校验收敛：encode count≤u32、decode count≤remaining（带每种消息最小线宽）、包上限 `kMaxPacketBytes`、trailing 四类下沉到 `replication_wire` 单一 helper（不新层）。③ 保留：`ReadBlob` 事务回退（维持现状与测试，不强制让 snapshot 改用）、双键 IdMap 校验、Transform-only pilot、wire/disk codec 分离、无 tick/序号门禁。④ 补测试：重复 announce→`AlreadyExists`、组件 payload=0→`InvalidData`、apply schemaHash mismatch、announce 截断/空、snapshot 字节级 golden、`wireSize` 与 codec 编码字节数一致性、IdMap `Clear` 后 id 复用。⑤ IdMap 无 Remove、`Allocate` 上界与 `Clear` 复用属有意合同，注释写明，不新增接口。⑥ 不造万能序列化层、不移 pilot、不加去重、不扩 transport。
+- 验证边界：本包为 CPU 定向回归；双进程/真网络不在范围内。
+
 <a id="r14"></a>
 ## R14 — Runtime、labs、资源、生成器与交付入口
 
@@ -1088,12 +1093,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R12 已提交 `f943ccbc`（基点 `692ddb55`，R11 审查修正）；R11 首轮 `2bd9c570`。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树仅剩本记录更新与一个无关未跟踪文件 |
+| 施工 baseline | R13 已提交 `d964f188`（基点 `05010e4a`）；R12 已提交 `f943ccbc`（记录 `81483120`），用户 input 重构 `d4b9af58`/`05010e4a` 已提交。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树仅剩本记录更新 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R12 已提交并验收（`f943ccbc`）：aux resize 单位缺陷修复、输入四处收敛与结束责任、原生对话框完成发布统一。下一包按计划顺延（R13 Networking/Replication）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7 |
-| 受保护 dirty | 无其它会话 C++ dirty；R12 已提交（`f943ccbc`），本记录更新随其后提交。工作树有一个无关未跟踪文件 `docs/reference/rendering/duct-render-backend-spine.svg`，保留但不纳入 R12 提交 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；未推送（本地领先 `origin/main` `2bd9c570` 2 个提交） |
-| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。未跑 GPU 树/人工视觉 |
+| 当前施工包 | R13 已提交并验收（`d964f188`）。下一包按计划顺延（R14 Runtime/labs/资源/生成器）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7 |
+| 受保护 dirty | 无其它会话 C++ dirty；R13 已提交（`d964f188`），工作树仅本记录更新 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13 已提交并验收（`d964f188`，用户对照合同与 diff、独立复跑 55/55）；未推送（本地领先 `origin/main` `d4b9af58` 2 个提交） |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。未跑 GPU 树/人工视觉 |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1187,6 +1192,14 @@ R12.2：point-in-rect 收敛为 `dgui::ContainsPoint` 半开原语（含有限�
 R12.3：`PublishCompletion` 首次生效（callback 不再覆写、seam 二次拒绝一致）；`LaunchDialog` 提取文件/文件夹公共启动路径（109→75 行；folder `MANY=false` 与 SDL 默认等价）；回调 shared_ptr-only bounded-lifetime 与多请求准入写入 `01-platform.md`；新增/强化用例：双完成不覆写、完成后重复 Poll 幂等、跨线程完成可见、Operation 先销毁后完成仍安全。
 验证：定向构建通过；ctest 305/305（imgui viewport 33、dgui 132、router 17、closure 5、workspace composition 13、imgui platform input 17、native dialog 20、product ui host 17、input 系列 51 等）；审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过。独立审查无 P1/P2（P3 收口：asset browser 收敛、tab-strip max 边界锁定、capture 测试改名增强、错误帧注释）。
 缺口：真实 DPI 跨屏、真实拖出/跨窗释放、IME、真实对话框成功/取消/关窗 pending、OS 退出与 aux 原生创建失败注入均属真机/人工门（B7）；控件级残余见 C21；未跑 GPU 树/人工视觉。
+```
+
+```text
+R13 | 已提交 `d964f188`、已验收（2026-09-16 用户对照合同与 diff 并要求收口 commit 阶段摩擦；独立复跑 55/55） | Networking/Replication（合同裁定 2026-09-16，基点 `05010e4a`）
+R13.1：`CaptureSystem`/`ApplySystem` 各自收敛为私有 `CaptureOnce`/`ApplyOnce` + void override 一次赋值（原为每失败分支复制同一出口，非重复存储）；保留入口清零终态、空包=成功、schema 先于 ECS/transport、每 step 一包、sync point、`mainThreadOnly` 仅声明；Error 字段逐字不变。补回归：失败→空包成功清错、队列满 Send 失败、32 实体编码超包、schema/缺 step 根因断言。
+R13.2：`ApplySnapshot` 两阶段原子（阶段一全量 resolve/decode 暂存，阶段二**先全部写值再统一 `MarkTransformDirty`**，缓存 view 不跨 World 结构变异；staging 复用 `scene::ValidateTransformDirtyTarget` 校验 dirty 前置，使 commit 对 Transform pilot 不可失败；失败零写入，旧单组件语义与错误码/文案逐字保留；`apply.h` 与模块文档统一为 packet-level 原子表述）；四类校验下沉 `replication_wire`（count≤u32、count≤remaining 带最小线宽、包上限、trailing）；`ReadBlob` 事务回退、双键 IdMap、Transform-only pilot、wire/disk 分离、无 tick/序号门禁保留；IdMap 生命周期注释。新增测试：announce 重复/空/截断/超包 7、capture_apply 原子与错误 5（含裸 World 缺 dirty target 在 staging 失败）、snapshot 46B 字节 golden、wireSize 一致性、IdMap Clear 复用。
+验证：定向构建 26 步一次通过；9 目标 65/65（system 12、e2e 2、announce 12、capture_apply 7、snapshot 7、codec 4、id_map 3、wire 4、packet_codec 14）；用户独立复跑 9 目标增量构建 + `-R duct_test_replication` 55/55（以其为准）。审查收口两批：capture_apply 7/7、announce 12/12（packet-level 措辞、失败路径 dirty 断言、超包 message）；commit 阶段修正批 capture_apply 8/8、e2e 2/2、announce 12/12。clang-format/diff check/error policy 通过。独立审查无 P1/P2。
+缺口：commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败，剩余理论边界为非 Transform 可失败 setter（C23，文档限定 packet-level）；decode 错误 origin 随 helper 移至 `replication_wire`（诊断位置，code/message 不变）；多故障包 first-error 优先级因两阶段而后置 resolve（理论边界，记录）；archive batch-D 未回写（归档只读，live 合同已改）；原子用例清 dirty 基线各自重复 4 行（测试 helper 后续归并）。
 ```
 
 ```text
@@ -1784,6 +1797,8 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C22 | tab-strip/workspace 的共享边命中从闭区间归一化为 `dgui::ContainsPoint` 半开（R12.2 归一化，已补 max 边界用例锁定） | R12.2 审查 | 若产品确需共享边包含语义，显式命名 inclusive 变体，不恢复局部拷贝 |
 | C21 | 控件级 `QueryInputState` 残余（`duct_tool_rail`、`duct_command_menu`）与多份闭/半开局部矩形命中（pane tab strip 等） | R12.2 审查 | 超出本包点名范围保留；第三次触及时统一到 `dgui::ContainsPoint` 或命名区分，不做全仓扫描 |
 | C20 | `bcc6380f` `MergeAttempt` 无默认成员初始化（非 MSVC `-Wmissing-field-initializers`）；`3d92a1d9` 提交 lambda 捕获未用 `this`（Clang `-Wunused-lambda-capture`） | R10 审查修正 | 已修字段默认初始化与 `[&map, key]`。本会话未建 GCC/Clang 产品树；语法探针见 F1–F5 记录。不放宽 `DUCT_WARNINGS_AS_ERRORS` |
+| C23 | `ApplySnapshot` commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败；剩余理论边界为非 Transform 可失败 setter（`BuildSchema` 不拒 `Replicated\|ReadOnly`），已把 `27-replication.md` 与 `apply.h` 原子性限定为 packet-level | R13.2 审查 | 第三次触及提交阶段失败或引入可失败 setter 时，评估两阶段扩展（回滚材料/先验可失败判定）并在模块合同内收敛 |
+| C24 | `tools/run_with_watchdog.ps1` 以 `exit` 结束调用进程，`Tee-Object` 管道拿不到其输出；日志需从 `build/watchdog-logs/` 原始捕获取 | R13 验证 | 后续统一用原始捕获落盘或改 wrapper 输出方式；不属产品缺陷 |
 
 **D. 已裁定保留（备查，无需动作）**
 
