@@ -183,6 +183,7 @@ struct EditorRenderPathStartupFailureScenario final {
 #if defined(_WIN32)
     desc.windowChromeMode = duct::platform::WindowChromeMode::CustomEditorChrome;
 #endif
+    desc.pointerRoutingPolicy = duct::platform::PointerRoutingPolicy::CrossWindowDrag;
     return duct::app::Application::Create(desc);
 }
 
