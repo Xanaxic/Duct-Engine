@@ -20,7 +20,7 @@ struct InputEvent {
     bool productConsumed = false;
 };
 
-enum class InputDelivery { Native, Handled };
+enum class InputDelivery { Native, Handled, Deferred };
 // Invoked only when earlier input batches have completed. The handler may consume an event
 // before native delivery, while its receipt retains the source sequence and window.
 using InputEventHandler = std::function<Result<InputDelivery>(const InputEvent&)>;

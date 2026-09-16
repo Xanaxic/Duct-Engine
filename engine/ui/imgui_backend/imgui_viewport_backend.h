@@ -57,11 +57,15 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
-    // Refreshes physical desktop position/hover after queued events, then applies the cursor to the
-    // actual hovered Duct viewport. Required mode must call this immediately before
-    // ImGui::NewFrame.
+    // Capture follows raw arrival and release, independent of ordered UI delivery.
+    [[nodiscard]] auto ProcessPointerEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto CancelPointerInput(std::optional<platform::WindowId> window = std::nullopt)
+        -> Result<void>;
+    // Apply the cursor every frame before ImGui::NewFrame. Suppress live position/hover sampling
+    // while queued coordinates are being delivered so later pointer motion cannot overtake them.
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
-                                          platform::Window& primaryWindow) -> Result<void>;
+                                          platform::Window& primaryWindow,
+                                          bool samplePosition = true) -> Result<void>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

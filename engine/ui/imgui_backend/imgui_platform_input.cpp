@@ -337,6 +337,7 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     textInputActive_ = false;
     textInputWindow_ = nullptr;
     ResetQueuedEvents();
+    heldInputs_.clear();
     initialized_ = false;
 }
 
@@ -350,8 +351,6 @@ auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
     if (!submittedEvents_.empty()) {
         return batch;
     }
-    if (std::exchange(settleBeforeNextBatch_, false))
-        return batch;
     // SetKeyboardFocusHere and tab navigation complete native activation on a later NewFrame.
     // Do not deliver a queued edit while InputText is still initializing that activation.
     if (GImGui->NavNextActivateId != 0 ||
@@ -371,7 +370,6 @@ auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
         queuedEvents_.pop_front();
         batch.push_back(source);
         if (pointerBoundary) {
-            settleBeforeNextBatch_ = true;
             break;
         }
         if (event.type == ET::KeyDown && !event.data.key.repeat) {
@@ -384,7 +382,6 @@ auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
                                           key != platform::KeyCode::Escape &&
                                           key != platform::KeyCode::Tab;
             if (!modifier && !editingCharacter) {
-                settleBeforeNextBatch_ = true;
                 break;
             }
         }
@@ -392,8 +389,17 @@ auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
     return batch;
 }
 
+void ImGuiPlatformInput::DeferInputBatch(std::span<const InputEvent> events) {
+    queuedEvents_.insert(queuedEvents_.begin(), events.begin(), events.end());
+}
+
 auto ImGuiPlatformInput::SubmitEvent(const InputEvent& event, InputDelivery delivery)
     -> Result<void> {
+    if (delivery == InputDelivery::Deferred)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Deferred input must return to the source queue",
+                                 ErrorSubsystem::Editor);
+    const auto firstNative = GImGui->InputEventsNextEventId;
     auto processed =
         delivery == InputDelivery::Native ? ProcessEvent(event.event) : Result<void>::Ok();
     if (processed.IsErr()) {
@@ -401,8 +407,11 @@ auto ImGuiPlatformInput::SubmitEvent(const InputEvent& event, InputDelivery deli
     }
     const auto& nativeQueue = GImGui->InputEventsQueue;
     submittedEvents_.push_back(
-        {event, nativeQueue.empty() ? std::nullopt
-                                    : std::optional<std::uint32_t>{nativeQueue.back().EventId}});
+        {event,
+         nativeQueue.empty() ? std::nullopt
+                             : std::optional<std::uint32_t>{nativeQueue.back().EventId},
+         firstNative != GImGui->InputEventsNextEventId ? std::optional{firstNative}
+                                                       : std::nullopt});
     submittedEvents_.back().source.popupOpen = event.popupOpen || !GImGui->OpenPopupStack.empty();
     submittedEvents_.back().source.productConsumed = delivery == InputDelivery::Handled;
     return Result<void>::Ok();
@@ -418,6 +427,22 @@ void ImGuiPlatformInput::CollectProcessedEvents() {
                 return event.EventId == *submitted.nativeFence;
             })) {
             break;
+        }
+        const auto& source = submitted.source;
+        if (!source.productConsumed) {
+            const auto& event = source.event;
+            using ET = platform::EventType;
+            const bool key = event.type == ET::KeyDown || event.type == ET::KeyUp;
+            const bool mouse = event.type == ET::MouseButtonDown || event.type == ET::MouseButtonUp;
+            if (key || mouse) {
+                std::erase_if(heldInputs_, [&](const auto& held) {
+                    return key ? held.type == ET::KeyDown && held.data.key.key == event.data.key.key
+                               : held.type == ET::MouseButtonDown &&
+                                     held.data.mouseButton.button == event.data.mouseButton.button;
+                });
+                if (event.type == ET::KeyDown || event.type == ET::MouseButtonDown)
+                    heldInputs_.push_back(event);
+            }
         }
         processedEvents_.push_back(submitted.source);
         processedEvents_.back().textEditing =
@@ -440,8 +465,82 @@ void ImGuiPlatformInput::CaptureKeyboardClaims() {
     }
 }
 
+void ImGuiPlatformInput::CancelInput(std::optional<platform::WindowId> window) noexcept {
+    auto& io = ImGui::GetIO();
+    if (!window) {
+        ResetQueuedEvents();
+        heldInputs_.clear();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+        ImGui::ClearActiveID();
+        GImGui->MovingWindow = nullptr;
+        return;
+    }
+    const auto fromWindow = [&](const InputEvent& source) {
+        return source.event.windowId == *window;
+    };
+    std::erase_if(queuedEvents_, fromWindow);
+    std::erase_if(processedEvents_, fromWindow);
+    // Remove only this source window's native translations, including a queued release.
+    for (const auto& submitted : submittedEvents_) {
+        if (!fromWindow(submitted.source) || !submitted.nativeFirst)
+            continue;
+        auto& queue = GImGui->InputEventsQueue;
+        for (int i = queue.Size - 1; i >= 0; --i) {
+            if (queue[i].EventId - *submitted.nativeFirst <=
+                *submitted.nativeFence - *submitted.nativeFirst)
+                queue.erase(queue.begin() + i);
+        }
+    }
+    std::erase_if(submittedEvents_,
+                  [&](const auto& submitted) { return fromWindow(submitted.source); });
+    const auto releaseKey = [](ImGuiKey key) {
+        if (key == ImGuiKey_None)
+            return;
+        auto* state = ImGui::GetKeyData(key);
+        state->Down = false;
+        state->AnalogValue = 0;
+        state->DownDuration = state->DownDurationPrev = -1;
+    };
+    for (const auto& held : heldInputs_) {
+        if (held.windowId != *window)
+            continue;
+        if (held.type == platform::EventType::KeyDown) {
+            releaseKey(MapKey(held.data.key.key));
+        } else {
+            const int button = MapMouseButton(held.data.mouseButton.button);
+            if (button >= 0) {
+                io.MouseDown[button] = io.MouseClicked[button] = io.MouseReleased[button] = false;
+                io.MouseDownDuration[button] = io.MouseDownDurationPrev[button] = -1;
+                releaseKey(static_cast<ImGuiKey>(ImGuiKey_MouseLeft + button));
+            }
+        }
+    }
+    std::erase_if(heldInputs_, [&](const auto& held) { return held.windowId == *window; });
+    // Modifier aliases derive from the remaining left/right keys, never from an unrelated window.
+    io.KeyCtrl = ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImGuiKey_RightCtrl);
+    io.KeyShift = ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift);
+    io.KeyAlt = ImGui::IsKeyDown(ImGuiKey_LeftAlt) || ImGui::IsKeyDown(ImGuiKey_RightAlt);
+    io.KeySuper = ImGui::IsKeyDown(ImGuiKey_LeftSuper) || ImGui::IsKeyDown(ImGuiKey_RightSuper);
+    io.KeyMods = (io.KeyCtrl ? ImGuiMod_Ctrl : 0) | (io.KeyShift ? ImGuiMod_Shift : 0) |
+                 (io.KeyAlt ? ImGuiMod_Alt : 0) | (io.KeySuper ? ImGuiMod_Super : 0);
+    for (const auto mod : {ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiMod_Alt, ImGuiMod_Super}) {
+        if ((io.KeyMods & mod) == 0)
+            releaseKey(static_cast<ImGuiKey>(mod));
+    }
+    const auto belongs = [&](ImGuiWindow* native) {
+        const auto* host =
+            native ? static_cast<platform::Window*>(native->Viewport->PlatformHandle) : nullptr;
+        return host && host->Id() == *window;
+    };
+    if (belongs(GImGui->ActiveIdWindow))
+        ImGui::ClearActiveID();
+    if (belongs(GImGui->MovingWindow))
+        GImGui->MovingWindow = nullptr;
+}
+
 void ImGuiPlatformInput::ResetQueuedEvents() noexcept {
-    settleBeforeNextBatch_ = false;
     queuedEvents_.clear();
     submittedEvents_.clear();
     processedEvents_.clear();

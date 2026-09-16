@@ -4,6 +4,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
@@ -137,9 +138,13 @@ auto ProductUiHost::ProcessEvent(const platform::Event& event, bool deliverInput
     if (backend.IsErr()) {
         return Result<ProductUiEventResult>::Err(std::move(backend).TakeError());
     }
+    const bool wasFrozen = InteractionFrozen();
     if (event.type == platform::EventType::Quit ||
         (primaryWindow_.has_value() && event.windowId == *primaryWindow_)) {
         resizeController_.HandleEvent(event);
+    }
+    if (!wasFrozen && InteractionFrozen()) {
+        DUCT_TRY(backend.Unwrap()->CancelInput());
     }
     const bool input = event.type == platform::EventType::KeyDown ||
                        event.type == platform::EventType::KeyUp ||

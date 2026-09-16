@@ -176,7 +176,7 @@ struct ImGuiViewportOwner::Impl {
     std::optional<Error> fatalError{};
     std::optional<SupplementalFaultStage> injectedFailure{};
     MultiViewportBudgetDesc budget{};
-    std::array<bool, 5> mouseButtonsDown{};
+    std::array<std::optional<platform::WindowId>, 5> mouseButtonWindows{};
     std::optional<platform::WindowId> capturedWindow{};
     std::optional<platform::WindowId> activeTextInputWindow{};
     bool initialized = false;
@@ -1197,7 +1197,9 @@ void ImGuiViewportOwner::Shutdown() noexcept {
     }
     ImGui::SetCurrentContext(impl_->context);
     if (impl_->policy == MultiViewportPolicy::Required) {
-        (void)impl_->platform->SetPointerCapture(std::nullopt);
+        auto cancelled = CancelPointerInput();
+        if (cancelled.IsErr())
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, cancelled.GetError());
         ImGui::DestroyPlatformWindows();
 
         const bool deviceLost = impl_->device != nullptr && impl_->device->IsDeviceLost();
@@ -1449,6 +1451,11 @@ void ImGuiViewportOwner::OnPlatformCreateWindow(ImGuiViewport* viewport) {
 }
 
 void ImGuiViewportOwner::OnPlatformDestroyWindow(ImGuiViewport* viewport) {
+    const auto* record = impl_->FindRecord(viewport);
+    if (record && record->WindowRef()) {
+        impl_->LatchCallbackFailure(CancelPointerInput(record->WindowRef()->Id()),
+                                    "Platform_DestroyWindow input cancellation");
+    }
     impl_->OnPlatformDestroyWindow(viewport);
 }
 
@@ -1639,62 +1646,84 @@ auto ImGuiViewportOwner::ProcessEvent(const platform::Event& event) -> Result<vo
     case platform::EventType::WindowPointerLeave:
         ImGui::GetIO().AddMouseViewportEvent(0);
         break;
-    case platform::EventType::WindowFocus:
-        if (!event.data.windowFocus.gained && impl_->capturedWindow == event.windowId) {
-            auto release = impl_->platform->SetPointerCapture(std::nullopt);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
-            impl_->capturedWindow.reset();
-            impl_->mouseButtonsDown.fill(false);
-        }
-        break;
     default:
         break;
-    }
-
-    if (event.type == platform::EventType::MouseButtonDown ||
-        event.type == platform::EventType::MouseButtonUp) {
-        const std::uint8_t button = event.data.mouseButton.button;
-        if (button >= 1 && button <= impl_->mouseButtonsDown.size()) {
-            impl_->mouseButtonsDown[button - 1] =
-                event.type == platform::EventType::MouseButtonDown;
-        }
-        const bool anyDown =
-            std::any_of(impl_->mouseButtonsDown.begin(), impl_->mouseButtonsDown.end(),
-                        [](bool value) { return value; });
-        if (!anyDown && impl_->capturedWindow.has_value()) {
-            auto release = impl_->platform->SetPointerCapture(std::nullopt);
-            if (release.IsErr()) {
-                return Result<void>::Err(std::move(release).TakeError());
-            }
-            impl_->capturedWindow.reset();
-        }
     }
     return impl_->CheckFatal();
 }
 
+auto ImGuiViewportOwner::HasPointerInput() const noexcept -> bool {
+    return impl_->capturedWindow.has_value() ||
+           std::ranges::any_of(impl_->mouseButtonWindows,
+                               [](const auto& window) { return window.has_value(); });
+}
+
+auto ImGuiViewportOwner::CancelPointerInput(std::optional<platform::WindowId> window)
+    -> Result<void> {
+    if (!IsRequired())
+        return Result<void>::Ok();
+    for (auto& owner : impl_->mouseButtonWindows) {
+        if (!window || owner == window)
+            owner.reset();
+    }
+    if (impl_->capturedWindow && (!window || impl_->capturedWindow == window)) {
+        auto released = impl_->platform->SetPointerCapture(std::nullopt);
+        if (released.IsErr())
+            return Result<void>::Err(std::move(released).TakeError());
+        impl_->capturedWindow.reset();
+    }
+    return Result<void>::Ok();
+}
+
+auto ImGuiViewportOwner::ProcessPointerEvent(const platform::Event& event) -> Result<void> {
+    if (!IsRequired())
+        return Result<void>::Ok();
+    using ET = platform::EventType;
+    if (event.type != ET::MouseButtonDown && event.type != ET::MouseButtonUp &&
+        event.type != ET::MouseMove)
+        return Result<void>::Ok();
+    if (event.type != ET::MouseMove) {
+        const auto button = event.data.mouseButton.button;
+        if (button >= 1 && button <= impl_->mouseButtonWindows.size()) {
+            impl_->mouseButtonWindows[button - 1] =
+                event.type == ET::MouseButtonDown ? std::optional{event.windowId} : std::nullopt;
+        }
+    }
+    const auto pressed = std::ranges::find_if(impl_->mouseButtonWindows,
+                                              [](const auto& owner) { return owner.has_value(); });
+    if (pressed == impl_->mouseButtonWindows.end())
+        return CancelPointerInput();
+    // Native capture can be released by the OS. The platform reconciles repeated requests.
+    if (impl_->FindRecord(**pressed)) {
+        DUCT_TRY_ASSIGN(const auto outcome, impl_->platform->SetPointerCapture(**pressed));
+        if (outcome == platform::PointerCaptureUpdateOutcome::Applied)
+            impl_->capturedWindow = **pressed;
+    }
+    return Result<void>::Ok();
+}
+
 auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
-                                            platform::Window& primaryWindow) -> Result<void> {
+                                            platform::Window& primaryWindow, bool samplePosition)
+    -> Result<void> {
     if (!IsRequired()) {
         return input.UpdateMouseCursor(primaryWindow);
     }
 
-    auto position = impl_->platform->GetGlobalPointerPosition();
-    if (position.IsErr()) {
-        return Result<void>::Err(std::move(position).TakeError());
+    std::optional<platform::DesktopLogicalPosition> position;
+    if (samplePosition) {
+        DUCT_TRY_ASSIGN(position, impl_->platform->GetGlobalPointerPosition());
     }
     return impl_->platform->GetPointerFocusWindowId().AndThen([&](auto windowId) {
-        return ApplySampledPointerState(input, primaryWindow, position.Unwrap(), windowId);
+        return ApplySampledPointerState(input, primaryWindow, position, windowId);
     });
 }
 
-auto ImGuiViewportOwner::ApplySampledPointerState(ImGuiPlatformInput& input,
-                                                  platform::Window& primaryWindow,
-                                                  platform::DesktopLogicalPosition position,
-                                                  std::optional<platform::WindowId> hoveredWindow)
-    -> Result<void> {
-    ImGui::GetIO().AddMousePosEvent(position.x, position.y);
+auto ImGuiViewportOwner::ApplySampledPointerState(
+    ImGuiPlatformInput& input, platform::Window& primaryWindow,
+    std::optional<platform::DesktopLogicalPosition> position,
+    std::optional<platform::WindowId> hoveredWindow) -> Result<void> {
+    if (position)
+        ImGui::GetIO().AddMousePosEvent(position->x, position->y);
     platform::Window* cursorWindow = &primaryWindow;
     ImGuiID hoveredViewportId = 0;
     if (hoveredWindow.has_value()) {
@@ -1704,20 +1733,8 @@ auto ImGuiViewportOwner::ApplySampledPointerState(ImGuiPlatformInput& input,
             hoveredViewportId = record->viewport->ID;
         }
     }
-    const bool anyButtonDown =
-        std::any_of(impl_->mouseButtonsDown.begin(), impl_->mouseButtonsDown.end(),
-                    [](bool value) { return value; });
-    if (anyButtonDown && !impl_->capturedWindow.has_value() && hoveredWindow.has_value() &&
-        impl_->FindRecord(*hoveredWindow) != nullptr) {
-        auto capture = impl_->platform->SetPointerCapture(*hoveredWindow);
-        if (capture.IsErr()) {
-            return Result<void>::Err(std::move(capture).TakeError());
-        }
-        if (capture.Unwrap() == platform::PointerCaptureUpdateOutcome::Applied) {
-            impl_->capturedWindow = *hoveredWindow;
-        }
-    }
-    ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
+    if (position)
+        ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
     return input.UpdateMouseCursor(*cursorWindow);
 }
 

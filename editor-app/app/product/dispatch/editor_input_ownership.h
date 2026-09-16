@@ -24,7 +24,7 @@ using FocusTarget = std::variant<ViewportFocus, PaneStableKey>;
 struct FocusLocation {
     FocusTarget target;
     platform::WindowId window;
-    std::vector<PaneStableKey> tabs;
+    std::vector<PaneStableKey> tabs{};
     bool active = true;
 };
 

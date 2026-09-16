@@ -432,8 +432,9 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
 - SDL3 dialog 是 asynchronous callback API；产品路径必须优先使用 `Begin*Dialog()` 得到
   `NativeDialogOperation`，并在正常 frame loop 中 `Poll()`，不能用阻塞等待替代 application event routing。
 - 完成只发布一次：SDL callback 与测试 seam 走同一个发布点，首次完成后重复完成不生效，也不会覆写
-  已存结果；callback 对迟到/重复完成静默忽略，`NativeDialogBackendAccess` 的重复完成返回
-  `InvalidData`，`Poll()` 在完成后重复调用幂等（同一结果或同一 Err）。
+  已存结果；这是对仍存活 State 的重复发布保证，`NativeDialogBackendAccess` 的重复完成返回
+  `InvalidData`，`Poll()` 在完成后重复调用幂等（同一结果或同一 Err）。SDL callback 的 userdata
+  包装由首次回调接管并销毁，不支持对同一 userdata 重复调用回调；测试 seam 不证明这种行为。
 - SDL callback 只持有 operation `State` 的 `shared_ptr`，并只经该 State 发布完成，不捕获、不触碰
   owner `Window` 或原生窗口。owner window 或 `NativeDialogOperation` 先销毁时，callback-held State
   仍存活到 callback 返回；平台销毁不得提前释放该 State，也不能让迟到 callback 变成悬空访问。

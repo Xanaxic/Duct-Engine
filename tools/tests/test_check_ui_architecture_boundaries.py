@@ -260,6 +260,18 @@ def test_dgui_native_implementation_is_explicitly_allowed(tmp_path: Path) -> Non
     assert module.check_root(tmp_path) == []
 
 
+def test_host_input_lifecycle_test_can_observe_native_state(tmp_path: Path) -> None:
+    module = _load_module()
+    native = "#include <imgui.h>\nbool Held() { return ImGui::GetIO().KeyCtrl; }\n"
+    _write(tmp_path / "tests/unit/editor_app/test_editor_product_ui_host.cpp", native)
+    assert module.check_root(tmp_path) == []
+
+    _write(tmp_path / "editor-app/app/render/editor_product_ui_host.cpp", native)
+    violations = module.check_root(tmp_path)
+    assert len(violations) == 2
+    assert all(violation.file.startswith("editor-app/") for violation in violations)
+
+
 def test_uncertified_lab_native_ui_access_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(

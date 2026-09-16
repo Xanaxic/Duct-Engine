@@ -11,6 +11,7 @@
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 
 #include "engine/platform/event.h"
+#include "engine/platform/input.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 
@@ -122,6 +123,50 @@ TEST(ImGuiPlatformInput, ReceiptsWaitForTrickledEventsAndRetainTheirSource) {
     input.QueueEvent(down.event);
     input.ResetQueuedEvents();
     EXPECT_TRUE(input.TakeInputBatch().empty());
+}
+
+TEST(ImGuiPlatformInput, WindowCancellationKeepsOtherWindowKeysAndQueuedRelease) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {200, 200};
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0, height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+    duct::imgui_backend::InputEvent ctrl{.sequence = 1};
+    ctrl.event.type = duct::platform::EventType::KeyDown;
+    ctrl.event.windowId = duct::platform::WindowId{1, 1};
+    ctrl.event.data.key.key = static_cast<int>(duct::platform::KeyCode::LCtrl);
+    ctrl.event.data.key.mods = 0x0040;
+    auto other = ctrl;
+    other.sequence = 2;
+    other.event.windowId = duct::platform::WindowId{2, 1};
+    other.event.data.key.key = 'w';
+    ASSERT_TRUE(input.SubmitEvent(ctrl).IsOk());
+    ASSERT_TRUE(input.SubmitEvent(other).IsOk());
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    ASSERT_TRUE(ImGui::IsKeyDown(ImGuiKey_W));
+    ImGui::EndFrame();
+    other.event.type = duct::platform::EventType::KeyUp;
+    other.event.data.key.mods = 0;
+    input.QueueEvent(other.event);
+    input.CancelInput(ctrl.event.windowId);
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_LeftCtrl));
+    EXPECT_FALSE(io.KeyCtrl);
+    EXPECT_TRUE(ImGui::IsKeyDown(ImGuiKey_W));
+    const auto batch = input.TakeInputBatch();
+    ASSERT_EQ(batch.size(), 1U);
+    ASSERT_TRUE(input.SubmitEvent(batch.front()).IsOk());
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_W));
+    ImGui::EndFrame();
 }
 
 TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {

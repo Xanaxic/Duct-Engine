@@ -178,15 +178,21 @@ struct Workbench::Impl {
         managedWindows = nullptr;
     }
 
-    [[nodiscard]] auto AbortDomainAndReleaseFrame(app::EngineContext& engine) -> Result<void> {
-        if (productSurface.has_value()) {
-            productSurface->AbortFrame();
-        }
+    void CancelInput(app::EngineContext& engine) noexcept {
         inputSession.Suspend();
         viewportInputRouter.Reset();
         navigationInput.ReleaseAllForFocusLoss();
         domainSession.Viewport().ClearPaneHover();
+        if (workspaceSession)
+            workspaceSession->CancelWorkspaceGesture();
         SyncPointerMode(engine.window);
+    }
+
+    [[nodiscard]] auto AbortDomainAndReleaseFrame(app::EngineContext& engine) -> Result<void> {
+        if (productSurface.has_value()) {
+            productSurface->AbortFrame();
+        }
+        CancelInput(engine);
         auto domainAbort = domainSession.AbortFrame();
         ReleaseFrameLocals();
         return domainAbort;
@@ -864,10 +870,7 @@ auto Workbench::EndFrame(app::EngineContext& engine,
             impl_->inputSession, observations, *impl_->managedWindows, engine.window->Id());
     }
     if (result.IsErr()) {
-        impl_->inputSession.Suspend();
-        impl_->viewportInputRouter.Reset();
-        impl_->navigationInput.ReleaseAllForFocusLoss();
-        impl_->SyncPointerMode(engine.window);
+        impl_->CancelInput(engine);
     }
     impl_->ReleaseFrameLocals();
     return result;
@@ -899,6 +902,13 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     if (event.type != ET::MouseButtonDown && event.type != ET::WindowFocus)
         impl_->inputSession.ObserveWindowEvent(event);
     switch (event.type) {
+    case ET::WindowInteractiveResizeBegin:
+        if (event.windowId == engine.primaryWindowId) {
+            impl_->CancelInput(engine);
+            DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
+                InteractionCancelReason::FrameAborted));
+        }
+        return R::Ok({});
     case ET::Quit:
     case ET::WindowClose:
     case ET::WindowMinimized:
@@ -949,6 +959,8 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
         type != ET::MouseMove && type != ET::MouseButtonDown && type != ET::MouseButtonUp &&
         type != ET::MouseWheel)
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
+    if (impl_->productSurface && impl_->productSurface->HasPendingInputActivation())
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Deferred);
     ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
     const auto& event = source.event;
     const bool blocked = source.popupOpen || !source.primaryWindowFocused ||

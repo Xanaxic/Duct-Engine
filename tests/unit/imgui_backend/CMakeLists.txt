@@ -28,6 +28,7 @@ duct_add_gtest(duct_test_imgui_platform_input
     LABELS unit
 )
 
+find_package(SDL3 CONFIG REQUIRED)
 duct_add_gtest(duct_test_imgui_viewport_backend
     SOURCES test_imgui_viewport_backend.cpp
     LIBS
@@ -36,6 +37,7 @@ duct_add_gtest(duct_test_imgui_viewport_backend
         duct_rhi
         duct_frame_graph
         duct_imgui_backend
+        SDL3::SDL3
     LABELS unit
 )
 target_compile_definitions(duct_test_imgui_viewport_backend

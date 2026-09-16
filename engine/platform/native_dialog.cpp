@@ -119,7 +119,7 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         }
     }
 
-    // A late or duplicate callback must not overwrite the first published completion.
+    // Repeated publication to a live State must not overwrite its first completion.
     (void)PublishCompletion(*callbackState->operationState, std::move(result));
 }
 

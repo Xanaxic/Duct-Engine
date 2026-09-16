@@ -2734,8 +2734,13 @@ TEST(DguiInput, RenameActivationSettlesBeforeQueuedDeleteAndTextUndo) {
     std::string text = "folder";
     int productDeletes = 0, received = 0;
     auto draw = [&] {
-        for (const auto& event : input.TakeInputBatch())
-            ASSERT_TRUE(input.SubmitEvent(event).IsOk());
+        const auto batch = input.TakeInputBatch();
+        if (focus)
+            input.DeferInputBatch(batch); // The product requested a field that has not drawn yet.
+        else {
+            for (const auto& event : batch)
+                ASSERT_TRUE(input.SubmitEvent(event).IsOk());
+        }
         ImGui::NewFrame();
         input.CollectProcessedEvents();
         ImGui::SetNextWindowPos({0, 0});
@@ -2779,7 +2784,7 @@ TEST(DguiInput, RenameActivationSettlesBeforeQueuedDeleteAndTextUndo) {
     input.QueueEvent(event);
     event.data.key.key = static_cast<int>(duct::platform::KeyCode::Delete);
     input.QueueEvent(event);
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 5; ++i)
         draw();
     EXPECT_EQ(received, 2);
     EXPECT_EQ(productDeletes, 0);

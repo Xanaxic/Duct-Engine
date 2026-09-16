@@ -42,13 +42,17 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
-    [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
-                                          platform::Window& primaryWindow) -> Result<void>;
-    [[nodiscard]] auto ApplySampledPointerState(ImGuiPlatformInput& input,
-                                                platform::Window& primaryWindow,
-                                                platform::DesktopLogicalPosition position,
-                                                std::optional<platform::WindowId> hoveredWindow)
+    [[nodiscard]] auto HasPointerInput() const noexcept -> bool;
+    [[nodiscard]] auto ProcessPointerEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto CancelPointerInput(std::optional<platform::WindowId> window = std::nullopt)
         -> Result<void>;
+    [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
+                                          platform::Window& primaryWindow,
+                                          bool samplePosition = true) -> Result<void>;
+    [[nodiscard]] auto
+    ApplySampledPointerState(ImGuiPlatformInput& input, platform::Window& primaryWindow,
+                             std::optional<platform::DesktopLogicalPosition> position,
+                             std::optional<platform::WindowId> hoveredWindow) -> Result<void>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

@@ -2087,6 +2087,10 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
     return Result<void>::Ok();
 }
 
+auto ProductSurface::HasPendingInputActivation() const -> bool {
+    return impl_->folderEdit && impl_->folderEdit->focusRequested;
+}
+
 auto ProductSurface::HasModal() const -> bool {
     return impl_->resetConfirmationOpen || impl_->assetPathForm.has_value();
 }

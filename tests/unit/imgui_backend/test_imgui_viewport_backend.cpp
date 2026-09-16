@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 
+#include <SDL3/SDL_mouse.h>
 #include <gtest/gtest.h>
 
 #include <optional>
@@ -1399,11 +1400,13 @@ TEST(ImGuiViewportBackend, StaleAuxiliaryButtonDownDefersCaptureWithoutFailingCl
     staleButtonDown.type = duct::platform::EventType::MouseButtonDown;
     staleButtonDown.windowId = auxiliaryWindow->Id();
     staleButtonDown.data.mouseButton.button = 1;
-    EXPECT_TRUE(harness.viewports.ProcessEvent(staleButtonDown).IsOk());
+    EXPECT_TRUE(harness.viewports.ProcessPointerEvent(staleButtonDown).IsOk());
+    EXPECT_TRUE(ImGuiViewportPointerStateAccess::HasPointerInput(harness.viewports));
 
     duct::platform::Event buttonUp = staleButtonDown;
     buttonUp.type = duct::platform::EventType::MouseButtonUp;
-    EXPECT_TRUE(harness.viewports.ProcessEvent(buttonUp).IsOk());
+    EXPECT_TRUE(harness.viewports.ProcessPointerEvent(buttonUp).IsOk());
+    EXPECT_FALSE(ImGuiViewportPointerStateAccess::HasPointerInput(harness.viewports));
 
     platformIo.Platform_DestroyWindow(&auxiliary);
 }
@@ -1520,6 +1523,178 @@ TEST(ImGuiViewportBackend, TargetCreateFailureRollsBackHiddenAuxiliaryAndQueuesT
     platformIo.Platform_DestroyWindow(&auxiliary);
     EXPECT_EQ(auxiliary.PlatformUserData, nullptr);
 }
+
+namespace {
+
+class ImGuiBackendInputTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        auto created = Platform::Create({.appName = "Ordered backend input",
+                                         .pointerRouting = PointerRoutingPolicy::CrossWindowDrag});
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        platform.emplace(std::move(created).Unwrap());
+        auto made =
+            platform->CreateWindow({.title = "Ordered backend input",
+                                    .width = 640,
+                                    .height = 480,
+                                    .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly});
+        ASSERT_TRUE(made.IsOk()) << made.GetError().Message();
+        window.emplace(std::move(made).Unwrap());
+        device.SetBackend(duct::rhi::Backend::D3D12);
+        device.SetPrimaryPresentationTarget(640, 480, duct::rhi::Format::B8G8R8A8_UNorm,
+                                            window->Id());
+        ImGuiBackendDesc desc;
+        desc.device = &device;
+        desc.shaderDir = DUCT_SHADER_DIR;
+        desc.framesInFlight = 3;
+        desc.colorFormat = duct::rhi::Format::B8G8R8A8_UNorm;
+        desc.multiViewportPolicy = MultiViewportPolicy::Required;
+        desc.platform = &*platform;
+        desc.primaryWindow = &*window;
+        desc.primaryPresentationTarget = device.PrimaryPresentationTarget();
+        desc.supplementalWindowSurfaceIntent = WindowSurfaceIntent::NativeHandleOnly;
+        auto initialized = backend.Initialize(desc);
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        ImGui::GetIO().IniFilename = nullptr;
+    }
+    void Begin() {
+        auto begun = backend.BeginFrame(*window, 1.0F / 60.0F);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        token = begun.Unwrap();
+    }
+    void Finish() {
+        auto ended = backend.EndFrame(*window, token);
+        ASSERT_TRUE(ended.IsOk()) << ended.GetError().Message();
+        const auto info = device.GetPresentationTargetInfo(device.PrimaryPresentationTarget());
+        ASSERT_TRUE(info.IsOk());
+        const duct::rhi::AcquiredPresentationTarget acquired{
+            .target = device.PrimaryPresentationTarget(), .info = info.Unwrap()};
+        duct::frame_graph::Graph graph;
+        const auto built = backend.BuildMultiViewportFrameGraph(
+            graph, std::span{&acquired, 1U},
+            {.frameSlot = 0, .framesInFlight = 3, .frameSerial = serial}, serial, ended.Unwrap(),
+            {});
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        ASSERT_TRUE(graph.Compile().IsOk());
+        duct::tests::rendering::MockCommandList commands;
+        ASSERT_TRUE(graph.Execute(device, commands, {}).IsOk());
+        backend.NotifyRenderFrameRetired(serial++);
+    }
+    auto Button(bool down) const -> duct::platform::Event {
+        duct::platform::Event event;
+        event.type = down ? duct::platform::EventType::MouseButtonDown
+                          : duct::platform::EventType::MouseButtonUp;
+        event.windowId = window->Id();
+        event.data.mouseButton.button = 1;
+        event.data.mouseButton.position = {.desktop = {120, 130}, .hasDesktop = true};
+        return event;
+    }
+    std::optional<Platform> platform;
+    std::optional<Window> window;
+    MockDevice device;
+    duct::imgui_backend::ImGuiBackend backend;
+    duct::ui_runtime::HostFrameToken token;
+    std::uint64_t serial = 1;
+};
+
+TEST_F(ImGuiBackendInputTest, FrameFailureCancelsHeldAndQueuedInput) {
+    for (const bool queueRelease : {false, true}) {
+        SCOPED_TRACE(queueRelease);
+        for (int failure = 0; failure < 3; ++failure) {
+            SCOPED_TRACE(failure);
+            ASSERT_TRUE(backend.ProcessEvent(Button(true)).IsOk());
+            Begin();
+            ASSERT_TRUE(ImGui::GetIO().MouseDown[0]);
+            ASSERT_TRUE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
+            if (queueRelease)
+                ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+            if (failure == 0) {
+                ASSERT_TRUE(backend.AbortFrame(token).IsOk());
+            } else if (failure == 1) {
+                auto ended = backend.EndFrame(*window, token);
+                ASSERT_TRUE(ended.IsOk());
+                ASSERT_TRUE(backend.DiscardFinalizedFrame(ended.Unwrap()).IsOk());
+            } else {
+                Finish();
+                auto failed = backend.BeginFrame(*window, 0.0F);
+                EXPECT_TRUE(failed.IsErr());
+            }
+            EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
+            EXPECT_FALSE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
+            Begin();
+            EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
+            EXPECT_TRUE(backend.ProcessedInputEvents().empty());
+            Finish();
+        }
+    }
+}
+
+TEST_F(ImGuiBackendInputTest, BusyInputDoesNotDelayPointerOwnershipOrCursorMaintenance) {
+    // Observe the cursor selected by SDL, independent of the desktop's current pointer focus.
+    ASSERT_TRUE(window->SetCursorShape(duct::platform::CursorShape::ResizeEW).IsOk());
+    const auto resizeCursor = SDL_GetCursor();
+    ASSERT_TRUE(window->SetCursorShape(duct::platform::CursorShape::Arrow).IsOk());
+    const auto arrowCursor = SDL_GetCursor();
+    ASSERT_NE(resizeCursor, arrowCursor);
+    ASSERT_TRUE(backend.ProcessEvent(Button(true)).IsOk());
+    // Raw pointer ownership exists before any UI batch is allowed to run.
+    EXPECT_TRUE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
+    for (int frame = 0; frame < 12; ++frame) {
+        duct::platform::Event move;
+        move.type = duct::platform::EventType::MouseMove;
+        move.windowId = window->Id();
+        move.data.mouseMove.position = {.desktop = {120.0F + frame, 130}, .hasDesktop = true};
+        ASSERT_TRUE(backend.ProcessEvent(move).IsOk());
+        const bool resize = frame % 2 == 0;
+        ImGui::SetMouseCursor(resize ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_Arrow);
+        Begin();
+        EXPECT_EQ(SDL_GetCursor(), resize ? resizeCursor : arrowCursor);
+        EXPECT_TRUE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
+        Finish();
+    }
+    ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+    EXPECT_FALSE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
+    ASSERT_TRUE(backend.CancelInput().IsOk());
+}
+
+TEST_F(ImGuiBackendInputTest, OrdinaryClicksHaveNoUnconditionalIdleFrames) {
+    for (int click = 0; click < 3; ++click) {
+        ASSERT_TRUE(backend.ProcessEvent(Button(true)).IsOk());
+        ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+    }
+    for (int frame = 0; frame < 6; ++frame) {
+        Begin();
+        ASSERT_EQ(backend.ProcessedInputEvents().size(), 1U);
+        EXPECT_EQ(ImGui::GetIO().MouseDown[0], frame % 2 == 0);
+        Finish();
+    }
+}
+
+TEST_F(ImGuiBackendInputTest, ClosingUnrelatedFloatingHostKeepsHeldPrimaryInputAndItsRelease) {
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xA79BU);
+    auxiliary.Flags |= ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+    auto& platformIo = ImGui::GetPlatformIO();
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    auto* other = static_cast<Window*>(auxiliary.PlatformHandle);
+    ASSERT_TRUE(backend.ProcessEvent(Button(true)).IsOk());
+    Begin();
+    Finish();
+    ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+    duct::platform::Event close;
+    close.type = duct::platform::EventType::WindowClose;
+    close.windowId = other->Id();
+    ASSERT_TRUE(backend.ProcessEvent(close).IsOk());
+    EXPECT_TRUE(ImGui::GetIO().MouseDown[0]);
+    Begin();
+    ASSERT_EQ(backend.ProcessedInputEvents().size(), 1U);
+    EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
+    Finish();
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
+} // namespace
 
 TEST(ImGuiViewportBackend, RequiredFrameGraphConsumesFinalizedPacketInOnePreparedBatch) {
     auto platformResult = Platform::Create(InitDesc{

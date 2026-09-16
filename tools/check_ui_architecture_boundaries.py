@@ -66,6 +66,8 @@ NATIVE_UI_ALLOWED_PREFIXES = (
 NATIVE_UI_ALLOWED_PATHS = {
     # End-to-end input ownership proofs drive native input, then assert public product results.
     "tests/unit/editor_app/test_editor_product_projection.cpp",
+    # Host lifecycle integration verifies cancellation of native keys through the real backend.
+    "tests/unit/editor_app/test_editor_product_ui_host.cpp",
     "tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp",
     "tests/unit/editor_surfaces/test_editor_work_tray_surface_contract.cpp",
     "labs/multi_window_lab/multi_window_lab_render_path.cpp",

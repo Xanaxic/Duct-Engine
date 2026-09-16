@@ -79,9 +79,24 @@ auto ImGuiViewportBackend::ProcessEvent(const platform::Event& event) -> Result<
     return owner_->ProcessEvent(event);
 }
 
+auto ImGuiViewportBackend::ProcessPointerEvent(const platform::Event& event) -> Result<void> {
+    return owner_->ProcessPointerEvent(event);
+}
+
+auto ImGuiViewportBackend::CancelPointerInput(std::optional<platform::WindowId> window)
+    -> Result<void> {
+    return owner_->CancelPointerInput(window);
+}
+
 auto ImGuiViewportBackend::UpdatePointerState(ImGuiPlatformInput& input,
-                                              platform::Window& primaryWindow) -> Result<void> {
-    return owner_->UpdatePointerState(input, primaryWindow);
+                                              platform::Window& primaryWindow, bool samplePosition)
+    -> Result<void> {
+    return owner_->UpdatePointerState(input, primaryWindow, samplePosition);
+}
+
+auto detail::ImGuiViewportPointerStateAccess::HasPointerInput(const ImGuiViewportBackend& backend)
+    -> bool {
+    return backend.owner_->HasPointerInput();
 }
 
 auto detail::ImGuiViewportPointerStateAccess::ApplySampledPointerState(

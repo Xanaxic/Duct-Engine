@@ -10,6 +10,7 @@
 #include "imgui_texture_asset.h"
 #include "imgui_texture_registry.h"
 #include "imgui_viewport_backend.h"
+#include "imgui_viewport_pointer_state_internal.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -284,6 +285,12 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
     using ET = platform::EventType;
+    DUCT_TRY(impl_->viewports_.ProcessPointerEvent(event));
+    if (event.type == ET::Quit)
+        DUCT_TRY(CancelInput());
+    else if (event.type == ET::WindowClose || event.type == ET::WindowMinimized ||
+             (event.type == ET::WindowFocus && !event.data.windowFocus.gained))
+        DUCT_TRY(CancelInput(event.windowId));
     switch (event.type) {
     case ET::MouseMove:
     case ET::MouseButtonDown:
@@ -295,13 +302,6 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
     case ET::WindowFocus:
         impl_->input_.QueueEvent(event);
         return Result<void>::Ok();
-    case ET::Quit:
-    case ET::WindowClose:
-    case ET::WindowMinimized:
-        impl_->input_.ResetQueuedEvents();
-        ImGui::GetIO().ClearEventsQueue();
-        ImGui::GetIO().ClearInputKeys();
-        break;
     default:
         break;
     }
@@ -310,6 +310,19 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
         return viewportResult;
     }
     return impl_->input_.ProcessEvent(event);
+}
+
+auto detail::ImGuiViewportPointerStateAccess::HasPointerInput(const ImGuiBackend& backend) -> bool {
+    return HasPointerInput(backend.impl_->viewports_);
+}
+
+auto ImGuiBackend::CancelInput(std::optional<platform::WindowId> window) -> Result<void> {
+    if (!impl_->initialized_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "ImGuiBackend not initialized",
+                                 ErrorSubsystem::Editor);
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->input_.CancelInput(window);
+    return impl_->viewports_.CancelPointerInput(window);
 }
 
 auto ImGuiBackend::ProcessedInputEvents() const noexcept -> std::span<const InputEvent> {
@@ -335,30 +348,36 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
     auto prepareInput = [&]() -> Result<void> {
         const auto inputBatch = impl_->input_.TakeInputBatch();
         DUCT_TRY_ASSIGN(const bool primaryFocused, window.IsFocused());
-        for (auto source : inputBatch) {
+        for (std::size_t i = 0; i < inputBatch.size(); ++i) {
+            auto source = inputBatch[i];
             source.popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
             source.primaryWindowFocused = primaryFocused;
             InputDelivery delivery = InputDelivery::Native;
             if (inputHandler) {
                 DUCT_TRY_ASSIGN(delivery, inputHandler(source));
             }
+            if (delivery == InputDelivery::Deferred) {
+                impl_->input_.DeferInputBatch(std::span{inputBatch}.subspan(i));
+                break;
+            }
             if (delivery == InputDelivery::Native)
                 DUCT_TRY(impl_->viewports_.ProcessEvent(source.event));
             DUCT_TRY(impl_->input_.SubmitEvent(source, delivery));
         }
         DUCT_TRY(impl_->input_.NewFrame(window, deltaSeconds));
-        if (inputBatch.empty() && !impl_->input_.HasPendingEvents()) {
-            DUCT_TRY(impl_->viewports_.UpdatePointerState(impl_->input_, window));
-        }
+        // Cursor maintenance runs every frame; only live coordinates wait for ordered input.
+        DUCT_TRY(impl_->viewports_.UpdatePointerState(
+            impl_->input_, window, inputBatch.empty() && !impl_->input_.HasPendingEvents()));
         return Result<void>::Ok();
     };
     auto prepared = prepareInput();
     if (prepared.IsErr()) {
         // No frame token exists yet. Discard partial delivery here so recovery cannot replay it.
-        impl_->input_.ResetQueuedEvents();
-        ImGui::GetIO().ClearEventsQueue();
-        ImGui::GetIO().ClearInputKeys();
-        return Result<ui_runtime::HostFrameToken>::Err(std::move(prepared).TakeError());
+        auto error = std::move(prepared).TakeError();
+        auto cancelled = CancelInput();
+        if (cancelled.IsErr())
+            error = std::move(error).WithRelated(std::move(cancelled).TakeError());
+        return Result<ui_runtime::HostFrameToken>::Err(std::move(error));
     }
     ImGui::NewFrame();
     impl_->input_.CollectProcessedEvents();
@@ -394,19 +413,18 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken
     // Reconcile IME after Render so the callback has this frame's focused viewport.
     auto imeResult = impl_->viewports_.IsRequired() ? impl_->viewports_.UpdateImeState(window)
                                                     : impl_->input_.UpdateImeState(window);
-    if (viewportResult.IsErr()) {
-        if (imeResult.IsErr()) {
-            DUCT_LOG_WARN(kLogCategory, "ImGuiBackend::EndFrame also failed to update IME: %s",
-                          std::string(imeResult.GetError().Message()).c_str());
-        }
+    if (viewportResult.IsErr() || imeResult.IsErr()) {
+        const bool viewportFailed = viewportResult.IsErr();
+        auto error = viewportFailed ? std::move(viewportResult).TakeError()
+                                    : std::move(imeResult).TakeError();
+        if (viewportFailed && imeResult.IsErr())
+            error = std::move(error).WithRelated(std::move(imeResult).TakeError());
+        auto cancelled = CancelInput();
+        if (cancelled.IsErr())
+            error = std::move(error).WithRelated(std::move(cancelled).TakeError());
         impl_->activeFrame_ = ui_runtime::HostFrameToken{};
         impl_->finalizedFrame_ = FinalizedFrameToken{};
-        return Result<FinalizedFrameToken>::Err(std::move(viewportResult).TakeError());
-    }
-    if (imeResult.IsErr()) {
-        impl_->activeFrame_ = ui_runtime::HostFrameToken{};
-        impl_->finalizedFrame_ = FinalizedFrameToken{};
-        return Result<FinalizedFrameToken>::Err(std::move(imeResult).TakeError());
+        return Result<FinalizedFrameToken>::Err(std::move(error));
     }
     impl_->activeFrame_ = ui_runtime::HostFrameToken{};
     impl_->finalizedFrame_ = FinalizedFrameToken{token.Serial()};
@@ -424,14 +442,18 @@ auto ImGuiBackend::AbortFrame(ui_runtime::HostFrameToken token) -> Result<void> 
                                  duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
-    impl_->input_.ResetQueuedEvents();
-    ImGui::GetIO().ClearEventsQueue();
-    ImGui::GetIO().ClearInputKeys();
+    auto cancelled = CancelInput();
     ImGui::EndFrame();
     auto viewportResult = impl_->viewports_.UpdateAfterRender();
     impl_->frameStarted_ = false;
     impl_->activeFrame_ = ui_runtime::HostFrameToken{};
     impl_->finalizedFrame_ = FinalizedFrameToken{};
+    if (cancelled.IsErr()) {
+        if (viewportResult.IsErr())
+            return Result<void>::Err(std::move(cancelled).TakeError().WithRelated(
+                std::move(viewportResult).TakeError()));
+        return cancelled;
+    }
     return viewportResult;
 }
 
@@ -447,11 +469,9 @@ auto ImGuiBackend::DiscardFinalizedFrame(FinalizedFrameToken token) -> Result<vo
             duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
-    impl_->input_.ResetQueuedEvents();
-    ImGui::GetIO().ClearEventsQueue();
-    ImGui::GetIO().ClearInputKeys();
+    auto cancelled = CancelInput();
     impl_->finalizedFrame_ = FinalizedFrameToken{};
-    return Result<void>::Ok();
+    return cancelled;
 }
 
 auto ImGuiBackend::Render(rhi::CommandList& commandList, std::uint32_t frameSlot,

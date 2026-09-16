@@ -202,6 +202,7 @@ duct_add_gtest(duct_test_editor_product_ui_host
 )
 
 target_compile_definitions(duct_test_editor_product_ui_host PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
     DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 

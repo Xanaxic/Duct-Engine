@@ -96,6 +96,7 @@ class ProductSurface final {
     [[nodiscard]] auto QueuePaneAction(const PaneStableKey& pane, std::string_view action,
                                        const DomainSession& domain) -> Result<void>;
     [[nodiscard]] auto HasModal() const -> bool;
+    [[nodiscard]] auto HasPendingInputActivation() const -> bool;
 
   private:
     struct Impl;

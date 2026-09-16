@@ -45,6 +45,7 @@ namespace duct::imgui_backend {
 
 namespace detail {
 struct ImGuiBackendFaultInjectionAccess;
+struct ImGuiViewportPointerStateAccess;
 } // namespace detail
 
 enum class MultiViewportPolicy : std::uint8_t {
@@ -195,6 +196,9 @@ class ImGuiBackend {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+    // End queued, native and captured input together. A window limits cancellation to its sources.
+    [[nodiscard]] auto CancelInput(std::optional<platform::WindowId> window = std::nullopt)
+        -> Result<void>;
     [[nodiscard]] auto ProcessedInputEvents() const noexcept -> std::span<const InputEvent>;
 
     [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds,
@@ -254,6 +258,7 @@ class ImGuiBackend {
 
   private:
     friend struct detail::ImGuiBackendFaultInjectionAccess;
+    friend struct detail::ImGuiViewportPointerStateAccess;
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

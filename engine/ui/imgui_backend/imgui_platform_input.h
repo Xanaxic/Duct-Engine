@@ -72,6 +72,7 @@ class ImGuiPlatformInput {
     // Stops at an interaction boundary, and waits for every submitted native event before
     // admitting another batch. The backend processes viewport bookkeeping before SubmitEvent.
     [[nodiscard]] auto TakeInputBatch() -> std::vector<InputEvent>;
+    void DeferInputBatch(std::span<const InputEvent> events);
     [[nodiscard]] auto SubmitEvent(const InputEvent& event,
                                    InputDelivery delivery = InputDelivery::Native) -> Result<void>;
     void CollectProcessedEvents();
@@ -79,6 +80,7 @@ class ImGuiPlatformInput {
     [[nodiscard]] auto ProcessedEvents() const noexcept -> std::span<const InputEvent> {
         return processedEvents_;
     }
+    void CancelInput(std::optional<platform::WindowId> window = std::nullopt) noexcept;
     void ResetQueuedEvents() noexcept;
     [[nodiscard]] auto HasPendingEvents() const noexcept -> bool {
         return !queuedEvents_.empty() || !submittedEvents_.empty();
@@ -131,11 +133,12 @@ class ImGuiPlatformInput {
     struct SubmittedEvent {
         InputEvent source;
         std::optional<std::uint32_t> nativeFence;
+        std::optional<std::uint32_t> nativeFirst;
     };
-    bool settleBeforeNextBatch_ = false;
     std::deque<InputEvent> queuedEvents_;
     std::deque<SubmittedEvent> submittedEvents_;
     std::vector<InputEvent> processedEvents_;
+    std::vector<platform::Event> heldInputs_;
 };
 
 } // namespace duct::imgui_backend

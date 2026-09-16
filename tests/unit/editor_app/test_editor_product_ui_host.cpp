@@ -11,12 +11,14 @@
 #include "engine/application/startup_transaction.h"
 #include "engine/core/error/error_code.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/input.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
+#include <imgui.h>
 
 #include <array>
 #include <utility>
@@ -295,3 +297,70 @@ TEST(EditorWorkbenchInitialization, ConsumesDocumentSceneAndWorkspaceStartupGate
 }
 
 } // namespace
+
+TEST(EditorProductUiHost, ResizeFreezeCancelsHeldAndQueuedInputBeforeReleasesAreFiltered) {
+    using namespace duct;
+    auto platformResult = platform::Platform::Create({.appName = "UI host input freeze"});
+    ASSERT_TRUE(platformResult.IsOk());
+    auto platform = std::move(platformResult).Unwrap();
+    auto windowResult =
+        platform.CreateWindow({.title = "UI host input freeze",
+                               .width = 640,
+                               .height = 480,
+                               .surfaceIntent = platform::WindowSurfaceIntent::NativeHandleOnly});
+    ASSERT_TRUE(windowResult.IsOk());
+    auto window = std::move(windowResult).Unwrap();
+    tests::rendering::MockDevice device;
+    device.SetBackend(rhi::Backend::D3D12);
+    device.SetPrimaryPresentationTarget(640, 480, rhi::Format::B8G8R8A8_UNorm, window.Id());
+    app::EngineContext engine{.platform = &platform,
+                              .window = &window,
+                              .primaryWindowId = window.Id(),
+                              .rhiDevice = &device,
+                              .primaryPresentationTarget = device.PrimaryPresentationTarget()};
+    editor::test_support::BoxResourceHarness resources;
+    ASSERT_TRUE(resources.Initialize().IsOk());
+    resources.Bind(engine);
+    editor::ProductUiHost host;
+    const auto initialized = host.Initialize(
+        engine, {.shaderDir = DUCT_SHADER_DIR, .framesInFlight = 3, .ownerName = "Input test"});
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    platform::Event key;
+    key.type = platform::EventType::KeyDown;
+    key.windowId = window.Id();
+    key.data.key.key = static_cast<int>(platform::KeyCode::LCtrl);
+    key.data.key.mods = 0x0040;
+    ASSERT_TRUE(host.ProcessEvent(key).IsOk());
+    auto frame = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    EXPECT_TRUE(ImGui::GetIO().KeyCtrl);
+    ASSERT_TRUE(host.FinalizeFrame(std::move(frame).Unwrap()).IsOk());
+    tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(host.RenderFinalizedFrame(commands, 0, render::FrameSerial{1}).IsOk());
+    host.OnFrameSlotRetired(render::FrameSlot{0}, render::FrameSerial{1});
+    // This Down is still queued when the resize boundary arrives.
+    key.data.key.key = static_cast<int>(platform::KeyCode::A);
+    ASSERT_TRUE(host.ProcessEvent(key).IsOk());
+    platform::Event resize;
+    resize.type = platform::EventType::WindowInteractiveResizeBegin;
+    resize.windowId = window.Id();
+    ASSERT_TRUE(host.ProcessEvent(resize).IsOk());
+    ASSERT_TRUE(host.InteractionFrozen());
+    EXPECT_FALSE(ImGui::GetIO().KeyCtrl);
+    key.type = platform::EventType::KeyUp;
+    key.data.key.key = static_cast<int>(platform::KeyCode::LCtrl);
+    key.data.key.mods = 0;
+    ASSERT_TRUE(host.ProcessEvent(key).IsOk());
+    ASSERT_TRUE(host.HandleFramebufferResized(640, 480).IsOk());
+    resize.type = platform::EventType::WindowInteractiveResizeEnd;
+    ASSERT_TRUE(host.ProcessEvent(resize).IsOk());
+    host.NotifyPresentSucceeded(640, 480);
+    ASSERT_FALSE(host.InteractionFrozen());
+    auto resumed = host.BeginFrame(window, 1.0F / 60.0F);
+    ASSERT_TRUE(resumed.IsOk());
+    EXPECT_FALSE(ImGui::GetIO().KeyCtrl);
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_A));
+    EXPECT_TRUE(host.ProcessedInputEvents().empty());
+    ASSERT_TRUE(host.AbortFrame(std::move(resumed).Unwrap()).IsOk());
+    ASSERT_TRUE(host.ShutdownAfterDrain(engine).IsOk());
+}

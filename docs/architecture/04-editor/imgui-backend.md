@@ -57,8 +57,13 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 占用，通过 `ProcessedInputEvents()` 返回不含 ImGui 类型的回执；业务动作和 Pane 焦点均由产品管理。
 
 指针按下/释放、窗口焦点与非文本快捷键形成输入边界；原生文本初始化或焦点激活未完成时继续等待，
-普通连续文本不强制逐字符分帧。队列尚有输入时不轮询当前 OS 指针覆盖历史事件位置。关闭、最小化、
-abort、discard 或 runtime 重建会取消尚未处理的输入并释放残留 native 按键；不得在恢复后重放。
+普通连续文本不强制逐字符分帧。已消费的普通边界下一帧即可继续，不固定插入空帧。
+产品请求的控件尚未绘制时可返回 `Deferred`，原批次保留序号退回队首；原生焦点激活完成后再继续。
+队列尚有输入时只跳过实时坐标发布，光标样式仍逐帧维护。`ProcessPointerEvent` 在原始事件到达时
+维护按钮来源和原生捕获，不受业务批次等待限制；按下/释放处理不能与排队坐标一起延后。
+`CancelInput` 统一清除来源队列、native 键盘/鼠标、active item、拖窗状态与原生捕获。
+prepare / end 失败、abort、discard 和交互式缩放冻结入口执行完整取消，恢复后不重放旧 Down。
+关闭、最小化或失焦按真实 WindowId 取消其来源及捕获，不清除其他窗口正在处理的输入。
 `BeginFrame` 的同步 `InputEventHandler` 在前一批次完成后、native 投递前调用，携带当前 popup
 占用和真实主窗口焦点。产品可将导航键标记为 `Handled`：它不进入 native IO，仍按来源顺序发布
 `productConsumed` 回执，避免再生成业务动作。指针保留 native 投递以支持图像交互与作用域观察。
@@ -135,8 +140,8 @@ Disabled。
 绝对桌面鼠标、hovered viewport、跨窗口 capture、focus、cursor、per-window DPI、monitor snapshot 和
 IME 都按 typed `WindowId` 路由。`ImGuiPlatformViewportId` 仅作为 process-local opaque query key，查询只返回
 primary/auxiliary、logical extent、DPI、active/focused 和 `WindowId`，不暴露 `ImGuiID` 或 native handle。
-Required 路径在 queued event 处理完成后、`ImGui::NewFrame()` 前重新采样
-物理 desktop pointer 与 hovered Duct window；该 snapshot 必须覆盖 capture source event 的窗口身份，且
+Required 路径只在来源队列和当前批次都为空时、`ImGui::NewFrame()` 前发布实时
+desktop pointer 与 hovered Duct window；该 snapshot 使用物理悬停身份，不能沿用 capture source 的窗口身份。且
 Win32 hit-test 忽略 `NoInputs` dragged viewport，保证 restore 后和跨窗口拖拽期间 docking target 仍由鼠标
 实际下方 viewport 决定。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；当前
 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。

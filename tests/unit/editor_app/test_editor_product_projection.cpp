@@ -178,11 +178,17 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
     }
 
     void RunFrame(bool commit) {
-        for (auto source : nativeInput.TakeInputBatch()) {
+        const auto batch = nativeInput.TakeInputBatch();
+        for (std::size_t i = 0; i < batch.size(); ++i) {
+            auto source = batch[i];
             source.popupOpen = !GImGui->OpenPopupStack.empty();
             source.primaryWindowFocused = primaryWindowFocused;
             const auto delivery = workbench.PrepareInputEvent(engine, source);
             ASSERT_TRUE(delivery.IsOk()) << delivery.GetError().Message();
+            if (delivery.Unwrap() == imgui_backend::InputDelivery::Deferred) {
+                nativeInput.DeferInputBatch(std::span{batch}.subspan(i));
+                break;
+            }
             ASSERT_TRUE(nativeInput.SubmitEvent(source, delivery.Unwrap()).IsOk());
         }
         dgui::test::BeginNativeFrame();
@@ -449,7 +455,7 @@ TEST_F(EditorWorkbenchProductPathTest, FolderRenameTakesQueuedDeleteBeforeOtherD
     Queue(key);
     key.type = platform::EventType::KeyUp;
     Queue(key);
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 5; ++i)
         RunFrame(true);
     EXPECT_TRUE(GImGui->OpenPopupStack.empty());
     ASSERT_NE(GImGui->ActiveId, 0U);
@@ -503,7 +509,9 @@ TEST_F(EditorWorkbenchProductPathTest, NavigationMovesCameraAndKeepsTheKeyReleas
     const auto before = CameraPosition();
     Navigate(true);
     Key(platform::KeyCode::W, true);
-    SettleInput();
+    RunFrame(true);
+    EXPECT_EQ(CameraPosition(), before);
+    RunFrame(true);
     EXPECT_NE(CameraPosition(), before);
     EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_W));
 
@@ -548,6 +556,26 @@ TEST_F(EditorWorkbenchProductPathTest, FocusLossStopsNavigationBeforeQueuedInput
     nativeInput.QueueEvent(focus);
     Navigate(true);
     SettleInput();
+    EXPECT_EQ(CameraPosition(), stopped);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, ResizeBeginStopsNavigationBeforeAnotherUiFrame) {
+    RunFrame(true);
+    Navigate(true);
+    Key(platform::KeyCode::W, true);
+    RunFrame(true);
+    RunFrame(true);
+    const auto stopped = CameraPosition();
+    platform::Event resize;
+    resize.type = platform::EventType::WindowInteractiveResizeBegin;
+    resize.windowId = window->Id();
+    ASSERT_TRUE(workbench.HandleEvent(engine, resize).IsOk());
+    RunFrame(true);
+    EXPECT_EQ(CameraPosition(), stopped);
+    // A later navigation gesture must not inherit W, even if its physical Up was filtered.
+    Navigate(true);
+    RunFrame(true);
+    RunFrame(true);
     EXPECT_EQ(CameraPosition(), stopped);
 }
 
