@@ -5,9 +5,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 TEST(NativeDialog, FilterStorageOwnsStringsAfterSourceIsDestroyed) {
@@ -142,17 +145,132 @@ TEST(NativeDialog, BackendOperationErrorPollReturnsExplicitError) {
 
 TEST(NativeDialog, BackendOperationRejectsDoubleCompletion) {
     auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
-    duct::platform::detail::NativeDialogBackendResult backend;
-    backend.state = duct::platform::detail::NativeDialogBackendState::Cancelled;
+    duct::platform::detail::NativeDialogBackendResult cancelled;
+    cancelled.state = duct::platform::detail::NativeDialogBackendState::Cancelled;
 
     auto first =
-        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, cancelled);
+
+    duct::platform::detail::NativeDialogBackendResult overwrite;
+    overwrite.state = duct::platform::detail::NativeDialogBackendState::Selected;
+    overwrite.path = std::filesystem::path("C:/Duct/Overwrite.ductscene");
     auto second =
-        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend);
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, overwrite);
 
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
     ASSERT_TRUE(second.IsErr());
     EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto result = operation.Poll();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
+    EXPECT_FALSE(result.Unwrap().path.has_value());
+}
+
+TEST(NativeDialog, RepeatedPollAfterCompletionIsIdempotent) {
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Selected;
+    backend.path = std::filesystem::path("C:/Duct/Idempotent.ductscene");
+    ASSERT_TRUE(
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend)
+            .IsOk());
+
+    auto first = operation.Poll();
+    auto second = operation.Poll();
+
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    EXPECT_EQ(first.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
+    EXPECT_EQ(second.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
+    ASSERT_TRUE(first.Unwrap().path.has_value());
+    ASSERT_TRUE(second.Unwrap().path.has_value());
+    EXPECT_EQ(first.Unwrap().path->generic_string(), second.Unwrap().path->generic_string());
+}
+
+TEST(NativeDialog, RepeatedPollAfterFailureReturnsSameError) {
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    duct::platform::detail::NativeDialogBackendResult backend;
+    backend.state = duct::platform::detail::NativeDialogBackendState::Error;
+    backend.message = "backend callback failed";
+    ASSERT_TRUE(
+        duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(operation, backend)
+            .IsOk());
+
+    auto first = operation.Poll();
+    auto second = operation.Poll();
+
+    ASSERT_TRUE(first.IsErr());
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_EQ(first.GetError().Code(), second.GetError().Code());
+    EXPECT_EQ(first.GetError().Message(), second.GetError().Message());
+}
+
+TEST(NativeDialog, CompletionFromAnotherThreadIsVisibleToOwnerThreadPoll) {
+    auto operation = duct::platform::detail::NativeDialogBackendAccess::CreatePendingOperation();
+    std::atomic<bool> published = false;
+    std::thread publisher([&operation, &published] {
+        duct::platform::detail::NativeDialogBackendResult backend;
+        backend.state = duct::platform::detail::NativeDialogBackendState::Selected;
+        backend.path = std::filesystem::path("C:/Duct/Async.ductscene");
+        auto completed = duct::platform::detail::NativeDialogBackendAccess::CompleteOperation(
+            operation, backend);
+        published = completed.IsOk();
+    });
+
+    duct::platform::NativeDialogOperationResult observed;
+    bool observedOk = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+        auto polled = operation.Poll();
+        if (polled.IsErr()) {
+            break;
+        }
+        observed = polled.Unwrap();
+        observedOk = true;
+        if (observed.status == duct::platform::NativeDialogOperationStatus::Completed) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    publisher.join();
+
+    ASSERT_TRUE(published.load());
+    ASSERT_TRUE(observedOk);
+    EXPECT_EQ(observed.status, duct::platform::NativeDialogOperationStatus::Completed);
+    ASSERT_TRUE(observed.path.has_value());
+    EXPECT_EQ(observed.path->generic_string(), "C:/Duct/Async.ductscene");
+}
+
+TEST(NativeDialog, CompletionAfterOperationIsDestroyedKeepsStateAlive) {
+    auto state = duct::platform::detail::NativeDialogBackendAccess::CreatePendingState();
+    {
+        auto operation = duct::platform::detail::NativeDialogBackendAccess::CreateOperation(state);
+        ASSERT_TRUE(operation.IsValid());
+        auto pending = operation.Poll();
+        ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
+        EXPECT_EQ(pending.Unwrap().status, duct::platform::NativeDialogOperationStatus::Pending);
+    }
+
+    duct::platform::detail::NativeDialogBackendResult selected;
+    selected.state = duct::platform::detail::NativeDialogBackendState::Selected;
+    selected.path = std::filesystem::path("C:/Duct/Late.ductscene");
+    auto first = duct::platform::detail::NativeDialogBackendAccess::CompleteState(state, selected);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+
+    duct::platform::detail::NativeDialogBackendResult late;
+    late.state = duct::platform::detail::NativeDialogBackendState::Error;
+    late.message = "late callback";
+    auto second = duct::platform::detail::NativeDialogBackendAccess::CompleteState(state, late);
+    ASSERT_TRUE(second.IsErr());
+    EXPECT_EQ(second.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    auto revived = duct::platform::detail::NativeDialogBackendAccess::CreateOperation(state);
+    auto result = revived.Poll();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().status, duct::platform::NativeDialogOperationStatus::Completed);
+    ASSERT_TRUE(result.Unwrap().path.has_value());
+    EXPECT_EQ(result.Unwrap().path->generic_string(), "C:/Duct/Late.ductscene");
 }
 
 TEST(NativeDialog, OpenFileRequiresOwnerWindow) {

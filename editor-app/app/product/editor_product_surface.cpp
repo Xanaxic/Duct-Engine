@@ -1393,6 +1393,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                          .geometry = workspaceGeometry,
                                          .roots = primaryRoots,
                                          .frame = *desc.dguiFrame,
+                                         .input = input,
                                          .feedback = impl_->workspaceSession->Feedback(),
                                          .host = workspace::HostId::Primary(),
                                          .pointerHost = pointerHost,

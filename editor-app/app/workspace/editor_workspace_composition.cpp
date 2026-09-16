@@ -50,11 +50,6 @@ constexpr float kBottomStripControlIconCanvas = 16.0F;
     };
 }
 
-[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
-    return point.x >= rect.min.x && point.x <= rect.max.x && point.y >= rect.min.y &&
-           point.y <= rect.max.y;
-}
-
 [[nodiscard]] auto IsFiniteNonEmptyRect(const LogicalRect& rect) noexcept -> bool {
     return dgui::IsFiniteNonEmptyRect(ToDguiRect(rect));
 }
@@ -209,7 +204,7 @@ struct ResolvedPaneTab {
         .max = {.x = groupRect.x + groupRect.width, .y = groupRect.y + tabHeight},
     };
     const bool pointerOverDestinationTabStrip =
-        ContainsPoint(stripRect, context.input.pointerPosition);
+        dgui::ContainsPoint(stripRect, context.input.pointerPosition);
     const bool insertDestination =
         destinationPaneGroup.has_value() && *destinationPaneGroup == nodeId;
     const SceneDockTarget tabTarget{SceneDockPaneTarget{
@@ -1098,7 +1093,6 @@ auto ComposeFrame(const FrameDesc& desc) -> Result<FrameResult> {
                                         "Workspace composition requires an active UI theme",
                                         ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.frame.Context()));
     DUCT_TRY_ASSIGN(auto workspaceBackdrop,
                     dguiContext.ResolveColor(ui_theme::ColorRole::SurfaceCanvas));
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(desc.frame));
@@ -1110,7 +1104,7 @@ auto ComposeFrame(const FrameDesc& desc) -> Result<FrameResult> {
         .canvas = canvas,
         .foregroundCanvas = foregroundCanvas,
         .dguiContext = dguiContext,
-        .input = input,
+        .input = desc.input,
         .result = result,
         .workspaceBackdrop = workspaceBackdrop,
     };

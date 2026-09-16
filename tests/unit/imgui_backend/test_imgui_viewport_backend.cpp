@@ -1447,6 +1447,43 @@ TEST(ImGuiViewportBackend, ResizeFailureQueuesTypedFaultAndClosesOnlyAuxiliary) 
     platformIo.Platform_DestroyWindow(&auxiliary);
 }
 
+TEST(ImGuiViewportBackend, RendererResizeNotifiesPresentationTargetExtentInFramebufferPixels) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    ImGuiPlatformIO& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0x1A71U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    platformIo.Renderer_CreateWindow(&auxiliary);
+    platformIo.Platform_ShowWindow(&auxiliary);
+    auto targets = harness.viewports.CollectPresentationTargets();
+    ASSERT_TRUE(targets.IsOk()) << targets.GetError().Message();
+    ASSERT_EQ(targets.Unwrap().size(), 1U);
+    const auto target = targets.Unwrap().front();
+
+    // Renderer_SetWindowSize receives ImGui logical units; the swapchain extent is framebuffer
+    // pixels, so the notification must apply the viewport framebuffer scale.
+    auxiliary.FramebufferScale = ImVec2(1.5F, 2.0F);
+    platformIo.Renderer_SetWindowSize(&auxiliary, ImVec2(320.0F, 160.0F));
+
+    auto info = harness.device.GetPresentationTargetInfo(target);
+    ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
+    EXPECT_EQ(info.Unwrap().width, 480U);
+    EXPECT_EQ(info.Unwrap().height, 320U);
+
+    platformIo.Renderer_DestroyWindow(&auxiliary);
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
 TEST(ImGuiViewportBackend, TargetCreateFailureRollsBackHiddenAuxiliaryAndQueuesTypedFault) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);

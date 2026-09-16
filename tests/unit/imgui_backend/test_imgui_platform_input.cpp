@@ -11,6 +11,7 @@
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 
 #include "engine/platform/event.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 
 #include <imgui.h>
@@ -327,6 +328,43 @@ TEST(ImGuiPlatformInput, DesktopImeRectClampsLineHeightToOneLogicalPixel) {
     EXPECT_EQ(rect.y, 20);
     EXPECT_EQ(rect.w, 1);
     EXPECT_EQ(rect.h, 1);
+}
+
+TEST(ImGuiPlatformInput, ShutdownDisablesTextInputLeftActiveByTheLastFrame) {
+    auto platformResult = duct::platform::Platform::Create(
+        duct::platform::InitDesc{.appName = "ImGui Platform Input Test"});
+    ASSERT_TRUE(platformResult.IsOk()) << platformResult.GetError().Message();
+    auto platform = std::move(platformResult).Unwrap();
+    auto windowResult = platform.CreateWindow(duct::platform::WindowDesc{
+        .title = "ImGui Platform Input Text Input",
+        .width = 320,
+        .height = 240,
+        .surfaceIntent = duct::platform::WindowSurfaceIntent::NativeHandleOnly,
+        .initialVisibility = duct::platform::WindowInitialVisibility::Deferred,
+    });
+    ASSERT_TRUE(windowResult.IsOk()) << windowResult.GetError().Message();
+    auto window = std::move(windowResult).Unwrap();
+
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    ImGuiIO& io = ImGui::GetIO();
+
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+
+    // A frame can enable native text input and then the generation is torn down (DPI rebuild or
+    // shutdown) before another UpdateImeState reconciles it. Shutdown owns that cleanup.
+    io.WantTextInput = true;
+    ASSERT_TRUE(input.UpdateImeState(window).IsOk());
+    ASSERT_TRUE(window.IsTextInputEnabled().IsOk());
+    EXPECT_TRUE(window.IsTextInputEnabled().Unwrap());
+
+    input.Shutdown();
+    ASSERT_TRUE(window.IsTextInputEnabled().IsOk());
+    EXPECT_FALSE(window.IsTextInputEnabled().Unwrap());
+
+    owner.Destroy();
 }
 
 } // namespace

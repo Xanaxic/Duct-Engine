@@ -32,7 +32,7 @@ constexpr auto Window(std::uint32_t index) -> duct::platform::WindowId {
 }
 
 constexpr auto kNavigationButton =
-    static_cast<std::uint8_t>(ViewportInputRouter::kNavigationButton);
+    static_cast<std::uint8_t>(duct::editor_framework::kViewportNavigationButton);
 
 auto MouseButtonEvent(duct::platform::EventType type, duct::platform::WindowId window,
                       std::uint8_t button) -> duct::platform::Event {
@@ -314,6 +314,41 @@ TEST(EditorViewportInputRouter, FocusLossClearsOutstandingEngineOwnership) {
     focusLost.windowId = Window(1);
     focusLost.data.windowFocus.gained = false;
     router.ObserveLifecycleEvent(focusLost);
+
+    auto release = router.Observe(
+        KeyEvent(duct::platform::EventType::KeyUp, Window(1), duct::platform::KeyCode::W),
+        OverPanel());
+    ASSERT_TRUE(release.IsOk()) << release.GetError().Message();
+    EXPECT_EQ(release.Unwrap().route, ViewportInputRoute::Editor);
+}
+
+TEST(EditorViewportInputRouter, MinimizingTheCapturedWindowEndsTheGestureWithoutAFocusEvent) {
+    ViewportInputRouter router;
+    ASSERT_TRUE(router
+                    .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
+                                              kNavigationButton),
+                             OverViewport())
+                    .IsOk());
+    ASSERT_TRUE(router
+                    .Observe(KeyEvent(duct::platform::EventType::KeyDown, Window(1),
+                                      duct::platform::KeyCode::W),
+                             OverPanel())
+                    .IsOk());
+
+    // Minimizing an unrelated window must not disturb the gesture.
+    duct::platform::Event otherMinimized;
+    otherMinimized.type = duct::platform::EventType::WindowMinimized;
+    otherMinimized.windowId = Window(2);
+    router.ObserveLifecycleEvent(otherMinimized);
+    EXPECT_TRUE(router.IsCaptured());
+
+    duct::platform::Event minimized;
+    minimized.type = duct::platform::EventType::WindowMinimized;
+    minimized.windowId = Window(1);
+    router.ObserveLifecycleEvent(minimized);
+
+    EXPECT_FALSE(router.IsCaptured());
+    EXPECT_EQ(router.DesiredPointerMode(), ViewportPointerMode::Absolute);
 
     auto release = router.Observe(
         KeyEvent(duct::platform::EventType::KeyUp, Window(1), duct::platform::KeyCode::W),

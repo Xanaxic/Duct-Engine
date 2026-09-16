@@ -7,11 +7,17 @@
 // Stable names follow the "duct.action.*" convention.
 
 #include "engine/core/error/result.h"
+#include "engine/platform/input.h"
 
 namespace duct::editor_framework {
 
 class ActionRegistry;
 class BindingRegistry;
+
+/// The mouse button that starts viewport navigation, matching the
+/// "duct.action.viewport.navigate" binding and the RMB-gated fly-camera chords. The viewport input
+/// router consumes this as the single source for its gesture button.
+inline constexpr platform::MouseButton kViewportNavigationButton = platform::MouseButton::Right;
 
 /// Register all built-in actions into actions, then bind their default chords
 /// into bindings. Returns Err on duplicate names or unknown action references.

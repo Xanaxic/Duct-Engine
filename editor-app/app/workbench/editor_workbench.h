@@ -134,6 +134,10 @@ class Workbench {
 
     void Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy policy) noexcept;
 
+    /// Writes the capture gate for the current frame. The render path resolves it exactly once,
+    /// after ImGui's NewFrame; event handling only reads the most recent resolution. A same-frame
+    /// click that focuses a text field therefore takes effect at the next frame's resolution, not
+    /// inside the event drain that carried it.
     void SetInputCaptureState(InputCaptureState state) noexcept;
 
     [[nodiscard]] auto Services() -> Result<editor_framework::Services>;

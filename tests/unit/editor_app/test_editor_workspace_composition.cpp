@@ -5,6 +5,7 @@
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "editor_workspace_test_fixture.h"
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -191,6 +192,12 @@ struct CompositionUiFixture {
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
+    auto inputResult = dgui::QueryInputState(frame.Context());
+    if (inputResult.IsErr()) {
+        return Result<::duct::editor::workspace::FrameResult>::Err(
+            std::move(inputResult).TakeError());
+    }
+    const dgui::InputState input = std::move(inputResult).Unwrap();
     const auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
     auto composed = ::duct::editor::workspace::ComposeFrame({
         .paneRegistry = registry,
@@ -198,6 +205,7 @@ struct CompositionUiFixture {
         .geometry = geometry,
         .roots = roots,
         .frame = frame,
+        .input = input,
         .feedback = session.Feedback(),
         .revision = session.Revision(),
         .geometryGeneration = 7U,
@@ -726,20 +734,50 @@ TEST(EditorWorkspaceComposition, TabDragOverDestinationStripEmitsTargetedMoveInt
     }
     dgui::test::QueueMousePosition(stripPointer.x, stripPointer.y);
     dgui::test::QueuePrimaryMouseButton(true);
-    dgui::test::ImGuiWindowScope window("tab drag over destination strip", 1100.0F, 760.0F);
+    {
+        dgui::test::ImGuiWindowScope window("tab drag over destination strip", 1100.0F, 760.0F);
 
-    const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
+        const auto composed = DrawComposition(session, registry, geometry, runtime, ui);
 
-    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
-    const auto move = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
-        return std::holds_alternative<::duct::editor::workspace::MovePaneTabIntent>(intent);
-    });
-    ASSERT_NE(move, composed.Unwrap().intents.end());
-    const auto& intent = std::get<::duct::editor::workspace::MovePaneTabIntent>(*move);
-    EXPECT_EQ(intent.destinationPaneGroup, destinationGroup);
-    ASSERT_TRUE(intent.destinationIndex.has_value());
-    EXPECT_LE(*intent.destinationIndex, 1U);
-    EXPECT_EQ(intent.acceptedRevision, session.Revision());
+        ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+        const auto move = std::ranges::find_if(composed.Unwrap().intents, [](const auto& intent) {
+            return std::holds_alternative<::duct::editor::workspace::MovePaneTabIntent>(intent);
+        });
+        ASSERT_NE(move, composed.Unwrap().intents.end());
+        const auto& intent = std::get<::duct::editor::workspace::MovePaneTabIntent>(*move);
+        EXPECT_EQ(intent.destinationPaneGroup, destinationGroup);
+        ASSERT_TRUE(intent.destinationIndex.has_value());
+        EXPECT_LE(*intent.destinationIndex, 1U);
+        EXPECT_EQ(intent.acceptedRevision, session.Revision());
+    }
+
+    // The destination Tab-strip rect is half-open: a pointer exactly on its max edge is outside
+    // the drop target, so the hit above is a deliberate normalization rather than a closed rect.
+    // The retained move must then carry no destination.
+    const auto edgePointer = ::duct::editor::workspace::LogicalPoint{
+        .x = destinationRect.x + destinationRect.width, .y = stripPointer.y};
+    dgui::test::QueueMousePosition(edgePointer.x, edgePointer.y);
+    {
+        dgui::test::ImGuiWindowScope edgeWarmup("tab drag max edge warm up", 1100.0F, 760.0F);
+        ASSERT_TRUE(DrawComposition(session, registry, geometry, runtime, ui).IsOk());
+    }
+    dgui::test::QueueMousePosition(edgePointer.x, edgePointer.y);
+    dgui::test::QueuePrimaryMouseButton(true);
+    {
+        dgui::test::ImGuiWindowScope edgeWindow("tab drag over destination strip max edge", 1100.0F,
+                                                760.0F);
+
+        const auto edgeComposed = DrawComposition(session, registry, geometry, runtime, ui);
+
+        ASSERT_TRUE(edgeComposed.IsOk()) << edgeComposed.GetError().Message();
+        const bool targetedAtMaxEdge =
+            std::ranges::any_of(edgeComposed.Unwrap().intents, [&](const auto& edgeIntent) {
+                const auto* edgeMove =
+                    std::get_if<::duct::editor::workspace::MovePaneTabIntent>(&edgeIntent);
+                return edgeMove != nullptr && edgeMove->destinationPaneGroup == destinationGroup;
+            });
+        EXPECT_FALSE(targetedAtMaxEdge) << "Tab-strip drop hit must exclude the max edge";
+    }
 }
 
 [[nodiscard]] auto BuildGroupDragWorkspace() -> ::duct::editor::workspace::AcceptedState {

@@ -12,6 +12,7 @@
 
 namespace duct::dgui {
 class Frame;
+struct InputState;
 } // namespace duct::dgui
 
 namespace duct::editor::workspace {
@@ -22,6 +23,9 @@ struct FrameDesc {
     const Geometry& geometry;
     std::span<const NodeId> roots;
     dgui::Frame& frame;
+    /// Frame-resolved UI input snapshot. The composite root resolves it once per frame so every
+    /// composed host (primary and floating) consumes the same state.
+    const dgui::InputState& input;
     FeedbackView feedback;
     HostId host = HostId::Primary();
     HostId pointerHost = HostId::Primary();

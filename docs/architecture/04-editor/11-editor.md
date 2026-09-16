@@ -142,8 +142,9 @@ button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有�
   导航捕获期间只激活 `{Viewport}`，因此工具 chord 不会切换工具，Escape 由 Viewport cancel binding
   结束捕获。`InputContext::Gizmo` 留给以后的 gizmo 局部 chord，idle / 焦点链不再注入它。
   导航捕获期间 router 覆盖
-  `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭与
-  进程退出会清空完整 routing state；pane 消失或帧 abort 只结束手势，保留已归引擎的控制键直到匹配
+  `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭、
+  窗口最小化与进程退出会清空完整 routing state（最小化的窗口不再投递匹配 Up，不依赖平台同时发
+  焦点事件）；pane 消失或帧 abort 只结束手势，保留已归引擎的控制键直到匹配
   Up；teardown 清空全部状态。
 - `duct.action.interaction.cancel` 是唯一不映射 document command 的 Trigger：Workbench 按 dirty
   modal、RMB navigation、Workspace gesture、Scene interaction、Create tool、idle 的优先级处理。

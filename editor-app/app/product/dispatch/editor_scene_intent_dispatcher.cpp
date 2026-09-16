@@ -29,12 +29,6 @@ namespace {
                                           ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto Contains(const dgui::Rect& rect,
-                            const platform::DesktopLogicalPosition& point) noexcept -> bool {
-    return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x &&
-           point.y < rect.max.y;
-}
-
 [[nodiscard]] auto PointerDesktopPosition(const platform::Event& event)
     -> const platform::DesktopLogicalPosition* {
     switch (event.type) {
@@ -132,7 +126,9 @@ auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
     case platform::EventType::MouseWheel: {
         const auto* position = PointerDesktopPosition(event);
         const bool targeted =
-            position != nullptr ? Contains(geometry.imageRect, *position) : geometry.imageHovered;
+            position != nullptr
+                ? dgui::ContainsPoint(geometry.imageRect, {.x = position->x, .y = position->y})
+                : geometry.imageHovered;
         return Result<SceneViewportEventTarget>::Ok(targeted ? SceneViewportEventTarget::Pointer
                                                              : SceneViewportEventTarget::None);
     }

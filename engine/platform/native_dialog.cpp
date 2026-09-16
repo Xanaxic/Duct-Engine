@@ -74,6 +74,19 @@ struct NativeDialogCallbackState {
     std::shared_ptr<NativeDialogOperation::State> operationState;
 };
 
+// Single publication point for the SDL callback and the backend test seam. The first completion
+// wins; later attempts report false and never overwrite the stored result.
+[[nodiscard]] auto PublishCompletion(NativeDialogOperation::State& state,
+                                     detail::NativeDialogBackendResult result) -> bool {
+    std::lock_guard lock(state.mutex);
+    if (state.done) {
+        return false;
+    }
+    state.result = std::move(result);
+    state.done = true;
+    return true;
+}
+
 [[nodiscard]] auto SdlErrorMessage(std::string prefix) -> std::string {
     const char* sdlError = SDL_GetError();
     if (sdlError == nullptr || sdlError[0] == '\0') {
@@ -89,7 +102,6 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         return;
     }
 
-    auto& state = *callbackState->operationState;
     detail::NativeDialogBackendResult result;
     if (filelist == nullptr) {
         result.state = detail::NativeDialogBackendState::Error;
@@ -107,11 +119,8 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         }
     }
 
-    {
-        std::lock_guard lock(state.mutex);
-        state.result = std::move(result);
-        state.done = true;
-    }
+    // A late or duplicate callback must not overwrite the first published completion.
+    (void)PublishCompletion(*callbackState->operationState, std::move(result));
 }
 
 [[nodiscard]] auto ValidateFilters(const std::vector<NativeDialogFilter>& filters) -> Result<void> {
@@ -194,25 +203,29 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ShowFileDialog(SDL_FileDialogType type, const NativeFileDialogDesc& desc)
+template <typename Desc>
+[[nodiscard]] auto LaunchDialog(SDL_FileDialogType type, const Desc& desc,
+                                std::vector<NativeDialogFilter> filters)
     -> Result<NativeDialogOperation> {
     if (desc.owner == nullptr) {
-        return Result<NativeDialogOperation>::Err(ErrorCode::InvalidData,
-                                                  "Native file dialog requires an owner window",
-                                                  duct::ErrorSubsystem::Platform);
+        return Result<NativeDialogOperation>::Err(
+            ErrorCode::InvalidData,
+            type == SDL_FILEDIALOG_OPENFOLDER ? "Native folder dialog requires an owner window"
+                                              : "Native file dialog requires an owner window",
+            duct::ErrorSubsystem::Platform);
     }
-    DUCT_TRY(ValidateFilters(desc.filters));
+    DUCT_TRY(ValidateFilters(filters));
     auto nativeHandle = desc.owner->GetNativeHandle();
     if (nativeHandle.IsErr()) {
         return Result<NativeDialogOperation>::Err(std::move(nativeHandle).TakeError());
     }
-
-    auto state = std::make_shared<NativeDialogOperation::State>(desc.filters);
-
     auto initialLocation = BuildInitialLocation(desc);
     if (initialLocation.IsErr()) {
         return Result<NativeDialogOperation>::Err(std::move(initialLocation).TakeError());
     }
+
+    auto state = std::make_shared<NativeDialogOperation::State>(std::move(filters));
+
     state->properties = SDL_CreateProperties();
     if (state->properties == 0) {
         return Result<NativeDialogOperation>::Err(ErrorCode::PlatformFailure,
@@ -258,51 +271,14 @@ void SDLCALL DialogCallback(void* userdata, const char* const* filelist, int /*f
         detail::NativeDialogBackendAccess::CreateOperation(std::move(state)));
 }
 
+[[nodiscard]] auto ShowFileDialog(SDL_FileDialogType type, const NativeFileDialogDesc& desc)
+    -> Result<NativeDialogOperation> {
+    return LaunchDialog(type, desc, desc.filters);
+}
+
 [[nodiscard]] auto ShowFolderDialog(const NativeFolderDialogDesc& desc)
     -> Result<NativeDialogOperation> {
-    if (desc.owner == nullptr) {
-        return Result<NativeDialogOperation>::Err(ErrorCode::InvalidData,
-                                                  "Native folder dialog requires an owner window",
-                                                  duct::ErrorSubsystem::Platform);
-    }
-    auto nativeHandle = desc.owner->GetNativeHandle();
-    if (nativeHandle.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(nativeHandle).TakeError());
-    }
-
-    auto initialLocation = BuildInitialLocation(desc);
-    if (initialLocation.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(initialLocation).TakeError());
-    }
-    auto state = std::make_shared<NativeDialogOperation::State>();
-    state->properties = SDL_CreateProperties();
-    if (state->properties == 0) {
-        return Result<NativeDialogOperation>::Err(ErrorCode::PlatformFailure,
-                                                  SdlErrorMessage("SDL_CreateProperties failed"),
-                                                  duct::ErrorSubsystem::Platform);
-    }
-
-    if (auto set = SetPointerProperty(state->properties, SDL_PROP_FILE_DIALOG_WINDOW_POINTER,
-                                      static_cast<SDL_Window*>(nativeHandle.Unwrap()));
-        set.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
-    }
-    if (auto set = SetStringPropertyIfPresent(
-            state->properties, SDL_PROP_FILE_DIALOG_LOCATION_STRING, initialLocation.Unwrap());
-        set.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
-    }
-    if (auto set = SetStringPropertyIfPresent(state->properties, SDL_PROP_FILE_DIALOG_TITLE_STRING,
-                                              desc.title);
-        set.IsErr()) {
-        return Result<NativeDialogOperation>::Err(std::move(set).TakeError());
-    }
-
-    auto* callbackState = new NativeDialogCallbackState{.operationState = state};
-    SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, DialogCallback, callbackState,
-                                     state->properties);
-    return Result<NativeDialogOperation>::Ok(
-        detail::NativeDialogBackendAccess::CreateOperation(std::move(state)));
+    return LaunchDialog(SDL_FILEDIALOG_OPENFOLDER, desc, {});
 }
 
 [[nodiscard]] auto WaitForDialog(NativeDialogOperation operation)
@@ -333,6 +309,11 @@ auto detail::NativeDialogBackendAccess::CreatePendingOperation() -> NativeDialog
     return NativeDialogOperation(std::make_shared<NativeDialogOperation::State>());
 }
 
+auto detail::NativeDialogBackendAccess::CreatePendingState()
+    -> std::shared_ptr<NativeDialogOperation::State> {
+    return std::make_shared<NativeDialogOperation::State>();
+}
+
 auto detail::NativeDialogBackendAccess::CompleteOperation(const NativeDialogOperation& operation,
                                                           NativeDialogBackendResult result)
     -> Result<void> {
@@ -341,15 +322,22 @@ auto detail::NativeDialogBackendAccess::CompleteOperation(const NativeDialogOper
                                  "Native dialog backend operation is invalid",
                                  duct::ErrorSubsystem::Platform);
     }
+    return CompleteState(operation.state_, std::move(result));
+}
 
-    std::lock_guard lock(operation.state_->mutex);
-    if (operation.state_->done) {
+auto detail::NativeDialogBackendAccess::CompleteState(
+    std::shared_ptr<NativeDialogOperation::State> state, NativeDialogBackendResult result)
+    -> Result<void> {
+    if (!state) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Native dialog backend operation is invalid",
+                                 duct::ErrorSubsystem::Platform);
+    }
+    if (!PublishCompletion(*state, std::move(result))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Native dialog backend operation is already completed",
                                  duct::ErrorSubsystem::Platform);
     }
-    operation.state_->result = std::move(result);
-    operation.state_->done = true;
     return Result<void>::Ok();
 }
 

@@ -915,9 +915,14 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     bool workbenchFrameActive = false;
     const bool drawingErrorPresentation = impl_->pendingUiFrameErrorBanner.has_value();
 
+    // An error presentation frame skips the semantic frame and with it the gate resolution below:
+    // the workbench keeps the capture gate resolved by the last semantic frame, not refreshed by
+    // the error frame.
     auto semanticResult = drawingErrorPresentation
                               ? impl_->DrawUiFrameErrorPresentation(*engine.window, uiSession)
                               : [&]() -> Result<void> {
+        // Single write point for the workbench capture gate: resolved after ImGui's NewFrame so
+        // every event of this frame observes the same state. The event path never rewrites it.
         auto captureState = impl_->uiHost->InputCaptureState();
         if (captureState.IsErr()) {
             return Result<void>::Err(std::move(captureState).TakeError());
@@ -1848,11 +1853,9 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         break;
     }
 
-    impl_->workbench->SetInputCaptureState(InputCaptureState{
-        .imguiInitialized = eventResult.Unwrap().initialized,
-        .wantCaptureKeyboard = eventResult.Unwrap().capture.wantCaptureKeyboard,
-        .wantTextInput = eventResult.Unwrap().capture.wantTextInput,
-    });
+    // Capture flags stay read-only here: they were resolved once after ImGui's NewFrame (Tick).
+    // A same-frame click that focuses a text field therefore reaches the workbench with the
+    // previous frame's gate and only changes it at the next frame's resolution.
     if (eventResult.Unwrap().interactionFrozen) {
         return Result<ER>::Ok(ER::Consumed);
     }

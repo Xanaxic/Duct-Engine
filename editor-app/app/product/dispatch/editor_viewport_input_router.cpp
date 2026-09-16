@@ -1,6 +1,7 @@
 #include "editor-app/app/product/dispatch/editor_viewport_input_router.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include <algorithm>
 
@@ -9,7 +10,7 @@ namespace duct::editor {
 namespace {
 
 constexpr auto kNavigationButtonValue =
-    static_cast<std::uint8_t>(ViewportInputRouter::kNavigationButton);
+    static_cast<std::uint8_t>(editor_framework::kViewportNavigationButton);
 
 [[nodiscard]] auto IsMouseEvent(platform::EventType type) noexcept -> bool {
     switch (type) {
@@ -121,10 +122,13 @@ void ViewportInputRouter::ObserveLifecycleEvent(const platform::Event& event) no
     const bool routingWindow = event.windowId == captureWindow_ || OwnsControlsFor(event.windowId);
     if (event.type == platform::EventType::Quit ||
         (event.type == platform::EventType::WindowClose && routingWindow) ||
+        (event.type == platform::EventType::WindowMinimized && routingWindow) ||
         (event.type == platform::EventType::WindowFocus && routingWindow &&
          !event.data.windowFocus.gained)) {
-        // Application resets platform::Input on focus loss, while close and quit end the event
-        // stream. No pending release remains meaningful in any of those transitions.
+        // Quit and close end the event stream. A minimized window stops delivering input, so its
+        // gesture is over whether or not the platform also reports a focus change; the router
+        // must not rely on that co-issued event. No pending release remains meaningful in any of
+        // those transitions.
         Reset();
     }
 }

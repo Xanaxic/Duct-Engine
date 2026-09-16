@@ -36,6 +36,12 @@ auto IsFiniteNonEmptyRect(Rect rect) noexcept -> bool {
     return IsFiniteRect(rect) && rect.Width() > 0.0F && rect.Height() > 0.0F;
 }
 
+auto ContainsPoint(Rect rect, Vec2 point) noexcept -> bool {
+    return IsFiniteRect(rect) && std::isfinite(point.x) && std::isfinite(point.y) &&
+           point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y &&
+           point.y < rect.max.y;
+}
+
 auto InsetRect(Rect rect, float left, float top, float right, float bottom) noexcept -> Rect {
     return Rect{
         .min = Vec2{.x = rect.min.x + left, .y = rect.min.y + top},

@@ -143,6 +143,7 @@ struct FloatingToolWindowChromeFrame {
                                                 .geometry = frame.geometry,
                                                 .roots = floatingRoots,
                                                 .frame = frame.frame,
+                                                .input = frame.input,
                                                 .feedback = frame.workspaceSession.Feedback(),
                                                 .host = workspace::HostId::Floating(window),
                                                 .pointerHost = frame.pointerHost,

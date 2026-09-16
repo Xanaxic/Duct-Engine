@@ -431,18 +431,30 @@ Result<std::optional<std::filesystem::path>> SelectFolderDialog(const NativeFold
   parenting 留下不可绕过的产品约束。
 - SDL3 dialog 是 asynchronous callback API；产品路径必须优先使用 `Begin*Dialog()` 得到
   `NativeDialogOperation`，并在正常 frame loop 中 `Poll()`，不能用阻塞等待替代 application event routing。
+- 完成只发布一次：SDL callback 与测试 seam 走同一个发布点，首次完成后重复完成不生效，也不会覆写
+  已存结果；callback 对迟到/重复完成静默忽略，`NativeDialogBackendAccess` 的重复完成返回
+  `InvalidData`，`Poll()` 在完成后重复调用幂等（同一结果或同一 Err）。
+- SDL callback 只持有 operation `State` 的 `shared_ptr`，并只经该 State 发布完成，不捕获、不触碰
+  owner `Window` 或原生窗口。owner window 或 `NativeDialogOperation` 先销毁时，callback-held State
+  仍存活到 callback 返回；平台销毁不得提前释放该 State，也不能让迟到 callback 变成悬空访问。
+- 多请求准入是消费者合同：平台不提供全局 dialog gate 或排队，同一时刻允许存在多个 pending
+  operation；需要的产品 owner（Project Manager、DocumentController、ProjectAssets 等）各自在
+  owner 侧维护唯一 pending 槽并冻结相关交互，平台不替它们把关。
+- 正常关窗路径：持有 pending operation 的产品 owner 必须在 owner window 关闭时返回
+  `CloseDecision::Defer`，继续在 frame loop 中 poll；callback 完成后才允许请求 application quit，
+  不能让 Escape 或普通输入绕过该生命周期边界。Platform/窗口销毁不 join、不取消 pending dialog
+  （SDL3 没有取消能力），进程退出也不等待未完成的 completion，未触发的 callback State 随进程退出
+  交 OS 回收。
 - `OpenFileDialog()` / `SaveFileDialog()` / `SelectFolderDialog()` 仍保留为阻塞 wrapper，服务测试和窄
   utility 路径；它们等待期间会 pump SDL events，但不是 editor/workspace/launcher 的产品 workflow，
   产品 UI 禁止调用这些 wrapper。
 - backend completion / no-callback 测试 seam 位于 `native_dialog_backend_internal.h` 的
   `platform::detail::NativeDialogBackendAccess`，不是 `native_dialog.h` 的正式产品 API；产品代码不能手动
-  创建或完成 dialog operation。
+  创建或完成 dialog operation。seam 的 state-based completion 模拟 owner/Operation 已销毁后到达的
+  SDL callback，用于验证 callback-held State 生存期。
 - filters 会先复制到 operation-owned 字符串存储，再生成稳定的 backend pointer views；properties、
   filter views 和 callback state 均至少存活到 callback 完成。调用方 descriptor 可以在
   `Begin*Dialog()` 返回后立即销毁；editor-app 只能消费 platform API，不能直接调 SDL dialog。
-- 持有 pending operation 的产品 owner 必须在 owner window 关闭时返回 `CloseDecision::Defer`，继续在
-  frame loop 中 poll；callback 完成后才允许请求 application quit，不能让 Escape 或普通输入绕过该
-  生命周期边界。
 
 #### OS file manager reveal
 

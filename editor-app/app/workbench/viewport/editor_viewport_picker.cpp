@@ -13,6 +13,7 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include <cmath>
 #include <cstdint>
@@ -25,13 +26,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto ContainsImagePoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
-    return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(rect.min.x) &&
-           std::isfinite(rect.min.y) && std::isfinite(rect.max.x) && std::isfinite(rect.max.y) &&
-           point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y &&
-           point.y < rect.max.y;
-}
 
 [[nodiscard]] auto TransformPoint(const math::float4x4& matrix, math::float3 point) noexcept
     -> math::float3 {
@@ -164,7 +158,7 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
             "Viewport pick requires a finite image rect and inverse view-projection",
             ErrorSubsystem::Editor);
     }
-    if (!ContainsImagePoint(request.imageRect, request.pointerScreen)) {
+    if (!dgui::ContainsPoint(request.imageRect, request.pointerScreen)) {
         return Result<ViewportPickResult>::Ok({});
     }
 

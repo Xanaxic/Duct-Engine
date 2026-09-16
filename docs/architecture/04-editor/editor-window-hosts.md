@@ -186,6 +186,14 @@ Windows owned Tool Window 使用真实 Primary Window 作为 native owner：它�
 3. runtime mapping 注销，backend 安全退休原生资源；
 4. Pane 通过 Window 菜单的既有 Show 路径逐个恢复。
 
+关闭职责分三层，不藏进不透明析构链：
+
+| 阶段 | owner | 合同 |
+|------|-------|------|
+| 关闭 veto | `editor::workspace::Session` | Chrome X 由产品直接生成 `CloseFloatingWindowIntent`；native close 先到 backend，backend 对 managed host 只标记 `PlatformRequestClose`，产品下一帧转成同一 intent。Session 按 `baseRevision` 原子接受或拒绝，拒绝时保留原 topology |
+| 发起原生销毁 | DGUI host scope + ImGui/backend | Session 接受后产品停止提交该 root、host scope 消失；ImGui 在 `UpdatePlatformWindows` 对失去宿主的 viewport 调用 `Platform_DestroyWindow`，backend 在该回调内 `BeginRetirement` 并移入 retirement 账本。产品不直接销毁原生窗口 |
+| 等待 presentation retirement | backend viewport owner | target 释放得到 retirement ticket，`RetiringWindow` 轮询到 `IsPresentationTargetRetired` 才结束原生 lease；每帧 PollOnly，Shutdown 时允许 present queue drain 且必要时 WaitIdle，device lost 放弃而不伪造完成 |
+
 X 只执行完整 floating root 的关闭/隐藏。Pane 内部没有第二个系统 X。
 
 ## 9. 错误边界

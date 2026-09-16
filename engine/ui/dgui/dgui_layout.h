@@ -15,6 +15,9 @@ enum class Align : std::uint8_t {
 
 [[nodiscard]] auto IsFiniteRect(Rect rect) noexcept -> bool;
 [[nodiscard]] auto IsFiniteNonEmptyRect(Rect rect) noexcept -> bool;
+/// Half-open containment for hit tests: true only when both the rectangle and the point are
+/// finite, with min inclusive and max exclusive.
+[[nodiscard]] auto ContainsPoint(Rect rect, Vec2 point) noexcept -> bool;
 [[nodiscard]] auto InsetRect(Rect rect, float left, float top, float right, float bottom) noexcept
     -> Rect;
 [[nodiscard]] auto InsetRect(Rect rect, float horizontal, float vertical) noexcept -> Rect;

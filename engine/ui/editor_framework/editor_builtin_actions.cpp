@@ -36,7 +36,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     -> Result<void> {
     using K = ActionKind;
     using KC = platform::KeyCode;
-    using MB = platform::MouseButton;
     using CTX = InputContext;
     using F = ModifierFlag;
 
@@ -123,7 +122,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     {
         InputChord c;
         c.kind = InputTriggerKind::MouseButton;
-        c.mouseButton = MB::Right;
+        c.mouseButton = kViewportNavigationButton;
         BIND("duct.action.viewport.navigate", CTX::Viewport, c);
     }
 
@@ -133,7 +132,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.kind = InputTriggerKind::Key;
         c.key = key;
         c.hasHeldMouseButton = true;
-        c.heldMouseButton = MB::Right;
+        c.heldMouseButton = kViewportNavigationButton;
         return c;
     };
 
@@ -151,7 +150,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.key = KC::LShift;
         c.modifiers = F::None;
         c.hasHeldMouseButton = true;
-        c.heldMouseButton = MB::Right;
+        c.heldMouseButton = kViewportNavigationButton;
         BIND("duct.action.viewport.speed_boost", CTX::Viewport, c);
     }
 
@@ -161,7 +160,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.kind = InputTriggerKind::Axis;
         c.axisSource = InputAxisSource::MouseWheelY;
         c.hasHeldMouseButton = true;
-        c.heldMouseButton = MB::Right;
+        c.heldMouseButton = kViewportNavigationButton;
         BIND("duct.action.viewport.adjust_speed", CTX::Viewport, c);
     }
 

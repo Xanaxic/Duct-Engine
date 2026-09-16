@@ -107,8 +107,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   半径/线宽、非法 segment、少于三个顶点及非严格凸序列，上层 graph/preview surface 不接触
   native draw list。
 - `WithAlpha` is the unique packed-alpha helper on canvas colors. `IsFiniteRect` /
-  `IsFiniteNonEmptyRect` / `InsetRect` / `CenterInRect` / `AlignInRect` are the unique geometry
-  helpers in `dgui_layout`. `ColumnLayout` / `Column` is an ephemeral, pure-Rect vertical cursor:
+  `IsFiniteNonEmptyRect` / `ContainsPoint` / `InsetRect` / `CenterInRect` / `AlignInRect` are the
+  unique geometry helpers in `dgui_layout`; `ContainsPoint` is the half-open hit-test primitive
+  (finite rect and point, `min` inclusive `/ max` exclusive). `ColumnLayout` / `Column` is an
+  ephemeral, pure-Rect vertical cursor:
   `Column` accepts only finite, non-inverted input (zero extent is valid); `Take` accepts finite,
   non-negative heights within the remaining height, returns the top slice, and advances only on
   success; `Remaining()` returns the unsliced rect without pixel snapping. Callers must not keep

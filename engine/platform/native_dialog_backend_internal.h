@@ -50,8 +50,14 @@ class NativeDialogBackendAccess {
     [[nodiscard]] static auto CreateOperation(std::shared_ptr<NativeDialogOperation::State> state)
         -> NativeDialogOperation;
     [[nodiscard]] static auto CreatePendingOperation() -> NativeDialogOperation;
+    [[nodiscard]] static auto CreatePendingState() -> std::shared_ptr<NativeDialogOperation::State>;
     [[nodiscard]] static auto CompleteOperation(const NativeDialogOperation& operation,
                                                 NativeDialogBackendResult result) -> Result<void>;
+
+    // Models an SDL callback that fires after the operation object is gone: only the callback-held
+    // State is alive, and completion is published through it.
+    [[nodiscard]] static auto CompleteState(std::shared_ptr<NativeDialogOperation::State> state,
+                                            NativeDialogBackendResult result) -> Result<void>;
 };
 
 [[nodiscard]] auto NormalizeNativeDialogBackendResult(const NativeDialogBackendResult& backend)

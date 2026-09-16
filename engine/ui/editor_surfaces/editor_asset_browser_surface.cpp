@@ -954,11 +954,10 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         });
     }
     const auto items = CommandMenuItems(commands);
-    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
                                                 {.popupId = kFolderContextPopupId,
-                                                 .origin = input.pointerPosition,
+                                                 .origin = context.desc.input.pointerPosition,
                                                  .items = items,
                                                  .openRequested = context.openFolderContextMenu,
                                                  .interactionEnabled = interactionEnabled}));
@@ -992,11 +991,10 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         },
     };
     const auto items = CommandMenuItems(commands);
-    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
                                                 {.popupId = kContentContextPopupId,
-                                                 .origin = input.pointerPosition,
+                                                 .origin = context.desc.input.pointerPosition,
                                                  .items = items,
                                                  .openRequested = context.openContentContextMenu,
                                                  .interactionEnabled = interactionEnabled}));
@@ -1054,11 +1052,10 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         });
     }
     const auto items = CommandMenuItems(commands);
-    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context.dguiContext));
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
                                                 {.popupId = kAssetContextPopupId,
-                                                 .origin = input.pointerPosition,
+                                                 .origin = context.desc.input.pointerPosition,
                                                  .items = items,
                                                  .openRequested = context.openAssetContextMenu,
                                                  .interactionEnabled = interactionEnabled}));

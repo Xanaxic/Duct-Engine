@@ -57,16 +57,17 @@ struct ViewportInputDecision {
 /// owns it keeps that owner through its matching release, even when the navigation button was
 /// released first.
 ///
+/// Capture precedence, strongest first: the active navigation gesture, then the frame-resolved UI
+/// keyboard/text claim (ImGui capture state as of the last NewFrame), then the editor shortcut and
+/// UI arbitration path. The router owns only the first layer; it does not duplicate the other two.
+///
 /// The router only reports the pointer mode it wants; applying it is the caller's single,
 /// idempotent side effect.
 class ViewportInputRouter final {
   public:
-    /// The only button that starts a navigation gesture, matching the built-in
-    /// duct.action.viewport.navigate binding.
-    static constexpr platform::MouseButton kNavigationButton = platform::MouseButton::Right;
-
     /// Feeds the router the lifecycle events that can invalidate a gesture without a button
-    /// release: process quit, the captured window closing, and that window losing focus.
+    /// release: process quit, the captured window closing or being minimized, and that window
+    /// losing focus.
     void ObserveLifecycleEvent(const platform::Event& event) noexcept;
 
     /// Judges one mouse or keyboard event. Other event types are rejected as a programming error
@@ -79,7 +80,8 @@ class ViewportInputRouter final {
     void EndCapture() noexcept;
 
     /// Clears the gesture and all outstanding control ownership. Used only when the event stream
-    /// itself ends or is reset, such as focus loss, window close, process quit, or shutdown.
+    /// itself ends or is reset, such as focus loss, window close or minimize, process quit, or
+    /// shutdown.
     void Reset() noexcept;
 
     [[nodiscard]] auto IsCaptured() const noexcept -> bool { return captureWindow_.IsValid(); }

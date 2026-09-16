@@ -317,6 +317,11 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     if (!initialized_) {
         return;
     }
+    // Reclaim native text input before this generation's context and window detach. The last
+    // UpdateImeState may have enabled it and no later frame will reconcile it.
+    if (textInputActive_ && textInputWindow_ != nullptr) {
+        static_cast<void>(textInputWindow_->SetTextInputEnabled(false));
+    }
     ImGuiIO& io = ImGui::GetIO();
     ImGui::GetPlatformIO().Platform_SetImeDataFn = nullptr;
     io.BackendPlatformUserData = nullptr;
@@ -326,6 +331,7 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     ownsPlatformState_ = false;
     useDesktopMouseCoordinates_ = false;
     textInputActive_ = false;
+    textInputWindow_ = nullptr;
     initialized_ = false;
 }
 
@@ -466,6 +472,7 @@ auto ImGuiPlatformInput::UpdateImeState(platform::Window& window) -> Result<void
             return enableResult;
         }
         textInputActive_ = wantText;
+        textInputWindow_ = wantText ? &window : nullptr;
     }
 
     if (!wantText) {

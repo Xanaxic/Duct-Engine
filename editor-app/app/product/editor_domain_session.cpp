@@ -559,14 +559,7 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
 
     const std::string_view toolName = impl_->toolManager.ActiveToolName();
     const bool pointerInImage =
-        std::isfinite(request.input.pointerPosition.x) &&
-        std::isfinite(request.input.pointerPosition.y) && std::isfinite(request.imageRect.min.x) &&
-        std::isfinite(request.imageRect.min.y) && std::isfinite(request.imageRect.max.x) &&
-        std::isfinite(request.imageRect.max.y) &&
-        request.input.pointerPosition.x >= request.imageRect.min.x &&
-        request.input.pointerPosition.x < request.imageRect.max.x &&
-        request.input.pointerPosition.y >= request.imageRect.min.y &&
-        request.input.pointerPosition.y < request.imageRect.max.y;
+        dgui::ContainsPoint(request.imageRect, request.input.pointerPosition);
     const ViewportLmbFacts facts{
         .interactionEnabled = request.interactionEnabled,
         .gizmoUsing = request.gizmoClaim.pointerActive || impl_->sceneEdit->HasActiveInteraction(),
@@ -678,12 +671,7 @@ auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 wor
 
 auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)
     -> Result<void> {
-    if (!impl_ || !impl_->frameActive || !dgui::IsFiniteNonEmptyRect(drop.imageRect) ||
-        !std::isfinite(drop.pointerPosition.x) || !std::isfinite(drop.pointerPosition.y) ||
-        drop.pointerPosition.x < drop.imageRect.min.x ||
-        drop.pointerPosition.x >= drop.imageRect.max.x ||
-        drop.pointerPosition.y < drop.imageRect.min.y ||
-        drop.pointerPosition.y >= drop.imageRect.max.y)
+    if (!impl_ || !impl_->frameActive || !dgui::ContainsPoint(drop.imageRect, drop.pointerPosition))
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset drop is outside the active viewport",
                                  ErrorSubsystem::Editor);

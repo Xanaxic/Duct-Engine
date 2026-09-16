@@ -20,16 +20,11 @@ namespace {
     return dgui::IsFiniteRect(rect) && rect.Width() >= 0.0F && rect.Height() >= 0.0F;
 }
 
-[[nodiscard]] auto ContainsPoint(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
-    return std::isfinite(point.x) && std::isfinite(point.y) && point.x >= rect.min.x &&
-           point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y;
-}
-
 [[nodiscard]] auto ComputeActivationAllowed(const PaneDesc& desc, const dgui::Rect& imageRect,
                                             const Layout& layout) noexcept -> bool {
     if (!desc.interactionEnabled || !desc.viewportKeyboardOwned ||
         desc.texture.state != TextureState::Valid ||
-        !ContainsPoint(imageRect, desc.input.pointerPosition)) {
+        !dgui::ContainsPoint(imageRect, desc.input.pointerPosition)) {
         return false;
     }
     return !ChromeContainsPointer(layout, desc.model, desc.uiScale, desc.input.pointerPosition);
@@ -130,9 +125,9 @@ auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry> {
         .visible = true,
         // Keyboard ownership is decided by the product event path; no draw-time ImGui focus exists.
         .paneFocused = desc.viewportKeyboardOwned,
-        .paneHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
+        .paneHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
         .imageFocused = desc.viewportKeyboardOwned,
-        .imageHovered = ContainsPoint(desc.contentRect, desc.input.pointerPosition),
+        .imageHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
     return Result<PaneGeometry>::Ok(geometry);
 }

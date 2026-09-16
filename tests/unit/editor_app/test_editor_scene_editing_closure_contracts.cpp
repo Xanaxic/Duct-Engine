@@ -174,6 +174,52 @@ TEST(EditorSceneEditingClosure, TextInputBlocksToolKeysBeforePlatformInput) {
     workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
 }
 
+TEST(EditorSceneEditingClosure, CaptureGateIsInstalledAtFrameResolutionAndReadOnlyForEvents) {
+    // SetInputCaptureState is the frame-resolution writer that EditorRenderPath calls after
+    // ImGui's NewFrame. Event arbitration reads the most recent install and never writes it, so a
+    // same-frame click that focuses a text field takes effect at the next frame's resolution.
+    // This test drives the workbench writer directly; it does not run EditorRenderPath.
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{
+        .primaryWindowId = {1, 1}, .world = &world, .sceneWorld = &sceneWorld};
+    test_support::BoxResourceHarness editorBox;
+    ASSERT_TRUE(editorBox.Initialize().IsOk());
+    editorBox.Bind(engine);
+    Workbench workbench;
+    SettingsSession settings;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
+    workbench.SetInputCaptureState({.imguiInitialized = true, .wantTextInput = false});
+    WorkbenchKeyboardRenderPath path{workbench};
+
+    platform::Event click;
+    click.type = platform::EventType::MouseButtonDown;
+    click.windowId = engine.primaryWindowId;
+    click.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Left);
+    auto clickDecision = app::RouteEventDecision(click, &path, engine);
+    EXPECT_TRUE(clickDecision.consumed);
+
+    // J is not bound to a shortcut; it only stays out of platform::Input while a text gate holds.
+    const auto key = MakeKey(platform::EventType::KeyDown, platform::KeyCode::J);
+    auto before = app::RouteEventDecision(key, &path, engine);
+    EXPECT_FALSE(before.consumed);
+    EXPECT_TRUE(before.applyToInput);
+
+    // The routed click did not write the gate either: an unbound key still reaches platform::Input.
+    const auto unbound = MakeKey(platform::EventType::KeyDown, platform::KeyCode::K);
+    auto afterClick = app::RouteEventDecision(unbound, &path, engine);
+    EXPECT_FALSE(afterClick.consumed);
+    EXPECT_TRUE(afterClick.applyToInput);
+
+    // A new frame resolution is the only writer: the same key is now gated by text input.
+    workbench.SetInputCaptureState({.imguiInitialized = true, .wantTextInput = true});
+    auto after = app::RouteEventDecision(key, &path, engine);
+    EXPECT_TRUE(after.consumed);
+    EXPECT_FALSE(after.applyToInput);
+
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
+}
+
 TEST(EditorSceneEditingClosure, IdleEscapeIsConsumedInPrimaryAndSupplementalWindows) {
     ecs::World world;
     scene::World sceneWorld(world);

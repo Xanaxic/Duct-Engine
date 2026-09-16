@@ -314,3 +314,54 @@ TEST(DguiLayout, ColumnRejectsInvalidTakeWithoutAdvancing) {
     EXPECT_TRUE(overrun.IsErr());
     unchanged();
 }
+
+TEST(DguiLayout, ContainsPointUsesHalfOpenBounds) {
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 10.0F, .y = 20.0F},
+        .max = duct::dgui::Vec2{.x = 30.0F, .y = 40.0F},
+    };
+
+    EXPECT_TRUE(duct::dgui::ContainsPoint(rect, {.x = 10.0F, .y = 20.0F}));
+    EXPECT_TRUE(duct::dgui::ContainsPoint(rect, {.x = 29.5F, .y = 39.5F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = 30.0F, .y = 20.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = 10.0F, .y = 40.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = 9.0F, .y = 20.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = 10.0F, .y = 19.0F}));
+}
+
+TEST(DguiLayout, ContainsPointRejectsNonFiniteInput) {
+    const duct::dgui::Rect rect{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
+    };
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = nan, .y = 5.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = 5.0F, .y = nan}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(rect, {.x = inf, .y = 5.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(
+        duct::dgui::Rect{
+            .min = duct::dgui::Vec2{.x = nan, .y = 0.0F},
+            .max = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
+        },
+        {.x = 5.0F, .y = 5.0F}));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(
+        duct::dgui::Rect{
+            .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+            .max = duct::dgui::Vec2{.x = inf, .y = 10.0F},
+        },
+        {.x = 5.0F, .y = 5.0F}));
+}
+
+TEST(DguiLayout, ContainsPointRejectsEmptyAndInvertedRects) {
+    const duct::dgui::Vec2 point{.x = 5.0F, .y = 5.0F};
+
+    EXPECT_FALSE(duct::dgui::ContainsPoint(duct::dgui::Rect{.min = point, .max = point}, point));
+    EXPECT_FALSE(duct::dgui::ContainsPoint(
+        duct::dgui::Rect{
+            .min = duct::dgui::Vec2{.x = 10.0F, .y = 10.0F},
+            .max = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        },
+        point));
+}

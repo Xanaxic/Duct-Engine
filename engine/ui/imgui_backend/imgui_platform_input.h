@@ -53,8 +53,10 @@ class ImGuiPlatformInput {
                detail::ImGuiPlatformBackendUserData* sharedPlatformState = nullptr,
                bool useDesktopMouseCoordinates = false) -> Result<void>;
 
-    // Release the per-context IME state and detach from the context.  Must be
-    // called while the ImGui context is still alive (before it is destroyed).
+    // Release the per-context IME state and detach from the context.  If the last reconciled
+    // frame left native text input enabled on a window, it is disabled here first so the window
+    // is not rebuilt or closed while still routing IME input.  Must be called while the ImGui
+    // context is still alive (before it is destroyed).
     void Shutdown() noexcept;
 
     // Push a single platform event into ImGui IO.  Unhandled event types are
@@ -101,6 +103,9 @@ class ImGuiPlatformInput {
     bool ownsPlatformState_ = false;
     bool useDesktopMouseCoordinates_ = false;
     bool textInputActive_ = false;
+    // Window whose native text input this bridge last enabled; only meaningful while
+    // textInputActive_ is true.
+    platform::Window* textInputWindow_ = nullptr;
     detail::ImGuiPlatformBackendUserData fallbackPlatformState_{};
 };
 

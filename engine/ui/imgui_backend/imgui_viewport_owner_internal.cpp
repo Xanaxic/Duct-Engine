@@ -108,6 +108,9 @@ struct ImGuiViewportOwner::Impl {
         platform::Window* borrowedWindow = nullptr;
         std::optional<platform::Window> ownedWindow{};
         rhi::PresentationTargetHandle target{};
+        // GPU retirement proof for a released target while the native Window is still alive.
+        // DestroyPlatformWindow moves it into RetiringWindow when ImGui hands the Window over;
+        // one ticket changes owner there, it is not a second lease.
         std::optional<rhi::PresentationTargetRetirementTicket> retirementTicket{};
         rhi::Format colorFormat = rhi::Format::Undefined;
         platform::WindowLogicalPosition lastPosition{};
@@ -496,7 +499,7 @@ struct ImGuiViewportOwner::Impl {
         RetiringWindow retiring{
             .window = std::move(record->ownedWindow.value()),
             .unreleasedTarget = record->target,
-            .ticket = record->retirementTicket,
+            .ticket = std::move(record->retirementTicket),
             .retirementBegan = retirementBegan,
             .windowId = windowId,
         };
@@ -674,8 +677,19 @@ struct ImGuiViewportOwner::Impl {
             RequestAuxiliaryRetirement(*record);
             return Result<void>::Ok();
         }
+        // Renderer_SetWindowSize receives ImGui logical units, while the RHI swapchain, the
+        // renderer clip scaling and the acquired target info all work in framebuffer pixels. Use
+        // the framebuffer scale published through Platform_GetWindowFramebufferScale, falling back
+        // to the last scale observed for this window before ImGui sampled it.
+        const float framebufferScaleX = viewport->FramebufferScale.x > 0.0F
+                                            ? viewport->FramebufferScale.x
+                                            : record->lastFramebufferScaleX;
+        const float framebufferScaleY = viewport->FramebufferScale.y > 0.0F
+                                            ? viewport->FramebufferScale.y
+                                            : record->lastFramebufferScaleY;
         auto resized = device->NotifyPresentationTargetExtentChanged(
-            record->target, RoundedPositive(size.x), RoundedPositive(size.y));
+            record->target, RoundedPositive(size.x * framebufferScaleX),
+            RoundedPositive(size.y * framebufferScaleY));
         if (resized.IsErr()) {
             QueueFault(SupplementalFaultStage::Resize, record->WindowRef()->Id(), record->target,
                        std::move(resized).TakeError());
