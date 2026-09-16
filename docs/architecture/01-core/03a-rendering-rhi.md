@@ -104,6 +104,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 > usage、layout 与冲突校验，验证失败不得录制或产生部分 copy；空批次直接成功且不提交，active frame
 > 继续显式拒绝。Vulkan 对同一目标 texture 每批只做一次进入 transfer layout 和一次恢复，只有整批成功
 > 后才提交 tracked layout。
+> D3D12 单次 buffer/texture copy 与 Vulkan 单次 texture upload 复用该协议；Vulkan 单次
+> texture upload 仍要求紧密行布局。Vulkan 单次 buffer copy 允许同 buffer 不重叠拷贝，
+> 与批量入口的冲突合同不同，保留其独立入口。
 
 > 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
 > cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、
@@ -181,6 +184,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   完整 acquire facts。
 - **单提交、多结果**：Active batch 只允许一次 graphics submission；每个 acquired target 都必须有一个
   typed submit/present outcome。target-local unavailable/failure 不会回滚已成功提交的同批其他 target。
+- **提交前失败**：Vulkan 的显式 Abort 和提交前拒绝共享 acquired-image 回收协议；完成 abort
+  synchronization、归还呈现图像并清空 active batch。回收失败作为 related error 保留，不能覆盖
+  原始拒绝原因，也不能丢弃逐 target 的 present failure。已知 device lost 时不提交 abort work，
+  native 资源留给失效终态析构，不生成完成证明。
 - **呈现模式**：public `PresentMode` 保持 backend-neutral；Vulkan/DXGI 的实际选择记录在 target info，
   higher layer 不依赖 native enum。
 - **resize/recreate**：Window owner 通过 `NotifyPresentationTargetExtentChanged(target, width, height)` 更新
@@ -199,6 +206,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   在显式 `AllowPresentQueueDrain` safe point 使用共享 present-queue drain。
 
 #### 1.3 资源创建 API (Resource Creation)
+- Buffer 的未知 usage/memory enum、Sampler 的未知 enum 和非有限参数由 RHI `Validate` 拒绝；后端保留实际
+  feature、alignment、range 和 allocator 限制。Vulkan sampler 使用已启用的
+  `samplerAnisotropy`，并在 native 创建前检查设备的 anisotropy/LOD bias 上限。
 - **RHIBuffer 详细参数**：
     - `Usage`：`VERTEX_BUFFER`, `INDEX_BUFFER`, `UNIFORM_BUFFER`, `STORAGE_BUFFER`, `INDIRECT_BUFFER`, `TRANSFER_SRC`, `TRANSFER_DST`。
     - `MemoryUsage`：
@@ -212,6 +222,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - `Type`：`TYPE_1D`, `TYPE_2D`, `TYPE_3D`, `TYPE_CUBE`, `TYPE_2D_ARRAY`。
     - 当前 Vulkan resource path 支持 `Texture2D` 与 `TextureCube`；Cube 必须
       `width == height`、`depth == 1`、`arrayLayers == 6`，且 mip 数不能超过资源尺寸可表示范围。
+    - Vulkan 2D array image view 与 `arrayLayers` 匹配；Cube 使用 cube view，普通单层使用 2D view。
     - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
 - **RHISampler 详细参数**：
@@ -226,6 +237,11 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - 公共 RHI contract 版本由 `rhi::kApiVersion` 显式声明；它只描述 public RHI API 合同版本，不替代 asset/schema 持久化版本。
     - `RenderingInfo::transitionPolicy` 默认 `RenderingTransitionPolicy::Automatic`；FrameGraph-managed pass 必须使用 `External`，由 FrameGraph 在 pass 前/最终状态阶段调用 `CommandList::TransitionResources(std::span<const ResourceBarrierDesc>)` 统一执行已计划 barrier，避免 dynamic rendering 再做重复隐式 transition。
     - Vulkan backend 通过 synchronization2 helper 和 per-submit layout commit 处理已知 texture layout 转换；RF-11 Phase 1 的 `TransitionResources` 支持 imported texture、history texture 和当前 acquired presentation target，并在命令录制中更新 pending layout；buffer/AS/scratch barrier 在 Vulkan backend 仍显式 unsupported。
+    - 两个后端先校验完整 barrier batch 再录制。Vulkan 的 native barrier 与 pending layout 一起
+      准备，失败不保留前半批状态；成功后仍按原顺序发出 alias/transition。当前纹理跟踪粒度为
+      整个资源：default-all 和 explicit-all 范围覆盖所有 mip/layer，partial range 明确拒绝。
+      Vulkan buffer alias barrier 使用 buffer-relative 全范围，不能把 backing allocation offset
+      直接当作 buffer offset（[Vulkan native 范围合同](https://docs.vulkan.org/refpages/latest/refpages/source/VkBufferMemoryBarrier2.html)）。
     - D3D12 backend-private `ResourceState` mapper 按 buffer/texture 上下文分别映射到 `D3D12_RESOURCE_STATES`；`Undefined`、buffer-only 状态用于 texture、texture-only 状态用于 buffer 都返回显式错误，不映射为 `COMMON`。
     - FrameGraph 当前对无法解析到物理 texture/presentation target、buffer、acceleration structure 或 scratch backing 的 barrier，以及非空 queue sync plan 返回显式错误，不静默忽略；imported texture/buffer/presentation target 必须声明 concrete initial RHI state，presentation target 必须是 imported current-frame lifetime 且 initial state 为 `Present`。可解析 texture/presentation-target 与 buffer/scratch barrier 通过公共 `ResourceBarrierDesc` batch 交给 backend，backend 不支持的 kind 必须返回显式 unsupported。
 - **计划目标**：
@@ -239,6 +255,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - `BindGroupLayoutEntry::count` 当前仅支持 `1`。`UpdateBindGroup` 必须按 bind group 的
       layout 校验 binding 是否存在、binding type 是否匹配；`SetBindGroup` 必须校验
       `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同。
+    - `UpdateBindGroup` 在两个后端均先准备整批 native writes，再发布 descriptor 及资源引用；
+      后项非法不得使前项生效。Vulkan uniform offset/range 按设备实际 limits 校验；D3D12
+      保留 256-byte CBV 对齐。资源、descriptor 和 GPU Runtime scope 的生命周期职责不合并。
     - Vulkan backend 使用 device-owned bounded growable explicit-set pools。每个 pool 保持小规模默认预算，
       pool 耗尽时在 `maxPools` 上限内创建下一池；达到上限后返回包含预算的 `DescriptorPoolExhausted`
       诊断。Vulkan device creation 会查询 descriptor-indexing features/properties，满足 RF-10.5

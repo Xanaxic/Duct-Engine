@@ -101,6 +101,7 @@ struct Device::Impl {
     ~Impl();
 
     void Destroy() noexcept;
+    [[nodiscard]] auto AbortActivePresentationBatch() -> Result<void>;
 
     Instance instance_;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;

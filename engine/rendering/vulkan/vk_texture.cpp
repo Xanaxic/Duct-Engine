@@ -106,8 +106,10 @@ auto MakeImageViewCreateInfo(VkImage image, const TextureDesc& desc, VkFormat vk
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
-    viewInfo.viewType = desc.dimension == TextureDimension::TextureCube ? VK_IMAGE_VIEW_TYPE_CUBE
-                                                                        : VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.viewType =
+        desc.dimension == TextureDimension::TextureCube
+            ? VK_IMAGE_VIEW_TYPE_CUBE
+            : (desc.arrayLayers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
     viewInfo.format = vkFormat;
     viewInfo.subresourceRange.aspectMask =
         IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;

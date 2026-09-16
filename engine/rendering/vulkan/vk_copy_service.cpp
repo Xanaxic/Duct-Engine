@@ -35,32 +35,7 @@ namespace {
         break;
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "CopyBufferToTexture: unsupported destination format",
-                                      duct::ErrorSubsystem::Rendering);
-}
-
-// Bytes-per-pixel for the formats supported by texture readback:
-// RGBA8/BGRA8 = R8G8B8A8/B8G8R8A8 UNorm/SRGB, RGBA16F = R16G16B16A16_SFloat,
-// R16G16F = R16G16_SFloat.
-// Depth/stencil and compressed formats use a different aspect mask / layout and are an explicit
-// follow-up gap — they return an error rather than being silently mishandled.
-[[nodiscard]] auto ReadbackBytesPerPixel(Format format) -> Result<std::uint32_t> {
-    switch (format) {
-    case Format::R8G8B8A8_UNorm:
-    case Format::R8G8B8A8_SRGB:
-    case Format::B8G8R8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R16G16_SFloat:
-        return Result<std::uint32_t>::Ok(4);
-    case Format::R16G16B16A16_SFloat:
-        return Result<std::uint32_t>::Ok(8);
-    case Format::Undefined:
-    case Format::D32_SFloat:
-    case Format::D16_UNorm:
-        break;
-    }
-    return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "CopyTextureToBuffer: unsupported source format for readback",
+                                      "Texture copy: unsupported color format",
                                       duct::ErrorSubsystem::Rendering);
 }
 
@@ -212,178 +187,19 @@ auto CopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
 
 auto CopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                       const BufferTextureCopyRegion& region) -> Result<void> {
-    auto ready = ValidateReady("CopyBufferToTexture");
-    if (ready.IsErr()) {
-        return ready;
-    }
-
-    auto regionResult = rhi::Validate(region);
-    if (regionResult.IsErr()) {
-        return regionResult;
-    }
-
-    auto srcResult = callbacks_.getBuffer(src);
-    if (srcResult.IsErr()) {
-        return duct::PropagateError(std::move(srcResult).TakeError(), "CopyBufferToTexture");
-    }
-    auto& srcBuffer = srcResult.Unwrap().get();
-    auto srcInfo = callbacks_.getBufferInfo(src);
-    if (srcInfo.IsErr()) {
-        return duct::PropagateError(std::move(srcInfo).TakeError(), "CopyBufferToTexture");
-    }
-    const auto srcBufferInfo = srcInfo.Unwrap();
-    if (!HasAnyFlag(srcBufferInfo.usage, BufferUsage::TransferSrc)) {
+    // The single-copy API retains its tightly packed input contract. The batch API also
+    // accepts padded rows; both paths share preflight, recording and layout publication.
+    DUCT_TRY(ValidateReady("CopyBufferToTexture"));
+    if ((region.bufferRowLength != 0 && region.bufferRowLength != region.width) ||
+        (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: src buffer must have TransferSrc usage",
-                                 duct::ErrorSubsystem::Rendering);
+                                 "CopyBufferToTexture requires tightly packed rows",
+                                 ErrorSubsystem::Rendering);
     }
-
-    auto dstResult = callbacks_.getTexture(dst);
-    if (dstResult.IsErr()) {
-        return duct::PropagateError(std::move(dstResult).TakeError(), "CopyBufferToTexture");
-    }
-    auto& dstTexture = dstResult.Unwrap().get();
-    auto dstInfoResult = callbacks_.getTextureInfo(dst);
-    if (dstInfoResult.IsErr()) {
-        return duct::PropagateError(std::move(dstInfoResult).TakeError(), "CopyBufferToTexture");
-    }
-    auto dstInfo = dstInfoResult.Unwrap();
-    if (!HasAnyFlag(dstInfo.usage, TextureUsage::TransferDst)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: dst texture must have TransferDst usage",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
-    if (bppResult.IsErr()) {
-        return Result<void>::Err(std::move(bppResult).TakeError());
-    }
-    const std::uint32_t bytesPerPixel = bppResult.Unwrap();
-
-    if (region.subresource.mipLevel >= dstInfo.mipLevels) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: mipLevel exceeds texture mipLevels",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (region.subresource.arrayLayer >= dstInfo.arrayLayers) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: arrayLayer exceeds texture arrayLayers",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
-    const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
-    if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: region width exceeds texture bounds",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: region height exceeds texture bounds",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    const std::uint64_t rowLength =
-        region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
-    const std::uint64_t requiredTexels =
-        (static_cast<std::uint64_t>(region.height) - 1U) * rowLength + region.width;
-    const std::uint64_t requiredSize = requiredTexels * bytesPerPixel;
-    if (region.bufferOffset + requiredSize < region.bufferOffset) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: bufferOffset + size overflow",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (region.bufferOffset > srcBufferInfo.size ||
-        requiredSize > srcBufferInfo.size - region.bufferOffset) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: source range exceeds buffer size",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    auto oldLayoutResult = callbacks_.getTextureLayout(dst);
-    if (oldLayoutResult.IsErr()) {
-        return duct::PropagateError(std::move(oldLayoutResult).TakeError(), "CopyBufferToTexture");
-    }
-    const VkImageLayout oldLayout = oldLayoutResult.Unwrap();
-
-    auto cmdResult = AllocateTransientCommandBuffer("CopyBufferToTexture");
-    if (cmdResult.IsErr()) {
-        return Result<void>::Err(std::move(cmdResult).TakeError());
-    }
-    VkCommandBuffer cmdBuf = cmdResult.Unwrap();
-
-    VkCommandBufferBeginInfo beginInfo{};
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-    VkResult result = vkBeginCommandBuffer(cmdBuf, &beginInfo);
-    if (result != VK_SUCCESS) {
-        RecordVkFailure("vkBeginCommandBuffer", result);
-        FreeTransientCommandBuffer(cmdBuf);
-        const auto label = CallLabel("vkBeginCommandBuffer", "CopyBufferToTexture");
-        return Result<void>::Err(MakeVkError(label.c_str(), result));
-    }
-
-    const VkPipelineStageFlags2 srcStage2 = PipelineStageForLayout2(oldLayout);
-    const VkAccessFlags2 srcAccess2 = AccessMaskForLayout2(oldLayout);
-    {
-        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstInfo.mipLevels, 0, dstInfo.arrayLayers);
-        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
-            dstTexture.GetVkImage(), oldLayout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, srcStage2,
-            srcAccess2, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            allSubresources);
-        CmdImageBarrier2(cmdBuf, barrier);
-    }
-
-    {
-        VkBufferImageCopy copyRegion{};
-        copyRegion.bufferOffset = region.bufferOffset;
-        copyRegion.bufferRowLength = region.bufferRowLength;
-        copyRegion.bufferImageHeight = region.bufferImageHeight;
-        copyRegion.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        copyRegion.imageSubresource.mipLevel = region.subresource.mipLevel;
-        copyRegion.imageSubresource.baseArrayLayer = region.subresource.arrayLayer;
-        copyRegion.imageSubresource.layerCount = 1;
-        copyRegion.imageOffset.x = static_cast<std::int32_t>(region.offsetX);
-        copyRegion.imageOffset.y = static_cast<std::int32_t>(region.offsetY);
-        copyRegion.imageOffset.z = static_cast<std::int32_t>(region.offsetZ);
-        copyRegion.imageExtent.width = region.width;
-        copyRegion.imageExtent.height = region.height;
-        copyRegion.imageExtent.depth = region.depth;
-
-        vkCmdCopyBufferToImage(cmdBuf, srcBuffer.GetVkBuffer(), dstTexture.GetVkImage(),
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
-    }
-
-    constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    {
-        const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
-            VK_IMAGE_ASPECT_COLOR_BIT, 0, dstInfo.mipLevels, 0, dstInfo.arrayLayers);
-        const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
-            dstTexture.GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kUploadFinalLayout,
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            PipelineStageForLayout2(kUploadFinalLayout), AccessMaskForLayout2(kUploadFinalLayout),
-            allSubresources);
-        CmdImageBarrier2(cmdBuf, barrier);
-    }
-
-    result = vkEndCommandBuffer(cmdBuf);
-    if (result != VK_SUCCESS) {
-        RecordVkFailure("vkEndCommandBuffer", result);
-        FreeTransientCommandBuffer(cmdBuf);
-        const auto label = CallLabel("vkEndCommandBuffer", "CopyBufferToTexture");
-        return Result<void>::Err(MakeVkError(label.c_str(), result));
-    }
-
-    auto submitResult = SubmitAndWait(cmdBuf, "CopyBufferToTexture");
-    if (submitResult.IsErr()) {
-        FreeTransientCommandBuffer(cmdBuf);
-        return submitResult;
-    }
-
-    callbacks_.setTextureLayout(dst, kUploadFinalLayout);
-    FreeTransientCommandBuffer(cmdBuf);
+    const BlockingCopyCommand command =
+        BlockingBufferToTextureCopy{.src = src, .dst = dst, .region = region};
+    DUCT_TRY(ExecuteBlockingCopyBatch(std::span{&command, 1}).Map([](auto) {}),
+             "CopyBufferToTexture");
     return Result<void>::Ok();
 }
 
@@ -829,7 +645,7 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto bytesPerPixelResult = ReadbackBytesPerPixel(srcInfo.format);
+    auto bytesPerPixelResult = TextureCopyBytesPerPixel(srcInfo.format);
     if (bytesPerPixelResult.IsErr()) {
         return Result<void>::Err(std::move(bytesPerPixelResult).TakeError());
     }

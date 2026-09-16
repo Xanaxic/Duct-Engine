@@ -678,189 +678,19 @@ auto Device::WriteBuffer(BufferHandle handle, std::uint64_t offset, std::span<co
 
 auto Device::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t srcOffset,
                         std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
-    if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::NotInitialized,
-                                 "D3D12 CopyBuffer requires an initialized device",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost, impl_->DeviceLostMessage("CopyBuffer"),
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "CopyBuffer");
-    if (frameGuard.IsErr()) {
-        return frameGuard;
-    }
-
-    auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBuffer src");
-    if (srcRecordResult.IsErr()) {
-        return duct::PropagateError(std::move(srcRecordResult).TakeError(), "CopyBuffer");
-    }
-    auto dstRecordResult = impl_->registries_.buffers.Lookup(dst, "CopyBuffer dst");
-    if (dstRecordResult.IsErr()) {
-        return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBuffer");
-    }
-    BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
-    BufferRecord& dstRecord = dstRecordResult.Unwrap().get();
-    if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: src buffer must have TransferSrc usage",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (!HasAnyFlag(dstRecord.desc.usage, BufferUsage::TransferDst)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: dst buffer must have TransferDst usage",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: readback buffers cannot be D3D12 copy sources",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (dstRecord.desc.memoryUsage == MemoryUsage::CpuToGpu) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: upload buffers cannot be D3D12 copy destinations",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto srcRange = CheckedRange(srcOffset, size, srcRecord.desc.size, "CopyBuffer", "src");
-    if (srcRange.IsErr()) {
-        return srcRange;
-    }
-    auto dstRange = CheckedRange(dstOffset, size, dstRecord.desc.size, "CopyBuffer", "dst");
-    if (dstRange.IsErr()) {
-        return dstRange;
-    }
-    if (src.index == dst.index && src.generation == dst.generation) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBuffer: same-buffer copies are unsupported by the blocking "
-                                 "D3D12 helper",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("CopyBuffer"));
-    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
-    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
-    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
-        AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
-                             D3D12_RESOURCE_STATE_COPY_SOURCE);
-        AddTransitionBarrier(afterBarriers, srcRecord.resource.Get(),
-                             D3D12_RESOURCE_STATE_COPY_SOURCE, srcRecord.nativeState);
-    }
-    if (dstRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
-        AddTransitionBarrier(beforeBarriers, dstRecord.resource.Get(), dstRecord.nativeState,
-                             D3D12_RESOURCE_STATE_COPY_DEST);
-        AddTransitionBarrier(afterBarriers, dstRecord.resource.Get(),
-                             D3D12_RESOURCE_STATE_COPY_DEST, dstRecord.nativeState);
-    }
-    if (!beforeBarriers.empty()) {
-        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
-                                             beforeBarriers.data());
-    }
-    command.commandList->CopyBufferRegion(dstRecord.resource.Get(), dstOffset,
-                                          srcRecord.resource.Get(), srcOffset, size);
-    if (!afterBarriers.empty()) {
-        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
-                                             afterBarriers.data());
-    }
-    return impl_->SubmitAndWaitInternalCopy(command, "CopyBuffer");
+    const BlockingCopyCommand command = BlockingBufferCopy{
+        .src = src, .dst = dst, .srcOffset = srcOffset, .dstOffset = dstOffset, .size = size};
+    DUCT_TRY(ExecuteBlockingCopyBatch(std::span{&command, 1}).Map([](auto) {}), "CopyBuffer");
+    return Result<void>::Ok();
 }
 
 auto Device::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                  const BufferTextureCopyRegion& region) -> Result<void> {
-    if (!impl_ || !impl_->device_) {
-        return Result<void>::Err(ErrorCode::NotInitialized,
-                                 "D3D12 CopyBufferToTexture requires an initialized device",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<void>::Err(ErrorCode::DeviceLost,
-                                 impl_->DeviceLostMessage("CopyBufferToTexture"),
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    auto frameGuard = RequireNoActiveFrame(impl_->IsFrameInProgress(), "CopyBufferToTexture");
-    if (frameGuard.IsErr()) {
-        return frameGuard;
-    }
-
-    auto srcRecordResult = impl_->registries_.buffers.Lookup(src, "CopyBufferToTexture src");
-    if (srcRecordResult.IsErr()) {
-        return duct::PropagateError(std::move(srcRecordResult).TakeError(), "CopyBufferToTexture");
-    }
-    auto dstRecordResult = impl_->registries_.textures.Lookup(dst, "CopyBufferToTexture dst");
-    if (dstRecordResult.IsErr()) {
-        return duct::PropagateError(std::move(dstRecordResult).TakeError(), "CopyBufferToTexture");
-    }
-    BufferRecord& srcRecord = srcRecordResult.Unwrap().get();
-    TextureRecord& dstRecord = dstRecordResult.Unwrap().get();
-    if (!HasAnyFlag(srcRecord.desc.usage, BufferUsage::TransferSrc)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: src buffer must have TransferSrc usage",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuToCpu) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "CopyBufferToTexture: readback buffers cannot be D3D12 copy sources",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (!HasAnyFlag(dstRecord.desc.usage, TextureUsage::TransferDst)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture: dst texture must have TransferDst usage",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    auto bppResult = ValidateTextureCopyRegion(dstRecord.desc, region, "CopyBufferToTexture");
-    if (bppResult.IsErr()) {
-        return Result<void>::Err(std::move(bppResult).TakeError());
-    }
-    auto footprintResult = BuildCopyFootprint(dstRecord.desc.format, region.width, region.height,
-                                              region.bufferRowLength, region.bufferOffset,
-                                              bppResult.Unwrap(), "CopyBufferToTexture");
-    if (footprintResult.IsErr()) {
-        return Result<void>::Err(std::move(footprintResult).TakeError());
-    }
-    const CopyFootprint footprint = footprintResult.Unwrap();
-    auto srcRange = CheckedRange(region.bufferOffset, footprint.requiredBytes, srcRecord.desc.size,
-                                 "CopyBufferToTexture", "source");
-    if (srcRange.IsErr()) {
-        return srcRange;
-    }
-
-    DUCT_TRY_ASSIGN(auto command, impl_->BeginInternalCopyCommandList("CopyBufferToTexture"));
-    std::vector<D3D12_RESOURCE_BARRIER> beforeBarriers;
-    std::vector<D3D12_RESOURCE_BARRIER> afterBarriers;
-    if (srcRecord.desc.memoryUsage == MemoryUsage::GpuOnly) {
-        AddTransitionBarrier(beforeBarriers, srcRecord.resource.Get(), srcRecord.nativeState,
-                             D3D12_RESOURCE_STATE_COPY_SOURCE);
-        AddTransitionBarrier(afterBarriers, srcRecord.resource.Get(),
-                             D3D12_RESOURCE_STATE_COPY_SOURCE, srcRecord.nativeState);
-    }
-    AddTransitionBarrier(beforeBarriers, dstRecord.resource.Get(), dstRecord.nativeState,
-                         D3D12_RESOURCE_STATE_COPY_DEST);
-    AddTransitionBarrier(afterBarriers, dstRecord.resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                         dstRecord.nativeState);
-    if (!beforeBarriers.empty()) {
-        command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
-                                             beforeBarriers.data());
-    }
-
-    D3D12_TEXTURE_COPY_LOCATION srcLocation{};
-    srcLocation.pResource = srcRecord.resource.Get();
-    srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    srcLocation.PlacedFootprint = footprint.footprint;
-
-    D3D12_TEXTURE_COPY_LOCATION dstLocation{};
-    dstLocation.pResource = dstRecord.resource.Get();
-    dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dstLocation.SubresourceIndex = SubresourceIndex(dstRecord.desc, region.subresource);
-
-    command.commandList->CopyTextureRegion(&dstLocation, region.offsetX, region.offsetY,
-                                           region.offsetZ, &srcLocation, nullptr);
-    if (!afterBarriers.empty()) {
-        command.commandList->ResourceBarrier(static_cast<UINT>(afterBarriers.size()),
-                                             afterBarriers.data());
-    }
-    return impl_->SubmitAndWaitInternalCopy(command, "CopyBufferToTexture");
+    const BlockingCopyCommand command =
+        BlockingBufferToTextureCopy{.src = src, .dst = dst, .region = region};
+    DUCT_TRY(ExecuteBlockingCopyBatch(std::span{&command, 1}).Map([](auto) {}),
+             "CopyBufferToTexture");
+    return Result<void>::Ok();
 }
 
 auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)

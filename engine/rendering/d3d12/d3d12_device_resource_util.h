@@ -92,36 +92,6 @@ MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourc
     return Result<PlacedResourceRequirements>::Ok(requirements);
 }
 
-[[nodiscard]] inline auto IsKnownFilterMode(FilterMode mode) noexcept -> bool {
-    return mode == FilterMode::Nearest || mode == FilterMode::Linear;
-}
-
-[[nodiscard]] inline auto IsKnownAddressMode(AddressMode mode) noexcept -> bool {
-    switch (mode) {
-    case AddressMode::Repeat:
-    case AddressMode::MirroredRepeat:
-    case AddressMode::ClampToEdge:
-    case AddressMode::ClampToBorder:
-        return true;
-    }
-    return false;
-}
-
-[[nodiscard]] inline auto IsKnownCompareOp(CompareOp op) noexcept -> bool {
-    switch (op) {
-    case CompareOp::Never:
-    case CompareOp::Less:
-    case CompareOp::Equal:
-    case CompareOp::LessOrEqual:
-    case CompareOp::Greater:
-    case CompareOp::NotEqual:
-    case CompareOp::GreaterOrEqual:
-    case CompareOp::Always:
-        return true;
-    }
-    return false;
-}
-
 [[nodiscard]] inline auto ToD3D12FilterType(FilterMode mode) noexcept -> D3D12_FILTER_TYPE {
     return mode == FilterMode::Linear ? D3D12_FILTER_TYPE_LINEAR : D3D12_FILTER_TYPE_POINT;
 }
@@ -188,25 +158,6 @@ MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourc
     if (validation.IsErr()) {
         return Result<D3D12_SAMPLER_DESC>::Err(std::move(validation).TakeError());
     }
-    if (!IsKnownFilterMode(desc.minFilter) || !IsKnownFilterMode(desc.magFilter) ||
-        !IsKnownFilterMode(desc.mipFilter)) {
-        return Result<D3D12_SAMPLER_DESC>::Err(
-            ErrorCode::InvalidData, "D3D12 sampler filter mode must be Nearest or Linear",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (!IsKnownAddressMode(desc.addressU) || !IsKnownAddressMode(desc.addressV) ||
-        !IsKnownAddressMode(desc.addressW)) {
-        return Result<D3D12_SAMPLER_DESC>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 sampler address mode must be a supported RHI AddressMode",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (!IsKnownCompareOp(desc.compareOp)) {
-        return Result<D3D12_SAMPLER_DESC>::Err(
-            ErrorCode::InvalidData, "D3D12 sampler compareOp must be a supported RHI CompareOp",
-            duct::ErrorSubsystem::Rendering);
-    }
-
     auto filter = ToD3D12SamplerFilter(desc);
     if (filter.IsErr()) {
         return Result<D3D12_SAMPLER_DESC>::Err(std::move(filter).TakeError());

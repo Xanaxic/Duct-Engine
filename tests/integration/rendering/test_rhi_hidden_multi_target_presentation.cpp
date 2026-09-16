@@ -302,6 +302,12 @@ class RhiHiddenMultiTargetPresentationTest : public testing::Test {
     [[nodiscard]] auto SubmitOneCommonPresentationBatch(bool requireAllWindowsHidden = true,
                                                         bool waitForCompletion = true)
         -> duct::Result<void> {
+        // Match the product frame loop: show/move messages must reach the window owner before
+        // submitting the next image. GPU completion alone does not service native window events.
+        auto polled = platform_->PollEvents();
+        if (polled.IsErr()) {
+            return duct::Result<void>::Err(std::move(polled).TakeError());
+        }
         std::vector<duct::rhi::PresentationTargetRequest> requests;
         requests.reserve(targets_.size());
         for (const auto target : targets_) {
@@ -529,24 +535,32 @@ TEST_F(RhiHiddenMultiTargetPresentationTest, TransparentFollowerPresentsAndRetir
     return pixel;
 }
 
-[[nodiscard]] auto WaitForDesktopPixel(int x, int y, COLORREF expected) -> COLORREF {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
-    COLORREF actual = CLR_INVALID;
-    do {
-        (void)DwmFlush();
-        actual = DesktopPixel(x, y);
-        if (actual == expected) {
-            return actual;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds{10});
-    } while (std::chrono::steady_clock::now() < deadline);
-    return actual;
-}
-
 TEST_F(RhiHiddenMultiTargetPresentationTest,
        TransparentFollowerClearsAndMovesWithoutDesktopResidue) {
     auto initialized = Initialize(2U, true);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    const auto renderUntil = [this](int x, int y, auto matches) -> COLORREF {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+        COLORREF actual = CLR_INVALID;
+        do {
+            // Keep the visible frame loop running until the compositor consumes the image.
+            // A fixed number of fast submissions followed by sleeping does not prove visibility.
+            auto rendered = SubmitOneCommonPresentationBatch(false);
+            EXPECT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+            if (rendered.IsErr()) {
+                return CLR_INVALID;
+            }
+            EXPECT_TRUE(SUCCEEDED(DwmFlush()));
+            actual = DesktopPixel(x, y);
+            if (actual != CLR_INVALID && matches(actual)) {
+                return actual;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        } while (std::chrono::steady_clock::now() < deadline);
+        return actual;
+    };
+    // The overlay must remain above its backing window, as an owned auxiliary viewport does.
+    ASSERT_TRUE(windows_[1].SetParent(windows_[0].Id()).IsOk());
     for (auto& window : windows_) {
         ASSERT_TRUE(window.SetPosition({200, 200}).IsOk());
         ASSERT_TRUE(window.SetAlwaysOnTop(true).IsOk());
@@ -555,41 +569,31 @@ TEST_F(RhiHiddenMultiTargetPresentationTest,
     auto prepared = SubmitOneCommonPresentationBatch();
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     ASSERT_TRUE(windows_[0].Show(duct::platform::WindowShowActivation::NoActivate).IsOk());
-    for (int frame = 0; frame < 3; ++frame) {
-        auto rendered = SubmitOneCommonPresentationBatch(false);
-        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
-    }
-    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
     // sRGB encoding of the primary clear (0.05, 0.10, 0.18).
     const COLORREF background = RGB(63, 89, 118);
-    ASSERT_EQ(WaitForDesktopPixel(240, 260, background), background);
-    ASSERT_NE(background, CLR_INVALID);
+    const auto isBackground = [background](COLORREF pixel) { return pixel == background; };
+    ASSERT_EQ(renderUntil(240, 260, isBackground), background);
     ASSERT_TRUE(windows_[1].Show(duct::platform::WindowShowActivation::NoActivate).IsOk());
-    EXPECT_EQ(WaitForDesktopPixel(240, 260, background), background);
+    EXPECT_EQ(renderUntil(240, 260, isBackground), background);
 
     followerClear_ = duct::rhi::ClearColor{0.25F, 0.0F, 0.0F, 0.5F};
-    for (int frame = 0; frame < 4; ++frame) {
-        auto rendered = SubmitOneCommonPresentationBatch(false);
-        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
-    }
-    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
-    // Allow the compositor to consume the submitted image before sampling.
-    std::this_thread::sleep_for(std::chrono::milliseconds{100});
-    ASSERT_TRUE(SUCCEEDED(DwmFlush()));
-    const COLORREF overlay = DesktopPixel(240, 260);
+    const auto isOverlay = [background](COLORREF pixel) {
+        return (pixel & 0xFFU) > (background & 0xFFU) &&
+               ((pixel >> 8U) & 0xFFU) < ((background >> 8U) & 0xFFU) &&
+               ((pixel >> 16U) & 0xFFU) < ((background >> 16U) & 0xFFU);
+    };
+    const COLORREF overlay = renderUntil(240, 260, isOverlay);
+    ASSERT_NE(overlay, CLR_INVALID);
     EXPECT_GT(((overlay >> 0U) & 0xFFU), ((background >> 0U) & 0xFFU));
     EXPECT_LT(((overlay >> 8U) & 0xFFU), ((background >> 8U) & 0xFFU));
     EXPECT_LT(((overlay >> 16U) & 0xFFU), ((background >> 16U) & 0xFFU));
 
     ASSERT_TRUE(windows_[1].SetPosition({400, 200}).IsOk());
-    EXPECT_EQ(WaitForDesktopPixel(240, 260, background), background);
-    EXPECT_EQ(WaitForDesktopPixel(440, 260, overlay), overlay);
+    EXPECT_EQ(renderUntil(240, 260, isBackground), background);
+    EXPECT_EQ(renderUntil(440, 260, [overlay](COLORREF pixel) { return pixel == overlay; }),
+              overlay);
     followerClear_ = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
-    for (int frame = 0; frame < 4; ++frame) {
-        auto rendered = SubmitOneCommonPresentationBatch(false);
-        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
-    }
-    EXPECT_EQ(WaitForDesktopPixel(440, 260, background), background);
+    EXPECT_EQ(renderUntil(440, 260, isBackground), background);
 }
 #endif
 
@@ -607,6 +611,60 @@ TEST_F(RhiHiddenMultiTargetPresentationTest, FourTargetsUseOneTrackedHiddenPrese
 
     auto submitted = SubmitOneCommonPresentationBatch();
     ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+}
+
+TEST_F(RhiHiddenMultiTargetPresentationTest, ZeroExtentFollowerDoesNotBlockPrimaryAndCanRecover) {
+    ASSERT_TRUE(Initialize(2U).IsOk());
+    ASSERT_TRUE(SubmitOneCommonPresentationBatch().IsOk());
+    ASSERT_TRUE(device_->NotifyPresentationTargetExtentChanged(targets_[1], 0, 0).IsOk());
+    const std::array requests{duct::rhi::PresentationTargetRequest{.target = targets_[0]},
+                              duct::rhi::PresentationTargetRequest{.target = targets_[1]}};
+    auto begin = device_->BeginPresentationBatch(requests);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto outcome = std::move(begin).Unwrap();
+    auto* active = std::get_if<duct::rhi::PresentationBatchActive>(&outcome);
+    ASSERT_NE(active, nullptr);
+    EXPECT_EQ(active->acquired.size(), 1U);
+    EXPECT_EQ(active->unavailable.size(), 1U);
+    EXPECT_TRUE(active->failed.empty());
+    if (!active->acquired.empty()) {
+        EXPECT_EQ(active->acquired.front().target, targets_[0]);
+    }
+    if (!active->unavailable.empty()) {
+        EXPECT_EQ(active->unavailable.front().target, targets_[1]);
+        EXPECT_EQ(active->unavailable.front().reason,
+                  duct::rhi::PresentationUnavailableReason::ZeroExtent);
+    }
+    const auto frame = active->frame;
+    ASSERT_TRUE(device_->AbortPresentationBatch(std::move(active->batch)).IsOk());
+    ASSERT_TRUE(device_->WaitForFrameCompletion(frame).IsOk());
+    ASSERT_TRUE(
+        device_->NotifyPresentationTargetExtentChanged(targets_[1], kWindowWidth, kWindowHeight)
+            .IsOk());
+    auto recovered = SubmitOneCommonPresentationBatch();
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
+}
+
+TEST_F(RhiHiddenMultiTargetPresentationTest,
+       RejectedSubmissionReleasesAcquiredTargetsForNextBatch) {
+    ASSERT_TRUE(Initialize(2U).IsOk());
+    const std::array requests{duct::rhi::PresentationTargetRequest{.target = targets_[0]},
+                              duct::rhi::PresentationTargetRequest{.target = targets_[1]}};
+    auto begin = device_->BeginPresentationBatch(requests);
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto outcome = std::move(begin).Unwrap();
+    auto* active = std::get_if<duct::rhi::PresentationBatchActive>(&outcome);
+    ASSERT_NE(active, nullptr);
+    ASSERT_EQ(active->acquired.size(), 2U);
+    auto commands = device_->BeginCommandList();
+    ASSERT_TRUE(commands.IsOk()) << commands.GetError().Message();
+    ASSERT_TRUE(commands.Unwrap()->Begin().IsOk());
+    // Submitting before End is rejected, but acquired images still need abort synchronization.
+    auto rejected = device_->SubmitAndPresent(std::move(active->batch), *commands.Unwrap());
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidState);
+    auto recovered = SubmitOneCommonPresentationBatch();
+    ASSERT_TRUE(recovered.IsOk()) << recovered.GetError().Message();
 }
 
 TEST_F(RhiHiddenMultiTargetPresentationTest,

@@ -1,0 +1,399 @@
+#include "engine/platform/platform.h"
+#include "engine/platform/window.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace {
+
+using namespace duct::rhi;
+using duct::ErrorCode;
+
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+constexpr Backend kBackend = Backend::D3D12;
+constexpr auto kSurface = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
+#else
+constexpr Backend kBackend = Backend::Vulkan;
+constexpr auto kSurface = duct::platform::WindowSurfaceIntent::VulkanSurface;
+#endif
+
+class RhiResourceContract : public testing::Test {
+  protected:
+    void SetUp() override {
+        auto platform = duct::platform::Platform::Create({.appName = "RHI resource contracts"});
+        ASSERT_TRUE(platform.IsOk()) << platform.GetError().Message();
+        platform_.emplace(std::move(platform).Unwrap());
+        auto window = platform_->CreateWindow(
+            {.title = "RHI resource contracts",
+             .width = 64,
+             .height = 64,
+             .surfaceIntent = kSurface,
+             .initialVisibility = duct::platform::WindowInitialVisibility::Deferred});
+        ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
+        window_.emplace(std::move(window).Unwrap());
+        Config config;
+        config.preferredBackend = kBackend;
+        config.validationPolicy = ValidationPolicy::Required;
+        auto created = CreateDevice(config, *window_);
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto result = std::move(created).Unwrap();
+        device_ = std::move(result.device);
+        target_ = result.primaryPresentationTarget;
+        diagnostics_.Arm(*device_, kBackend);
+    }
+
+    void TearDown() override {
+        if (!device_) {
+            return;
+        }
+        if (batch_.has_value()) {
+            auto aborted = device_->AbortPresentationBatch(std::move(*batch_));
+            EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+            batch_.reset();
+        }
+        device_->WaitIdle();
+        for (const auto buffer : buffers_) {
+            device_->DestroyBuffer(buffer);
+        }
+        for (const auto texture : textures_) {
+            device_->DestroyTexture(texture);
+        }
+        for (const auto sampler : samplers_) {
+            device_->DestroySampler(sampler);
+        }
+        device_->WaitIdle();
+        EXPECT_FALSE(device_->CaptureResourceLeakReport().HasLeaks());
+        device_.reset();
+    }
+
+    auto Buffer(const BufferDesc& desc) -> BufferHandle {
+        auto result = device_->CreateBuffer(desc);
+        EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
+        if (result.IsErr()) {
+            return {};
+        }
+        buffers_.push_back(result.Unwrap());
+        return buffers_.back();
+    }
+
+    auto BeginCommands() -> CommandList* {
+        const PresentationTargetRequest request{.target = target_};
+        auto begin = device_->BeginPresentationBatch(std::span{&request, 1});
+        EXPECT_TRUE(begin.IsOk()) << begin.GetError().Message();
+        if (begin.IsErr()) {
+            return nullptr;
+        }
+        auto outcome = std::move(begin).Unwrap();
+        auto* active = std::get_if<PresentationBatchActive>(&outcome);
+        EXPECT_NE(active, nullptr);
+        if (!active) {
+            return nullptr;
+        }
+        batch_.emplace(std::move(active->batch));
+        auto commands = device_->BeginCommandList();
+        EXPECT_TRUE(commands.IsOk()) << commands.GetError().Message();
+        if (commands.IsErr()) {
+            return nullptr;
+        }
+        auto begun = commands.Unwrap()->Begin();
+        EXPECT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        return begun.IsOk() ? commands.Unwrap() : nullptr;
+    }
+
+    template <typename T> void ExpectInvalid(const duct::Result<T>& result) {
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData) << result.GetError().Message();
+    }
+
+    std::optional<duct::platform::Platform> platform_;
+    std::optional<duct::platform::Window> window_;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics_;
+    std::unique_ptr<Device> device_;
+    PresentationTargetHandle target_;
+    std::optional<PresentationBatch> batch_;
+    std::vector<BufferHandle> buffers_;
+    std::vector<TextureHandle> textures_;
+    std::vector<SamplerHandle> samplers_;
+};
+
+TEST_F(RhiResourceContract, RejectsUnknownBufferUsageAndMemoryDomain) {
+    BufferDesc desc{.size = 256, .usage = static_cast<BufferUsage>(1U << 31)};
+    ExpectInvalid(device_->CreateBuffer(desc));
+    desc.usage = BufferUsage::Vertex;
+    desc.memoryUsage = static_cast<MemoryUsage>(255);
+    ExpectInvalid(device_->CreateBuffer(desc));
+}
+
+TEST_F(RhiResourceContract, RejectsUnknownSamplerEnumsBeforeNativeCreation) {
+    SamplerDesc desc;
+    desc.minFilter = static_cast<FilterMode>(255);
+    ExpectInvalid(device_->CreateSampler(desc));
+    desc = {};
+    desc.addressV = static_cast<AddressMode>(255);
+    ExpectInvalid(device_->CreateSampler(desc));
+    desc = {};
+    desc.compareOp = static_cast<CompareOp>(255);
+    ExpectInvalid(device_->CreateSampler(desc));
+}
+
+TEST_F(RhiResourceContract, RejectsNonFiniteSamplerParameters) {
+    for (float value :
+         {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        SamplerDesc desc;
+        desc.maxAnisotropy = value;
+        ExpectInvalid(device_->CreateSampler(desc));
+        desc = {};
+        desc.mipLodBias = value;
+        ExpectInvalid(device_->CreateSampler(desc));
+    }
+}
+
+TEST_F(RhiResourceContract, CreatesAnisotropicSamplerWithEnabledNativeFeature) {
+    auto sampler = device_->CreateSampler(SamplerDesc{.maxAnisotropy = 2.0f});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+}
+
+TEST_F(RhiResourceContract, RejectsBufferUsageAndRangeBeforeNativeCommand) {
+    const auto copy = Buffer({.size = 256, .usage = BufferUsage::TransferSrc});
+    const auto draw = Buffer({.size = 256, .usage = BufferUsage::Vertex | BufferUsage::Index});
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    ExpectInvalid(commands->SetIndexBuffer(copy, 0));
+    ExpectInvalid(commands->SetIndexBuffer(draw, 256));
+    ExpectInvalid(commands->SetIndexBuffer(draw, 1));
+    EXPECT_TRUE(commands->SetIndexBuffer(draw, 0).IsOk());
+#if !defined(DUCT_RESOURCE_TEST_D3D12)
+    // D3D12 obtains vertex stride from a bound pipeline; its draw gate covers that path.
+    ExpectInvalid(commands->SetVertexBuffer(copy, 0));
+    ExpectInvalid(commands->SetVertexBuffer(draw, 256));
+    EXPECT_TRUE(commands->SetVertexBuffer(draw, 0).IsOk());
+#endif
+}
+
+TEST_F(RhiResourceContract, RejectsStaleBufferGenerationAfterSlotReuse) {
+    auto old = device_->CreateBuffer({.size = 256, .usage = BufferUsage::Index});
+    ASSERT_TRUE(old.IsOk()) << old.GetError().Message();
+    device_->DestroyBuffer(old.Unwrap());
+    const auto current = Buffer({.size = 256, .usage = BufferUsage::Index});
+    EXPECT_NE(current, old.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    ExpectInvalid(commands->SetIndexBuffer(old.Unwrap(), 0));
+    EXPECT_TRUE(commands->SetIndexBuffer(current, 0).IsOk());
+}
+
+TEST_F(RhiResourceContract, RejectsInvalidViewportBeforeNativeCommand) {
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    Viewport viewport{.width = 64, .height = 64};
+    viewport.width = std::numeric_limits<float>::quiet_NaN();
+    ExpectInvalid(commands->SetViewport(viewport));
+    viewport.width = 64;
+    viewport.maxDepth = 2.0f;
+    ExpectInvalid(commands->SetViewport(viewport));
+    viewport.maxDepth = 1.0f;
+    EXPECT_TRUE(commands->SetViewport(viewport).IsOk());
+}
+
+TEST_F(RhiResourceContract, InvalidLaterCopyLeavesDestinationBytesUntouched) {
+    const auto source = Buffer(
+        {.size = 256, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto destination = Buffer(
+        {.size = 256, .usage = BufferUsage::TransferDst, .memoryUsage = MemoryUsage::GpuToCpu});
+    std::array<std::byte, 256> initial{};
+    ASSERT_TRUE(device_->WriteBuffer(source, 0, initial).IsOk());
+    ASSERT_TRUE(device_->CopyBuffer(source, destination, 0, 0, initial.size()).IsOk());
+    std::array<std::byte, 256> changed;
+    changed.fill(std::byte{0x4a});
+    ASSERT_TRUE(device_->WriteBuffer(source, 0, changed).IsOk());
+    const std::array<BlockingCopyCommand, 2> copies{
+        BlockingBufferCopy{.src = source, .dst = destination, .size = 256},
+        BlockingBufferCopy{.src = source, .dst = destination, .dstOffset = 256, .size = 1}};
+    ExpectInvalid(device_->ExecuteBlockingCopyBatch(copies));
+    std::array<std::byte, 256> readback;
+    ASSERT_TRUE(device_->ReadBuffer(destination, 0, readback).IsOk());
+    EXPECT_EQ(readback, initial);
+    auto copied = device_->ExecuteBlockingCopyBatch(std::span{copies}.first(1));
+    ASSERT_TRUE(copied.IsOk()) << copied.GetError().Message();
+    EXPECT_EQ(copied.Unwrap().copyOperationCount, 1U);
+    ASSERT_TRUE(device_->ReadBuffer(destination, 0, readback).IsOk());
+    EXPECT_EQ(readback, changed);
+}
+
+TEST_F(RhiResourceContract, TextureArrayWithMipChainCreatesAndReleasesCleanly) {
+    auto texture = device_->CreateTexture({.width = 8,
+                                           .height = 8,
+                                           .mipLevels = 4,
+                                           .arrayLayers = 2,
+                                           .format = Format::R8G8B8A8_UNorm});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    const auto info = device_->GetTextureInfo(texture.Unwrap());
+    ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
+    EXPECT_EQ(info.Unwrap().mipLevels, 4U);
+    EXPECT_EQ(info.Unwrap().arrayLayers, 2U);
+}
+
+TEST_F(RhiResourceContract, UniformDescriptorRejectsMisalignedOffset) {
+    const auto uniform =
+        Buffer({.size = 512, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+    const BindGroupLayoutEntry entry{
+        .binding = 0, .type = BindingType::UniformBuffer, .stages = ShaderStageMask::Vertex};
+    auto layout = device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    auto group = device_->AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+    BindGroupWrite write{.bindGroup = group.Unwrap(),
+                         .buffer = {.buffer = uniform, .offset = 1, .range = 256}};
+    ExpectInvalid(device_->UpdateBindGroup(std::span{&write, 1}));
+    write.buffer.offset = 0;
+    EXPECT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
+    device_->FreeBindGroup(group.Unwrap());
+    device_->DestroyBindGroupLayout(layout.Unwrap());
+}
+
+TEST_F(RhiResourceContract, TextureBarrierRejectsPartialRange) {
+    auto texture =
+        device_->CreateTexture({.width = 8,
+                                .height = 8,
+                                .mipLevels = 4,
+                                .format = Format::R8G8B8A8_UNorm,
+                                .usage = TextureUsage::TransferDst | TextureUsage::Sampled});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    ResourceBarrierDesc barrier{
+        .texture = {.kind = RenderingAttachmentTargetKind::Texture, .texture = texture.Unwrap()},
+        .textureRange = {.baseMipLevel = 1, .mipLevelCount = 1},
+        .before = ResourceState::Common,
+        .after = ResourceState::CopyDst};
+    ExpectInvalid(commands->TransitionResources(std::span{&barrier, 1}));
+    barrier.textureRange = {};
+    EXPECT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+}
+
+#if !defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, RejectedBarrierBatchKeepsPendingTextureLayoutsUnchanged) {
+    const TextureDesc desc{.width = 8,
+                           .height = 8,
+                           .format = Format::R8G8B8A8_UNorm,
+                           .usage = TextureUsage::TransferSrc | TextureUsage::TransferDst |
+                                    TextureUsage::Sampled};
+    auto source = device_->CreateTexture(desc);
+    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
+    textures_.push_back(source.Unwrap());
+    auto destination = device_->CreateTexture(desc);
+    ASSERT_TRUE(destination.IsOk()) << destination.GetError().Message();
+    textures_.push_back(destination.Unwrap());
+    const auto buffer = Buffer({.size = 256, .usage = BufferUsage::TransferDst});
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    const RenderingAttachmentTarget sourceTarget{.kind = RenderingAttachmentTargetKind::Texture,
+                                                 .texture = source.Unwrap()};
+    const std::array initial{
+        ResourceBarrierDesc{.texture = sourceTarget, .after = ResourceState::CopySrc},
+        ResourceBarrierDesc{.texture = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = destination.Unwrap()},
+                            .after = ResourceState::CopyDst}};
+    ASSERT_TRUE(commands->TransitionResources(initial).IsOk());
+    const std::array barriers{ResourceBarrierDesc{.texture = sourceTarget,
+                                                  .before = ResourceState::CopySrc,
+                                                  .after = ResourceState::CopyDst},
+                              ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
+                                                  .buffer = buffer,
+                                                  .before = ResourceState::Undefined,
+                                                  .after = ResourceState::CopyDst}};
+    ExpectInvalid(commands->TransitionResources(barriers));
+    // Copy requires the original CopySrc/CopyDst states. A published half-batch rejects it.
+    auto copy =
+        commands->CopyTextureRegion(sourceTarget, destination.Unwrap(), {.width = 8, .height = 8});
+    EXPECT_TRUE(copy.IsOk()) << copy.GetError().Message();
+}
+
+TEST_F(RhiResourceContract, BufferAliasBarrierUsesResourceRelativeRange) {
+    const BufferDesc bufferDesc{.size = 256, .usage = BufferUsage::TransferDst};
+    auto requirements =
+        device_->GetPlacedBufferRequirements(bufferDesc, GpuMemoryDomain::DeviceLocal);
+    ASSERT_TRUE(requirements.IsOk()) << requirements.GetError().Message();
+    const auto req = requirements.Unwrap();
+    const auto offset = req.requiredAllocationAlignment;
+    auto backingDesc =
+        MakeBackingBlockDesc(req, offset + req.requiredAllocationSize, "alias backing");
+    ASSERT_TRUE(backingDesc.IsOk()) << backingDesc.GetError().Message();
+    auto backing = device_->AllocateBackingBlock(backingDesc.Unwrap());
+    ASSERT_TRUE(backing.IsOk()) << backing.GetError().Message();
+    auto buffer =
+        device_->CreatePlacedBuffer({.backingBlock = backing.Unwrap(),
+                                     .offset = offset,
+                                     .requiredAllocationSize = req.requiredAllocationSize,
+                                     .requiredAllocationAlignment = req.requiredAllocationAlignment,
+                                     .memoryTypeBits = req.memoryCompatibilityMask,
+                                     .buffer = bufferDesc});
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
+    buffers_.push_back(buffer.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    const ResourceBarrierDesc barrier{
+        .kind = ResourceBarrierKind::Aliasing,
+        .aliasing = {.backingBlock = backing.Unwrap(),
+                     .offset = offset,
+                     .size = req.requiredAllocationSize,
+                     .after = {.kind = AliasedResourceKind::Buffer, .buffer = buffer.Unwrap()}}};
+    EXPECT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+    ASSERT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
+    batch_.reset();
+    device_->WaitIdle();
+    // Release requests wait for the placed resource; TearDown destroys the buffer first.
+    device_->ReleaseBackingBlock(backing.Unwrap());
+}
+#endif
+
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, RejectedDescriptorBatchDoesNotPublishEarlierWrites) {
+    const auto uniform =
+        Buffer({.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+    const BindGroupLayoutEntry entry{
+        .binding = 0, .type = BindingType::UniformBuffer, .stages = ShaderStageMask::Vertex};
+    auto layout = device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    auto group = device_->AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+    const auto layoutHandle = layout.Unwrap();
+    auto pipeline =
+        device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&layoutHandle, 1}});
+    ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+    const std::array writes{BindGroupWrite{.bindGroup = group.Unwrap(),
+                                           .binding = 0,
+                                           .buffer = {.buffer = uniform, .range = 256}},
+                            BindGroupWrite{.bindGroup = group.Unwrap(),
+                                           .binding = 1,
+                                           .buffer = {.buffer = uniform, .range = 256}}};
+    ExpectInvalid(device_->UpdateBindGroup(writes));
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    // If the rejected batch published its first write, this unwritten group would bind.
+    ExpectInvalid(commands->SetBindGroup(0, pipeline.Unwrap(), group.Unwrap()));
+    ASSERT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
+    batch_.reset();
+    device_->WaitIdle();
+    device_->FreeBindGroup(group.Unwrap());
+    device_->DestroyPipelineLayout(pipeline.Unwrap());
+    device_->DestroyBindGroupLayout(layout.Unwrap());
+}
+#endif
+
+} // namespace

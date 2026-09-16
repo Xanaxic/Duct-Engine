@@ -573,6 +573,19 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None",
                                  duct::ErrorSubsystem::Rendering);
     }
+    constexpr auto kKnownUsage = BufferUsage::Vertex | BufferUsage::Index | BufferUsage::Uniform |
+                                 BufferUsage::Storage | BufferUsage::Indirect |
+                                 BufferUsage::TransferSrc | BufferUsage::TransferDst |
+                                 BufferUsage::DeviceAddressable;
+    if ((desc.usage & ~kKnownUsage) != BufferUsage::None) {
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: unknown usage flags",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (desc.memoryUsage != MemoryUsage::GpuOnly && desc.memoryUsage != MemoryUsage::CpuToGpu &&
+        desc.memoryUsage != MemoryUsage::GpuToCpu) {
+        return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: unknown memory usage",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     return Result<void>::Ok();
 }
 
@@ -1054,8 +1067,45 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
 }
 
 [[nodiscard]] inline auto Validate(const SamplerDesc& desc) -> Result<void> {
-    if (std::isnan(desc.mipLodBias)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must not be NaN",
+    const auto knownFilter = [](FilterMode mode) {
+        return mode == FilterMode::Nearest || mode == FilterMode::Linear;
+    };
+    const auto knownAddress = [](AddressMode mode) {
+        switch (mode) {
+        case AddressMode::Repeat:
+        case AddressMode::MirroredRepeat:
+        case AddressMode::ClampToEdge:
+        case AddressMode::ClampToBorder:
+            return true;
+        }
+        return false;
+    };
+    if (!knownFilter(desc.minFilter) || !knownFilter(desc.magFilter) ||
+        !knownFilter(desc.mipFilter)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: unknown filter mode",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!knownAddress(desc.addressU) || !knownAddress(desc.addressV) ||
+        !knownAddress(desc.addressW)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: unknown address mode",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    switch (desc.compareOp) {
+    case CompareOp::Never:
+    case CompareOp::Less:
+    case CompareOp::Equal:
+    case CompareOp::LessOrEqual:
+    case CompareOp::Greater:
+    case CompareOp::NotEqual:
+    case CompareOp::GreaterOrEqual:
+    case CompareOp::Always:
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: unknown compare operation",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!std::isfinite(desc.mipLodBias)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: mipLodBias must be finite",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!std::isfinite(desc.minLod) || !std::isfinite(desc.maxLod)) {
@@ -1072,9 +1122,9 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
         return Result<void>::Err(ErrorCode::InvalidData, "SamplerDesc: minLod must be <= maxLod",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.maxAnisotropy < 1.0f) {
+    if (!std::isfinite(desc.maxAnisotropy) || desc.maxAnisotropy < 1.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SamplerDesc: maxAnisotropy must be >= 1.0",
+                                 "SamplerDesc: maxAnisotropy must be finite and >= 1.0",
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();

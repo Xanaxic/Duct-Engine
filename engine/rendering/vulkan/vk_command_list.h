@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace duct::rhi::vulkan {
@@ -225,14 +226,9 @@ class CommandList final : public rhi::CommandList {
     }
 
   private:
-    // Emit a real aliasing barrier for a placed resource pair sharing one backing block range.
-    // Image after-resource: VkImageMemoryBarrier2 with oldLayout=UNDEFINED (discards prior
-    // content), newLayout=GENERAL, conservative broad src/dst scopes, full subresource range.
-    // Buffer after-resource: VkBufferMemoryBarrier2 on the shared offset/size range. The
-    // after-texture's pending layout is tracked as GENERAL so subsequent state transitions resolve
-    // correctly. Queue-family ownership transfer remains unsupported (IGNORED).
-    [[nodiscard]] auto RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
-        -> Result<void>;
+    using NativeBarrier = std::variant<VkImageMemoryBarrier2, VkBufferMemoryBarrier2>;
+    [[nodiscard]] auto PrepareAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
+        -> Result<NativeBarrier>;
     enum class ActiveTargetKind : std::uint8_t {
         None,
         PresentationTarget,

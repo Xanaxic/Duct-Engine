@@ -339,6 +339,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     vulkan12Feature.pNext = &synchronization2Feature;
 
     VkPhysicalDeviceFeatures deviceFeatures{};
+    deviceFeatures.samplerAnisotropy = supportedFeatures.features.samplerAnisotropy;
 
 #if defined(VK_EXT_swapchain_maintenance1)
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT enabledPresentMaintenance{};
@@ -422,6 +423,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
 
     auto descriptorBinderInit = impl->descriptorBinder_.Init(DescriptorBinderInitInfo{
         .device = impl->device_,
+        .uniformBufferOffsetAlignment =
+            physicalInfo.properties.limits.minUniformBufferOffsetAlignment,
+        .maxUniformBufferRange = physicalInfo.properties.limits.maxUniformBufferRange,
         .callbacks = DescriptorBinderCallbacks{
             .isDeviceLost = [implRaw]() -> bool {
                 return implRaw->deviceLostObservers_.HasDeviceLost();

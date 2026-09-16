@@ -6,6 +6,7 @@
 
 #include "engine/core/error/result.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -15,6 +16,20 @@
 namespace duct::rhi {
 
 // Validation helpers (free functions, usable without a Vulkan device).
+
+[[nodiscard]] inline auto Validate(const Viewport& viewport) -> Result<void> {
+    if (!std::isfinite(viewport.x) || !std::isfinite(viewport.y) ||
+        !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
+        !std::isfinite(viewport.minDepth) || !std::isfinite(viewport.maxDepth) ||
+        viewport.width <= 0.0f || viewport.height <= 0.0f || viewport.minDepth < 0.0f ||
+        viewport.minDepth > 1.0f || viewport.maxDepth < 0.0f || viewport.maxDepth > 1.0f) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetViewport: requires finite values, positive extents and depth in [0, 1]",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 [[nodiscard]] inline auto ValidateDrawIndexedArgs(std::uint32_t indexCount,
                                                   std::uint32_t instanceCount) -> Result<void> {
@@ -81,6 +96,28 @@ namespace duct::rhi {
                                  duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto ValidateTextureBarrierRange(const TextureSubresourceRange& range,
+                                                      const TextureInfo& texture,
+                                                      const char* operation) -> Result<void> {
+    const bool defaultAll = range.baseMipLevel == 0 && range.mipLevelCount == 0 &&
+                            range.baseArrayLayer == 0 && range.arrayLayerCount == 0;
+    if (defaultAll) {
+        return Result<void>::Ok();
+    }
+    const bool explicitAll = range.baseMipLevel == 0 && range.mipLevelCount == texture.mipLevels &&
+                             range.baseArrayLayer == 0 &&
+                             range.arrayLayerCount == texture.arrayLayers;
+    if (explicitAll) {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        std::string(operation) +
+            ": texture barriers currently require all subresources; partial ranges need an "
+            "explicit subresource state contract",
+        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto IsTextureBarrierState(ResourceState state, bool allowUndefined) noexcept

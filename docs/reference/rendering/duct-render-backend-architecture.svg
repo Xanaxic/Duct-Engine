@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="2040" viewBox="0 0 1680 2040" role="img" aria-labelledby="title desc">
+<title id="title">DUCT / RENDER BACKEND ARCHITECTURE</title>
+<desc id="desc">当前实现的渲染后端栈：产品帧入口到 Scene 提取、Render Runtime、Forward Pipeline、FrameGraph 物理化、GPU Runtime/Residency、RHI 与 D3D12/Vulkan 原生后端。</desc>
+<defs>
+<marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#f7931a"/></marker>
+<marker id="arrowGray" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#6e7b8a"/></marker>
+</defs>
+<rect width="1680" height="2040" fill="#101316"/>
+<g font-family="Segoe UI, Microsoft YaHei, DejaVu Sans, Arial, sans-serif">
+
+<text x="50" y="52" font-size="30" fill="#ffffff" font-weight="bold">DUCT  /  RENDER BACKEND ARCHITECTURE</text>
+<text x="50" y="86" font-size="16" fill="#c4ccd5">当前实现：产品帧入口 → Scene 提取 → Render Runtime → Forward Pipeline → FrameGraph / 物理化 → GPU Runtime / Residency → RHI → D3D12 / Vulkan</text>
+<text x="50" y="112" font-size="13" fill="#8b98a5">依据 CODEBASE_REALITY（2026-09）与真实 CMake target / 源码复核；标色只表达落地程度，不把 planned 能力画成已实现。</text>
+
+<rect x="1120" y="48" width="13" height="13" rx="2" fill="#3fb950"/><text x="1141" y="60" font-size="14" fill="#cbd4de">已实现</text>
+<rect x="1230" y="48" width="13" height="13" rx="2" fill="#d29922"/><text x="1251" y="60" font-size="14" fill="#cbd4de">v0（有意简化）</text>
+<rect x="1400" y="48" width="13" height="13" rx="2" fill="#58a6ff"/><text x="1421" y="60" font-size="14" fill="#cbd4de">地基 slice</text>
+<line x1="1120" y1="118" x2="1150" y2="118" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/><text x="1158" y="123" font-size="14" fill="#cbd4de">帧主路径</text>
+<line x1="1290" y1="118" x2="1320" y2="118" stroke="#6e7b8a" stroke-width="2.5" marker-end="url(#arrowGray)"/><text x="1328" y="123" font-size="14" fill="#cbd4de">启动 / 支持依赖</text>
+
+<!-- ══════════════ S0 产品入口与帧驱动 ══════════════ -->
+<rect x="60" y="140" width="1500" height="190" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="180" font-size="22" fill="#ffffff" font-weight="bold">产品入口与帧驱动</text>
+<text x="1540" y="180" font-size="13" fill="#8b98a5" text-anchor="end">engine L12 · application / runtime-app / editor-app</text>
+<text x="88" y="204" font-size="15" fill="#8b98a5">窗口与 RHI Device 由 Application 创建；帧事务驱动 render path，Editor 额外拥有 Product UI Host 与 overlay set</text>
+<rect x="84" y="216" width="726" height="38" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<text x="102" y="241" font-size="15" fill="#ffffff" font-weight="bold">runtime-app · duct_runtime</text>
+<text x="360" y="241" font-size="13" fill="#8b98a5">场景运行时入口（SceneRenderPathAdapter）</text>
+<rect x="834" y="216" width="726" height="38" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<text x="852" y="241" font-size="15" fill="#ffffff" font-weight="bold">editor-app · duct_editor / duct_editor_app</text>
+<text x="1210" y="241" font-size="13" fill="#8b98a5">EditorRenderPath / Product UI Host</text>
+<rect x="84" y="264" width="1476" height="54" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="264" width="5" height="54" rx="2" fill="#3fb950"/>
+<text x="102" y="287" font-size="14" fill="#cbd4de">Application · EngineContext{rhiDevice, gpuRuntime} · ProductRenderFrameDriver · RenderFrameTransaction · IRenderPath / RenderPathRuntimeContract</text>
+<text x="102" y="308" font-size="14" fill="#cbd4de">帧事务：BeginFrame / AcquireOutputs → compile → physicalize → submit|abort → Present → retire；EditorRenderPath 注册 Forward provider 并配置 overlay set</text>
+
+<path d="M810 330V360" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="353" font-size="14" fill="#f7931a">每帧请求：ViewRequest / Capture</text>
+
+<!-- ══════════════ S1 Scene 提取 ══════════════ -->
+<rect x="60" y="366" width="1500" height="150" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="406" font-size="22" fill="#ffffff" font-weight="bold">Scene 提取（CPU）— duct_scene_renderer</text>
+<text x="1540" y="406" font-size="13" fill="#8b98a5" text-anchor="end">engine L5</text>
+<text x="88" y="430" font-size="15" fill="#8b98a5">RenderSceneSource 发布 owning RenderSceneFrame；只做 CPU extract，不做 GPU 工作</text>
+<rect x="84" y="442" width="1080" height="62" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="442" width="5" height="62" rx="2" fill="#3fb950"/>
+<text x="102" y="466" font-size="14" fill="#cbd4de">Capture：SceneWorld / ECS（Transform / Lighting / Environment）+ CameraSystem + ViewCulling → ViewCullingResult + RenderEnvironmentSystem</text>
+<text x="102" y="487" font-size="14" fill="#cbd4de">发布 RenderSceneFrame：RenderItemBatch + VisibilitySet（帧内 CPU 数据）；产品路径经 ReadFrame(serial) 读取</text>
+<rect x="1180" y="442" width="380" height="62" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="1180" y="442" width="5" height="62" rx="2" fill="#3fb950"/>
+<text x="1198" y="464" font-size="14" fill="#ffffff" font-weight="bold">duct_resource（engine L4）</text>
+<text x="1198" y="483" font-size="13" fill="#cbd4de">AssetRegistry / ResourceRegistry</text>
+<text x="1198" y="500" font-size="13" fill="#cbd4de">.ductmesh / .ducttex / .ductenv / .ductmat</text>
+
+<path d="M810 516V546" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="539" font-size="14" fill="#f7931a">ReadFrame(serial)：RenderSceneFrame / RenderItemBatch</text>
+
+<!-- ══════════════ S2 Render Runtime ══════════════ -->
+<rect x="60" y="552" width="1500" height="170" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="592" font-size="22" fill="#ffffff" font-weight="bold">Render Runtime 组合 — duct_render_runtime</text>
+<text x="1540" y="592" font-size="13" fill="#8b98a5" text-anchor="end">engine L6</text>
+<text x="88" y="616" font-size="15" fill="#8b98a5">产品帧入口；公共头不暴露 Forward 具体类型，provider 由 Application / Editor 显式注册</text>
+<rect x="84" y="628" width="1080" height="82" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="628" width="5" height="82" rx="2" fill="#3fb950"/>
+<text x="102" y="652" font-size="14" fill="#cbd4de">Instance：ViewRequest { output / camera / extent / clear / environment fallback / ObjectMaskRequest }</text>
+<text x="102" y="672" font-size="14" fill="#cbd4de">PipelineRegistry + PipelineProvider（内置 Forward provider）；create 时 required-borrow shader::Library</text>
+<text x="102" y="693" font-size="14" fill="#cbd4de">生命周期：BeginFrame → Extract（Capture + pipeline GPU prepare）→ BuildFrameGraph → PhysicalizeFrameGraph → Submit|Abort → EndFrame</text>
+<rect x="1180" y="628" width="380" height="82" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="1180" y="628" width="5" height="82" rx="2" fill="#3fb950"/>
+<text x="1198" y="650" font-size="14" fill="#ffffff" font-weight="bold">duct_render_core（engine L2）</text>
+<text x="1198" y="670" font-size="13" fill="#cbd4de">RenderSetup · FrameLifecycle / FrameToken / FrameContext</text>
+<text x="1198" y="688" font-size="13" fill="#cbd4de">Registry · IPipeline / PipelineInstance · OverlayPass</text>
+<text x="1198" y="703" font-size="13" fill="#cbd4de">ObjectMask · RenderCapabilities · RenderOutputSurface</text>
+
+<path d="M810 722V752" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="745" font-size="14" fill="#f7931a">中立 PipelineInstance 帧生命周期</text>
+
+<!-- ══════════════ S3 Forward Pipeline ══════════════ -->
+<rect x="60" y="758" width="1500" height="230" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="798" font-size="22" fill="#ffffff" font-weight="bold">Forward Pipeline / Overlays / Post — duct_render_pipeline_forward</text>
+<text x="1540" y="798" font-size="13" fill="#8b98a5" text-anchor="end">engine L6</text>
+<text x="88" y="822" font-size="15" fill="#8b98a5">PipelineInstance::BuildGraph 是唯一构图入口；Extract 内完成 GPU prepare（单一 upload transaction）</text>
+<rect x="84" y="834" width="1080" height="98" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="834" width="5" height="98" rx="2" fill="#3fb950"/>
+<text x="102" y="858" font-size="14" fill="#cbd4de">GeometryPass：indexed StaticPBR；opaque / alpha-mask 同 pass，scene_transparent 远→近、只读 depth</text>
+<text x="102" y="878" font-size="14" fill="#cbd4de">MaterialBindings + FrameUniforms（192B UBO）· Environment / HdriSkyPass · IndexedObjectMaskPass（D32 + UNORM class）</text>
+<text x="102" y="898" font-size="14" fill="#cbd4de">FrameTargets：SceneColor / SceneDepth transient · ViewportColor persistent；PostChain Tonemap（ACES，duct_postprocess）</text>
+<text x="102" y="919" font-size="14" fill="#cbd4de">GPU prepare：ValidateStandardPBRMaterial → GetOrUpload*（mesh / texture / material / environment）→ 单一 upload transaction</text>
+<rect x="1180" y="834" width="380" height="98" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="1180" y="834" width="5" height="98" rx="2" fill="#3fb950"/>
+<text x="1198" y="858" font-size="14" fill="#ffffff" font-weight="bold">duct_render_overlays</text>
+<text x="1198" y="878" font-size="13" fill="#cbd4de">AnalyticGridPass（tonemap 前，写 SceneColor）</text>
+<text x="1198" y="896" font-size="13" fill="#cbd4de">EditorSelectionOutlinePass（tonemap 后）</text>
+<text x="1198" y="914" font-size="13" fill="#cbd4de">经 OverlaySetDesc 注入；消费 typed ObjectMask</text>
+<rect x="84" y="942" width="1476" height="34" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="942" width="5" height="34" rx="2" fill="#3fb950"/>
+<text x="102" y="964" font-size="14" fill="#cbd4de">duct_render_pipeline_forward_runtime_provider：注册 kRenderPipelineId，把 Forward RuntimeControls 适配为中立 PipelineControls</text>
+
+<path d="M810 988V1018" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="1011" font-size="14" fill="#f7931a">BuildGraph：pass / transient / imported 资源声明 → Compile</text>
+
+<!-- ══════════════ S4 FrameGraph + Transient ══════════════ -->
+<rect x="60" y="1024" width="1500" height="170" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="1064" font-size="22" fill="#ffffff" font-weight="bold">FrameGraph 编排 + Transient 物理化 — duct_frame_graph · duct_render_transient_runtime</text>
+<text x="1540" y="1064" font-size="13" fill="#8b98a5" text-anchor="end">engine L2 / L6</text>
+<text x="88" y="1088" font-size="15" fill="#8b98a5">Compile 保持 device-free；真实分配、复用与 ledger 绑定由 transient runtime 与 concrete pipeline 驱动</text>
+<rect x="84" y="1100" width="730" height="82" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="1100" width="5" height="82" rx="2" fill="#58a6ff"/>
+<text x="102" y="1124" font-size="14" fill="#cbd4de">Builder：声明 pass、transient / imported / history 资源与 attachment</text>
+<text x="102" y="1144" font-size="14" fill="#cbd4de">Compile() → CompilePlan：barrier / lifetime / queue / alias / pass culling</text>
+<text x="102" y="1165" font-size="14" fill="#cbd4de">Execute()：按 live plan 调 pass 回调，消费 barrier 与 final-state</text>
+<rect x="830" y="1100" width="730" height="82" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="830" y="1100" width="5" height="82" rx="2" fill="#3fb950"/>
+<text x="848" y="1124" font-size="14" fill="#cbd4de">BuildPhysicalizationPlan：读 RHI placed requirements，生成 alias group</text>
+<text x="848" y="1144" font-size="14" fill="#cbd4de">Physicalize()：事务式绑定真实 placed resource；TransientResourcePool 跨帧复用</text>
+<text x="848" y="1165" font-size="14" fill="#cbd4de">gpu_runtime ledger sink + Submit / Abort；pool 归 Forward pipeline 持有</text>
+
+<path d="M810 1194V1224" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="1217" font-size="14" fill="#f7931a">Execute：CommandList 录制 / barrier → runtime 资源 / descriptor → RHI</text>
+
+<!-- ══════════════ S5 GPU Runtime / Residency / Assets / Shader ══════════════ -->
+<rect x="60" y="1230" width="1500" height="230" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="1270" font-size="22" fill="#ffffff" font-weight="bold">GPU 资源生命周期 / 资产 / Shader</text>
+<text x="1540" y="1270" font-size="13" fill="#8b98a5" text-anchor="end">engine L2 / L4 / L5</text>
+<text x="88" y="1294" font-size="15" fill="#8b98a5">duct_gpu_runtime 是 RHI 之上唯一 lifecycle / descriptor / upload / retirement owner；residency 提供 typed record</text>
+<rect x="84" y="1304" width="480" height="84" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="1306" width="5" height="78" rx="2" fill="#d29922"/>
+<text x="102" y="1330" font-size="14" fill="#ffffff" font-weight="bold">duct_gpu_runtime::Runtime</text>
+<text x="102" y="1346" font-size="13" fill="#cbd4de">buffer / texture / bind group / sampler 创建与退休</text>
+<text x="102" y="1364" font-size="13" fill="#cbd4de">GpuRetirementToken → CollectRetired；descriptor 作用域</text>
+<text x="102" y="1382" font-size="13" fill="#cbd4de">UploadBatch / readback / 预算与泄漏诊断</text>
+<rect x="580" y="1304" width="480" height="84" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="580" y="1306" width="5" height="78" rx="2" fill="#3fb950"/>
+<text x="598" y="1330" font-size="14" fill="#ffffff" font-weight="bold">duct_render_residency</text>
+<text x="598" y="1346" font-size="13" fill="#cbd4de">RenderResidencyManager：mesh / texture / material / environment</text>
+<text x="598" y="1364" font-size="13" fill="#cbd4de">单活动 UploadTransaction；Uploading → Resident</text>
+<text x="598" y="1382" font-size="13" fill="#cbd4de">失败 / abort 逆序回滚；resident byte metrics</text>
+<rect x="1076" y="1304" width="484" height="84" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="1076" y="1306" width="5" height="78" rx="2" fill="#3fb950"/>
+<text x="1094" y="1330" font-size="14" fill="#ffffff" font-weight="bold">duct_render_assets</text>
+<text x="1094" y="1346" font-size="13" fill="#cbd4de">geometry：StaticPBR 后端兼容校验与显式拒绝</text>
+<text x="1094" y="1364" font-size="13" fill="#cbd4de">StandardPBR 色彩空间 / 显式 fallback 政策</text>
+<text x="1094" y="1382" font-size="13" fill="#cbd4de">GPU handle 不在持久资产合同内</text>
+<rect x="84" y="1398" width="730" height="54" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="1398" width="5" height="54" rx="2" fill="#d29922"/>
+<text x="102" y="1421" font-size="14" fill="#ffffff" font-weight="bold">duct_gpu_upload（engine L4）</text>
+<text x="102" y="1442" font-size="13" fill="#cbd4de">MeshResource → GPU upload request 构造；执行 / 退休仍在 gpu_runtime</text>
+<rect x="830" y="1398" width="730" height="54" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="830" y="1398" width="5" height="54" rx="2" fill="#58a6ff"/>
+<text x="848" y="1421" font-size="14" fill="#ffffff" font-weight="bold">duct_shader_system（engine L2）</text>
+<text x="848" y="1442" font-size="13" fill="#cbd4de">shader::Package / ShaderLibrary：variant + SPIR-V/DXIL + reflection layout + PipelineCacheKey</text>
+
+<path d="M810 1460V1490" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="1483" font-size="14" fill="#f7931a">runtime create / upload / retire · descriptor · readback</text>
+
+<!-- ══════════════ S6 RHI ══════════════ -->
+<rect x="60" y="1496" width="1500" height="150" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="1536" font-size="22" fill="#ffffff" font-weight="bold">RHI 抽象（kApiVersion = 5）— duct_rhi · duct_rhi_dispatch</text>
+<text x="1540" y="1536" font-size="13" fill="#8b98a5" text-anchor="end">engine L2a</text>
+<text x="88" y="1560" font-size="15" fill="#8b98a5">backend-neutral contract；唯一公共工厂定义在 dispatch，D3D12 禁用时显式 disabled、不 silent fallback</text>
+<rect x="84" y="1572" width="1476" height="60" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="1572" width="5" height="60" rx="2" fill="#3fb950"/>
+<text x="102" y="1596" font-size="14" fill="#cbd4de">Device · Buffer / Texture / Sampler · BindGroup / Layout · ShaderModule（SPIR-V / DXIL）· GraphicsPSO · CommandList · TransitionResources</text>
+<text x="102" y="1617" font-size="14" fill="#cbd4de">PresentationTargetHandle + PresentationBatch（generation-checked、exactly-once submit）· ExecuteBlockingCopyBatch · readback · FeatureProfile · placed requirements</text>
+
+<path d="M810 1646V1676" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="824" y="1669" font-size="14" fill="#f7931a">backends 实现同一 contract（Vk* / ID3D12*）</text>
+
+<!-- ══════════════ S7 原生后端 ══════════════ -->
+<rect x="60" y="1682" width="1500" height="250" rx="10" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
+<text x="88" y="1722" font-size="22" fill="#ffffff" font-weight="bold">原生后端 — duct_rhi_vulkan · duct_rhi_d3d12 · duct_platform</text>
+<text x="1540" y="1722" font-size="13" fill="#8b98a5" text-anchor="end">engine L2a / L0</text>
+<text x="88" y="1746" font-size="15" fill="#8b98a5">Vulkan 为默认产品路径；D3D12 为 Windows parity target，由 DUCT_RHI_ENABLE_D3D12 控制</text>
+<rect x="84" y="1758" width="730" height="104" rx="6" fill="#241e16" stroke="#f7931a" stroke-width="1.5"/>
+<text x="102" y="1784" font-size="15" fill="#ffffff" font-weight="bold">duct_rhi_vulkan — Vulkan 1.3 + VMA</text>
+<text x="102" y="1808" font-size="13.5" fill="#cbd4de">Device（composition root）· FrameExecutor · ResourceManager</text>
+<text x="102" y="1828" font-size="13.5" fill="#cbd4de">DescriptorBinder · PipelineManager · CopyService（单批一次 submit / wait）</text>
+<text x="102" y="1848" font-size="13.5" fill="#cbd4de">PresentationOwner：surface / swapchain generations、present-fence pool、WSI retirement</text>
+<rect x="830" y="1758" width="730" height="104" rx="6" fill="#241e16" stroke="#f7931a" stroke-width="1.5"/>
+<text x="848" y="1784" font-size="15" fill="#ffffff" font-weight="bold">duct_rhi_d3d12 — D3D12 + D3D12MA（Windows）</text>
+<text x="848" y="1808" font-size="13.5" fill="#cbd4de">DXGI adapter · DXIL 容器 + dxcompiler.dll 反射 · descriptor storage</text>
+<text x="848" y="1828" font-size="13.5" fill="#cbd4de">root signature / graphics PSO · command list · per-target DXGI swapchain</text>
+<text x="848" y="1848" font-size="13.5" fill="#cbd4de">PresentationOwner：DComp 透明 target、per-target present 结果分类</text>
+<rect x="84" y="1874" width="1476" height="40" rx="6" fill="#212930" stroke="#3a4653" stroke-width="1.5"/>
+<rect x="84" y="1874" width="5" height="40" rx="2" fill="#3fb950"/>
+<text x="102" y="1899" font-size="14" fill="#cbd4de">duct_platform（engine L0）：SDL3 WindowId / native handle / resize / DPI → VkSurface / HWND；窗口由 Application 创建</text>
+
+<!-- ══════════════ 侧廊：启动创建设备 / 每帧 Present 回传 ══════════════ -->
+<path d="M60 300H28V1560H58" fill="none" stroke="#6e7b8a" stroke-width="2.5" marker-end="url(#arrowGray)"/>
+<text transform="translate(20 1050) rotate(-90)" font-size="13" fill="#8b98a5">启动：rhi::CreateDevice(Config{preferredBackend}, window) · EnumerateAdapters · AdapterSupportsPresentation</text>
+<path d="M1560 1800H1656V300H1562" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text transform="translate(1668 1180) rotate(-90)" font-size="13" fill="#8b98a5">每帧 Present：per-target outcomes（Presented / NotPresented / Failed）+ GPU progress 回传帧事务</text>
+
+<!-- ══════════════ 已知简化 ══════════════ -->
+<text x="60" y="1974" font-size="15" fill="#f7931a" font-weight="bold">已知简化（按 CODEBASE_REALITY，不是 bug）</text>
+<text x="60" y="1998" font-size="13.5" fill="#8b98a5">• upload / readback 仍是单队列同步 submit + wait；无 async transfer queue、无异步 queue ownership transfer</text>
+<text x="880" y="1998" font-size="13.5" fill="#8b98a5">• 无 driver pipeline cache / prewarm；bindless 为固定容量 descriptor 作用域</text>
+<text x="60" y="2016" font-size="13.5" fill="#8b98a5">• D3D12 为 RF-11 resource-draw slice：RT/AS 执行与 native AS backing 未落地；FrameGraph compile alias plan 保守，物理 alias 由 RF-11.2 planner 决定</text>
+</g>
+</svg>

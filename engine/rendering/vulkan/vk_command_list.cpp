@@ -1,5 +1,7 @@
 #include "vk_command_list.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include "vk_buffer.h"
 #include "vk_common.h"
 #include "vk_device.h"
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 
 namespace duct::rhi::vulkan {
 
@@ -443,13 +446,18 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         return validation;
     }
 
-    // Emit each barrier immediately in submission order so aliasing barriers precede the
-    // after-resource's first use even when interleaved with state-transition barriers.
+    // Prepare the whole batch before recording or publishing pending layouts. A stale handle
+    // or unsupported barrier later in the batch must leave the command list unchanged.
+    std::vector<NativeBarrier> prepared;
+    prepared.reserve(barriers.size());
+    auto textureLayouts = pendingTextureLayouts_;
+    auto presentationLayouts = pendingPresentationLayouts_;
     for (const auto& barrier : barriers) {
         if (barrier.kind == ResourceBarrierKind::Aliasing) {
-            auto aliasingResult = RecordAliasingBarrier(barrier.aliasing);
-            if (aliasingResult.IsErr()) {
-                return aliasingResult;
+            DUCT_TRY_ASSIGN(auto native, PrepareAliasingBarrier(barrier.aliasing));
+            prepared.push_back(std::move(native));
+            if (barrier.aliasing.after.kind == AliasedResourceKind::Texture) {
+                textureLayouts.push_back({barrier.aliasing.after.texture, VK_IMAGE_LAYOUT_GENERAL});
             }
             continue;
         }
@@ -477,6 +485,14 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         }
 
         if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            if (barrier.textureRange.baseMipLevel != 0 || barrier.textureRange.mipLevelCount != 0 ||
+                barrier.textureRange.baseArrayLayer != 0 ||
+                barrier.textureRange.arrayLayerCount != 0) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "TransitionResources: presentation barrier must not specify a texture range",
+                    ErrorSubsystem::Rendering);
+            }
             const PresentationTargetHandle target = barrier.texture.presentationTarget;
             auto bindingResult = device_.ResolveActivePresentationImage(target);
             if (bindingResult.IsErr()) {
@@ -485,14 +501,15 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             }
             const auto binding = bindingResult.Unwrap();
             VkImageLayout oldLayout = binding.layout;
-            if (auto pending =
-                    FindLatestPendingPresentationLayout(pendingPresentationLayouts_, target);
+            if (auto pending = FindLatestPendingPresentationLayout(presentationLayouts, target);
                 pending.has_value()) {
                 oldLayout = *pending;
             }
-            RecordImageTransition(commandBuffer_, binding.image, oldLayout, newLayout,
-                                  VK_IMAGE_ASPECT_COLOR_BIT);
-            pendingPresentationLayouts_.push_back({target, newLayout});
+            prepared.emplace_back(MakeImageBarrier2(
+                binding.image, oldLayout, newLayout, PipelineStageForLayout2(oldLayout),
+                AccessMaskForLayout2(oldLayout), PipelineStageForLayout2(newLayout),
+                AccessMaskForLayout2(newLayout), ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT)));
+            presentationLayouts.push_back({target, newLayout});
             continue;
         }
 
@@ -501,6 +518,8 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         if (textureInfo.IsErr()) {
             return duct::PropagateError(std::move(textureInfo).TakeError(), "TransitionResources");
         }
+        DUCT_TRY(ValidateTextureBarrierRange(barrier.textureRange, textureInfo.Unwrap(),
+                                             "TransitionResources"));
         auto textureResult = device_.GetTexture(textureHandle);
         if (textureResult.IsErr()) {
             return duct::PropagateError(std::move(textureResult).TakeError(),
@@ -509,7 +528,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
 
         VkImageLayout oldLayout = requestedOldLayout;
         if (auto submittedPendingLayout =
-                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+                detail::FindLatestPendingTextureLayout(textureLayouts, textureHandle);
             submittedPendingLayout.has_value()) {
             oldLayout = *submittedPendingLayout;
         } else {
@@ -523,9 +542,34 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
 
         auto& texture = textureResult.Unwrap().get();
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
-        RecordImageTransition(commandBuffer_, texture.GetVkImage(), oldLayout, newLayout, aspect);
-        pendingTextureLayouts_.push_back({textureHandle, newLayout});
+        prepared.emplace_back(
+            MakeImageBarrier2(texture.GetVkImage(), oldLayout, newLayout,
+                              PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
+                              PipelineStageForLayout2(newLayout), AccessMaskForLayout2(newLayout),
+                              ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
+                                                    VK_REMAINING_ARRAY_LAYERS)));
+        textureLayouts.push_back({textureHandle, newLayout});
     }
+    // Preserve ordering: an alias barrier must precede the after-resource's transition.
+    for (const auto& native : prepared) {
+        std::visit(
+            [&](const auto& barrier) {
+                VkDependencyInfo dependency{};
+                dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                using Barrier = std::decay_t<decltype(barrier)>;
+                if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
+                    dependency.imageMemoryBarrierCount = 1;
+                    dependency.pImageMemoryBarriers = &barrier;
+                } else {
+                    dependency.bufferMemoryBarrierCount = 1;
+                    dependency.pBufferMemoryBarriers = &barrier;
+                }
+                vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+            },
+            native);
+    }
+    pendingTextureLayouts_ = std::move(textureLayouts);
+    pendingPresentationLayouts_ = std::move(presentationLayouts);
     return Result<void>::Ok();
 }
 
@@ -713,7 +757,8 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
     return Result<void>::Ok();
 }
 
-auto CommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc) -> Result<void> {
+auto CommandList::PrepareAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
+    -> Result<NativeBarrier> {
     // Validate the before-resource (if present) is resolvable. The barrier uses oldLayout=
     // UNDEFINED which discards prior content regardless of the before-resource's image, but the
     // before handle must still resolve to a live Vulkan resource to prove the alias pair is real.
@@ -751,12 +796,7 @@ auto CommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
             kAliasingSrcStage, kAliasingSrcAccess, kAliasingDstStage, kAliasingDstAccess,
             ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
                                   VK_REMAINING_ARRAY_LAYERS));
-        CmdImageBarrier2(commandBuffer_, barrier);
-        // Track the after-texture's pending layout as GENERAL so a subsequent state-transition
-        // barrier in the same command buffer resolves oldLayout=GENERAL instead of the stale
-        // pre-aliasing layout.
-        pendingTextureLayouts_.push_back({desc.after.texture, VK_IMAGE_LAYOUT_GENERAL});
-        return Result<void>::Ok();
+        return Result<NativeBarrier>::Ok(barrier);
     }
 
     if (desc.after.kind == AliasedResourceKind::Buffer) {
@@ -775,20 +815,17 @@ auto CommandList::RecordAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.buffer = buffer.GetVkBuffer();
-        barrier.offset = desc.offset;
-        barrier.size = desc.size;
-        VkDependencyInfo dep{};
-        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-        dep.bufferMemoryBarrierCount = 1;
-        dep.pBufferMemoryBarriers = &barrier;
-        vkCmdPipelineBarrier2(commandBuffer_, &dep);
-        return Result<void>::Ok();
+        // Native barriers use buffer-relative coordinates, not the backing allocation offset.
+        barrier.offset = 0;
+        barrier.size = VK_WHOLE_SIZE;
+        return Result<NativeBarrier>::Ok(barrier);
     }
 
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "TransitionResources aliasing: after resource kind must be Buffer or "
-                             "Texture",
-                             duct::ErrorSubsystem::Rendering);
+    return Result<NativeBarrier>::Err(
+        ErrorCode::InvalidData,
+        "TransitionResources aliasing: after resource kind must be Buffer or "
+        "Texture",
+        duct::ErrorSubsystem::Rendering);
 }
 
 // ── Pipeline ─────────────────────────────────────────────────────
@@ -854,6 +891,7 @@ auto CommandList::SetViewport(const Viewport& viewport) -> Result<void> {
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    DUCT_TRY(rhi::Validate(viewport));
     VkViewport vp{};
     vp.x = viewport.x;
     vp.y = viewport.y;
@@ -888,6 +926,12 @@ auto CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> 
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    DUCT_TRY_ASSIGN(const auto info, device_.GetBufferInfo(buffer));
+    if (!HasAnyFlag(info.usage, BufferUsage::Vertex) || offset >= info.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetVertexBuffer: requires Vertex usage and an in-bounds offset",
+                                 ErrorSubsystem::Rendering);
+    }
     auto vulkanBuffer = device_.GetBuffer(buffer);
     if (vulkanBuffer.IsErr()) {
         return Result<void>::Err(std::move(vulkanBuffer).TakeError());
@@ -938,6 +982,12 @@ auto CommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_t offset) -> R
         return validation;
     }
 
+    DUCT_TRY_ASSIGN(const auto info, device_.GetBufferInfo(buffer));
+    if (!HasAnyFlag(info.usage, BufferUsage::Index) || offset >= info.size) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetIndexBuffer: requires Index usage and an in-bounds offset",
+                                 ErrorSubsystem::Rendering);
+    }
     auto vulkanBuffer = device_.GetBuffer(buffer);
     if (vulkanBuffer.IsErr()) {
         return Result<void>::Err(std::move(vulkanBuffer).TakeError());

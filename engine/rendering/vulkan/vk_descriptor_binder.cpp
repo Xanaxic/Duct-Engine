@@ -46,13 +46,17 @@ auto DescriptorBinder::Init(DescriptorBinderInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
+    uniformBufferOffsetAlignment_ = info.uniformBufferOffsetAlignment;
+    maxUniformBufferRange_ = info.maxUniformBufferRange;
     callbacks_ = std::move(info.callbacks);
 
-    if (device_ == VK_NULL_HANDLE) {
+    if (device_ == VK_NULL_HANDLE || uniformBufferOffsetAlignment_ == 0 ||
+        maxUniformBufferRange_ == 0) {
         Shutdown();
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "VulkanDescriptorBinder::Init: device is null",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "VulkanDescriptorBinder::Init: requires a device and uniform buffer limits",
+            duct::ErrorSubsystem::Rendering);
     }
     auto callbackResult = ValidateCallbacks();
     if (callbackResult.IsErr()) {
@@ -340,6 +344,13 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
             }
 
             VkDescriptorBufferInfo bufferInfo{};
+            if (write.buffer.offset % uniformBufferOffsetAlignment_ != 0 ||
+                write.buffer.range > maxUniformBufferRange_) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "UpdateBindGroup: uniform buffer offset or range violates device limits",
+                    ErrorSubsystem::Rendering);
+            }
             bufferInfo.buffer = buffer.GetVkBuffer();
             bufferInfo.offset = write.buffer.offset;
             bufferInfo.range = write.buffer.range;

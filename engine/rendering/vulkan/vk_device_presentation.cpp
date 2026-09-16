@@ -114,6 +114,40 @@ auto Device::BeginPresentationBatch(std::span<const PresentationTargetRequest> r
     });
 }
 
+auto Device::Impl::AbortActivePresentationBatch() -> Result<void> {
+    auto aborted = [&]() -> Result<void> {
+        // Abort normally submits work to return acquired images. A lost device instead keeps
+        // native ownership until teardown; it cannot produce a completion proof.
+        if (deviceLostObservers_.HasDeviceLost()) {
+            return Result<void>::Err(ErrorCode::DeviceLost,
+                                     DeviceLostMessage("AbortPresentationBatch"),
+                                     ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY_ASSIGN(auto sync, presentationOwner_->BuildAbortSynchronization(
+                                       frameExecutor_.GetCurrentFrameSlot()));
+        DUCT_TRY_ASSIGN(auto submitted, frameExecutor_.AbortFrame(sync.images, sync.waitSemaphores,
+                                                                  sync.signalSemaphores));
+        DUCT_TRY(presentationOwner_->SetAllActiveLayouts(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR));
+        DUCT_TRY_ASSIGN(auto outcomes, presentationOwner_->PresentActiveTargets(submitted));
+        std::optional<Error> failure;
+        for (auto& outcome : outcomes) {
+            if (auto* failed = std::get_if<FailedPresentationTarget>(&outcome)) {
+                if (failure.has_value()) {
+                    failure = std::move(*failure).WithRelated(std::move(failed->failure));
+                } else {
+                    failure = std::move(failed->failure);
+                }
+            }
+        }
+        if (failure.has_value()) {
+            return Result<void>::Err(std::move(*failure));
+        }
+        return Result<void>::Ok();
+    }();
+    presentationOwner_->ClearActiveBatch();
+    return aborted;
+}
+
 auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
     if (!impl_ || impl_->presentationOwner_ == nullptr ||
         !impl_->presentationOwner_->HasActiveBatch()) {
@@ -127,35 +161,7 @@ auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
         return consumed;
     }
 
-    auto synchronization = impl_->presentationOwner_->BuildAbortSynchronization(
-        impl_->frameExecutor_.GetCurrentFrameSlot());
-    if (synchronization.IsErr()) {
-        impl_->presentationOwner_->ClearActiveBatch();
-        return Result<void>::Err(std::move(synchronization).TakeError());
-    }
-    auto sync = std::move(synchronization).Unwrap();
-    auto submitted =
-        impl_->frameExecutor_.AbortFrame(sync.images, sync.waitSemaphores, sync.signalSemaphores);
-    if (submitted.IsErr()) {
-        impl_->presentationOwner_->ClearActiveBatch();
-        return Result<void>::Err(std::move(submitted).TakeError());
-    }
-    auto layouts = impl_->presentationOwner_->SetAllActiveLayouts(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-    if (layouts.IsErr()) {
-        impl_->presentationOwner_->ClearActiveBatch();
-        return Result<void>::Err(std::move(layouts).TakeError());
-    }
-    auto presented = impl_->presentationOwner_->PresentActiveTargets(submitted.Unwrap());
-    impl_->presentationOwner_->ClearActiveBatch();
-    if (presented.IsErr()) {
-        return Result<void>::Err(std::move(presented).TakeError());
-    }
-    for (auto& outcome : presented.Unwrap()) {
-        if (auto* failure = std::get_if<FailedPresentationTarget>(&outcome)) {
-            return Result<void>::Err(std::move(failure->failure));
-        }
-    }
-    return Result<void>::Ok();
+    return impl_->AbortActivePresentationBatch();
 }
 
 auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdList)
@@ -177,33 +183,8 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
         return Result<SubmitPresentationBatchOutcome>::Err(std::move(consumed).TakeError());
     }
 
-    auto abortActiveFrame = [this]() -> Result<void> {
-        auto synchronization = impl_->presentationOwner_->BuildAbortSynchronization(
-            impl_->frameExecutor_.GetCurrentFrameSlot());
-        if (synchronization.IsErr()) {
-            return Result<void>::Err(std::move(synchronization).TakeError());
-        }
-        auto sync = std::move(synchronization).Unwrap();
-        auto submitted = impl_->frameExecutor_.AbortFrame(sync.images, sync.waitSemaphores,
-                                                          sync.signalSemaphores);
-        if (submitted.IsErr()) {
-            return Result<void>::Err(std::move(submitted).TakeError());
-        }
-        auto layouts =
-            impl_->presentationOwner_->SetAllActiveLayouts(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        if (layouts.IsErr()) {
-            return layouts;
-        }
-        auto presented = impl_->presentationOwner_->PresentActiveTargets(submitted.Unwrap());
-        if (presented.IsErr()) {
-            return Result<void>::Err(std::move(presented).TakeError());
-        }
-        return Result<void>::Ok();
-    };
-    auto failBeforeSubmission =
-        [this, &abortActiveFrame](Error failure) -> Result<SubmitPresentationBatchOutcome> {
-        auto cleanup = abortActiveFrame();
-        impl_->presentationOwner_->ClearActiveBatch();
+    auto failBeforeSubmission = [this](Error failure) -> Result<SubmitPresentationBatchOutcome> {
+        auto cleanup = impl_->AbortActivePresentationBatch();
         if (cleanup.IsErr()) {
             failure = std::move(failure).WithRelated(
                 std::move(cleanup).TakeError().WithContext("cleaning up acquired Vulkan images"));

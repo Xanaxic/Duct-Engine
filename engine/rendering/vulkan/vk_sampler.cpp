@@ -95,6 +95,15 @@ auto Sampler::Create(VkPhysicalDevice physicalDevice, VkDevice device, const Sam
         }
     }
 
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+    if (desc.maxAnisotropy > properties.limits.maxSamplerAnisotropy ||
+        std::abs(desc.mipLodBias) > properties.limits.maxSamplerLodBias) {
+        return Result<Sampler>::Err(ErrorCode::InvalidData,
+                                    "VulkanSampler: anisotropy or LOD bias exceeds device limits",
+                                    duct::ErrorSubsystem::Rendering);
+    }
+
     // 3. Create VkSampler
     VkSamplerCreateInfo samplerInfo{};
     samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;

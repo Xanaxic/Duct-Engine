@@ -4,6 +4,7 @@
 #include "d3d12_resource_state.h"
 
 #include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <limits>
@@ -173,28 +174,6 @@ namespace {
             duct::ErrorSubsystem::Rendering);
     }
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ValidateTextureBarrierRange(const TextureSubresourceRange& range,
-                                               const TextureInfo& texture, const char* operation)
-    -> Result<void> {
-    const bool defaultAll = range.baseMipLevel == 0 && range.mipLevelCount == 0 &&
-                            range.baseArrayLayer == 0 && range.arrayLayerCount == 0;
-    if (defaultAll) {
-        return Result<void>::Ok();
-    }
-    const bool explicitAll = range.baseMipLevel == 0 && range.mipLevelCount == texture.mipLevels &&
-                             range.baseArrayLayer == 0 &&
-                             range.arrayLayerCount == texture.arrayLayers;
-    if (explicitAll) {
-        return Result<void>::Ok();
-    }
-    return Result<void>::Err(
-        ErrorCode::InvalidData,
-        std::string(operation) +
-            ": D3D12 texture barriers currently require all subresources; partial ranges need an "
-            "explicit subresource state contract",
-        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto ValidatePushConstantRangeCoverage(const RootSignaturePlan& plan,
@@ -1092,14 +1071,7 @@ auto Device::Impl::CommandList::SetViewport(const Viewport& viewport) -> Result<
     if (recording.IsErr()) {
         return recording;
     }
-    if (!std::isfinite(viewport.x) || !std::isfinite(viewport.y) ||
-        !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
-        !std::isfinite(viewport.minDepth) || !std::isfinite(viewport.maxDepth) ||
-        viewport.width <= 0.0f || viewport.height <= 0.0f) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetViewport: viewport values must be finite and non-zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+    DUCT_TRY(rhi::Validate(viewport));
 
     D3D12_VIEWPORT native{};
     native.TopLeftX = viewport.x;

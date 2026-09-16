@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace duct::rhi::d3d12 {
 
@@ -557,6 +560,23 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    struct UniformWrite {
+        BindGroupRecord::DescriptorSlot* slot;
+        D3D12_CONSTANT_BUFFER_VIEW_DESC view;
+        BufferHandle buffer;
+    };
+    struct ImageWrite {
+        BindGroupRecord::DescriptorSlot* slot;
+        ID3D12Resource* resource;
+        D3D12_SHADER_RESOURCE_VIEW_DESC view;
+        D3D12_SAMPLER_DESC sampler;
+        TextureHandle texture;
+        SamplerHandle samplerHandle;
+    };
+    std::vector<std::variant<UniformWrite, ImageWrite>> prepared;
+    prepared.reserve(writes.size());
+
+    // No native descriptor or resource reference changes until every write is valid.
     for (const BindGroupWrite& write : writes) {
         auto bindGroupRecord =
             impl_->registries_.bindGroups.Lookup(write.bindGroup, "UpdateBindGroup");
@@ -584,7 +604,6 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                     "by submitted GPU work",
                     duct::ErrorSubsystem::Rendering);
             }
-            bindGroup.lastUseProgress = {};
         }
 
         auto layoutRecord =
@@ -670,10 +689,8 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             D3D12_CONSTANT_BUFFER_VIEW_DESC cbv{};
             cbv.BufferLocation = buffer.resource->GetGPUVirtualAddress() + write.buffer.offset;
             cbv.SizeInBytes = static_cast<UINT>(write.buffer.range);
-            impl_->device_->CreateConstantBufferView(&cbv, descriptor->view.cpu);
-            descriptor->bufferHandle = write.buffer.buffer;
-            descriptor->textureHandle.Reset();
-            descriptor->samplerHandle.Reset();
+            prepared.emplace_back(
+                UniformWrite{.slot = descriptor, .view = cbv, .buffer = write.buffer.buffer});
             break;
         }
         case BindingType::CombinedImageSampler: {
@@ -746,18 +763,38 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 srv.Texture2D.ResourceMinLODClamp = 0.0f;
             }
 
-            impl_->device_->CreateShaderResourceView(texture.resource.Get(), &srv,
-                                                     descriptor->view.cpu);
-            const D3D12_SAMPLER_DESC nativeSamplerDesc = samplerDesc.Unwrap();
-            impl_->device_->CreateSampler(&nativeSamplerDesc, descriptor->sampler.cpu);
-            descriptor->bufferHandle.Reset();
-            descriptor->textureHandle = write.image.texture;
-            descriptor->samplerHandle = write.image.sampler;
+            prepared.emplace_back(ImageWrite{.slot = descriptor,
+                                             .resource = texture.resource.Get(),
+                                             .view = srv,
+                                             .sampler = samplerDesc.Unwrap(),
+                                             .texture = write.image.texture,
+                                             .samplerHandle = write.image.sampler});
             break;
         }
         }
     }
 
+    for (const auto& write : prepared) {
+        std::visit(
+            [&](const auto& native) {
+                auto& slot = *native.slot;
+                using Write = std::decay_t<decltype(native)>;
+                if constexpr (std::is_same_v<Write, UniformWrite>) {
+                    impl_->device_->CreateConstantBufferView(&native.view, slot.view.cpu);
+                    slot.bufferHandle = native.buffer;
+                    slot.textureHandle.Reset();
+                    slot.samplerHandle.Reset();
+                } else {
+                    impl_->device_->CreateShaderResourceView(native.resource, &native.view,
+                                                             slot.view.cpu);
+                    impl_->device_->CreateSampler(&native.sampler, slot.sampler.cpu);
+                    slot.bufferHandle.Reset();
+                    slot.textureHandle = native.texture;
+                    slot.samplerHandle = native.samplerHandle;
+                }
+            },
+            write);
+    }
     return Result<void>::Ok();
 }
 

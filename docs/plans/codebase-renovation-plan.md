@@ -700,7 +700,7 @@ shader stage/entry、反射绑定、alignment/格式、CPU/GPU 共享数据、li
 <a id="r11"></a>
 ## R11 — RHI 与 Vulkan / D3D12 后端
 
-**范围：**`engine/rendering/rhi/`、`rhi_dispatch/`、`vulkan/`、`d3d12/`。本次对 backend 内部未作全量深读，以下先按包完成局部证据闭合。**验证组：V7、V8。**来源：[E03](#e03) [E13](#e13) [E21](#e21)。
+**范围：**`engine/rendering/rhi/`、`rhi_dispatch/`、`vulkan/`、`d3d12/`。R11 已沿 factory、资源与命令三族、presentation owner / frame executor / retirement 链复核；保留 native capability 与同步差异。**验证组：V7、V8。**来源：[E03](#e03) [E13](#e13) [E21](#e21)。
 
 <a id="r11-1"></a>
 ### R11.1 — 公共语义与实现适配分开核对【覆盖复核】
@@ -730,6 +730,12 @@ shader stage/entry、反射绑定、alignment/格式、CPU/GPU 共享数据、li
 设备失效的终止行为按内存专题 M2c 的闭合合同执行；未闭合时本包先补设计，不能自行视 device-lost 为“资源都已完成”。验证失败时不可加无限重试或正常路径全局 idle 作为替代。
 
 **验收：**主/辅助目标部分不可用、单 target acquire/present 失败、重复 resize、旧 generation 延迟退休、两阶段目标关闭、健康退出与 device lost。后端缺失环境明确阻塞认证，不用文档或 CPU 结果签字。
+
+**R11 施工裁定（2026-09-16，基点 `20d20642`）：**
+- R11.1：保留 RHI factory、Device adapter、backend-private owner；它们分别承担后端选择、状态准入和 native 生命周期。公共 Buffer/Sampler 输入、Viewport 和整资源 texture barrier range 校验归 RHI；native feature、CBV 对齐、memory type、WSI completion 差异仍归后端。
+- R11.2：buffer/texture → descriptor/pipeline → copy/draw 串行复核。修 Vulkan sampler feature 未启用、数组 view、uniform descriptor limits、vertex/index usage/范围和 barrier 半批发布；D3D12 descriptor writes 先整批准备。D3D12 单次 copy 与 Vulkan 单次 texture upload 复用已有 batch 协议；Vulkan 单次 buffer copy 可合法使用同 buffer 的不重叠范围，批量路径禁止同 buffer，故该两条入口不机械合并。pipeline reflection/layout、slot generation、native RAII 与延后释放保留。
+- R10.2 移交：本包不启用 Vulkan buffer/AS/scratch state barrier。公共 API 和后端继续明确报错，新增真实设备测试证明混合 batch 的 unsupported 不留下前半批布局；FrameGraph 的 fail-loud 保留，不能写成已支持。
+- R11.3：显式 Abort 与 submit 前失败回收归 Vulkan Device 的同一私有协议，逐 target 的失败均保留；不改 common progress、GPU/WSI 双完成证明、generation、两阶段关闭或 M2c Abandon。补零尺寸 follower 的主目标存活/恢复与真实双后端回归。真实 device-lost 注入仍按已有 B6 单列，不能以 CPU 错误分类测试或健康退出替代。
 
 <a id="r12"></a>
 ## R12 — 平台、窗口、输入与原生对话框
@@ -1074,14 +1080,56 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | HEAD `c51d64d6`；工作树为 R10 审查修正 F1–F5（未提交）。主树 `build/debug-msvc-ninja`。`origin/main` 与 HEAD 同点 |
+| 施工 baseline | R11 基点 `20d20642`，开工时 main 工作树干净；当前 dirty 为 R11。日常树 `build/debug-msvc-ninja`，真实 GPU 树 `build/debug-msvc-ninja-gpu` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R10 审查修正 F1–F5 已落地、未提交。下一波次按计划顺延（R11）。lost 真实注入仍挂 B6；A3 主题/工具条目视仍开。门 A/B 不开 |
-| 受保护 dirty | 仅本轮 F1–F5 源码/测试/工具；不改无关会话工作 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；本轮 F1–F5 审查修正未提交（相对 `c51d64d6`）。`origin/main` 现与该 HEAD 同点 |
-| C++/CTest/平台/GPU/人工UI | **本会话拆分，不把一份 Windows 结果代表全部平台。** MSVC Debug：具名目标 `ninja: no work to do`；`duct_test_render_residency_unit` 27/27、`duct_test_application_render_path` 54/54、`duct_test_frame_graph_physicalize` 24/24；clang-format 22.1.4 10 文件；`git diff --check` 无空白错误。GCC/Clang 产品目标：未建 `linux-gcc`/`linux-clang` 树；F2/F3 语法探针 WSL g++ 13.3.0、WSL clang++ 18.1.3、Windows clang++ 22.1.4（`-Wall -Wextra -Wpedantic -Werror`）均通过。真实 Vulkan：未执行。真实 D3D12：未执行。Mock lost：residency 3 条 Open-transaction 回滚 + Application 3 条 WaitIdle 政策。真正后端 lost：未执行（B6）。工具：`test_validate_shaders.py` 9/9（`--basetemp=build/verification/pytest-shaders-basetemp`，C8）。日志：`build/verification/r10-review-fixes/verification_results.txt`。**既有执行者记录不可冒充本会话复跑：** R09/R10/M2b 历史数字与 RTX 2060 Vulkan validation 5/5、人工画面检查仍只属于对应记录块与 B5 |
+| 当前施工包 | R11.1–R11.3 实现及本机回归完成，待用户验收；未提交。下一包 R12 未开工。真实 device-lost 注入仍挂 B6；不将健康 GPU 回归计作 lost 认证 |
+| 受保护 dirty | 本轮为 R11 源码、两类 integration 测试、RHI 合同与本计划。期间出现无关未跟踪 `docs/reference/rendering/duct-render-backend-architecture.svg`，未读取/修改/纳入交付 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 本轮修改未提交 |
+| C++/CTest/平台/GPU/人工UI | R11 当前验证见下方执行记录：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/` |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
+
+```text
+R11.1 | 已施工、未提交 | 2026-09-16 / 基点 20d20642
+裁定：RHI factory 负责后端选择，public Device adapter 负责状态准入，backend-private owner 负责 native 生命周期；这些薄接缝均保留。公共描述校验收回 RHI，native feature/allocator/对齐与 WSI 差异不强制统一。
+实现：Buffer usage/memory enum、Sampler enum/finite 参数、Viewport、whole-resource texture barrier range 使用公共校验。D3D12 删除对应 sampler/viewport/range 重复实现。Vulkan 启用已支持的 samplerAnisotropy，仍按物理设备上限拒绝非法请求。
+验证：shared integration source 分别编译到两后端，要求 validation facilities 可用；相同非法描述、viewport、stale generation、buffer usage/range 均经真实 Device 入口。CPU 数量与 GPU 终态见本包总验证记录。
+保留：未实现能力继续显式 unsupported；未增加公共 API、后端兜底或跨后端模板层。
+```
+
+```text
+R11.2 | 已施工、未提交 | 资源 → descriptor/pipeline → copy/draw
+资源：保留 VMA/D3D12MA RAII、generation registry 与延后释放；修 Vulkan array image view 和 uniform descriptor native limits。pipeline reflection、layout compatibility、shader 格式选择有真实职责，不拆新设施。
+事务：D3D12 descriptor update 先准备完整 writes，再发布 native descriptor/resource references；Vulkan barrier 先准备完整 native barrier 和 pending layouts，再按顺序录制/发布。后项失败不留下前半批。纹理只接受 whole-resource 范围；buffer alias native offset 以 buffer 为原点。
+收敛：D3D12 两条单 copy 和 Vulkan 单 texture upload 复用既有 blocking batch。Vulkan 单 buffer copy 的同 buffer 不重叠语义不同，保留独立路径；没有为了代码对称缩窄该合同。
+回归：非法后项 copy 后读取目标字节不变、descriptor 半批失败后 group 仍未写、barrier 半批失败后公共 CopyTextureRegion 仍接受原布局、nonzero backing offset alias、mip/array/cube、native validation 与资源 leak report。integration 不读取 backend-private 状态。
+缺口：Vulkan buffer/AS/scratch state barrier 未启用；这是计划中的条件性扩展，当前保持 fail-loud。原生 OOM/真实 device-lost 注入不以非法输入测试冒充。
+```
+
+```text
+R11.3 | 已施工、未提交 | 多目标呈现与失败回收
+实现：显式 Abort 与 Submit 前拒绝共用 Vulkan Device 私有 acquired-image 回收协议；保留原始错误及逐 target 清理失败。已知 device lost 时直接终止，不再提交 abort work；native 资源留到失效 teardown，不造 completed token。该失效分支经代码核对，真实注入仍缺，健康回收另有 GPU 回归。acquire facts、单 submit、多 present、GPU/WSI 双完成、generation retirement、两阶段 close、M2c Abandon 均保留。
+回归：新增零 extent follower 不阻塞 primary/恢复、非 executable submit 拒绝后下一批可提交。复跑两后端 1/4 target、12 次 resize、20 次 visible follower create/present/retire、透明叠加/移动/清除。
+测试修正：桌面像素夹具原先只提交固定帧数后睡眠，且两个 topmost 窗口无 owner 关系；现场 native z-order 证明失败时 primary 覆盖 follower。夹具按实际 frame loop 处理事件、限时提交并检查合成像素，并显式建立 follower→primary owner；保留精确颜色/混合/残影断言，未改产品窗口策略。
+认证边界：真实 DeviceLost 注入仍为 B6；本轮没有用 CPU 分类、Mock lost 或健康 teardown 将其签字。未运行 Linux/ASan，未声称独立审查或用户人工视觉验收；未推进 R12。
+```
+
+**R11 总验证（2026-09-16）：**
+- MSVC canonical / GPU 具名目标编译通过；最终 `duct_editor` 已重链。runtime DLL 扫描仍提示
+  `HvsiFileTrust.dll`、`PdmUtilities.dll` 未解析；构建 exit 0，本轮未启动 Editor 作人工验收。
+- CPU：RHI/V7 594/594，加 Vulkan 专属 105/105，共 699 个不重复用例。首轮两个 overlay
+  shader 用例因旧测试二进制不支持当前 manifest 失败，重建对应目标后通过，未修改 shader 数据。
+- 真实 GPU：D3D12 55 个 + Vulkan 30 个具名用例最终全部通过，无 skip。首轮 84/85；
+  修正桌面夹具后双后端多目标 16/16；公共化后的 barrier 回归单项通过；桌面像素连续 3 次通过；
+  最后增加 known-lost abort guard 后 Vulkan 资源/多目标 21/21 健康回归通过。
+  guard 的实际 lost 分支未注入验证，B6 保留。Required validation 与资源终态检查未放宽。
+- `check_error_policy`、include boundaries、clang-format 22.1.4（18 个 C++ 文件）、
+  `git diff --check` 通过。架构文档仅改正文，没有 front-matter 或架构 target 变化。
+- 复核入口：`build/verification/r11/verification_results.txt` 汇总具名命令与日志；
+  `test-cpu-final/`、`test-vulkan-unit/`、`test-gpu-final/`、`test-presentation-owner/`、
+  `test-compositor-repeat/`、`test-lost-guard-healthy/` 保留实际输出。
+- 摩擦/缺口：B6 真实设备失效注入未闭合；Vulkan buffer/AS/scratch state barrier 继续显式不支持。
+  本包收敛可共享的校验/回收协议，保留真正不同的 native 所有权、copy 和完成证明语义。
 
 ```text
 R00.1 | 已验收 | HEAD 85426b2b / 本文件 §7.1
