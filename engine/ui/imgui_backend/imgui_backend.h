@@ -12,6 +12,7 @@
 #include "engine/rendering/rhi/rhi_presentation.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/ui/imgui_backend/imgui_font_assets.h"
+#include "engine/ui/imgui_backend/imgui_input_event.h"
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -194,8 +195,10 @@ class ImGuiBackend {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto ProcessedInputEvents() const noexcept -> std::span<const InputEvent>;
 
-    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
+    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds,
+                                  const InputEventHandler& inputHandler = {})
         -> Result<ui_runtime::HostFrameToken>;
     [[nodiscard]] auto EndFrame(platform::Window& window, ui_runtime::HostFrameToken token)
         -> Result<FinalizedFrameToken>;

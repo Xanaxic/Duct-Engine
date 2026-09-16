@@ -66,11 +66,7 @@ class ViewportController {
     [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::CameraView>;
 
     void BeginViewportLayoutFrame() noexcept;
-    void ClearViewportInputOwnership() noexcept;
-    /// Pointer-down ownership of Viewport keyboard. Image hit grants it; any other
-    /// pointer-down releases it. Draw observation does not assign this bit.
-    void SetViewportKeyboardOwned(bool owned) noexcept;
-    [[nodiscard]] auto LastImageFocused() const noexcept -> bool;
+    void ClearPaneHover() noexcept;
     [[nodiscard]] auto LastPaneHovered() const noexcept -> bool;
     [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
                                            const scene_viewport::PaneGeometry& geometry)
@@ -96,7 +92,6 @@ class ViewportController {
     std::optional<ViewportSize> lastValidCameraSize_;
     std::optional<ViewportSize> currentFrameRenderSize_;
     std::optional<ViewportPaneObservation> currentPane_;
-    bool lastImageFocused_ = false;
     bool lastPaneHovered_ = false;
     render_overlays::AnalyticGridConfig gridConfig_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};

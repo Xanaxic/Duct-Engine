@@ -1602,6 +1602,7 @@
       "doc": "04-editor/editor-workspace-runtime.md",
       "depends_on": [
         "core",
+        "platform",
         "editor-framework",
         "editor-widgets",
         "dgui",
@@ -3118,6 +3119,11 @@
     {
       "from": "editor-workspace-runtime",
       "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-workspace-runtime",
+      "to": "platform",
       "kind": "depends_on"
     },
     {

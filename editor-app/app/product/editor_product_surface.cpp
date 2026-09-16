@@ -11,6 +11,7 @@
 #include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_hierarchy_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
@@ -29,6 +30,7 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
 #include "editor-app/app/workspace/editor_workspace_composition.h"
+#include "editor-app/app/workspace/editor_workspace_layout_ops.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 
 #include "engine/application/engine_context.h"
@@ -1386,24 +1388,27 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         std::optional<SceneProductUnitsResult> composedUnits;
         auto composeScene = [&]() -> Result<void> {
             const auto primaryRoots = SceneWorkspaceProductRoots(presentation.anchors);
-            DUCT_TRY_ASSIGN(
-                auto primaryWorkspace,
-                workspace::ComposeFrame({.paneRegistry = *impl_->paneRegistry,
-                                         .acceptedState = presentation,
-                                         .geometry = workspaceGeometry,
-                                         .roots = primaryRoots,
-                                         .frame = *desc.dguiFrame,
-                                         .input = input,
-                                         .feedback = impl_->workspaceSession->Feedback(),
-                                         .host = workspace::HostId::Primary(),
-                                         .pointerHost = pointerHost,
-                                         .revision = impl_->workspaceSession->Revision(),
-                                         .geometryGeneration = next.workspaceGeometry.generation,
-                                         .frameDeltaSeconds = desc.frameDeltaSeconds,
-                                         .sizeTier = workspaceGeometry.sizeTier,
-                                         .uiScale = layoutScale,
-                                         .interactionEnabled = productInteractionEnabled,
-                                         .productShell = true}));
+            DUCT_TRY_ASSIGN(auto primaryWorkspace,
+                            workspace::ComposeFrame(
+                                {.paneRegistry = *impl_->paneRegistry,
+                                 .acceptedState = presentation,
+                                 .geometry = workspaceGeometry,
+                                 .roots = primaryRoots,
+                                 .frame = *desc.dguiFrame,
+                                 .input = input,
+                                 .feedback = impl_->workspaceSession->Feedback(),
+                                 .host = workspace::HostId::Primary(),
+                                 .pointerHost = pointerHost,
+                                 .revision = impl_->workspaceSession->Revision(),
+                                 .geometryGeneration = next.workspaceGeometry.generation,
+                                 .frameDeltaSeconds = desc.frameDeltaSeconds,
+                                 .sizeTier = workspaceGeometry.sizeTier,
+                                 .uiScale = layoutScale,
+                                 .interactionEnabled = productInteractionEnabled,
+                                 .productShell = true,
+                                 .focusedPane = desc.inputSession ? desc.inputSession->FocusedPane(
+                                                                        desc.engine->window->Id())
+                                                                  : std::nullopt}));
             workspaceIntents.Absorb(std::move(primaryWorkspace));
 
             if (!accepted.layout.floatingRoots.empty()) {
@@ -1426,27 +1431,32 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                     .maximizeRequests = next.floatingWindowMaximizeRequests,
                     .workspaceIntents = workspaceIntents,
                     .pointerHost = pointerHost,
+                    .inputSession = desc.inputSession,
                 };
                 for (const auto& acceptedRoot : accepted.layout.floatingRoots) {
                     DUCT_TRY(impl_->floatingToolWindows.Compose(acceptedRoot, floatingFrame));
                 }
             }
 
-            DUCT_TRY_ASSIGN(auto units, ComposeSceneProductUnits(
-                                            {.engine = desc.engine,
-                                             .domain = desc.domain,
-                                             .frame = desc.dguiFrame,
-                                             .typography = &desc.style->typography,
-                                             .geometry = &workspaceGeometry,
-                                             .scene = &*next.scene,
-                                             .controls = std::move(controls),
-                                             .style = productUnitsStyle,
-                                             .input = input,
-                                             .toolRailScrollOffset =
-                                                 impl_->state.sceneControls.toolRailScrollOffset,
-                                             .frameDeltaSeconds = desc.frameDeltaSeconds,
-                                             .uiScale = layoutScale,
-                                             .interactionEnabled = productInteractionEnabled}));
+            DUCT_TRY_ASSIGN(
+                auto units,
+                ComposeSceneProductUnits(
+                    {.engine = desc.engine,
+                     .domain = desc.domain,
+                     .frame = desc.dguiFrame,
+                     .typography = &desc.style->typography,
+                     .geometry = &workspaceGeometry,
+                     .scene = &*next.scene,
+                     .controls = std::move(controls),
+                     .style = productUnitsStyle,
+                     .input = input,
+                     .toolRailScrollOffset = impl_->state.sceneControls.toolRailScrollOffset,
+                     .frameDeltaSeconds = desc.frameDeltaSeconds,
+                     .uiScale = layoutScale,
+                     .interactionEnabled = productInteractionEnabled,
+                     .viewportFocused =
+                         desc.inputSession &&
+                         desc.inputSession->Owns(ViewportFocus{}, desc.engine->window->Id())}));
             composedUnits.emplace(std::move(units));
             return Result<void>::Ok();
         }();
@@ -1964,6 +1974,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
     DUCT_TRY(std::move(windowAction));
     impl_->state = std::move(next);
+
     return Result<void>::Ok();
 }
 
@@ -1976,6 +1987,108 @@ void ProductSurface::AbortFrame() noexcept {
 
 auto ProductSurface::HasPendingFrame() const noexcept -> bool {
     return impl_ != nullptr && impl_->pending.has_value();
+}
+
+auto ProductSurface::PublishInputFocus(InputSession& session,
+                                       std::span<const dgui::InputObservation> observations,
+                                       IManagedWindowPlatform& windows,
+                                       platform::WindowId primaryWindow) const -> Result<void> {
+    std::vector<FocusLocation> locations;
+    std::vector<FocusRequest> requests;
+    const auto& accepted = impl_->workspaceSession->AcceptedState();
+    for (const auto& observation : observations) {
+        DUCT_TRY_ASSIGN(const auto host, windows.QueryPlatformViewport(observation.viewport));
+        if (!host.active)
+            continue;
+        FocusLocation location{.target = ViewportFocus{}, .window = host.windowId};
+        if (observation.scope != "editor.viewport") {
+            const PaneStableKey key{observation.scope};
+            const auto group =
+                std::ranges::find_if(accepted.layout.nodes.Nodes(), [&](const auto& node) {
+                    const auto* panes = std::get_if<workspace::PaneGroup>(&node.content);
+                    return panes && std::ranges::find(panes->tabs, key) != panes->tabs.end();
+                });
+            if (group == accepted.layout.nodes.Nodes().end())
+                continue;
+            const auto& panes = std::get<workspace::PaneGroup>(group->content);
+            location.target = key;
+            location.tabs = panes.tabs;
+            location.active = panes.activePane == key;
+            // Resolve the accepted destination independently of where the previous frame drew it.
+            location.window = primaryWindow;
+            for (const auto& root : accepted.layout.floatingRoots) {
+                DUCT_TRY_ASSIGN(const bool contains, workspace::SubtreeContainsNode(
+                                                         accepted.layout, root.root, group->id));
+                if (!contains)
+                    continue;
+                const auto* runtime = impl_->floatingToolWindows.Find(root.windowId);
+                location.window = runtime ? runtime->platformWindow.value_or(platform::WindowId{})
+                                          : platform::WindowId{};
+                break;
+            }
+            if (accepted.anchors.bottomStrip.collapsed && accepted.anchors.bottomStrip.root) {
+                DUCT_TRY_ASSIGN(const bool collapsed,
+                                workspace::SubtreeContainsNode(accepted.layout,
+                                                               *accepted.anchors.bottomStrip.root,
+                                                               group->id));
+                location.active = location.active && !collapsed;
+            }
+        }
+        if (observation.focusRequested && location.window == host.windowId)
+            requests.push_back({location.target, location.window});
+        if (std::ranges::find(locations, location.target, &FocusLocation::target) ==
+            locations.end())
+            locations.push_back(std::move(location));
+        if (host.focused)
+            session.InitializeWindowFocus(host.windowId);
+    }
+    session.Publish(std::move(locations), requests);
+    return Result<void>::Ok();
+}
+
+auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view action,
+                                     const DomainSession& domain) -> Result<void> {
+    if (pane != impl_->paneKeys.assetBrowser || !impl_->pending || !impl_->pending->assetBrowser ||
+        impl_->folderEdit || HasModal()) {
+        return Result<void>::Ok();
+    }
+    const auto& model = impl_->pending->assetBrowser->Model();
+    const auto capabilities = OverlayAssetBrowserSessionCapabilities(
+        impl_->pending->assetBrowser->Capabilities(), !domain.ProjectAssets().IsScanning(),
+        domain.ProjectAssets().CanImport(), false);
+    const auto selected = std::ranges::find(model.folders, model.selectedFolderId,
+                                            &asset_browser::FolderModel::stableId);
+    const auto current = std::ranges::find(model.folders, model.currentFolderId,
+                                           &asset_browser::FolderModel::stableId);
+    auto& intents = impl_->pending->paneIntents.assetBrowser;
+    const bool editable = selected != model.folders.end() && selected->contentFolder &&
+                          selected->parentIndex != asset_browser::kNoFolder;
+    if (action == "duct.action.edit.delete") {
+        if (editable && capabilities.trashAssets)
+            intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
+    } else if (action == "duct.action.folder.rename") {
+        if (editable && capabilities.beginFolderRename)
+            intents.emplace_back(
+                asset_browser::BeginFolderRenameIntent{std::string(selected->stableId)});
+    } else if (action == "duct.action.folder.create") {
+        if (current != model.folders.end() && current->contentFolder && capabilities.createFolder)
+            intents.emplace_back(asset_browser::NewFolderIntent{std::string(current->stableId)});
+    } else if (action == "duct.action.folder.open") {
+        if (selected != model.folders.end())
+            intents.emplace_back(
+                asset_browser::NavigateFolderIntent{std::string(selected->stableId)});
+    } else if (action == "duct.action.folder.parent") {
+        if (current != model.folders.end() && current->parentIndex != asset_browser::kNoFolder)
+            intents.emplace_back(asset_browser::NavigateFolderIntent{
+                std::string(model.folders[current->parentIndex].stableId)});
+    } else {
+        return Result<void>::Ok();
+    }
+    return Result<void>::Ok();
+}
+
+auto ProductSurface::HasModal() const -> bool {
+    return impl_->resetConfirmationOpen || impl_->assetPathForm.has_value();
 }
 
 } // namespace duct::editor

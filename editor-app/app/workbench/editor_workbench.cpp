@@ -44,7 +44,7 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
-#include <deque>
+#include "engine/ui/imgui_backend/imgui_input_event.h"
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -118,7 +118,9 @@ struct Workbench::Impl {
     std::optional<ProductSurface> productSurface{};
 
     InputCaptureState inputCapture{};
+    InputSession inputSession{};
     ViewportInputRouter viewportInputRouter{};
+    platform::Input navigationInput;
     bool relativePointerDegraded = false;
     float frameDeltaSeconds = 1.0F / 60.0F;
     SettingsSession* settings = nullptr;
@@ -127,14 +129,12 @@ struct Workbench::Impl {
 
     dgui::Frame* dguiFrame = nullptr;
     ui_theme::RuntimeStore* theme = nullptr;
-    const platform::Input* frameInput = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
     std::optional<editor_framework::Services> frameServices;
     std::optional<ProductFrameSnapshot> frameSnapshot;
     ProductStyleSheet styleSheet{};
     const ProductResolvedStyle* frameStyle = nullptr;
     std::optional<DirtyDecisionAction> pendingDirtyDecisionAction{};
-    std::deque<editor_framework::CommandId> pendingCommands{};
 
     [[nodiscard]] auto CaptureWorkbenchSettings(platform::Window* window) -> Result<void> {
         if (settings == nullptr) {
@@ -174,7 +174,7 @@ struct Workbench::Impl {
         pendingDirtyDecisionAction.reset();
         dguiFrame = nullptr;
         theme = nullptr;
-        frameInput = nullptr;
+        navigationInput.BeginFrame();
         managedWindows = nullptr;
     }
 
@@ -182,8 +182,10 @@ struct Workbench::Impl {
         if (productSurface.has_value()) {
             productSurface->AbortFrame();
         }
-        viewportInputRouter.EndCapture();
-        domainSession.Viewport().ClearViewportInputOwnership();
+        inputSession.Suspend();
+        viewportInputRouter.Reset();
+        navigationInput.ReleaseAllForFocusLoss();
+        domainSession.Viewport().ClearPaneHover();
         SyncPointerMode(engine.window);
         auto domainAbort = domainSession.AbortFrame();
         ReleaseFrameLocals();
@@ -270,60 +272,6 @@ struct Workbench::Impl {
                domainSession.ProjectAssets().IsSceneMutationBlocked();
     }
 
-    [[nodiscard]] auto HandlePendingInteractionEvent(app::EngineContext& engine,
-                                                     const platform::Event& event)
-        -> Result<app::EventDisposition> {
-        using ER = app::EventDisposition;
-        using ET = platform::EventType;
-
-        if (HasPendingNativeDialog() || domainSession.ProjectAssets().IsSceneMutationBlocked()) {
-            return Result<ER>::Ok(ER::Consumed);
-        }
-
-        if (event.type == ET::KeyDown) {
-            const auto key = static_cast<platform::KeyCode>(event.data.key.key);
-            if (key == platform::KeyCode::Return) {
-                auto completed = domainSession.DocumentController().CompletePendingDirtyDecision(
-                    engine, DirtyDecisionAction::SaveAndContinue);
-                if (completed.IsErr()) {
-                    return Result<ER>::Err(std::move(completed).TakeError());
-                }
-                return Result<ER>::Ok(ER::Consumed);
-            }
-        }
-
-        switch (event.type) {
-        case ET::MouseMove:
-        case ET::MouseButtonDown:
-        case ET::MouseButtonUp:
-        case ET::MouseWheel:
-        case ET::KeyDown:
-        case ET::KeyUp:
-        case ET::TextInput:
-            return Result<ER>::Ok(ER::Consumed);
-        default:
-            return Result<ER>::Ok(ER::PassThrough);
-        }
-    }
-
-    void QueueCommand(editor_framework::CommandId command) {
-        pendingCommands.emplace_back(command);
-    }
-
-    [[nodiscard]] auto ExecutePendingCommands() -> Result<void> {
-        if (!frameServices.has_value()) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Pending editor commands require active frame services",
-                                     ErrorSubsystem::Editor);
-        }
-        while (!pendingCommands.empty()) {
-            const auto command = pendingCommands.front();
-            pendingCommands.pop_front();
-            DUCT_TRY(domainSession.CommandRouter().Execute(command, *frameServices));
-        }
-        return Result<void>::Ok();
-    }
-
     [[nodiscard]] auto ExecuteCancelAction(app::EngineContext& engine) -> Result<void> {
         if (HasPendingDirtyDecision()) {
             return domainSession.DocumentController().CompletePendingDirtyDecision(
@@ -348,38 +296,94 @@ struct Workbench::Impl {
         return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto
-    ResolveTriggerEvent(app::EngineContext& engine, const platform::Event& event,
-                        std::span<const editor_framework::InputContext> activeContexts)
-        -> Result<bool> {
-        auto* inputSystem = domainSession.InputSystem();
-        if (inputSystem == nullptr) {
-            return Result<bool>::Err(ErrorCode::InvalidState,
-                                     "Editor trigger resolution requires the input system",
-                                     ErrorSubsystem::Editor);
-        }
-        DUCT_TRY_ASSIGN(
-            const auto resolution,
-            inputSystem->ResolveTriggerEvent({.event = event, .activeContexts = activeContexts}));
-        if (!resolution.pressedAction.has_value()) {
-            return Result<bool>::Ok(resolution.claimed);
-        }
+    struct RoutedAction {
+        editor_framework::ActionId action;
+        std::uint64_t sourceSequence;
+        platform::WindowId window;
+        std::optional<FocusTarget> target;
+        std::uint64_t documentGeneration;
+        std::optional<core::SceneEntityId> primarySelection;
+        std::vector<core::SceneEntityId> selectedEntities;
+    };
 
-        DUCT_TRY_ASSIGN(const auto action, domainSession.Actions().Get(*resolution.pressedAction));
-        if (action.stableName == "duct.action.interaction.cancel") {
-            DUCT_TRY(ExecuteCancelAction(engine));
-            return Result<bool>::Ok(true);
+    [[nodiscard]] auto RouteInput(app::EngineContext& engine,
+                                  std::span<const imgui_backend::InputEvent> events)
+        -> Result<void> {
+        for (const auto& source : events) {
+            if (!inputSession.ConsumeEvent(source.sequence))
+                continue;
+            inputSession.ObserveWindowEvent(source.event);
+            if (source.productConsumed || source.event.type != platform::EventType::KeyDown ||
+                source.event.data.key.repeat || !inputSession.AcceptsInput(source.event.windowId))
+                continue;
+            const bool modal =
+                source.popupOpen || HasPendingInteraction() || productSurface->HasModal();
+            const auto contexts =
+                ActiveInputContexts({.textInputActive = source.textEditing, .modalOpen = modal});
+            DUCT_TRY_ASSIGN(const auto resolution,
+                            domainSession.InputSystem()->ResolveTriggerEvent(
+                                {.event = source.event, .activeContexts = contexts}));
+            if (!resolution.pressedAction)
+                continue;
+            DUCT_TRY_ASSIGN(const auto action,
+                            domainSession.Actions().Get(*resolution.pressedAction));
+            // Save remains available during text editing; every other native claim is final.
+            if (modal || (source.keyboardClaimed && action.stableName != "duct.action.save"))
+                continue;
+            const RoutedAction routed{
+                .action = *resolution.pressedAction,
+                .sourceSequence = source.sequence,
+                .window = source.event.windowId,
+                .target = inputSession.Target(source.event.windowId),
+                .documentGeneration = domainSession.SceneEdit().DocumentGeneration(),
+                .primarySelection = frameSnapshot->View().primarySelection,
+                .selectedEntities = {frameSnapshot->View().selectedEntities.begin(),
+                                     frameSnapshot->View().selectedEntities.end()},
+            };
+            DUCT_TRY(ExecuteAction(engine, routed));
         }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ExecuteAction(app::EngineContext& engine, const RoutedAction& routed)
+        -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto action, domainSession.Actions().Get(routed.action));
+        const auto* pane = routed.target ? std::get_if<PaneStableKey>(&*routed.target) : nullptr;
+        const auto handler = ResolveActionHandler(action.stableName);
+        if (handler == ActionHandler::Folder || (action.stableName == "duct.action.edit.delete" &&
+                                                 pane && *pane == paneKeys.assetBrowser)) {
+            if (pane)
+                DUCT_TRY(productSurface->QueuePaneAction(*pane, action.stableName, domainSession));
+            return Result<void>::Ok();
+        }
+        if (action.stableName == "duct.action.edit.delete") {
+            if (!routed.target || (pane && *pane != paneKeys.hierarchy) ||
+                routed.documentGeneration != domainSession.SceneEdit().DocumentGeneration())
+                return Result<void>::Ok();
+            const auto& selection = domainSession.EditContext().selection;
+            const auto current =
+                selection.primary
+                    ? domainSession.EditContext().sceneWorld->GetSceneId(*selection.primary)
+                    : std::nullopt;
+            const auto* world = domainSession.EditContext().sceneWorld;
+            if (current != routed.primarySelection ||
+                !std::ranges::equal(selection.selected, routed.selectedEntities,
+                                    [world](ecs::EntityHandle entity, core::SceneEntityId id) {
+                                        return world->GetSceneId(entity) == id;
+                                    }))
+                return Result<void>::Ok();
+        }
+        if (handler == ActionHandler::Cancel)
+            return ExecuteCancelAction(engine);
         DUCT_TRY_ASSIGN(const auto command,
                         domainSession.CommandRouter().ResolveDefaultCommand(action.stableName));
-        if (!command.has_value()) {
-            return Result<bool>::Err(ErrorCode::InvalidState,
+        if (!command) {
+            return Result<void>::Err(ErrorCode::InvalidState,
                                      "Resolved Trigger action has no command route: " +
                                          std::string(action.stableName),
                                      ErrorSubsystem::Editor);
         }
-        QueueCommand(*command);
-        return Result<bool>::Ok(true);
+        return domainSession.CommandRouter().Execute(*command, *frameServices);
     }
 };
 
@@ -573,7 +577,6 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
     }
     impl_->dguiFrame = frame.dguiFrame;
     impl_->theme = frame.theme;
-    impl_->frameInput = frame.input;
     impl_->domainSession.Viewport().BeginViewportLayoutFrame();
 
     const auto abortFrame = [&]() -> Result<void> {
@@ -635,22 +638,17 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         return duct::PropagateError(std::move(domainFrame).TakeError(),
                                     "EditorWorkbench domain frame");
     }
-    auto pendingCommands = impl_->ExecutePendingCommands();
-    if (pendingCommands.IsErr()) {
-        DUCT_TRY(abortFrame());
-        return duct::PropagateError(std::move(pendingCommands).TakeError(),
-                                    "EditorWorkbench pending command execution");
-    }
-    if (impl_->frameInput != nullptr) {
+    {
         const InputOwnershipFacts ownership{
             .navigationCaptured = impl_->viewportInputRouter.IsCaptured(),
             .textInputActive = impl_->inputCapture.wantTextInput,
-            .modalOpen = impl_->HasPendingInteraction(),
+            .modalOpen = impl_->HasPendingInteraction() ||
+                         (impl_->productSurface && impl_->productSurface->HasModal()),
         };
         const bool viewportHovered =
             ownership.navigationCaptured || impl_->domainSession.Viewport().LastPaneHovered();
         auto resolved = impl_->domainSession.ResolveInput(
-            *impl_->frameInput, ownership, viewportHovered,
+            impl_->navigationInput, ownership, viewportHovered,
             impl_->viewportInputRouter.ShouldSuppressViewportActions(
                 impl_->inputCapture.wantTextInput));
         if (resolved.IsErr()) {
@@ -660,8 +658,8 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         }
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
-    if (impl_->frameInput != nullptr) {
-        auto navigation = impl_->domainSession.TickViewportNavigation(*impl_->frameInput,
+    {
+        auto navigation = impl_->domainSession.TickViewportNavigation(impl_->navigationInput,
                                                                       impl_->frameDeltaSeconds);
         if (navigation.IsErr()) {
             DUCT_TRY(abortFrame());
@@ -744,7 +742,8 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
          .frameDeltaSeconds = impl_->frameDeltaSeconds,
          .viewportTexture = drawContext.viewportTexture,
          .viewportTextureAvailable = drawContext.viewportTextureAvailable,
-         .interactionEnabled = !impl_->HasPendingInteraction()});
+         .interactionEnabled = !impl_->HasPendingInteraction(),
+         .inputSession = &impl_->inputSession});
     if (drawResult.IsErr()) {
         return drawResult;
     }
@@ -814,7 +813,9 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
     return Result<void>::Ok();
 }
 
-auto Workbench::EndFrame(app::EngineContext& engine) -> Result<void> {
+auto Workbench::EndFrame(app::EngineContext& engine,
+                         std::span<const imgui_backend::InputEvent> events,
+                         std::span<const dgui::InputObservation> observations) -> Result<void> {
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -835,6 +836,10 @@ auto Workbench::EndFrame(app::EngineContext& engine) -> Result<void> {
         return incomplete;
     }
 
+    auto routed = impl_->RouteInput(engine, events);
+    if (routed.IsErr()) {
+        return CombineFrameResults(std::move(routed), impl_->AbortDomainAndReleaseFrame(engine));
+    }
     Result<void> result = impl_->productSurface->Commit({.engine = &engine,
                                                          .domain = &impl_->domainSession,
                                                          .chrome = &impl_->chromeController,
@@ -850,10 +855,20 @@ auto Workbench::EndFrame(app::EngineContext& engine) -> Result<void> {
     if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
         // The pane can no longer own navigation, but matching releases still need to reach Input.
         impl_->viewportInputRouter.EndCapture();
-        impl_->domainSession.Viewport().ClearViewportInputOwnership();
+        impl_->domainSession.Viewport().ClearPaneHover();
     }
     impl_->SyncPointerMode(engine.window);
     result = CombineFrameResults(std::move(result), impl_->domainSession.EndFrame());
+    if (result.IsOk() && impl_->managedWindows != nullptr) {
+        result = impl_->productSurface->PublishInputFocus(
+            impl_->inputSession, observations, *impl_->managedWindows, engine.window->Id());
+    }
+    if (result.IsErr()) {
+        impl_->inputSession.Suspend();
+        impl_->viewportInputRouter.Reset();
+        impl_->navigationInput.ReleaseAllForFocusLoss();
+        impl_->SyncPointerMode(engine.window);
+    }
     impl_->ReleaseFrameLocals();
     return result;
 }
@@ -867,121 +882,99 @@ auto Workbench::AbortFrame(app::EngineContext& engine) -> Result<void> {
 }
 
 auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& event)
-    -> Result<app::EventDisposition> {
+    -> Result<WorkbenchInputResult> {
     using ET = platform::EventType;
     using ER = app::EventDisposition;
-
-    if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized) {
-        return Result<ER>::Ok(ER::PassThrough);
-    }
+    using R = Result<WorkbenchInputResult>;
+    if (!impl_ || !impl_->initialized || !impl_->inputCapture.imguiInitialized)
+        return R::Ok({});
     ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
-
     impl_->viewportInputRouter.ObserveLifecycleEvent(event);
-
+    if (event.type == ET::Quit ||
+        (event.windowId == engine.primaryWindowId &&
+         (event.type == ET::WindowClose || event.type == ET::WindowMinimized ||
+          (event.type == ET::WindowFocus && !event.data.windowFocus.gained))))
+        impl_->navigationInput.ReleaseAllForFocusLoss();
+    // Pointer focus is published only after its native batch and Workspace changes are accepted.
+    if (event.type != ET::MouseButtonDown && event.type != ET::WindowFocus)
+        impl_->inputSession.ObserveWindowEvent(event);
     switch (event.type) {
     case ET::Quit:
-        impl_->SyncPointerMode(engine.window);
-        DUCT_TRY(
-            impl_->domainSession.SceneEdit().CancelActive(InteractionCancelReason::FrameAborted));
-        return Result<ER>::Ok(ER::PassThrough);
     case ET::WindowClose:
+    case ET::WindowMinimized:
         impl_->SyncPointerMode(engine.window);
         DUCT_TRY(
             impl_->domainSession.SceneEdit().CancelActive(InteractionCancelReason::FrameAborted));
-        return Result<ER>::Ok(ER::PassThrough);
+        return R::Ok({});
     case ET::WindowFocus:
         impl_->SyncPointerMode(engine.window);
         if (!event.data.windowFocus.gained) {
-            impl_->domainSession.Viewport().ClearViewportInputOwnership();
+            impl_->domainSession.Viewport().ClearPaneHover();
             DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
                 InteractionCancelReason::WindowFocusLost));
         }
-        return Result<ER>::Ok(ER::PassThrough);
-    case ET::WindowResize:
-    case ET::WindowFramebufferResize:
-    case ET::WindowDisplayScaleChanged:
-        return Result<ER>::Ok(ER::PassThrough);
-    default:
-        break;
-    }
-
-    if (impl_->HasPendingNativeDialog()) {
-        return impl_->HandlePendingInteractionEvent(engine, event);
-    }
-
-    if (impl_->HasPendingDirtyDecision()) {
-        if (event.type == ET::KeyDown) {
-            const auto contexts = ActiveInputContexts({.modalOpen = true});
-            DUCT_TRY_ASSIGN(const bool claimed,
-                            impl_->ResolveTriggerEvent(engine, event, contexts));
-            if (claimed) {
-                return Result<ER>::Ok(ER::Consumed);
-            }
-        }
-        return impl_->HandlePendingInteractionEvent(engine, event);
-    }
-
-    ViewportInputFacts viewportFacts{};
-    ViewportInputDecision viewportRoute{};
-    switch (event.type) {
+        return R::Ok({});
     case ET::MouseMove:
     case ET::MouseButtonDown:
     case ET::MouseButtonUp:
     case ET::MouseWheel:
     case ET::KeyDown:
     case ET::KeyUp:
-    case ET::TextInput: {
-        DUCT_TRY_ASSIGN(viewportFacts, impl_->ResolveViewportInputFacts(event));
-        DUCT_TRY_ASSIGN(viewportRoute, impl_->viewportInputRouter.Observe(event, viewportFacts));
-        if (const auto owned =
-                ResolveViewportKeyboardOwnership(event, viewportFacts, viewportRoute);
-            owned.has_value()) {
-            impl_->domainSession.Viewport().SetViewportKeyboardOwned(*owned);
-        }
-        // Apply the pointer mode on the owner thread while handling the event, so the cursor
-        // hides on the very press that started the gesture rather than one frame later.
+    case ET::TextInput:
+        break;
+    default:
+        return R::Ok({});
+    }
+    // All editor input waits for the prior native/UI boundary. Application must neither
+    // update its input snapshot nor execute a default action for these events.
+    return R::Ok({ER::Consumed, true});
+}
+
+auto Workbench::PrepareInputEvent(app::EngineContext& engine,
+                                  const imgui_backend::InputEvent& source)
+    -> Result<imgui_backend::InputDelivery> {
+    using ET = platform::EventType;
+    if (!impl_ || !impl_->initialized)
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
+    const auto type = source.event.type;
+    if (type == ET::WindowFocus) {
+        impl_->viewportInputRouter.ObserveLifecycleEvent(source.event);
+        if (!source.event.data.windowFocus.gained &&
+            source.event.windowId == engine.primaryWindowId)
+            impl_->navigationInput.ReleaseAllForFocusLoss();
         impl_->SyncPointerMode(engine.window);
-        break;
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
     }
-    default:
-        break;
+    if (type != ET::KeyDown && type != ET::KeyUp && type != ET::TextInput &&
+        type != ET::MouseMove && type != ET::MouseButtonDown && type != ET::MouseButtonUp &&
+        type != ET::MouseWheel)
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
+    ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
+    const auto& event = source.event;
+    const bool blocked = source.popupOpen || !source.primaryWindowFocused ||
+                         impl_->HasPendingInteraction() ||
+                         (impl_->productSurface && impl_->productSurface->HasModal());
+    if (blocked)
+        impl_->viewportInputRouter.EndCapture();
+    ViewportInputFacts facts;
+    if (!blocked) {
+        DUCT_TRY_ASSIGN(facts, impl_->ResolveViewportInputFacts(event));
     }
-
-    switch (event.type) {
-    case ET::MouseMove:
-    case ET::MouseButtonDown:
-    case ET::MouseButtonUp:
-    case ET::MouseWheel:
-        return Result<ER>::Ok(viewportRoute.route == ViewportInputRoute::Engine ? ER::PassThrough
-                                                                                : ER::Consumed);
-
-    case ET::KeyDown:
-    case ET::KeyUp:
-    case ET::TextInput: {
-        const bool navigationCaptured =
-            impl_->viewportInputRouter.IsCaptured() &&
-            event.windowId == impl_->viewportInputRouter.CaptureWindow();
-        if (event.type == ET::KeyDown) {
-            const auto contexts = ActiveInputContexts(InputOwnershipFacts{
-                .navigationCaptured = navigationCaptured,
-                .textInputActive = impl_->inputCapture.wantTextInput,
-            });
-            DUCT_TRY_ASSIGN(const bool claimed,
-                            impl_->ResolveTriggerEvent(engine, event, contexts));
-            if (claimed) {
-                return Result<ER>::Ok(ER::Consumed);
-            }
+    DUCT_TRY_ASSIGN(const auto route, impl_->viewportInputRouter.Observe(event, facts));
+    impl_->SyncPointerMode(engine.window);
+    if (route.route == ViewportInputRoute::Engine) {
+        impl_->navigationInput.ApplyEvent(event);
+        // Navigation owns this press and its paired release before native delivery.
+        if ((event.type == ET::KeyDown || event.type == ET::KeyUp) &&
+            event.data.key.key == static_cast<int>(platform::KeyCode::Escape)) {
+            if (event.type == ET::KeyDown && !event.data.key.repeat)
+                DUCT_TRY(impl_->ExecuteCancelAction(engine));
+            return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Handled);
         }
-        if (!navigationCaptured &&
-            (impl_->inputCapture.wantCaptureKeyboard || impl_->inputCapture.wantTextInput)) {
-            return Result<ER>::Ok(ER::Consumed);
-        }
-        return Result<ER>::Ok(ER::PassThrough);
+        if (event.type == ET::KeyDown || event.type == ET::KeyUp || event.type == ET::TextInput)
+            return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Handled);
     }
-
-    default:
-        return Result<ER>::Ok(ER::PassThrough);
-    }
+    return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
 }
 
 auto Workbench::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)

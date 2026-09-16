@@ -943,11 +943,23 @@ auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc) -> Re
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
-        scope.interaction_.escapePressed =
-            desc.closeOnEscape && ImGui::IsKeyPressed(ImGuiKey_Escape);
+        // Only the innermost popup may accept its default keys. An active native text field
+        // owns its edit/submit/cancel keys and must finish before the popup can handle them.
+        const bool innermost = GImGui->BeginPopupStack.Size == GImGui->OpenPopupStack.Size;
+        const bool textEditing =
+            GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId;
+        const auto consume = [&](ImGuiKey key) {
+            if (!innermost || textEditing ||
+                !ImGui::IsKeyPressed(key, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
+                return false;
+            ImGui::SetKeyOwner(key, ImGui::GetCurrentWindow()->ID,
+                               ImGuiInputFlags_LockUntilRelease);
+            return true;
+        };
+        scope.interaction_.escapePressed = desc.closeOnEscape && consume(ImGuiKey_Escape);
         scope.interaction_.enterPressed =
             desc.activateDefaultActionOnEnter &&
-            (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+            (consume(ImGuiKey_Enter) || consume(ImGuiKey_KeypadEnter));
         if (scope.interaction_.escapePressed) {
             ImGui::CloseCurrentPopup();
         }

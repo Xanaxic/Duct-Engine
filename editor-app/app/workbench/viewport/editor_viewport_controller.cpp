@@ -101,17 +101,8 @@ void ViewportController::BeginViewportLayoutFrame() noexcept {
     currentPane_.reset();
 }
 
-void ViewportController::ClearViewportInputOwnership() noexcept {
-    lastImageFocused_ = false;
+void ViewportController::ClearPaneHover() noexcept {
     lastPaneHovered_ = false;
-}
-
-void ViewportController::SetViewportKeyboardOwned(bool owned) noexcept {
-    lastImageFocused_ = owned;
-}
-
-auto ViewportController::LastImageFocused() const noexcept -> bool {
-    return lastImageFocused_;
 }
 
 auto ViewportController::LastPaneHovered() const noexcept -> bool {
@@ -138,7 +129,6 @@ auto ViewportController::ObserveViewportPane(platform::WindowId window,
     };
     currentFrameRenderSize_ = renderSize;
     lastValidCameraSize_ = renderSize;
-    // Keyboard ownership is assigned on pointer-down, not copied from draw-time DGUI focus.
     lastPaneHovered_ = geometry.imageHovered || geometry.paneHovered;
     return Result<void>::Ok();
 }

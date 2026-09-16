@@ -119,23 +119,21 @@ Viewport 图像和变换 Gizmo 都不提交 native hit target，也不请求 nat
 button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有：
 
 - 输入是 `ResolveSceneViewportEventTarget` 的精确几何判定；输出是 route 决策（`Engine` 即
-  直接 `PassThrough`，`Editor` 进入 mouse consume 或 keyboard
-  shortcut/UI 仲裁）与期望的指针模式。
-- Native backend 在 Workbench 前接收所有事件，以便 pane chrome 正常交互；但 ImGui 的
-  `WantCaptureMouse` 仅因鼠标位于 pane window 就可能为真，不能代表 Viewport 产品 owner，因此不参与
-  pane 内 pointer route。产品层以 viewport geometry、overlay claim 与 chrome claim 做最终仲裁。
+  写入 Workbench 的导航输入状态，`Editor` 进入 native 控件与业务动作仲裁）与期望的指针模式。
+- `Workbench::HandleEvent` 拦截普通输入，避免 Application 更新另一份状态或执行默认动作；
+  `PrepareInputEvent` 等前面的 UI 批次接受后才判断导航。导航键不进入 native，指针仍支持 DGUI
+  图像交互；失焦与关闭的捕获释放不等待。ImGui 的 `WantCaptureMouse` 不能代表 Viewport
+  产品 owner，pane 内 pointer route 仍由图像几何、overlay claim 与 chrome claim 决定。
 - 导航手势是状态机而非 per-event 布尔：在 Viewport 图像上按下 `duct.action.viewport.navigate`
   绑定的右键即进入捕获，直到同一按键抬起才结束。期间同一窗口的鼠标与键盘输入路由到引擎，忽略
   UI claim 与指针是否已离开 rect；捕获期间交给引擎的 Down 键或鼠标按钮，其匹配 Up 即使晚于右键释放也
   保持 Engine owner，避免 `platform::Input` 留下卡住的 WASD、modifier 或 mouse button。
-- `BindingRegistry` 是离散快捷键的唯一 chord 数据源。UI backend 先处理 native event，随后
-  `Workbench::HandleEvent` 对 KeyDown **无条件**做精确 Trigger 解析，并通过 command
-  `defaultActionName` 的唯一反向索引排队 `CommandId`；repeat KeyDown 只 claim，不重复执行。
-  未 claim 的键：导航捕获时 `PassThrough` 进入 `platform::Input`；否则若 imgui 仍要键盘或文本则
-  `Consumed` 留给控件；其余 `PassThrough`。`wantCaptureKeyboard` 不再决定能否解析快捷键。
-  `ResolveFrame` 只生成 Continuous / Axis 状态，不再产生第二份 Trigger。
-  `TickViewportNavigation` 在 `BeginFrame` 里于 `ResolveFrame` 之后立刻消费这些 action，因此
-  overlay、picking 与 Scene extract 共用最终相机；`EndFrame` 不再更新导航。
+- `BindingRegistry` 是离散快捷键的唯一 chord 数据源。backend 对点击、Tab/文本激活与弹窗等
+  输入边界分批投递，等待实际处理和产品接受。Workbench 在 UI 完成后按每个事件的原生占用解析
+  Trigger，固定窗口、焦点目标、文档与选择身份后执行；repeat 不重复执行，已消费序号不重放。
+  默认产品路径没有第二份绘制阶段的业务按键查询。`ResolveFrame` 只生成 Continuous / Axis 状态；
+  `TickViewportNavigation` 在 `BeginFrame` 中随即消费，因此 overlay、picking 与 Scene extract
+  共用最终相机，`EndFrame` 不更新导航。
 - Q/W/E/R 与 Shift+C 是 Toolbox / Tool Station 的工具切换，绑定在 `Workspace`，与按钮、菜单走同一
   `action → command` 表。Idle 链是 `{Panel, Workspace, Global}`，不要求 Viewport 键盘焦点。文本使用
   `{TextEditing}`，仅产品 `Ctrl+S` 进入 command，编辑键由文本控件消费；modal 使用 `{Modal}`。
@@ -143,23 +141,23 @@ button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有�
   结束捕获。`InputContext::Gizmo` 留给以后的 gizmo 局部 chord，idle / 焦点链不再注入它。
   导航捕获期间 router 覆盖
   `wantCaptureKeyboard`，已聚焦 text field 不能造成“光标已隐藏但相机不动”。窗口失焦、窗口关闭、
-  窗口最小化与进程退出会清空完整 routing state（最小化的窗口不再投递匹配 Up，不依赖平台同时发
-  焦点事件）；pane 消失或帧 abort 只结束手势，保留已归引擎的控制键直到匹配
-  Up；teardown 清空全部状态。
-- `duct.action.interaction.cancel` 是唯一不映射 document command 的 Trigger：Workbench 按 dirty
-  modal、RMB navigation、Workspace gesture、Scene interaction、Create tool、idle 的优先级处理。
+  窗口最小化会释放该窗口的 routing state，进程退出释放全部（不依赖平台补发 Up 或焦点事件）；
+  pane 消失结束手势，保留已分配 owner 的控制键直到匹配 Up；帧失败或 teardown 清空导航
+  router 与输入状态，已消费事件不重放。
+- `duct.action.interaction.cancel` 与文件夹动作由 Workbench 直接分发，其余 Trigger 沿已有 command
+  route。Escape 先归最内层原生占用者；没有占用时按 RMB navigation、Workspace gesture、
+  Scene interaction、Create tool、idle 顺序取消。dirty modal 使用自己的控件结果。
   Idle Escape 仍被消费，不进入 Application 的默认退出。Primary 与 supplemental window 使用相同
   action/context 规则；Global 表示 Editor application scope，不表示 primary window。
-- Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在事件处理后（按下即隐藏光标，
-  不留一帧绝对位移）、帧末和 teardown/abort 三处调用 `Window::SetRelativePointerMode`。
+- Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在获准批次投递时、
+  即时生命周期事件处理后、帧末和 teardown/abort 调用 `Window::SetRelativePointerMode`。
 - 已知限制：相对指针模式的 capability 在 X11/Wayland 上 fail-closed，Linux 会降级为"路由照常接通、
   但光标不隐藏且在屏幕边缘停住"，并显式记录一条降级日志，不静默假装成功。
 - Scene Viewport pane 的 `paneHovered`/`imageHovered` 由 DGUI 输入快照的 screen-space 指针位置对
-  pane/image rect 做纯几何包含判断得出，不注册任何 hit target。左键按下后的最终 router route
-  决定 `ViewportController::SetViewportKeyboardOwned`；pane 再以 interaction、有效 preview、
-  keyboard owner、图内和非 chrome 几何算出局部许可，DomainSession 最后排除 RMB navigation
-  capture，得到传给 `Manipulate` 的 `activationAllowed`。vendored ImGuizmo 不读取全局 hovered item
-  猜测，也不反向抢 ImGui 全局 mouse capture。
+  pane/image rect 做纯几何包含判断，不注册 hit target。普通键盘焦点统一由 Workbench 的
+  `InputSession` 管理，ViewportController 只保留指针 hover。pane 以 interaction、有效 preview、
+  图内和非 chrome 几何算出 Gizmo 局部许可，DomainSession 排除 RMB navigation capture；
+  ImGuizmo 不读取全局 hovered item 猜测，也不反向抢 ImGui 全局 mouse capture。
 - Scene Viewport pane chrome（Layout / Transport，以及 layout control 启用时的 Quad cell）用与绘制相同的几何判定指针占用。产品点选发生在 pane 返回这些事实之后；`DomainSession` 初始化时通过 `LoadResourceNow<T>` 持有正式 Box mesh/material，任一资源缺失则在打开 Scene 前失败。Create 工具激活时 Viewport LMB 由 `SceneEditCoordinator::PlaceBox` 经 `CreateMeshEntityCommand` 写入 Scene history。preview texture unavailable 时 overlay 仍可 tick Gizmo（`activationAllowed=false`），但不改变 Selection。
 - Viewport 选择反馈不新增 Selection owner。`Workbench` 在 `EndFrame` 后把
   `EditContext.selection.selected` 映射为当前 Scene 的稳定 `SceneEntityId`；`EditorRenderPath`

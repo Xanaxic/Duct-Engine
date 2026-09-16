@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor_pane_context.h"
 #include "editor_pane_registry.h"
 #include "editor_workspace_accepted_state.h"
 #include "editor_workspace_feedback.h"
@@ -36,6 +37,7 @@ struct FrameDesc {
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
     bool productShell = false;
+    std::optional<PaneStableKey> focusedPane{};
 };
 
 struct FrameResult {

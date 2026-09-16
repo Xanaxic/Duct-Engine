@@ -173,7 +173,7 @@ struct ResolvedPaneTab {
         .foregroundCanvas = context.foregroundCanvas,
         .dguiContext = context.desc.frame.Context(),
         .contentRect = contentRect,
-        .presentation = {},
+        .presentation = {.focused = context.desc.focusedPane == descriptor.stableKey},
         .uiScale = context.desc.uiScale,
         .interactionEnabled = context.desc.interactionEnabled,
     });
@@ -188,6 +188,10 @@ struct ResolvedPaneTab {
     if (canvasEnded.IsErr()) {
         return Result<void>::Err(std::move(canvasEnded).TakeError());
     }
+    DUCT_TRY(
+        dgui::ObserveInputScope(context.dguiContext, {.id = {descriptor.stableKey.value},
+                                                      .rect = dguiRect,
+                                                      .enabled = context.desc.interactionEnabled}));
     return Result<void>::Ok();
 }
 
@@ -393,6 +397,16 @@ struct ResolvedPaneTab {
                                         .hideGroupDragHandle = collapsedBottomStripGroup,
                                         .groupDragHandleId = {.value = groupDragHandleId},
                                         .scale = context.desc.uiScale}));
+    for (const auto& tab : tabStrip.layout.tabs) {
+        const auto& resolved = resolvedTabs[tab.sourceIndex];
+        if (resolved.availability.state == SurfaceAvailabilityState::Unavailable)
+            continue;
+        DUCT_TRY(dgui::ObserveInputScope(context.dguiContext,
+                                         {.id = {resolved.descriptor->stableKey.value},
+                                          .rect = tab.rect,
+                                          .enabled = context.desc.interactionEnabled,
+                                          .focusOnRelease = true}));
+    }
     if (tabStrip.pressedGroupDragHandle && group.tabs.size() >= 2U) {
         context.result.intents.emplace_back(PressPaneGroupDragIntent{
             .sourcePaneGroup = nodeId,

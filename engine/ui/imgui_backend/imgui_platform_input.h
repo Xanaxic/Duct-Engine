@@ -24,9 +24,14 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
+#include "engine/ui/imgui_backend/imgui_input_event.h"
 #include "engine/ui/imgui_backend/imgui_platform_backend_state.h"
 
 #include <cstdint>
+#include <deque>
+#include <optional>
+#include <span>
+#include <vector>
 
 struct ImGuiContext;
 
@@ -62,6 +67,22 @@ class ImGuiPlatformInput {
     // Push a single platform event into ImGui IO.  Unhandled event types are
     // ignored (returns Ok).  Returns Err only on a genuine contract violation.
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+
+    void QueueEvent(const platform::Event& event);
+    // Stops at an interaction boundary, and waits for every submitted native event before
+    // admitting another batch. The backend processes viewport bookkeeping before SubmitEvent.
+    [[nodiscard]] auto TakeInputBatch() -> std::vector<InputEvent>;
+    [[nodiscard]] auto SubmitEvent(const InputEvent& event,
+                                   InputDelivery delivery = InputDelivery::Native) -> Result<void>;
+    void CollectProcessedEvents();
+    void CaptureKeyboardClaims();
+    [[nodiscard]] auto ProcessedEvents() const noexcept -> std::span<const InputEvent> {
+        return processedEvents_;
+    }
+    void ResetQueuedEvents() noexcept;
+    [[nodiscard]] auto HasPendingEvents() const noexcept -> bool {
+        return !queuedEvents_.empty() || !submittedEvents_.empty();
+    }
 
     // Update per-frame display metrics from the window and advance the frame
     // delta clock.  `deltaSeconds` must be > 0.  Queries logical + framebuffer
@@ -107,6 +128,14 @@ class ImGuiPlatformInput {
     // textInputActive_ is true.
     platform::Window* textInputWindow_ = nullptr;
     detail::ImGuiPlatformBackendUserData fallbackPlatformState_{};
+    struct SubmittedEvent {
+        InputEvent source;
+        std::optional<std::uint32_t> nativeFence;
+    };
+    bool settleBeforeNextBatch_ = false;
+    std::deque<InputEvent> queuedEvents_;
+    std::deque<SubmittedEvent> submittedEvents_;
+    std::vector<InputEvent> processedEvents_;
 };
 
 } // namespace duct::imgui_backend

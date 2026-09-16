@@ -262,23 +262,26 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
-        scene_viewport::DrawPane(
-            canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
-                     .mode = scene_viewport::PaneMode::Product,
-                     .metrics = {.quadCellGap = 2.0F},
-                     .model = scene.viewport,
-                     .fonts = {.body = desc.typography->body},
-                     .style = desc.style.viewport,
-                     .texture = scene.texture,
-                     .uiScale = desc.uiScale,
-                     .input = desc.input,
-                     .interactionEnabled = desc.interactionEnabled,
-                     .viewportKeyboardOwned = desc.domain->Viewport().LastImageFocused(),
-                     .context = &desc.frame->Context(),
-                     .overlay = &overlay}));
+        scene_viewport::DrawPane(canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
+                                          .mode = scene_viewport::PaneMode::Product,
+                                          .metrics = {.quadCellGap = 2.0F},
+                                          .model = scene.viewport,
+                                          .fonts = {.body = desc.typography->body},
+                                          .style = desc.style.viewport,
+                                          .texture = scene.texture,
+                                          .uiScale = desc.uiScale,
+                                          .input = desc.input,
+                                          .interactionEnabled = desc.interactionEnabled,
+                                          .focused = desc.viewportFocused,
+                                          .context = &desc.frame->Context(),
+                                          .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
     if (viewport.geometry.visible && viewport.geometry.imageRect.Width() > 0.0F &&
         viewport.geometry.imageRect.Height() > 0.0F) {
+        DUCT_TRY(
+            dgui::ObserveInputScope(desc.frame->Context(), {.id = {"editor.viewport"},
+                                                            .rect = viewport.geometry.imageRect,
+                                                            .enabled = desc.interactionEnabled}));
         DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(desc.engine->window->Id(),
                                                              viewport.geometry));
         DUCT_TRY(desc.domain->ApplyViewportPointerSelection(

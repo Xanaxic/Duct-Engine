@@ -1,9 +1,12 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/platform/input.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_style.h"
+#include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_texture_policy.h"
@@ -1614,6 +1617,8 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     ASSERT_TRUE(enterModal.IsVisible());
     EXPECT_TRUE(enterModal.Interaction().enterPressed);
     EXPECT_FALSE(enterModal.Interaction().escapePressed);
+    EXPECT_NE(ImGui::GetKeyOwner(ImGuiKey_Enter), ImGuiKeyOwner_NoOwner);
+    EXPECT_FALSE(ImGui::IsKeyPressed(ImGuiKey_Enter, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner));
     EXPECT_TRUE(duct::dgui::CloseCurrentPopup(enterFrame.Context()).IsOk());
     EXPECT_TRUE(enterModal.End().IsOk());
     EXPECT_TRUE(enterFrame.End().IsOk());
@@ -1634,6 +1639,7 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     ASSERT_TRUE(escapeModal.IsVisible());
     EXPECT_FALSE(escapeModal.Interaction().enterPressed);
     EXPECT_TRUE(escapeModal.Interaction().escapePressed);
+    EXPECT_NE(ImGui::GetKeyOwner(ImGuiKey_Escape), ImGuiKeyOwner_NoOwner);
     EXPECT_TRUE(escapeModal.End().IsOk());
     EXPECT_TRUE(escapeFrame.End().IsOk());
     EndTestWindow();
@@ -2621,4 +2627,168 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
     EndTestWindow();
+}
+
+TEST(DguiInput, OrderedClickAndDeleteUseTheNativeTextOwner) {
+    for (const bool clickFirst : {false, true}) {
+        SCOPED_TRACE(clickFirst ? "click then Delete" : "Delete then click");
+        ImGuiContextGuard native;
+        ImGui::GetIO().IniFilename = nullptr;
+        duct::imgui_backend::ImGuiPlatformInput input;
+        ASSERT_TRUE(input.Initialize(ImGui::GetCurrentContext()).IsOk());
+        duct::ui_theme::RuntimeStore theme;
+        duct::ui_runtime::IconRegistry icons;
+        duct::ui_runtime::TexturePolicy textures;
+        auto ui = MakeDrawContext(theme, icons, textures);
+        ASSERT_TRUE(ui.IsOk()) << ui.GetError().Message();
+        duct::dgui::Runtime runtime;
+        std::string text = "abc";
+        std::string focused;
+        std::vector<std::string> deleteTargets;
+        int receivedDeletes = 0;
+        const auto draw = [&] {
+            for (const auto& event : input.TakeInputBatch()) {
+                ASSERT_TRUE(input.SubmitEvent(event).IsOk());
+            }
+            ImGui::NewFrame();
+            input.CollectProcessedEvents();
+            ImGui::SetNextWindowPos({0, 0});
+            ImGui::SetNextWindowSize({320, 220});
+            ImGui::Begin("input scopes", nullptr,
+                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
+            auto begun = duct::dgui::test::BeginFrame(runtime, ui.Unwrap());
+            ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+            auto frame = std::move(begun).Unwrap();
+            const auto& context = frame.Context();
+            ASSERT_TRUE(duct::dgui::SetCursorScreenPosition(context, {170, 60}).IsOk());
+            auto edited = duct::dgui::TextInput(
+                context, duct::dgui::DynamicTextInputDesc{
+                             .id = {"text"}, .value = &text, .width = 120, .selectAll = true});
+            ASSERT_TRUE(edited.IsOk()) << edited.GetError().Message();
+            ASSERT_TRUE(
+                duct::dgui::ObserveInputScope(context, {{"left"}, {{8, 8}, {150, 210}}}).IsOk());
+            ASSERT_TRUE(
+                duct::dgui::ObserveInputScope(context, {{"right"}, {{155, 8}, {310, 210}}}).IsOk());
+            input.CaptureKeyboardClaims();
+            for (const auto& observation : runtime.InputObservations()) {
+                if (observation.focusRequested)
+                    focused = observation.scope;
+            }
+            for (const auto& source : input.ProcessedEvents()) {
+                if (source.event.type == duct::platform::EventType::KeyDown &&
+                    source.event.data.key.key ==
+                        static_cast<int>(duct::platform::KeyCode::Delete)) {
+                    ++receivedDeletes;
+                    if (!source.keyboardClaimed && !source.textEditing)
+                        deleteTargets.push_back(focused);
+                }
+            }
+            ASSERT_TRUE(frame.End().IsOk());
+            ImGui::End();
+            ImGui::Render();
+        };
+        draw();
+        duct::platform::Event click;
+        click.type = duct::platform::EventType::MouseButtonDown;
+        click.data.mouseButton.button = 1;
+        click.data.mouseButton.position = {.local = {30, 100}, .hasLocal = true};
+        input.QueueEvent(click);
+        draw();
+        click.type = duct::platform::EventType::MouseButtonUp;
+        input.QueueEvent(click);
+        draw();
+        ASSERT_EQ(focused, "left");
+        click.type = duct::platform::EventType::MouseButtonDown;
+        click.data.mouseButton.position.local = {190, 70};
+        duct::platform::Event del;
+        del.type = duct::platform::EventType::KeyDown;
+        del.data.key.key = static_cast<int>(duct::platform::KeyCode::Delete);
+        input.QueueEvent(clickFirst ? click : del);
+        input.QueueEvent(clickFirst ? del : click);
+        for (int frame = 0; frame < 8; ++frame)
+            draw();
+        EXPECT_EQ(receivedDeletes, 1);
+        if (clickFirst) {
+            EXPECT_TRUE(deleteTargets.empty());
+            EXPECT_TRUE(text.empty()) << "Native text input must receive Delete exactly once";
+        } else {
+            ASSERT_EQ(deleteTargets.size(), 1U);
+            EXPECT_EQ(deleteTargets.front(), "left");
+            EXPECT_EQ(text, "abc");
+        }
+    }
+}
+
+TEST(DguiInput, RenameActivationSettlesBeforeQueuedDeleteAndTextUndo) {
+    ImGuiContextGuard native;
+    ImGui::GetIO().IniFilename = nullptr;
+    duct::imgui_backend::ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(ImGui::GetCurrentContext()).IsOk());
+    duct::ui_theme::RuntimeStore theme;
+    duct::ui_runtime::IconRegistry icons;
+    duct::ui_runtime::TexturePolicy textures;
+    auto ui = MakeDrawContext(theme, icons, textures);
+    ASSERT_TRUE(ui.IsOk());
+    duct::dgui::Runtime runtime;
+    bool rename = false, focus = false;
+    std::string text = "folder";
+    int productDeletes = 0, received = 0;
+    auto draw = [&] {
+        for (const auto& event : input.TakeInputBatch())
+            ASSERT_TRUE(input.SubmitEvent(event).IsOk());
+        ImGui::NewFrame();
+        input.CollectProcessedEvents();
+        ImGui::SetNextWindowPos({0, 0});
+        ImGui::SetNextWindowSize({320, 220});
+        ImGui::Begin("rename", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        auto begun = duct::dgui::test::BeginFrame(runtime, ui.Unwrap());
+        ASSERT_TRUE(begun.IsOk());
+        auto frame = std::move(begun).Unwrap();
+        if (rename) {
+            ASSERT_TRUE(duct::dgui::TextInput(frame.Context(),
+                                              duct::dgui::DynamicTextInputDesc{.id = {"name"},
+                                                                               .value = &text,
+                                                                               .width = 160,
+                                                                               .focus = focus,
+                                                                               .selectAll = focus})
+                            .IsOk());
+            focus = false;
+        }
+        input.CaptureKeyboardClaims();
+        for (const auto& source : input.ProcessedEvents()) {
+            if (source.event.type != duct::platform::EventType::KeyDown)
+                continue;
+            ++received;
+            const auto key = static_cast<duct::platform::KeyCode>(source.event.data.key.key);
+            if (key == duct::platform::KeyCode::F2) {
+                rename = true;
+                focus = true;
+            }
+            if (key == duct::platform::KeyCode::Delete && !source.textEditing &&
+                !source.keyboardClaimed)
+                ++productDeletes;
+        }
+        ASSERT_TRUE(frame.End().IsOk());
+        ImGui::End();
+        ImGui::Render();
+    };
+    draw();
+    duct::platform::Event event;
+    event.type = duct::platform::EventType::KeyDown;
+    event.data.key.key = static_cast<int>(duct::platform::KeyCode::F2);
+    input.QueueEvent(event);
+    event.data.key.key = static_cast<int>(duct::platform::KeyCode::Delete);
+    input.QueueEvent(event);
+    for (int i = 0; i < 8; ++i)
+        draw();
+    EXPECT_EQ(received, 2);
+    EXPECT_EQ(productDeletes, 0);
+    EXPECT_TRUE(text.empty());
+    event.data.key.key = static_cast<int>(duct::platform::KeyCode::Z);
+    event.data.key.mods = 0x0040; // Raw platform left-Ctrl modifier
+    input.QueueEvent(event);
+    for (int i = 0; i < 3; ++i)
+        draw();
+    EXPECT_EQ(text, "folder");
+    EXPECT_EQ(received, 3);
 }

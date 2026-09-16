@@ -42,24 +42,15 @@ struct ViewportInputDecision {
     bool captured = false;
 };
 
-/// Resolves whether a primary-button press transfers keyboard ownership to the viewport.
-/// Pointer routing is authoritative: presses owned by UI or outside the image clear ownership.
-[[nodiscard]] auto ResolveViewportKeyboardOwnership(const platform::Event& event,
-                                                    const ViewportInputFacts& facts,
-                                                    const ViewportInputDecision& decision) noexcept
-    -> std::optional<bool>;
-
 /// Decides who owns viewport-adjacent input, and whether the pointer should be in relative mode.
 ///
 /// Capture ownership is a state machine, not a per-event predicate. Pressing the navigation button
 /// over the viewport image starts a gesture. That gesture owns subsequent mouse and keyboard input
-/// in its window regardless of UI claims or pointer position. A control pressed while the engine
-/// owns it keeps that owner through its matching release, even when the navigation button was
-/// released first.
+/// in its window regardless of UI claims or pointer position. Every pressed control retains its
+/// original Editor or Engine owner through the matching release, including after capture changes.
 ///
-/// Capture precedence, strongest first: the active navigation gesture, then the frame-resolved UI
-/// keyboard/text claim (ImGui capture state as of the last NewFrame), then the editor shortcut and
-/// UI arbitration path. The router owns only the first layer; it does not duplicate the other two.
+/// The router owns immediate navigation and paired releases. Ordinary keyboard input stays with
+/// the Editor until the backend receipt identifies native consumption and Workbench routes it.
 ///
 /// The router only reports the pointer mode it wants; applying it is the caller's single,
 /// idempotent side effect.
@@ -75,13 +66,13 @@ class ViewportInputRouter final {
     [[nodiscard]] auto Observe(const platform::Event& event, const ViewportInputFacts& facts)
         -> Result<ViewportInputDecision>;
 
-    /// Ends the active gesture while preserving outstanding engine-owned control releases. Used
+    /// Ends the active gesture while preserving outstanding control releases. Used
     /// when a pane disappears or a frame abort makes navigation invalid mid-gesture.
     void EndCapture() noexcept;
 
     /// Clears the gesture and all outstanding control ownership. Used only when the event stream
-    /// itself ends or is reset, such as focus loss, window close or minimize, process quit, or
-    /// shutdown.
+    /// itself ends or is reset. Per-window lifecycle events release only that window in
+    /// ObserveLifecycleEvent; process quit and shutdown release all ownership.
     void Reset() noexcept;
 
     [[nodiscard]] auto IsCaptured() const noexcept -> bool { return captureWindow_.IsValid(); }
@@ -107,19 +98,22 @@ class ViewportInputRouter final {
         std::int32_t code = 0;
         OwnedControlKind kind = OwnedControlKind::Key;
 
-        auto operator==(const OwnedControl&) const noexcept -> bool = default;
+        ViewportInputRoute route = ViewportInputRoute::Editor;
+        auto operator==(const OwnedControl& other) const noexcept -> bool {
+            return window == other.window && code == other.code && kind == other.kind;
+        }
     };
 
     [[nodiscard]] static auto PressedControl(const platform::Event& event) noexcept
         -> std::optional<OwnedControl>;
     [[nodiscard]] static auto ReleasedControl(const platform::Event& event) noexcept
         -> std::optional<OwnedControl>;
-    void RememberEngineOwnedPress(const platform::Event& event);
-    [[nodiscard]] auto ReleaseEngineOwnedControl(const platform::Event& event) noexcept -> bool;
-    [[nodiscard]] auto OwnsControlsFor(platform::WindowId window) const noexcept -> bool;
+    void RememberPress(const platform::Event& event, ViewportInputRoute route);
+    [[nodiscard]] auto ReleaseControl(const platform::Event& event) noexcept
+        -> std::optional<ViewportInputRoute>;
 
     platform::WindowId captureWindow_{};
-    std::vector<OwnedControl> engineOwnedControls_;
+    std::vector<OwnedControl> ownedControls_;
 };
 
 } // namespace duct::editor

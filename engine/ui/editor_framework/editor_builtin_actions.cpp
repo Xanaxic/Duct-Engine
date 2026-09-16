@@ -52,6 +52,10 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.undo", "Undo", K::Trigger);
     REG("duct.action.redo", "Redo", K::Trigger);
     REG("duct.action.edit.delete", "Delete", K::Trigger);
+    REG("duct.action.folder.create", "New Folder", K::Trigger);
+    REG("duct.action.folder.rename", "Rename Folder", K::Trigger);
+    REG("duct.action.folder.open", "Open Folder", K::Trigger);
+    REG("duct.action.folder.parent", "Parent Folder", K::Trigger);
     REG("duct.action.interaction.cancel", "Cancel Interaction", K::Trigger);
 
     REG("duct.action.viewport.navigate", "Viewport Navigate", K::Continuous);
@@ -80,6 +84,19 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
             return _res;                                                                           \
     } while (false)
 
+    {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = KC::F2;
+        BIND("duct.action.folder.rename", CTX::Panel, chord);
+        chord.key = KC::Return;
+        BIND("duct.action.folder.open", CTX::Panel, chord);
+        chord.key = KC::Backspace;
+        BIND("duct.action.folder.parent", CTX::Panel, chord);
+        chord.key = KC::N;
+        chord.modifiers = F::Ctrl | F::Shift;
+        BIND("duct.action.folder.create", CTX::Panel, chord);
+    }
     // Global bindings (each chord built inline as a local var).
     {
         InputChord c;

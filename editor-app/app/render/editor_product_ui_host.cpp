@@ -116,7 +116,8 @@ auto ProductUiHost::Initialize(app::EngineContext& engine, const ProductUiHostDe
     return Result<void>::Ok();
 }
 
-auto ProductUiHost::ProcessEvent(const platform::Event& event) -> Result<ProductUiEventResult> {
+auto ProductUiHost::ProcessEvent(const platform::Event& event, bool deliverInput)
+    -> Result<ProductUiEventResult> {
     if (state_ == UiHostState::Cold || state_ == UiHostState::Destroyed) {
         return Result<ProductUiEventResult>::Ok(ProductUiEventResult{});
     }
@@ -140,7 +141,16 @@ auto ProductUiHost::ProcessEvent(const platform::Event& event) -> Result<Product
         (primaryWindow_.has_value() && event.windowId == *primaryWindow_)) {
         resizeController_.HandleEvent(event);
     }
-    auto processed = backend.Unwrap()->ProcessEvent(event);
+    const bool input = event.type == platform::EventType::KeyDown ||
+                       event.type == platform::EventType::KeyUp ||
+                       event.type == platform::EventType::TextInput ||
+                       event.type == platform::EventType::MouseMove ||
+                       event.type == platform::EventType::MouseButtonDown ||
+                       event.type == platform::EventType::MouseButtonUp ||
+                       event.type == platform::EventType::MouseWheel;
+    auto processed = input && (!deliverInput || InteractionFrozen())
+                         ? Result<void>::Ok()
+                         : backend.Unwrap()->ProcessEvent(event);
     if (processed.IsErr()) {
         return Result<ProductUiEventResult>::Err(std::move(processed).TakeError());
     }
@@ -153,7 +163,18 @@ auto ProductUiHost::ProcessEvent(const platform::Event& event) -> Result<Product
     });
 }
 
-auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
+auto ProductUiHost::InteractionFrozen() const noexcept -> bool {
+    return state_ == UiHostState::RebuildPending || resizeController_.FreezesInteraction();
+}
+
+auto ProductUiHost::ProcessedInputEvents() const noexcept
+    -> std::span<const imgui_backend::InputEvent> {
+    return backend_ ? backend_->ProcessedInputEvents()
+                    : std::span<const imgui_backend::InputEvent>{};
+}
+
+auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds,
+                               const imgui_backend::InputEventHandler& inputHandler)
     -> Result<UiFrameSession> {
     if (state_ != UiHostState::Ready) {
         return Result<UiFrameSession>::Err(
@@ -173,7 +194,7 @@ auto ProductUiHost::BeginFrame(platform::Window& window, float deltaSeconds)
         return Result<UiFrameSession>::Err(std::move(backend).TakeError());
     }
     auto session = UiFrameSession::Begin(*this, *backend.Unwrap(), window, dguiRuntime_, uiRuntime_,
-                                         deltaSeconds);
+                                         deltaSeconds, inputHandler);
     if (session.IsErr()) {
         TransitionToFailed();
         return Result<UiFrameSession>::Err(std::move(session).TakeError());

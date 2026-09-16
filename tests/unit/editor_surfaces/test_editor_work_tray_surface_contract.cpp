@@ -381,4 +381,36 @@ TEST(EditorConsoleInteraction, ContextDropdownOpensWithoutCyclingAndCommitsChose
     EXPECT_EQ(context->stableId, "game");
 }
 
+TEST(EditorConsoleInteraction, CommandKeysBelongToTheNativeCommandFieldOnce) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    duct::dgui::Runtime runtime;
+    ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+    for (const auto key : {ImGuiKey_Tab, ImGuiKey_Enter, ImGuiKey_UpArrow, ImGuiKey_DownArrow}) {
+        SCOPED_TRACE(key);
+        duct::dgui::test::QueueMousePosition(110, 340);
+        duct::dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+        duct::dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+        ASSERT_TRUE(DrawConsole(runtime, fixture).IsOk());
+        ImGui::GetIO().AddKeyEvent(key, true);
+        auto result = DrawConsole(runtime, fixture);
+        ASSERT_TRUE(result.IsOk());
+        ASSERT_EQ(result.Unwrap().intents.size(), 1U);
+        const auto& intent = result.Unwrap().intents.front();
+        if (key == ImGuiKey_Tab)
+            EXPECT_TRUE(std::holds_alternative<RequestConsoleCompletionIntent>(intent));
+        else if (key == ImGuiKey_Enter)
+            EXPECT_TRUE(std::holds_alternative<ExecuteConsoleCommandIntent>(intent));
+        else
+            EXPECT_TRUE(std::holds_alternative<RequestConsoleHistoryIntent>(intent));
+        EXPECT_NE(ImGui::GetKeyOwner(key), ImGuiKeyOwner_NoOwner);
+        ImGui::GetIO().AddKeyEvent(key, false);
+        auto released = DrawConsole(runtime, fixture);
+        ASSERT_TRUE(released.IsOk());
+        EXPECT_TRUE(released.Unwrap().intents.empty());
+    }
+}
+
 } // namespace

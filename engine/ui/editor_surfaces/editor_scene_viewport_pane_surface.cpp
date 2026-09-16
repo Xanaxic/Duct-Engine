@@ -22,8 +22,7 @@ namespace {
 
 [[nodiscard]] auto ComputeActivationAllowed(const PaneDesc& desc, const dgui::Rect& imageRect,
                                             const Layout& layout) noexcept -> bool {
-    if (!desc.interactionEnabled || !desc.viewportKeyboardOwned ||
-        desc.texture.state != TextureState::Valid ||
+    if (!desc.interactionEnabled || desc.texture.state != TextureState::Valid ||
         !dgui::ContainsPoint(imageRect, desc.input.pointerPosition)) {
         return false;
     }
@@ -123,10 +122,10 @@ auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry> {
         .imageRect = desc.contentRect,
         .dpiScale = 1.0F,
         .visible = true,
-        // Keyboard ownership is decided by the product event path; no draw-time ImGui focus exists.
-        .paneFocused = desc.viewportKeyboardOwned,
+        // Read-only Workbench focus projection; pointer activation uses its own hit geometry.
+        .paneFocused = desc.focused,
         .paneHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
-        .imageFocused = desc.viewportKeyboardOwned,
+        .imageFocused = desc.focused,
         .imageHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
     return Result<PaneGeometry>::Ok(geometry);

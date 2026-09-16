@@ -184,6 +184,27 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `OutputLogStore` 是 Output Log 历史的产品 owner，挂在 `ProductSurface`。每帧先读
   `log::GetRecentRevision`，ring 前进时再 `ReadRecentDelta`；store 跨帧持有格式化条目、
   channel intern、counts 和预过滤 view。`DrawOutputLog` 只消费该 model 的可见行窗口。
+- `Workbench::InputSession` 是逻辑焦点与输入消费的唯一 owner：使用真实 `WindowId`、
+  `PaneStableKey` 和独立的 Viewport 目标；记忆每个窗口的有效 Pane，只有活动窗口具有输入资格。
+  `ProductSurface` 把 DGUI 观察映射到 Workspace 已接受的 Tab、可用性和宿主，再发布焦点请求；
+  `PanePresentationState::focused` 只是展示投影，不能授权业务动作。
+- Editor 输入入口保留普通输入并阻止 Application 默认行为；`ProductUiHost` / backend 按输入边界
+  投递，实际处理回执保留进程内序号与来源窗口。`Workbench::PrepareInputEvent` 在获准批次中运行
+  导航捕获状态机，只有导航拥有的事件更新 Workbench 内的 `platform::Input`；导航键标记消费后
+  不进入 native 或产品 Trigger。失焦、最小化、关闭仍立即释放，帧失败清空导航状态。
+  UI 完成后 Workbench 根据该次原生控件占用解析 Trigger，执行确定目标的 `RoutedAction`，然后
+  提交产品意图与 Workspace 操作，成功后发布焦点，后续输入批次才继续。失败帧不发布观察，已消费
+  事件不重放；backend abort / discard 清除待处理输入和残留 native 按键。
+- Delete 只交给 Viewport / Hierarchy 的场景选择或 Asset Browser 的现有文件夹处理器；Inspector、
+  Console、Output Log 不向场景透传。F2、Ctrl+Shift+N、Enter、Backspace 沿已有 Action/Binding
+  进入资产处理器；领域意图复制文件夹身份。场景路由固定文档 generation 与选择身份，失效即取消。
+  文本框、Console 与菜单使用原生控件结果，不在绘制阶段重新读取全局业务按键；文本编辑保留 Ctrl+S。
+- 点击内容、空白或被接受的 Tab 转移焦点，悬停、工具栏和 Chrome 保留 Pane 记忆。关闭或隐藏焦点
+  Pane 时优先同组活动 Tab，再同窗口 Viewport，最后清空；布局 revision 变化本身不清空焦点。
+  浮动迁移按接受后的真实窗口绑定迁移，等待原生窗口获得焦点；失焦或最小化停用输入并保留有效记忆。
+  焦点不写入 Workspace schema、Settings 或 `imgui.ini`。模态阻断所有编辑器窗口，关闭按键不透传。
+- Asset Browser 操作对话框使用 `Error::Message()` 展示失败原因，完整结构化错误写入
+  `EditorAssetBrowser` 日志；默认场景和打开文档的删除保护不因展示层简化而改变。
 - 正式 Editor 通过 `BuildProductUiHostDesc()` 强制选择
   `MultiViewportPolicy::Required`；缺少 CrossWindowDrag、supplemental surface/target 或 backend capability
   时初始化显式失败，不提供 BestEffort 或 silent fallback。Project Manager 继续显式使用 `Disabled`。

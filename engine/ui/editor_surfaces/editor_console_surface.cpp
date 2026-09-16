@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_console_surface.h"
+#include "engine/ui/dgui/dgui_input.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -461,10 +462,10 @@ auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext, const C
     }
     const bool commandFocused = commandInput.second.focused || commandInput.second.active;
     if (desc.interactionEnabled && commandFocused) {
-        DUCT_TRY_ASSIGN(auto enter, dgui::KeyPressed(dguiContext, dgui::Key::Enter, false));
-        DUCT_TRY_ASSIGN(auto tab, dgui::KeyPressed(dguiContext, dgui::Key::Tab, false));
-        DUCT_TRY_ASSIGN(auto up, dgui::KeyPressed(dguiContext, dgui::Key::UpArrow));
-        DUCT_TRY_ASSIGN(auto down, dgui::KeyPressed(dguiContext, dgui::Key::DownArrow));
+        DUCT_TRY_ASSIGN(auto enter, dgui::ConsumeItemKey(dguiContext, dgui::Key::Enter, false));
+        DUCT_TRY_ASSIGN(auto tab, dgui::ConsumeItemKey(dguiContext, dgui::Key::Tab, false));
+        DUCT_TRY_ASSIGN(auto up, dgui::ConsumeItemKey(dguiContext, dgui::Key::UpArrow, true));
+        DUCT_TRY_ASSIGN(auto down, dgui::ConsumeItemKey(dguiContext, dgui::Key::DownArrow, true));
         if (tab.pressed) {
             context.result.intents.emplace_back(RequestConsoleCompletionIntent{});
         }

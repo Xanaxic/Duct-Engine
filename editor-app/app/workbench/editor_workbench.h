@@ -9,6 +9,7 @@
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
+#include "engine/ui/imgui_backend/imgui_input_event.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -41,7 +42,12 @@ class ReflectionContext;
 
 namespace duct::dgui {
 class Frame;
+struct InputObservation;
 } // namespace duct::dgui
+
+namespace duct::imgui_backend {
+struct InputEvent;
+}
 
 namespace duct::editor {
 
@@ -64,9 +70,6 @@ struct WorkbenchFrameDesc {
     dgui::Frame* dguiFrame = nullptr;
     ui_theme::RuntimeStore* theme = nullptr;
     render_runtime::Instance* scenePreview = nullptr;
-    /// Per-frame platform input snapshot (game-loop owned). When non-null and the
-    /// viewport is hovered, drives the RMB fly camera via ViewportNavigationTool.
-    const platform::Input* input = nullptr;
     /// Seconds elapsed since the previous frame; used for movement integration.
     float deltaSeconds = 1.0F / 60.0F;
 };
@@ -82,6 +85,11 @@ struct InputCaptureState {
     bool imguiInitialized = false;
     bool wantCaptureKeyboard = false;
     bool wantTextInput = false;
+};
+
+struct WorkbenchInputResult {
+    app::EventDisposition disposition = app::EventDisposition::PassThrough;
+    bool deliverToUi = true;
 };
 
 class Workbench {
@@ -113,11 +121,18 @@ class Workbench {
     [[nodiscard]] auto Draw(app::EngineContext& engine, WorkbenchDrawContext& drawContext)
         -> Result<void>;
 
-    [[nodiscard]] auto EndFrame(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto EndFrame(app::EngineContext& engine,
+                                std::span<const imgui_backend::InputEvent> events = {},
+                                std::span<const dgui::InputObservation> observations = {})
+        -> Result<void>;
     [[nodiscard]] auto AbortFrame(app::EngineContext& engine) -> Result<void>;
 
     [[nodiscard]] auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
-        -> Result<app::EventDisposition>;
+        -> Result<WorkbenchInputResult>;
+
+    [[nodiscard]] auto PrepareInputEvent(app::EngineContext& engine,
+                                         const imgui_backend::InputEvent& source)
+        -> Result<imgui_backend::InputDelivery>;
 
     [[nodiscard]] auto OnCloseRequested(app::EngineContext& engine, app::CloseRequestOrigin origin)
         -> Result<app::CloseDecision>;
@@ -134,10 +149,7 @@ class Workbench {
 
     void Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy policy) noexcept;
 
-    /// Writes the capture gate for the current frame. The render path resolves it exactly once,
-    /// after ImGui's NewFrame; event handling only reads the most recent resolution. A same-frame
-    /// click that focuses a text field therefore takes effect at the next frame's resolution, not
-    /// inside the event drain that carried it.
+    /// Continuous navigation uses the latest native text gate; triggers use event receipts.
     void SetInputCaptureState(InputCaptureState state) noexcept;
 
     [[nodiscard]] auto Services() -> Result<editor_framework::Services>;

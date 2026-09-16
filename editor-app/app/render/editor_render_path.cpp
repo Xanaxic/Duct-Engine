@@ -911,7 +911,18 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    DUCT_TRY_ASSIGN(auto uiSession, impl_->uiHost->BeginFrame(*engine.window, dt));
+    auto begun =
+        impl_->uiHost->BeginFrame(*engine.window, dt, [&](const imgui_backend::InputEvent& source) {
+            return impl_->workbench->PrepareInputEvent(engine, source);
+        });
+    if (begun.IsErr()) {
+        auto error = std::move(begun).TakeError();
+        auto aborted = impl_->workbench->AbortFrame(engine);
+        if (aborted.IsErr())
+            error = std::move(error).WithRelated(std::move(aborted).TakeError());
+        return Result<void>::Err(std::move(error));
+    }
+    auto uiSession = std::move(begun).Unwrap();
     bool workbenchFrameActive = false;
     const bool drawingErrorPresentation = impl_->pendingUiFrameErrorBanner.has_value();
 
@@ -921,8 +932,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto semanticResult = drawingErrorPresentation
                               ? impl_->DrawUiFrameErrorPresentation(*engine.window, uiSession)
                               : [&]() -> Result<void> {
-        // Single write point for the workbench capture gate: resolved after ImGui's NewFrame so
-        // every event of this frame observes the same state. The event path never rewrites it.
+        // Frame capture facts guide continuous navigation; discrete shortcuts use receipts.
         auto captureState = impl_->uiHost->InputCaptureState();
         if (captureState.IsErr()) {
             return Result<void>::Err(std::move(captureState).TakeError());
@@ -944,7 +954,6 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.dguiFrame = &dguiFrame.Unwrap().get();
         frameDesc.theme = &impl_->uiHost->UiRuntime().ThemeStore();
         frameDesc.scenePreview = impl_->scene.get();
-        frameDesc.input = engine.input;
         frameDesc.deltaSeconds = dt;
         DUCT_TRY(impl_->workbench->BeginFrame(engine, frameDesc));
         workbenchFrameActive = true;
@@ -1053,7 +1062,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     };
 
     if (workbenchFrameActive) {
-        auto workbenchEnd = impl_->workbench->EndFrame(engine);
+        auto workbenchEnd =
+            impl_->workbench->EndFrame(engine, impl_->uiHost->ProcessedInputEvents(),
+                                       impl_->uiHost->Runtime().InputObservations());
         if (workbenchEnd.IsErr()) {
             Error failure =
                 std::move(workbenchEnd).TakeError().WithContext("Editor product UI commit failed");
@@ -1838,28 +1849,18 @@ auto EditorRenderPath::HandleEvent(app::EngineContext& engine, const platform::E
         event.windowId == engine.window->Id()) {
         impl_->pendingPrimaryDisplayScale = event.data.windowDisplayScale.scale;
     }
-    auto eventResult = impl_->uiHost->ProcessEvent(event);
-    if (eventResult.IsErr()) {
-        return Result<ER>::Err(std::move(eventResult).TakeError());
+    const bool input = event.type == ET::KeyDown || event.type == ET::KeyUp ||
+                       event.type == ET::TextInput || event.type == ET::MouseMove ||
+                       event.type == ET::MouseButtonDown || event.type == ET::MouseButtonUp ||
+                       event.type == ET::MouseWheel;
+    WorkbenchInputResult routed{ER::Consumed, false};
+    if (!input || !impl_->uiHost->InteractionFrozen()) {
+        DUCT_TRY_ASSIGN(routed, impl_->workbench->HandleEvent(engine, event));
     }
-
-    // System events must never be consumed — the application loop must see them.
-    switch (event.type) {
-    case ET::Quit:
-    case ET::WindowClose:
-    case ET::WindowFramebufferResize:
-        return Result<ER>::Ok(ER::PassThrough);
-    default:
-        break;
-    }
-
-    // Capture flags stay read-only here: they were resolved once after ImGui's NewFrame (Tick).
-    // A same-frame click that focuses a text field therefore reaches the workbench with the
-    // previous frame's gate and only changes it at the next frame's resolution.
-    if (eventResult.Unwrap().interactionFrozen) {
+    DUCT_TRY_ASSIGN(const auto uiEvent, impl_->uiHost->ProcessEvent(event, routed.deliverToUi));
+    if (input && uiEvent.interactionFrozen)
         return Result<ER>::Ok(ER::Consumed);
-    }
-    return impl_->workbench->HandleEvent(engine, event);
+    return Result<ER>::Ok(routed.disposition);
 }
 
 auto EditorRenderPath::PhysicalizeFrameGraph(frame_graph::Graph& graph,

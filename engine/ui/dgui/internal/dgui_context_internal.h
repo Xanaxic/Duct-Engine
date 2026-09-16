@@ -7,6 +7,7 @@
 namespace duct::dgui {
 
 class Frame;
+struct InputObservation;
 
 namespace detail {
 
@@ -15,6 +16,7 @@ struct ContextAccess final {
         -> const ui_runtime::UiDrawContext*;
     static void RecordScopeCleanupFailure(const Context& context, Result<void> failure) noexcept;
     static void RecordScopeCleanupFailure(Frame& frame, Result<void> failure) noexcept;
+    static void RecordInputObservation(const Context& context, InputObservation observation);
 };
 
 [[nodiscard]] auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,

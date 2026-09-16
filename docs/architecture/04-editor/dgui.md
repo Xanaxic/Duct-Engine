@@ -85,7 +85,16 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `Key` / `KeyPressed` 只暴露 backend-neutral 按键事实，并显式控制 repeat；
   `InputState` / `QueryInputState` 暴露文本输入占用、修饰键、screen-space pointer
   position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。
-  DGUI 不解释编辑器快捷键、拖拽或滚动行为，工具选择和命令优先级仍由产品 surface 拥有。
+  DGUI 不解释编辑器快捷键、拖拽或滚动行为，工具选择和命令分发由 Workbench 拥有。
+- `ObserveInputScope` 在实际 native window 的 clip / hover / pointer 状态下记录作用域身份、宿主与
+  焦点请求。被禁用的作用域仍记录位置，避免模态临时阻断丢失 Pane 记忆；它不授予产品动作权限。
+  `Runtime::InputObservations()` 只属于当前 UI runtime 和已结束帧，在下一帧、abort 或 reset 清空。
+  作用域不认识 Pane 注册、Workspace topology、资产或场景业务。
+- `ConsumeItemKey` 使用刚提交控件的 native item identity 与 key owner，返回该控件的 Enter、
+  Escape、Tab、历史方向键结果；控件需连续声明占用，让下一帧原生导航尊重其按键归属。Console
+  与就地重命名沿此接口提交一次产品意图，不用 `KeyPressed` 再读全局业务快捷键。
+- 模态默认 Enter / Escape 只属于最内层实际弹窗，活动文本控件优先；被接受的按键声明 native
+  owner 并锁到释放。输入回执及分帧投递由 backend 负责，DGUI 不维护另一份原始事件队列。
 - `PointerCursorShape` / `SetPointerCursorShape` 是 splitter 等 bespoke surface 使用的 typed
   host seam；产品层只选择 Duct-owned cursor 语义，不接触 native cursor enum，也不把 cursor 请求
   伪装成业务 intent。

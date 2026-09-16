@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -36,6 +37,92 @@ TEST(EditorInputOwnership, CaptureExcludesToolShortcutContext) {
     EXPECT_FALSE(Contains(contexts, InputContext::Panel));
 }
 
+TEST(EditorInputOwnership, AcceptedFocusSurvivesHoverLayoutChangesAndWindowLoss) {
+    InputSession focus;
+    const platform::WindowId window{1, 1};
+    const PaneStableKey assets{"assets"};
+    const PaneStableKey hierarchy{"hierarchy"};
+    const std::vector<FocusLocation> locations{
+        {ViewportFocus{}, window}, {assets, window}, {hierarchy, window}};
+    focus.InitializeWindowFocus(window);
+    const std::array request{FocusRequest{assets, window}};
+    focus.Publish(locations, request);
+    EXPECT_TRUE(focus.Owns(assets, window));
+    platform::Event event;
+    event.windowId = window;
+    event.type = platform::EventType::MouseMove;
+    focus.ObserveWindowEvent(event);
+    focus.Publish(locations, {});
+    EXPECT_TRUE(focus.Owns(assets, window));
+    event.type = platform::EventType::WindowFocus;
+    event.data.windowFocus.gained = false;
+    focus.ObserveWindowEvent(event);
+    EXPECT_FALSE(focus.Target(window));
+    event.data.windowFocus.gained = true;
+    focus.ObserveWindowEvent(event);
+    EXPECT_TRUE(focus.Owns(assets, window));
+    EXPECT_FALSE(focus.Target({2, 1}));
+}
+
+TEST(EditorInputOwnership, ClosedFocusedTabFallsBackWithinItsGroupThenToViewport) {
+    InputSession focus;
+    const platform::WindowId window{1, 1};
+    const PaneStableKey assets{"assets"};
+    const PaneStableKey console{"console"};
+    focus.InitializeWindowFocus(window);
+    const std::array request{FocusRequest{assets, window}};
+    focus.Publish({{ViewportFocus{}, window},
+                   {assets, window, {assets, console}},
+                   {console, window, {assets, console}, false}},
+                  request);
+    focus.Publish({{ViewportFocus{}, window}, {console, window, {console}}}, {});
+    EXPECT_TRUE(focus.Owns(console, window));
+    focus.Publish({{ViewportFocus{}, window}}, {});
+    EXPECT_TRUE(focus.Owns(ViewportFocus{}, window));
+    focus.Publish({}, {});
+    EXPECT_FALSE(focus.Target(window));
+}
+
+TEST(EditorInputOwnership, HostTransferWaitsForRealWindowBindingAndFocus) {
+    InputSession focus;
+    const platform::WindowId main{1, 1}, floating{2, 1};
+    const PaneStableKey assets{"assets"};
+    focus.InitializeWindowFocus(main);
+    const std::array request{FocusRequest{assets, main}};
+    focus.Publish({{ViewportFocus{}, main}, {assets, main}}, request);
+    focus.Publish({{ViewportFocus{}, main}, {assets, {}}}, {});
+    EXPECT_TRUE(focus.Owns(ViewportFocus{}, main));
+    EXPECT_FALSE(focus.Target(floating));
+    focus.Publish({{ViewportFocus{}, main}, {assets, floating}}, {});
+    EXPECT_FALSE(focus.Target(floating));
+    platform::Event event;
+    event.windowId = floating;
+    event.type = platform::EventType::WindowFocus;
+    event.data.windowFocus.gained = true;
+    focus.ObserveWindowEvent(event);
+    EXPECT_TRUE(focus.Owns(assets, floating));
+    event.type = platform::EventType::WindowClose;
+    focus.ObserveWindowEvent(event);
+    EXPECT_FALSE(focus.Target(floating));
+}
+
+TEST(EditorInputOwnership, RejectedTargetAndFailedFrameCannotGrantInput) {
+    InputSession focus;
+    const platform::WindowId window{1, 1};
+    const PaneStableKey assets{"assets"}, console{"console"};
+    focus.InitializeWindowFocus(window);
+    const std::array request{FocusRequest{assets, window}};
+    const std::array rejected{FocusRequest{console, window}};
+    const std::vector<FocusLocation> locations{{assets, window}, {console, window, {}, false}};
+    focus.Publish(locations, request);
+    focus.Publish(locations, rejected);
+    EXPECT_TRUE(focus.Owns(assets, window));
+    focus.Suspend();
+    EXPECT_FALSE(focus.Target(window));
+    focus.Publish(locations, {});
+    EXPECT_TRUE(focus.Owns(assets, window));
+}
+
 TEST(EditorInputOwnership, IdleIncludesWorkspaceNotGizmo) {
     const auto contexts = ActiveInputContexts({});
     EXPECT_TRUE(Contains(contexts, InputContext::Panel));
@@ -43,6 +130,49 @@ TEST(EditorInputOwnership, IdleIncludesWorkspaceNotGizmo) {
     EXPECT_TRUE(Contains(contexts, InputContext::Global));
     EXPECT_FALSE(Contains(contexts, InputContext::Gizmo));
     EXPECT_FALSE(Contains(contexts, InputContext::Viewport));
+}
+
+TEST(EditorInputOwnership, WindowLossSuspendsWorkspaceActionsAndConsumedEventsDoNotReplay) {
+    InputSession focus;
+    const platform::WindowId window{1, 1};
+    focus.InitializeWindowFocus(window);
+    focus.Publish({{ViewportFocus{}, window}}, {});
+    EXPECT_TRUE(focus.AcceptsInput(window));
+    EXPECT_TRUE(focus.ConsumeEvent(7));
+    focus.Suspend();
+    EXPECT_FALSE(focus.AcceptsInput(window));
+    focus.Publish({{ViewportFocus{}, window}}, {});
+    EXPECT_FALSE(focus.ConsumeEvent(7));
+    EXPECT_FALSE(focus.ConsumeEvent(6));
+    EXPECT_TRUE(focus.ConsumeEvent(8));
+    platform::Event event;
+    event.type = platform::EventType::WindowFocus;
+    event.windowId = window;
+    event.data.windowFocus.gained = false;
+    focus.ObserveWindowEvent(event);
+    EXPECT_FALSE(focus.AcceptsInput(window));
+    focus.Publish({{ViewportFocus{}, window}}, {});
+    EXPECT_FALSE(focus.AcceptsInput(window));
+}
+
+TEST(EditorInputOwnership, ClosingAnotherTabPreservesFocusAndAcceptedActivationTransfersIt) {
+    InputSession focus;
+    const platform::WindowId window{1, 1};
+    const PaneStableKey assets{"assets"}, console{"console"}, output{"output"};
+    focus.InitializeWindowFocus(window);
+    const std::array request{FocusRequest{assets, window}};
+    focus.Publish({{assets, window, {assets, console, output}},
+                   {console, window, {assets, console, output}, false},
+                   {output, window, {assets, console, output}, false}},
+                  request);
+    focus.Publish(
+        {{assets, window, {assets, console}}, {console, window, {assets, console}, false}}, {});
+    EXPECT_TRUE(focus.Owns(assets, window));
+    const std::array activate{FocusRequest{console, window}};
+    focus.Publish(
+        {{assets, window, {assets, console}, false}, {console, window, {assets, console}}},
+        activate);
+    EXPECT_TRUE(focus.Owns(console, window));
 }
 
 TEST(EditorInputOwnership, TextAndModalExcludeWorkspaceTools) {

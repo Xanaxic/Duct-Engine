@@ -1,10 +1,13 @@
 #pragma once
 
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
 #include "editor-app/app/workspace/editor_scene_pane_keys.h"
+#include "engine/ui/dgui/dgui_input.h"
 
 #include "engine/core/error/result.h"
+#include "engine/platform/event.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
@@ -57,6 +60,7 @@ struct ProductSurfaceDrawDesc {
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
     bool interactionEnabled = true;
+    const InputSession* inputSession = nullptr;
 };
 
 struct ProductSurfaceCommitDesc {
@@ -85,6 +89,13 @@ class ProductSurface final {
     [[nodiscard]] auto Commit(const ProductSurfaceCommitDesc& desc) -> Result<void>;
     void AbortFrame() noexcept;
     [[nodiscard]] auto HasPendingFrame() const noexcept -> bool;
+    [[nodiscard]] auto PublishInputFocus(InputSession& session,
+                                         std::span<const dgui::InputObservation> observations,
+                                         IManagedWindowPlatform& windows,
+                                         platform::WindowId primaryWindow) const -> Result<void>;
+    [[nodiscard]] auto QueuePaneAction(const PaneStableKey& pane, std::string_view action,
+                                       const DomainSession& domain) -> Result<void>;
+    [[nodiscard]] auto HasModal() const -> bool;
 
   private:
     struct Impl;

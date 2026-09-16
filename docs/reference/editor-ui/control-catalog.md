@@ -198,6 +198,8 @@ Workspace Composer 只解析 Pane 产品数据，并把控件返回的稳定 Tab
   原子提交；进入其他 Primary/浮窗宿主时按其明确 Dock Target 生成 Candidate，离开全部已知宿主放手
   创建 Floating Tool Window；Escape 或没有 Prepared Candidate 时取消；
 - 产品 interaction disabled 时不产生 Pane Tab gesture 或 activation intent。
+- Tab 激活被 Workspace 接受后立即转移逻辑焦点，不要求再次点击内容。点击 Pane 内容或空白区域
+  同样聚焦，悬停不转移；工具栏与 Chrome 保留 Pane 记忆。focused 样式只消费 Workbench 的展示投影。
 
 ## Tab Group Drag 入口
 
@@ -458,6 +460,13 @@ Settings 齿轮图标作为临时入口：
 - 原生拖拽提示使用 Body 字体、中性色背景和边框，长名称在 240 logical px 内中间省略；原生
   放置目标框消费主题 Accent 橙色，字体、间距和边框随统一 UI Scale 缩放。
 
+Asset Browser 的 F2、Ctrl+Shift+N、Enter、Backspace 和文件夹 Delete 由 Workbench 按已确认的
+Pane 焦点分发，表面不查询全局业务按键。菜单绑定打开时的真实文件夹 / 资产身份；目标消失即取消。
+Filter 保留现有绘制样式并使用原生 Popup 输入占用；菜单关闭键不继续触发下层动作。Delete Folder
+仍须点击明确的 Delete 按钮，默认场景删除保护继续有效，失败摘要显示在对话框、完整错误进入日志。
+Console 命令框的 Enter、Tab 与上下历史键使用该原生控件的按键结果，搜索框不触发 Console 命令。
+Inspector、Console 与 Output Log 中的 Delete 不向场景删除透传。
+
 ## Asset Browser 文件夹命名
 
 Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输入（`dgui::TextInput` /
@@ -470,6 +479,8 @@ Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输�
   Esc 取消编辑：首次创建编辑保留磁盘上的 `New Folder`；已有文件夹还原为提交前名称。
 - 空名 / `.` / `..` / 分隔符 / 冲突：留在编辑、底部诊断说明原因、磁盘保持提交前名称。
 - 扫描中不提交；提交进行中禁用文件夹命令。资产 Rename / Move 仍走现有对话框。
+- 同一文件夹在树和内容区同时可见时，只提交一个原生编辑框，另一处展示草稿；Delete / Ctrl+Z
+  归原生文本编辑，Escape 只提交一次取消。F2 后排队的编辑键等待原生焦点完成再处理。
 
 ## Viewport 变换读数
 

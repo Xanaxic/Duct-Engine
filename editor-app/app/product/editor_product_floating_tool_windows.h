@@ -21,6 +21,7 @@ struct InputState;
 namespace duct::editor {
 
 class ChromeController;
+class InputSession;
 class IManagedWindowPlatform;
 
 struct FloatingToolWindowRuntime {
@@ -49,6 +50,7 @@ struct FloatingToolWindowFrame {
     std::vector<dgui::PlatformViewportId>& maximizeRequests;
     WorkspaceIntentAccumulator& workspaceIntents;
     workspace::HostId& pointerHost;
+    const InputSession* inputSession = nullptr;
 };
 
 [[nodiscard]] auto SolvePresentationGeometry(const workspace::AcceptedState& state,

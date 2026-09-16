@@ -72,9 +72,8 @@ struct PaneDesc {
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
     dgui::InputState input{};
     bool interactionEnabled = true;
-    // Keyboard ownership of the viewport, decided by the product event path (ViewportController).
-    // This is the single focus fact; no draw-time ImGui focus is used.
-    bool viewportKeyboardOwned = false;
+    // Read-only Workbench focus projection; it does not authorize pointer activation.
+    bool focused = false;
     const dgui::Context* context = nullptr;
     IOverlay* overlay = nullptr;
 };

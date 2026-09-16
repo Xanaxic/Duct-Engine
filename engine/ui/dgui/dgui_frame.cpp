@@ -178,6 +178,7 @@ auto Runtime::BeginFrame(ui_runtime::HostFrameToken hostToken, const ui_runtime:
     frame.hostToken_ = hostToken;
     frame.active_ = true;
     activeSerial_ = hostToken.Serial();
+    inputObservations_.clear();
     return Result<Frame>::Ok(std::move(frame));
 }
 
@@ -198,6 +199,7 @@ void Runtime::Reset() noexcept {
     observedSemanticTargetId_.clear();
     observedSemanticTarget_.reset();
     deferredScopeCleanupError_.reset();
+    inputObservations_.clear();
 }
 
 auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
@@ -304,6 +306,7 @@ void Runtime::ClearScopeCleanupFailure() noexcept {
 }
 
 auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
+    inputObservations_.clear();
     return CompleteFrame(serial);
 }
 

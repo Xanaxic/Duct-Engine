@@ -44,6 +44,14 @@ documents、project session 和 owner window。panel/widget 只返回本帧 `Res
 `100_percent`、`125_percent`、`150_percent`，旧版本缺少该字段时迁移为 100%。framework 只负责
 解析与原子写入，不拥有加载时机、产品切换或 commit point；这些属于 editor-app 的 bootstrap session。
 
+## 输入绑定与分发边界
+
+`ActionRegistry` / `BindingRegistry` / `InputSystem` 继续提供动作身份、chord 和 context 解析。
+文件夹创建、重命名、进入与上一级使用现有 Panel context，Delete 使用已有动作；不按 Pane 扩大
+`InputContext`。这些设施不持有逻辑焦点，也不查询 ImGui active ID。Workbench 在实际原生回执后
+确定唯一目标，文件夹与取消动作交给产品处理器，其余进入原有 CommandRouter；启动校验使用同一
+处理器分类，保证每个 Trigger 都有真实消费者。按键拦截与执行分离，不重新建设 Registry。
+
 ## 已移除的旧面
 
 旧 `editor_ui::PropertyRenderer`、旧 ImGui property path、raw texture id 和临时 FOV overlay

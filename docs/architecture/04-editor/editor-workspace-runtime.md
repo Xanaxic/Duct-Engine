@@ -6,7 +6,7 @@ status: v0
 path: editor-app/app/workspace/
 group: tools
 cmake_targets: []
-depends_on: [core, editor-framework, editor-widgets, dgui, ui-runtime]
+depends_on: [core, platform, editor-framework, editor-widgets, dgui, ui-runtime]
 depends_on_planned: [editor-window-hosts]
 standards:
   layer-discipline: n/a
@@ -44,6 +44,12 @@ editor_workspace.json
 
 `editor::workspace::Session` 是 Accepted State、手势、Candidate、revision 和 persistence dirty 的唯一可变
 owner。Geometry、Composition、Pane Provider 与 Codec 不持有第二份产品状态。
+
+逻辑输入焦点由 Workbench 的 `InputSession` 持有，Workspace 只提供 Tab 激活、关闭、隐藏、停靠和
+浮动迁移的接受结果。Composition 通过 DGUI `InputScope` 观察实际 Tab / 内容交互；观察与
+`WorkspaceIntentAccumulator` 分开收集，不向 Workspace 意图追加输入矩形。成功提交后产品层才
+把请求映射到已接受的活动 Tab 与真实宿主。布局 revision 不使仍有效的 Pane 身份失效，焦点也不
+进入 persistence document。关闭当前 Pane 时使用同组新活动 Tab，再同窗口 Viewport 的回退规则。
 
 配套总图：
 [`duct-editor-dock-architecture.svg`](../../reference/editor-workspace/duct-editor-dock-architecture.svg)。

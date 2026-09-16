@@ -64,6 +64,10 @@ NATIVE_UI_ALLOWED_PREFIXES = (
 )
 
 NATIVE_UI_ALLOWED_PATHS = {
+    # End-to-end input ownership proofs drive native input, then assert public product results.
+    "tests/unit/editor_app/test_editor_product_projection.cpp",
+    "tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp",
+    "tests/unit/editor_surfaces/test_editor_work_tray_surface_contract.cpp",
     "labs/multi_window_lab/multi_window_lab_render_path.cpp",
     "labs/multi_window_lab/scripted_detach_redock.cpp",
     "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",

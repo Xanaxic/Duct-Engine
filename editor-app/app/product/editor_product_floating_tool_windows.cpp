@@ -1,4 +1,5 @@
 #include "editor_product_floating_tool_windows.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
@@ -133,27 +134,32 @@ struct FloatingToolWindowChromeFrame {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame,
-                                                    workspace::FloatingWindowId window,
-                                                    workspace::NodeId root) -> Result<void> {
+[[nodiscard]] auto
+ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame, workspace::FloatingWindowId window,
+                                 workspace::NodeId root, platform::WindowId platformWindow)
+    -> Result<void> {
     const std::array floatingRoots{root};
-    DUCT_TRY_ASSIGN(auto floatingWorkspace, workspace::ComposeFrame({
-                                                .paneRegistry = frame.paneRegistry,
-                                                .acceptedState = frame.presentation,
-                                                .geometry = frame.geometry,
-                                                .roots = floatingRoots,
-                                                .frame = frame.frame,
-                                                .input = frame.input,
-                                                .feedback = frame.workspaceSession.Feedback(),
-                                                .host = workspace::HostId::Floating(window),
-                                                .pointerHost = frame.pointerHost,
-                                                .revision = frame.workspaceSession.Revision(),
-                                                .geometryGeneration = frame.geometryGeneration,
-                                                .frameDeltaSeconds = frame.frameDeltaSeconds,
-                                                .sizeTier = frame.geometry.sizeTier,
-                                                .uiScale = frame.uiScale,
-                                                .interactionEnabled = frame.interactionEnabled,
-                                            }));
+    DUCT_TRY_ASSIGN(
+        auto floatingWorkspace,
+        workspace::ComposeFrame({
+            .paneRegistry = frame.paneRegistry,
+            .acceptedState = frame.presentation,
+            .geometry = frame.geometry,
+            .roots = floatingRoots,
+            .frame = frame.frame,
+            .input = frame.input,
+            .feedback = frame.workspaceSession.Feedback(),
+            .host = workspace::HostId::Floating(window),
+            .pointerHost = frame.pointerHost,
+            .revision = frame.workspaceSession.Revision(),
+            .geometryGeneration = frame.geometryGeneration,
+            .frameDeltaSeconds = frame.frameDeltaSeconds,
+            .sizeTier = frame.geometry.sizeTier,
+            .uiScale = frame.uiScale,
+            .interactionEnabled = frame.interactionEnabled,
+            .focusedPane =
+                frame.inputSession ? frame.inputSession->FocusedPane(platformWindow) : std::nullopt,
+        }));
     frame.workspaceIntents.Absorb(std::move(floatingWorkspace));
     return Result<void>::Ok();
 }
@@ -322,8 +328,9 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
         }
     }
     if (hostFrame.visible) {
-        DUCT_TRY(
-            ComposeFloatingToolWindowContent(frame, acceptedRoot.windowId, presentationRoot->root));
+        DUCT_TRY(ComposeFloatingToolWindowContent(
+            frame, acceptedRoot.windowId, presentationRoot->root,
+            runtime->platformWindow.value_or(platform::WindowId{})));
     }
     DUCT_TRY_ASSIGN([[maybe_unused]] auto endedHost, host.End());
     return Result<void>::Ok();

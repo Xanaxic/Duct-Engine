@@ -278,14 +278,14 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsA
     desc.input.pointerPosition = {.x = 400.0F, .y = 300.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    desc.viewportKeyboardOwned = true;
+    desc.focused = true;
     auto drawn = ::duct::editor::scene_viewport::DrawPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(overlay.lastActivationAllowed);
     EXPECT_TRUE(frame.End().IsOk());
 }
 
-TEST_F(EditorSceneViewportPaneSurfaceTest, PointerWithoutKeyboardOwnershipCannotActivate) {
+TEST_F(EditorSceneViewportPaneSurfaceTest, PointerActivationDoesNotRequirePublishedFocus) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-unowned", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
@@ -302,7 +302,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, PointerWithoutKeyboardOwnershipCannot
     desc.overlay = &overlay;
     auto drawn = ::duct::editor::scene_viewport::DrawPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-    EXPECT_FALSE(overlay.lastActivationAllowed);
+    EXPECT_TRUE(overlay.lastActivationAllowed);
     EXPECT_TRUE(frame.End().IsOk());
 }
 
@@ -321,7 +321,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay
     desc.input.pointerPosition = {.x = 740.0F, .y = 45.0F};
     desc.context = &frame.Context();
     desc.overlay = &overlay;
-    desc.viewportKeyboardOwned = true;
+    desc.focused = true;
     auto drawn = ::duct::editor::scene_viewport::DrawPane(canvas, desc);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_FALSE(overlay.lastActivationAllowed);

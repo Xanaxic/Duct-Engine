@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/core/log/log.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
@@ -363,7 +364,8 @@ void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog, const AssetOperat
 void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& error) {
     dialog.phase = AssetPathDialogPhase::Failed;
     dialog.status.clear();
-    dialog.error = FormatError(error);
+    DUCT_LOG_ERROR_OBJECT(log::Category{"EditorAssetBrowser"}, error);
+    dialog.error = std::string(error.Message());
     dialog.canCommit = false;
     dialog.refreshOnly = false;
 }

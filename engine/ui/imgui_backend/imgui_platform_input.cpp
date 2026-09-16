@@ -1,13 +1,17 @@
 #include "imgui_platform_input.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "imgui_platform_cursor_detail.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <utility>
 
 namespace duct::imgui_backend {
 
@@ -332,7 +336,115 @@ void ImGuiPlatformInput::Shutdown() noexcept {
     useDesktopMouseCoordinates_ = false;
     textInputActive_ = false;
     textInputWindow_ = nullptr;
+    ResetQueuedEvents();
     initialized_ = false;
+}
+
+void ImGuiPlatformInput::QueueEvent(const platform::Event& event) {
+    static std::atomic<std::uint64_t> nextSequence{1};
+    queuedEvents_.push_back({nextSequence.fetch_add(1, std::memory_order_relaxed), event});
+}
+
+auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
+    std::vector<InputEvent> batch;
+    if (!submittedEvents_.empty()) {
+        return batch;
+    }
+    if (std::exchange(settleBeforeNextBatch_, false))
+        return batch;
+    // SetKeyboardFocusHere and tab navigation complete native activation on a later NewFrame.
+    // Do not deliver a queued edit while InputText is still initializing that activation.
+    if (GImGui->NavNextActivateId != 0 ||
+        (GImGui->NavMoveSubmitted && (GImGui->NavMoveFlags & ImGuiNavMoveFlags_FocusApi) != 0))
+        return batch;
+    using ET = platform::EventType;
+    while (!queuedEvents_.empty()) {
+        const auto source = queuedEvents_.front();
+        const auto& event = source.event;
+        // A pointer transition must not follow keyboard/text input in the same native frame.
+        const bool pointerBoundary = event.type == ET::MouseButtonDown ||
+                                     event.type == ET::MouseButtonUp ||
+                                     event.type == ET::WindowFocus;
+        if (pointerBoundary && !batch.empty()) {
+            break;
+        }
+        queuedEvents_.pop_front();
+        batch.push_back(source);
+        if (pointerBoundary) {
+            settleBeforeNextBatch_ = true;
+            break;
+        }
+        if (event.type == ET::KeyDown && !event.data.key.repeat) {
+            const auto key = static_cast<platform::KeyCode>(event.data.key.key);
+            const bool modifier =
+                key == platform::KeyCode::LCtrl || key == platform::KeyCode::RCtrl ||
+                key == platform::KeyCode::LShift || key == platform::KeyCode::RShift ||
+                key == platform::KeyCode::LAlt || key == platform::KeyCode::RAlt;
+            const bool editingCharacter = WantTextInput() && key != platform::KeyCode::Return &&
+                                          key != platform::KeyCode::Escape &&
+                                          key != platform::KeyCode::Tab;
+            if (!modifier && !editingCharacter) {
+                settleBeforeNextBatch_ = true;
+                break;
+            }
+        }
+    }
+    return batch;
+}
+
+auto ImGuiPlatformInput::SubmitEvent(const InputEvent& event, InputDelivery delivery)
+    -> Result<void> {
+    auto processed =
+        delivery == InputDelivery::Native ? ProcessEvent(event.event) : Result<void>::Ok();
+    if (processed.IsErr()) {
+        return processed;
+    }
+    const auto& nativeQueue = GImGui->InputEventsQueue;
+    submittedEvents_.push_back(
+        {event, nativeQueue.empty() ? std::nullopt
+                                    : std::optional<std::uint32_t>{nativeQueue.back().EventId}});
+    submittedEvents_.back().source.popupOpen = event.popupOpen || !GImGui->OpenPopupStack.empty();
+    submittedEvents_.back().source.productConsumed = delivery == InputDelivery::Handled;
+    return Result<void>::Ok();
+}
+
+void ImGuiPlatformInput::CollectProcessedEvents() {
+    processedEvents_.clear();
+    const auto& nativeQueue = GImGui->InputEventsQueue;
+    while (!submittedEvents_.empty()) {
+        const auto& submitted = submittedEvents_.front();
+        if (submitted.nativeFence &&
+            std::any_of(nativeQueue.begin(), nativeQueue.end(), [&](const auto& event) {
+                return event.EventId == *submitted.nativeFence;
+            })) {
+            break;
+        }
+        processedEvents_.push_back(submitted.source);
+        processedEvents_.back().textEditing =
+            GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId;
+        submittedEvents_.pop_front();
+    }
+}
+
+void ImGuiPlatformInput::CaptureKeyboardClaims() {
+    for (auto& source : processedEvents_) {
+        if (source.productConsumed || source.event.type != platform::EventType::KeyDown) {
+            continue;
+        }
+        source.popupOpen = source.popupOpen || !GImGui->OpenPopupStack.empty();
+        const auto key = MapKey(source.event.data.key.key);
+        source.textEditing = source.textEditing || (GImGui->ActiveId != 0 &&
+                                                    GImGui->InputTextState.ID == GImGui->ActiveId);
+        source.keyboardClaimed =
+            key != ImGuiKey_None && ImGui::GetKeyOwner(key) != ImGuiKeyOwner_NoOwner;
+    }
+}
+
+void ImGuiPlatformInput::ResetQueuedEvents() noexcept {
+    settleBeforeNextBatch_ = false;
+    queuedEvents_.clear();
+    submittedEvents_.clear();
+    processedEvents_.clear();
 }
 
 auto ImGuiPlatformInput::ProcessEvent(const platform::Event& event) -> Result<void> {

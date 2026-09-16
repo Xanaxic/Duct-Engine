@@ -69,51 +69,26 @@ auto OverPanel() -> ViewportInputFacts {
     return {.target = SceneViewportEventTarget::None};
 }
 
-TEST(EditorViewportInputRouter, PrimaryPressAssignsKeyboardOwnershipFromItsFinalRoute) {
-    constexpr auto kLeftButton = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+TEST(EditorViewportInputRouter, EditorKeyRepeatAndReleaseKeepTheirOwnerDuringNavigation) {
+    ViewportInputRouter router;
     const auto press =
-        MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kLeftButton);
-
-    auto owned = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = SceneViewportEventTarget::Pointer},
-        {.route = ViewportInputRoute::Engine});
-    ASSERT_TRUE(owned.has_value());
-    EXPECT_TRUE(*owned);
-
-    auto uiOwned = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = SceneViewportEventTarget::Pointer},
-        {.route = ViewportInputRoute::Editor});
-    ASSERT_TRUE(uiOwned.has_value());
-    EXPECT_FALSE(*uiOwned);
-
-    auto outside = duct::editor::ResolveViewportKeyboardOwnership(
-        press, {.target = SceneViewportEventTarget::None}, {.route = ViewportInputRoute::Engine});
-    ASSERT_TRUE(outside.has_value());
-    EXPECT_FALSE(*outside);
-}
-
-TEST(EditorViewportInputRouter, NonPrimaryPressEventsDoNotChangeKeyboardOwnership) {
-    const ViewportInputFacts facts{
-        .target = SceneViewportEventTarget::Pointer,
-    };
-    const ViewportInputDecision decision{.route = ViewportInputRoute::Engine};
-    constexpr auto kLeftButton = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
-
-    EXPECT_FALSE(
-        duct::editor::ResolveViewportKeyboardOwnership(
-            MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1), kLeftButton),
-            facts, decision)
-            .has_value());
-    EXPECT_FALSE(duct::editor::ResolveViewportKeyboardOwnership(
-                     MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
-                                      kNavigationButton),
-                     facts, decision)
-                     .has_value());
-    EXPECT_FALSE(
-        duct::editor::ResolveViewportKeyboardOwnership(
-            KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W),
-            facts, decision)
-            .has_value());
+        KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W);
+    ASSERT_EQ(router.Observe(press, OverPanel()).Unwrap().route, ViewportInputRoute::Editor);
+    ASSERT_TRUE(router
+                    .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
+                                              kNavigationButton),
+                             OverViewport())
+                    .IsOk());
+    auto repeat = press;
+    repeat.data.key.repeat = true;
+    EXPECT_EQ(router.Observe(repeat, OverViewport()).Unwrap().route, ViewportInputRoute::Editor);
+    EXPECT_EQ(router
+                  .Observe(KeyEvent(duct::platform::EventType::KeyUp, Window(1),
+                                    duct::platform::KeyCode::W),
+                           OverViewport())
+                  .Unwrap()
+                  .route,
+              ViewportInputRoute::Editor);
 }
 
 TEST(EditorViewportInputRouter, NavigationPressOverTheImageStartsCapture) {

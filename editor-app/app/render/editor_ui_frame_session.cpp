@@ -75,9 +75,10 @@ void UiFrameSession::ClearActiveRegistration() noexcept {
 
 auto UiFrameSession::Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
                            platform::Window& window, dgui::Runtime& dguiRuntime,
-                           ui_runtime::Runtime& uiRuntime, float deltaSeconds)
+                           ui_runtime::Runtime& uiRuntime, float deltaSeconds,
+                           const imgui_backend::InputEventHandler& inputHandler)
     -> Result<UiFrameSession> {
-    auto begun = backend.BeginFrame(window, deltaSeconds);
+    auto begun = backend.BeginFrame(window, deltaSeconds, inputHandler);
     if (begun.IsErr()) {
         return Result<UiFrameSession>::Err(std::move(begun).TakeError());
     }

@@ -15,6 +15,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
+#include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -282,6 +283,28 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
+    using ET = platform::EventType;
+    switch (event.type) {
+    case ET::MouseMove:
+    case ET::MouseButtonDown:
+    case ET::MouseButtonUp:
+    case ET::MouseWheel:
+    case ET::KeyDown:
+    case ET::KeyUp:
+    case ET::TextInput:
+    case ET::WindowFocus:
+        impl_->input_.QueueEvent(event);
+        return Result<void>::Ok();
+    case ET::Quit:
+    case ET::WindowClose:
+    case ET::WindowMinimized:
+        impl_->input_.ResetQueuedEvents();
+        ImGui::GetIO().ClearEventsQueue();
+        ImGui::GetIO().ClearInputKeys();
+        break;
+    default:
+        break;
+    }
     auto viewportResult = impl_->viewports_.ProcessEvent(event);
     if (viewportResult.IsErr()) {
         return viewportResult;
@@ -289,7 +312,12 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
     return impl_->input_.ProcessEvent(event);
 }
 
-auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
+auto ImGuiBackend::ProcessedInputEvents() const noexcept -> std::span<const InputEvent> {
+    return impl_->input_.ProcessedEvents();
+}
+
+auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
+                              const InputEventHandler& inputHandler)
     -> Result<ui_runtime::HostFrameToken> {
     if (!impl_->initialized_) {
         return Result<ui_runtime::HostFrameToken>::Err(ErrorCode::NotInitialized,
@@ -304,9 +332,36 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds)
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->renderer_.CollectDeferredBuffersAtSafePoint();
 
-    DUCT_TRY(impl_->input_.NewFrame(window, deltaSeconds));
-    DUCT_TRY(impl_->viewports_.UpdatePointerState(impl_->input_, window));
+    auto prepareInput = [&]() -> Result<void> {
+        const auto inputBatch = impl_->input_.TakeInputBatch();
+        DUCT_TRY_ASSIGN(const bool primaryFocused, window.IsFocused());
+        for (auto source : inputBatch) {
+            source.popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+            source.primaryWindowFocused = primaryFocused;
+            InputDelivery delivery = InputDelivery::Native;
+            if (inputHandler) {
+                DUCT_TRY_ASSIGN(delivery, inputHandler(source));
+            }
+            if (delivery == InputDelivery::Native)
+                DUCT_TRY(impl_->viewports_.ProcessEvent(source.event));
+            DUCT_TRY(impl_->input_.SubmitEvent(source, delivery));
+        }
+        DUCT_TRY(impl_->input_.NewFrame(window, deltaSeconds));
+        if (inputBatch.empty() && !impl_->input_.HasPendingEvents()) {
+            DUCT_TRY(impl_->viewports_.UpdatePointerState(impl_->input_, window));
+        }
+        return Result<void>::Ok();
+    };
+    auto prepared = prepareInput();
+    if (prepared.IsErr()) {
+        // No frame token exists yet. Discard partial delivery here so recovery cannot replay it.
+        impl_->input_.ResetQueuedEvents();
+        ImGui::GetIO().ClearEventsQueue();
+        ImGui::GetIO().ClearInputKeys();
+        return Result<ui_runtime::HostFrameToken>::Err(std::move(prepared).TakeError());
+    }
     ImGui::NewFrame();
+    impl_->input_.CollectProcessedEvents();
     impl_->frameStarted_ = true;
     if (impl_->nextFrameSerial_ == 0) {
         impl_->nextFrameSerial_ = 1;
@@ -330,6 +385,7 @@ auto ImGuiBackend::EndFrame(platform::Window& window, ui_runtime::HostFrameToken
     ImGui::SetCurrentContext(impl_->context_.Get());
 
     ImGui::Render();
+    impl_->input_.CaptureKeyboardClaims();
     impl_->frameStarted_ = false;
 
     // UpdatePlatformWindows owns creation/update only. Duct's frame transaction
@@ -368,6 +424,9 @@ auto ImGuiBackend::AbortFrame(ui_runtime::HostFrameToken token) -> Result<void> 
                                  duct::ErrorSubsystem::Editor);
     }
     ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->input_.ResetQueuedEvents();
+    ImGui::GetIO().ClearEventsQueue();
+    ImGui::GetIO().ClearInputKeys();
     ImGui::EndFrame();
     auto viewportResult = impl_->viewports_.UpdateAfterRender();
     impl_->frameStarted_ = false;
@@ -387,6 +446,10 @@ auto ImGuiBackend::DiscardFinalizedFrame(FinalizedFrameToken token) -> Result<vo
             "ImGuiBackend::DiscardFinalizedFrame token does not match finalized frame",
             duct::ErrorSubsystem::Editor);
     }
+    ImGui::SetCurrentContext(impl_->context_.Get());
+    impl_->input_.ResetQueuedEvents();
+    ImGui::GetIO().ClearEventsQueue();
+    ImGui::GetIO().ClearInputKeys();
     impl_->finalizedFrame_ = FinalizedFrameToken{};
     return Result<void>::Ok();
 }

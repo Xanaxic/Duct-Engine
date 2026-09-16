@@ -53,6 +53,7 @@ struct PaneDrawProbe {
     std::size_t drawCalls = 0;
     ::duct::editor::workspace::LogicalRect contentRect;
     bool fail = false;
+    bool focused = false;
 };
 
 class ProbePaneProvider final : public IPaneProvider {
@@ -67,6 +68,7 @@ class ProbePaneProvider final : public IPaneProvider {
     [[nodiscard]] auto Draw(const PaneDrawContext& context) const -> Result<void> override {
         ++probe_->drawCalls;
         probe_->contentRect = context.contentRect;
+        probe_->focused = context.presentation.focused;
         if (probe_->fail) {
             return Result<void>::Err(ErrorCode::InvalidState, "Pane draw failed",
                                      ErrorSubsystem::Editor);
@@ -181,10 +183,10 @@ struct CompositionUiFixture {
     return std::move(solved).Unwrap();
 }
 
-[[nodiscard]] auto DrawComposition(::duct::editor::workspace::Session& session,
-                                   const FrozenPaneRegistry& registry,
-                                   const ::duct::editor::workspace::Geometry& geometry,
-                                   dgui::Runtime& runtime, CompositionUiFixture& fixture)
+[[nodiscard]] auto
+DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneRegistry& registry,
+                const ::duct::editor::workspace::Geometry& geometry, dgui::Runtime& runtime,
+                CompositionUiFixture& fixture, std::optional<PaneStableKey> focusedPane = {})
     -> Result<::duct::editor::workspace::FrameResult> {
     auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
@@ -212,6 +214,7 @@ struct CompositionUiFixture {
         .frameDeltaSeconds = 1.0F / 60.0F,
         .uiScale = duct::test::MakeLayoutScale(),
         .productShell = true,
+        .focusedPane = focusedPane,
     });
     auto ended = frame.End();
     if (composed.IsErr()) {
@@ -642,6 +645,32 @@ TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneInEachGroup) {
     EXPECT_EQ(registry.output->drawCalls, 0U);
     EXPECT_GT(registry.assetBrowser->contentRect.width, 0.0F);
     EXPECT_GT(registry.assetBrowser->contentRect.height, 0.0F);
+}
+
+TEST(EditorWorkspaceComposition, NativeScopesAndPresentationFocusBelongToDrawnPanes) {
+    dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
+    CompositionUiFixture ui;
+    dgui::Runtime runtime;
+    auto registry = MakeProbeSceneRegistry();
+    auto state = BuildDefaultWorkspace(registry.registry);
+    auto session =
+        std::move(::duct::editor::workspace::Session::Create(std::move(state), registry.registry))
+            .Unwrap();
+    const auto geometry = SolveGeometry(session.AcceptedState(), registry.registry);
+    dgui::test::ImGuiWindowScope window("pane keyboard focus", 1100.0F, 760.0F);
+    const auto composed = DrawComposition(session, registry.registry, geometry, runtime, ui,
+                                          ScenePaneKeys().assetBrowser);
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    EXPECT_TRUE(registry.assetBrowser->focused);
+    EXPECT_FALSE(registry.hierarchy->focused);
+    EXPECT_FALSE(registry.inspector->focused);
+    const auto observations = runtime.InputObservations();
+    EXPECT_TRUE(std::ranges::any_of(observations, [](const auto& observation) {
+        return observation.scope == ScenePaneKeys().assetBrowser.value;
+    }));
+    EXPECT_TRUE(std::ranges::any_of(observations, [](const auto& observation) {
+        return observation.scope == ScenePaneKeys().console.value;
+    }));
 }
 
 TEST(EditorWorkspaceComposition, PropagatesActivePaneDrawFailure) {

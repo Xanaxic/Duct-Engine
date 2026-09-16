@@ -170,27 +170,11 @@ TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState
     EXPECT_EQ(frame.selectedEntities.front(), selectedEntity);
 }
 
-TEST(EditorSceneViewportIntegration, ObserveDoesNotGrantViewportKeyboardOwner) {
+TEST(EditorSceneViewportIntegration, ViewportObservationTracksHover) {
     ViewportController controller;
     controller.BeginViewportLayoutFrame();
     ASSERT_TRUE(controller.ObserveViewportPane(Window(1), Geometry(900.0F, 500.0F)).IsOk());
-    EXPECT_FALSE(controller.LastImageFocused());
     EXPECT_TRUE(controller.LastPaneHovered());
-}
-
-TEST(EditorSceneViewportIntegration, PointerHitAssignsViewportKeyboardOwnerAcrossLayoutReset) {
-    ViewportController controller;
-    EXPECT_FALSE(controller.LastImageFocused());
-
-    controller.SetViewportKeyboardOwned(true);
-    EXPECT_TRUE(controller.LastImageFocused());
-
-    controller.BeginViewportLayoutFrame();
-    EXPECT_FALSE(controller.CurrentPane().has_value());
-    EXPECT_TRUE(controller.LastImageFocused());
-
-    controller.SetViewportKeyboardOwned(false);
-    EXPECT_FALSE(controller.LastImageFocused());
 }
 
 TEST(EditorSceneViewportIntegration, OverlayCameraViewUsesCurrentPaneSizeNotLastValidSize) {

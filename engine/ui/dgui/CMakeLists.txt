@@ -12,6 +12,8 @@ add_library(duct_dgui STATIC
     internal/dgui_native_style.cpp
     dgui_id.h
     dgui_id.cpp
+    dgui_input.h
+    dgui_input.cpp
     dgui_frame.h
     dgui_frame.cpp
     dgui_gizmo.h
@@ -90,6 +92,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     internal/dgui_native_style.cpp
     dgui_id.h
     dgui_id.cpp
+    dgui_input.h
+    dgui_input.cpp
     dgui_frame.h
     dgui_frame.cpp
     dgui_gizmo.h

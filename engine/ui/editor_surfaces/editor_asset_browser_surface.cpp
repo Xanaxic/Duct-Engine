@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_draw.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -50,13 +51,16 @@ struct DrawContext {
     bool openAssetContextMenu = false;
     bool openFolderContextMenu = false;
     bool openContentContextMenu = false;
+    bool openFilterMenu = false;
     std::string folderMenuTargetId{};
+    bool folderRenameFieldDrawn = false;
 };
 
 constexpr float kToolbarHeight = 29.0F;
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarWidth = 11.0F;
+constexpr std::string_view kFilterMenuPopupId = "editor.asset_browser.filter.popup";
 constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
 constexpr std::string_view kAssetContextPopupId = "editor.asset_browser.asset_context_menu";
 constexpr std::string_view kFolderContextPopupId = "editor.asset_browser.folder_context_menu";
@@ -463,11 +467,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     if (add.IsErr()) {
         return Result<void>::Err(std::move(add).TakeError());
     }
-    if (add.Unwrap() && !addOpen) {
-        if (context.desc.uiState.openMenu != Menu::None) {
-            context.result.intents.emplace_back(SetOpenMenuIntent{.menu = Menu::None});
-        }
-    }
     DUCT_TRY(DrawAddMenu(context, addTrigger, add.Unwrap() && !addOpen));
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
     Result<bool> import = controls.compact
@@ -484,7 +483,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     }
     if (import.Unwrap()) {
         context.result.intents.emplace_back(RequestActionIntent{.action = Action::Import});
-        context.result.intents.emplace_back(SetOpenMenuIntent{.menu = Menu::None});
     }
     x += Scaled(context, controls.compact ? 36.0F : 77.0F);
 
@@ -577,10 +575,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                     DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
                                    ui_theme::EditorIconRole::EditorAssetFilter, filterActive,
                                    kUtilityAction));
-    if (filter) {
-        context.result.intents.emplace_back(SetOpenMenuIntent{
-            .menu = context.desc.uiState.openMenu == Menu::Filter ? Menu::None : Menu::Filter});
-    }
+    context.openFilterMenu = filter;
     constexpr std::array<editor_widgets::SelectOptionDesc, 2> kSortOptions{{
         {{.value = "name"}, "Sort: Name"},
         {{.value = "asset-type"}, "Sort: Type"},
@@ -889,6 +884,14 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 
 [[nodiscard]] auto DrawFolderRenameField(DrawContext& context, const Rect& rect,
                                          std::string_view folderId) -> Result<void> {
+    // A folder may be visible in both the source tree and content view. One edit owns the
+    // native item; other presentations keep showing its draft without submitting it again.
+    if (context.folderRenameFieldDrawn) {
+        return TextVerticalCenter(context, context.desc.fonts.body, rect,
+                                  context.desc.model.editingFolderName, context.desc.style.text,
+                                  0.0F, kFontBody);
+    }
+    context.folderRenameFieldDrawn = true;
     std::string draft{context.desc.model.editingFolderName};
     DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
     const std::string fieldId = std::string(kFolderNameFieldId) + "." + std::string(folderId);
@@ -905,7 +908,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     if (field.edited && draft != context.desc.model.editingFolderName) {
         context.result.intents.emplace_back(SetFolderRenameDraftIntent{.name = draft});
     }
-    DUCT_TRY_ASSIGN(auto escape, dgui::KeyPressed(context.dguiContext, dgui::Key::Escape, false));
+    DUCT_TRY_ASSIGN(auto escape,
+                    dgui::ConsumeItemKey(context.dguiContext, dgui::Key::Escape, false));
     if (escape.pressed) {
         context.result.intents.emplace_back(CancelFolderRenameIntent{});
     } else if (field.deactivated) {
@@ -954,13 +958,13 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         });
     }
     const auto items = CommandMenuItems(commands);
-    DUCT_TRY_ASSIGN(auto menu,
-                    editor_widgets::CommandMenu(context.dguiContext, context.canvas,
-                                                {.popupId = kFolderContextPopupId,
-                                                 .origin = context.desc.input.pointerPosition,
-                                                 .items = items,
-                                                 .openRequested = context.openFolderContextMenu,
-                                                 .interactionEnabled = interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
+                                   context.dguiContext, context.canvas,
+                                   {.popupId = std::string(kFolderContextPopupId) + ":" + target,
+                                    .origin = context.desc.input.pointerPosition,
+                                    .items = items,
+                                    .openRequested = context.openFolderContextMenu,
+                                    .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
         context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = std::move(target)});
     } else if (menu.activatedId == "rename") {
@@ -991,13 +995,14 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         },
     };
     const auto items = CommandMenuItems(commands);
-    DUCT_TRY_ASSIGN(auto menu,
-                    editor_widgets::CommandMenu(context.dguiContext, context.canvas,
-                                                {.popupId = kContentContextPopupId,
-                                                 .origin = context.desc.input.pointerPosition,
-                                                 .items = items,
-                                                 .openRequested = context.openContentContextMenu,
-                                                 .interactionEnabled = interactionEnabled}));
+    DUCT_TRY_ASSIGN(auto menu, editor_widgets::CommandMenu(
+                                   context.dguiContext, context.canvas,
+                                   {.popupId = std::string(kContentContextPopupId) + ":" +
+                                               std::string(context.desc.model.currentFolderId),
+                                    .origin = context.desc.input.pointerPosition,
+                                    .items = items,
+                                    .openRequested = context.openContentContextMenu,
+                                    .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
         context.result.intents.emplace_back(
             NewFolderIntent{.parentFolderId = std::string(context.desc.model.currentFolderId)});
@@ -1054,7 +1059,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     const auto items = CommandMenuItems(commands);
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
-                                                {.popupId = kAssetContextPopupId,
+                                                {.popupId = std::string(kAssetContextPopupId) +
+                                                            ":" + std::string(selected->stableId),
                                                  .origin = context.desc.input.pointerPosition,
                                                  .items = items,
                                                  .openRequested = context.openAssetContextMenu,
@@ -1609,15 +1615,44 @@ struct ContentItem {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawFilterMenu(DrawContext& context, const Rect& toolbar) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto controls, ComputeToolbarLayout(ToDguiRect(toolbar), context.scale));
+[[nodiscard]] auto DrawFilterMenu(DrawContext& parent, const Rect& toolbar) -> Result<void> {
+    if (parent.openFilterMenu)
+        DUCT_TRY(dgui::OpenPopup(parent.dguiContext, kFilterMenuPopupId));
+    DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(parent.dguiContext, kFilterMenuPopupId));
+    if (!open) {
+        if (parent.desc.uiState.openMenu != Menu::None)
+            parent.result.intents.emplace_back(SetOpenMenuIntent{.menu = Menu::None});
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto controls, ComputeToolbarLayout(ToDguiRect(toolbar), parent.scale));
     constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Scene",
                                                       "Material", "Texture"};
-    const float itemHeight = Scaled(context, 23.0F);
+    const float itemHeight = Scaled(parent, 23.0F);
     const Rect filterControl = ToRect(controls.filter);
-    const Rect menu{filterControl.x, toolbar.y + toolbar.height + Scaled(context, 2.0F),
-                    Scaled(context, 120.0F),
-                    Scaled(context, 6.0F) + itemHeight * static_cast<float>(kLabels.size())};
+    const Rect menu{filterControl.x, toolbar.y + toolbar.height + Scaled(parent, 2.0F),
+                    Scaled(parent, 120.0F),
+                    Scaled(parent, 6.0F) + itemHeight * static_cast<float>(kLabels.size())};
+    DUCT_TRY(dgui::SetNextWindowPosition(parent.dguiContext, {menu.x, menu.y}));
+    DUCT_TRY(dgui::SetNextWindowSize(parent.dguiContext, {menu.width, menu.height}));
+    DUCT_TRY_ASSIGN(
+        auto style,
+        dgui::StyleScope::Begin(parent.dguiContext, {.preset = dgui::StylePreset::Popup,
+                                                     .padding = {0, 0},
+                                                     .firstColor = parent.desc.style.popup,
+                                                     .secondColor = parent.desc.style.borderStrong,
+                                                     .popupRounding = Scaled(parent, 2.0F)}));
+    DUCT_TRY_ASSIGN(auto popup,
+                    dgui::PopupScope::Begin(parent.dguiContext, {.stableId = kFilterMenuPopupId,
+                                                                 .noResize = true,
+                                                                 .noMove = true,
+                                                                 .noScrollbar = true,
+                                                                 .noScrollWithMouse = true,
+                                                                 .autoResize = false}));
+    if (!popup.IsVisible())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto canvas, parent.canvas.CreateForActiveWindow());
+    DrawContext context{canvas, parent.dguiContext, parent.desc, {}, parent.scale};
+    Menu visibleMenu = Menu::Filter;
     DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
     DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
                     context.scale.Value()));
@@ -1641,66 +1676,17 @@ struct ContentItem {
         if (interaction.pressed) {
             context.result.intents.emplace_back(
                 SetFilterIntent{.filter = static_cast<Filter>(index)});
-            context.result.intents.emplace_back(SetOpenMenuIntent{.menu = Menu::None});
+            DUCT_TRY(dgui::CloseCurrentPopup(context.dguiContext));
+            visibleMenu = Menu::None;
         }
     }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawMenus(DrawContext& context, const Rect& toolbar) -> Result<void> {
-    switch (context.desc.uiState.openMenu) {
-    case Menu::None:
-        return Result<void>::Ok();
-    case Menu::Filter:
-        return DrawFilterMenu(context, toolbar);
-    }
-    return Result<void>::Err(ErrorCode::InvalidData, "Asset browser menu state is invalid",
-                             ErrorSubsystem::Editor);
-}
-
-[[nodiscard]] auto EmitFolderKeyboard(DrawContext& context) -> Result<void> {
-    if (!context.desc.interactionEnabled || !context.desc.model.editingFolderId.empty()) {
-        return Result<void>::Ok();
-    }
-    DUCT_TRY_ASSIGN(auto newFolder, dgui::KeyPressed(context.dguiContext, dgui::Key::N, false));
-    if (newFolder.pressed && context.desc.input.ctrlDown && context.desc.input.shiftDown &&
-        context.desc.capabilities.createFolder &&
-        CurrentFolderAllowsContentCommands(context.desc.model)) {
-        context.result.intents.emplace_back(
-            NewFolderIntent{.parentFolderId = std::string(context.desc.model.currentFolderId)});
-    }
-    DUCT_TRY_ASSIGN(auto rename, dgui::KeyPressed(context.dguiContext, dgui::Key::F2, false));
-    if (rename.pressed && !context.desc.model.selectedFolderId.empty() &&
-        !IsRootFolder(context.desc.model, context.desc.model.selectedFolderId) &&
-        FolderAllowsContentCommands(context.desc.model, context.desc.model.selectedFolderId) &&
-        context.desc.capabilities.beginFolderRename) {
-        context.result.intents.emplace_back(
-            BeginFolderRenameIntent{.stableId = std::string(context.desc.model.selectedFolderId)});
-    }
-    DUCT_TRY_ASSIGN(auto enter, dgui::KeyPressed(context.dguiContext, dgui::Key::Enter, false));
-    if (enter.pressed && !context.desc.model.selectedFolderId.empty()) {
-        context.result.intents.emplace_back(
-            NavigateFolderIntent{.stableId = std::string(context.desc.model.selectedFolderId)});
-    }
-    DUCT_TRY_ASSIGN(auto del, dgui::KeyPressed(context.dguiContext, dgui::Key::Delete, false));
-    if (del.pressed && !context.desc.model.selectedFolderId.empty() &&
-        !IsRootFolder(context.desc.model, context.desc.model.selectedFolderId) &&
-        FolderAllowsContentCommands(context.desc.model, context.desc.model.selectedFolderId) &&
-        context.desc.capabilities.trashAssets) {
-        context.result.intents.emplace_back(
-            TrashFolderIntent{.stableId = std::string(context.desc.model.selectedFolderId)});
-    }
-    DUCT_TRY_ASSIGN(auto backspace,
-                    dgui::KeyPressed(context.dguiContext, dgui::Key::Backspace, false));
-    if (backspace.pressed) {
-        DUCT_TRY_ASSIGN(auto current, CurrentFolderIndex(context.desc.model));
-        const auto parent = context.desc.model.folders[current].parentIndex;
-        if (parent != kNoFolder) {
-            context.result.intents.emplace_back(NavigateFolderIntent{
-                .stableId = std::string(context.desc.model.folders[parent].stableId)});
-        }
-    }
-    return Result<void>::Ok();
+    parent.result.intents.insert(parent.result.intents.end(),
+                                 std::make_move_iterator(context.result.intents.begin()),
+                                 std::make_move_iterator(context.result.intents.end()));
+    if (parent.desc.uiState.openMenu != visibleMenu)
+        parent.result.intents.emplace_back(SetOpenMenuIntent{.menu = visibleMenu});
+    DUCT_TRY(popup.End());
+    return style.End();
 }
 
 } // namespace
@@ -1796,7 +1782,6 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY(DrawFolderContextMenu(context));
     DUCT_TRY(DrawAssetContextMenu(context));
     DUCT_TRY(DrawContentContextMenu(context));
-    DUCT_TRY(EmitFolderKeyboard(context));
     if (desc.uiState.sourcesOpen) {
         const float dividerX = body.x + split.sourcesWidth;
         const Rect splitter{dividerX - Scaled(context, 3.0F), body.y, Scaled(context, 6.0F),
@@ -1822,7 +1807,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY(editor_widgets::DrawHeaderDropShadow(
         context.dguiContext, context.canvas,
         {.headerRect = ToDguiRect(toolbar), .scale = context.scale}));
-    DUCT_TRY(DrawMenus(context, toolbar));
+    DUCT_TRY(DrawFilterMenu(context, toolbar));
     return Result<DrawResult>::Ok(std::move(context.result));
 }
 

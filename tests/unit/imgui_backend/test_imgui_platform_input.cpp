@@ -74,6 +74,56 @@ TEST(ImGuiPlatformInput, MouseAndWheelReachIO) {
     owner.Destroy();
 }
 
+TEST(ImGuiPlatformInput, ReceiptsWaitForTrickledEventsAndRetainTheirSource) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {200, 200};
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0, height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+    duct::imgui_backend::InputEvent down{.sequence = 7};
+    down.event.type = duct::platform::EventType::KeyDown;
+    down.event.windowId = duct::platform::WindowId{2, 1};
+    down.event.data.key.key = 'a';
+    auto up = down;
+    up.sequence = 8;
+    up.event.type = duct::platform::EventType::KeyUp;
+    ASSERT_TRUE(input.SubmitEvent(down).IsOk());
+    ASSERT_TRUE(input.SubmitEvent(up).IsOk());
+    auto navigation = down;
+    navigation.sequence = 9;
+    navigation.event.data.key.key = 'w';
+    ASSERT_TRUE(input.SubmitEvent(navigation, duct::imgui_backend::InputDelivery::Handled).IsOk());
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    ASSERT_EQ(input.ProcessedEvents().size(), 1U);
+    EXPECT_EQ(input.ProcessedEvents().front().sequence, 7U);
+    EXPECT_EQ(input.ProcessedEvents().front().event.windowId, down.event.windowId);
+    EXPECT_TRUE(input.TakeInputBatch().empty());
+    ImGui::EndFrame();
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    ASSERT_EQ(input.ProcessedEvents().size(), 2U);
+    EXPECT_EQ(input.ProcessedEvents().front().sequence, 8U);
+    EXPECT_EQ(input.ProcessedEvents().back().sequence, 9U);
+    EXPECT_TRUE(input.ProcessedEvents().back().productConsumed);
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_W));
+    ImGui::EndFrame();
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    EXPECT_TRUE(input.ProcessedEvents().empty()) << "A processed event cannot be replayed";
+    ImGui::EndFrame();
+    input.QueueEvent(down.event);
+    input.ResetQueuedEvents();
+    EXPECT_TRUE(input.TakeInputBatch().empty());
+}
+
 TEST(ImGuiPlatformInput, MouseButtonUpdatesPositionBeforePress) {
     ImGuiContextOwner owner;
     ASSERT_TRUE(owner.Create().IsOk());

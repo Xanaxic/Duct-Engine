@@ -2,11 +2,13 @@
 
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_context.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -104,6 +106,9 @@ class Runtime final {
     // Clear generation-owned semantic state after the native backend has been
     // quiesced. Reset during an active frame is a contract violation.
     void Reset() noexcept;
+    [[nodiscard]] auto InputObservations() const noexcept -> std::span<const InputObservation> {
+        return inputObservations_;
+    }
 
   private:
     struct SemanticScopeRecord {
@@ -151,6 +156,7 @@ class Runtime final {
     std::string observedSemanticTargetId_{};
     std::optional<SemanticTarget> observedSemanticTarget_{};
     std::optional<Error> deferredScopeCleanupError_{};
+    std::vector<InputObservation> inputObservations_;
 
     friend class Frame;
     friend class Context;

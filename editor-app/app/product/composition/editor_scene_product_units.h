@@ -45,6 +45,7 @@ struct SceneProductUnitsDesc {
     float frameDeltaSeconds = 0.0F;
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
+    bool viewportFocused = false;
 };
 
 struct SceneProductUnitsResult {

@@ -91,9 +91,14 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
     [[nodiscard]] auto Initialize(app::EngineContext& engine, const ProductUiHostDesc& desc)
         -> Result<void>;
 
-    [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<ProductUiEventResult>;
+    [[nodiscard]] auto ProcessEvent(const platform::Event& event, bool deliverInput = true)
+        -> Result<ProductUiEventResult>;
+    [[nodiscard]] auto InteractionFrozen() const noexcept -> bool;
+    [[nodiscard]] auto ProcessedInputEvents() const noexcept
+        -> std::span<const imgui_backend::InputEvent>;
 
-    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds)
+    [[nodiscard]] auto BeginFrame(platform::Window& window, float deltaSeconds,
+                                  const imgui_backend::InputEventHandler& inputHandler = {})
         -> Result<UiFrameSession>;
     [[nodiscard]] auto FinalizeFrame(UiFrameSession&& session) -> Result<void>;
     [[nodiscard]] auto AbortFrame(UiFrameSession&& session) -> Result<void>;

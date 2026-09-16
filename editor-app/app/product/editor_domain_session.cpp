@@ -105,7 +105,7 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
         if (descriptor.kind != editor_framework::ActionKind::Trigger) {
             continue;
         }
-        if (descriptor.stableName == "duct.action.interaction.cancel") {
+        if (ResolveActionHandler(descriptor.stableName) != ActionHandler::Command) {
             continue;
         }
         DUCT_TRY_ASSIGN(const auto command, commands.ResolveDefaultCommand(descriptor.stableName));

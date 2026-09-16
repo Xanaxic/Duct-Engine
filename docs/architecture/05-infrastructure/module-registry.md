@@ -72,7 +72,7 @@
 | 64 | tools-cli | L12 | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | core, resource, asset-identity-database |
 | 65 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |
 | 66 | editor-window-hosts | L12 | v0 |  | core, platform, application, imgui-backend, dgui, ui-runtime |
-| 67 | editor-workspace-runtime | L12 | v0 |  | core, editor-framework, editor-widgets, dgui, ui-runtime |
+| 67 | editor-workspace-runtime | L12 | v0 |  | core, platform, editor-framework, editor-widgets, dgui, ui-runtime |
 | 68 | localization | L12 | planned |  | resource, runtime-ui |
 | 69 | networking | L12 | v0 | duct_networking | core |
 | 70 | replication | L12 | v0 | duct_replication | core, ecs, scene, networking |

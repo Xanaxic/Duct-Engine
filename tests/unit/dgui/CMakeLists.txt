@@ -15,6 +15,7 @@ duct_add_gtest(duct_test_dgui
         duct_ui_runtime
         duct_dgui
         duct_editor_framework
+        duct_imgui_backend
         imgui::imgui
     LABELS "unit;dgui"
 )

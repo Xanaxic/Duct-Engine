@@ -49,11 +49,27 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 5. `Shutdown()` 在无 active frame 后先销毁 auxiliary platform windows、release targets、证明
    retirement tickets 完成，再释放 renderer/context；main Window/target 始终是 borrowed。
 
+## 输入处理回执
+
+`ProcessEvent` 保存键盘、文本、指针与窗口焦点的来源顺序；`ImGuiPlatformInput` 为每个事件分配
+进程内序号。`BeginFrame` 只投递允许处理的批次，保存实际 native queue fence，并在 `NewFrame`
+后确认该 fence 已消费，不能把“已投递”视为“已处理”。`EndFrame` 补齐原生文本 / key owner / popup
+占用，通过 `ProcessedInputEvents()` 返回不含 ImGui 类型的回执；业务动作和 Pane 焦点均由产品管理。
+
+指针按下/释放、窗口焦点与非文本快捷键形成输入边界；原生文本初始化或焦点激活未完成时继续等待，
+普通连续文本不强制逐字符分帧。队列尚有输入时不轮询当前 OS 指针覆盖历史事件位置。关闭、最小化、
+abort、discard 或 runtime 重建会取消尚未处理的输入并释放残留 native 按键；不得在恢复后重放。
+`BeginFrame` 的同步 `InputEventHandler` 在前一批次完成后、native 投递前调用，携带当前 popup
+占用和真实主窗口焦点。产品可将导航键标记为 `Handled`：它不进入 native IO，仍按来源顺序发布
+`productConsumed` 回执，避免再生成业务动作。指针保留 native 投递以支持图像交互与作用域观察。
+导航启动与按键沿相同批次等待；窗口失焦、关闭、最小化和退出的捕获释放仍由 Editor 入口即时执行。
+准备批次失败时 backend 清空尚未处理的事件与 native 按键，产品清空导航状态，恢复后不重放。
+
 ## Owned components
 
 | 组件 | 所有权 |
 | --- | --- |
-| `ImGuiPlatformInput` | platform event → input capture/native IO |
+| `ImGuiPlatformInput` | 有序 platform event → native IO / 实际处理回执 |
 | `ImGuiViewportBackend` | public lifecycle、input/IME/monitor、supplemental frame contract facade；通过 `unique_ptr` 独占唯一 viewport owner |
 | `ImGuiViewportOwner` | 主窗口 borrow、aux Window/target/retirement ownership、viewport records、typed fault mailbox 和状态转换 |
 | `detail::ImGuiViewportCallbackOwner` | private callback interface seam；18 个 native callback 只做 current-owner lookup 和一次转发 |

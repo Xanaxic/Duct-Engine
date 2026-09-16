@@ -41,7 +41,8 @@ class UiFrameSession final {
   private:
     [[nodiscard]] static auto Begin(ProductUiHost& owner, imgui_backend::ImGuiBackend& backend,
                                     platform::Window& window, dgui::Runtime& dguiRuntime,
-                                    ui_runtime::Runtime& uiRuntime, float deltaSeconds)
+                                    ui_runtime::Runtime& uiRuntime, float deltaSeconds,
+                                    const imgui_backend::InputEventHandler& inputHandler)
         -> Result<UiFrameSession>;
     [[nodiscard]] auto End() -> Result<imgui_backend::FinalizedFrameToken>;
     [[nodiscard]] auto Abort() -> Result<void>;
