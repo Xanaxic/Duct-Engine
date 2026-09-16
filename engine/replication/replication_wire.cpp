@@ -1,5 +1,6 @@
 #include "engine/replication/replication_wire.h"
 
+#include <limits>
 #include <string>
 
 namespace duct::replication {
@@ -73,6 +74,41 @@ auto ReadSceneEntityId(networking::PacketReader& reader) -> Result<core::SceneEn
     }
     return Result<core::SceneEntityId>::Ok(
         core::SceneEntityId{hiResult.Unwrap(), loResult.Unwrap()});
+}
+
+auto CheckCountFitsU32(std::size_t count, const char* what) -> Result<void> {
+    if (count > std::numeric_limits<std::uint32_t>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string{what} + " count exceeds u32",
+                                 duct::ErrorSubsystem::Networking);
+    }
+    return Result<void>::Ok();
+}
+
+auto ValidateCountFitsRemaining(networking::PacketReader& reader, std::uint32_t count,
+                                std::size_t minWireBytes, const char* what) -> Result<void> {
+    if (minWireBytes == 0 || count > reader.Remaining() / minWireBytes) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string{what} + " count exceeds packet payload",
+                                 duct::ErrorSubsystem::Networking);
+    }
+    return Result<void>::Ok();
+}
+
+auto ValidatePacketSize(std::size_t size, const char* what) -> Result<void> {
+    if (size > networking::kMaxPacketBytes) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string{what} + " exceeds maximum size",
+                                 duct::ErrorSubsystem::Networking);
+    }
+    return Result<void>::Ok();
+}
+
+auto ValidateAtEnd(const networking::PacketReader& reader, const char* what) -> Result<void> {
+    if (!reader.AtEnd()) {
+        return Result<void>::Err(ErrorCode::InvalidData, std::string{what} + " has trailing bytes",
+                                 duct::ErrorSubsystem::Networking);
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::replication

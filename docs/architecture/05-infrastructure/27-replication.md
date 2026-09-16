@@ -60,7 +60,7 @@ higher-level L12 sibling that consumes networking primitives plus scene/ECS stat
 | `announce.*` | Control packet that maps `NetworkEntityId` to `SceneEntityId`, then resolves local `EntityHandle`. |
 | `snapshot.*` | Full-state snapshot packet envelope and payload codec. |
 | `capture.*` | Host-side state capture from `World` + schema + component set + id map. |
-| `apply.*` | Client-side snapshot application and transform dirty marking. |
+| `apply.*` | Client-side snapshot application (staged resolve/decode, then commit) and transform dirty marking. |
 | `replication_system.*` | ECS system shells for capture/apply registration in `SimulationDomain`. |
 
 ## Public API Shape
@@ -133,6 +133,17 @@ If the client cannot resolve the announced scene id, applying the announce retur
 `EntityNotFound`. If a snapshot arrives before the mapping exists, applying the snapshot also
 returns `EntityNotFound`. Tests keep this negative case explicit so identity is never hand-filled in
 the e2e path.
+
+Snapshot apply is staged. `ApplySnapshot` first resolves every entity, matches schema hashes,
+decodes every component payload, looks up every component instance, and validates the Transform
+dirty target for every staged Transform write. That parse/resolve/decode phase is atomic at packet
+granularity: a failure there (unknown id or type, hash mismatch, bad payload, missing component,
+invalid Transform dirty target) leaves the client `World` unchanged instead of half-applying earlier
+entities or components. Only a fully resolved packet reaches the commit phase, which writes all
+staged values first and then marks Transform entities dirty; the value writes cannot fail on the
+current pilot path, and the dirty precondition was already established during staging, so that
+commit boundary is not covered by the packet-level guarantee.
+Announce apply keeps the same staging shape before inserting id-map entries.
 
 ## Simulation Contract
 
@@ -209,6 +220,7 @@ marked `Replicated`.
 | Wire codec is field-based | Avoids ABI/padding/endian dependence from raw component memory copies. |
 | Snapshot is full-state in v0 | Establishes identity/schema/wire/system boundaries before delta compression or interest policy. |
 | Apply consumes one packet per step in N2 | Avoids inventing a drain/dispatch policy before announce/spawn/delta channels exist. |
+| Snapshot apply stages before it commits | Resolve/decode failures must not leave earlier entities or components half-written; the client world changes only after the whole packet resolves. |
 | Transport is not an ECS resource | `SystemAccess` remains a truthful contract for ECS state; external side effects are marked with sync/main-thread flags. |
 | Capture tick comes from `SimulationStep` | Prevents tests or callers from hand-feeding replication tick outside the fixed-step domain. |
 

@@ -2,33 +2,7 @@
 
 #include "engine/replication/replication_wire.h"
 
-#include <limits>
-#include <string>
-
 namespace duct::replication {
-
-namespace {
-
-[[nodiscard]] auto CheckCountFitsU32(std::size_t count, const char* what) -> Result<void> {
-    if (count > std::numeric_limits<std::uint32_t>::max()) {
-        return Result<void>::Err(ErrorCode::InvalidData, std::string{what} + " count exceeds u32",
-                                 duct::ErrorSubsystem::Networking);
-    }
-    return Result<void>::Ok();
-}
-
-[[nodiscard]] auto ValidateCountFitsRemaining(networking::PacketReader& reader, std::uint32_t count,
-                                              std::size_t minWireBytes, const char* what)
-    -> Result<void> {
-    if (minWireBytes == 0 || count > reader.Remaining() / minWireBytes) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 std::string{what} + " count exceeds packet payload",
-                                 duct::ErrorSubsystem::Networking);
-    }
-    return Result<void>::Ok();
-}
-
-} // namespace
 
 auto EncodeSnapshot(const SnapshotPayload& snapshot) -> Result<std::vector<std::byte>> {
     networking::PacketWriter writer;
@@ -85,10 +59,8 @@ auto EncodeSnapshot(const SnapshotPayload& snapshot) -> Result<std::vector<std::
 }
 
 auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload> {
-    if (bytes.size() > networking::kMaxPacketBytes) {
-        return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
-                                            "Snapshot packet exceeds maximum size",
-                                            duct::ErrorSubsystem::Networking);
+    if (auto sizeCheck = ValidatePacketSize(bytes.size(), "Snapshot packet"); sizeCheck.IsErr()) {
+        return Result<SnapshotPayload>::Err(std::move(sizeCheck).TakeError());
     }
 
     networking::PacketReader reader(bytes);
@@ -167,10 +139,8 @@ auto DecodeSnapshot(std::span<const std::byte> bytes) -> Result<SnapshotPayload>
         snapshot.entities.push_back(std::move(entity));
     }
 
-    if (!reader.AtEnd()) {
-        return Result<SnapshotPayload>::Err(ErrorCode::InvalidData,
-                                            "Snapshot packet has trailing bytes",
-                                            duct::ErrorSubsystem::Networking);
+    if (auto endCheck = ValidateAtEnd(reader, "Snapshot packet"); endCheck.IsErr()) {
+        return Result<SnapshotPayload>::Err(std::move(endCheck).TakeError());
     }
     return Result<SnapshotPayload>::Ok(std::move(snapshot));
 }

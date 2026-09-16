@@ -26,6 +26,8 @@ class CaptureSystem final : public ecs::System {
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
   private:
+    [[nodiscard]] auto CaptureOnce() -> Result<void>;
+
     const Schema* schema_ = nullptr;
     const ComponentSet* componentSet_ = nullptr;
     const IdMap* idMap_ = nullptr;
@@ -48,6 +50,8 @@ class ApplySystem final : public ecs::System {
     [[nodiscard]] auto LastError() const -> Result<void> override;
 
   private:
+    [[nodiscard]] auto ApplyOnce() -> Result<void>;
+
     const Schema* schema_ = nullptr;
     const ComponentSet* componentSet_ = nullptr;
     const IdMap* idMap_ = nullptr;

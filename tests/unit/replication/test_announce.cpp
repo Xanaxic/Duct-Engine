@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <vector>
 
 using duct::core::SceneEntityId;
 using duct::ecs::World;
@@ -64,6 +65,124 @@ TEST(ReplicationAnnounce, UnknownSceneIdFailsEntityNotFound) {
     auto result = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::EntityNotFound);
+}
+
+TEST(ReplicationAnnounce, ReapplyingSameAnnounceFailsAlreadyExists) {
+    World world;
+    duct::scene::World sceneWorld(world);
+    const SceneEntityId id{0x1234ULL, 0x5678ULL};
+    auto entity = sceneWorld.CreateEntityWithId(id);
+    ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
+
+    const AnnounceEntry entry{.networkId = NetworkEntityId{9}, .sceneId = id};
+    auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+
+    IdMap idMap;
+    ASSERT_TRUE(duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap).IsOk());
+
+    auto replay = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
+    ASSERT_TRUE(replay.IsErr());
+    EXPECT_EQ(replay.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(idMap.Resolve(NetworkEntityId{9}).Unwrap(), entity.Unwrap());
+}
+
+TEST(ReplicationAnnounce, DuplicateNetworkIdInPacketFailsAlreadyExists) {
+    World world;
+    duct::scene::World sceneWorld(world);
+    const SceneEntityId firstId{0x1ULL, 0x1ULL};
+    const SceneEntityId secondId{0x2ULL, 0x2ULL};
+    ASSERT_TRUE(sceneWorld.CreateEntityWithId(firstId).IsOk());
+    ASSERT_TRUE(sceneWorld.CreateEntityWithId(secondId).IsOk());
+
+    const AnnounceEntry entries[] = {
+        AnnounceEntry{.networkId = NetworkEntityId{5}, .sceneId = firstId},
+        AnnounceEntry{.networkId = NetworkEntityId{5}, .sceneId = secondId},
+    };
+    auto bytes = duct::replication::EncodeAnnounce(entries);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+
+    IdMap idMap;
+    auto result = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(idMap.Entries().empty());
+}
+
+TEST(ReplicationAnnounce, DuplicateSceneIdInPacketFailsAlreadyExists) {
+    World world;
+    duct::scene::World sceneWorld(world);
+    const SceneEntityId id{0x3ULL, 0x3ULL};
+    ASSERT_TRUE(sceneWorld.CreateEntityWithId(id).IsOk());
+
+    const AnnounceEntry entries[] = {
+        AnnounceEntry{.networkId = NetworkEntityId{5}, .sceneId = id},
+        AnnounceEntry{.networkId = NetworkEntityId{6}, .sceneId = id},
+    };
+    auto bytes = duct::replication::EncodeAnnounce(entries);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+
+    IdMap idMap;
+    auto result = duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_TRUE(idMap.Entries().empty());
+}
+
+TEST(ReplicationAnnounce, EmptyAnnouncePacketIsValidNoOp) {
+    World world;
+    duct::scene::World sceneWorld(world);
+
+    auto bytes = duct::replication::EncodeAnnounce({});
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    EXPECT_EQ(bytes.Unwrap().size(), 7U); // header + zero entry count
+
+    auto decoded = duct::replication::DecodeAnnounce(bytes.Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+    EXPECT_TRUE(decoded.Unwrap().empty());
+
+    IdMap idMap;
+    EXPECT_TRUE(duct::replication::ApplyAnnounce(bytes.Unwrap(), sceneWorld, idMap).IsOk());
+    EXPECT_TRUE(idMap.Entries().empty());
+}
+
+TEST(ReplicationAnnounce, EmptyPacketBytesFailDecode) {
+    auto result = duct::replication::DecodeAnnounce({});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ReplicationAnnounce, TruncatedAndTrailingBytesFail) {
+    World world;
+    duct::scene::World sceneWorld(world);
+    const SceneEntityId id{0x1234ULL, 0x5678ULL};
+    ASSERT_TRUE(sceneWorld.CreateEntityWithId(id).IsOk());
+
+    const AnnounceEntry entry{.networkId = NetworkEntityId{9}, .sceneId = id};
+    auto bytes = duct::replication::EncodeAnnounce(std::span<const AnnounceEntry>{&entry, 1});
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    auto data = bytes.Unwrap();
+
+    auto truncated = data;
+    truncated.pop_back();
+    auto truncatedResult = duct::replication::DecodeAnnounce(truncated);
+    ASSERT_TRUE(truncatedResult.IsErr());
+    EXPECT_EQ(truncatedResult.GetError().Code(), duct::ErrorCode::InvalidData);
+
+    data.push_back(std::byte{0});
+    auto trailingResult = duct::replication::DecodeAnnounce(data);
+    ASSERT_TRUE(trailingResult.IsErr());
+    EXPECT_EQ(trailingResult.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ReplicationAnnounce, OversizedPacketRejectedBeforeDecode) {
+    const std::vector<std::byte> oversized(duct::networking::kMaxPacketBytes + 1, std::byte{0});
+    auto result = duct::replication::DecodeAnnounce(oversized);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    // The size guard runs before the header decode: all-zero bytes would
+    // otherwise fail with a wire version or packet kind message.
+    EXPECT_EQ(result.GetError().Message(), "Announce packet exceeds maximum size");
 }
 
 TEST(ReplicationAnnounce, ApplyIsAtomicWhenLaterEntryFails) {

@@ -3,30 +3,19 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/replication/replication_wire.h"
 
-#include <limits>
-#include <string>
 #include <vector>
 
 namespace duct::replication {
 
 namespace {
 
+// One announce entry is (NetworkEntityId u32, SceneEntityId u64+u64).
 constexpr std::uint32_t kAnnounceEntryWireBytes = 20;
 
 struct ResolvedAnnounceEntry {
     networking::NetworkEntityId networkId;
     ecs::EntityHandle entity;
 };
-
-[[nodiscard]] auto ValidateEntryCount(networking::PacketReader& reader, std::uint32_t count)
-    -> Result<void> {
-    if (count > reader.Remaining() / kAnnounceEntryWireBytes) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Announce entry count exceeds packet payload",
-                                 duct::ErrorSubsystem::Networking);
-    }
-    return Result<void>::Ok();
-}
 
 [[nodiscard]] auto ContainsStagedMapping(std::span<const ResolvedAnnounceEntry> entries,
                                          networking::NetworkEntityId networkId,
@@ -42,10 +31,8 @@ struct ResolvedAnnounceEntry {
 } // namespace
 
 auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vector<std::byte>> {
-    if (entries.size() > std::numeric_limits<std::uint32_t>::max()) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Announce entry count exceeds u32",
-                                                   duct::ErrorSubsystem::Networking);
+    if (auto countCheck = CheckCountFitsU32(entries.size(), "Announce entry"); countCheck.IsErr()) {
+        return Result<std::vector<std::byte>>::Err(std::move(countCheck).TakeError());
     }
 
     networking::PacketWriter writer;
@@ -69,10 +56,8 @@ auto EncodeAnnounce(std::span<const AnnounceEntry> entries) -> Result<std::vecto
 }
 
 auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<AnnounceEntry>> {
-    if (bytes.size() > networking::kMaxPacketBytes) {
-        return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
-                                                       "Announce packet exceeds maximum size",
-                                                       duct::ErrorSubsystem::Networking);
+    if (auto sizeCheck = ValidatePacketSize(bytes.size(), "Announce packet"); sizeCheck.IsErr()) {
+        return Result<std::vector<AnnounceEntry>>::Err(std::move(sizeCheck).TakeError());
     }
 
     networking::PacketReader reader(bytes);
@@ -91,7 +76,7 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
     }
 
     auto count = countResult.Unwrap();
-    DUCT_TRY(ValidateEntryCount(reader, count));
+    DUCT_TRY(ValidateCountFitsRemaining(reader, count, kAnnounceEntryWireBytes, "Announce entry"));
 
     std::vector<AnnounceEntry> entries;
     entries.reserve(count);
@@ -108,10 +93,8 @@ auto DecodeAnnounce(std::span<const std::byte> bytes) -> Result<std::vector<Anno
             AnnounceEntry{.networkId = networkId.Unwrap(), .sceneId = sceneId.Unwrap()});
     }
 
-    if (!reader.AtEnd()) {
-        return Result<std::vector<AnnounceEntry>>::Err(ErrorCode::InvalidData,
-                                                       "Announce packet has trailing bytes",
-                                                       duct::ErrorSubsystem::Networking);
+    if (auto endCheck = ValidateAtEnd(reader, "Announce packet"); endCheck.IsErr()) {
+        return Result<std::vector<AnnounceEntry>>::Err(std::move(endCheck).TakeError());
     }
     return Result<std::vector<AnnounceEntry>>::Ok(std::move(entries));
 }

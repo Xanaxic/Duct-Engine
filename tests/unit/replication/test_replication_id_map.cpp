@@ -30,11 +30,22 @@ TEST(ReplicationIdMap, RejectsDuplicatesAndMissingLookups) {
 
 TEST(ReplicationIdMap, ClearRemovesMappingsAndResetsAllocator) {
     IdMap map;
-    ASSERT_TRUE(map.Allocate(EntityHandle{.index = 1, .generation = 1}).IsOk());
+    const EntityHandle entity{.index = 1, .generation = 1};
+    ASSERT_TRUE(map.Allocate(entity).IsOk());
+    ASSERT_TRUE(map.Insert(NetworkEntityId{100}, EntityHandle{.index = 2, .generation = 1}).IsOk());
+    ASSERT_EQ(map.Entries().size(), 2U);
+
     map.Clear();
 
-    auto id = map.Allocate(EntityHandle{.index = 2, .generation = 1});
-    ASSERT_TRUE(id.IsOk()) << id.GetError().Message();
-    EXPECT_EQ(id.Unwrap(), NetworkEntityId{1});
+    EXPECT_TRUE(map.Entries().empty());
+    EXPECT_EQ(map.Resolve(NetworkEntityId{1}).GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(map.Resolve(NetworkEntityId{100}).GetError().Code(), duct::ErrorCode::EntityNotFound);
+    EXPECT_EQ(map.Resolve(entity).GetError().Code(), duct::ErrorCode::EntityNotFound);
+
+    // Clear resets the allocator, so the next session reuses ids from 1.
+    auto reused = map.Allocate(entity);
+    ASSERT_TRUE(reused.IsOk()) << reused.GetError().Message();
+    EXPECT_EQ(reused.Unwrap(), NetworkEntityId{1});
+    EXPECT_EQ(map.Resolve(entity).Unwrap(), NetworkEntityId{1});
     EXPECT_EQ(map.Entries().size(), 1U);
 }

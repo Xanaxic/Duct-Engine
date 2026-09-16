@@ -64,6 +64,20 @@ TEST(ReplicationValueCodec, QuatRoundTripsAsFourFloats) {
     EXPECT_FLOAT_EQ(restored.w, original.w);
 }
 
+TEST(ReplicationValueCodec, WireSizeMatchesEncodedByteCount) {
+    const auto check = [](PropertyType type, auto value) {
+        const auto wireSize = GetWireSize(type);
+        ASSERT_TRUE(wireSize.IsOk()) << wireSize.GetError().Message();
+        auto storage = StorageFor(value);
+        PacketWriter writer;
+        ASSERT_TRUE(EncodeValue(writer, type, storage).IsOk());
+        EXPECT_EQ(writer.Size(), wireSize.Unwrap());
+    };
+
+    check(PropertyType::Float3, float3{1.0F, 2.0F, 3.0F});
+    check(PropertyType::Quat, Quat{0.1F, 0.2F, 0.3F, 0.4F});
+}
+
 TEST(ReplicationValueCodec, UnsupportedTypeFailsExplicitly) {
     EXPECT_TRUE(GetWireSize(PropertyType::String).IsErr());
     PacketWriter writer;

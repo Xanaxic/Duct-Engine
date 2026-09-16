@@ -41,36 +41,30 @@ CaptureSystem::CaptureSystem(ecs::World& world, const Schema& schema,
       transport_(&transport) {}
 
 void CaptureSystem::OnUpdate() {
-    lastError_ = Result<void>::Ok();
+    lastError_ = CaptureOnce();
+}
 
+auto CaptureSystem::CaptureOnce() -> Result<void> {
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(schemaValidation).TakeError());
-        return;
+        return schemaValidation;
     }
 
     auto stepResult = world_.GetSingleton<time::SimulationStep>();
     if (stepResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(stepResult).TakeError());
-        return;
+        return Result<void>::Err(std::move(stepResult).TakeError());
     }
 
     const auto tick = networking::NetworkTick{stepResult.Unwrap().get().tick};
     auto snapshotResult = CaptureSnapshot(world_, *schema_, *componentSet_, *idMap_, tick);
     if (snapshotResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(snapshotResult).TakeError());
-        return;
+        return Result<void>::Err(std::move(snapshotResult).TakeError());
     }
     auto bytesResult = EncodeSnapshot(snapshotResult.Unwrap());
     if (bytesResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(bytesResult).TakeError());
-        return;
+        return Result<void>::Err(std::move(bytesResult).TakeError());
     }
-    auto bytes = bytesResult.Unwrap();
-    auto sendResult = transport_->Send(kLoopbackPeer, kReplicationChannel, bytes);
-    if (sendResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(sendResult).TakeError());
-    }
+    return transport_->Send(kLoopbackPeer, kReplicationChannel, bytesResult.Unwrap());
 }
 
 auto CaptureSystem::DeclareAccess() const -> ecs::SystemAccess {
@@ -91,28 +85,25 @@ ApplySystem::ApplySystem(ecs::World& world, const Schema& schema, const Componen
       transport_(&transport) {}
 
 void ApplySystem::OnUpdate() {
-    lastError_ = Result<void>::Ok();
+    lastError_ = ApplyOnce();
+}
 
+auto ApplySystem::ApplyOnce() -> Result<void> {
     auto schemaValidation = ValidateTransformOnlySystemSchema(*schema_);
     if (schemaValidation.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(schemaValidation).TakeError());
-        return;
+        return schemaValidation;
     }
 
     auto packetResult = transport_->Poll();
     if (packetResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(packetResult).TakeError());
-        return;
+        return Result<void>::Err(std::move(packetResult).TakeError());
     }
     auto packet = packetResult.Unwrap();
     if (!packet.has_value()) {
-        return;
+        return Result<void>::Ok();
     }
 
-    auto applyResult = ApplySnapshot(packet->bytes, world_, *schema_, *componentSet_, *idMap_);
-    if (applyResult.IsErr()) {
-        lastError_ = Result<void>::Err(std::move(applyResult).TakeError());
-    }
+    return ApplySnapshot(packet->bytes, world_, *schema_, *componentSet_, *idMap_);
 }
 
 auto ApplySystem::DeclareAccess() const -> ecs::SystemAccess {

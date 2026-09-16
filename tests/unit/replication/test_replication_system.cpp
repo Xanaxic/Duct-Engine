@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,8 @@ using duct::core::SceneEntityId;
 using duct::core::TypeRegistry;
 using duct::ecs::ResourceTypeIdOf;
 using duct::ecs::World;
+using duct::networking::ChannelId;
+using duct::networking::ConnectionId;
 using duct::networking::LoopbackTransport;
 using duct::networking::NetworkEntityId;
 using duct::networking::NetworkTick;
@@ -102,7 +105,12 @@ TEST(ReplicationSystem, CaptureRequiresSimulationStepSingleton) {
     CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
 
     capture.OnUpdate();
-    EXPECT_TRUE(capture.LastError().IsErr());
+    auto lastError = capture.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::ECS);
+    EXPECT_EQ(lastError.GetError().Message(), "Singleton not found");
+    EXPECT_TRUE(lastError.GetError().Contexts().empty());
 }
 
 TEST(ReplicationSystem, CaptureReadsTickFromSimulationStep) {
@@ -153,8 +161,13 @@ TEST(ReplicationSystem, CaptureSystemRejectsNonTransformSchemaBeforeEcsAccess) {
     CaptureSystem capture(world, unsupportedSchema, componentSet, ids, transport);
 
     capture.OnUpdate();
-    ASSERT_TRUE(capture.LastError().IsErr());
-    EXPECT_EQ(capture.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
+    auto lastError = capture.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(),
+              "Replication system shell only supports Transform schema in the N2 pilot");
+    EXPECT_TRUE(lastError.GetError().Contexts().empty());
     auto packet = transport.Poll();
     ASSERT_TRUE(packet.IsOk()) << packet.GetError().Message();
     EXPECT_FALSE(packet.Unwrap().has_value());
@@ -167,11 +180,18 @@ TEST(ReplicationSystem, ApplySystemRejectsNonTransformSchemaBeforePollingTranspo
     ComponentSet componentSet;
     IdMap ids;
     LoopbackTransport transport;
+    ASSERT_TRUE(transport.Send(ConnectionId{1}, ChannelId{0}, {}).IsOk());
     ApplySystem apply(world, unsupportedSchema, componentSet, ids, transport);
 
     apply.OnUpdate();
-    ASSERT_TRUE(apply.LastError().IsErr());
-    EXPECT_EQ(apply.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
+    auto lastError = apply.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(),
+              "Replication system shell only supports Transform schema in the N2 pilot");
+    EXPECT_TRUE(lastError.GetError().Contexts().empty());
+    EXPECT_EQ(transport.QueuedCount(), std::size_t{1});
 }
 
 TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
@@ -186,8 +206,13 @@ TEST(ReplicationSystem, CaptureSystemRejectsEmptySchemaBeforeEcsAccess) {
     CaptureSystem capture(world, emptySchema, componentSet, ids, transport);
 
     capture.OnUpdate();
-    ASSERT_TRUE(capture.LastError().IsErr());
-    EXPECT_EQ(capture.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
+    auto lastError = capture.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(),
+              "Replication system shell requires at least one replicated component schema");
+    EXPECT_TRUE(lastError.GetError().Contexts().empty());
     auto packet = transport.Poll();
     ASSERT_TRUE(packet.IsOk()) << packet.GetError().Message();
     EXPECT_FALSE(packet.Unwrap().has_value());
@@ -200,9 +225,107 @@ TEST(ReplicationSystem, ApplySystemRejectsEmptySchemaBeforePollingTransport) {
     ComponentSet componentSet;
     IdMap ids;
     LoopbackTransport transport;
+    ASSERT_TRUE(transport.Send(ConnectionId{1}, ChannelId{0}, {}).IsOk());
     ApplySystem apply(world, emptySchema, componentSet, ids, transport);
 
     apply.OnUpdate();
-    ASSERT_TRUE(apply.LastError().IsErr());
-    EXPECT_EQ(apply.LastError().GetError().Code(), duct::ErrorCode::InvalidData);
+    auto lastError = apply.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(),
+              "Replication system shell requires at least one replicated component schema");
+    EXPECT_TRUE(lastError.GetError().Contexts().empty());
+    EXPECT_EQ(transport.QueuedCount(), std::size_t{1});
+}
+
+TEST(ReplicationSystem, CaptureClearsLastErrorAfterEmptySnapshotSucceeds) {
+    SystemFixture fixture;
+    World world;
+    duct::scene::World sceneWorld(world);
+    IdMap ids;
+    LoopbackTransport transport;
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+
+    capture.OnUpdate();
+    ASSERT_TRUE(capture.LastError().IsErr());
+
+    auto& step = world.SetSingleton<duct::time::SimulationStep>();
+    step.tick = 12;
+    capture.OnUpdate();
+
+    EXPECT_TRUE(capture.LastError().IsOk());
+    EXPECT_FALSE(transport.IsEmpty());
+}
+
+TEST(ReplicationSystem, ApplyClearsLastErrorAfterEmptyPollSucceeds) {
+    SystemFixture fixture;
+    World world;
+    duct::scene::World sceneWorld(world);
+    IdMap ids;
+    LoopbackTransport transport;
+    ASSERT_TRUE(transport.Send(ConnectionId{1}, ChannelId{0}, {}).IsOk());
+    ApplySystem apply(world, fixture.schema, fixture.componentSet, ids, transport);
+
+    apply.OnUpdate();
+    auto lastError = apply.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Message(), "PacketReader: not enough bytes remaining");
+
+    apply.OnUpdate();
+    EXPECT_TRUE(apply.LastError().IsOk());
+}
+
+TEST(ReplicationSystem, CaptureReportsSendFailureWhenLoopbackQueueIsFull) {
+    SystemFixture fixture;
+    World world;
+    duct::scene::World sceneWorld(world);
+    auto& step = world.SetSingleton<duct::time::SimulationStep>();
+    step.tick = 3;
+    IdMap ids;
+    LoopbackTransport transport;
+    for (std::size_t index = 0; index < duct::networking::kLoopbackQueueCapacity; ++index) {
+        ASSERT_TRUE(transport.Send(ConnectionId{1}, ChannelId{0}, {}).IsOk());
+    }
+    ASSERT_EQ(transport.QueuedCount(), duct::networking::kLoopbackQueueCapacity);
+
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+    capture.OnUpdate();
+
+    auto lastError = capture.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(),
+              "LoopbackTransport: send queue is full (backpressure)");
+}
+
+TEST(ReplicationSystem, CaptureReportsEncodeFailureWhenSnapshotExceedsPacketLimit) {
+    SystemFixture fixture;
+    World world;
+    duct::scene::World sceneWorld(world);
+    auto& step = world.SetSingleton<duct::time::SimulationStep>();
+    step.tick = 4;
+    IdMap ids;
+    constexpr std::size_t kEntityCount = 32;
+    for (std::size_t index = 0; index < kEntityCount; ++index) {
+        auto entity =
+            sceneWorld.CreateEntityWithId(SceneEntityId{0x1000ULL + index, 0x2000ULL + index});
+        ASSERT_TRUE(entity.IsOk()) << entity.GetError().Message();
+        ASSERT_TRUE(
+            ids.Insert(NetworkEntityId{static_cast<std::uint32_t>(index + 1)}, entity.Unwrap())
+                .IsOk());
+    }
+
+    LoopbackTransport transport;
+    CaptureSystem capture(world, fixture.schema, fixture.componentSet, ids, transport);
+    capture.OnUpdate();
+
+    auto lastError = capture.LastError();
+    ASSERT_TRUE(lastError.IsErr());
+    EXPECT_EQ(lastError.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(lastError.GetError().Subsystem(), duct::ErrorSubsystem::Networking);
+    EXPECT_EQ(lastError.GetError().Message(), "PacketWriter: write would exceed kMaxPacketBytes");
+    EXPECT_TRUE(transport.IsEmpty());
 }
