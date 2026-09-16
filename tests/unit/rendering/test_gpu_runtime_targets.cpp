@@ -75,7 +75,7 @@ TEST(GpuRuntimeTargets, RenderResidencySkeletonExposesTypedRuntimeState) {
         std::string_view("Missing"));
 }
 
-TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirrorCommittedRhi) {
+TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerSeparatesMirrorBytes) {
     MockDevice device;
     device.SetBufferDeviceAddressSupport(true);
     device.SetAccelerationStructureSupport(true);
@@ -105,6 +105,7 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
     EXPECT_EQ(snapshot.runtimeAllocationCount, 1u);
     EXPECT_EQ(snapshot.committedRhiResourceMirrorCount, 0u);
     EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 4096u);
+    EXPECT_EQ(snapshot.committedRhiMirrorBytes, 0u);
 
     auto release = runtime.ReleaseAllocation(first.Unwrap(), GpuRetirementToken{
                                                                  .queue = GpuQueueClass::Graphics,
@@ -145,6 +146,76 @@ TEST(GpuRuntimeContracts, AllocationHandlesAreGenerationSafeAndLedgerDoesNotMirr
     ASSERT_TRUE(third.IsOk()) << third.GetError().Message();
     EXPECT_EQ(third.Unwrap().index, first.Unwrap().index);
     EXPECT_NE(third.Unwrap().generation, first.Unwrap().generation);
+}
+
+TEST(GpuRuntimeContracts, LedgerSeparatesLiveAllocationBytesFromCommittedRhiMirrorBytes) {
+    MockDevice device;
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto allocation = runtime.TrackAllocation(AllocationDesc{
+        .size = 1024,
+        .alignment = 64,
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .usage = AllocationUsage::ShaderRead,
+        .resourceKind = AllocationResourceKind::PlacedTransientBuffer,
+        .debugName = "ledger split allocation",
+    });
+    ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
+    auto buffer = runtime.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 256,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+        .debugName = "ledger split committed buffer",
+    });
+    ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
+    auto texture = runtime.CreateTexture(duct::rhi::TextureDesc{
+        .width = 4,
+        .height = 4,
+        .format = duct::rhi::Format::R8G8B8A8_UNorm,
+        .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
+        .debugName = "ledger split committed texture",
+    });
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+
+    auto snapshot = runtime.CaptureLedgerSnapshot();
+    EXPECT_EQ(snapshot.runtimeAllocationCount, 1u);
+    EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 1024u);
+    EXPECT_EQ(snapshot.committedRhiResourceMirrorCount, 2u);
+    EXPECT_EQ(snapshot.committedRhiMirrorBytes, 256u + 4u * 4u * 4u);
+
+    ASSERT_TRUE(runtime
+                    .ReleaseAllocation(allocation.Unwrap(),
+                                       GpuRetirementToken{
+                                           .queue = GpuQueueClass::Graphics,
+                                           .progress = GpuProgressValue{5},
+                                           .frameSerial = 1,
+                                       })
+                    .IsOk());
+    snapshot = runtime.CaptureLedgerSnapshot();
+    EXPECT_EQ(snapshot.runtimeAllocationLiveCount, 0u);
+    EXPECT_EQ(snapshot.runtimeAllocationRetiringCount, 1u);
+    EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 1024u);
+    EXPECT_EQ(snapshot.committedRhiMirrorBytes, 320u);
+
+    device.MarkCompletedGpuProgressForTest(GpuProgressValue{5});
+    runtime.CollectRetired();
+    snapshot = runtime.CaptureLedgerSnapshot();
+    EXPECT_EQ(snapshot.runtimeAllocationCount, 0u);
+    EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 0u);
+    EXPECT_EQ(snapshot.committedRhiMirrorBytes, 320u);
+
+    ASSERT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, buffer.Unwrap(),
+                                                            "ledger split committed buffer")
+                    .IsOk());
+    ASSERT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, texture.Unwrap(),
+                                                            "ledger split committed texture")
+                    .IsOk());
+    snapshot = runtime.CaptureLedgerSnapshot();
+    EXPECT_EQ(snapshot.committedRhiResourceMirrorCount, 0u);
+    EXPECT_EQ(snapshot.committedRhiMirrorBytes, 0u);
+    EXPECT_EQ(snapshot.liveRuntimeAllocationBytes, 0u);
 }
 
 TEST(GpuRuntimeContracts, RetireAfterAlreadyCompletedWorkCoversRuntimeOwnedRhiHandles) {
@@ -1696,6 +1767,83 @@ TEST(GpuRuntimeUploadBatch, AbortAndSubmissionFailureAreExactlyOnceTerminalState
     EXPECT_TRUE(runtime.SubmitUploadBatch(failed).IsErr());
     EXPECT_TRUE(runtime.AbortUploadBatch(failed).IsErr());
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 1u);
+}
+
+TEST(GpuRuntimeUploadBatch, StagingSubmissionFailureRollsBackStagedTicketsAndKeepsPrimaryError) {
+    MockDevice device;
+    auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto& runtime = runtimeResult.Unwrap();
+
+    auto bufferResult = device.CreateBuffer(duct::rhi::BufferDesc{
+        .size = 8,
+        .usage = duct::rhi::BufferUsage::TransferDst,
+        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
+    });
+    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
+    const auto buffer = bufferResult.Unwrap();
+    const std::array<std::byte, 4> bytes{};
+
+    const auto queueTwoCopies = [&](UploadBatch& batch) {
+        EXPECT_TRUE(
+            runtime.QueueUpload(batch, BufferUploadRequest{.dst = buffer, .data = bytes}).IsOk());
+        EXPECT_TRUE(
+            runtime
+                .QueueUpload(batch,
+                             BufferUploadRequest{.dst = buffer, .dstOffset = 4, .data = bytes})
+                .IsOk());
+    };
+    const auto expectStagingFailure =
+        [&](UploadBatch& batch, duct::Result<duct::gpu_runtime::UploadBatchCompletion> submit,
+            std::string_view expectedContext) {
+            ASSERT_TRUE(submit.IsErr());
+            EXPECT_EQ(submit.GetError().Code(), duct::ErrorCode::InvalidData);
+            EXPECT_NE(std::string(submit.GetError().Message()).find("mock: "), std::string::npos);
+            bool sawContext = false;
+            for (const auto& context : submit.GetError().Contexts()) {
+                sawContext |= context.message == expectedContext;
+            }
+            EXPECT_TRUE(sawContext) << "missing context: " << expectedContext;
+            EXPECT_EQ(batch.GetState(), UploadBatchState::Failed);
+            ASSERT_EQ(batch.GetTickets().size(), 2u);
+            for (const auto ticket : batch.GetTickets()) {
+                auto state = runtime.GetUploadState(ticket);
+                ASSERT_TRUE(state.IsOk()) << state.GetError().Message();
+                EXPECT_EQ(state.Unwrap(), TicketState::Failed);
+            }
+            const auto snapshot = runtime.CaptureLedgerSnapshot();
+            EXPECT_EQ(snapshot.uploadTicketCount, 0u);
+            EXPECT_EQ(snapshot.stagingRingRecordCount, 0u);
+            EXPECT_EQ(snapshot.stagingRingInFlightBytes, 0u);
+        };
+
+    {
+        auto batchResult = runtime.BeginUploadBatch("staging create failure");
+        ASSERT_TRUE(batchResult.IsOk()) << batchResult.GetError().Message();
+        auto batch = std::move(batchResult).Unwrap();
+        queueTwoCopies(batch);
+        device.SetFailNextCreateBuffer(true);
+        expectStagingFailure(batch, runtime.SubmitUploadBatch(batch),
+                             "GpuRuntime::SubmitUploadBatch: staging creation failed");
+    }
+    {
+        auto batchResult = runtime.BeginUploadBatch("staging write failure");
+        ASSERT_TRUE(batchResult.IsOk()) << batchResult.GetError().Message();
+        auto batch = std::move(batchResult).Unwrap();
+        queueTwoCopies(batch);
+        device.SetFailNextWriteBuffer(true);
+        expectStagingFailure(batch, runtime.SubmitUploadBatch(batch),
+                             "GpuRuntime::SubmitUploadBatch: staging write failed");
+    }
+    EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0u);
+
+    auto recycled = runtime.StageUpload(UploadPath::StagingCopy, 32, "recycled after failed batch");
+    ASSERT_TRUE(recycled.IsOk()) << recycled.GetError().Message();
+    EXPECT_EQ(runtime.GetUploadState(recycled.Unwrap()).Unwrap(), TicketState::Staged);
+    auto recycledInfo = runtime.GetUploadInfo(recycled.Unwrap());
+    ASSERT_TRUE(recycledInfo.IsOk()) << recycledInfo.GetError().Message();
+    EXPECT_EQ(recycledInfo.Unwrap().stagingAllocatedBytes, 256u);
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().uploadTicketCount, 1u);
 }
 
 TEST(GpuRuntimeUploadBatch, MoveInvalidatesSourceAndPreservesOpenBatch) {

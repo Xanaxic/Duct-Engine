@@ -216,6 +216,33 @@ TEST(GpuMeshUpload, UploadIndexUploadFailureRollback) {
     EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
 }
 
+TEST(GpuMeshUpload, IndexCreateCleanupFailureKeepsPrimaryError) {
+    MockDevice device;
+    auto runtime = CreateRuntime(device);
+    device.SetFailCreateOnCall(2);
+    device.SetFailNextCompletedToken(true);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "mock: create buffer failure on call");
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Code(), ErrorCode::BackendFailure);
+}
+
+TEST(GpuMeshUpload, VertexUploadCleanupFailureKeepsPrimaryErrorAndContinuesCleanup) {
+    MockDevice device;
+    auto runtime = CreateRuntime(device);
+    device.SetFailWriteOnCall(1);
+    device.SetFailNextCompletedToken(true);
+    auto result = duct::gpu_upload::UploadMeshBuffers(runtime, MakeTriangleMesh());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "mock: write buffer failure on call");
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Code(), ErrorCode::BackendFailure);
+    EXPECT_TRUE(device.GetMockBuffer(BufferHandle(2, 1)).destroyed);
+}
+
 TEST(GpuMeshUpload, UploadEmptySubmeshesSynthesizesFullRange) {
     MockDevice device;
     auto runtime = CreateRuntime(device);

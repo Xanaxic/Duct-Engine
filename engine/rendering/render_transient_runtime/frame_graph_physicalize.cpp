@@ -205,28 +205,39 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
     };
 }
 
+[[nodiscard]] auto ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
+                                        ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    std::optional<Error> releaseError;
+    for (auto& record : records) {
+        if (!record.allocation.IsValid()) {
+            continue;
+        }
+        auto release = sink.Release(record.allocation, token);
+        if (release.IsErr()) {
+            auto error = std::move(release).TakeError().WithContext(
+                "Physicalize ledger release failed for resource " +
+                std::to_string(record.resource));
+            if (!releaseError.has_value()) {
+                releaseError = std::move(error);
+            } else {
+                *releaseError = std::move(*releaseError).WithRelated(std::move(error));
+            }
+            continue;
+        }
+        record.allocation = {};
+    }
+    records.clear();
+    if (releaseError.has_value()) {
+        return Result<void>::Err(std::move(*releaseError));
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto ReleaseLocalGroup(LocalGroupTransaction& group, rhi::Device& device,
                                      ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
     -> Result<void> {
-    std::optional<Error> releaseError;
-    for (auto& record : group.ledgerRecords) {
-        if (record.allocation.IsValid()) {
-            auto release = sink.Release(record.allocation, token);
-            if (release.IsErr()) {
-                auto error = std::move(release).TakeError().WithContext(
-                    "Physicalize rollback ledger release failed for resource " +
-                    std::to_string(record.resource));
-                if (!releaseError.has_value()) {
-                    releaseError = std::move(error);
-                } else {
-                    *releaseError = std::move(*releaseError).WithRelated(std::move(error));
-                }
-            } else {
-                record.allocation = {};
-            }
-        }
-    }
-    group.ledgerRecords.clear();
+    auto release = ReleaseLedgerRecords(group.ledgerRecords, sink, token);
     for (auto& placed : group.placedResources) {
         if (placed.kind == ResourceKind::TransientTexture && placed.texture.IsValid()) {
             device.DestroyTexture(placed.texture);
@@ -241,10 +252,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
         device.ReleaseBackingBlock(group.backingBlock);
         group.backingBlock = {};
     }
-    if (releaseError.has_value()) {
-        return Result<void>::Err(std::move(*releaseError));
-    }
-    return Result<void>::Ok();
+    return release;
 }
 
 void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) {
@@ -253,34 +261,6 @@ void QueueLocalGroup(LocalGroupTransaction& group, TransientResourcePool& pool) 
     group.backingBlock = {};
     group.placedResources.clear();
     group.ledgerRecords.clear();
-}
-
-[[nodiscard]] auto ReleaseLedgerRecords(std::vector<TransientLedgerRecord>& records,
-                                        ITransientLedgerSink& sink, rhi::GpuRetirementToken token)
-    -> Result<void> {
-    std::optional<Error> releaseError;
-    for (auto& record : records) {
-        if (record.allocation.IsValid()) {
-            auto release = sink.Release(record.allocation, token);
-            if (release.IsErr()) {
-                auto error = std::move(release).TakeError().WithContext(
-                    "Physicalize ledger release failed for resource " +
-                    std::to_string(record.resource));
-                if (!releaseError.has_value()) {
-                    releaseError = std::move(error);
-                } else {
-                    *releaseError = std::move(*releaseError).WithRelated(std::move(error));
-                }
-            } else {
-                record.allocation = {};
-            }
-        }
-    }
-    records.clear();
-    if (releaseError.has_value()) {
-        return Result<void>::Err(std::move(*releaseError));
-    }
-    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto FindFirstUsePassIndex(const frame_graph::CompilePlan& compilePlan,

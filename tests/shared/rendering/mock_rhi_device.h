@@ -1457,6 +1457,11 @@ class MockDevice final : public duct::rhi::Device {
             return duct::Result<duct::rhi::TextureHandle>::Err(duct::ErrorCode::InvalidData, "mock",
                                                                duct::ErrorSubsystem::Rendering);
         }
+        if (desc.width == 0 || desc.height == 0 || desc.depth == 0) {
+            return duct::Result<duct::rhi::TextureHandle>::Err(
+                duct::ErrorCode::InvalidData, "mock: texture dimensions must be non-zero",
+                duct::ErrorSubsystem::Rendering);
+        }
         const std::uint32_t index = nextTextureIndex_++;
         if (index >= textures_.size()) {
             textures_.resize(index + 1);

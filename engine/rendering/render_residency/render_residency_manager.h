@@ -432,6 +432,11 @@ class Manager {
     [[nodiscard]] auto CreateInertEnvironmentRecord(UploadTransaction* transaction)
         -> Result<EnvironmentRecord>;
 
+    template <typename Map, typename Key>
+    void
+    RegisterTransactionEntryActions(UploadTransaction& transaction, Map& map, Key key,
+                                    void (Manager::*destroy)(typename Map::mapped_type&) noexcept);
+
     void DestroyMeshRecord(MeshRecord& record) noexcept;
     void DestroyTextureRecord(TextureRecord& record) noexcept;
     void DestroyMaterialRecord(MaterialRecord& record) noexcept;

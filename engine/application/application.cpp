@@ -807,12 +807,15 @@ Application::~Application() {
         if (finalLedger.has_value()) {
             const auto& ledger = *finalLedger;
             log::WriteAt(terminalLevel, kLogCategory, __FILE__, __LINE__,
-                         "GPU runtime closed (%s): allocations live=%u retiring=%u, staging "
+                         "GPU runtime closed (%s): allocations live=%u retiring=%u (%llu "
+                         "allocation-record bytes, %llu committed RHI mirror bytes), staging "
                          "records=%u/%u (%llu in-flight bytes), upload tickets=%u, readback "
                          "tickets=%u (%llu in-flight bytes), descriptors live=%u retired=%u; "
                          "primary presentation retirement: %.*s",
                          deviceLost ? "device lost, records abandoned" : "healthy",
                          ledger.runtimeAllocationLiveCount, ledger.runtimeAllocationRetiringCount,
+                         static_cast<unsigned long long>(ledger.liveRuntimeAllocationBytes),
+                         static_cast<unsigned long long>(ledger.committedRhiMirrorBytes),
                          ledger.stagingRingRecordCount, ledger.stagingRingRecordCapacity,
                          static_cast<unsigned long long>(ledger.stagingRingInFlightBytes),
                          ledger.uploadTicketCount, ledger.readbackTicketCount,

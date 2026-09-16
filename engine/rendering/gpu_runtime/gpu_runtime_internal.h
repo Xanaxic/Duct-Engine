@@ -53,6 +53,17 @@ enum class SamplerCacheRecordState : std::uint8_t {
                              duct::ErrorSubsystem::Rendering);
 }
 
+// Attaches a failed staged-upload cleanup to a primary failure as a related error. The primary
+// error stays the root and keeps its code and message; the cleanup error keeps its own context.
+[[nodiscard]] inline auto WithFailedStagedUploads(Error&& primary, Result<void>&& cleanup)
+    -> Error {
+    if (cleanup.IsErr()) {
+        return std::move(primary).WithRelated(
+            std::move(cleanup).TakeError().WithContext("failing staged upload tickets"));
+    }
+    return std::move(primary);
+}
+
 [[nodiscard]] inline auto MakeInvalidDataHandle(const char* label) -> Result<void> {
     return MakeInvalidData(std::string(label) + ": stale or invalid handle");
 }
@@ -431,12 +442,11 @@ struct Runtime::State {
         UploadTicket ticket{};
         UploadPath path = UploadPath::StagingCopy;
         TicketState state = TicketState::Staged;
+        // Ticket progression token. Staging ranges live in the linked StagingRingRecord; this
+        // token also carries direct-write submissions, which hold no ring range.
         rhi::GpuRetirementToken retireToken{};
         ResourceSubrange target{};
         std::uint64_t size = 0;
-        std::uint64_t stagingOffset = 0;
-        std::uint64_t stagingAllocatedBytes = 0;
-        bool ownsStagingBytes = false;
         bool flushRequired = false;
         std::uint64_t flushOffset = 0;
         std::uint64_t flushSize = 0;
@@ -464,6 +474,8 @@ struct Runtime::State {
         UploadTicket ticket{};
         std::uint64_t offset = 0;
         std::uint64_t size = 0;
+        // The range keeps its own completion proof: a failed ticket frees its upload slot for
+        // reuse while this reservation must stay until the submitted work retires.
         rhi::GpuRetirementToken retireToken{};
         bool submitted = false;
     };
@@ -542,6 +554,43 @@ inline void QueueReusableReadback(auto& state, auto& record) {
         state.freeReadbackIndices.push_back(record.ticket.index);
         record.reusableQueued = true;
     }
+}
+
+// Marks a staged ticket failed: publishes no residency, releases an unsubmitted ring range, and
+// queues the ticket slot for reuse. Submitted ranges keep their StagingRingRecord until
+// CollectRetired observes the retirement.
+inline void FailUploadRecordLocked(auto& state, auto& record) {
+    record.state = TicketState::Failed;
+    record.targetResidencyPublished = false;
+    const auto ringRecord = FindStagingRingRecordLocked(state, record.ticket);
+    if (ringRecord != state.stagingRingRecords.end() &&
+        (!ringRecord->submitted || !ringRecord->retireToken.IsValid())) {
+        state.stagingRingRecords.erase(ringRecord);
+    }
+    QueueReusableUpload(state, record);
+}
+
+// Batch ticket transitions validate every ticket before mutating any of them, so a rejected
+// ticket leaves the whole batch unchanged. `validate` sees each resolved record; `apply` receives
+// the state and the record of every validated ticket.
+template <typename Validate, typename Apply>
+[[nodiscard]] inline auto
+ValidateAndApplyUploadTicketsLocked(auto& state, std::span<const UploadTicket> tickets,
+                                    const char* invalidMessage, Validate&& validate, Apply&& apply)
+    -> Result<void> {
+    for (const auto ticket : tickets) {
+        if (!ticket.IsValid() || ticket.index >= state.uploads.size()) {
+            return MakeInvalidDataHandle("GpuUploadTicket");
+        }
+        const auto& record = state.uploads[ticket.index];
+        if (!(record.ticket == ticket) || !validate(record)) {
+            return MakeInvalidData(invalidMessage);
+        }
+    }
+    for (const auto ticket : tickets) {
+        apply(state, state.uploads[ticket.index]);
+    }
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] inline auto ValidateRuntimeState(const auto& state, const char* operation)

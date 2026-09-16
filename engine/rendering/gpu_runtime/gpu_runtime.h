@@ -297,6 +297,8 @@ struct UploadTicketInfo {
     TicketState state = TicketState::Staged;
     ResourceSubrange target{};
     std::uint64_t size = 0;
+    // Live staging ring reservation while the ticket holds one; zero after the reservation is
+    // released on completion proof.
     std::uint64_t stagingOffset = 0;
     std::uint64_t stagingAllocatedBytes = 0;
     bool flushRequired = false;
@@ -406,7 +408,13 @@ struct LedgerSnapshot {
     std::uint32_t runtimeAllocationLiveCount = 0;
     std::uint32_t runtimeAllocationRetiringCount = 0;
     std::uint32_t committedRhiResourceMirrorCount = 0;
+    // Bytes of live runtime allocation records (Live and Retiring) that still reserve GPU memory
+    // through this runtime; collected records drop out.
     std::uint64_t liveRuntimeAllocationBytes = 0;
+    // Estimated bytes of the committed RHI buffers/textures behind
+    // committedRhiResourceMirrorCount: buffer desc sizes plus texture layout estimates. Bind
+    // groups hold no byte estimate.
+    std::uint64_t committedRhiMirrorBytes = 0;
     std::uint32_t descriptorLiveCount = 0;
     std::uint32_t descriptorRetiredCount = 0;
     DescriptorPoolCapacities descriptorCapacities{};
@@ -580,11 +588,27 @@ class Runtime {
   private:
     struct State;
 
+    // Staging-copy facts that differ between SubmitUploadBatch/UploadBuffer/UploadTexture2D.
+    // `operation` builds the write/copy failure contexts, `stagingCreateContext` keeps each call
+    // site's staging-creation context, and `stagingCopyBytes` is the logical copied byte count.
+    struct StagingCopyRequest {
+        const char* operation = nullptr;
+        const char* stagingCreateContext = nullptr;
+        const char* stagingDebugName = nullptr;
+        std::uint64_t stagingSize = 0;
+        std::uint64_t stagingCopyBytes = 0;
+        std::span<const std::byte> stagingBytes{};
+    };
+
     explicit Runtime(const CreateDesc& desc);
     [[nodiscard]] auto StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket>;
     [[nodiscard]] auto MarkBatchUploadsResident(std::span<const UploadTicket> tickets)
         -> Result<void>;
-    [[nodiscard]] auto FailBatchUploads(std::span<const UploadTicket> tickets) -> Result<void>;
+    [[nodiscard]] auto FailStagedUploads(std::span<const UploadTicket> tickets) -> Result<void>;
+    template <typename CopyFn>
+    [[nodiscard]] auto SubmitStagingCopy(const StagingCopyRequest& request,
+                                         std::span<const UploadTicket> cleanupTickets,
+                                         CopyFn&& issueCopy) -> Result<std::uint64_t>;
 
     std::shared_ptr<State> state_;
 };

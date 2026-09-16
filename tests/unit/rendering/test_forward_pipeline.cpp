@@ -785,6 +785,114 @@ TEST(ForwardRenderPipeline, RejectsSubmitLeadBeyondSharedResourceLifetime) {
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
+TEST(ForwardRenderPipeline, HealthyShutdownReleasesPhysicalizedTransientPool) {
+    duct::tests::rendering::MockDevice device;
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
+    auto library = std::move(shaderLibrary).Unwrap();
+
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
+    ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
+    auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
+                                               vfs, assets, resources);
+    ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
+    auto sceneSource = std::move(sourceResult).Unwrap();
+    auto instance = CreateAllowNoEnvironmentPipeline(
+        MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library, *sceneSource);
+    ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
+
+    auto capture = CaptureForwardTestFrame(*sceneSource);
+    ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
+    const duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
+    duct::render::FrameToken frameToken;
+    auto begin = instance.Unwrap()->BeginFrame(duct::render::FrameBeginContext{
+        .snapshot = snapshot,
+        .frameToken = frameToken,
+    });
+    ASSERT_TRUE(begin.IsOk()) << begin.GetError().Message();
+    auto settings =
+        instance.Unwrap()->SetFrameSettings(duct::render_pipeline_forward::PipelineFrameSettings{
+            .serial = kForwardTestSerial,
+            .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+        });
+    ASSERT_TRUE(settings.IsOk()) << settings.GetError().Message();
+    duct::render::FrameContext frameContext;
+    auto extract = instance.Unwrap()->Extract(duct::render::ExtractContext{
+        .snapshot = snapshot,
+        .frameContext = frameContext,
+    });
+    ASSERT_TRUE(extract.IsOk()) << extract.GetError().Message();
+
+    auto rollbackToken = device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics,
+                                                              "healthy_pipeline_test");
+    ASSERT_TRUE(rollbackToken.IsOk()) << rollbackToken.GetError().Message();
+    auto presentation =
+        duct::tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+    ASSERT_TRUE(presentation.IsOk()) << presentation.GetError().Message();
+    auto active = std::move(presentation).Unwrap();
+    const duct::rhi::FrameResourceContext frame = active.frame;
+    instance.Unwrap()->SetFrameResourceContext(frame);
+
+    duct::frame_graph::Graph graph;
+    auto built = instance.Unwrap()->BuildGraph(duct::render::GraphBuildContext{
+        .snapshot = snapshot,
+        .frameGraph = graph,
+        .frameContext = frameContext,
+        .acquiredPresentationTargets = active.acquired,
+    });
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    const auto publishedSceneColor = instance.Unwrap()->GetPublishedSceneColor();
+    ASSERT_TRUE(publishedSceneColor.has_value())
+        << "the pipeline's own graph build must publish SceneColor";
+    ASSERT_TRUE(graph.Compile().IsOk());
+
+    const auto texturesBeforePhysicalize = device.GetTextureCreateCount();
+    auto physicalized =
+        instance.Unwrap()->PhysicalizeFrameGraph(graph, frame, rollbackToken.Unwrap());
+    ASSERT_TRUE(physicalized.IsOk()) << physicalized.GetError().Message();
+    const auto texturesAfterPhysicalize = device.GetTextureCreateCount();
+    ASSERT_FALSE(physicalized.Unwrap().textureHandles.empty())
+        << "the healthy-shutdown test needs physicalized transient entries";
+    ASSERT_GT(texturesAfterPhysicalize, texturesBeforePhysicalize)
+        << "physicalization must have created transient textures";
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+
+    const auto progressBefore = device.GetLastSubmittedGpuProgress();
+    const auto waitIdleBefore = device.GetWaitIdleCount();
+
+    instance.Unwrap()->Shutdown();
+
+    // Healthy shutdown waits for GPU work, requests an already-completed retirement token, and
+    // lets the pool destroy the physicalized slot's placed resources and backing block through
+    // the live device instead of abandoning them.
+    EXPECT_GT(device.GetWaitIdleCount(), waitIdleBefore);
+    EXPECT_NE(device.GetLastSubmittedGpuProgress(), progressBefore);
+    for (std::size_t index = texturesBeforePhysicalize + 1; index <= texturesAfterPhysicalize;
+         ++index) {
+        EXPECT_TRUE(device.GetTextureDestroyed(static_cast<std::uint32_t>(index)))
+            << "physicalized transient texture " << index
+            << " must be destroyed by healthy shutdown";
+    }
+    EXPECT_TRUE(device.CaptureResourceLeakReport().backingResources.empty());
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
 TEST(ForwardRenderPipeline, DeviceLostShutdownAbandonsTransientPoolWithoutCompletedToken) {
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);

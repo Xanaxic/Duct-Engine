@@ -546,6 +546,58 @@ TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAll
     EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
 }
 
+TEST(RenderResidencyManager, DefaultConstructedEnvironmentIsRejectedAtResidencyBoundary) {
+    ResidencyHarness harness;
+    auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);
+    auto brdf = harness.manager->GetOrUploadTexture(
+        Handle<TextureResource>{14, 1}, brdfTexture,
+        duct::render_residency::TexturePolicy{
+            .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
+            .colorSpace = duct::resource::MaterialColorSpace::Data,
+        });
+    ASSERT_TRUE(brdf.IsOk()) << brdf.GetError().Message();
+
+    EnvironmentResource environment;
+    const auto textureCreates = harness.device.GetTextureCreateCount();
+
+    auto result = harness.manager->GetOrUploadEnvironment(Handle<EnvironmentResource>{15, 1},
+                                                          environment, brdf.Unwrap().get());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("envCubemap size must be non-zero"),
+              std::string::npos);
+    EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+}
+
+TEST(RenderResidencyManager, TextureUploadCleanupFailureIsAttachedToPrimaryError) {
+    ResidencyHarness harness;
+    auto texture = MakeTexture(2, 2);
+    const auto handle = Handle<TextureResource>{16, 1};
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    harness.device.SetFailNextCreateSampler(true);
+    harness.device.SetFailNextCompletedToken(true);
+
+    auto result = harness.manager->GetOrUploadTexture(handle, texture, policy);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "mock");
+    ASSERT_EQ(result.GetError().RelatedErrors().size(), 1U);
+    EXPECT_EQ(result.GetError().RelatedErrors()[0].Code(), ErrorCode::BackendFailure);
+    EXPECT_NE(std::string(result.GetError().RelatedErrors()[0].Message())
+                  .find("completed token creation failed"),
+              std::string::npos);
+    EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+}
+
 TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterAndBrdfRecords) {
     ResidencyHarness harness;
     auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);

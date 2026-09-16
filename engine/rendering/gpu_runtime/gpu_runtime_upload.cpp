@@ -49,7 +49,69 @@ namespace {
     return Result<std::vector<std::byte>>::Ok(std::move(staging));
 }
 
+// Cleanup set for a staging submission that owns exactly one ticket.
+[[nodiscard]] auto SingleTicketSpan(const UploadTicket& ticket) noexcept
+    -> std::span<const UploadTicket> {
+    return std::span<const UploadTicket>(&ticket, 1);
+}
+
 } // namespace
+
+// Shared staging submission for the staging-copy call sites: creates the staging buffer, writes
+// the caller-prepared bytes, runs `issueCopy`, and destroys the buffer. On any failure the staged
+// tickets are failed and their cleanup error is attached to the primary error. `issueCopy` returns
+// the copy operation count reported by the device.
+template <typename CopyFn>
+auto Runtime::SubmitStagingCopy(const StagingCopyRequest& request,
+                                std::span<const UploadTicket> cleanupTickets, CopyFn&& issueCopy)
+    -> Result<std::uint64_t> {
+    const auto failSubmission = [&](Error&& primary, std::string primaryContext) {
+        return Result<std::uint64_t>::Err(
+            WithFailedStagedUploads(std::move(primary).WithContext(std::move(primaryContext)),
+                                    FailStagedUploads(cleanupTickets)));
+    };
+
+    auto stagingResult = state_->device->CreateBuffer(rhi::BufferDesc{
+        .size = request.stagingSize,
+        .usage = rhi::BufferUsage::TransferSrc,
+        .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+        .debugName = request.stagingDebugName,
+    });
+    if (stagingResult.IsErr()) {
+        return failSubmission(std::move(stagingResult).TakeError(), request.stagingCreateContext);
+    }
+    const auto staging = stagingResult.Unwrap();
+
+    auto writeResult = state_->device->WriteBuffer(staging, 0, request.stagingBytes);
+    if (writeResult.IsErr()) {
+        state_->device->DestroyBuffer(staging);
+        return failSubmission(std::move(writeResult).TakeError(),
+                              std::string(request.operation) + ": staging write failed");
+    }
+
+    const auto copyStart = std::chrono::steady_clock::now();
+    auto copyResult = issueCopy(staging);
+    const auto copyEnd = std::chrono::steady_clock::now();
+    state_->device->DestroyBuffer(staging);
+    if (copyResult.IsErr()) {
+        return failSubmission(std::move(copyResult).TakeError(),
+                              std::string(request.operation) + ": copy failed");
+    }
+    const auto copyOperationCount = copyResult.Unwrap();
+    {
+        std::lock_guard lock(state_->mutex);
+        state_->uploadSubmissionDiagnostics.stagingCopyOperationCount += copyOperationCount;
+        state_->uploadSubmissionDiagnostics.stagingCopyBytes += request.stagingCopyBytes;
+        ++state_->uploadSubmissionDiagnostics.blockingSubmissionCount;
+        state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
+            static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
+        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
+                       copyOperationCount);
+    }
+    return Result<std::uint64_t>::Ok(copyOperationCount);
+}
 
 struct UploadBatch::Impl {
     struct PendingBuffer {
@@ -328,44 +390,26 @@ auto Runtime::StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket> {
 
 auto Runtime::MarkBatchUploadsResident(std::span<const UploadTicket> tickets) -> Result<void> {
     std::lock_guard lock(state_->mutex);
-    for (const auto ticket : tickets) {
-        if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
-            return MakeInvalidDataHandle("GpuUploadTicket");
-        }
-        const auto& record = state_->uploads[ticket.index];
-        if (!(record.ticket == ticket) || record.path != UploadPath::StagingCopy ||
-            record.state != TicketState::Staged || record.targetResidencyPublished) {
-            return MakeInvalidData(
-                "GpuRuntime::MarkBatchUploadsResident: ticket is not batch-staged");
-        }
-    }
-    for (const auto ticket : tickets) {
-        auto& record = state_->uploads[ticket.index];
-        record.state = TicketState::Resident;
-        record.targetResidencyPublished = true;
-    }
-    return Result<void>::Ok();
+    return ValidateAndApplyUploadTicketsLocked(
+        *state_, tickets, "GpuRuntime::MarkBatchUploadsResident: ticket is not batch-staged",
+        [](const auto& record) {
+            return record.path == UploadPath::StagingCopy && record.state == TicketState::Staged &&
+                   !record.targetResidencyPublished;
+        },
+        [](auto& /*state*/, auto& record) {
+            record.state = TicketState::Resident;
+            record.targetResidencyPublished = true;
+        });
 }
 
-auto Runtime::FailBatchUploads(std::span<const UploadTicket> tickets) -> Result<void> {
+auto Runtime::FailStagedUploads(std::span<const UploadTicket> tickets) -> Result<void> {
     std::lock_guard lock(state_->mutex);
-    for (const auto ticket : tickets) {
-        if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
-            return MakeInvalidDataHandle("GpuUploadTicket");
-        }
-        const auto& record = state_->uploads[ticket.index];
-        if (!(record.ticket == ticket) || record.state != TicketState::Staged ||
-            record.targetResidencyPublished) {
-            return MakeInvalidData("GpuRuntime::FailBatchUploads: ticket is not batch-staged");
-        }
-    }
-    for (const auto ticket : tickets) {
-        auto& record = state_->uploads[ticket.index];
-        record.state = TicketState::Failed;
-        record.targetResidencyPublished = false;
-        QueueReusableUpload(*state_, record);
-    }
-    return Result<void>::Ok();
+    return ValidateAndApplyUploadTicketsLocked(
+        *state_, tickets, "GpuRuntime::FailStagedUploads: ticket is not staged and unpublished",
+        [](const auto& record) {
+            return record.state == TicketState::Staged && !record.targetResidencyPublished;
+        },
+        [](auto& state, auto& record) { FailUploadRecordLocked(state, record); });
 }
 
 auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchCompletion> {
@@ -450,97 +494,75 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
             },
             pending);
         if (ticketResult.IsErr()) {
-            (void)FailBatchUploads(batch.impl_->tickets);
+            auto cleanup = FailStagedUploads(batch.impl_->tickets);
             batch.impl_->state = UploadBatchState::Failed;
-            return Result<UploadBatchCompletion>::Err(std::move(ticketResult).TakeError());
+            return Result<UploadBatchCompletion>::Err(
+                WithFailedStagedUploads(std::move(ticketResult).TakeError(), std::move(cleanup)));
         }
         batch.impl_->tickets.push_back(ticketResult.Unwrap());
     }
 
-    auto stagingResult = state_->device->CreateBuffer(rhi::BufferDesc{
-        .size = stagingSize,
-        .usage = rhi::BufferUsage::TransferSrc,
-        .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-        .debugName = batch.impl_->debugName.empty() ? "gpu_runtime_upload_batch_staging"
-                                                    : batch.impl_->debugName.c_str(),
-    });
-    if (stagingResult.IsErr()) {
-        (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = UploadBatchState::Failed;
-        return duct::PropagateError(std::move(stagingResult).TakeError(),
-                                    "GpuRuntime::SubmitUploadBatch: staging creation failed");
-    }
-    const auto staging = stagingResult.Unwrap();
-    std::vector<rhi::BlockingCopyCommand> commands;
-    commands.reserve(batch.impl_->copies.size());
-    for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
-        const auto offset = offsets[index];
-        std::visit(
-            [&](const auto& typed) {
-                using T = std::decay_t<decltype(typed)>;
-                if constexpr (std::is_same_v<T, UploadBatch::Impl::PendingBuffer>) {
-                    commands.emplace_back(rhi::BlockingBufferCopy{
-                        .src = staging,
-                        .dst = typed.dst,
-                        .srcOffset = offset,
-                        .dstOffset = typed.dstOffset,
-                        .size = static_cast<std::uint64_t>(typed.bytes.size()),
-                    });
-                } else {
-                    auto region = typed.region;
-                    region.bufferOffset = offset;
-                    commands.emplace_back(rhi::BlockingBufferToTextureCopy{
-                        .src = staging,
-                        .dst = typed.dst,
-                        .region = region,
-                    });
-                }
-            },
-            batch.impl_->copies[index]);
-    }
-    auto writeResult = state_->device->WriteBuffer(staging, 0, stagingBytes);
-    if (writeResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailBatchUploads(batch.impl_->tickets);
-        batch.impl_->state = UploadBatchState::Failed;
-        return duct::PropagateError(std::move(writeResult).TakeError(),
-                                    "GpuRuntime::SubmitUploadBatch: staging write failed");
-    }
-
-    const auto copyStart = std::chrono::steady_clock::now();
-    auto copyResult = state_->device->ExecuteBlockingCopyBatch(commands);
-    const auto copyEnd = std::chrono::steady_clock::now();
-    state_->device->DestroyBuffer(staging);
+    auto copyResult = SubmitStagingCopy(
+        StagingCopyRequest{
+            .operation = "GpuRuntime::SubmitUploadBatch",
+            .stagingCreateContext = "GpuRuntime::SubmitUploadBatch: staging creation failed",
+            .stagingDebugName = batch.impl_->debugName.empty() ? "gpu_runtime_upload_batch_staging"
+                                                               : batch.impl_->debugName.c_str(),
+            .stagingSize = stagingSize,
+            .stagingCopyBytes = uploadedBytes,
+            .stagingBytes = stagingBytes,
+        },
+        batch.impl_->tickets,
+        [this, &batch, &offsets](rhi::BufferHandle staging) -> Result<std::uint64_t> {
+            std::vector<rhi::BlockingCopyCommand> commands;
+            commands.reserve(batch.impl_->copies.size());
+            for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
+                const auto offset = offsets[index];
+                std::visit(
+                    [&](const auto& typed) {
+                        using T = std::decay_t<decltype(typed)>;
+                        if constexpr (std::is_same_v<T, UploadBatch::Impl::PendingBuffer>) {
+                            commands.emplace_back(rhi::BlockingBufferCopy{
+                                .src = staging,
+                                .dst = typed.dst,
+                                .srcOffset = offset,
+                                .dstOffset = typed.dstOffset,
+                                .size = static_cast<std::uint64_t>(typed.bytes.size()),
+                            });
+                        } else {
+                            auto region = typed.region;
+                            region.bufferOffset = offset;
+                            commands.emplace_back(rhi::BlockingBufferToTextureCopy{
+                                .src = staging,
+                                .dst = typed.dst,
+                                .region = region,
+                            });
+                        }
+                    },
+                    batch.impl_->copies[index]);
+            }
+            auto result = state_->device->ExecuteBlockingCopyBatch(commands);
+            if (result.IsErr()) {
+                return Result<std::uint64_t>::Err(std::move(result).TakeError());
+            }
+            return Result<std::uint64_t>::Ok(result.Unwrap().copyOperationCount);
+        });
     if (copyResult.IsErr()) {
-        (void)FailBatchUploads(batch.impl_->tickets);
         batch.impl_->state = UploadBatchState::Failed;
-        return duct::PropagateError(std::move(copyResult).TakeError(),
-                                    "GpuRuntime::SubmitUploadBatch: copy failed");
+        return Result<UploadBatchCompletion>::Err(std::move(copyResult).TakeError());
     }
 
-    const auto operationCount = static_cast<std::uint64_t>(commands.size());
-    {
-        std::lock_guard lock(state_->mutex);
-        state_->uploadSubmissionDiagnostics.stagingCopyOperationCount += operationCount;
-        state_->uploadSubmissionDiagnostics.stagingCopyBytes += uploadedBytes;
-        ++state_->uploadSubmissionDiagnostics.blockingSubmissionCount;
-        state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
-            static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
-            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
-                       operationCount);
-    }
     auto residentResult = MarkBatchUploadsResident(batch.impl_->tickets);
     if (residentResult.IsErr()) {
-        (void)FailBatchUploads(batch.impl_->tickets);
+        auto cleanup = FailStagedUploads(batch.impl_->tickets);
         batch.impl_->state = UploadBatchState::Failed;
-        return Result<UploadBatchCompletion>::Err(std::move(residentResult).TakeError());
+        return Result<UploadBatchCompletion>::Err(
+            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
     }
     batch.impl_->state = UploadBatchState::Submitted;
     batch.impl_->copies.clear();
     return Result<UploadBatchCompletion>::Ok({
-        .copyOperationCount = copyResult.Unwrap().copyOperationCount,
+        .copyOperationCount = copyResult.Unwrap(),
         .uploadedBytes = uploadedBytes,
         .tickets = batch.impl_->tickets,
     });
@@ -574,23 +596,16 @@ auto Runtime::ConsumeUploadBatch(UploadBatch& batch) -> Result<void> {
         return MakeInvalidData("GpuRuntime::ConsumeUploadBatch: batch is not submitted");
     }
     std::lock_guard lock(state_->mutex);
-    for (const auto ticket : batch.impl_->tickets) {
-        if (!ticket.IsValid() || ticket.index >= state_->uploads.size()) {
-            return MakeInvalidDataHandle("GpuUploadTicket");
-        }
-        const auto& record = state_->uploads[ticket.index];
-        if (!(record.ticket == ticket) || record.state != TicketState::Resident ||
-            !record.targetResidencyPublished) {
-            return MakeInvalidData(
-                "GpuRuntime::ConsumeUploadBatch: ticket is not resident and published");
-        }
-    }
-    for (const auto ticket : batch.impl_->tickets) {
-        auto& record = state_->uploads[ticket.index];
-        record.state = TicketState::Consumed;
-        QueueReusableUpload(*state_, record);
-    }
-    return Result<void>::Ok();
+    return ValidateAndApplyUploadTicketsLocked(
+        *state_, batch.impl_->tickets,
+        "GpuRuntime::ConsumeUploadBatch: ticket is not resident and published",
+        [](const auto& record) {
+            return record.state == TicketState::Resident && record.targetResidencyPublished;
+        },
+        [](auto& state, auto& record) {
+            record.state = TicketState::Consumed;
+            QueueReusableUpload(state, record);
+        });
 }
 
 auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
@@ -618,10 +633,10 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
         }
     }
 
+    const bool usesStagingRing = desc.path == UploadPath::StagingCopy;
     std::uint64_t stagingOffset = 0;
     std::uint64_t stagingAllocatedBytes = 0;
-    bool ownsStagingBytes = false;
-    if (desc.path == UploadPath::StagingCopy) {
+    if (usesStagingRing) {
         const std::uint64_t alignment = (std::max)(state_->stagingRingAlignment, desc.alignment);
         stagingAllocatedBytes = AlignUp(desc.size, alignment);
         auto offsetResult = TryAllocateStagingRingRange(*state_, stagingAllocatedBytes, alignment);
@@ -629,7 +644,6 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
             return Result<UploadTicket>::Err(std::move(offsetResult).TakeError());
         }
         stagingOffset = offsetResult.Unwrap();
-        ownsStagingBytes = true;
     }
 
     std::uint32_t index = 0;
@@ -647,9 +661,6 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     record.state = TicketState::Staged;
     record.target = desc.target;
     record.size = desc.size;
-    record.stagingOffset = stagingOffset;
-    record.stagingAllocatedBytes = stagingAllocatedBytes;
-    record.ownsStagingBytes = ownsStagingBytes;
     record.ownershipTransfer = desc.ownershipTransfer;
     record.debugName = desc.debugName;
 
@@ -668,7 +679,7 @@ auto Runtime::StageUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     } else {
         state_->uploads.push_back(record);
     }
-    if (ownsStagingBytes) {
+    if (usesStagingRing) {
         State::StagingRingRecord ringRecord;
         ringRecord.ticket = record.ticket;
         ringRecord.offset = stagingOffset;
@@ -747,15 +758,19 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
         auto writeResult =
             state_->device->WriteBuffer(request.dst, request.dstOffset, request.data);
         if (writeResult.IsErr()) {
-            (void)FailUpload(ticket);
-            return duct::PropagateError(std::move(writeResult).TakeError(),
-                                        "GpuRuntime::UploadBuffer: direct write failed");
+            auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+            return Result<UploadTicket>::Err(WithFailedStagedUploads(
+                std::move(writeResult)
+                    .TakeError()
+                    .WithContext("GpuRuntime::UploadBuffer: direct write failed"),
+                std::move(cleanup)));
         }
         auto residentResult =
             MarkUploadResident(ticket, UploadVisibilityProof{.directWriteVisible = true});
         if (residentResult.IsErr()) {
-            (void)FailUpload(ticket);
-            return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
+            auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+            return Result<UploadTicket>::Err(
+                WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
         }
         {
             std::lock_guard lock(state_->mutex);
@@ -783,55 +798,34 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
     }
     const auto ticket = ticketResult.Unwrap();
 
-    rhi::BufferDesc stagingDesc{};
-    stagingDesc.size = uploadSize;
-    stagingDesc.usage = rhi::BufferUsage::TransferSrc;
-    stagingDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-    stagingDesc.debugName = "gpu_runtime_buffer_upload_staging";
-    auto stagingResult = state_->device->CreateBuffer(stagingDesc);
-    if (stagingResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(stagingResult).TakeError(),
-                                    "GpuRuntime::UploadBuffer: staging buffer creation failed");
-    }
-    const auto staging = stagingResult.Unwrap();
-
-    auto writeResult = state_->device->WriteBuffer(staging, 0, request.data);
-    if (writeResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(writeResult).TakeError(),
-                                    "GpuRuntime::UploadBuffer: staging write failed");
-    }
-
-    const auto copyStart = std::chrono::steady_clock::now();
-    auto copyResult =
-        state_->device->CopyBuffer(staging, request.dst, 0, request.dstOffset, uploadSize);
-    const auto copyEnd = std::chrono::steady_clock::now();
-    state_->device->DestroyBuffer(staging);
+    auto copyResult = SubmitStagingCopy(
+        StagingCopyRequest{
+            .operation = "GpuRuntime::UploadBuffer",
+            .stagingCreateContext = "GpuRuntime::UploadBuffer: staging buffer creation failed",
+            .stagingDebugName = "gpu_runtime_buffer_upload_staging",
+            .stagingSize = uploadSize,
+            .stagingCopyBytes = uploadSize,
+            .stagingBytes = request.data,
+        },
+        SingleTicketSpan(ticket),
+        [this, dst = request.dst, dstOffset = request.dstOffset,
+         uploadSize](rhi::BufferHandle staging) -> Result<std::uint64_t> {
+            auto result = state_->device->CopyBuffer(staging, dst, 0, dstOffset, uploadSize);
+            if (result.IsErr()) {
+                return Result<std::uint64_t>::Err(std::move(result).TakeError());
+            }
+            return Result<std::uint64_t>::Ok(1);
+        });
     if (copyResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(copyResult).TakeError(),
-                                    "GpuRuntime::UploadBuffer: copy failed");
-    }
-    {
-        std::lock_guard lock(state_->mutex);
-        ++state_->uploadSubmissionDiagnostics.stagingCopyOperationCount;
-        state_->uploadSubmissionDiagnostics.stagingCopyBytes += uploadSize;
-        ++state_->uploadSubmissionDiagnostics.blockingSubmissionCount;
-        state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
-            static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
-            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
-                       std::uint64_t{1});
+        return Result<UploadTicket>::Err(std::move(copyResult).TakeError());
     }
 
     auto residentResult =
         MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
+        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+        return Result<UploadTicket>::Err(
+            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
     }
     return Result<UploadTicket>::Ok(ticket);
 }
@@ -921,45 +915,29 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
     }
     const auto ticket = ticketResult.Unwrap();
 
-    rhi::BufferDesc stagingDesc{};
-    stagingDesc.size = layout.copyRequiredBytes;
-    stagingDesc.usage = rhi::BufferUsage::TransferSrc;
-    stagingDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-    stagingDesc.debugName = "gpu_runtime_texture_upload_staging";
-    auto stagingResult = state_->device->CreateBuffer(stagingDesc);
-    if (stagingResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(stagingResult).TakeError(),
-                                    "GpuRuntime::UploadTexture2D: staging buffer creation failed");
-    }
-    const auto staging = stagingResult.Unwrap();
-
     auto bppResult = UploadBytesPerPixel(request.format);
     if (bppResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailUpload(ticket);
-        return Result<UploadTicket>::Err(std::move(bppResult).TakeError());
+        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+        return Result<UploadTicket>::Err(
+            WithFailedStagedUploads(std::move(bppResult).TakeError(), std::move(cleanup)));
     }
     const std::uint32_t bytesPerPixel = bppResult.Unwrap();
     const std::uint64_t rowCopyBytes = static_cast<std::uint64_t>(request.width) * bytesPerPixel;
     auto repacked =
         BuildTextureUploadStagingData(layout, rowCopyBytes, request.height, 1, request.data);
     if (repacked.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailUpload(ticket);
-        return Result<UploadTicket>::Err(std::move(repacked).TakeError());
+        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+        return Result<UploadTicket>::Err(
+            WithFailedStagedUploads(std::move(repacked).TakeError(), std::move(cleanup)));
     }
     auto repackedBytes = std::move(repacked).Unwrap();
-    const auto stagingBytes =
-        layout.requiresStagingRepack
-            ? std::span<const std::byte>(repackedBytes)
-            : request.data.first(static_cast<std::size_t>(layout.copyRequiredBytes));
-    auto writeResult = state_->device->WriteBuffer(staging, 0, stagingBytes);
-    if (writeResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(writeResult).TakeError(),
-                                    "GpuRuntime::UploadTexture2D: staging write failed");
+    std::vector<std::byte> repackedStorage;
+    std::span<const std::byte> stagingBytes;
+    if (layout.requiresStagingRepack) {
+        repackedStorage = std::move(repackedBytes);
+        stagingBytes = repackedStorage;
+    } else {
+        stagingBytes = request.data.first(static_cast<std::size_t>(layout.copyRequiredBytes));
     }
 
     rhi::BufferTextureCopyRegion region{};
@@ -980,33 +958,33 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
     region.height = request.height;
     region.depth = 1;
 
-    const auto copyStart = std::chrono::steady_clock::now();
-    auto copyResult = state_->device->CopyBufferToTexture(staging, request.dst, region);
-    const auto copyEnd = std::chrono::steady_clock::now();
-    state_->device->DestroyBuffer(staging);
+    auto copyResult = SubmitStagingCopy(
+        StagingCopyRequest{
+            .operation = "GpuRuntime::UploadTexture2D",
+            .stagingCreateContext = "GpuRuntime::UploadTexture2D: staging buffer creation failed",
+            .stagingDebugName = "gpu_runtime_texture_upload_staging",
+            .stagingSize = layout.copyRequiredBytes,
+            .stagingCopyBytes = layout.copyRequiredBytes,
+            .stagingBytes = stagingBytes,
+        },
+        SingleTicketSpan(ticket),
+        [this, dst = request.dst, region](rhi::BufferHandle staging) -> Result<std::uint64_t> {
+            auto result = state_->device->CopyBufferToTexture(staging, dst, region);
+            if (result.IsErr()) {
+                return Result<std::uint64_t>::Err(std::move(result).TakeError());
+            }
+            return Result<std::uint64_t>::Ok(1);
+        });
     if (copyResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return duct::PropagateError(std::move(copyResult).TakeError(),
-                                    "GpuRuntime::UploadTexture2D: copy failed");
-    }
-    {
-        std::lock_guard lock(state_->mutex);
-        ++state_->uploadSubmissionDiagnostics.stagingCopyOperationCount;
-        state_->uploadSubmissionDiagnostics.stagingCopyBytes += layout.copyRequiredBytes;
-        ++state_->uploadSubmissionDiagnostics.blockingSubmissionCount;
-        state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
-            static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
-            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
-                       std::uint64_t{1});
+        return Result<UploadTicket>::Err(std::move(copyResult).TakeError());
     }
 
     auto residentResult =
         MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
     if (residentResult.IsErr()) {
-        (void)FailUpload(ticket);
-        return Result<UploadTicket>::Err(std::move(residentResult).TakeError());
+        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+        return Result<UploadTicket>::Err(
+            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
     }
     return Result<UploadTicket>::Ok(ticket);
 }
@@ -1153,14 +1131,21 @@ auto Runtime::GetUploadInfo(UploadTicket ticket) const -> Result<UploadTicketInf
                                              "GpuUploadTicket: stale or invalid handle",
                                              duct::ErrorSubsystem::Rendering);
     }
+    std::uint64_t stagingOffset = 0;
+    std::uint64_t stagingAllocatedBytes = 0;
+    const auto ringRecord = FindStagingRingRecordLocked(*state_, ticket);
+    if (ringRecord != state_->stagingRingRecords.end()) {
+        stagingOffset = ringRecord->offset;
+        stagingAllocatedBytes = ringRecord->size;
+    }
     return Result<UploadTicketInfo>::Ok(UploadTicketInfo{
         .ticket = record.ticket,
         .path = record.path,
         .state = record.state,
         .target = record.target,
         .size = record.size,
-        .stagingOffset = record.stagingOffset,
-        .stagingAllocatedBytes = record.stagingAllocatedBytes,
+        .stagingOffset = stagingOffset,
+        .stagingAllocatedBytes = stagingAllocatedBytes,
         .flushRequired = record.flushRequired,
         .flushOffset = record.flushOffset,
         .flushSize = record.flushSize,
@@ -1206,14 +1191,7 @@ auto Runtime::FailUpload(UploadTicket ticket) -> Result<void> {
     if (record.state == TicketState::Resident || record.targetResidencyPublished) {
         return MakeInvalidData("GpuUploadTicket: resident upload cannot be failed");
     }
-    record.state = TicketState::Failed;
-    record.targetResidencyPublished = false;
-    const auto ringRecord = FindStagingRingRecordLocked(*state_, ticket);
-    if (ringRecord != state_->stagingRingRecords.end() &&
-        (!ringRecord->submitted || !ringRecord->retireToken.IsValid())) {
-        state_->stagingRingRecords.erase(ringRecord);
-    }
-    QueueReusableUpload(*state_, record);
+    FailUploadRecordLocked(*state_, record);
     return Result<void>::Ok();
 }
 

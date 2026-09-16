@@ -21,10 +21,10 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     snapshot.committedRhiResourceMirrorCount = static_cast<std::uint32_t>(
         state_->buffers.size() + state_->textures.size() + state_->bindGroups.size());
     for (const auto& record : state_->buffers) {
-        snapshot.liveRuntimeAllocationBytes += record.desc.size;
+        snapshot.committedRhiMirrorBytes += record.desc.size;
     }
     for (const auto& record : state_->textures) {
-        snapshot.liveRuntimeAllocationBytes += TextureDescEstimatedBytes(record.desc);
+        snapshot.committedRhiMirrorBytes += TextureDescEstimatedBytes(record.desc);
     }
 
     for (const auto& record : state_->allocations) {

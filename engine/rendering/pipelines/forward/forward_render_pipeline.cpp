@@ -1042,10 +1042,21 @@ void PipelineInstance::Shutdown() {
                 transientPool_->Destroy(*device_.rhiDevice, *ledgerSink_, token.Unwrap());
             } else {
                 DUCT_LOG_ERROR(kLogCategory,
-                               "Forward transient pool shutdown token creation failed: %s",
+                               "Forward transient pool shutdown token creation failed "
+                               "(owner=%s, slots=%u, queued releases=%s): %s",
+                               "ForwardRenderPipeline.transientPool", transientPool_->SlotCount(),
+                               transientPool_->HasQueuedResources() ? "yes" : "no",
                                std::string(token.GetError().Message()).c_str());
                 if (frameLifecycle_ != nullptr) {
-                    (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+                    auto unsubscribed = transientPool_->UnsubscribeFrom(*frameLifecycle_);
+                    if (unsubscribed.IsErr()) {
+                        DUCT_LOG_ERROR(
+                            kLogCategory,
+                            "Forward transient pool shutdown unsubscribe failed (owner=%s, "
+                            "slots=%u): %s",
+                            "ForwardRenderPipeline.transientPool", transientPool_->SlotCount(),
+                            std::string(unsubscribed.GetError().Message()).c_str());
+                    }
                 }
             }
         } else {
@@ -1055,7 +1066,15 @@ void PipelineInstance::Shutdown() {
                                "retirement proof; unsubscribing and dropping the generation");
             }
             if (frameLifecycle_ != nullptr) {
-                (void)transientPool_->UnsubscribeFrom(*frameLifecycle_);
+                auto unsubscribed = transientPool_->UnsubscribeFrom(*frameLifecycle_);
+                if (unsubscribed.IsErr()) {
+                    DUCT_LOG_ERROR(
+                        kLogCategory,
+                        "Forward transient pool abandonment unsubscribe failed (owner=%s, "
+                        "slots=%u): %s",
+                        "ForwardRenderPipeline.transientPool", transientPool_->SlotCount(),
+                        std::string(unsubscribed.GetError().Message()).c_str());
+                }
             }
         }
         transientPool_.reset();

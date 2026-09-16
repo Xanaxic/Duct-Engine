@@ -82,6 +82,12 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
     }
     [[nodiscard]] auto Release(duct::gpu_runtime::AllocationHandle handle,
                                duct::rhi::GpuRetirementToken token) -> duct::Result<void> override {
+        ++releaseAttemptCount_;
+        if (failReleaseOnCall_ > 0 && releaseAttemptCount_ == failReleaseOnCall_) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "FakeLedgerSink: injected release failure",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         if (!token.IsValid()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "FakeLedgerSink: Release requires a valid token",
@@ -100,6 +106,10 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
 
     [[nodiscard]] auto TrackCount() const noexcept -> std::size_t { return trackCount_; }
     [[nodiscard]] auto ReleaseCount() const noexcept -> std::size_t { return releaseCount_; }
+    [[nodiscard]] auto ReleaseAttemptCount() const noexcept -> std::size_t {
+        return releaseAttemptCount_;
+    }
+    void SetFailReleaseOnCall(std::size_t index) noexcept { failReleaseOnCall_ = index; }
     [[nodiscard]] auto AllReleased() const noexcept -> bool {
         for (const auto& [_, state] : tracked_) {
             if (!state.released) {
@@ -117,6 +127,8 @@ class FakeLedgerSink final : public duct::render_transient_runtime::ITransientLe
     std::unordered_map<std::uint32_t, Entry> tracked_;
     std::size_t trackCount_ = 0;
     std::size_t releaseCount_ = 0;
+    std::size_t releaseAttemptCount_ = 0;
+    std::size_t failReleaseOnCall_ = 0;
 };
 
 [[nodiscard]] auto MakePool(std::uint32_t framesInFlight, TransientPoolPolicy policy = {})
@@ -404,6 +416,39 @@ TEST(TransientResourcePool, AbortSlotResourcesPropagatesLedgerReleaseFailure) {
     EXPECT_EQ(sink.ReleaseCount(), 0U);
 
     (void)pool->Destroy(*device, sink, CompletedToken());
+}
+
+TEST(TransientResourcePool, LedgerReleaseFailureAggregatesAndReleasesRemainingRecords) {
+    MockDevice device;
+    FakeLedgerSink sink;
+    sink.SetFailReleaseOnCall(1);
+    auto pool = MakePool(1);
+
+    auto first = sink.Track(duct::gpu_runtime::AllocationDesc{});
+    ASSERT_TRUE(first.IsOk());
+    auto second = sink.Track(duct::gpu_runtime::AllocationDesc{});
+    ASSERT_TRUE(second.IsOk());
+    TransientPlanKey key;
+    key.aliasGroupMembers = {1, 2};
+    key.mergedBackingSize = 4096;
+    std::vector<duct::render_transient_runtime::TransientLedgerRecord> records;
+    records.push_back(duct::render_transient_runtime::TransientLedgerRecord{
+        .resource = 1, .allocation = first.Unwrap()});
+    records.push_back(duct::render_transient_runtime::TransientLedgerRecord{
+        .resource = 2, .allocation = second.Unwrap()});
+    ASSERT_TRUE(
+        pool->Store(FrameSlot{0}, key, duct::rhi::BackingBlockHandle{}, {}, std::move(records))
+            .IsOk());
+
+    auto abort = pool->AbortSlotResources(FrameSlot{0}, device, sink, CompletedToken());
+
+    ASSERT_TRUE(abort.IsErr());
+    EXPECT_EQ(abort.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(abort.GetError().Message()).find("injected release failure"),
+              std::string::npos);
+    EXPECT_EQ(sink.ReleaseAttemptCount(), 2U);
+    EXPECT_EQ(sink.ReleaseCount(), 1U);
+    (void)pool->Destroy(device, sink, CompletedToken());
 }
 
 TEST(Physicalize, SecondFrameReusesSlotZeroNewAllocations) {

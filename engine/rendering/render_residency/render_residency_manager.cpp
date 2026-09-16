@@ -16,8 +16,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -167,6 +170,113 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return bytes;
 }
 
+// Mirrors resource::ExpectedCubeByteSize: rejects cube chains whose byte size cannot be
+// represented in std::size_t instead of letting the expected size wrap.
+[[nodiscard]] auto CheckedCubeByteSize(std::uint32_t size, std::uint32_t mipLevels) noexcept
+    -> std::optional<std::size_t> {
+    constexpr std::size_t kMaxSize = std::numeric_limits<std::size_t>::max();
+    std::size_t faceBytes = 0;
+    for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
+        const std::size_t extent = MipExtent(size, mip);
+        if (extent > kMaxSize / extent) {
+            return std::nullopt;
+        }
+        const std::size_t texels = extent * extent;
+        if (texels > kMaxSize - faceBytes) {
+            return std::nullopt;
+        }
+        faceBytes += texels;
+    }
+    if (faceBytes > kMaxSize / kRgba16fBytesPerTexel) {
+        return std::nullopt;
+    }
+    faceBytes *= kRgba16fBytesPerTexel;
+    if (faceBytes > kMaxSize / 6U) {
+        return std::nullopt;
+    }
+    return faceBytes * 6U;
+}
+
+[[nodiscard]] auto MaxMipLevels(std::uint32_t size) noexcept -> std::uint32_t {
+    std::uint32_t levels = 0;
+    do {
+        ++levels;
+        size >>= 1U;
+    } while (size > 0U);
+    return levels;
+}
+
+// Mirrors resource::ValidateCubeBlob so the residency management boundary rejects the same
+// malformed environment blobs the resource loader rejects, without copying the pixel data.
+[[nodiscard]] auto ValidateEnvironmentBlob(std::string_view label, std::uint32_t size,
+                                           std::uint32_t mipLevels, std::size_t byteSize)
+    -> Result<void> {
+    if (size == 0U) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: environment " + std::string(label) +
+                                     " size must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (mipLevels == 0U) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: environment " + std::string(label) +
+                                     " mipLevels must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (mipLevels > MaxMipLevels(size)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: environment " + std::string(label) +
+                                     " mipLevels exceed texture size",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const auto expectedBytes = CheckedCubeByteSize(size, mipLevels);
+    if (!expectedBytes.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: environment " + std::string(label) +
+                                     " byte size overflow",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (byteSize != *expectedBytes) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: environment " + std::string(label) +
+                                     " pixel byte size mismatch: have " + std::to_string(byteSize) +
+                                     ", expected " + std::to_string(*expectedBytes),
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateEnvironmentForResidency(const resource::EnvironmentResource& environment)
+    -> Result<void> {
+    auto envResult = ValidateEnvironmentBlob("envCubemap", environment.GetEnvCubemapSize(),
+                                             environment.GetEnvCubemapMipLevels(),
+                                             environment.GetEnvCubemapData().size());
+    if (envResult.IsErr()) {
+        return envResult;
+    }
+    auto irradianceResult = ValidateEnvironmentBlob("irradiance", environment.GetIrradianceSize(),
+                                                    1, environment.GetIrradianceData().size());
+    if (irradianceResult.IsErr()) {
+        return irradianceResult;
+    }
+    auto prefilterResult = ValidateEnvironmentBlob("prefilter", environment.GetPrefilterSize(),
+                                                   environment.GetPrefilterMipLevels(),
+                                                   environment.GetPrefilterData().size());
+    if (prefilterResult.IsErr()) {
+        return prefilterResult;
+    }
+    const float maxPrefilterLod = environment.GetMaxPrefilterLod();
+    const std::uint32_t prefilterMipLevels = environment.GetPrefilterMipLevels();
+    if (!std::isfinite(maxPrefilterLod) || maxPrefilterLod < 0.0F ||
+        maxPrefilterLod > static_cast<float>(prefilterMipLevels - 1U)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "RenderResidency: maxPrefilterLod must be finite and within the "
+                                 "prefilter mip range",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto MipByteOffset(std::uint32_t size, std::uint32_t mipLevel) noexcept
     -> std::size_t {
     std::size_t offset = 0;
@@ -181,6 +291,24 @@ static_assert(alignof(EnvironmentUniforms) == 16);
                               std::uint32_t mipLevels, std::span<const std::byte> pixels,
                               const char* debugName, gpu_runtime::UploadBatch* batch)
     -> Result<EnvironmentTexture> {
+    if (size == 0U || mipLevels == 0U || mipLevels > MaxMipLevels(size)) {
+        return Result<EnvironmentTexture>::Err(
+            ErrorCode::InvalidData,
+            "RenderResidency: cube upload requires non-zero size and mip levels within the "
+            "texture chain",
+            duct::ErrorSubsystem::Rendering);
+    }
+    const std::size_t faceBytes = FaceByteSize(size, mipLevels);
+    const std::size_t requiredBytes = faceBytes * 6U;
+    if (pixels.size() < requiredBytes) {
+        return Result<EnvironmentTexture>::Err(ErrorCode::InvalidData,
+                                               "RenderResidency: cube upload pixel span must cover "
+                                               "at least the cube mip chain: have " +
+                                                   std::to_string(pixels.size()) + ", expected " +
+                                                   std::to_string(requiredBytes),
+                                               duct::ErrorSubsystem::Rendering);
+    }
+
     rhi::TextureDesc desc{};
     desc.width = size;
     desc.height = size;
@@ -199,7 +327,6 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     EnvironmentTexture residency;
     residency.texture = std::move(textureResult).Unwrap();
 
-    const std::size_t faceBytes = FaceByteSize(size, mipLevels);
     for (std::uint32_t face = 0; face < 6U; ++face) {
         for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
             const std::uint32_t extent = MipExtent(size, mip);
@@ -409,7 +536,14 @@ UploadTransaction::UploadTransaction(std::unique_ptr<Impl> impl) noexcept
 
 UploadTransaction::~UploadTransaction() {
     if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
-        (void)impl_->owner->AbortUploadTransaction(*this);
+        const std::size_t pendingEntryCount = impl_->rollbackActions.size();
+        auto abort = impl_->owner->AbortUploadTransaction(*this);
+        if (abort.IsErr()) {
+            DUCT_LOG_ERROR(kLogCategory,
+                           "UploadTransaction abort failed (owner=%s, pending entries=%zu): %s",
+                           "RenderResidency.UploadTransaction", pendingEntryCount,
+                           std::string(abort.GetError().Message()).c_str());
+        }
     }
 }
 
@@ -418,7 +552,14 @@ UploadTransaction::UploadTransaction(UploadTransaction&&) noexcept = default;
 auto UploadTransaction::operator=(UploadTransaction&& other) noexcept -> UploadTransaction& {
     if (this != &other) {
         if (impl_ && impl_->owner != nullptr && impl_->state == UploadTransactionState::Open) {
-            (void)impl_->owner->AbortUploadTransaction(*this);
+            const std::size_t pendingEntryCount = impl_->rollbackActions.size();
+            auto abort = impl_->owner->AbortUploadTransaction(*this);
+            if (abort.IsErr()) {
+                DUCT_LOG_ERROR(kLogCategory,
+                               "UploadTransaction abort failed (owner=%s, pending entries=%zu): %s",
+                               "RenderResidency.UploadTransaction", pendingEntryCount,
+                               std::string(abort.GetError().Message()).c_str());
+            }
         }
         impl_ = std::move(other.impl_);
     }
@@ -427,6 +568,23 @@ auto UploadTransaction::operator=(UploadTransaction&& other) noexcept -> UploadT
 
 auto UploadTransaction::GetState() const noexcept -> UploadTransactionState {
     return impl_ ? impl_->state : UploadTransactionState::Invalid;
+}
+
+template <typename Map, typename Key>
+void Manager::RegisterTransactionEntryActions(
+    UploadTransaction& transaction, Map& map, Key key,
+    void (Manager::*destroy)(typename Map::mapped_type&) noexcept) {
+    transaction.impl_->commitActions.emplace_back([this, &map, key]() {
+        if (auto entry = map.find(key); entry != map.end()) {
+            entry->second.state = State::Resident;
+        }
+    });
+    transaction.impl_->rollbackActions.emplace_back([this, &map, key, destroy]() {
+        if (auto entry = map.find(key); entry != map.end()) {
+            (this->*destroy)(entry->second);
+            map.erase(entry);
+        }
+    });
 }
 
 auto Manager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept -> std::size_t {
@@ -652,17 +810,7 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
     auto [emplacedIt, emplaced] = meshes_.emplace(handle, std::move(record));
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, handle]() {
-            if (auto entry = meshes_.find(handle); entry != meshes_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, handle]() {
-            if (auto entry = meshes_.find(handle); entry != meshes_.end()) {
-                DestroyMeshRecord(entry->second);
-                meshes_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, meshes_, handle, &Manager::DestroyMeshRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(emplacedIt->second));
@@ -766,17 +914,8 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
     auto [emplacedIt, emplaced] = textures_.emplace(key, std::move(record).Unwrap());
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, key]() {
-            if (auto entry = textures_.find(key); entry != textures_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, key]() {
-            if (auto entry = textures_.find(key); entry != textures_.end()) {
-                DestroyTextureRecord(entry->second);
-                textures_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, textures_, key,
+                                        &Manager::DestroyTextureRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(emplacedIt->second));
@@ -829,17 +968,8 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
     auto [emplacedIt, emplaced] = explicitTextures_.emplace(key, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, key]() {
-            if (auto entry = explicitTextures_.find(key); entry != explicitTextures_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, key]() {
-            if (auto entry = explicitTextures_.find(key); entry != explicitTextures_.end()) {
-                DestroyTextureRecord(entry->second);
-                explicitTextures_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, explicitTextures_, key,
+                                        &Manager::DestroyTextureRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(emplacedIt->second));
@@ -1029,17 +1159,8 @@ auto Manager::GetOrUploadMaterial(
     auto [emplacedIt, emplaced] = materials_.emplace(key, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, key]() {
-            if (auto entry = materials_.find(key); entry != materials_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, key]() {
-            if (auto entry = materials_.find(key); entry != materials_.end()) {
-                DestroyMaterialRecord(entry->second);
-                materials_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, materials_, key,
+                                        &Manager::DestroyMaterialRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(emplacedIt->second));
@@ -1094,17 +1215,8 @@ auto Manager::CreateExplicitMaterialEntry(
     auto [emplacedIt, emplaced] = explicitMaterials_.emplace(key, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, key]() {
-            if (auto entry = explicitMaterials_.find(key); entry != explicitMaterials_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, key]() {
-            if (auto entry = explicitMaterials_.find(key); entry != explicitMaterials_.end()) {
-                DestroyMaterialRecord(entry->second);
-                explicitMaterials_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, explicitMaterials_, key,
+                                        &Manager::DestroyMaterialRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(emplacedIt->second));
@@ -1113,6 +1225,11 @@ auto Manager::CreateExplicitMaterialEntry(
 auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                       const TextureRecord& brdfLut, EnvironmentKey handle,
                                       UploadTransaction* transaction) -> Result<EnvironmentRecord> {
+    auto validation = ValidateEnvironmentForResidency(environment);
+    if (validation.IsErr()) {
+        return Result<EnvironmentRecord>::Err(std::move(validation).TakeError());
+    }
+
     EnvironmentRecord record;
     record.state = transaction == nullptr ? State::Resident : State::Uploading;
     record.resourceHandle = handle;
@@ -1224,17 +1341,8 @@ auto Manager::GetOrUploadEnvironment(resource::Handle<resource::EnvironmentResou
     auto [emplacedIt, emplaced] = environments_.emplace(handle, std::move(record).Unwrap());
     (void)emplaced;
     if (transaction != nullptr) {
-        transaction->impl_->commitActions.emplace_back([this, handle]() {
-            if (auto entry = environments_.find(handle); entry != environments_.end()) {
-                entry->second.state = State::Resident;
-            }
-        });
-        transaction->impl_->rollbackActions.emplace_back([this, handle]() {
-            if (auto entry = environments_.find(handle); entry != environments_.end()) {
-                DestroyEnvironmentRecord(entry->second);
-                environments_.erase(entry);
-            }
-        });
+        RegisterTransactionEntryActions(*transaction, environments_, handle,
+                                        &Manager::DestroyEnvironmentRecord);
     }
     RecomputeMetrics();
     return Result<std::reference_wrapper<const EnvironmentRecord>>::Ok(
