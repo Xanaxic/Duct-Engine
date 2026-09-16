@@ -164,11 +164,30 @@ def ValidateDxilContainer(artifact: Path, data: bytes) -> list[str]:
     if chunk_count > 0 and offsets_end > len(data):
         issues.append(f"DXIL container chunk table is truncated: {artifact}")
         return issues
+    part_ranges: list[tuple[int, int, int]] = []
     for index in range(chunk_count):
         offset = struct.unpack_from("<I", data, DXBC_HEADER_SIZE + 4 * index)[0]
+        if offset < offsets_end:
+            issues.append(
+                f"DXIL container chunk {index} offset {offset} overlaps the header or "
+                f"offset table: {artifact}")
+            continue
         if offset + 8 > len(data):
             issues.append(
                 f"DXIL container chunk {index} offset {offset} is out of bounds: {artifact}")
+            continue
+        part_size = struct.unpack_from("<I", data, offset + 4)[0]
+        if part_size > len(data) - offset - 8:
+            issues.append(
+                f"DXIL container chunk {index} payload size {part_size} exceeds the file: "
+                f"{artifact}")
+            continue
+        part_ranges.append((offset, offset + 8 + part_size, index))
+    part_ranges.sort()
+    for previous, current in zip(part_ranges, part_ranges[1:]):
+        if current[0] < previous[1]:
+            issues.append(
+                f"DXIL container chunks {previous[2]} and {current[2]} overlap: {artifact}")
     return issues
 
 

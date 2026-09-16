@@ -27,7 +27,7 @@
 |---|---|---|
 | MEM-01 / P1 / 对象失效 | Editor 已绑定 lifecycle 后，启动 gate completion 或 Workbench 初始化失败，默认析构使 lifecycle 先于 scene 结束；scene 的 Shutdown 随后访问已销毁的订阅发布者。静态调用链成立，尚未运行复现 | `editor-app/app/render/editor_render_path.cpp` 的 Impl 声明、Create、默认析构；`render_runtime_instance.cpp` 的析构/Shutdown；`transient_resource_pool.cpp` 的 Destroy/UnsubscribeFrom |
 | MEM-02 / P1 / 元数据增长 | `StageUpload` 的 StagingCopy 分支每次追加 `stagingRingRecords`；修复前记录从不删除（`active` 位创建后不再变化），连续上传会扩大 CPU 记录及扫描工作，不代表 GPU staging 字节不释放。M1 已改为证明后于完成/失败边界 erase | `gpu_runtime_upload.cpp` 的 StageUpload、MarkUploadResident、FailUpload；`gpu_runtime_retirement.cpp` 的 CollectRetired；`gpu_runtime_internal.h` 的 StagingRingInFlightBytes/范围分配扫描。需重复上传回归与前后测量 |
-| MEM-03 / P1 / 设备失效收尾 | residency 的失效通知没有生产调用点，Vulkan 已 lost 时拒绝完成退休 token，仍持有资源的清理可走 Fatal。FrameTargetManager 等也有同类清理；不是已证实的 UAF，不能只修 residency | `render_residency_manager.cpp` 的 InvalidateForDeviceLost/RetireOrFatal，`forward_frame_target_manager.cpp` 的 RetireTextureOrFatal，`vk_frame_executor.cpp` 的 IssueCompletedRetirementToken。完整终止政策待 M2c 闭合 |
+| MEM-03 / P1 / 设备失效收尾 | residency 的失效通知没有生产调用点，Vulkan 已 lost 时拒绝完成退休 token，仍持有资源的清理可走 Fatal。FrameTargetManager 等也有同类清理；不是已证实的 UAF，不能只修 residency。**现状：** M2c 已接 Shutdown abandon；2026-09-16 审查修正补 Open-transaction 回滚入口。真机 lost 仍 B6 | `render_residency_manager.cpp` 的 InvalidateForDeviceLost/RetireOrFatal，`forward_frame_target_manager.cpp` 的 RetireTextureOrFatal，`vk_frame_executor.cpp` 的 IssueCompletedRetirementToken。完整终止政策待 M2c 闭合 |
 | MEM-04 / P2 / 退出验证缺口 | Application 没有直接写 CollectRetired，但调用的销毁链会执行；“最后一帧永远收不掉”的初稿结论撤销。应检查全部 owner 结束后的剩余项及检查点 | `application.cpp` 析构 → render path Shutdown → Forward DestroyOwners；`gpu_runtime_retirement.cpp` 的 RetireWithToken 会 CollectRetired，`postprocess/tonemap_pass.cpp` 的 DestroyTonemapPassResources 也会调用。尚未证明最终各域均已结束 |
 | MEM-05 / P2 / 观测口径不足 | `runtimeAllocationCount` 合并 Live/Retiring；staging 修复前仅有 in-flight bytes 读数，记录增长而读数归零。M1 已补 allocation Live/Retiring 与 staging 记录数/容器容量分项 | `gpu_runtime_diagnostics.cpp` 的 CaptureLedgerSnapshot。条数/容量是新增字段，既有字段含义未改；现有函数持锁扫描，并非 O(1) |
 | MEM-06 / 产品保留策略 | 撤销栈无预算上限，删除命令保留子树快照；有 merge 和清除 redo 分支，不是所有操作都只增不减。是否为最大 CPU 来源尚未测量 | `editor_command_stack.h/.cpp`、`delete_entity_command.h`、`scene_subtree_snapshot.h`。ICommand 和 ErasedComponentBlob 没有深层字节接口，不能声称只读一个现成数就能算完整内存 |
@@ -64,7 +64,7 @@
 | M0 | 修订合同、总计划引用、共享夹具位置 | 本轮文档工作；完成状态见 §9 |
 | M1 | GPU 分项读数、staging 记录回收及回归 | 合同已固定；获得该批实现任务即可执行。先用新增读数观察旧错误，再修记录管理，集中验证 |
 | M2a | Editor 启动失败的 lifecycle 存活期 | 合同已固定；可独立于 M1 实施，实际共享构建树不得并发 Ninja |
-| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 合同已补并实施（§4.3，2026-09-16），已验收（`af4c58e2`）；真实后端 lost 注入仍缺（renovation B6） |
+| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 合同已补并实施（§4.3，2026-09-16），已验收（`af4c58e2`）；Open-transaction lost 回滚与 Application WaitIdle 政策为 2026-09-16 审查修正（未提交）。真实后端 lost 注入仍缺（renovation B6） |
 | M3 | owner 计数与日常采样接线 | 按 §4.4 的最小口径实施；采样的正式 GPU 读数依赖 M1，退出结论依赖对应 M2 子项 |
 | M4 | 现状测量与验收基线 | 现状测量在版本可对应、指标可解释时即可开始，不要求先修完；受影响场景修复后在同配置复测，才能标对应约束通过 |
 | M5 | 其余增长与保留策略归因 | 分 owner 推进 §2.2；已确认的引用/清理错误可交回把关者形成明确修复，不以“风格冻结”搁置，也不扩成任意淘汰策略 |
@@ -120,6 +120,8 @@
 - **M2c owner 级**：销毁辅助（residency `RetireOrFatal`、`MaterialBindings`、`PostChain`/tonemap、`FrameTargetManager`、UI 浮动视口 owner）在 lost 时进入同一 abandon 分支：不 Fatal、不发 token、不调 lost 设备的销毁。residency 以现有 `InvalidateForDeviceLost()` 作为生产入口（由 lost 关闭路径调用）；其余 owner 在各自 `Retire*OrFatal` 内先查 `device.IsDeviceLost()` 走同一语义。Transient pool 在 lost 时跳过 `WaitIdle` 与 completed token，走既有失败回退（unsubscribe + reset，不 Destroy、不 abort）。**边界**：禁止的是等待/伪造完成证明与 Fatal，不是一切 `Destroy*`；对 lost 设备调用无记账的即时句柄销毁（pass 的 pipeline/layout/shader、UI 后端的 font atlas/texture assets/registry/renderer 等）合法且不依赖完成证明，这些 owner 不强制加 lost 门控；持有 retirement/完成证明记账的 owner 才必须走 abandon 分支。
 - **Application 与错误政策**：lost 时走同一 lost 关闭路径；`WaitIdle` 保持只记日志；最终 collect 在 lost 下不强推（进度不可推进），记录 abandoned 计数；不引入设备恢复。lost 关闭路径保留一个明确的 DeviceLost 结果/日志（不是成功，也不是 Fatal）；健康路径失败政策不变。C17 的 terminate 由本路径消除，而非改 drain。
 - **验证与门禁**：Mock/后端可控 DeviceLost 覆盖路径与各 owner（不 Fatal、不发出 token、不调用 lost 设备 Destroy、lifecycle 进入 Destroyed）。健康退出 GPU 门沿用现有 editor GPU 冒烟与波次 A 整链用例；lost 的真实后端注入接缝当前不存在，登记为阻塞项（未具备前明确写“阻塞认证”，不伪造）。
+
+**2026-09-16 审查修正（F1/F4，不改 Abandon 选定语义，不重写上方历史条款）。** residency 打开上传事务的失败回滚（Submit / Abort / 析构与各 `Destroy*Record`）在销毁已登记资源前必须按 `Device::IsDeviceLost()` 进入既有 abandon；不能只靠 Shutdown 的 `InvalidateForDeviceLost`。普通失败仍走完成证明退休，不伪造 completed token。Application 析构仅在后端尚未报告 lost 时 `WaitIdle`，随后重读；`FrameLifecycleState::DeviceLost` 只结束 CPU 帧跟踪，不替代后端查询，健康终态仍收集。
 
 **本子项的停止边界。** 上述跨 owner 合同未定时只完成调查，不执行“一次 Collect”或“一次通知”补丁。其余已定批次继续。无需询问用户析构函数怎么写；只有引入恢复功能、改变保存/退出交互或产品预算等才需用户决定。
 
@@ -228,7 +230,7 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
 | M1 GPU 读数与 staging 修复 | 已实现并本地验证（2026-09-15）：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。未提交、待验收；JobSystem slots/freeSlots 只读计数仍按 R15.3 处理 |
 | M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
-| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已验收（`af4c58e2`）；真实后端 lost 注入仍缺（renovation B6） |
+| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已验收（`af4c58e2`）；F1/F4 审查修正未提交；真实后端 lost 注入仍缺（renovation B6） |
 | M3 计数与采样 | 未开始；R08.4 已用 scratch allocator 做 16 轮“成功+失败”任务循环回归（live=0、高水位不随循环增长），作为计数回归先例 |
 | M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件。R08.4 首扫已产出：Windows ASan 199/199 无地址错误；WSL ASan+UBSan+LSan 第一方无泄漏、第三方 SDL3 X11 全局泄漏清单（证据 `build/wsl-verification/`） |
 | M5 其他风险归因 | §2.2 范围待完成 |

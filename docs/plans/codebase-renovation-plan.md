@@ -1074,13 +1074,13 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | HEAD `7f71a27f`（GPU 夹具修复已提交）；VS 工具集 2026-09-14 更新至 14.51 后主树与 GPU 树均已 `--fresh` 重建。工作树仅本记录更新。`origin/main` 为 `3249f3a9`，本地领先 13 个提交、未推送 |
+| 施工 baseline | HEAD `c51d64d6`；工作树为 R10 审查修正 F1–F5（未提交）。主树 `build/debug-msvc-ninja`。`origin/main` 与 HEAD 同点 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R10 全部收口：四个分包已提交，GPU 自动门与人工画面比较均完成（R10.3 `3d92a1d9` 待用户验收口径随本记录关闭）。下一波次按计划顺延（R11 RHI/Vulkan/D3D12 等）。lost 真实注入挂 B6；A3 主题/工具条目视仍开。门 A/B 不开 |
-| 受保护 dirty | 无其它会话 C++ dirty；R10.3 已提交（`3d92a1d9`），工作树仅本记录更新 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；未推送（本地领先 `origin/main` 12 个提交） |
-| C++/CTest/平台/GPU/人工UI | R09 收尾全量：CTest 4164/4165（唯一失败 `duct_py_tools_tests` 为本机 `.pytest-managed` ACL，C8；替代 basetemp 264/264）。R10 波次 A：定向构建一次因宏逗号失败（`test_frame_graph.cpp:1493`）后修复续建，合计 69 唯一步骤；12 目标 320/320；审查修正后复跑 gpu_runtime 36/36、application 50/50、PM surface route 30/30，GPU 整链目标编译链接并可 `--gtest_list_tests`（未执行）；`python tools/validate_shaders.py --root .` 与工具测试 7/7 有日志；clang-format 22.1.4 与 `git diff --check` 通过。M2b/M2c：application 51/51、PM surface route 30/30、forward pipeline 33/33（lost 分支实际执行）、postprocess 34/34、imgui viewport 32/32、residency 22/22、editor product UI host 17/17；GPU 目标编译链接可加载（未执行）。R10.3：gpu_runtime 38/38、residency 24/24、forward pipeline 34/34、mesh_upload 21/21、physicalize 24/24、application 51/51；`check_error_policy`/格式/diff check 通过。GPU 门（2026-09-16）：GPU 树 `--fresh` 恢复后 546/546 全量构建成功，`duct_test_editor_render_path_startup_failure_gpu` 真机 5/5（RTX 2060 / Vulkan validation；夹具修复 `7f71a27f`）。人工视觉：用户 2026-09-16 检查编辑器运行，未报告画面问题（仅已知无害 Platform WARN）；A3 主题/工具条目视仍未签 |
-| 最早的安全前置 | R15.1/M1 与 M2b/M2c 均已落地并验收；R10.3 前置已满足并已实现（真机 lost 认证仍挂 B6） |
+| 当前施工包 | R10 审查修正 F1–F5 已落地、未提交。下一波次按计划顺延（R11）。lost 真实注入仍挂 B6；A3 主题/工具条目视仍开。门 A/B 不开 |
+| 受保护 dirty | 仅本轮 F1–F5 源码/测试/工具；不改无关会话工作 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；本轮 F1–F5 审查修正未提交（相对 `c51d64d6`）。`origin/main` 现与该 HEAD 同点 |
+| C++/CTest/平台/GPU/人工UI | **本会话拆分，不把一份 Windows 结果代表全部平台。** MSVC Debug：具名目标 `ninja: no work to do`；`duct_test_render_residency_unit` 27/27、`duct_test_application_render_path` 54/54、`duct_test_frame_graph_physicalize` 24/24；clang-format 22.1.4 10 文件；`git diff --check` 无空白错误。GCC/Clang 产品目标：未建 `linux-gcc`/`linux-clang` 树；F2/F3 语法探针 WSL g++ 13.3.0、WSL clang++ 18.1.3、Windows clang++ 22.1.4（`-Wall -Wextra -Wpedantic -Werror`）均通过。真实 Vulkan：未执行。真实 D3D12：未执行。Mock lost：residency 3 条 Open-transaction 回滚 + Application 3 条 WaitIdle 政策。真正后端 lost：未执行（B6）。工具：`test_validate_shaders.py` 9/9（`--basetemp=build/verification/pytest-shaders-basetemp`，C8）。日志：`build/verification/r10-review-fixes/verification_results.txt`。**既有执行者记录不可冒充本会话复跑：** R09/R10/M2b 历史数字与 RTX 2060 Vulkan validation 5/5、人工画面检查仍只属于对应记录块与 B5 |
+| 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
 ```text
@@ -1492,7 +1492,7 @@ R15.1-M2b/M2c | 已提交 `af4c58e2`、已验收（2026-09-16 用户对照合同
 合同（memory §4.3）：M2b 在 Application 析构补最终 `CollectRetired` + 终态 `LedgerSnapshot`（主呈现结果在 Application、浮动结果在 UI 视口 owner）；M2c 选 Abandon——路径 lost 关闭先 `NotifyDeviceLost` 进入 DeviceLost 再 `AbandonDeviceLostFrames`、跳过 drain 等待且不再 terminate；owner 级（residency `InvalidateForDeviceLost` 生产入口、MaterialBindings/FrameTargets/PostChain/pipeline pool/UI 视口）走 abandon（不发 token、不 Fatal、不触碰 lost 设备）；不放宽 drain Idle；无记账即时句柄（pass pipeline/layout/shader、UI 后端句柄）不强制门控。
 实现：Application 终态收集/记录；editor/PM/scene adapter lost 关闭（含活动态清理、UI host 内部 `DiscardFramesForLostClose` 消除 FrameActive 残余 terminate）；新增 8 用例 + mock `NotifyDeviceLost`/`WaitIdle` 计数；四处多余门控按审查边界回退。
 验证：application 51/51、PM surface route 30/30、forward pipeline 33/33（lost 分支实际执行）、postprocess 34/34、imgui viewport 32/32、residency 22/22、editor product UI host 17/17；GPU 目标编译链接可加载；格式与 diff check 通过。独立审查无 P1。
-缺口：真实后端 lost 注入不存在（B6）；UI host lost-close 只能靠 GPU/集成层验证；`ShutdownAfterDrain` 在健康路径真损坏时仍 Fatal（保留合同）。
+缺口：真实后端 lost 注入不存在（B6）；UI host lost-close 只能靠 GPU/集成层验证；`ShutdownAfterDrain` 在健康路径真损坏时仍 Fatal（保留合同）。Open-transaction 失败回滚与 Application WaitIdle 政策见后续「R10 审查修正 F1–F5」记录，不改写本块历史数字。
 ```
 
 ```text
@@ -1501,6 +1501,14 @@ R10.3 | 已提交 `3d92a1d9`、待用户验收 | GPU/Residency/Transient 状态�
 实现：gpu_runtime staging 三处 Create→Write→Copy→清理收敛为一个 helper（repack 求值按需、定点修复）、batch 两段式收敛、`UploadRecord` 三个同值字段删除（ring record 单一来源；`retireToken` 经跨代论证保留双存）；`(void)Fail*` 全部改为 WithRelated 附加；`liveRuntimeAllocationBytes` 只含 allocation 记录、新增 `committedRhiMirrorBytes`（Application 终态记录同步、03g 文档同步）；residency C13 在 `CreateEnvironmentRecord` 校验（含 `maxPrefilterLod`/溢出防护，`UploadCube` 第二道防线与文案）、6-7 组 commit/rollback 收敛为一个模板 helper；pool/physicalize ledger 释放聚合「首错为根+继续释放+上下文可定位」，`Destroy` 日志带 owner/条目数/失败数/首错链；mesh_upload 主错误不被清理错误覆盖且两条清理都尝试；pipeline 健康 token 失败/退订失败有 Error 记录。
 验证：gpu_runtime 38/38、residency 24/24、forward pipeline 34/34、mesh_upload 21/21、physicalize 24/24、application 51/51；`check_error_policy`、clang-format、`git diff --check` 通过。独立审查无 P1（4 个 P3 中 3 个已收口：`maxPrefilterLod`/溢出校验、`UploadCube` 文案、`Destroy` 首错上下文；1 个两处同形保留，见 C19）。
 缺口：Application 终态无直测（无设备注入接缝，如实记录）；路径级关闭失败计数不可得（`Shutdown` 返回 void）；释放失败记录无重试材料（终态 Error，接受）；GPU 真机门 B5、真实 lost 注入 B6 不变。
+```
+
+```text
+R10 审查修正 F1–F5 | 未提交（相对 `c51d64d6`）| 2026-09-16 GitHub Request-changes 最小修复
+范围：不整批回退；不重写共享历史。F1 归因既有 M2c 终止政策未覆盖的 Open-transaction 回滚，不是声称 R10 首次引入该路径。
+F2：`MergeAttempt` 两字段默认初始化（`bcc6380f`）。F3：提交 lambda `[&map, key]`（`3d92a1d9`）。F1：Submit/Abort/Destroy*Record/Shutdown 在销毁已登记 residency 资源前 `AbandonGenerationIfDeviceLost()`，只认 `Device::IsDeviceLost()`，不伪造 token、不把普通失败当 lost。F4：`WaitIdleUnlessAlreadyLost` 仅在后端未 lost 时等待，随后重读；FrameLifecycle DeviceLost 不替代该查询。F5：DXIL envelope 检查 offset≥offsets_end、PartSize 与重叠；保留哈希/name checks。
+验证（本会话拆分）：MSVC residency 27/27、application_render_path 54/54、physicalize 24/24；shader pytest 9/9。Mock lost：Abort/析构/Submit 中途失败三条 + Application 已知 lost / WaitIdle 首次发现 / 健康仍等待。GCC/Clang 产品树未建；语法探针 WSL g++ 13.3.0、clang++ 18.1.3、Windows clang++ 22.1.4 通过。真实 Vulkan/D3D12/后端 lost/ASan 未执行。证据 `build/verification/r10-review-fixes/verification_results.txt`。既有 RTX 2060 / validation 5/5 与人工画面检查不冒充本会话复跑。
+缺口：linux-gcc/linux-clang 产品目标仍未在本会话构建；真机 lost 仍 B6；C19 cube 尺寸双份镜像未下沉。
 ```
 
 ```text
@@ -1641,7 +1649,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | B3 | 循环级集成 | R06.3 | 无 game_loop 级集成测试（最小化+浮窗、不忙循环仅间接覆盖） |
 | B4 | 编辑器级真实 FS 注入 | R07.3 | 锁/权限注入会连带阻塞 Commit 内联恢复；当前用既有 observe 接缝；WriteSession 四阶段已参数化覆盖 |
 | B5 | R10 波次 A 的 GPU 门禁 | R10.1/R10.4 | 已闭环：GPU 树按 C3 `--fresh` 恢复并全量建成（546/546）；`duct_test_editor_render_path_startup_failure_gpu` 真机 5/5（RTX 2060 / Vulkan validation，夹具补 `CrossWindowDrag` 路由 `7f71a27f`）；人工画面比较已做（2026-09-16 用户检查编辑器运行，未报告画面问题；唯一输出为已知无害 Platform WARN，见 D） |
-| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | 路径/owner 级用 Mock/可控 DeviceLost 验证；真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证 |
+| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | Mock/可控 DeviceLost 现覆盖路径关闭、owner Shutdown，以及 Open-transaction Abort/析构/Submit 中途失败回滚。真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证 |
 
 **C. 工具/门禁**
 
@@ -1666,6 +1674,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C17 | DeviceLost 后 `EditorRenderPath::Shutdown` 经 `DrainUiFramesForTransition`（要求 Idle）会 `std::terminate`；本波新增两条 DeviceLost 入口使其更可达（既有模式，`FailedSubmittedTracking` 早已可达） | R10.1 审查 | 已关闭（`af4c58e2`，2026-09-16 验收）：lost 关闭经 `NotifyDeviceLost`+Abandon、跳过 drain 等待，不再 terminate；健康路径 Fatal 与真机 lost 认证（B6）保持未证明 |
 | C18 | 三条 `IFrameLifecyclePath` 实现（editor、scene adapter、PM）各自维护 Abort 失败合同，仅 scene adapter 可直测；PM 用 concrete lifecycle、构造需真实平台 fixture，无故障注入接缝 | R10.1 审查 | 若再出现同类路径分歧，在 application 层提供统一测试夹具/接缝，而不是每条 path 复制测试 |
 | C19 | cube blob/溢出校验在 `resource` 与 `residency` 双份镜像（`ValidateCubeBlob`/`ExpectedCubeByteSize` 对 `ValidateEnvironmentBlob`/`CheckedCubeByteSize`） | R10.3 | 第三次出现同类环境 blob 校验时下沉为可复用的纯校验设施；当前两处语义逐条对应，不合并 |
+| C20 | `bcc6380f` `MergeAttempt` 无默认成员初始化（非 MSVC `-Wmissing-field-initializers`）；`3d92a1d9` 提交 lambda 捕获未用 `this`（Clang `-Wunused-lambda-capture`） | R10 审查修正 | 已修字段默认初始化与 `[&map, key]`。本会话未建 GCC/Clang 产品树；语法探针见 F1–F5 记录。不放宽 `DUCT_WARNINGS_AS_ERRORS` |
 
 **D. 已裁定保留（备查，无需动作）**
 

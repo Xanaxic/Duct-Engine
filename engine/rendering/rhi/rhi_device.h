@@ -78,6 +78,10 @@ class Device {
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const FeatureProfile& = 0;
     [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
         -> ValidationDiagnosticsHandle = 0;
+    // Backend-owned device-loss fact. True means GPU completion can no longer be proven and
+    // retirement owners must abandon this generation. Distinct from
+    // FrameLifecycleState::DeviceLost, which only ends CPU frame tracking and does not by itself
+    // skip waiting on a still-healthy GPU.
     [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
     [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> = 0;
@@ -107,7 +111,8 @@ class Device {
     [[nodiscard]] virtual auto AbortPresentationBatch(PresentationBatch&& batch)
         -> Result<void> = 0;
 
-    // Wait for all GPU work to complete.
+    // Wait for all GPU work to complete. After device loss this must return in finite time;
+    // callers that already observed Device::IsDeviceLost() should skip it.
     virtual void WaitIdle() noexcept = 0;
 
     // Wait for the submitted GPU work associated with a previous frame-resource context.

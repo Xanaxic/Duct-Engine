@@ -574,7 +574,7 @@ template <typename Map, typename Key>
 void Manager::RegisterTransactionEntryActions(
     UploadTransaction& transaction, Map& map, Key key,
     void (Manager::*destroy)(typename Map::mapped_type&) noexcept) {
-    transaction.impl_->commitActions.emplace_back([this, &map, key]() {
+    transaction.impl_->commitActions.emplace_back([&map, key]() {
         if (auto entry = map.find(key); entry != map.end()) {
             entry->second.state = State::Resident;
         }
@@ -651,6 +651,7 @@ auto Manager::SubmitUploadTransaction(UploadTransaction& transaction)
             duct::ErrorSubsystem::Rendering);
     }
     auto rollback = [&]() {
+        AbandonGenerationIfDeviceLost();
         for (auto it = transaction.impl_->rollbackActions.rbegin();
              it != transaction.impl_->rollbackActions.rend(); ++it) {
             (*it)();
@@ -695,6 +696,7 @@ auto Manager::AbortUploadTransaction(UploadTransaction& transaction) -> Result<v
             duct::ErrorSubsystem::Rendering);
     }
     auto abort = gpuRuntime_->AbortUploadBatch(transaction.impl_->batch);
+    AbandonGenerationIfDeviceLost();
     for (auto it = transaction.impl_->rollbackActions.rbegin();
          it != transaction.impl_->rollbackActions.rend(); ++it) {
         (*it)();
@@ -734,6 +736,15 @@ auto Manager::CreateEnvironmentBindGroupLayout(rhi::Device& device)
 
 auto Manager::DeviceAvailable() const noexcept -> bool {
     return device_ != nullptr && gpuRuntime_ != nullptr && !deviceLost_ && !shutdown_;
+}
+
+void Manager::AbandonGenerationIfDeviceLost() noexcept {
+    if (deviceLost_) {
+        return;
+    }
+    if (device_ != nullptr && device_->IsDeviceLost()) {
+        InvalidateForDeviceLost();
+    }
 }
 
 auto Manager::ValidateUploadTransaction(const UploadTransaction* transaction) const
@@ -1563,6 +1574,7 @@ void Manager::InvalidateForDeviceLost() noexcept {
 }
 
 void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
         if (record.vertexBuffer.IsValid()) {
             RetireOrFatal(*gpuRuntime_, record.vertexBuffer, "render_residency_mesh_vertex");
@@ -1575,6 +1587,7 @@ void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {
 }
 
 void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
         if (record.texture.IsValid()) {
             RetireOrFatal(*gpuRuntime_, record.texture, "render_residency_texture");
@@ -1587,6 +1600,7 @@ void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
 }
 
 void Manager::DestroyMaterialRecord(MaterialRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
         if (record.bindGroup.IsValid()) {
             RetireOrFatal(*gpuRuntime_, record.bindGroup, "render_residency_material_bind_group");
@@ -1599,6 +1613,7 @@ void Manager::DestroyMaterialRecord(MaterialRecord& record) noexcept {
 }
 
 void Manager::DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
         if (record.bindGroup.IsValid()) {
             RetireOrFatal(*gpuRuntime_, record.bindGroup,
@@ -1647,11 +1662,7 @@ void Manager::Shutdown() noexcept {
     if (shutdown_) {
         return;
     }
-    if (device_ != nullptr && device_->IsDeviceLost()) {
-        // Device-lost shutdown abandons this generation: records are dropped through the
-        // deviceLost_ gate without requesting completion tokens or calling into the lost device.
-        InvalidateForDeviceLost();
-    }
+    AbandonGenerationIfDeviceLost();
     lastShutdownDestroyOrder_.clear();
     lastShutdownDestroyOrder_.push_back(DestroyKind::Environment);
     for (auto& [key, record] : environments_) {

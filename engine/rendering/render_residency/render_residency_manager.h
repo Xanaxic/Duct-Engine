@@ -444,6 +444,7 @@ class Manager {
     void RecomputeMetrics() noexcept;
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
+    void AbandonGenerationIfDeviceLost() noexcept;
     [[nodiscard]] auto ValidateUploadTransaction(const UploadTransaction* transaction) const
         -> Result<void>;
 

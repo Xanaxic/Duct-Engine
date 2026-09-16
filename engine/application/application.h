@@ -16,6 +16,10 @@
 #include <string>
 #include <string_view>
 
+namespace duct::rhi {
+class Device;
+}
+
 namespace duct::app {
 
 struct EngineContext;
@@ -43,6 +47,12 @@ struct RenderPathCreateContext {
 ///             an explicit error.
 using RenderPathFactory =
     std::function<Result<RenderPathRuntimeContract>(RenderPathCreateContext context)>;
+
+/// Application teardown waits for in-flight GPU work only when the backend has not already
+/// reported device loss. `WaitIdle` itself may observe loss, so callers re-read
+/// `rhi::Device::IsDeviceLost()` afterwards. `FrameLifecycleState::DeviceLost` is a CPU
+/// tracking terminal and does not replace that backend query.
+void WaitIdleUnlessAlreadyLost(rhi::Device& device) noexcept;
 
 /// Descriptor for Application creation.
 struct ApplicationDesc {

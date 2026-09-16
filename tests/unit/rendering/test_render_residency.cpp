@@ -359,6 +359,103 @@ TEST(RenderResidencyUploadTransaction, DestructionAbortsAndRollsBackWithoutSubmi
     EXPECT_TRUE(harness.manager->AbortUploadTransaction(next.Unwrap()).IsOk());
 }
 
+void ExpectLostRollbackDidNotProveCompletion(MockDevice& device,
+                                             duct::rhi::GpuProgressValue progressBefore,
+                                             duct::rhi::BufferHandle vertex,
+                                             duct::rhi::BufferHandle index) {
+    EXPECT_EQ(device.GetLastSubmittedGpuProgress(), progressBefore);
+    auto probe = device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics,
+                                                      "lost-rollback probe");
+    ASSERT_TRUE(probe.IsErr());
+    EXPECT_NE(std::string(probe.GetError().Message()).find("mock completed token creation failed"),
+              std::string::npos)
+        << probe.GetError().Message();
+    EXPECT_FALSE(device.GetBufferDestroyed(vertex.index));
+    EXPECT_FALSE(device.GetBufferDestroyed(index.index));
+}
+
+TEST(RenderResidencyUploadTransaction, DeviceLostAbortAbandonsPendingMeshWithoutCompletedToken) {
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    auto transactionResult = harness.manager->BeginUploadTransaction();
+    ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+    auto transaction = std::move(transactionResult).Unwrap();
+    auto pending =
+        harness.manager->GetOrUploadMesh(Handle<MeshResource>{40, 1}, mesh, &transaction);
+    ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
+    const auto uploaded = pending.Unwrap();
+    const auto vertexBuffer = uploaded.get().vertexBuffer;
+    const auto indexBuffer = uploaded.get().indexBuffer;
+    const auto progressBefore = harness.device.GetLastSubmittedGpuProgress();
+
+    harness.device.NotifyDeviceLost();
+    harness.device.SetFailNextCompletedToken(true);
+    auto aborted = harness.manager->AbortUploadTransaction(transaction);
+
+    ASSERT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    EXPECT_EQ(transaction.GetState(), UploadTransactionState::Aborted);
+    EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{40, 1}), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
+                                            indexBuffer);
+}
+
+TEST(RenderResidencyUploadTransaction,
+     DeviceLostDestructorAbandonsPendingMeshWithoutCompletedToken) {
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    duct::rhi::BufferHandle vertexBuffer{};
+    duct::rhi::BufferHandle indexBuffer{};
+    duct::rhi::GpuProgressValue progressBefore{};
+    {
+        auto transactionResult = harness.manager->BeginUploadTransaction();
+        ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+        auto transaction = std::move(transactionResult).Unwrap();
+        auto pending =
+            harness.manager->GetOrUploadMesh(Handle<MeshResource>{41, 1}, mesh, &transaction);
+        ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
+        const auto uploaded = pending.Unwrap();
+        vertexBuffer = uploaded.get().vertexBuffer;
+        indexBuffer = uploaded.get().indexBuffer;
+        progressBefore = harness.device.GetLastSubmittedGpuProgress();
+        harness.device.NotifyDeviceLost();
+        harness.device.SetFailNextCompletedToken(true);
+    }
+
+    EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{41, 1}), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
+                                            indexBuffer);
+}
+
+TEST(RenderResidencyUploadTransaction,
+     DeviceLostSubmitFailureAbandonsPendingMeshWithoutCompletedToken) {
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    auto transactionResult = harness.manager->BeginUploadTransaction();
+    ASSERT_TRUE(transactionResult.IsOk()) << transactionResult.GetError().Message();
+    auto transaction = std::move(transactionResult).Unwrap();
+    auto pending =
+        harness.manager->GetOrUploadMesh(Handle<MeshResource>{42, 1}, mesh, &transaction);
+    ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
+    const auto uploaded = pending.Unwrap();
+    const auto vertexBuffer = uploaded.get().vertexBuffer;
+    const auto indexBuffer = uploaded.get().indexBuffer;
+    const auto progressBefore = harness.device.GetLastSubmittedGpuProgress();
+
+    harness.device.NotifyDeviceLost();
+    harness.device.SetFailNextCompletedToken(true);
+    harness.device.SetFailNextCopyBatch(true);
+    auto submit = harness.manager->SubmitUploadTransaction(transaction);
+
+    ASSERT_TRUE(submit.IsErr());
+    EXPECT_EQ(transaction.GetState(), UploadTransactionState::Failed);
+    EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{42, 1}), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
+                                            indexBuffer);
+}
+
 TEST(RenderResidencyManager, MaterialResidencyKeyIncludesMaterialAndSelectedTexturePolicy) {
     ResidencyHarness harness;
 

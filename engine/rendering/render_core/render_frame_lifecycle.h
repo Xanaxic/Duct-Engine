@@ -62,6 +62,9 @@ enum class FrameLifecycleState : std::uint8_t {
     Presenting,
     Retiring,
     Aborting,
+    // CPU frame-tracking terminal: in-flight slots can no longer be retired or cancelled
+    // through the lifecycle. Does not mean the RHI backend is lost. Wait for still-healthy GPU
+    // work with Device::IsDeviceLost(); abandon GPU generations only when that backend flag is set.
     DeviceLost,
     Destroyed,
 };

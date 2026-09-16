@@ -178,6 +178,31 @@ def test_manifest_rejects_dxil_container_magic_size_and_truncation(tmp_path):
     assert "truncated" in issues[0]
 
 
+def test_dxil_container_rejects_oversized_part_payload():
+    validator = load_validator_module()
+    chunk_count = 1
+    offset = 32 + 4 * chunk_count
+    part_header = b"DXIL" + struct.pack("<I", 1 << 20)
+    data = (b"DXBC" + bytes(16) + struct.pack("<HHII", 1, 0, 48, chunk_count) +
+            struct.pack("<I", offset) + part_header + bytes(4))
+    assert len(data) == 48
+    issues = validator.ValidateDxilContainer(Path("oversized.dxil"), data)
+    assert issues
+    assert any("payload size" in issue for issue in issues)
+
+
+def test_dxil_container_rejects_part_offset_inside_header():
+    validator = load_validator_module()
+    payload = b"DXIL"
+    chunk = b"DXIL" + struct.pack("<I", len(payload)) + payload
+    total_size = 32 + 4 + len(chunk)
+    data = (b"DXBC" + bytes(16) + struct.pack("<HHII", 1, 0, total_size, 1) +
+            struct.pack("<I", 0) + chunk)
+    issues = validator.ValidateDxilContainer(Path("header-offset.dxil"), data)
+    assert issues
+    assert any("overlaps the header" in issue for issue in issues)
+
+
 def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
     validator = load_validator_module()
     spirv = bytes([0x03, 0x02, 0x23, 0x07])

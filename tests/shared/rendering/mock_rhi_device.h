@@ -615,7 +615,13 @@ class MockDevice final : public duct::rhi::Device {
         activeAcquiredTargets_.clear();
         return duct::Result<void>::Ok();
     }
-    void WaitIdle() noexcept override { ++waitIdleCount_; }
+    void WaitIdle() noexcept override {
+        ++waitIdleCount_;
+        if (waitIdleReportsDeviceLost_) {
+            waitIdleReportsDeviceLost_ = false;
+            NotifyDeviceLost();
+        }
+    }
     [[nodiscard]] auto WaitForFrameCompletion(duct::rhi::FrameResourceContext context)
         -> duct::Result<void> override {
         ++waitForFrameCompletionCount_;
@@ -2097,6 +2103,7 @@ class MockDevice final : public duct::rhi::Device {
         failNextReleasePresentationTarget_ = value;
     }
     void SetFailNextCompletedToken(bool value) noexcept { failNextCompletedToken_ = value; }
+    void SetWaitIdleReportsDeviceLost(bool value) noexcept { waitIdleReportsDeviceLost_ = value; }
     void SetFailNextFrameResourceContext(bool value) noexcept {
         failNextFrameResourceContext_ = value;
     }
@@ -2378,6 +2385,7 @@ class MockDevice final : public duct::rhi::Device {
     std::size_t allocateBindGroupCount_ = 0;
     std::size_t waitForFrameCompletionCount_ = 0;
     std::size_t waitIdleCount_ = 0;
+    bool waitIdleReportsDeviceLost_ = false;
     std::function<void()> updateBindGroupCallback_{};
     duct::rhi::FrameResourceContext lastWaitForFrameCompletionContext_{};
     std::vector<MockPresentationTargetRecord> presentationTargets_{};

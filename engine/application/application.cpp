@@ -729,6 +729,12 @@ auto Application::operator=(Application&& other) noexcept -> Application& {
 
 Application::Application(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
+void WaitIdleUnlessAlreadyLost(rhi::Device& device) noexcept {
+    if (!device.IsDeviceLost()) {
+        device.WaitIdle();
+    }
+}
+
 Application::~Application() {
     if (!impl_)
         return;
@@ -737,8 +743,10 @@ Application::~Application() {
 
     // Shutdown order: reverse of init
     // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
+    //    Skip the wait only when the backend has already reported lost. FrameLifecycle
+    //    DeviceLost is a CPU tracking terminal and does not prove the GPU is gone.
     if (impl_->rhiDevice_) {
-        impl_->rhiDevice_->WaitIdle();
+        WaitIdleUnlessAlreadyLost(*impl_->rhiDevice_);
         auto context = impl_->BuildEngineContext();
         if (impl_->renderPathRuntime_) {
             impl_->renderPathRuntime_->Path().Shutdown(RenderPathShutdownContext{
@@ -749,9 +757,10 @@ Application::~Application() {
         }
 
         // Terminal runtime record: the last GPU-runtime user has stopped, so collect once more
-        // before the runtime is destroyed. Device loss (including one observed by the render-path
-        // shutdown above) makes retirement progress unobtainable; capture the abandoned records
-        // instead of forcing another collection. Counts are recorded, not required to reach zero.
+        // before the runtime is destroyed. Re-read lost after WaitIdle: the wait itself may be
+        // the first observation. Device loss makes retirement progress unobtainable; capture the
+        // abandoned records instead of forcing another collection. Counts are recorded, not
+        // required to reach zero.
         const bool deviceLost = impl_->rhiDevice_->IsDeviceLost();
         std::optional<gpu_runtime::LedgerSnapshot> finalLedger;
         if (auto* gpuRuntime = impl_->runtimeState_->gpuRuntime.get(); gpuRuntime != nullptr) {

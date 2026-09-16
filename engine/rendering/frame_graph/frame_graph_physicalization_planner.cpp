@@ -141,10 +141,10 @@ struct PlannableResource {
 }
 
 struct MergeAttempt {
-    std::optional<rhi::MergedBackingRequirement> merged;
+    std::optional<rhi::MergedBackingRequirement> merged = std::nullopt;
     // Non-empty only when the RHI rejected the union. Lifetime overlap and unprovable
     // initialization are ordinary "not this group" outcomes and leave this empty.
-    std::string rhiRejectionReason;
+    std::string rhiRejectionReason{};
 };
 
 // Check whether a candidate can join an existing alias group: intervals must not overlap with any

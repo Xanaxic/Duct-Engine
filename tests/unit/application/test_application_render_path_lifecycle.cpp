@@ -1,3 +1,4 @@
+#include "engine/application/application.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/product_render_frame_driver_detail.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -2126,4 +2127,35 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(lostRecords, 2U);
     EXPECT_TRUE(sawDeviceLostRecord);
     EXPECT_TRUE(sawFrameLifecycleLostRecord);
+}
+
+TEST(ApplicationShutdown, KnownLostDeviceDoesNotWaitIdle) {
+    duct::tests::rendering::MockDevice device;
+    device.NotifyDeviceLost();
+    const auto waitIdleBefore = device.GetWaitIdleCount();
+
+    duct::app::WaitIdleUnlessAlreadyLost(device);
+
+    EXPECT_EQ(device.GetWaitIdleCount(), waitIdleBefore);
+    EXPECT_TRUE(device.IsDeviceLost());
+}
+
+TEST(ApplicationShutdown, WaitIdleCanBeTheFirstDeviceLostObservation) {
+    duct::tests::rendering::MockDevice device;
+    device.SetWaitIdleReportsDeviceLost(true);
+    EXPECT_FALSE(device.IsDeviceLost());
+
+    duct::app::WaitIdleUnlessAlreadyLost(device);
+
+    EXPECT_EQ(device.GetWaitIdleCount(), 1U);
+    EXPECT_TRUE(device.IsDeviceLost());
+}
+
+TEST(ApplicationShutdown, HealthyDeviceStillWaitsIdle) {
+    duct::tests::rendering::MockDevice device;
+
+    duct::app::WaitIdleUnlessAlreadyLost(device);
+
+    EXPECT_EQ(device.GetWaitIdleCount(), 1U);
+    EXPECT_FALSE(device.IsDeviceLost());
 }
