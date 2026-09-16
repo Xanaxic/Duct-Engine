@@ -395,7 +395,17 @@ void DeviceLostTracker::Unregister(DeviceLostObserverId id) noexcept {
     observers_.Unregister(id);
 }
 
-void DeviceLostTracker::RecordDeviceLost(std::string message) {
+void DeviceLostTracker::RecordTrackingFailure(
+    std::string message, const std::function<Result<void>()>& drainSubmittedWork) {
+    if (observers_.HasDeviceLost()) {
+        return;
+    }
+    DUCT_LOG_ERROR(log::Category{"D3D12"}, "%s", message.c_str());
+    observers_.NotifyAfterGpuDrain(DeviceLostInfo{.message = std::move(message)},
+                                   drainSubmittedWork);
+}
+
+void DeviceLostTracker::RecordNativeDeviceLoss(std::string message) {
     if (observers_.HasDeviceLost()) {
         return;
     }
@@ -430,7 +440,7 @@ auto DeviceLostTracker::RecordIfDeviceRemoved(const char* operation, HRESULT ope
         message += "\n";
         message += CaptureDredDiagnostics(*device);
     }
-    RecordDeviceLost(std::move(message));
+    RecordNativeDeviceLoss(std::move(message));
     return true;
 }
 
@@ -469,19 +479,23 @@ auto HandleCommandListCloseFailure(DeviceLostTracker& tracker, HRESULT closeResu
     return Result<void>::Err(std::move(closeError));
 }
 
-auto MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message, Error&& cause)
+auto MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message, Error&& cause,
+                                    const std::function<Result<void>()>& drainSubmittedWork)
     -> Error {
-    tracker.RecordDeviceLost(message);
+    tracker.RecordTrackingFailure(message, drainSubmittedWork);
     return Error(ErrorCode::DeviceLost, std::move(message), duct::ErrorSubsystem::Rendering)
         .WithRelated(std::move(cause));
 }
 
-auto RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker, Error&& signalFailure) -> Error {
+auto RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker, Error&& signalFailure,
+                                       const std::function<Result<void>()>& drainSubmittedWork)
+    -> Error {
     return MakeUntrackableSubmissionError(
         tracker,
         "D3D12 submitted frame fence signal failed after ExecuteCommandLists; frame lifetime "
         "cannot be tracked safely",
-        std::move(signalFailure).WithContext("signaling the submitted D3D12 frame fence"));
+        std::move(signalFailure).WithContext("signaling the submitted D3D12 frame fence"),
+        drainSubmittedWork);
 }
 
 } // namespace duct::rhi::d3d12

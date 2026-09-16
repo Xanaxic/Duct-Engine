@@ -33,7 +33,11 @@ class DeviceLostObserverRegistry {
     [[nodiscard]] auto Register(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId>;
     void Unregister(DeviceLostObserverId id) noexcept;
+    // Direct notification requires confirmed native device loss. Software tracking failures
+    // must drain submitted work first, because observers may immediately release GPU objects.
     void NotifyOnce(const DeviceLostInfo& info);
+    void NotifyAfterGpuDrain(const DeviceLostInfo& info,
+                             const std::function<Result<void>()>& drainSubmittedWork);
 
     [[nodiscard]] bool HasDeviceLost() const noexcept { return deviceLost_; }
     [[nodiscard]] auto GetDeviceLostInfo() const noexcept -> const DeviceLostInfo& {

@@ -187,15 +187,6 @@ auto CopyService::CopyBuffer(BufferHandle src, BufferHandle dst, std::uint64_t s
 
 auto CopyService::CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                       const BufferTextureCopyRegion& region) -> Result<void> {
-    // The single-copy API retains its tightly packed input contract. The batch API also
-    // accepts padded rows; both paths share preflight, recording and layout publication.
-    DUCT_TRY(ValidateReady("CopyBufferToTexture"));
-    if ((region.bufferRowLength != 0 && region.bufferRowLength != region.width) ||
-        (region.bufferImageHeight != 0 && region.bufferImageHeight != region.height)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "CopyBufferToTexture requires tightly packed rows",
-                                 ErrorSubsystem::Rendering);
-    }
     const BlockingCopyCommand command =
         BlockingBufferToTextureCopy{.src = src, .dst = dst, .region = region};
     DUCT_TRY(ExecuteBlockingCopyBatch(std::span{&command, 1}).Map([](auto) {}),
@@ -225,6 +216,7 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         Texture* texture = nullptr;
         TextureInfo info{};
         VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VkImageLayout finalLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     };
     using PreparedCopy = std::variant<PreparedBufferCopy, PreparedTextureCopy>;
 
@@ -425,6 +417,9 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
                 .texture = &dstResult.Unwrap().get(),
                 .info = dstInfo,
                 .oldLayout = oldLayoutResult.Unwrap(),
+                .finalLayout = HasAnyFlag(dstInfo.usage, TextureUsage::Sampled)
+                                   ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                   : VK_IMAGE_LAYOUT_GENERAL,
             });
         } else {
             textureIndex = static_cast<std::size_t>(textureIt - textures.begin());
@@ -514,14 +509,13 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
             copy);
     }
 
-    constexpr VkImageLayout kUploadFinalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     for (const auto& texture : textures) {
         const VkImageSubresourceRange allSubresources = ImageSubresourceRange(
             VK_IMAGE_ASPECT_COLOR_BIT, 0, texture.info.mipLevels, 0, texture.info.arrayLayers);
         const VkImageMemoryBarrier2 barrier = MakeImageBarrier2(
-            texture.texture->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kUploadFinalLayout,
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            PipelineStageForLayout2(kUploadFinalLayout), AccessMaskForLayout2(kUploadFinalLayout),
+            texture.texture->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            texture.finalLayout, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            PipelineStageForLayout2(texture.finalLayout), AccessMaskForLayout2(texture.finalLayout),
             allSubresources);
         CmdImageBarrier2(cmdBuf, barrier);
     }
@@ -539,7 +533,7 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         return Result<BlockingCopyBatchCompletion>::Err(std::move(submit).TakeError());
     }
     for (const auto& texture : textures) {
-        callbacks_.setTextureLayout(texture.handle, kUploadFinalLayout);
+        callbacks_.setTextureLayout(texture.handle, texture.finalLayout);
     }
     FreeTransientCommandBuffer(cmdBuf);
     return Result<BlockingCopyBatchCompletion>::Ok(

@@ -51,11 +51,13 @@ class DeviceLostTracker {
         -> Result<DeviceLostObserverId>;
     void Unregister(DeviceLostObserverId id) noexcept;
 
-    void RecordDeviceLost(std::string message);
+    void RecordTrackingFailure(std::string message,
+                               const std::function<Result<void>()>& drainSubmittedWork);
     [[nodiscard]] auto RecordIfDeviceRemoved(const char* operation, HRESULT operationResult,
                                              ID3D12Device* device) -> bool;
 
   private:
+    void RecordNativeDeviceLoss(std::string message);
     DeviceLostObserverRegistry observers_;
 };
 
@@ -73,10 +75,12 @@ HandleCommandListCloseFailure(DeviceLostTracker& tracker, HRESULT closeResult, I
                               const std::function<Result<void>()>& recreateClosedCommandList)
     -> Result<void>;
 
-[[nodiscard]] auto MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message,
-                                                  Error&& cause) -> Error;
+[[nodiscard]] auto
+MakeUntrackableSubmissionError(DeviceLostTracker& tracker, std::string message, Error&& cause,
+                               const std::function<Result<void>()>& drainSubmittedWork) -> Error;
 
-[[nodiscard]] auto RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker,
-                                                     Error&& signalFailure) -> Error;
+[[nodiscard]] auto
+RecordSubmittedFenceSignalFailure(DeviceLostTracker& tracker, Error&& signalFailure,
+                                  const std::function<Result<void>()>& drainSubmittedWork) -> Error;
 
 } // namespace duct::rhi::d3d12

@@ -1080,17 +1080,17 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R11 基点 `20d20642`，开工时 main 工作树干净；当前 dirty 为 R11。日常树 `build/debug-msvc-ninja`，真实 GPU 树 `build/debug-msvc-ninja-gpu` |
+| 施工 baseline | R11 首轮基点 `20d20642`，实现已进入 `2bd9c570`。本次按审查意见从干净的 `2bd9c570` 修正；日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan` |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R11.1–R11.3 实现及本机回归完成，待用户验收；未提交。下一包 R12 未开工。真实 device-lost 注入仍挂 B6；不将健康 GPU 回归计作 lost 认证 |
-| 受保护 dirty | 本轮为 R11 源码、两类 integration 测试、RHI 合同与本计划。期间出现无关未跟踪 `docs/reference/rendering/duct-render-backend-architecture.svg`，未读取/修改/纳入交付 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 本轮修改未提交 |
-| C++/CTest/平台/GPU/人工UI | R11 当前验证见下方执行记录：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/` |
+| 当前施工包 | R11 审查修正完成并验证，未提交：恢复填充上传、消除布局引用悬空、补齐软件终止前 GPU 排空。73 CPU、48 个具名真实 GPU 回归最终通过；6 项 Vulkan 路径另经 ASan。R12 未开工；真实 device-lost 注入仍挂 B6 |
+| 受保护 dirty | 本轮开工工作树干净；仅修改上述审查路径及对应验证和合同，不包含无关文件 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正未提交 |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/` |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
 ```text
-R11.1 | 已施工、未提交 | 2026-09-16 / 基点 20d20642
+R11.1 | 首轮记录，已进入 2bd9c570 | 2026-09-16 / 基点 20d20642
 裁定：RHI factory 负责后端选择，public Device adapter 负责状态准入，backend-private owner 负责 native 生命周期；这些薄接缝均保留。公共描述校验收回 RHI，native feature/allocator/对齐与 WSI 差异不强制统一。
 实现：Buffer usage/memory enum、Sampler enum/finite 参数、Viewport、whole-resource texture barrier range 使用公共校验。D3D12 删除对应 sampler/viewport/range 重复实现。Vulkan 启用已支持的 samplerAnisotropy，仍按物理设备上限拒绝非法请求。
 验证：shared integration source 分别编译到两后端，要求 validation facilities 可用；相同非法描述、viewport、stale generation、buffer usage/range 均经真实 Device 入口。CPU 数量与 GPU 终态见本包总验证记录。
@@ -1098,7 +1098,7 @@ R11.1 | 已施工、未提交 | 2026-09-16 / 基点 20d20642
 ```
 
 ```text
-R11.2 | 已施工、未提交 | 资源 → descriptor/pipeline → copy/draw
+R11.2 | 首轮记录，已进入 2bd9c570 | 资源 → descriptor/pipeline → copy/draw
 资源：保留 VMA/D3D12MA RAII、generation registry 与延后释放；修 Vulkan array image view 和 uniform descriptor native limits。pipeline reflection、layout compatibility、shader 格式选择有真实职责，不拆新设施。
 事务：D3D12 descriptor update 先准备完整 writes，再发布 native descriptor/resource references；Vulkan barrier 先准备完整 native barrier 和 pending layouts，再按顺序录制/发布。后项失败不留下前半批。纹理只接受 whole-resource 范围；buffer alias native offset 以 buffer 为原点。
 收敛：D3D12 两条单 copy 和 Vulkan 单 texture upload 复用既有 blocking batch。Vulkan 单 buffer copy 的同 buffer 不重叠语义不同，保留独立路径；没有为了代码对称缩窄该合同。
@@ -1107,14 +1107,14 @@ R11.2 | 已施工、未提交 | 资源 → descriptor/pipeline → copy/draw
 ```
 
 ```text
-R11.3 | 已施工、未提交 | 多目标呈现与失败回收
+R11.3 | 首轮记录，已进入 2bd9c570 | 多目标呈现与失败回收
 实现：显式 Abort 与 Submit 前拒绝共用 Vulkan Device 私有 acquired-image 回收协议；保留原始错误及逐 target 清理失败。已知 device lost 时直接终止，不再提交 abort work；native 资源留到失效 teardown，不造 completed token。该失效分支经代码核对，真实注入仍缺，健康回收另有 GPU 回归。acquire facts、单 submit、多 present、GPU/WSI 双完成、generation retirement、两阶段 close、M2c Abandon 均保留。
 回归：新增零 extent follower 不阻塞 primary/恢复、非 executable submit 拒绝后下一批可提交。复跑两后端 1/4 target、12 次 resize、20 次 visible follower create/present/retire、透明叠加/移动/清除。
 测试修正：桌面像素夹具原先只提交固定帧数后睡眠，且两个 topmost 窗口无 owner 关系；现场 native z-order 证明失败时 primary 覆盖 follower。夹具按实际 frame loop 处理事件、限时提交并检查合成像素，并显式建立 follower→primary owner；保留精确颜色/混合/残影断言，未改产品窗口策略。
 认证边界：真实 DeviceLost 注入仍为 B6；本轮没有用 CPU 分类、Mock lost 或健康 teardown 将其签字。未运行 Linux/ASan，未声称独立审查或用户人工视觉验收；未推进 R12。
 ```
 
-**R11 总验证（2026-09-16）：**
+**R11 首轮验证（2026-09-16，`2bd9c570`，不作为以下审查修正的验证）：**
 - MSVC canonical / GPU 具名目标编译通过；最终 `duct_editor` 已重链。runtime DLL 扫描仍提示
   `HvsiFileTrust.dll`、`PdmUtilities.dll` 未解析；构建 exit 0，本轮未启动 Editor 作人工验收。
 - CPU：RHI/V7 594/594，加 Vulkan 专属 105/105，共 699 个不重复用例。首轮两个 overlay
@@ -1130,6 +1130,47 @@ R11.3 | 已施工、未提交 | 多目标呈现与失败回收
   `test-compositor-repeat/`、`test-lost-guard-healthy/` 保留实际输出。
 - 摩擦/缺口：B6 真实设备失效注入未闭合；Vulkan buffer/AS/scratch state barrier 继续显式不支持。
   本包收敛可共享的校验/回收协议，保留真正不同的 native 所有权、copy 和完成证明语义。
+
+**R11 审查修正（2026-09-16，基点 `2bd9c570`，未提交）：**
+
+- R11-01：删除单次 Vulkan texture upload 新增的 tight-only 限制。此前单次入口本就允许
+  合法填充，`gpu_runtime::UploadTexture2D` 会按设备对齐产生这类输入；不能通过清零跨度或
+  文档改写收窄合同。仍使用 batch preflight，新增单次 API 的填充上传、紧密读回逐字节验证。
+  该回归另发现公共 API 允许的 Transfer-only 纹理被无条件创建 view、上传后被切到 ShaderRead。
+  已在 committed / placed 的共同 view 创建逻辑跳过无 view 用途，上传统一准备符合 usage 的
+  最终布局；同一像素用例覆盖 Transfer-only 和 Sampled 两种用途，不放宽 validation。
+- R11-02：`SubmitAndPresent` 在 submit 前复制 pending presentation layouts，成功提交后再
+  commit；`FinishSubmittedFrame` 销毁 command list 不再使布局数据悬空。不提前发布布局。
+- R11-03：Vulkan acquire/present/submit 软件跟踪失败和 D3D12 submitted tracking / fence
+  signal 失败均在后端通知前排空 GPU。共享 `NotifyAfterGpuDrain` 建立“完成或已确认 native
+  loss → 标志与通知 → 上层释放”的次序；native loss 仍直接通知。D3D12 排空重新 signal/wait，
+  Vulkan 调 `vkDeviceWaitIdle`，不依赖损坏的 tracking records。排空本身失败且没有 native
+  loss 证明时 Fatal，避免继续清理仍被 GPU 使用的对象；不做设备恢复或每帧 WaitIdle。
+- Vulkan barrier 按本批 delta 准备，先查 delta 再查历史；录制前以几何增长预留追加容量，
+  录制后追加，不反复复制整帧历史。原子性和 native barrier 顺序保留。
+- Application 的三行等待政策直接放回 Shutdown，不再暴露公共 helper。移除只镜像该布尔
+  分支的三个测试，以共享终止边界的顺序/失败回归和真实双后端提交后排空回归验证实际保证；
+  现有 render-path teardown 回归保留。
+- 验证证据（均为本次执行，日志目录 `build/verification/r11-review/`）：
+  - MSVC 双后端具名测试目标、canonical `duct_editor` 和 Application 测试构建通过。
+    Editor 的 runtime DLL 扫描仍有既有 `HvsiFileTrust.dll` / `PdmUtilities.dll` 警告，构建 exit 0。
+  - CPU：终止通知 / D3D12 分类 22/22，Application render-path lifecycle 51/51，共 73 个。
+  - GPU：D3D12 21 + Vulkan 27，共 48 个具名回归最终通过，无 skip。最终组首跑 47/48，
+    唯一失败为新夹具未给 D3D12 清屏 attachment 提供 optimized clear metadata；补齐后
+    双后端排空用例 2/2 重跑通过。该 metadata 只进入测试，没有放宽 Required validation。
+    更早的填充用例捕获 Transfer-only native 用途缺陷，修复后填充与原有四种像素读回均通过。
+  - 引擎级定向 ASan 对照：只恢复借用引用时，真实 `SubmitAndPresent` 在
+    `CommitActiveLayouts` 前构造 span 触发 `heap-use-after-free`；日志同时指出
+    `FinishSubmittedFrame` 的 owner 释放栈。恢复值副本后，单/四目标提交、拒绝后恢复、
+    软件终止排空、填充读回和 barrier delta 共 6/6 通过。不是独立模型或全引擎 ASan 认证。
+    复用已有 ASan 树，结束后将 `DUCT_ENABLE_GPU_TESTS` 恢复为开工时的 OFF。
+  - `check_error_policy`、include boundaries、clang-format 22.1.4（23 个 C++ 文件）、
+    `git diff --check` 通过。最后格式调整仅改变空白，已核对非空白内容不变。
+  - `verification_results.txt` 保存具名命令与日志索引；`asan-reference-test/` 是预期失败
+    的真实反例，`asan-value-test/` 是修复后的通过证据。ASan 首次直接 CTest 缺 runtime DLL，
+    改经 `with_msvc_env.ps1` 后完成执行，不将启动失败算作 UAF 证据。
+- 摩擦/缺口：软件失败在共享生产通知边界注入；未强制移除真实设备，B6 原生失效认证仍未完成。
+  Linux 和人工 UI 验收未运行。本轮为执行者自查；不声称独立审查或用户已验收。
 
 ```text
 R00.1 | 已验收 | HEAD 85426b2b / 本文件 §7.1

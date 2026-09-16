@@ -556,10 +556,9 @@ auto FrameExecutor::Submit(rhi::CommandList& cmdList, std::span<const VkSemaphor
 }
 
 auto FrameExecutor::ValidateCallbacks() const -> Result<void> {
-    if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.recordDeviceLost ||
-        !callbacks_.recordVkFailure || !callbacks_.flushRetirementBucket ||
-        !callbacks_.flushAllRetiredObjects || !callbacks_.resizeRetirementBuckets ||
-        !callbacks_.commitTextureLayout) {
+    if (!callbacks_.isDeviceLost || !callbacks_.deviceLostMessage || !callbacks_.recordVkFailure ||
+        !callbacks_.flushRetirementBucket || !callbacks_.flushAllRetiredObjects ||
+        !callbacks_.resizeRetirementBuckets || !callbacks_.commitTextureLayout) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VulkanFrameExecutor::Init: missing required callback",
                                  duct::ErrorSubsystem::Rendering);
@@ -710,10 +709,6 @@ void FrameExecutor::AdvanceFrameSlot() noexcept {
 
 void FrameExecutor::RecordVkFailure(const char* operation, VkResult result) {
     callbacks_.recordVkFailure(operation, result);
-}
-
-void FrameExecutor::RecordDeviceLost(std::string message) {
-    callbacks_.recordDeviceLost(std::move(message));
 }
 
 auto FrameExecutor::DeviceLostMessage(const char* operation) const -> std::string {

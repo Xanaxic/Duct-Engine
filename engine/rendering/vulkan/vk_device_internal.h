@@ -124,7 +124,7 @@ struct Device::Impl {
     CopyService copyService_;
     std::unique_ptr<PresentationOwner> presentationOwner_;
 
-    void RecordDeviceLost(std::string message);
+    void RecordTrackingFailure(std::string message);
     void RecordVkFailure(const char* operation, VkResult result);
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
 };

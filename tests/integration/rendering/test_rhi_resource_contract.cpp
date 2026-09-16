@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -127,6 +128,67 @@ class RhiResourceContract : public testing::Test {
     std::vector<TextureHandle> textures_;
     std::vector<SamplerHandle> samplers_;
 };
+
+TEST_F(RhiResourceContract, TrackingFailureDrainPrecedesObserverCleanupAfterRealSubmission) {
+    auto texture = device_->CreateTexture({.width = 64,
+                                           .height = 64,
+                                           .format = Format::R8G8B8A8_UNorm,
+                                           .usage = TextureUsage::ColorAttachment,
+                                           .optimizedClearValue = TextureOptimizedClearValue{}});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    RenderingInfo rendering;
+    rendering.colorAttachment.format = Format::R8G8B8A8_UNorm;
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = texture.Unwrap()};
+    rendering.colorAttachment.loadOp = LoadOp::Clear;
+    rendering.colorAttachment.storeOp = StoreOp::Store;
+    rendering.colorAttachment.finalState = ResourceState::ColorAttachment;
+    rendering.renderWidth = 64;
+    rendering.renderHeight = 64;
+    auto began = commands->BeginRendering(rendering);
+    ASSERT_TRUE(began.IsOk()) << began.GetError().Message();
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                        .presentationTarget = target_};
+    rendering.colorAttachment.finalState = ResourceState::Present;
+    auto targetInfo = device_->GetPresentationTargetInfo(target_);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+    rendering.colorAttachment.format = targetInfo.Unwrap().colorFormat;
+    began = commands->BeginRendering(rendering);
+    ASSERT_TRUE(began.IsOk()) << began.GetError().Message();
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+    batch_.reset();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    ASSERT_TRUE(std::holds_alternative<SubmittedPresentationBatch>(submitted.Unwrap()));
+    const auto progress = device_->GetLastSubmittedGpuProgress();
+    ASSERT_TRUE(progress.IsValid());
+    ASSERT_FALSE(device_->IsDeviceLost());
+
+    // Inject a tracking failure at the shared production notification boundary, while the
+    // actual device remains healthy. The backend drain uses the real native queue here.
+    DeviceLostObserverRegistry terminal;
+    std::string events = "submit;";
+    auto observer = terminal.Register([&](const DeviceLostInfo&) {
+        EXPECT_TRUE(device_->IsGpuProgressRetired(progress));
+        device_->DestroyTexture(texture.Unwrap());
+        textures_.clear();
+        events += "release;";
+    });
+    ASSERT_TRUE(observer.IsOk());
+    terminal.NotifyAfterGpuDrain({.message = "submitted work lost tracking"}, [&]() {
+        EXPECT_FALSE(terminal.HasDeviceLost());
+        device_->WaitIdle();
+        EXPECT_FALSE(device_->IsDeviceLost());
+        events += "drain;";
+        return duct::Result<void>::Ok();
+    });
+    EXPECT_EQ(events, "submit;drain;release;");
+}
 
 TEST_F(RhiResourceContract, RejectsUnknownBufferUsageAndMemoryDomain) {
     BufferDesc desc{.size = 256, .usage = static_cast<BufferUsage>(1U << 31)};
@@ -287,6 +349,57 @@ TEST_F(RhiResourceContract, TextureBarrierRejectsPartialRange) {
 }
 
 #if !defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, SingleTextureUploadPreservesPaddedRows) {
+    constexpr std::uint32_t kWidth = 17;
+    constexpr std::uint32_t kHeight = 3;
+    constexpr std::uint32_t kRowPixels = 32;
+    constexpr std::uint32_t kImageRows = 5;
+    constexpr std::size_t kPixelBytes = 4;
+    constexpr std::size_t kOffset = 16;
+    std::vector<std::byte> expected(kWidth * kHeight * kPixelBytes);
+    std::vector<std::byte> padded(kOffset + kRowPixels * kImageRows * kPixelBytes, std::byte{0xCD});
+    for (std::size_t y = 0; y < kHeight; ++y) {
+        for (std::size_t x = 0; x < kWidth * kPixelBytes; ++x) {
+            const auto value = std::byte((y * 83 + x) & 0xFF);
+            expected[y * kWidth * kPixelBytes + x] = value;
+            padded[kOffset + y * kRowPixels * kPixelBytes + x] = value;
+        }
+    }
+    for (auto extraUsage : {TextureUsage::None, TextureUsage::Sampled}) {
+        auto texture = device_->CreateTexture(
+            {.width = kWidth,
+             .height = kHeight,
+             .format = Format::R8G8B8A8_UNorm,
+             .usage = TextureUsage::TransferSrc | TextureUsage::TransferDst | extraUsage});
+        ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+        textures_.push_back(texture.Unwrap());
+        const auto upload = Buffer({.size = padded.size(),
+                                    .usage = BufferUsage::TransferSrc,
+                                    .memoryUsage = MemoryUsage::CpuToGpu});
+        ASSERT_TRUE(device_->WriteBuffer(upload, 0, padded).IsOk());
+        BufferTextureCopyRegion region;
+        region.bufferOffset = kOffset;
+        region.bufferRowLength = kRowPixels;
+        region.bufferImageHeight = kImageRows;
+        region.width = kWidth;
+        region.height = kHeight;
+        region.depth = 1;
+        auto copied = device_->CopyBufferToTexture(upload, texture.Unwrap(), region);
+        ASSERT_TRUE(copied.IsOk()) << copied.GetError().Message();
+
+        const auto readback = Buffer({.size = expected.size(),
+                                      .usage = BufferUsage::TransferDst,
+                                      .memoryUsage = MemoryUsage::GpuToCpu});
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        ASSERT_TRUE(device_->CopyTextureToBuffer(texture.Unwrap(), readback, region).IsOk());
+        std::vector<std::byte> actual(expected.size());
+        ASSERT_TRUE(device_->ReadBuffer(readback, 0, actual).IsOk());
+        EXPECT_EQ(actual, expected);
+    }
+}
+
 TEST_F(RhiResourceContract, RejectedBarrierBatchKeepsPendingTextureLayoutsUnchanged) {
     const TextureDesc desc{.width = 8,
                            .height = 8,
@@ -310,6 +423,11 @@ TEST_F(RhiResourceContract, RejectedBarrierBatchKeepsPendingTextureLayoutsUnchan
                                         .texture = destination.Unwrap()},
                             .after = ResourceState::CopyDst}};
     ASSERT_TRUE(commands->TransitionResources(initial).IsOk());
+    // A later batch must see frame history first, then its own most recent transition.
+    const std::array roundTrip{
+        ResourceBarrierDesc{.texture = sourceTarget, .after = ResourceState::CopyDst},
+        ResourceBarrierDesc{.texture = sourceTarget, .after = ResourceState::CopySrc}};
+    ASSERT_TRUE(commands->TransitionResources(roundTrip).IsOk());
     const std::array barriers{ResourceBarrierDesc{.texture = sourceTarget,
                                                   .before = ResourceState::CopySrc,
                                                   .after = ResourceState::CopyDst},

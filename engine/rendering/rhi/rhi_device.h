@@ -78,10 +78,10 @@ class Device {
     [[nodiscard]] virtual auto GetFeatureProfile() const noexcept -> const FeatureProfile& = 0;
     [[nodiscard]] virtual auto GetValidationDiagnostics() const noexcept
         -> ValidationDiagnosticsHandle = 0;
-    // Backend-owned device-loss fact. True means GPU completion can no longer be proven and
-    // retirement owners must abandon this generation. Distinct from
-    // FrameLifecycleState::DeviceLost, which only ends CPU frame tracking and does not by itself
-    // skip waiting on a still-healthy GPU.
+    // Backend-owned terminal state: confirmed native loss, or software tracking failure after
+    // draining submitted GPU work. Either permits retirement owners to abandon this generation
+    // without another wait. Publication and observer notification both require that guarantee.
+    // FrameLifecycleState::DeviceLost alone only ends CPU tracking and provides no such proof.
     [[nodiscard]] virtual bool IsDeviceLost() const noexcept = 0;
     [[nodiscard]] virtual auto RegisterDeviceLostObserver(DeviceLostObserverCallback callback)
         -> Result<DeviceLostObserverId> = 0;

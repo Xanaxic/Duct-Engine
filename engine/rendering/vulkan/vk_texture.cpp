@@ -178,6 +178,24 @@ auto Texture::operator=(Texture&& other) noexcept -> Texture& {
     return *this;
 }
 
+// Transfer-only images cannot have views. Both committed and placed textures follow the same
+// usage contract; sampled and attachment images keep their full-subresource view.
+static auto CreateTextureView(VkDevice device, VkImage image, const TextureDesc& desc,
+                              VkFormat format) -> Result<VkImageView> {
+    const auto viewUsage = TextureUsage::Sampled | TextureUsage::ColorAttachment |
+                           TextureUsage::DepthStencilAttachment;
+    if (!HasAnyFlag(desc.usage, viewUsage)) {
+        return Result<VkImageView>::Ok(VK_NULL_HANDLE);
+    }
+    DUCT_TRY_ASSIGN(auto info, MakeImageViewCreateInfo(image, desc, format));
+    VkImageView view = VK_NULL_HANDLE;
+    const VkResult result = vkCreateImageView(device, &info, nullptr, &view);
+    if (result != VK_SUCCESS) {
+        return Result<VkImageView>::Err(MakeVkError("vkCreateImageView", result));
+    }
+    return Result<VkImageView>::Ok(view);
+}
+
 // ── Create ───────────────────────────────────────────────────────
 
 auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
@@ -214,30 +232,22 @@ auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc
         return Result<Texture>::Err(std::move(bindResult).TakeError());
     }
 
-    auto viewInfoResult = MakeImageViewCreateInfo(image, desc, vkFormat);
-    if (viewInfoResult.IsErr()) {
+    auto viewResult = CreateTextureView(device, image, desc, vkFormat);
+    if (viewResult.IsErr()) {
         allocator.Release(allocation);
         vkDestroyImage(device, image, nullptr);
-        return Result<Texture>::Err(std::move(viewInfoResult).TakeError());
+        return Result<Texture>::Err(std::move(viewResult).TakeError());
     }
-    VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
-
-    VkImageView imageView = VK_NULL_HANDLE;
-    {
-        const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
-        if (viewResult != VK_SUCCESS) {
-            allocator.Release(allocation);
-            vkDestroyImage(device, image, nullptr);
-            return Result<Texture>::Err(MakeVkError("vkCreateImageView", viewResult));
-        }
-    }
+    const VkImageView imageView = viewResult.Unwrap();
 
     // 9. Debug naming (best-effort, failures must not affect result)
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
                            desc.debugName);
-        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
-                           reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
+        if (imageView != VK_NULL_HANDLE) {
+            SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
+                               reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
+        }
     }
 
     DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Texture created: %ux%u, format=%u, name=%s",
@@ -265,25 +275,20 @@ auto Texture::CreatePlaced(GpuAllocator& allocator, VkDevice device,
     }
     VkImage image = imageResult.Unwrap();
 
-    auto viewInfoResult = MakeImageViewCreateInfo(image, desc, vkFormat);
-    if (viewInfoResult.IsErr()) {
+    auto viewResult = CreateTextureView(device, image, desc, vkFormat);
+    if (viewResult.IsErr()) {
         vkDestroyImage(device, image, nullptr);
-        return Result<Texture>::Err(std::move(viewInfoResult).TakeError());
+        return Result<Texture>::Err(std::move(viewResult).TakeError());
     }
-    VkImageViewCreateInfo viewInfo = std::move(viewInfoResult).Unwrap();
-
-    VkImageView imageView = VK_NULL_HANDLE;
-    const VkResult viewResult = vkCreateImageView(device, &viewInfo, nullptr, &imageView);
-    if (viewResult != VK_SUCCESS) {
-        vkDestroyImage(device, image, nullptr);
-        return Result<Texture>::Err(MakeVkError("vkCreateImageView", viewResult));
-    }
+    const VkImageView imageView = viewResult.Unwrap();
 
     if (desc.debugName) {
         SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE, reinterpret_cast<std::uint64_t>(image),
                            desc.debugName);
-        SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
-                           reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
+        if (imageView != VK_NULL_HANDLE) {
+            SetDebugObjectName(device, VK_OBJECT_TYPE_IMAGE_VIEW,
+                               reinterpret_cast<std::uint64_t>(imageView), desc.debugName);
+        }
     }
 
     return Result<Texture>::Ok(Texture(device, &allocator, image, GpuAllocation{}, imageView,

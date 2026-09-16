@@ -265,19 +265,28 @@ TEST(D3D12DeviceLost, CloseDeviceRemovedSkipsRecoveryAndMarksDeviceLost) {
     EXPECT_TRUE(tracker.IsDeviceLost());
 }
 
-TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailurePoisonsDevice) {
+TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailureDrainsBeforeNotifying) {
     DeviceLostTracker tracker;
     std::string notification;
-    auto observer = tracker.Register(
-        [&notification](const DeviceLostInfo& info) { notification = info.message; });
+    bool drained = false;
+    auto observer = tracker.Register([&](const DeviceLostInfo& info) {
+        EXPECT_TRUE(drained);
+        notification = info.message;
+    });
     ASSERT_TRUE(observer.IsOk()) << observer.GetError().Message();
 
     auto error = RecordSubmittedFenceSignalFailure(
-        tracker, duct::Error(ErrorCode::BackendFailure,
-                             "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)",
-                             duct::ErrorSubsystem::Rendering,
-                             duct::NativeErrorCode{.domain = duct::NativeErrorDomain::HResult,
-                                                   .value = E_FAIL}));
+        tracker,
+        duct::Error(
+            ErrorCode::BackendFailure,
+            "ID3D12CommandQueue::Signal(frame) failed (HRESULT=0x80004005)",
+            duct::ErrorSubsystem::Rendering,
+            duct::NativeErrorCode{.domain = duct::NativeErrorDomain::HResult, .value = E_FAIL}),
+        [&]() {
+            EXPECT_FALSE(tracker.IsDeviceLost());
+            drained = true;
+            return duct::Result<void>::Ok();
+        });
 
     EXPECT_EQ(error.Code(), ErrorCode::DeviceLost);
     EXPECT_NE(error.Message().find("frame lifetime cannot be tracked safely"),

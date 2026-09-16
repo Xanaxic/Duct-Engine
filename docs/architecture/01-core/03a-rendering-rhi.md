@@ -105,8 +105,12 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 > 继续显式拒绝。Vulkan 对同一目标 texture 每批只做一次进入 transfer layout 和一次恢复，只有整批成功
 > 后才提交 tracked layout。
 > D3D12 单次 buffer/texture copy 与 Vulkan 单次 texture upload 复用该协议；Vulkan 单次
-> texture upload 仍要求紧密行布局。Vulkan 单次 buffer copy 允许同 buffer 不重叠拷贝，
+> texture upload 与 batch 均接受合法的 `bufferRowLength` / `bufferImageHeight` 填充布局，
+> 保留调用方 staging 的实际跨度。Vulkan 单次 buffer copy 允许同 buffer 不重叠拷贝，
 > 与批量入口的冲突合同不同，保留其独立入口。
+> Vulkan 仅为 sampled / attachment 用途创建 image view；Transfer-only image 无 view。
+> blocking texture upload 完成后，Sampled 纹理进入 ShaderRead 布局，其余进入 General，
+> tracked layout 与 native barrier 使用同一份准备结果；readback 仍恢复进入时的布局。
 
 > 现代化边界（2026-06-02）：本文保留 L2a 的 RHI/Frame Graph 总览，但 descriptor/bindless、pipeline
 > cache、GPU memory、frame-resource sync 的细化合约分别以 `03e-descriptor-bindless.md`、
@@ -313,6 +317,15 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - `Device` 暴露 backend-neutral device-lost seam：`IsDeviceLost()`、
       `RegisterDeviceLostObserver(callback)`、`UnregisterDeviceLostObserver(id)`。观察者按注册顺序
       snapshot 通知，每个 observer 只通知一次；lost 后注册会立即收到保存的 `DeviceLostInfo`。
+      `IsDeviceLost()` 表示后端已终止该设备代：可以是真实 native loss，也可以是排空已提交
+      GPU 工作后的软件跟踪失败。设置标志和通知观察者都必须晚于该完成证明，因为观察者、
+      residency 回滚和 render-path Shutdown 可以立即释放 GPU 对象并跳过额外等待。
+      双后端的软件失败统一经 `DeviceLostObserverRegistry::NotifyAfterGpuDrain`：Vulkan 调
+      `vkDeviceWaitIdle`，D3D12 重新 signal/wait 队列 fence，不依赖已损坏的提交跟踪记录。
+      native loss 直接通知；排空期间确认 native loss 则保留该原生原因。若既不能排空也未确认
+      native loss，进入 Fatal，不能发布允许清理的终态后继续销毁可能仍被 GPU 使用的对象。
+      此等待只发生在异常终止边界，不进入正常逐帧路径；CPU FrameLifecycle 的终止仍不构成
+      GPU 完成证明。
     - Vulkan backend 在 acquire/present/submit/fence reset/wait 等 Vulkan 失败路径记录
       `VK_ERROR_DEVICE_LOST` 并通过该 seam 通知；D3D12 backend-private
       `rhi::d3d12::DeviceLostTracker` 可将 D3D12/DXGI device-removed HRESULT 和

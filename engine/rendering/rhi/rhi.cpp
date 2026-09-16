@@ -246,6 +246,25 @@ void DeviceLostObserverRegistry::Unregister(DeviceLostObserverId id) noexcept {
     observers_.erase(removeIt, observers_.end());
 }
 
+void DeviceLostObserverRegistry::NotifyAfterGpuDrain(
+    const DeviceLostInfo& info, const std::function<Result<void>()>& drainSubmittedWork) {
+    if (deviceLost_) {
+        return;
+    }
+    auto drained = drainSubmittedWork();
+    if (deviceLost_) {
+        return;
+    }
+    if (drained.IsErr()) {
+        // Continuing cleanup would destroy objects still referenced by a healthy GPU. The
+        // backend must report native loss during the drain if completion is no longer possible.
+        Fatal("RHI", Error(info.error, info.message, ErrorSubsystem::Rendering)
+                         .WithRelated(std::move(drained).TakeError())
+                         .WithContext("cannot safely release untrackable GPU work"));
+    }
+    NotifyOnce(info);
+}
+
 void DeviceLostObserverRegistry::NotifyOnce(const DeviceLostInfo& info) {
     if (!deviceLost_) {
         deviceLostInfo_ = info;

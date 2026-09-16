@@ -5,6 +5,54 @@
 
 namespace {
 
+TEST(RhiDeviceLost, TrackingFailureDrainsBeforePublishingOrReleasingResources) {
+    duct::rhi::DeviceLostObserverRegistry registry;
+    std::string events = "submit;";
+    auto observer = registry.Register([&](const duct::rhi::DeviceLostInfo&) {
+        EXPECT_TRUE(registry.HasDeviceLost());
+        events += "release;";
+    });
+    ASSERT_TRUE(observer.IsOk());
+    const auto drain = [&]() {
+        EXPECT_FALSE(registry.HasDeviceLost());
+        events += "drain;";
+        return duct::Result<void>::Ok();
+    };
+    registry.NotifyAfterGpuDrain({.message = "submitted layouts could not be tracked"}, drain);
+    registry.NotifyAfterGpuDrain({.message = "repeated termination"}, drain);
+    EXPECT_EQ(events, "submit;drain;release;");
+}
+
+TEST(RhiDeviceLost, NativeLossDuringDrainPreservesNativeFailureAndNotifiesOnce) {
+    duct::rhi::DeviceLostObserverRegistry registry;
+    int notifications = 0;
+    auto observer = registry.Register([&](const duct::rhi::DeviceLostInfo&) { ++notifications; });
+    ASSERT_TRUE(observer.IsOk());
+    registry.NotifyAfterGpuDrain({.message = "tracking failed"}, [&]() {
+        registry.NotifyOnce({.message = "native device removed during drain"});
+        return duct::Result<void>::Err(duct::ErrorCode::DeviceLost, "native wait failed",
+                                       duct::ErrorSubsystem::Rendering);
+    });
+    EXPECT_EQ(notifications, 1);
+    EXPECT_EQ(registry.GetDeviceLostInfo().message, "native device removed during drain");
+    registry.NotifyAfterGpuDrain({.message = "another failure"}, []() {
+        ADD_FAILURE() << "known native loss must not wait again";
+        return duct::Result<void>::Ok();
+    });
+}
+
+TEST(RhiDeviceLost, FailedDrainWithoutNativeLossCannotPublishSafeCleanup) {
+    EXPECT_DEATH(
+        {
+            duct::rhi::DeviceLostObserverRegistry registry;
+            registry.NotifyAfterGpuDrain({.message = "tracking failed"}, []() {
+                return duct::Result<void>::Err(duct::ErrorCode::BackendFailure, "drain failed",
+                                               duct::ErrorSubsystem::Rendering);
+            });
+        },
+        "cannot safely release untrackable GPU work");
+}
+
 TEST(RhiDeviceLost, EmptyObserverIsRejected) {
     duct::rhi::DeviceLostObserverRegistry registry;
 

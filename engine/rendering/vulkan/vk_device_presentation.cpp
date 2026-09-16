@@ -94,14 +94,14 @@ auto Device::BeginPresentationBatch(std::span<const PresentationTargetRequest> r
 
     auto frame = impl_->frameExecutor_.ActivatePreparedFrame();
     if (frame.IsErr()) {
-        impl_->RecordDeviceLost(
+        impl_->RecordTrackingFailure(
             "Vulkan acquired presentation images but failed to activate the device frame");
         return Result<BeginPresentationBatchOutcome>::Err(std::move(frame).TakeError());
     }
     auto batchSerial = impl_->presentationOwner_->ActivatePreparedBatch(
         std::move(acquisition.acquiredTargets), std::move(acquisition.acquiredPresentFenceIndices));
     if (batchSerial.IsErr()) {
-        impl_->RecordDeviceLost(
+        impl_->RecordTrackingFailure(
             "Vulkan activated a frame but failed to retain presentation batch ownership");
         return Result<BeginPresentationBatchOutcome>::Err(std::move(batchSerial).TakeError());
     }
@@ -210,7 +210,8 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
                                           ErrorSubsystem::Rendering));
     }
 
-    const auto& pendingPresentationLayouts = vulkanCommandList.GetPendingPresentationLayouts();
+    // Successful submission destroys the command list before these layouts are committed.
+    const auto pendingPresentationLayouts = vulkanCommandList.GetPendingPresentationLayouts();
     auto layoutValidation =
         impl_->presentationOwner_->ValidateActiveFinalLayouts(pendingPresentationLayouts);
     if (layoutValidation.IsErr()) {
@@ -227,7 +228,7 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
         impl_->frameExecutor_.Submit(cmdList, sync.waitSemaphores, sync.signalSemaphores);
     if (submitted.IsErr()) {
         Error failure = std::move(submitted).TakeError();
-        impl_->RecordDeviceLost(
+        impl_->RecordTrackingFailure(
             "Vulkan queue submission failed after presentation images were acquired");
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Err(std::move(failure));
@@ -235,7 +236,7 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, rhi::CommandList& cmdLi
     const GpuProgressValue submittedProgress = submitted.Unwrap();
     auto finishUntrackable = [this](std::string message,
                                     Error cause) -> Result<SubmitPresentationBatchOutcome> {
-        impl_->RecordDeviceLost(message);
+        impl_->RecordTrackingFailure(message);
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Ok(UntrackableSubmission(
             Error(ErrorCode::DeviceLost, std::move(message), ErrorSubsystem::Rendering)

@@ -154,7 +154,7 @@ auto PresentationOwner::Create(PresentationOwnerCreateInfo info)
     -> Result<std::unique_ptr<PresentationOwner>> {
     if (info.instance == VK_NULL_HANDLE || info.physicalDevice == VK_NULL_HANDLE ||
         info.device == VK_NULL_HANDLE || info.presentQueue == VK_NULL_HANDLE ||
-        info.maxFramesInFlight == 0 || !info.callbacks.recordDeviceLost ||
+        info.maxFramesInFlight == 0 || !info.callbacks.recordTrackingFailure ||
         !info.callbacks.recordVkFailure) {
         return Result<std::unique_ptr<PresentationOwner>>::Err(
             ErrorCode::InvalidData,
@@ -876,7 +876,7 @@ auto PresentationOwner::AcquirePreparedBatch(std::span<const PresentationTargetR
                 status.disposition == detail::AcquireDisposition::AcquiredSuboptimal;
             auto info = GetTargetInfo(request.target);
             if (info.IsErr()) {
-                callbacks_.recordDeviceLost(
+                callbacks_.recordTrackingFailure(
                     "Vulkan acquired an image but could not resolve target information");
                 return Result<AcquiredPresentationBatch>::Err(std::move(info).TakeError());
             }
@@ -888,7 +888,7 @@ auto PresentationOwner::AcquirePreparedBatch(std::span<const PresentationTargetR
             if (presentFenceEnabled_) {
                 const auto selected = preselectedPresentFences.find(request.target);
                 if (selected == preselectedPresentFences.end()) {
-                    callbacks_.recordDeviceLost(
+                    callbacks_.recordTrackingFailure(
                         "Vulkan acquired an image without a presentation fence reservation");
                     return Result<AcquiredPresentationBatch>::Err(
                         ErrorCode::InvalidState,
@@ -920,7 +920,7 @@ auto PresentationOwner::AcquirePreparedBatch(std::span<const PresentationTargetR
             });
             break;
         case detail::AcquireDisposition::DeviceLost:
-            callbacks_.recordDeviceLost("vkAcquireNextImageKHR reported VK_ERROR_DEVICE_LOST");
+            callbacks_.recordVkFailure("vkAcquireNextImageKHR", nativeResult);
             return Result<AcquiredPresentationBatch>::Err(
                 MakeVkError("vkAcquireNextImageKHR", nativeResult));
         case detail::AcquireDisposition::Failed:
@@ -1179,7 +1179,7 @@ auto PresentationOwner::PresentActiveTargets(GpuProgressValue submittedProgress)
     presentInfo.pResults = targetResults.data();
     const VkResult overallResult = vkQueuePresentKHR(presentQueue_, &presentInfo);
     if (overallResult == VK_ERROR_DEVICE_LOST) {
-        callbacks_.recordDeviceLost("vkQueuePresentKHR reported VK_ERROR_DEVICE_LOST");
+        callbacks_.recordVkFailure("vkQueuePresentKHR", overallResult);
         return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
             MakeVkError("vkQueuePresentKHR", overallResult));
     }
@@ -1242,7 +1242,7 @@ auto PresentationOwner::PresentActiveTargets(GpuProgressValue submittedProgress)
             });
             break;
         case detail::PresentDisposition::DeviceLost:
-            callbacks_.recordDeviceLost("Vulkan target present reported device lost");
+            callbacks_.recordVkFailure("vkQueuePresentKHR(target)", effectiveResult);
             return Result<std::vector<PresentationTargetSubmitOutcome>>::Err(
                 MakeVkError("vkQueuePresentKHR(target)", effectiveResult));
         case detail::PresentDisposition::Failed:

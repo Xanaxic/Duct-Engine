@@ -189,11 +189,13 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
 
     auto finishUntrackable = [this](std::string message,
                                     Error&& cause) -> Result<SubmitPresentationBatchOutcome> {
+        auto failure = MakeUntrackableSubmissionError(
+            impl_->deviceLostTracker_, std::move(message), std::move(cause),
+            [this]() { return impl_->frameExecutor_.WaitForGpu(); });
         impl_->EndFrameAfterFailure();
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Ok(
-            UntrackableSubmission(MakeUntrackableSubmissionError(
-                impl_->deviceLostTracker_, std::move(message), std::move(cause))));
+            UntrackableSubmission(std::move(failure)));
     };
 
     auto closeResult = impl_->frameExecutor_.CloseCurrentCommandList();
@@ -220,11 +222,13 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     auto signalResult =
         impl_->SignalFence("ID3D12CommandQueue::Signal(frame and presentation completion)");
     if (signalResult.IsErr()) {
+        auto failure = RecordSubmittedFenceSignalFailure(
+            impl_->deviceLostTracker_, std::move(signalResult).TakeError(),
+            [this]() { return impl_->frameExecutor_.WaitForGpu(); });
         impl_->EndFrameAfterFailure();
         impl_->presentationOwner_->ClearActiveBatch();
         return Result<SubmitPresentationBatchOutcome>::Ok(
-            UntrackableSubmission(RecordSubmittedFenceSignalFailure(
-                impl_->deviceLostTracker_, std::move(signalResult).TakeError())));
+            UntrackableSubmission(std::move(failure)));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
     const GpuProgressValue submittedProgress{submittedFence};
@@ -294,21 +298,10 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
 
     auto markResult = impl_->frameExecutor_.MarkCurrentFrameSubmitted(submittedFence);
     if (markResult.IsErr()) {
-        auto error = std::move(markResult)
-                         .TakeError()
-                         .WithContext("tracking the submitted D3D12 frame slot");
-        auto waitResult = impl_->WaitForFenceValue(
-            submittedFence, "ID3D12Fence::SetEventOnCompletion(untracked submitted frame)");
-        if (waitResult.IsErr()) {
-            error = std::move(error).WithRelated(
-                std::move(waitResult)
-                    .TakeError()
-                    .WithContext("waiting for the untracked submitted D3D12 frame"));
-        } else {
-            impl_->frameExecutor_.MarkCompletedProgress(submittedProgress);
-            impl_->ReleaseRetired();
-        }
-        return finishUntrackable("D3D12 submitted frame slot tracking failed", std::move(error));
+        return finishUntrackable("D3D12 submitted frame slot tracking failed",
+                                 std::move(markResult)
+                                     .TakeError()
+                                     .WithContext("tracking the submitted D3D12 frame slot"));
     }
     d3d12CommandList->MarkSubmitted();
 
@@ -320,7 +313,8 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
             UntrackableSubmission(MakeUntrackableSubmissionError(
                 impl_->deviceLostTracker_,
                 "D3D12 submitted batch produced an invalid target outcome set",
-                std::move(submitted).TakeError())));
+                std::move(submitted).TakeError(),
+                [this]() { return impl_->frameExecutor_.WaitForGpu(); })));
     }
     return Result<SubmitPresentationBatchOutcome>::Ok(std::move(submitted).Unwrap());
 }

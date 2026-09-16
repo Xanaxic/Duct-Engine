@@ -450,8 +450,8 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     // or unsupported barrier later in the batch must leave the command list unchanged.
     std::vector<NativeBarrier> prepared;
     prepared.reserve(barriers.size());
-    auto textureLayouts = pendingTextureLayouts_;
-    auto presentationLayouts = pendingPresentationLayouts_;
+    decltype(pendingTextureLayouts_) textureLayouts;
+    decltype(pendingPresentationLayouts_) presentationLayouts;
     for (const auto& barrier : barriers) {
         if (barrier.kind == ResourceBarrierKind::Aliasing) {
             DUCT_TRY_ASSIGN(auto native, PrepareAliasingBarrier(barrier.aliasing));
@@ -501,8 +501,11 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             }
             const auto binding = bindingResult.Unwrap();
             VkImageLayout oldLayout = binding.layout;
-            if (auto pending = FindLatestPendingPresentationLayout(presentationLayouts, target);
-                pending.has_value()) {
+            auto pending = FindLatestPendingPresentationLayout(presentationLayouts, target);
+            if (!pending.has_value()) {
+                pending = FindLatestPendingPresentationLayout(pendingPresentationLayouts_, target);
+            }
+            if (pending.has_value()) {
                 oldLayout = *pending;
             }
             prepared.emplace_back(MakeImageBarrier2(
@@ -527,10 +530,12 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         }
 
         VkImageLayout oldLayout = requestedOldLayout;
-        if (auto submittedPendingLayout =
-                detail::FindLatestPendingTextureLayout(textureLayouts, textureHandle);
-            submittedPendingLayout.has_value()) {
-            oldLayout = *submittedPendingLayout;
+        auto pending = detail::FindLatestPendingTextureLayout(textureLayouts, textureHandle);
+        if (!pending.has_value()) {
+            pending = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+        }
+        if (pending.has_value()) {
+            oldLayout = *pending;
         } else {
             auto layoutResult = device_.GetTextureLayout(textureHandle);
             if (layoutResult.IsErr()) {
@@ -550,6 +555,19 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                                                     VK_REMAINING_ARRAY_LAYERS)));
         textureLayouts.push_back({textureHandle, newLayout});
     }
+    // Allocate before recording: publication must not fail after native commands were appended.
+    // Grow geometrically so many small batches do not reallocate the entire frame each time.
+    if (pendingTextureLayouts_.size() + textureLayouts.size() > pendingTextureLayouts_.capacity()) {
+        pendingTextureLayouts_.reserve(
+            std::max(pendingTextureLayouts_.capacity() * 2,
+                     pendingTextureLayouts_.size() + textureLayouts.size()));
+    }
+    if (pendingPresentationLayouts_.size() + presentationLayouts.size() >
+        pendingPresentationLayouts_.capacity()) {
+        pendingPresentationLayouts_.reserve(
+            std::max(pendingPresentationLayouts_.capacity() * 2,
+                     pendingPresentationLayouts_.size() + presentationLayouts.size()));
+    }
     // Preserve ordering: an alias barrier must precede the after-resource's transition.
     for (const auto& native : prepared) {
         std::visit(
@@ -568,8 +586,10 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             },
             native);
     }
-    pendingTextureLayouts_ = std::move(textureLayouts);
-    pendingPresentationLayouts_ = std::move(presentationLayouts);
+    pendingTextureLayouts_.insert(pendingTextureLayouts_.end(), textureLayouts.begin(),
+                                  textureLayouts.end());
+    pendingPresentationLayouts_.insert(pendingPresentationLayouts_.end(),
+                                       presentationLayouts.begin(), presentationLayouts.end());
     return Result<void>::Ok();
 }
 

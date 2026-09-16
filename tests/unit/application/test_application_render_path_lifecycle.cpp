@@ -2128,34 +2128,3 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_TRUE(sawDeviceLostRecord);
     EXPECT_TRUE(sawFrameLifecycleLostRecord);
 }
-
-TEST(ApplicationShutdown, KnownLostDeviceDoesNotWaitIdle) {
-    duct::tests::rendering::MockDevice device;
-    device.NotifyDeviceLost();
-    const auto waitIdleBefore = device.GetWaitIdleCount();
-
-    duct::app::WaitIdleUnlessAlreadyLost(device);
-
-    EXPECT_EQ(device.GetWaitIdleCount(), waitIdleBefore);
-    EXPECT_TRUE(device.IsDeviceLost());
-}
-
-TEST(ApplicationShutdown, WaitIdleCanBeTheFirstDeviceLostObservation) {
-    duct::tests::rendering::MockDevice device;
-    device.SetWaitIdleReportsDeviceLost(true);
-    EXPECT_FALSE(device.IsDeviceLost());
-
-    duct::app::WaitIdleUnlessAlreadyLost(device);
-
-    EXPECT_EQ(device.GetWaitIdleCount(), 1U);
-    EXPECT_TRUE(device.IsDeviceLost());
-}
-
-TEST(ApplicationShutdown, HealthyDeviceStillWaitsIdle) {
-    duct::tests::rendering::MockDevice device;
-
-    duct::app::WaitIdleUnlessAlreadyLost(device);
-
-    EXPECT_EQ(device.GetWaitIdleCount(), 1U);
-    EXPECT_FALSE(device.IsDeviceLost());
-}

@@ -22,7 +22,7 @@ class Window;
 namespace duct::rhi::vulkan {
 
 struct PresentationOwnerCallbacks {
-    std::function<void(std::string)> recordDeviceLost;
+    std::function<void(std::string)> recordTrackingFailure;
     std::function<void(const char*, VkResult)> recordVkFailure;
 };
 

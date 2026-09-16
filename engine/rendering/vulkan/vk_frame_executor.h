@@ -27,7 +27,6 @@ struct AbortPresentationImage {
 struct FrameExecutorCallbacks {
     std::function<bool()> isDeviceLost;
     std::function<std::string(const char*)> deviceLostMessage;
-    std::function<void(std::string)> recordDeviceLost;
     std::function<void(const char*, VkResult)> recordVkFailure;
     std::function<void(std::uint32_t)> flushRetirementBucket;
     std::function<void()> flushAllRetiredObjects;
@@ -112,7 +111,6 @@ class FrameExecutor {
     void UpdateGpuIdleFromSubmittedFrames() noexcept;
     void AdvanceFrameSlot() noexcept;
     void RecordVkFailure(const char* operation, VkResult result);
-    void RecordDeviceLost(std::string message);
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
     [[nodiscard]] auto IsDeviceLost() const noexcept -> bool;
 

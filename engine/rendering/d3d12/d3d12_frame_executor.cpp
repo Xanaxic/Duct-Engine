@@ -602,7 +602,8 @@ auto FrameExecutor::SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
     auto signalResult = SignalFence("ID3D12CommandQueue::Signal(copy)");
     if (signalResult.IsErr()) {
         return Result<void>::Err(RecordSubmittedFenceSignalFailure(
-            *deviceLostTracker_, std::move(signalResult).TakeError()));
+            *deviceLostTracker_, std::move(signalResult).TakeError(),
+            [this]() { return WaitForGpu(); }));
     }
     const std::uint64_t submittedFence = signalResult.Unwrap();
     lastSubmittedGpuProgress_ = GpuProgressValue{submittedFence};

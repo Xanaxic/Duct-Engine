@@ -729,12 +729,6 @@ auto Application::operator=(Application&& other) noexcept -> Application& {
 
 Application::Application(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
-void WaitIdleUnlessAlreadyLost(rhi::Device& device) noexcept {
-    if (!device.IsDeviceLost()) {
-        device.WaitIdle();
-    }
-}
-
 Application::~Application() {
     if (!impl_)
         return;
@@ -743,10 +737,12 @@ Application::~Application() {
 
     // Shutdown order: reverse of init
     // 1. Wait for GPU work, then destroy resources that borrow the RHI device.
-    //    Skip the wait only when the backend has already reported lost. FrameLifecycle
+    //    A backend terminal guarantees native loss or completed GPU drain. FrameLifecycle
     //    DeviceLost is a CPU tracking terminal and does not prove the GPU is gone.
     if (impl_->rhiDevice_) {
-        WaitIdleUnlessAlreadyLost(*impl_->rhiDevice_);
+        if (!impl_->rhiDevice_->IsDeviceLost()) {
+            impl_->rhiDevice_->WaitIdle();
+        }
         auto context = impl_->BuildEngineContext();
         if (impl_->renderPathRuntime_) {
             impl_->renderPathRuntime_->Path().Shutdown(RenderPathShutdownContext{

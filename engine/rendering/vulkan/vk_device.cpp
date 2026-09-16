@@ -67,20 +67,31 @@ void Device::Impl::Destroy() noexcept {
     }
 }
 
-void Device::Impl::RecordDeviceLost(std::string message) {
+void Device::Impl::RecordTrackingFailure(std::string message) {
     if (deviceLostObservers_.HasDeviceLost()) {
         return;
     }
     DUCT_LOG_ERROR(log::Category{"Vulkan"}, "%s", message.c_str());
-    deviceLostObservers_.NotifyOnce(DeviceLostInfo{
-        .error = ErrorCode::DeviceLost,
-        .message = std::move(message),
-    });
+    deviceLostObservers_.NotifyAfterGpuDrain(
+        DeviceLostInfo{
+            .error = ErrorCode::DeviceLost,
+            .message = std::move(message),
+        },
+        [this]() -> Result<void> {
+            const VkResult result = vkDeviceWaitIdle(device_);
+            RecordVkFailure("vkDeviceWaitIdle(untrackable work)", result);
+            if (result != VK_SUCCESS) {
+                return Result<void>::Err(MakeVkError("vkDeviceWaitIdle(untrackable work)", result));
+            }
+            return Result<void>::Ok();
+        });
 }
 
 void Device::Impl::RecordVkFailure(const char* operation, VkResult result) {
-    if (result == VK_ERROR_DEVICE_LOST) {
-        RecordDeviceLost(BuildVkErrorMessage(operation, result));
+    if (result == VK_ERROR_DEVICE_LOST && !deviceLostObservers_.HasDeviceLost()) {
+        const std::string message = BuildVkErrorMessage(operation, result);
+        DUCT_LOG_ERROR(log::Category{"Vulkan"}, "%s", message.c_str());
+        deviceLostObservers_.NotifyOnce(DeviceLostInfo{.message = message});
     }
 }
 
@@ -544,8 +555,6 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
             .deviceLostMessage = [implRaw](const char* operation) -> std::string {
                 return implRaw->DeviceLostMessage(operation);
             },
-            .recordDeviceLost =
-                [implRaw](std::string message) { implRaw->RecordDeviceLost(std::move(message)); },
             .recordVkFailure =
                 [implRaw](const char* operation, VkResult result) {
                     implRaw->RecordVkFailure(operation, result);
@@ -580,8 +589,10 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .maxFramesInFlight = requestedFramesInFlight,
         .presentFenceEnabled = supportsPresentFences,
         .callbacks = PresentationOwnerCallbacks{
-            .recordDeviceLost =
-                [implRaw](std::string message) { implRaw->RecordDeviceLost(std::move(message)); },
+            .recordTrackingFailure =
+                [implRaw](std::string message) {
+                    implRaw->RecordTrackingFailure(std::move(message));
+                },
             .recordVkFailure =
                 [implRaw](const char* operation, VkResult result) {
                     implRaw->RecordVkFailure(operation, result);
