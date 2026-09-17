@@ -113,7 +113,7 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     const auto clear = duct::editor::ViewportController::BuildPreviewClearColor();
     EXPECT_NEAR(clear.r, 0.045F, 1.0e-6F);
     EXPECT_NEAR(clear.g, 0.048F, 1.0e-6F);
-    EXPECT_NEAR(clear.b, 0.052F, 1.0F);
+    EXPECT_NEAR(clear.b, 0.052F, 1.0e-6F);
     EXPECT_NEAR(clear.a, 1.0F, 1.0e-6F);
 }
 

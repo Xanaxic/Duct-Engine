@@ -147,7 +147,7 @@ TEST(SchemaEvolution, StoredNewerSchemaRejected) {
     EXPECT_NE(std::string(readRes.GetError().Message()).find("newer"), std::string::npos);
     // Rejected before any property was applied.
     EXPECT_EQ(restored.fieldA, 7);
-    EXPECT_EQ(restored.fieldB, 7.0f);
+    EXPECT_FLOAT_EQ(restored.fieldB, 7.0F);
     EXPECT_EQ(restored.fieldC_v2, 7);
     EXPECT_FALSE(reader.HasReadAllObjects());
 }

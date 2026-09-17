@@ -510,7 +510,7 @@ TEST(SceneWorld, RebuildIndicesDetectsDuplicateSceneEntityIds) {
 
     auto result = sceneWorld.RebuildIndices();
     ASSERT_TRUE(result.IsErr());
-    ASSERT_TRUE(result.GetError().Code() == ErrorCode::AlreadyExists);
+    ASSERT_EQ(result.GetError().Code(), ErrorCode::AlreadyExists);
     EXPECT_EQ(result.GetError().Message(), "Duplicate SceneEntityId in scene");
 }
 

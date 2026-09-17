@@ -59,6 +59,7 @@ duct_add_gtest(duct_test_widget
 
 
 def test_audit_build_graph_ignores_pytest_managed_fixtures(tmp_path: Path) -> None:
+    _write(tmp_path / "CMakeLists.txt", "")
     _write(
         tmp_path / ".pytest-managed" / "fixture" / "CMakeLists.txt",
         "duct_add_gtest(duct_test_fixture SOURCES fixture.cpp)\n",
@@ -68,6 +69,31 @@ def test_audit_build_graph_ignores_pytest_managed_fixtures(tmp_path: Path) -> No
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["findings"] == []
+
+
+def test_audit_build_graph_fails_missing_root(tmp_path: Path) -> None:
+    result = _run_audit(tmp_path / "missing", "--format", "json")
+
+    assert result.returncode != 0
+    assert "root directory not found" in result.stderr
+
+
+def test_audit_build_graph_fails_empty_scan_unless_allowed(tmp_path: Path) -> None:
+    result = _run_audit(tmp_path, "--format", "json")
+    allowed = _run_audit(tmp_path, "--format", "json", "--allow-empty")
+
+    assert result.returncode != 0
+    assert "scanned 0 CMake files" in result.stderr
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+
+
+def test_audit_build_graph_reports_doc_target_audit_skip(tmp_path: Path) -> None:
+    _write(tmp_path / "CMakeLists.txt", "")
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["docTargetAudit"] == "skipped-no-build-dir"
 
 
 def test_audit_build_graph_skips_runtime_test_helper_template_add_tests(
@@ -149,6 +175,7 @@ duct_add_gtest(duct_test_widget
 def test_audit_build_graph_compares_doc_targets_when_file_api_reply_exists(
     tmp_path: Path,
 ) -> None:
+    _write(tmp_path / "CMakeLists.txt", "")
     reply_dir = tmp_path / "build" / ".cmake" / "api" / "v1" / "reply"
     _write(
         reply_dir / "index-123.json",
@@ -182,6 +209,7 @@ def test_audit_build_graph_compares_doc_targets_when_file_api_reply_exists(
 
 
 def test_audit_build_graph_skips_extern_third_party_cmake(tmp_path: Path) -> None:
+    _write(tmp_path / "CMakeLists.txt", "")
     _write(
         tmp_path / "extern" / "vcpkg" / "buildtrees" / "third_party" / "CMakeLists.txt",
         """
@@ -328,4 +356,61 @@ target_link_libraries(duct_platform PRIVATE
     assert all(
         library in findings[0]["message"]
         for library in ("d2d1", "dwrite", "windowscodecs")
+    )
+
+
+def test_lab_targets_may_link_engine_and_other_lab_targets(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "labs" / "multi_window_lab" / "CMakeLists.txt",
+        "add_executable(multi_window_lab main.cpp)\n",
+    )
+    _write(
+        tmp_path / "labs" / "rendering_lab" / "CMakeLists.txt",
+        "add_executable(rendering_lab main.cpp)\n"
+        "target_link_libraries(rendering_lab PRIVATE duct_core multi_window_lab)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["findings"] == []
+
+
+def test_production_targets_must_not_link_lab_targets(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "labs" / "rendering_lab" / "CMakeLists.txt",
+        "add_executable(rendering_lab main.cpp)\n",
+    )
+    _write(
+        tmp_path / "engine" / "application" / "CMakeLists.txt",
+        "target_link_libraries(duct_application PRIVATE rendering_lab)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    findings = [
+        finding
+        for finding in data["findings"]
+        if finding["code"] == "labs-target-consumer-not-allowed"
+    ]
+    assert [finding["target"] for finding in findings] == ["duct_application"]
+    assert "rendering_lab" in findings[0]["message"]
+
+
+def test_production_targets_must_not_link_labs_paths(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "CMakeLists.txt",
+        "target_link_libraries(duct_engine PRIVATE labs/rendering_lab)\n",
+    )
+
+    result = _run_audit(tmp_path, "--format", "json")
+
+    assert result.returncode == 1
+    data = json.loads(result.stdout)
+    assert any(
+        finding["code"] == "labs-target-consumer-not-allowed"
+        and "labs/rendering_lab" in finding["message"]
+        for finding in data["findings"]
     )

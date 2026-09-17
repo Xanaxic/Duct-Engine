@@ -246,10 +246,6 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_postprocess
     LABELS unit
 )
-target_compile_definitions(duct_test_forward_pipeline PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
 
 duct_add_gtest(duct_test_material
     SOURCES test_material_contract.cpp
@@ -272,9 +268,6 @@ duct_add_gtest(duct_test_shader
         duct_shader_system
     LABELS "unit;shader;material"
 )
-target_compile_definitions(duct_test_shader PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-)
 
 duct_add_gtest(duct_test_pipeline_cache
     SOURCES test_pipeline_cache.cpp
@@ -293,9 +286,6 @@ duct_add_gtest(duct_test_d3d12_forward_shader_contract
         duct_shader_system
     LABELS "unit;shader;d3d12;forward"
 )
-target_compile_definitions(duct_test_d3d12_forward_shader_contract PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-)
 
 duct_add_gtest(duct_test_d3d12_overlay_shader_contract
     SOURCES test_d3d12_overlay_shader_contract.cpp
@@ -305,9 +295,6 @@ duct_add_gtest(duct_test_d3d12_overlay_shader_contract
         duct_shader_system
         duct_render_overlays
     LABELS "unit;shader;d3d12;overlay"
-)
-target_compile_definitions(duct_test_d3d12_overlay_shader_contract PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
 duct_add_gtest(duct_test_analytic_grid_overlay
@@ -322,9 +309,6 @@ duct_add_gtest(duct_test_analytic_grid_overlay
         duct_test_shared
     LABELS "unit;rendering;overlay"
 )
-target_compile_definitions(duct_test_analytic_grid_overlay PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-)
 
 duct_add_gtest(duct_test_editor_selection_outline
     SOURCES test_editor_selection_outline.cpp
@@ -337,9 +321,6 @@ duct_add_gtest(duct_test_editor_selection_outline
         duct_shader_system
         duct_test_shared
     LABELS "unit;rendering;overlay"
-)
-target_compile_definitions(duct_test_editor_selection_outline PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
 )
 
 duct_add_gtest(duct_test_geometry
@@ -378,10 +359,6 @@ duct_add_gtest(duct_test_render_runtime
         duct_jobs
         duct_test_shared
     LABELS unit
-)
-target_compile_definitions(duct_test_render_runtime PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_rhi_shader_pipeline

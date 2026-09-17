@@ -319,12 +319,24 @@ def policy_violations(relative_path: Path, source: str) -> list[Violation]:
     return violations
 
 
-def check_root(root: Path) -> list[Violation]:
+def check_root(root: Path, *, sources: list[Path] | None = None) -> list[Violation]:
     root = root.resolve()
     violations = []
-    for path in iter_production_sources(root):
+    if sources is None:
+        sources = list(iter_production_sources(root))
+    for path in sources:
         relative_path = path.relative_to(root)
-        source = path.read_text(encoding="utf-8")
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            violations.append(
+                Violation(
+                    path=relative_path,
+                    line=0,
+                    message=f"could not read file: {exc}",
+                )
+            )
+            continue
         for source_line_number, line in enumerate(source.splitlines(), start=1):
             for token in FORBIDDEN_TOKENS:
                 if token in line and not is_allowed(relative_path, token, line):
@@ -342,9 +354,34 @@ def check_root(root: Path) -> list[Violation]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."), help="repository root")
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="accept a scan that finds no production source files",
+    )
     args = parser.parse_args()
 
-    violations = check_root(args.root)
+    root = args.root.resolve()
+    if not root.is_dir():
+        print(f"Error: root directory not found: {root}", file=sys.stderr)
+        return 1
+
+    try:
+        sources = list(iter_production_sources(root))
+    except OSError as exc:
+        print(f"Error policy check failed: could not scan {root}: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Error policy: scanned {len(sources)} production source file(s) under {root}")
+    if not sources and not args.allow_empty:
+        print(
+            "Error policy check failed: no production source files scanned; "
+            "pass --allow-empty to accept an empty scan.",
+            file=sys.stderr,
+        )
+        return 1
+
+    violations = check_root(root, sources=sources)
     if violations:
         print("Error policy violations:")
         for violation in violations:

@@ -31,19 +31,21 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Classify changed paths
+      - name: Classify full repository audit
         id: classify
         shell: bash
         run: |
           python tools/ci/classify_changed_paths.py \
-            --path ".github/workflows/ci.yml" \
+            --full \
             --format github
 
-      - name: Report optional deep-audit evidence
+      - name: Report full-audit evidence
         shell: bash
         run: |
           {
-            echo "### CI classification"
+            echo "### Full repository audit"
+            echo
+            echo "Manual dispatch audits the complete tracked tree; there is no diff base."
             echo
             echo "- C++ gates required: \`${{ steps.classify.outputs.requires_cpp }}\`"
             echo "- TSan audit advised: \`${{ steps.classify.outputs.requires_concurrency_audit }}\`"
@@ -54,7 +56,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "${{ steps.classify.outputs.requires_gpu }}" == "true" ]]; then
-            echo "::warning::Rendering-related paths changed. GitHub-hosted CI cannot provide GPU evidence; attach a fresh local strict GPU gate result when rendering certification is required."
+            echo "::warning::Rendering paths are part of this full audit. GitHub-hosted CI cannot provide GPU evidence; attach a fresh local strict GPU gate result when rendering certification is required."
           fi
 
   preflight:
@@ -136,10 +138,10 @@ jobs:
         run: cmake --build --preset linux-gcc-vcpkg-env
 
       - name: Test (unit only, no GPU)
-        run: ctest --preset linux-gcc -L unit -LE tools --output-on-failure
+        run: ctest --preset linux-gcc -L unit -LE tools --output-on-failure --no-tests=error
 
       - name: Test (integration, no GPU)
-        run: ctest --preset linux-gcc -L integration -LE "gpu|window|vulkan" --output-on-failure
+        run: ctest --preset linux-gcc -L integration -LE "gpu|window|vulkan" --output-on-failure --no-tests=error
 
       - name: Report compiler cache
         if: always()
@@ -194,10 +196,10 @@ jobs:
         run: cmake --build --preset linux-clang-asan-ubsan
 
       - name: Test (unit)
-        run: ctest --preset linux-clang-asan -L unit -LE tools --output-on-failure
+        run: ctest --preset linux-clang-asan -L unit -LE tools --output-on-failure --no-tests=error
 
       - name: Test (integration, no GPU)
-        run: ctest --preset linux-clang-asan -L integration -LE "gpu|window|vulkan" --output-on-failure
+        run: ctest --preset linux-clang-asan -L integration -LE "gpu|window|vulkan" --output-on-failure --no-tests=error
 
       - name: Report compiler cache
         if: always()

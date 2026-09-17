@@ -18,6 +18,5 @@ target_link_libraries(duct_editor PRIVATE
     duct_editor_app
 )
 
-target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 duct_set_target_warnings(duct_editor)
 duct_copy_runtime_dlls(duct_editor)

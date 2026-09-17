@@ -122,7 +122,7 @@ Duct Engine/
 │   └── architecture/
 │
 ├── CMakeLists.txt                        ← Root CMake
-├── CMakePresets.json                     ← CMake presets (debug, dev, release, ci)
+├── CMakePresets.json                     ← CMake presets (base, MSVC/Ninja, GPU, sanitizer, compiler variants)
 ├── vcpkg.json                            ← vcpkg manifest (declarative dependencies)
 ├── vcpkg-configuration.json              ← vcpkg custom registries / overlays
 ├── .clang-format                         ← Formatting rules; version pin in tools/clang-format-version.txt
@@ -351,6 +351,12 @@ option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tool
 
 When `ON`, missing shader validation tools are a **configure-time fatal error**. The `duct_validate_shaders` target is also explicitly built and run before CTest in the WSL verification script.
 
+Shader validation is therefore a **local/WSL gate**: hosted CI runners do not provide pinned
+`glslangValidator`/`spirv-val` tools, so the CI CTest invocations keep `-LE tools` and skip the
+`duct_validate_shaders` CTest entry. Local runs of the daily test preset (which does not pass
+`-LE tools`) execute it when the tools are installed, and the WSL verification script explicitly
+builds and runs the target.
+
 ```cmake
 include(CompilerWarnings)
 include(DuctHeaderDependencies)
@@ -425,29 +431,14 @@ Each engine module is a **separate `STATIC` library target**. There is no monoli
 
 #### duct_core (L1: Core Foundation)
 
-```cmake
-add_library(duct_core STATIC
-    core.cpp core.h
-    error/assert.h error/error.cpp error/error_code.h error/result.h
-    math/vec2.h math/vec3.h math/vec4.h
-    math/mat3.h math/mat4.h math/quat.h math/dual_quat.h
-    math/color.h math/constants.h math/curves.h math/geometry.h
-    math/geometry_primitives.h math/intersections.h math/math.h
-    math/math_utils.h math/noise.h math/random.h
-    math/simd.h math/simd_math.h math/simd_math.cpp math/swizzle.h
-    math/int2.h math/int3.h math/int4.h
-    math/double2.h math/double3.h math/double4.h
-    memory/allocator.h memory/default_allocator.h memory/default_allocator.cpp
-    memory/pool_allocator.h memory/pool_allocator.cpp
-    memory/linear_allocator.h memory/linear_allocator.cpp
-    memory/memory.h memory/memory.cpp
-    log/log.cpp log/log.h log/log_sinks.cpp log/log_sinks.h
-    config/cvar.h config/cvar.cpp config/engine_config.h config/engine_config.cpp
-    profiler/profiler.h profiler/profiler.cpp
-    io/vfs.h io/vfs.cpp
-    reflection/type_registry.h reflection/type_registry.cpp
-)
+`duct_core` is a `STATIC` target defined by `engine/core/CMakeLists.txt`. Its source list groups
+error/result, math, memory, log, config, profiler, VFS, and reflection implementation files; that
+module CMake file is the single source of truth, so no second copy of the file list is kept here.
+Its usage requirements (public include root, `cxx_std_20`, build-config defines
+`DUCT_DEBUG`/`DUCT_DEVELOPMENT`/`DUCT_RELEASE`, platform defines, and the optional Tracy
+dependency) are set through `target_*` commands in the same file.
 
+```cmake
 target_include_directories(duct_core PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_core PUBLIC cxx_std_20)
 
@@ -689,18 +680,11 @@ duct_set_target_warnings(duct_gpu_runtime)
 
 #### duct_application (L12: Application Shell)
 
-```cmake
-add_library(duct_application STATIC
-    application.cpp application.h internal/application_internal.h
-    game_loop.h game_loop.cpp
-)
-
-target_include_directories(duct_application PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(duct_application PUBLIC cxx_std_20)
-target_link_libraries(duct_application PUBLIC duct_core)
-target_link_libraries(duct_application PRIVATE duct_platform duct_rhi duct_rhi_dispatch)
-duct_set_target_warnings(duct_application)
-```
+`duct_application` is defined by `engine/application/CMakeLists.txt`: a `STATIC` target whose
+sources are `application.cpp`/`application.h` plus `internal/application_internal.h` and
+`game_loop.h`/`game_loop.cpp`. It exposes `duct_core` publicly and keeps `duct_platform`,
+`duct_rhi`, and `duct_rhi_dispatch` private, with the public include root and `cxx_std_20` set the
+same way as the other module targets.
 
 ### Executable Targets
 
@@ -708,19 +692,17 @@ duct_set_target_warnings(duct_application)
 # Runtime executable (pure player, no editor modules)
 add_executable(duct_runtime main.cpp)
 target_link_libraries(duct_runtime PRIVATE duct_application)
-target_compile_definitions(duct_runtime PRIVATE DUCT_RUNTIME)
 
 # Editor executable (links the editor application layer; engine libs arrive transitively)
 add_executable(duct_editor main.cpp)
 target_link_libraries(duct_editor PRIVATE duct_editor_app)
-target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 ```
 
 **Difference between runtime and editor:**
-- `duct_runtime` links `duct_application` and defines `DUCT_RUNTIME`. `duct_application` exposes
+- `duct_runtime` links `duct_application`. `duct_application` exposes
   only public API dependencies while keeping platform/RHI/backend implementation dependencies
   private. It is the stripped-down player shipped to end users.
-- `duct_editor` links only `duct_editor_app` (L12) and defines `DUCT_EDITOR`. `editor-app/CMakeLists.txt`
+- `duct_editor` links only `duct_editor_app` (L12). `editor-app/CMakeLists.txt`
   intentionally keeps `duct_core`, `duct_platform`, and `duct_rhi` out of the executable link line;
   they are reachable transitively and the absence enforces the layer boundary. Editor-specific
   dependencies live in `duct_editor_app`.
@@ -747,8 +729,6 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 | `DUCT_DEBUG` | `CMAKE_BUILD_TYPE=Debug` | Debug build (verbose logging, leak detection, full asserts) |
 | `DUCT_DEVELOPMENT` | `CMAKE_BUILD_TYPE=RelWithDebInfo` | Development build (editor + profiler + hot reload) |
 | `DUCT_RELEASE` | `CMAKE_BUILD_TYPE=Release` | Release build (max optimization, no debug features) |
-| `DUCT_EDITOR` | Target = `duct_editor` | Target identity macro; no engine/editor source currently consumes it |
-| `DUCT_RUNTIME` | Target = `duct_runtime` | Target identity macro; no engine/runtime source currently consumes it |
 | `DUCT_PLATFORM_WINDOWS` | `WIN32` is true | Windows platform code paths |
 | `DUCT_PLATFORM_LINUX` | `UNIX AND NOT APPLE` | Linux platform code paths |
 | `DUCT_ENABLE_PROFILING` | `DUCT_ENABLE_PROFILING=ON` | Tracy profiler instrumentation enabled |
@@ -767,7 +747,6 @@ Presets are defined in `CMakePresets.json` (version 3).
 ```
 ┌─────────────────────┐
 │  debug              │  base preset: Debug, Ninja, build/debug
-│  development        │  base preset: RelWithDebInfo, Ninja, build/development
 │  release            │  base preset: Release, Ninja, build/release
 └─────────┬───────────┘
           │ inherits
@@ -782,7 +761,6 @@ Presets are defined in `CMakePresets.json` (version 3).
     └────────────────────┘
           │ inherits
     ┌─────┴──────────────┐
-    │  ci                │  inherits debug-vcpkg-env, build/ci
     │  debug-msvc-vcpkg-ninja-gpu │ canonical MSVC + Ninja GPU path
     │  debug-clangcl-vcpkg-gpu │ inherits debug-clangcl-vcpkg + DUCT_ENABLE_GPU_TESTS=ON
     └────────────────────┘
@@ -793,7 +771,6 @@ Presets are defined in `CMakePresets.json` (version 3).
 | Preset Name | Configure Preset | Configuration |
 |-------------|-----------------|---------------|
 | `debug` | `debug` | Debug |
-| `development` | `development` | RelWithDebInfo |
 | `release` | `release` | Release |
 | `debug-vcpkg-env` | `debug-vcpkg-env` | Debug |
 | `debug-msvc-vcpkg-ninja` | `debug-msvc-vcpkg-ninja` | Debug |
@@ -802,7 +779,6 @@ Presets are defined in `CMakePresets.json` (version 3).
 | `debug-clangcl-vcpkg` | `debug-clangcl-vcpkg` | Debug |
 | `linux-gcc-vcpkg-env` | `linux-gcc-vcpkg-env` | Debug |
 | `linux-clang-vcpkg-env` | `linux-clang-vcpkg-env` | Debug |
-| `ci` | `ci` | (inherited) |
 | `debug-clangcl-vcpkg-gpu` | `debug-clangcl-vcpkg-gpu` | Debug |
 
 ### Test Presets
@@ -810,7 +786,6 @@ Presets are defined in `CMakePresets.json` (version 3).
 | Preset Name | Configure Preset | Notes |
 |-------------|-----------------|-------|
 | `debug` | `debug` | All unit + benchmark tests, `--output-on-failure` |
-| `ci` | `ci` | CI test run, `--output-on-failure` |
 | `debug-clangcl` | `debug-clangcl-vcpkg` | All unit + benchmark tests with clang-cl, `--output-on-failure` |
 | `debug-msvc-ninja-no-benchmark` | `debug-msvc-vcpkg-ninja` | Canonical Windows tests excluding benchmarks, `--output-on-failure` |
 | `linux-gcc` | `linux-gcc-vcpkg-env` | Linux GCC portability tests, `--output-on-failure` |
@@ -1189,16 +1164,20 @@ ctest --preset debug-gpu
 
 ### Test Executable Conventions
 
-- **One executable per test file** -- e.g., `test_vec3.cpp` produces `duct_test_vec3`.
+- Default: one executable per test file. Module-level unit bundles are allowed when profile data
+  shows link/post-build overhead dominates and GoogleTest suite/case names, CTest labels, and
+  failure diagnostics stay intact (`duct_test_math` is the current math example).
 - Each executable links **only** the engine libraries it needs (not all of them).
-- New GoogleTest pattern:
+- New single-file GoogleTest pattern:
   ```cmake
-  duct_add_gtest(duct_test_vec3
-      SOURCES test_vec3.cpp
+  duct_add_gtest(duct_test_some_feature
+      SOURCES test_some_feature.cpp
       LIBS duct_core
-      LABELS "unit;math"
+      LABELS "unit;core"
   )
   ```
+- A bundle passes all module sources in one `SOURCES` list. GPU/window/Vulkan, integration,
+  benchmark, death-test, concurrency, and environment-mutating tests stay in their own executables.
 
 ---
 
@@ -1458,7 +1437,7 @@ Each public header MUST be self-contained (no implicit includes).
 | C++20 module scanning disabled | The project uses C++20 language features but not C++20 modules; disabling scanner avoids unnecessary MSVC/Ninja dependency-scan steps and silent local build stalls |
 | Shared PCH requires at least `DUCT_PCH_MIN_TU` compiled TUs | Building a target-local PCH has fixed serial cost; measured tiny targets lose time when they wait on a barely amortized PCH, so `DuctPrecompiledHeaders.cmake` only applies the shared PCH to targets with enough `.cpp` / `.cc` / `.cxx` files |
 | Local vcpkg submodule (default) | Zero host setup required; clangd/IDE Just Works |
-| One executable per test file | Fast parallel test execution, minimal re-link on test change |
+| One executable per test file, module bundles when measured | Fast parallel test execution and minimal re-link on test change; unit bundles reduce exe/link/post-build growth without hiding cases, while GPU/integration/benchmark isolation is preserved |
 | GPU tests gated behind CMake option | CI can run without GPU; developers opt in when hardware is available |
 | Public RHI factory lives in dispatch target | `duct_rhi` stays backend-neutral and concrete backends expose named factories; `duct_rhi_dispatch` aggregates public `CreateDevice` / adapter functions so static linking can include multiple backends without duplicate symbols or static-init registries |
 | D3D12 backend uses an option-gated subdirectory | `DUCT_RHI_ENABLE_D3D12` defaults ON on Windows and is forced OFF elsewhere; this is the rendering-backend exception to unconditional module subdirectories so non-Windows and pure-Vulkan builds do not see a half-available Windows SDK target |

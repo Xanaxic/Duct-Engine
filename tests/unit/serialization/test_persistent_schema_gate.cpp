@@ -251,7 +251,7 @@ TEST(PersistentSchemaGate, TestOnlyEntityHandleCodecGoldenLayout) {
     auto data = writer.EndDocument().Unwrap();
 
     const auto payloadOffset = FindFirstObjectDataSizeOffset(data) + sizeof(std::uint32_t);
-    ASSERT_TRUE(payloadOffset + sizeof(std::uint64_t) <= data.size());
+    ASSERT_LE(payloadOffset + sizeof(std::uint64_t), data.size());
     const auto packed = ReadU64LE(data, payloadOffset);
     EXPECT_EQ(packed, 0x0123456789ABCDEFULL);
 }

@@ -103,7 +103,7 @@ def test_profile_build_plan_only_supports_targeted_build(tmp_path: Path) -> None
             "-Preset",
             "debug-msvc-vcpkg-ninja",
             "-BuildTarget",
-            "duct_test_vec3",
+            "duct_test_math",
             "-PlanOnly",
             "-OutputDirectory",
             str(output_dir),
@@ -120,7 +120,7 @@ def test_profile_build_plan_only_supports_targeted_build(tmp_path: Path) -> None
     assert len(profiles) == 1
 
     data = json.loads(profiles[0].read_text(encoding="utf-8"))
-    assert data["buildTarget"] == "duct_test_vec3"
+    assert data["buildTarget"] == "duct_test_math"
 
     phases = data["phases"]
     assert [phase["name"] for phase in phases] == [
@@ -132,7 +132,7 @@ def test_profile_build_plan_only_supports_targeted_build(tmp_path: Path) -> None
     ]
     build_phase = phases[2]
     assert "--target" in build_phase["command"]
-    assert "duct_test_vec3" in build_phase["command"]
+    assert "duct_test_math" in build_phase["command"]
 
 
 def test_profile_build_maps_msvc_ninja_to_matching_test_preset(tmp_path: Path) -> None:
@@ -152,7 +152,7 @@ def test_profile_build_maps_msvc_ninja_to_matching_test_preset(tmp_path: Path) -
             "-Preset",
             "debug-msvc-vcpkg-ninja",
             "-BuildTarget",
-            "duct_test_vec3",
+            "duct_test_math",
             "-PlanOnly",
             "-OutputDirectory",
             str(output_dir),

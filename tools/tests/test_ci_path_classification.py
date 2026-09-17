@@ -109,3 +109,35 @@ def test_concurrency_and_benchmark_advisories_are_independent() -> None:
     assert concurrency.requires_benchmark is False
     assert benchmark.requires_concurrency_audit is False
     assert benchmark.requires_benchmark is True
+
+
+def test_full_audit_marks_the_complete_tracked_tree() -> None:
+    module = _load_module()
+
+    result = module.classify_full_audit([
+        "engine/rendering/vulkan/vk_device.cpp",
+        "docs/README.md",
+    ])
+
+    assert result.mode == "full"
+    assert result.requires_cpp is True
+    assert result.requires_sanitizers is True
+    assert result.requires_gpu is True
+    assert result.as_dict()["mode"] == "full"
+
+
+def test_explicit_path_classification_is_not_marked_full() -> None:
+    module = _load_module()
+
+    result = module.classify_paths(["docs/README.md"])
+
+    assert result.mode == "paths"
+
+
+def test_full_audit_paths_lists_tracked_sources() -> None:
+    module = _load_module()
+
+    paths = module.full_audit_paths(REPO_ROOT)
+
+    assert "tools/ci/classify_changed_paths.py" in paths
+    assert all("\\" not in path for path in paths)

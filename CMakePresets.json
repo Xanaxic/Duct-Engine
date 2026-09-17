@@ -12,16 +12,6 @@
       }
     },
     {
-      "name": "development",
-      "displayName": "Development",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/development",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
-      }
-    },
-    {
       "name": "release",
       "displayName": "Release",
       "generator": "Ninja",
@@ -190,13 +180,6 @@
       }
     },
     {
-      "name": "ci",
-      "displayName": "CI",
-      "inherits": "debug-vcpkg-env",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/ci"
-    },
-    {
       "name": "debug-msvc-vcpkg-ninja-gpu",
       "displayName": "Debug with MSVC + local vcpkg using Ninja + GPU tests",
       "description": "Canonical Windows GPU validation preset. Uses the parallel MSVC + Ninja build path.",
@@ -229,11 +212,6 @@
       "name": "debug",
       "configurePreset": "debug",
       "configuration": "Debug"
-    },
-    {
-      "name": "development",
-      "configurePreset": "development",
-      "configuration": "RelWithDebInfo"
     },
     {
       "name": "release",
@@ -341,10 +319,6 @@
       }
     },
     {
-      "name": "ci",
-      "configurePreset": "ci"
-    },
-    {
       "name": "debug-clangcl-vcpkg-gpu",
       "configurePreset": "debug-clangcl-vcpkg-gpu",
       "configuration": "Debug"
@@ -355,13 +329,6 @@
       "name": "debug",
       "configurePreset": "debug",
       "configuration": "Debug",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "ci",
-      "configurePreset": "ci",
       "output": {
         "outputOnFailure": true
       }

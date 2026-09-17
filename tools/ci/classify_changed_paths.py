@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Classify changed paths for hosted CI, deep audits, and GPU evidence."""
+"""Classify changed paths or the complete tracked tree for hosted CI, deep audits, and GPU
+evidence."""
 
 import argparse
 import fnmatch
@@ -8,7 +9,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 
 GPU_GATE_PATTERNS = (
@@ -69,6 +70,7 @@ BENCHMARK_AUDIT_PATTERNS = (
 
 @dataclass(frozen=True)
 class Classification:
+    mode: str
     requires_cpp: bool
     requires_sanitizers: bool
     requires_concurrency_audit: bool
@@ -82,6 +84,7 @@ class Classification:
 
     def as_dict(self) -> dict[str, object]:
         return {
+            "mode": self.mode,
             "requires_cpp": self.requires_cpp,
             "requires_sanitizers": self.requires_sanitizers,
             "requires_concurrency_audit": self.requires_concurrency_audit,
@@ -110,7 +113,7 @@ def _matching_paths(paths: list[str], patterns: tuple[str, ...]) -> list[str]:
     return [path for path in paths if _matches_any(path, patterns)]
 
 
-def classify_paths(paths: list[str]) -> Classification:
+def classify_paths(paths: list[str], *, mode: str = "paths") -> Classification:
     normalized_paths = [normalize_path(path) for path in paths if path.strip()]
     cpp_paths = [
         path for path in normalized_paths if not _matches_any(path, CPP_SKIP_PATTERNS)
@@ -131,6 +134,7 @@ def classify_paths(paths: list[str]) -> Classification:
     # representative path when they intentionally want a narrower classification.
     requires_cpp = not normalized_paths or bool(cpp_paths)
     return Classification(
+        mode=mode,
         requires_cpp=requires_cpp,
         requires_sanitizers=requires_cpp,
         requires_concurrency_audit=bool(concurrency_paths),
@@ -142,6 +146,26 @@ def classify_paths(paths: list[str]) -> Classification:
         matched_paths=matched_paths,
         matched_patterns=matched_patterns,
     )
+
+
+def full_audit_paths(repo_root: Path | None = None) -> list[str]:
+    """Return every tracked path for a complete manual audit of the repository tree."""
+    result = subprocess.run(
+        ["git", "ls-files"],
+        cwd=repo_root,
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git ls-files failed")
+    return [line for line in result.stdout.splitlines() if line.strip()]
+
+
+def classify_full_audit(paths: list[str]) -> Classification:
+    """Classify the complete tracked path set; the hosted workflow dispatches manually."""
+    return classify_paths(paths, mode="full")
 
 
 def _changed_paths_from_git(base_ref: str, head_ref: str) -> list[str]:
@@ -163,6 +187,7 @@ def _write_github_outputs(classification: Classification) -> None:
         return
 
     with open(output_path, "a", encoding="utf-8") as output:
+        output.write(f"mode={classification.mode}\n")
         output.write(f"requires_cpp={str(classification.requires_cpp).lower()}\n")
         output.write(
             f"requires_sanitizers={str(classification.requires_sanitizers).lower()}\n"
@@ -198,6 +223,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Read changed paths from stdin, one path per line.",
     )
     parser.add_argument(
+        "--full",
+        action="store_true",
+        help=(
+            "Manually audit the complete tracked tree instead of a diff; cannot be combined "
+            "with --path, --from-stdin, --base-ref, or --head-ref."
+        ),
+    )
+    parser.add_argument(
         "--format",
         choices=("json", "github"),
         default="json",
@@ -205,18 +238,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    paths: list[str] = list(args.path)
-    if args.from_stdin:
-        paths.extend(sys.stdin.read().splitlines())
-    if args.base_ref or args.head_ref:
-        if not args.base_ref or not args.head_ref:
-            parser.error("--base-ref and --head-ref must be provided together")
-        paths.extend(_changed_paths_from_git(args.base_ref, args.head_ref))
+    try:
+        if args.full:
+            if args.path or args.from_stdin or args.base_ref or args.head_ref:
+                parser.error(
+                    "--full audits the complete tracked tree and cannot be combined with "
+                    "--path, --from-stdin, --base-ref, or --head-ref"
+                )
+            classification = classify_full_audit(full_audit_paths())
+        else:
+            paths: list[str] = list(args.path)
+            if args.from_stdin:
+                paths.extend(sys.stdin.read().splitlines())
+            if args.base_ref or args.head_ref:
+                if not args.base_ref or not args.head_ref:
+                    parser.error("--base-ref and --head-ref must be provided together")
+                paths.extend(_changed_paths_from_git(args.base_ref, args.head_ref))
+            classification = classify_paths(paths)
+    except RuntimeError as exc:
+        print(f"classify_changed_paths: error: {exc}", file=sys.stderr)
+        return 2
 
-    classification = classify_paths(paths)
     _write_github_outputs(classification)
 
     if args.format == "github":
+        print(f"mode={classification.mode}")
         print(f"requires_cpp={str(classification.requires_cpp).lower()}")
         print(f"requires_sanitizers={str(classification.requires_sanitizers).lower()}")
         print(

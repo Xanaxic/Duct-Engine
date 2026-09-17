@@ -37,7 +37,7 @@ function Write-NewOutput {
     )
 
     if ([string]::IsNullOrEmpty($Text)) {
-        return $false
+        return
     }
 
     $lines = $Text -split "`r?`n"
@@ -47,13 +47,13 @@ function Write-NewOutput {
         }
 
         if ([string]::IsNullOrEmpty($Prefix)) {
-            Write-Host $line
+            Write-Output $line
         } else {
-            Write-Host "$Prefix$line"
+            Write-Output "$Prefix$line"
         }
+        $script:lastOutputAt = Get-Date
+        $script:lastHeartbeatAt = $script:lastOutputAt
     }
-
-    return $true
 }
 
 function Receive-StreamChunk {
@@ -62,9 +62,9 @@ function Receive-StreamChunk {
         [System.IO.Stream]$Stream,
         [byte[]]$Buffer,
         [System.Text.Encoding]$Encoding,
-        [string]$Prefix,
         [System.IO.StreamWriter]$Writer,
-        [ref]$Done
+        [ref]$Done,
+        [ref]$NewText
     )
 
     if ($Done.Value -or $null -eq $ReadTask -or -not $ReadTask.IsCompleted) {
@@ -80,10 +80,7 @@ function Receive-StreamChunk {
     $text = $Encoding.GetString($Buffer, 0, $bytesRead)
     $Writer.Write($text)
     $Writer.Flush()
-    if (Write-NewOutput -Text $text -Prefix $Prefix) {
-        $script:lastOutputAt = Get-Date
-        $script:lastHeartbeatAt = $script:lastOutputAt
-    }
+    $NewText.Value = $text
 
     return $Stream.ReadAsync($Buffer, 0, $Buffer.Length)
 }
@@ -99,7 +96,7 @@ function Stop-ProcessTree {
         }
 
         foreach ($line in $taskkillOutput) {
-            Write-Host "[watchdog] taskkill: $line"
+            Write-Output "[watchdog] taskkill: $line"
         }
     }
 
@@ -113,15 +110,15 @@ function Write-ProcessSnapshot {
         Sort-Object ProcessName, Id
 
     if ($null -eq $processes -or $processes.Count -eq 0) {
-        Write-Host '[watchdog] process snapshot: no build-related processes found'
+        Write-Output '[watchdog] process snapshot: no build-related processes found'
         return
     }
 
-    Write-Host '[watchdog] process snapshot:'
+    Write-Output '[watchdog] process snapshot:'
     foreach ($item in $processes) {
         $cpu = if ($null -eq $item.CPU) { 'n/a' } else { '{0:n2}' -f $item.CPU }
         $path = if ([string]::IsNullOrWhiteSpace($item.Path)) { '<unknown>' } else { $item.Path }
-        Write-Host ('[watchdog]   {0} pid={1} cpu={2} path={3}' -f `
+        Write-Output ('[watchdog]   {0} pid={1} cpu={2} path={3}' -f `
                 $item.ProcessName, $item.Id, $cpu, $path)
     }
 }
@@ -267,11 +264,11 @@ if ($commandPath.EndsWith('.ps1', [System.StringComparison]::OrdinalIgnoreCase))
 }
 
 $displayCommand = @($filePath) + $processArgs
-Write-Host ('[watchdog] start: {0}' -f ($displayCommand -join ' '))
-Write-Host ('[watchdog] timeout={0}s idle-timeout={1}s heartbeat={2}s' -f `
+Write-Output ('[watchdog] start: {0}' -f ($displayCommand -join ' '))
+Write-Output ('[watchdog] timeout={0}s idle-timeout={1}s heartbeat={2}s' -f `
         $TimeoutSeconds, $IdleTimeoutSeconds, $HeartbeatSeconds)
-Write-Host ('[watchdog] stdout: {0}' -f $stdoutLog)
-Write-Host ('[watchdog] stderr: {0}' -f $stderrLog)
+Write-Output ('[watchdog] stdout: {0}' -f $stdoutLog)
+Write-Output ('[watchdog] stderr: {0}' -f $stderrLog)
 
 $startedAt = Get-Date
 $script:lastOutputAt = $startedAt
@@ -310,52 +307,56 @@ while (-not $process.HasExited) {
     Start-Sleep -Milliseconds 250
     $now = Get-Date
 
+    $newStdout = ''
+    $newStderr = ''
     $stdoutReadTask = Receive-StreamChunk `
         -ReadTask $stdoutReadTask `
         -Stream $process.StandardOutput.BaseStream `
         -Buffer $stdoutBuffer `
         -Encoding $outputEncoding `
-        -Prefix '' `
         -Writer $stdoutWriter `
-        -Done ([ref]$stdoutDone)
+        -Done ([ref]$stdoutDone) `
+        -NewText ([ref]$newStdout)
     $stderrReadTask = Receive-StreamChunk `
         -ReadTask $stderrReadTask `
         -Stream $process.StandardError.BaseStream `
         -Buffer $stderrBuffer `
         -Encoding $outputEncoding `
-        -Prefix '[stderr] ' `
         -Writer $stderrWriter `
-        -Done ([ref]$stderrDone)
+        -Done ([ref]$stderrDone) `
+        -NewText ([ref]$newStderr)
+    Write-NewOutput -Text $newStdout -Prefix ''
+    Write-NewOutput -Text $newStderr -Prefix '[stderr] '
 
     $elapsedSeconds = ($now - $startedAt).TotalSeconds
     $idleSeconds = ($now - $script:lastOutputAt).TotalSeconds
 
     if ($elapsedSeconds -ge $TimeoutSeconds) {
-        Write-Host ('[watchdog] timeout after {0}; stopping process tree pid={1}' -f `
+        Write-Output ('[watchdog] timeout after {0}; stopping process tree pid={1}' -f `
                 (Format-Elapsed ($now - $startedAt)), $process.Id)
         Write-ProcessSnapshot
         Stop-ProcessTree -ProcessId $process.Id
         if (-not $process.WaitForExit(5000)) {
-            Write-Host ('[watchdog] process still alive after termination request pid={0}' -f $process.Id)
+            Write-Output ('[watchdog] process still alive after termination request pid={0}' -f $process.Id)
         }
         $watchdogExitCode = 124
         break
     }
 
     if ($idleSeconds -ge $IdleTimeoutSeconds) {
-        Write-Host ('[watchdog] no output for {0}; stopping process tree pid={1}' -f `
+        Write-Output ('[watchdog] no output for {0}; stopping process tree pid={1}' -f `
                 (Format-Elapsed ($now - $script:lastOutputAt)), $process.Id)
         Write-ProcessSnapshot
         Stop-ProcessTree -ProcessId $process.Id
         if (-not $process.WaitForExit(5000)) {
-            Write-Host ('[watchdog] process still alive after termination request pid={0}' -f $process.Id)
+            Write-Output ('[watchdog] process still alive after termination request pid={0}' -f $process.Id)
         }
         $watchdogExitCode = 125
         break
     }
 
     if (($now - $script:lastHeartbeatAt).TotalSeconds -ge $HeartbeatSeconds) {
-        Write-Host ('[watchdog] still running elapsed={0} idle={1} pid={2}' -f `
+        Write-Output ('[watchdog] still running elapsed={0} idle={1} pid={2}' -f `
                 (Format-Elapsed ($now - $startedAt)),
                 (Format-Elapsed ($now - $script:lastOutputAt)),
                 $process.Id)
@@ -365,22 +366,26 @@ while (-not $process.HasExited) {
 
 $process.WaitForExit()
 while (-not $stdoutDone -or -not $stderrDone) {
+    $newStdout = ''
+    $newStderr = ''
     $stdoutReadTask = Receive-StreamChunk `
         -ReadTask $stdoutReadTask `
         -Stream $process.StandardOutput.BaseStream `
         -Buffer $stdoutBuffer `
         -Encoding $outputEncoding `
-        -Prefix '' `
         -Writer $stdoutWriter `
-        -Done ([ref]$stdoutDone)
+        -Done ([ref]$stdoutDone) `
+        -NewText ([ref]$newStdout)
     $stderrReadTask = Receive-StreamChunk `
         -ReadTask $stderrReadTask `
         -Stream $process.StandardError.BaseStream `
         -Buffer $stderrBuffer `
         -Encoding $outputEncoding `
-        -Prefix '[stderr] ' `
         -Writer $stderrWriter `
-        -Done ([ref]$stderrDone)
+        -Done ([ref]$stderrDone) `
+        -NewText ([ref]$newStderr)
+    Write-NewOutput -Text $newStdout -Prefix ''
+    Write-NewOutput -Text $newStderr -Prefix '[stderr] '
     if (($null -ne $stdoutReadTask -and -not $stdoutReadTask.IsCompleted) -or `
         ($null -ne $stderrReadTask -and -not $stderrReadTask.IsCompleted)) {
         Start-Sleep -Milliseconds 50
@@ -395,12 +400,12 @@ if ($null -ne $watchdogExitCode) {
     $exitCode = $process.ExitCode
 }
 $elapsed = Get-Date
-Write-Host ('[watchdog] exit={0} elapsed={1}' -f $exitCode, (Format-Elapsed ($elapsed - $startedAt)))
+Write-Output ('[watchdog] exit={0} elapsed={1}' -f $exitCode, (Format-Elapsed ($elapsed - $startedAt)))
 
 if ($exitCode -ne 0) {
-    Write-Host ('[watchdog] last {0} stdout lines:' -f $TailLines)
+    Write-Output ('[watchdog] last {0} stdout lines:' -f $TailLines)
     Get-Content -LiteralPath $stdoutLog -Tail $TailLines -ErrorAction SilentlyContinue
-    Write-Host ('[watchdog] last {0} stderr lines:' -f $TailLines)
+    Write-Output ('[watchdog] last {0} stderr lines:' -f $TailLines)
     Get-Content -LiteralPath $stderrLog -Tail $TailLines -ErrorAction SilentlyContinue
 }
 

@@ -225,3 +225,54 @@ def test_postprocess_and_overlays_reject_forward_includes(tmp_path: Path) -> Non
         assert any(
             expected in description for _file, _line, _include, description in violations
         ), include_text
+
+
+def test_labs_reject_product_app_includes(tmp_path: Path) -> None:
+    module = _load_module()
+    cases = (
+        "labs/rendering_lab/illegal_editor.cpp",
+        "labs/rendering_lab/illegal_runtime.cpp",
+    )
+    includes = (
+        '"editor-app/app/bootstrap/editor_app.h"',
+        '"runtime-app/runtime_app.h"',
+    )
+
+    for rel_path, include_text in zip(cases, includes):
+        source = _write_source_with_include(tmp_path, rel_path, include_text)
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            include_text == included and "labs depend downward on engine/" in description
+            for _file, _line, included, description in violations
+        ), include_text
+
+
+def test_labs_may_include_engine_headers(tmp_path: Path) -> None:
+    module = _load_module()
+    source = _write_source_with_include(
+        tmp_path,
+        "labs/rendering_lab/engine_dependency.cpp",
+        '"engine/rendering/rhi/rhi_device.h"',
+    )
+
+    assert module.check_file(source, tmp_path) == []
+
+
+def test_production_must_not_include_labs_headers(tmp_path: Path) -> None:
+    module = _load_module()
+    include_text = '"labs/rendering_lab/scene_probe.h"'
+    rel_paths = (
+        "engine/rendering/rhi/leaky.cpp",
+        "editor-app/app/leaky.cpp",
+        "runtime-app/leaky.cpp",
+        "tests/unit/core/leaky.cpp",
+    )
+
+    for rel_path in rel_paths:
+        source = _write_source_with_include(tmp_path, rel_path, include_text)
+        violations = module.check_file(source, tmp_path)
+        assert any(
+            include_text == included
+            and "production must not depend on the sandbox" in description
+            for _file, _line, included, description in violations
+        ), rel_path

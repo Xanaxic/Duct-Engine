@@ -5,6 +5,7 @@ Usage:
     python tools/check_clang_format.py --root .
     python tools/check_clang_format.py --root . --version-only
     python tools/check_clang_format.py --root . --files engine/core/error/error.h
+    python tools/check_clang_format.py --root . --allow-empty
 """
 
 from __future__ import annotations
@@ -184,6 +185,11 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="specific sources to dry-run instead of every owned C/C++ file",
     )
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="accept a scan that finds no owned C/C++ source files",
+    )
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
@@ -191,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         pinned = load_pinned_version(root)
         binary = resolve_clang_format(args.clang_format)
         actual = read_clang_format_version(binary)
-    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+    except (OSError, FileNotFoundError, ValueError, RuntimeError) as exc:
         print(str(exc))
         return 1
 
@@ -213,8 +219,13 @@ def main(argv: list[str] | None = None) -> int:
             if args.files
             else iter_format_sources(root)
         )
+        if not files:
+            print(f"Scanned 0 owned source file(s) under {root}.")
+            if not args.allow_empty:
+                print("Pass --allow-empty to accept an empty scan.")
+                return 1
         dirty = dry_run_files(binary, root, files)
-    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+    except (OSError, FileNotFoundError, ValueError, RuntimeError) as exc:
         print(str(exc))
         return 1
 

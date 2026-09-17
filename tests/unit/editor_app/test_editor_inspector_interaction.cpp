@@ -2,6 +2,7 @@
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
+#include "tests/shared/font_resolver_test_support.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -46,6 +47,8 @@
 
 namespace duct::editor {
 namespace {
+
+using duct::tests::ui_theme::FontResolver;
 
 class FailRevertCommand final : public editor_framework::ICommand {
   public:
@@ -152,16 +155,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
-        return Result<ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct InspectorDrawSupport {
     ui_theme::RuntimeStore theme;
     ui_runtime::IconRegistry icons;
@@ -170,7 +163,7 @@ struct InspectorDrawSupport {
     inspector::Fonts fonts;
 
     InspectorDrawSupport() {
-        TestFontResolver resolver;
+        FontResolver resolver;
         auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);

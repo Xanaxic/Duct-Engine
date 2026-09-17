@@ -1,3 +1,4 @@
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
@@ -24,6 +25,8 @@
 
 namespace {
 
+using duct::tests::ui_theme::ValidatingFontResolver;
+
 constexpr auto MakeGeneratedTestAtlases() {
     std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
@@ -46,22 +49,6 @@ inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
         .string();
 }
 
-class FontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "FontResolver: invalid font specification",
-                duct::ErrorSubsystem::Editor);
-        }
-        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
-            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct ControlsFixture {
     duct::ui_theme::RuntimeStore theme{};
     duct::ui_runtime::IconRegistry icons{};
@@ -71,7 +58,7 @@ struct ControlsFixture {
     duct::editor::project_manager::SurfaceFonts fonts{};
 
     explicit ControlsFixture(float dpiScale = 1.0F) {
-        FontResolver resolver;
+        ValidatingFontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens =

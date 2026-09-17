@@ -46,10 +46,6 @@ if(WIN32)
         PROPERTIES
             DISABLED ${DUCT_APPLICATION_GPU_TEST_DISABLED}
     )
-
-    target_compile_definitions(duct_test_editor_render_path_startup_failure_gpu PRIVATE
-        DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-    )
 endif()
 
 if(WIN32 AND DUCT_RHI_ENABLE_D3D12)

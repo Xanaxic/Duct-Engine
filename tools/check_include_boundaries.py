@@ -32,9 +32,9 @@ Verifies that layer dependencies flow in the correct direction:
 CMake target/link boundaries are audited by tools/build_test/audit_build_graph.py.
 
 Usage:
-    python tools/check_include_boundaries.py [--root DIR]
+    python tools/check_include_boundaries.py [--root DIR] [--allow-empty]
 
-Exit code: 0 if clean, 1 if violations found.
+Exit code: 0 if clean, 1 if violations found or the scan found no files.
 """
 
 import argparse
@@ -1172,6 +1172,11 @@ def find_source_files(root: Path) -> List[Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Duct Engine dependency boundaries")
     parser.add_argument("--root", default=None, help="Project root directory (default: script parent)")
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="accept a scan that finds no source files",
+    )
     args = parser.parse_args()
 
     if args.root:
@@ -1185,9 +1190,21 @@ def main() -> int:
         return 1
 
     print(f"Checking dependency boundaries in: {root}")
+    try:
+        source_files = find_source_files(root)
+    except OSError as exc:
+        print(f"Error: could not scan {root}: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Scanned {len(source_files)} source file(s).")
+    if not source_files and not args.allow_empty:
+        print(
+            "Error: no source files scanned; pass --allow-empty to accept an empty scan.",
+            file=sys.stderr,
+        )
+        return 1
     print()
 
-    source_files = find_source_files(root)
     all_violations: List[Tuple[str, int, str, str]] = []
 
     for filepath in sorted(source_files):

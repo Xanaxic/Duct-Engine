@@ -1,5 +1,6 @@
 #include "editor-app/app/workbench/document/editor_dirty_document_dialog.h"
 #include "editor-app/app/workbench/document/editor_pending_close_surface.h"
+#include "tests/shared/font_resolver_test_support.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -16,6 +17,8 @@
 #include <utility>
 
 namespace {
+
+using duct::tests::ui_theme::FontResolver;
 
 constexpr auto MakeGeneratedTestAtlases() {
     std::array<duct::ui_runtime::IconAtlasDesc,
@@ -34,17 +37,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct DirtyDialogFixture {
     duct::ui_theme::RuntimeStore theme;
     duct::ui_runtime::IconRegistry icons;
@@ -52,7 +44,7 @@ struct DirtyDialogFixture {
     duct::ui_runtime::UiDrawContext ui;
 
     DirtyDialogFixture() {
-        TestFontResolver resolver;
+        FontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);

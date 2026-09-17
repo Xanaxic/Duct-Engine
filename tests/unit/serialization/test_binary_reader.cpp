@@ -1002,16 +1002,25 @@ TEST(BinaryReader, SkipAndReadAdvancesMatchForEveryCodec) {
             EXPECT_DOUBLE_EQ(restoredMatrix.f64, matrix.f64);
             break;
         case core::PropertyType::Float2:
-            EXPECT_TRUE(restoredMatrix.f2 == matrix.f2);
+            EXPECT_FLOAT_EQ(restoredMatrix.f2.x, matrix.f2.x);
+            EXPECT_FLOAT_EQ(restoredMatrix.f2.y, matrix.f2.y);
             break;
         case core::PropertyType::Float3:
-            EXPECT_TRUE(restoredMatrix.f3 == matrix.f3);
+            EXPECT_FLOAT_EQ(restoredMatrix.f3.x, matrix.f3.x);
+            EXPECT_FLOAT_EQ(restoredMatrix.f3.y, matrix.f3.y);
+            EXPECT_FLOAT_EQ(restoredMatrix.f3.z, matrix.f3.z);
             break;
         case core::PropertyType::Float4:
-            EXPECT_TRUE(restoredMatrix.f4 == matrix.f4);
+            EXPECT_FLOAT_EQ(restoredMatrix.f4.x, matrix.f4.x);
+            EXPECT_FLOAT_EQ(restoredMatrix.f4.y, matrix.f4.y);
+            EXPECT_FLOAT_EQ(restoredMatrix.f4.z, matrix.f4.z);
+            EXPECT_FLOAT_EQ(restoredMatrix.f4.w, matrix.f4.w);
             break;
         case core::PropertyType::Quat:
-            EXPECT_TRUE(restoredMatrix.quat == matrix.quat);
+            EXPECT_FLOAT_EQ(restoredMatrix.quat.x, matrix.quat.x);
+            EXPECT_FLOAT_EQ(restoredMatrix.quat.y, matrix.quat.y);
+            EXPECT_FLOAT_EQ(restoredMatrix.quat.z, matrix.quat.z);
+            EXPECT_FLOAT_EQ(restoredMatrix.quat.w, matrix.quat.w);
             break;
         case core::PropertyType::EntityHandle:
             EXPECT_EQ(restoredMatrix.handle.index, matrix.handle.index);

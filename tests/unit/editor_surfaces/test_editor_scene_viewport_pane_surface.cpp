@@ -1,3 +1,4 @@
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
@@ -14,6 +15,8 @@
 #include <utility>
 
 namespace {
+
+using duct::tests::ui_theme::FontResolver;
 
 using namespace duct::editor;
 
@@ -157,17 +160,6 @@ class FailingViewportOverlay final : public ::duct::editor::scene_viewport::IOve
     }
 };
 
-class PaneFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
   protected:
     void SetUp() override {
@@ -203,7 +195,7 @@ class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
     }
 
     duct::dgui::test::ImGuiContextGuard imguiGuard_{900.0F, 700.0F};
-    PaneFontResolver fonts_{};
+    FontResolver fonts_{};
     duct::ui_theme::RuntimeStore theme_{};
     duct::ui_runtime::IconRegistry icons_{};
     duct::ui_runtime::TexturePolicy texturePolicy_{};

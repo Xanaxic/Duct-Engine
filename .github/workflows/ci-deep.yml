@@ -56,10 +56,10 @@ jobs:
         run: cmake --build --preset linux-clang-vcpkg-env
 
       - name: Test (unit only, no GPU)
-        run: ctest --preset linux-clang -L unit -LE tools --output-on-failure
+        run: ctest --preset linux-clang -L unit -LE tools --output-on-failure --no-tests=error
 
       - name: Test (integration, no GPU)
-        run: ctest --preset linux-clang -L integration -LE "gpu|window|vulkan" --output-on-failure
+        run: ctest --preset linux-clang -L integration -LE "gpu|window|vulkan" --output-on-failure --no-tests=error
 
       - name: Report compiler cache
         if: always()
@@ -111,10 +111,10 @@ jobs:
         run: cmake --build --preset linux-clang-tsan
 
       - name: Test (unit)
-        run: ctest --preset linux-clang-tsan -L unit -LE tools --output-on-failure
+        run: ctest --preset linux-clang-tsan -L unit -LE tools --output-on-failure --no-tests=error
 
       - name: Test (integration, no GPU)
-        run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure
+        run: ctest --preset linux-clang-tsan -L integration -LE "gpu|window|vulkan" --output-on-failure --no-tests=error
 
       - name: Report compiler cache
         if: always()

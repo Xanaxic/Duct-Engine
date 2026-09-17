@@ -1,3 +1,4 @@
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "editor-app/app/workspace/editor_pane_context.h"
@@ -19,6 +20,8 @@
 
 namespace {
 
+using duct::tests::ui_theme::FontResolver;
+
 using namespace duct;
 using namespace duct::editor;
 using namespace duct::editor::test;
@@ -38,16 +41,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 }
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-class TestFontResolver final : public ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
-        return Result<ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
 
 struct PaneDrawProbe {
     std::size_t drawCalls = 0;
@@ -139,7 +132,7 @@ struct CompositionUiFixture {
     ui_runtime::UiDrawContext ui;
 
     CompositionUiFixture() {
-        TestFontResolver resolver;
+        FontResolver resolver;
         auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk());
         auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);

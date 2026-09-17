@@ -129,7 +129,7 @@ TEST(ResourceRefResolve, ResolveRefRawDataFromVFS) {
 
     auto unloadResult = resources.Unload<duct::resource::RawData>(handle);
     EXPECT_TRUE(unloadResult.IsOk());
-    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
 
     RemoveTempDir(tempDir);
 }
@@ -160,7 +160,7 @@ TEST(ResourceRefResolve, ResolveRefMeshResourceViaRegisterLoaded) {
 
     auto unloadResult = resources.Unload<duct::resource::MeshResource>(regHandle);
     EXPECT_TRUE(unloadResult.IsOk());
-    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
 }
 
 TEST(ResourceRefResolve, ResolveRefRepeatHitsCache) {
@@ -272,7 +272,7 @@ TEST(ResourceRefResolve, ResolveRefCopiedCacheInvalidates) {
 
     auto unloadResult2 = resources.Unload<duct::resource::RawData>(handle2);
     EXPECT_TRUE(unloadResult2.IsOk());
-    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
 
     RemoveTempDir(tempDir);
 }
@@ -315,7 +315,7 @@ TEST(ResourceRefResolve, ResolveRefStaleCacheReResolves) {
 
     auto u2 = resources.Unload<duct::resource::RawData>(h2);
     EXPECT_TRUE(u2.IsOk());
-    EXPECT_TRUE(resources.GetLoadedCount() == 0);
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
 
     RemoveTempDir(tempDir);
 }

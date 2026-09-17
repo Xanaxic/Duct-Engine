@@ -116,3 +116,29 @@ def test_ci_preflight_installs_and_checks_the_pinned_clang_format() -> None:
     assert "tools/clang-format-version.txt" in workflow
     assert "python tools/check_clang_format.py --root . --version-only" in workflow
     assert "clang-format==$(tr -d '[:space:]' < tools/clang-format-version.txt)" in workflow
+
+
+def test_hosted_label_filtered_ctest_fails_on_empty_selection() -> None:
+    for path in (
+        ".github/workflows/ci.yml",
+        ".github/workflows/ci-deep.yml",
+    ):
+        workflow = _read(path)
+        ctest_lines = [
+            line.strip() for line in workflow.splitlines() if "ctest " in line and " -L " in line
+        ]
+
+        assert ctest_lines, path
+        assert all("--no-tests=error" in line for line in ctest_lines), path
+
+
+def test_ci_classify_runs_an_explicit_full_audit() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+
+    assert (
+        "python tools/ci/classify_changed_paths.py \\\n"
+        "            --full \\\n"
+        "            --format github"
+    ) in workflow
+    assert "--path" not in workflow
+    assert "Classify full repository audit" in workflow

@@ -52,10 +52,6 @@ duct_add_gtest(duct_test_application_render_path
         duct_core
     LABELS "unit;application"
 )
-target_compile_definitions(duct_test_application_render_path PRIVATE
-    DUCT_SHADER_PACKAGE_ROOT="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
 
 duct_add_gtest(duct_test_event_routing
     SOURCES test_event_routing.cpp
@@ -83,9 +79,6 @@ duct_add_gtest(duct_test_engine_builtin_resources
         duct_core
     LABELS "unit;application"
 )
-target_compile_definitions(duct_test_engine_builtin_resources PRIVATE
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
 
 duct_add_gtest(duct_test_application_resource_root
     SOURCES test_application_resource_root.cpp
@@ -94,7 +87,4 @@ duct_add_gtest(duct_test_application_resource_root
         duct_platform
         duct_core
     LABELS "unit;application"
-)
-target_compile_definitions(duct_test_application_resource_root PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )

@@ -105,6 +105,26 @@ Bundling must not hide global state coupling or change gate intent. If a bundle 
 symbols, order dependence, or unclear ownership of shared fixtures, split it into smaller module
 groups and keep the CTest labels intact.
 
+### Compatibility CTest Names And Developer Aliases
+
+- `duct_test_mesh` is a compatibility CTest name registered with
+  `duct_add_runtime_test(duct_test_mesh_resource duct_test_mesh)` so established
+  `-R "^duct_test_mesh$"` filters keep matching the mesh resource executable; the GoogleTest
+  target itself remains `duct_test_mesh_resource`. The same name is also a build-only aggregate
+  target. Keep it until a migration replaces those filters.
+- `duct_test_material_golden` registers a hand-written whole-executable CTest entry with the same
+  name as its GoogleTest target (`duct_add_runtime_test(duct_test_material_golden
+  duct_test_material_golden)`) so exact-name GPU/golden invocations keep working alongside the
+  discovered `duct_test_material_golden::...` cases.
+- Developer build aliases are not test registrations: `duct_test_resource`, `duct_test_mesh`,
+  `duct_test_gpu_upload`, `duct_test_scene_renderer`, `duct_test_render_residency`, `duct_test_rhi`,
+  and `duct_benchmarks` are `add_custom_target` aggregates for targeted `cmake --build --target`
+  runs.
+- Current topology pilots: `duct_test_math` (39 math sources) and the editor_app workspace
+  bundles `duct_test_editor_workspace` / `duct_test_editor_app_services`. Other module
+  directories (`duct_test_editor_surfaces`, `duct_test_editor_widgets`, `duct_test_dgui`, ...)
+  follow the same case/label-preserving rules.
+
 ## Local Verification
 
 Default Windows agent route:

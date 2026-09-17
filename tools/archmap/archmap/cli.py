@@ -24,6 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--strict", action="store_true", help="treat warnings as errors")
     check.add_argument("--strict-cmake-parity", action="store_true", help="treat cmake extra deps as errors")
     check.add_argument("--generated", action="store_true", help="check generated outputs are fresh")
+    check.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="accept a scan that finds no architecture documents",
+    )
 
     generate = subparsers.add_parser("generate")
     generate.add_argument("--obsidian", action="store_true", help="include Obsidian wikilinks")
@@ -36,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
             return _validate_fixtures()
         docs_root = Path(args.docs)
         repo_root = Path(args.repo_root)
+        if not docs_root.is_dir():
+            print(f"archmap: docs root not found: {docs_root}", file=sys.stderr)
+            return 2
         graph = parse_docs(docs_root, repo_root=repo_root)
         if args.command == "generate":
             violations = run_checks(graph)
@@ -43,6 +51,18 @@ def main(argv: list[str] | None = None) -> int:
             _print_violations(violations, as_json=args.json)
             return 1 if any(v.severity == "error" for v in violations) else 0
         if args.command == "check":
+            scanned_docs = _scanned_doc_count(docs_root)
+            if scanned_docs == 0:
+                print(
+                    f"archmap: scanned 0 documentation files under {docs_root}",
+                    file=sys.stderr,
+                )
+                if not args.allow_empty:
+                    print(
+                        "archmap: pass --allow-empty to accept an empty documentation scan",
+                        file=sys.stderr,
+                    )
+                    return 1
             if args.generated:
                 return _generated_fresh_exit(repo_root, graph, as_json=args.json)
             violations = run_checks(graph, strict_cmake_parity=args.strict_cmake_parity)
@@ -54,6 +74,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"archmap internal error: {exc}", file=sys.stderr)
         return 2
     return 2
+
+
+def _scanned_doc_count(docs_root: Path) -> int:
+    count = 0
+    architecture_root = docs_root / "architecture"
+    if architecture_root.is_dir():
+        count += sum(1 for _ in architecture_root.glob("**/*.md"))
+    standards_root = docs_root / "standards"
+    if standards_root.is_dir():
+        count += sum(1 for _ in standards_root.glob("*.md"))
+    return count
 
 
 def _print_violations(violations, *, as_json: bool) -> None:

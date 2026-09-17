@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_pane_tab_style.h"
+#include "tests/shared/font_resolver_test_support.h"
 
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -8,16 +9,7 @@
 
 namespace {
 
-class FontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
+using duct::tests::ui_theme::FontResolver;
 
 } // namespace
 

@@ -12,6 +12,5 @@ target_link_libraries(duct_runtime PRIVATE
     duct_application
 )
 
-target_compile_definitions(duct_runtime PRIVATE DUCT_RUNTIME)
 duct_set_target_warnings(duct_runtime)
 duct_copy_runtime_dlls(duct_runtime)

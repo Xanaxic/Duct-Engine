@@ -90,7 +90,7 @@ Run a normal no-clean baseline:
 Run a targeted target baseline when investigating one expensive or stale target:
 
 ```powershell
-.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -BuildTarget duct_test_vec3 -NoClean
+.\tools\build_test\profile_build.ps1 -Preset debug-msvc-vcpkg-ninja -BuildTarget duct_test_math -NoClean
 ```
 
 Run a clean build-tree baseline only when you intentionally want to remove the preset binary
@@ -113,7 +113,7 @@ uses a launcher that prepends the test output directory and the active vcpkg run
 Run tests through CTest:
 
 ```powershell
-.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "^duct_test_vec3"
+.\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure -R "^duct_test_math"
 ```
 
 Only configure with `-DDUCT_COPY_TEST_RUNTIME_DLLS=ON` when a local workflow must run test

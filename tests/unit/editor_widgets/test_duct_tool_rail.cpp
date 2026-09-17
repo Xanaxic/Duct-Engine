@@ -1,3 +1,4 @@
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
@@ -18,6 +19,8 @@
 
 namespace {
 
+using duct::tests::ui_theme::ValidatingFontResolver;
+
 constexpr auto MakeGeneratedTestAtlases() {
     std::array<duct::ui_runtime::IconAtlasDesc,
                duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
@@ -35,22 +38,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "TestFontResolver: invalid font specification",
-                duct::ErrorSubsystem::Editor);
-        }
-        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
-            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct ToolRailFixture {
     duct::ui_theme::RuntimeStore store{};
     duct::ui_runtime::IconRegistry icons{};
@@ -58,7 +45,7 @@ struct ToolRailFixture {
     duct::ui_runtime::UiDrawContext ui{};
 
     ToolRailFixture() {
-        TestFontResolver fonts;
+        ValidatingFontResolver fonts;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);

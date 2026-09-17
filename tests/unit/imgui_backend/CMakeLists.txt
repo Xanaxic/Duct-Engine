@@ -40,9 +40,6 @@ duct_add_gtest(duct_test_imgui_viewport_backend
         SDL3::SDL3
     LABELS unit
 )
-target_compile_definitions(duct_test_imgui_viewport_backend
-    PRIVATE DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-)
 
 duct_add_gtest(duct_test_imgui_viewport_callbacks
     SOURCES test_imgui_viewport_callbacks.cpp
@@ -59,8 +56,4 @@ duct_add_gtest(duct_test_imgui_rhi_renderer
         duct_rhi
         duct_imgui_backend
     LABELS unit
-)
-# The renderer loads committed backend-specific ShaderPackages from the source tree.
-target_compile_definitions(duct_test_imgui_rhi_renderer
-    PRIVATE DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )

@@ -126,7 +126,6 @@ if(DUCT_RHI_ENABLE_D3D12)
         DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
     target_compile_definitions(duct_test_d3d12_forward_pipeline PRIVATE
-        DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
         DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12=1
     )
 endif()
@@ -223,10 +222,6 @@ duct_add_gtest(duct_test_triangle_frame_graph
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
-target_compile_definitions(duct_test_triangle_frame_graph PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-)
-
 duct_add_gtest(duct_test_imgui_backend_gpu
     SOURCES test_imgui_backend_gpu.cpp
     LIBS
@@ -247,7 +242,6 @@ duct_add_gtest(duct_test_imgui_backend_gpu
 )
 
 target_compile_definitions(duct_test_imgui_backend_gpu PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
     DUCT_REPO_ROOT="${PROJECT_SOURCE_DIR}"
 )
 
@@ -283,10 +277,6 @@ duct_add_gtest(duct_test_textured_quad
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
-target_compile_definitions(duct_test_textured_quad PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-)
-
 duct_add_gtest(duct_test_scene_renderer_integration
     SOURCES test_scene_renderer.cpp
     LIBS
@@ -308,11 +298,6 @@ duct_add_gtest(duct_test_scene_renderer_integration
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
-)
-
-target_compile_definitions(duct_test_scene_renderer_integration PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_scene_renderer_e2e
@@ -361,10 +346,6 @@ duct_add_gtest(duct_test_forward_transparency
     DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 
-target_compile_definitions(duct_test_forward_transparency PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-)
-
 duct_add_gtest(duct_test_textured_material_draw
     SOURCES test_textured_material_draw.cpp
     LIBS
@@ -381,10 +362,6 @@ duct_add_gtest(duct_test_textured_material_draw
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
-)
-
-target_compile_definitions(duct_test_textured_material_draw PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
 )
 
 # Real-content rendering e2e: import a downloaded glTF model through the asset
@@ -418,8 +395,6 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
 )
 target_compile_definitions(duct_test_gpu_real_model_e2e PRIVATE
     DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 duct_add_gtest(duct_test_forward_real_model_golden
     SOURCES test_gpu_real_model_e2e.cpp
@@ -449,8 +424,6 @@ duct_add_gtest(duct_test_forward_real_model_golden
 target_compile_definitions(duct_test_forward_real_model_golden PRIVATE
     DUCT_FORWARD_REAL_MODEL_GOLDEN=1
     DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 if(DUCT_RHI_ENABLE_D3D12)
@@ -483,7 +456,5 @@ if(DUCT_RHI_ENABLE_D3D12)
         DUCT_D3D12_REAL_MODEL_E2E=1
         DUCT_FORWARD_REAL_MODEL_GOLDEN=1
         DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
-        DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-        DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
     )
 endif()

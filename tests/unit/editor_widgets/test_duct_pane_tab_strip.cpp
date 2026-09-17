@@ -1,3 +1,4 @@
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_pane_tab_strip.h"
@@ -14,6 +15,8 @@
 #include <utility>
 
 namespace {
+
+using duct::tests::ui_theme::FontResolver;
 
 constexpr auto MakeGeneratedTestAtlases() {
     std::array<duct::ui_runtime::IconAtlasDesc,
@@ -32,17 +35,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct PaneTabStripFixture {
     duct::ui_theme::RuntimeStore theme;
     duct::ui_runtime::IconRegistry icons;
@@ -50,7 +42,7 @@ struct PaneTabStripFixture {
     duct::ui_runtime::UiDrawContext ui;
 
     PaneTabStripFixture() {
-        TestFontResolver resolver;
+        FontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);

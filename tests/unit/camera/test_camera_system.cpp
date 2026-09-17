@@ -217,8 +217,8 @@ TEST(CameraSystem, NearPlaneAtEpsilonBoundarySkipsCamera) {
     auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
-    EXPECT_TRUE(view.hasActiveCamera == false);
-    EXPECT_TRUE(view.projectionMatrix == float4x4::Identity());
+    EXPECT_FALSE(view.hasActiveCamera);
+    EXPECT_EQ(view.projectionMatrix, float4x4::Identity());
 }
 
 TEST(CameraSystem, InvalidNearPlaneFallsBackToNextCamera) {
@@ -239,8 +239,8 @@ TEST(CameraSystem, InvalidNearPlaneFallsBackToNextCamera) {
     auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     const auto& view = viewResult.Unwrap().get();
-    EXPECT_TRUE(view.hasActiveCamera == true);
-    EXPECT_TRUE(std::abs(view.cameraPosition.x - 1.0F) < 0.001F);
+    EXPECT_TRUE(view.hasActiveCamera);
+    EXPECT_NEAR(view.cameraPosition.x, 1.0F, 0.001F);
 }
 
 // ===========================================================================

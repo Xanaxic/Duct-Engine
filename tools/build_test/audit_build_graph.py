@@ -408,9 +408,27 @@ def _is_unit_test_cmake(root: Path, path: Path) -> bool:
     return relative == "tests/unit/CMakeLists.txt" or relative.startswith("tests/unit/")
 
 
+def _declared_lab_targets(root: Path) -> set[str]:
+    targets: set[str] = set()
+    for cmake_file in _iter_cmake_files(root):
+        if not _repo_relative(root, cmake_file).startswith("labs/"):
+            continue
+        invocations = _find_invocations(
+            cmake_file,
+            {"add_executable", "add_library", "add_custom_target"},
+        )
+        for invocation in invocations:
+            name = _first_argument(invocation)
+            if name and not _is_cmake_template_name(name):
+                targets.add(name)
+    return targets
+
+
 def _audit_dependency_boundaries(root: Path) -> list[Finding]:
     findings: list[Finding] = []
+    lab_targets = _declared_lab_targets(root)
     for cmake_file in _iter_cmake_files(root):
+        consumer_is_lab = _repo_relative(root, cmake_file).startswith("labs/")
         for invocation in _find_invocations(cmake_file, {"target_link_libraries"}):
             consumer = _first_argument(invocation)
             entries = _target_link_entries(invocation)
@@ -498,6 +516,34 @@ def _audit_dependency_boundaries(root: Path) -> list[Finding]:
                             ),
                         )
                     )
+
+            if not consumer_is_lab:
+                lab_dependencies = sorted(
+                    {
+                        item
+                        for item, _visibility in entries
+                        if "labs/" in item
+                        or any(
+                            _link_item_references_target(item, lab_target)
+                            for lab_target in lab_targets
+                        )
+                    }
+                )
+                if lab_dependencies:
+                    findings.append(
+                        Finding(
+                            code="labs-target-consumer-not-allowed",
+                            severity="error",
+                            path=_repo_relative(root, cmake_file),
+                            line=invocation.line,
+                            target=consumer or None,
+                            message=(
+                                "production targets must not link labs/ targets; rejected: "
+                                + ", ".join(lab_dependencies)
+                                + "."
+                            ),
+                        )
+                    )
     return findings
 
 
@@ -540,13 +586,13 @@ def _read_file_api_targets(build_dir: Path) -> set[str] | None:
     return targets
 
 
-def _audit_doc_targets(root: Path, build_dir: Path | None) -> list[Finding]:
+def _audit_doc_targets(root: Path, build_dir: Path | None) -> tuple[list[Finding], str]:
     if build_dir is None:
-        return []
+        return [], "skipped-no-build-dir"
 
     known_targets = _read_file_api_targets(build_dir)
     if known_targets is None:
-        return []
+        return [], "skipped-no-file-api"
 
     findings: list[Finding] = []
     for doc in sorted(_iter_doc_files(root)):
@@ -565,7 +611,7 @@ def _audit_doc_targets(root: Path, build_dir: Path | None) -> list[Finding]:
                     message=f"docs/plans references target '{target}', but it is absent from CMake File API targets.",
                 )
             )
-    return findings
+    return findings, "checked"
 
 
 def _generator_supports_check(root: Path, text: str) -> bool:
@@ -607,21 +653,25 @@ def _resolve_path(path: str) -> Path:
 
 
 def _build_report(root: Path, build_dir: Path | None) -> dict[str, object]:
+    doc_findings, doc_target_audit = _audit_doc_targets(root, build_dir)
     findings = [
         *_audit_custom_commands(root),
         *_audit_test_labels(root),
         *_audit_dependency_boundaries(root),
-        *_audit_doc_targets(root, build_dir),
+        *doc_findings,
         *_audit_source_generated_files(root),
     ]
     findings = sorted(findings, key=lambda finding: (finding.severity, finding.path, finding.line, finding.code))
     error_count = sum(1 for finding in findings if finding.severity == "error")
     warning_count = sum(1 for finding in findings if finding.severity == "warning")
+    cmake_files_scanned = sum(1 for _ in _iter_cmake_files(root))
     return {
         "schemaVersion": SCHEMA_VERSION,
         "status": "failed" if error_count else "passed",
         "root": str(root),
         "buildDir": str(build_dir) if build_dir is not None else None,
+        "cmakeFilesScanned": cmake_files_scanned,
+        "docTargetAudit": doc_target_audit,
         "errorCount": error_count,
         "warningCount": warning_count,
         "findings": [asdict(finding) for finding in findings],
@@ -631,6 +681,8 @@ def _build_report(root: Path, build_dir: Path | None) -> dict[str, object]:
 def _print_text(report: dict[str, object]) -> None:
     print(f"audit_build_graph: {report['status']}")
     print(f"root: {report['root']}")
+    print(f"cmake files scanned: {report['cmakeFilesScanned']}")
+    print(f"doc-target audit: {report['docTargetAudit']}")
     print(f"errors: {report['errorCount']} warnings: {report['warningCount']}")
     findings = report["findings"]
     if not isinstance(findings, list):
@@ -648,17 +700,40 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", default=".", help="repository root to audit")
     parser.add_argument("--build-dir", default=None, help="optional configured build directory")
     parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="accept a scan that finds no CMake files",
+    )
     args = parser.parse_args(argv)
 
     root = _resolve_path(args.root)
+    if not root.is_dir():
+        print(f"audit_build_graph: error: root directory not found: {root}", file=sys.stderr)
+        return 2
+
     build_dir = _resolve_path(args.build_dir) if args.build_dir else None
-    report = _build_report(root, build_dir)
+    try:
+        report = _build_report(root, build_dir)
+    except OSError as exc:
+        print(
+            f"audit_build_graph: error: could not read build graph inputs: {exc}",
+            file=sys.stderr,
+        )
+        return 2
 
     if args.format == "json":
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         _print_text(report)
 
+    if report["cmakeFilesScanned"] == 0 and not args.allow_empty:
+        print(
+            f"audit_build_graph: scanned 0 CMake files under {root}; "
+            "pass --allow-empty to accept an empty scan.",
+            file=sys.stderr,
+        )
+        return 2
     return 1 if report["status"] == "failed" else 0
 
 

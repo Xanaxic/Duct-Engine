@@ -85,14 +85,6 @@ duct_add_gtest(duct_test_project_manager_product_session
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_project_manager_finalized_action_queue
-    SOURCES test_project_manager_finalized_action_queue.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
 duct_add_gtest(duct_test_project_manager_dialogs
     SOURCES test_project_manager_dialogs.cpp
     LIBS
@@ -116,14 +108,6 @@ duct_add_gtest(duct_test_editor_chrome_controller
     LIBS
         duct_editor_app
         duct_platform
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_scene_file_io
-    SOURCES test_editor_scene_file_io.cpp
-    LIBS
-        duct_editor_app
         duct_core
     LABELS "unit;editor_app"
 )
@@ -161,14 +145,6 @@ duct_add_gtest(duct_test_editor_scene_document_source
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_editor_interactive_resize_controller
-    SOURCES test_editor_interactive_resize_controller.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
 duct_add_gtest(duct_test_project_manager_mock
     SOURCES
         test_project_manager_preview_scenarios.cpp
@@ -201,11 +177,6 @@ duct_add_gtest(duct_test_editor_product_ui_host
     LABELS "unit;editor_app"
 )
 
-target_compile_definitions(duct_test_editor_product_ui_host PRIVATE
-    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
-
 set(DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES)
 if(UNIX AND NOT APPLE)
     list(APPEND DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES
@@ -227,18 +198,6 @@ duct_add_gtest(duct_test_editor_product_projection
     PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
 )
 
-target_compile_definitions(duct_test_editor_product_projection PRIVATE
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
-
-duct_add_gtest(duct_test_editor_workspace_product_path
-    SOURCES test_editor_workspace_product_path.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
 find_package(imgui CONFIG REQUIRED)
 duct_add_gtest(duct_test_editor_dirty_document_dialog
     SOURCES test_editor_dirty_document_dialog.cpp
@@ -250,22 +209,6 @@ duct_add_gtest(duct_test_editor_dirty_document_dialog
         duct_ui_runtime
         duct_core
         imgui::imgui
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_product_style_sheet
-    SOURCES test_editor_product_style_sheet.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_scene_viewport_integration
-    SOURCES test_editor_scene_viewport_integration.cpp
-    LIBS
-        duct_editor_app
-        duct_core
     LABELS "unit;editor_app"
 )
 
@@ -282,10 +225,6 @@ duct_add_gtest(duct_test_editor_viewport_picker
         duct_platform
         duct_core
     LABELS "unit;editor_app"
-)
-
-target_compile_definitions(duct_test_editor_viewport_picker PRIVATE
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
 )
 
 duct_add_gtest(duct_test_editor_viewport_input_router
@@ -346,10 +285,6 @@ duct_add_gtest(duct_test_editor_scene_editing_closure_contracts
     LABELS "unit;editor_app"
 )
 
-target_compile_definitions(duct_test_editor_scene_editing_closure_contracts PRIVATE
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
-
 duct_add_gtest(duct_test_editor_inspector_interaction
     SOURCES test_editor_inspector_interaction.cpp
     LIBS
@@ -405,14 +340,6 @@ duct_add_gtest(duct_test_editor_box_placement
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_editor_output_log_store
-    SOURCES test_editor_output_log_store.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES test_editor_utility_pane_integration.cpp test_editor_project_assets.cpp
             test_editor_asset_browser_projector.cpp
@@ -424,92 +351,34 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
     LABELS "unit;editor_app"
 )
 
-target_compile_definitions(duct_test_editor_utility_pane_integration PRIVATE
-    DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine"
-)
-
-duct_add_gtest(duct_test_editor_pane_registry
-    SOURCES test_editor_pane_registry.cpp
+duct_add_gtest(duct_test_editor_workspace
+    SOURCES
+        test_editor_workspace_state.cpp
+        test_editor_workspace_accepted_state.cpp
+        test_editor_workspace_layout_ops.cpp
+        test_editor_scene_workspace_layout_defaults.cpp
+        test_editor_scene_workspace_policy.cpp
+        test_editor_workspace_geometry.cpp
+        test_editor_workspace_session.cpp
+        test_editor_workspace_codec.cpp
+        test_editor_workspace_composition.cpp
     LIBS
         duct_editor_app
         duct_core
     LABELS "unit;editor_app"
 )
 
-duct_add_gtest(duct_test_editor_workspace_state
-    SOURCES test_editor_workspace_state.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_accepted_state
-    SOURCES test_editor_workspace_accepted_state.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_layout_ops
-    SOURCES test_editor_workspace_layout_ops.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_scene_workspace_layout_defaults
-    SOURCES test_editor_scene_workspace_layout_defaults.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_scene_workspace_policy
-    SOURCES test_editor_scene_workspace_policy.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_geometry
-    SOURCES test_editor_workspace_geometry.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_session
-    SOURCES test_editor_workspace_session.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_codec
-    SOURCES test_editor_workspace_codec.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_scene_pane_providers
-    SOURCES test_editor_scene_pane_providers.cpp
-    LIBS
-        duct_editor_app
-        duct_core
-    LABELS "unit;editor_app"
-)
-
-duct_add_gtest(duct_test_editor_workspace_composition
-    SOURCES test_editor_workspace_composition.cpp
+duct_add_gtest(duct_test_editor_app_services
+    SOURCES
+        test_editor_scene_file_io.cpp
+        test_editor_interactive_resize_controller.cpp
+        test_editor_workspace_product_path.cpp
+        test_editor_product_style_sheet.cpp
+        test_editor_scene_viewport_integration.cpp
+        test_editor_output_log_store.cpp
+        test_editor_pane_registry.cpp
+        test_editor_scene_pane_providers.cpp
+        test_project_manager_finalized_action_queue.cpp
     LIBS
         duct_editor_app
         duct_core

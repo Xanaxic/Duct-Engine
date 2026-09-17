@@ -80,9 +80,11 @@ function(duct_add_gtest target_name)
     set(DUCT_TEST_PROPERTIES LABELS "${DUCT_TEST_LABELS_ESCAPED}" ${DUCT_TEST_PROPERTIES})
 
     # PRE_TEST avoids stale *_NOT_BUILT placeholders after interrupted incremental builds.
+    # The PRE_TEST timeout path in GoogleTestAddTests requires CMake >= 4.2.
     gtest_discover_tests(${target_name}
         TEST_PREFIX "${target_name}::"
         DISCOVERY_MODE PRE_TEST
+        DISCOVERY_TIMEOUT 30
         PROPERTIES ${DUCT_TEST_PROPERTIES}
     )
 endfunction()

@@ -125,6 +125,22 @@ def test_generated_check_rejects_untracked_outputs(tmp_path: Path) -> None:
     assert result == 1
 
 
+def test_check_rejects_missing_docs_root(tmp_path: Path) -> None:
+    result = main(["--docs", str(tmp_path / "absent"), "--repo-root", str(tmp_path), "check"])
+
+    assert result == 2
+
+
+def test_check_rejects_empty_docs_scan_unless_allowed(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+
+    assert main(["--docs", str(docs), "--repo-root", str(tmp_path), "check"]) == 1
+    assert (
+        main(["--docs", str(docs), "--repo-root", str(tmp_path), "check", "--allow-empty"]) == 0
+    )
+
+
 def test_crlf_front_matter_is_supported(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
     (docs / "architecture").mkdir(parents=True)

@@ -1,4 +1,5 @@
 #include "engine/ui/dgui/dgui_color.h"
+#include "tests/shared/font_resolver_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
@@ -21,6 +22,8 @@
 #include <vector>
 
 namespace {
+
+using duct::tests::ui_theme::FontResolver;
 
 constexpr std::array kFolders{
     duct::editor::asset_browser::FolderModel{
@@ -67,17 +70,6 @@ constexpr auto MakeGeneratedTestAtlases() {
 
 inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
-class TestFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
 struct AssetBrowserFixture {
     duct::ui_theme::RuntimeStore theme;
     duct::ui_runtime::IconRegistry icons;
@@ -86,7 +78,7 @@ struct AssetBrowserFixture {
     duct::editor::asset_browser::Fonts fonts;
 
     explicit AssetBrowserFixture(float userScale = 1.0F) {
-        TestFontResolver resolver;
+        FontResolver resolver;
         auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
         EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
         auto tokens =
