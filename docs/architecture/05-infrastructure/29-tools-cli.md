@@ -49,6 +49,12 @@ The implemented tools produce dev/runtime resource files and metadata that can b
 preview, and early runtime work. Shipping build flows must wait for the planned cook/pack contract
 in `06c-cook-pack-pipeline.md`; `.ductmanifest` is import-output metadata, not a bundle manifest.
 
+### Agent Search Helper (`tools/mcp_bocha_search.py`)
+
+Developer-side helper, not a product tool: a stdlib-only stdio MCP server that exposes a
+`web_search` tool backed by the Bocha Web Search API for agent/development sessions. It has no
+build or CI consumer and is not part of the shipped CLI toolchain.
+
 ### Mesh Importer (`duct_asset_importer`)
 
 The repository includes a focused offline mesh importer executable, separate from the future full `duct-cook` pipeline:

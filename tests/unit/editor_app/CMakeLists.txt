@@ -71,7 +71,6 @@ duct_add_gtest(duct_test_project_manager_product_content
         duct_editor_app
         duct_editor_project
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -81,7 +80,6 @@ duct_add_gtest(duct_test_project_manager_product_session
         duct_editor_app
         duct_editor_project
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -119,7 +117,6 @@ duct_add_gtest(duct_test_editor_scene_document
         duct_scene
         duct_ecs
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -130,7 +127,6 @@ duct_add_gtest(duct_test_editor_scene_document_controller
         duct_scene
         duct_ecs
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -141,7 +137,6 @@ duct_add_gtest(duct_test_editor_scene_document_source
         duct_scene
         duct_ecs
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -162,7 +157,6 @@ duct_add_gtest(duct_test_project_manager_surface_route
     LIBS
         duct_editor_app
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 
@@ -347,7 +341,6 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
     LIBS
         duct_editor_app
         duct_core
-        duct_test_shared
     LABELS "unit;editor_app"
 )
 

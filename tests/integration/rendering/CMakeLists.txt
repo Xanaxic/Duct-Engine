@@ -120,7 +120,6 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_scene_renderer
         duct_render_residency
         duct_camera
-        duct_test_shared
         LABELS "integration;d3d12;gpu;window;golden;forward"
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -202,7 +201,6 @@ duct_add_gtest(duct_test_vulkan_rendering_golden
     duct_rhi
     duct_rhi_dispatch
     duct_frame_graph
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -235,7 +233,6 @@ duct_add_gtest(duct_test_imgui_backend_gpu
     duct_gpu_runtime
     duct_imgui_backend
     duct_editor_app
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window;editor;imgui"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -294,7 +291,6 @@ duct_add_gtest(duct_test_scene_renderer_integration
     duct_scene
     duct_camera
     duct_scene_renderer
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -314,7 +310,6 @@ duct_add_gtest(duct_test_scene_renderer_e2e
     duct_scene_renderer
     duct_render_residency
     duct_camera
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -340,7 +335,6 @@ duct_add_gtest(duct_test_forward_transparency
     duct_scene_renderer
     duct_render_residency
     duct_camera
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window;golden;forward"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -388,7 +382,6 @@ duct_add_gtest(duct_test_gpu_real_model_e2e
     duct_render_residency
     duct_camera
     duct_asset_importer_core
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window;importer;real-content"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -416,7 +409,6 @@ duct_add_gtest(duct_test_forward_real_model_golden
     duct_render_residency
     duct_camera
     duct_asset_importer_core
-    duct_test_shared
     LABELS "integration;vulkan;gpu;window;importer;real-content;golden;forward"
     PROPERTIES
     DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -447,7 +439,6 @@ if(DUCT_RHI_ENABLE_D3D12)
         duct_render_residency
         duct_camera
         duct_asset_importer_core
-        duct_test_shared
         LABELS "integration;d3d12;gpu;window;importer;real-content;forward"
         PROPERTIES
         DISABLED ${DUCT_GPU_TEST_DISABLED}

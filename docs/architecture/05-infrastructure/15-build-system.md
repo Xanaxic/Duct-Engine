@@ -1075,6 +1075,11 @@ registered with CTest so local and CI workflows keep using CTest presets and lab
 tests still use hand-written `main()`/`assert()` style during migration; do not use that style for
 new tests.
 
+Test enablement goes through `GoogleTestAddTests` with `DISCOVERY_MODE PRE_TEST` and
+`DISCOVERY_TIMEOUT`; that discovery path requires CMake >= 4.2. The configure-time floor stays
+`cmake_minimum_required(VERSION 3.21)`, so CMake 3.21-4.1 does not guarantee the test-enablement
+path.
+
 ### Test Organization
 
 ```

@@ -16,7 +16,6 @@ duct_add_gtest(duct_test_editor_scene_binding
     duct_ecs
     duct_scene
     duct_serialization
-    duct_test_shared
     LABELS "integration;editor"
 )
 

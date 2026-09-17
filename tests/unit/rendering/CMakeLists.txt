@@ -206,7 +206,6 @@ duct_add_gtest(duct_test_frame_graph_physicalize
         duct_frame_graph
         duct_render_core
         duct_render_transient_runtime
-        duct_test_shared
     LABELS unit
 )
 
@@ -242,7 +241,6 @@ duct_add_gtest(duct_test_forward_pipeline
         duct_scene
         duct_camera
         duct_jobs
-        duct_test_shared
         duct_postprocess
     LABELS unit
 )
@@ -306,7 +304,6 @@ duct_add_gtest(duct_test_analytic_grid_overlay
         duct_render_core
         duct_render_overlays
         duct_shader_system
-        duct_test_shared
     LABELS "unit;rendering;overlay"
 )
 
@@ -319,7 +316,6 @@ duct_add_gtest(duct_test_editor_selection_outline
         duct_render_core
         duct_render_overlays
         duct_shader_system
-        duct_test_shared
     LABELS "unit;rendering;overlay"
 )
 
@@ -357,7 +353,6 @@ duct_add_gtest(duct_test_render_runtime
         duct_scene
         duct_camera
         duct_jobs
-        duct_test_shared
     LABELS unit
 )
 
@@ -516,7 +511,6 @@ duct_add_gtest(duct_test_gpu_progress
     LIBS
         duct_core
         duct_rhi
-        duct_test_shared
     LABELS unit
 )
 
@@ -525,7 +519,6 @@ duct_add_gtest(duct_test_rhi_backing
     LIBS
         duct_core
         duct_rhi
-        duct_test_shared
     LABELS unit
 )
 
@@ -536,7 +529,6 @@ duct_add_gtest(duct_test_gpu_runtime
         duct_rhi
         duct_gpu_runtime
         duct_render_residency
-        duct_test_shared
     LABELS unit
 )
 
@@ -550,7 +542,6 @@ duct_add_gtest(duct_test_render_residency_unit
         duct_gpu_upload
         duct_render_assets
         duct_render_residency
-        duct_test_shared
     LABELS "unit;render_residency"
 )
 
@@ -559,7 +550,6 @@ duct_add_gtest(duct_test_gpu_failure_evidence
     LIBS
         duct_core
         duct_rhi
-        duct_test_shared
     LABELS unit
 )
 
