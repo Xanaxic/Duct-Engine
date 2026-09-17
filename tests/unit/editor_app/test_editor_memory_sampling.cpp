@@ -1,6 +1,8 @@
 #include "editor-app/app/render/editor_memory_sampling.h"
 
 #include "engine/core/io/vfs.h"
+#include "engine/jobs/job_system.h"
+#include "engine/rendering/render_core/render_diagnostics.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
@@ -9,6 +11,7 @@
 
 #include <memory>
 #include <string_view>
+#include <utility>
 
 namespace duct::editor {
 namespace {
@@ -48,10 +51,21 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     frameDiagnostics.residency.evictionRequests = 7;
     frameDiagnostics.residency.deviceLostInvalidationCount = 8;
 
+    render::Diagnostics lifecycleDiagnostics;
+    lifecycleDiagnostics.Add(render::DiagnosticSeverity::Warning, "render.back_pressure",
+                             "unit-test diagnostic");
+    jobs::JobSystem jobSystem;
+    ASSERT_TRUE(jobSystem.Initialize(jobs::JobSystemDesc{.singleThread = true}).IsOk());
+    auto submitted = jobSystem.Submit(jobs::JobDesc{.body = [](jobs::JobContext&) {}});
+    ASSERT_TRUE(submitted.IsOk());
+    ASSERT_TRUE(jobSystem.Wait(std::move(submitted).Unwrap()).IsOk());
+
     EditorMemorySampleSources sources{
         .commandStack = &commandStack,
         .resourceRegistry = &registry,
         .frameDiagnostics = &frameDiagnostics,
+        .lifecycleDiagnostics = &lifecycleDiagnostics,
+        .jobSystem = &jobSystem,
         .deviceLost = true,
     };
     app::memory_sampling::Sample sample;
@@ -94,6 +108,20 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     EXPECT_EQ(*sample.residency.evictionRequests, 7U);
     ASSERT_TRUE(sample.residency.deviceLostInvalidationCount.has_value());
     EXPECT_EQ(*sample.residency.deviceLostInvalidationCount, 8U);
+
+    ASSERT_TRUE(sample.diagnostics.entryCount.has_value());
+    EXPECT_EQ(*sample.diagnostics.entryCount, 1U);
+    ASSERT_TRUE(sample.diagnostics.droppedCount.has_value());
+    EXPECT_EQ(*sample.diagnostics.droppedCount, 0U);
+
+    ASSERT_TRUE(sample.jobs.slotCount.has_value());
+    EXPECT_EQ(*sample.jobs.slotCount, 1U);
+    ASSERT_TRUE(sample.jobs.freeSlotCount.has_value());
+    EXPECT_EQ(*sample.jobs.freeSlotCount, 1U);
+    ASSERT_TRUE(sample.jobs.failedSlotCount.has_value());
+    EXPECT_EQ(*sample.jobs.failedSlotCount, 0U);
+
+    ASSERT_TRUE(jobSystem.Shutdown().IsOk());
 }
 
 TEST(EditorMemorySampling, CommandStackCountsFollowHistoryUndoRedoAndMergeStaging) {
@@ -154,6 +182,11 @@ TEST(EditorMemorySampling, AbsentSourcesStayUnavailable) {
     EXPECT_FALSE(sample.residency.failedRequests.has_value());
     EXPECT_FALSE(sample.residency.evictionRequests.has_value());
     EXPECT_FALSE(sample.residency.deviceLostInvalidationCount.has_value());
+    EXPECT_FALSE(sample.diagnostics.entryCount.has_value());
+    EXPECT_FALSE(sample.diagnostics.droppedCount.has_value());
+    EXPECT_FALSE(sample.jobs.slotCount.has_value());
+    EXPECT_FALSE(sample.jobs.freeSlotCount.has_value());
+    EXPECT_FALSE(sample.jobs.failedSlotCount.has_value());
 }
 
 } // namespace

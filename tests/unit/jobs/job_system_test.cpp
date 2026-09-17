@@ -613,6 +613,79 @@ TEST(JobSystem, FailedCounterStaysObservableUntilWaitedAndRecyclesWithNewGenerat
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
+TEST(JobSystem, SlotCountsTrackSubmitCompletionAndShutdown) {
+    JobSystem system;
+    EXPECT_EQ(system.SlotCount(), 0U);
+    EXPECT_EQ(system.FreeSlotCount(), 0U);
+    EXPECT_EQ(system.FailedSlotCount(), 0U);
+
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool started = false;
+    bool release = false;
+    auto submitResult = system.Submit(JobDesc{
+        .body =
+            [&](JobContext&) {
+                {
+                    std::lock_guard lock(mutex);
+                    started = true;
+                }
+                cv.notify_all();
+                std::unique_lock lock(mutex);
+                cv.wait(lock, [&] { return release; });
+            },
+        .debugName = "slot-count-live-job",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+    auto counter = std::move(submitResult).Unwrap();
+
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return started; });
+    }
+    EXPECT_EQ(system.SlotCount(), 1U);
+    EXPECT_EQ(system.FreeSlotCount(), 0U);
+    EXPECT_EQ(system.FailedSlotCount(), 0U);
+
+    {
+        std::lock_guard lock(mutex);
+        release = true;
+    }
+    cv.notify_all();
+    ASSERT_TRUE(system.Wait(counter).IsOk());
+    EXPECT_EQ(system.SlotCount(), 1U);
+    EXPECT_EQ(system.FreeSlotCount(), 1U);
+    EXPECT_EQ(system.FailedSlotCount(), 0U);
+
+    ASSERT_TRUE(system.Shutdown().IsOk());
+    EXPECT_EQ(system.SlotCount(), 0U);
+    EXPECT_EQ(system.FreeSlotCount(), 0U);
+    EXPECT_EQ(system.FailedSlotCount(), 0U);
+}
+
+TEST(JobSystem, FailedSlotCountTracksFailureUntilWaitConsumesIt) {
+    JobSystem system;
+    ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
+
+    auto submitResult = system.Submit(JobDesc{
+        .body = [](JobContext&) { throw std::runtime_error("failed-slot-count"); },
+        .debugName = "failed-slot-count",
+    });
+    ASSERT_TRUE(submitResult.IsOk());
+    auto counter = std::move(submitResult).Unwrap();
+    ASSERT_TRUE(WaitUntilComplete(system, counter));
+    EXPECT_EQ(system.FailedSlotCount(), 1U);
+
+    auto waitResult = system.Wait(counter);
+    ASSERT_TRUE(waitResult.IsErr());
+    EXPECT_EQ(waitResult.GetError().Code(), ErrorCode::JobExecutionFailed);
+    EXPECT_EQ(system.FailedSlotCount(), 0U);
+
+    EXPECT_TRUE(system.Shutdown().IsOk());
+}
+
 TEST(JobSystem, RepeatedSuccessAndFailureCyclesKeepScratchAllocatorAtBaseline) {
     // Single-thread inline path only: scratch mark restore across success/failure, not
     // multi-worker lifetime or concurrent pressure.

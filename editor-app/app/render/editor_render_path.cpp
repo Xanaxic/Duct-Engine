@@ -343,6 +343,10 @@ struct EditorRenderPath::Impl {
             }
         }
         sources.resourceRegistry = engine.resourceRegistry;
+        sources.jobSystem = engine.jobSystem;
+        if (lifecycle.has_value()) {
+            sources.lifecycleDiagnostics = &lifecycle->Diagnostics();
+        }
         std::optional<render_runtime::FrameDiagnostics> frameDiagnostics;
         if (scene != nullptr) {
             frameDiagnostics = scene->GetFrameDiagnostics();

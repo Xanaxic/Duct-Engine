@@ -160,6 +160,7 @@ TEST(ApplicationShaderDirectoryPolicy, ExplicitShaderDirIsRelativeToConfigFile) 
     const auto shaderRoot = temp.Subpath("shaders");
     ASSERT_TRUE(std::filesystem::create_directories(configDir));
     ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
+    WriteTextFile(shaderRoot / "shader_packages.ductshader", "");
 
     duct::config::EngineConfig config;
     config.rendering.shaderDir = "../shaders";
@@ -176,6 +177,7 @@ TEST(ApplicationShaderDirectoryPolicy, ExplicitShadersLiteralIsConfigRelativeNot
     const auto configDir = temp.Subpath("config");
     const auto shaderRoot = configDir / "shaders";
     ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
+    WriteTextFile(shaderRoot / "shader_packages.ductshader", "");
 
     duct::config::EngineConfig config;
     config.rendering.shaderDir = "shaders";
@@ -187,6 +189,25 @@ TEST(ApplicationShaderDirectoryPolicy, ExplicitShadersLiteralIsConfigRelativeNot
     const auto resolvedPath = Canonical(resolved.Unwrap());
     EXPECT_EQ(resolvedPath, Canonical(shaderRoot));
     EXPECT_NE(resolvedPath, Canonical(std::filesystem::path(DUCT_SHADER_DIR)));
+}
+
+TEST(ApplicationShaderDirectoryPolicy,
+     ExplicitShaderDirMissingPackageManifestFailsWithMigrationHint) {
+    auto temp = MakeTempDir("app_shader_dir_missing_manifest");
+    const auto configDir = temp.Subpath("config");
+    const auto shaderRoot = temp.Subpath("shaders");
+    ASSERT_TRUE(std::filesystem::create_directories(configDir));
+    ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
+
+    duct::config::EngineConfig config;
+    config.rendering.shaderDir = "../shaders";
+
+    auto result = duct::app::ResolveShaderDirectory(config, configDir / "engine.toml");
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
+    const std::string_view message = result.GetError().Message();
+    EXPECT_NE(message.find("shader_packages.ductshader"), std::string_view::npos);
+    EXPECT_NE(message.find("default shader root"), std::string_view::npos);
 }
 
 TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResources) {

@@ -267,6 +267,17 @@ auto ResolveShaderDirectory(const config::EngineConfig& config,
     }
     DUCT_TRY_ASSIGN(auto resolved,
                     ResolvePathAgainstConfig(configPath, std::move(configuredDir).Unwrap()));
+
+    const std::filesystem::path manifestPath = resolved / "shader_packages.ductshader";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(manifestPath, ec)) {
+        return Result<std::string>::Err(
+            ErrorCode::InvalidPath,
+            "Shader package manifest is missing: " + manifestPath.string() +
+                ". An explicit [rendering] shader_dir is resolved relative to the project config "
+                "file; remove the key to fall back to the engine default shader root.",
+            duct::ErrorSubsystem::Application);
+    }
     return io::PathToUtf8(resolved);
 }
 

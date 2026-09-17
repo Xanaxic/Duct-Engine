@@ -31,7 +31,8 @@ recording helpers.
 - Public facade symbols exist in `duct::jobs`: `JobSystem`, `JobSystemDesc`,
   `JobContext`, `JobDesc`, `ParallelForDesc`, `JobCounter`, `Submit`,
   `ParallelFor`, `PumpMainThreadJobs`, `Wait`, `IsComplete`, `Initialize`,
-  `Shutdown`, `WorkerCount`, and `IsInitialized`.
+  `Shutdown`, `WorkerCount`, `IsInitialized`, `SlotCount`, `FreeSlotCount`, and
+  `FailedSlotCount`.
 - The v0 facade is backed by PRIVATE-linked **enkiTS** and keeps enkiTS types
   out of public headers.
 - The module has focused unit tests for lifecycle, pre-init rejection,

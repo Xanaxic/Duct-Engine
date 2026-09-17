@@ -88,6 +88,22 @@ struct ResidencyReadings {
     Reading<std::uint32_t> deviceLostInvalidationCount;
 };
 
+// FrameLifecycle diagnostic accounting: retained entries and entries rejected after the bounded
+// list filled up. Filled from the render path's lifecycle owner; the diagnostic list itself is
+// never copied into a sample.
+struct DiagnosticsReadings {
+    Reading<std::uint32_t> entryCount;
+    Reading<std::uint32_t> droppedCount;
+};
+
+// JobSystem slot accounting: allocated slots (high-water mark, reused until shutdown), reusable
+// free slots, and in-use slots whose recorded failure Wait() has not consumed yet.
+struct JobsReadings {
+    Reading<std::uint32_t> slotCount;
+    Reading<std::uint32_t> freeSlotCount;
+    Reading<std::uint32_t> failedSlotCount;
+};
+
 struct Sample {
     // Process metadata is stamped by the sampler on Submit, so every stored sample carries the
     // same clock and identity basis as the external process monitor.
@@ -101,6 +117,8 @@ struct Sample {
     CommandStackReadings commandStack;
     ResourceRegistryReadings resourceRegistry;
     ResidencyReadings residency;
+    DiagnosticsReadings diagnostics;
+    JobsReadings jobs;
 };
 
 // Fixed output bounds: at most 600 compact samples buffered in memory, at most two rotating

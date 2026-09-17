@@ -79,6 +79,9 @@ class JobSystem::Impl {
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] bool RequiresOwnerThreadShutdown() const noexcept;
     [[nodiscard]] std::uint32_t WorkerCount() const noexcept;
+    [[nodiscard]] std::size_t SlotCount() const noexcept;
+    [[nodiscard]] std::size_t FreeSlotCount() const noexcept;
+    [[nodiscard]] std::size_t FailedSlotCount() const noexcept;
 
     auto Submit(JobDesc desc) -> Result<JobCounter>;
     auto ParallelFor(ParallelForDesc desc) -> Result<JobCounter>;
@@ -345,12 +348,12 @@ class JobSystem::Impl {
     auto AcquireSlotUnlocked() -> std::size_t;
     void RecycleCompletedSlotsUnlocked();
     void RecycleSlotUnlocked(std::size_t slotIndex);
+    void SetSlotFailureUnlocked(Slot& slot, std::exception_ptr failure) noexcept;
     void MarkInlineCompletedUnlocked(std::size_t slotIndex, std::uint32_t generation,
                                      std::exception_ptr failure);
     auto TakeCompletedSlotUnlocked(std::size_t slotIndex) -> std::exception_ptr;
     auto ReportConsumedJobFailure(std::exception_ptr failure) -> Result<void>;
     [[nodiscard]] auto CountIncompleteSlotsUnlocked() const -> std::size_t;
-    [[nodiscard]] auto CountFailedSlotsUnlocked() const -> std::size_t;
     [[nodiscard]] auto FindFailedOwnerThreadJobUnlocked() const -> std::exception_ptr;
     [[nodiscard]] auto BeginSchedulerUseUnlocked() -> SchedulerUse;
     [[nodiscard]] auto BeginWaitUnlocked() -> ActiveWait;
@@ -375,6 +378,9 @@ class JobSystem::Impl {
     std::size_t activeSchedulerUsers_ = 0;
     std::vector<Slot> slots_;
     std::vector<std::size_t> freeSlots_;
+    // Kept in step with slot.failure so FailedSlotCount() stays O(1); every failure write goes
+    // through SetSlotFailureUnlocked (or RecycleSlotUnlocked, which clears through it).
+    std::size_t failedSlotCount_ = 0;
 
     static thread_local Impl* executingJobSystem_;
 };
@@ -390,6 +396,7 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
 
     slots_.clear();
     freeSlots_.clear();
+    failedSlotCount_ = 0;
     pendingEnqueues_ = 0;
     activeInlineJobs_ = 0;
     activeWaits_ = 0;
@@ -470,6 +477,7 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
             scratchArenas_.clear();
             slots_.clear();
             freeSlots_.clear();
+            failedSlotCount_ = 0;
             return Result<void>::Ok();
         }
 
@@ -499,7 +507,7 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
         std::lock_guard lock(mutex_);
         RecycleCompletedSlotsUnlocked();
         incompleteJobs = CountIncompleteSlotsUnlocked();
-        failedJobs = CountFailedSlotsUnlocked();
+        failedJobs = failedSlotCount_;
     }
 
     if (schedulerWasInitialized) {
@@ -510,6 +518,7 @@ auto JobSystem::Impl::Shutdown() -> Result<void> {
         std::lock_guard lock(mutex_);
         slots_.clear();
         freeSlots_.clear();
+        failedSlotCount_ = 0;
         schedulerInitialized_ = false;
         singleThread_ = false;
         workerCount_ = 0;
@@ -562,6 +571,21 @@ std::uint32_t JobSystem::Impl::WorkerCount() const noexcept {
     return workerCount_;
 }
 
+std::size_t JobSystem::Impl::SlotCount() const noexcept {
+    std::lock_guard lock(mutex_);
+    return slots_.size();
+}
+
+std::size_t JobSystem::Impl::FreeSlotCount() const noexcept {
+    std::lock_guard lock(mutex_);
+    return freeSlots_.size();
+}
+
+std::size_t JobSystem::Impl::FailedSlotCount() const noexcept {
+    std::lock_guard lock(mutex_);
+    return failedSlotCount_;
+}
+
 auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
     if (!desc.body) {
         return Result<JobCounter>::Err(ErrorCode::JobSubmitFailed, "Job body must be set",
@@ -607,7 +631,7 @@ auto JobSystem::Impl::Submit(JobDesc desc) -> Result<JobCounter> {
         auto& slot = slots_[slotIndex];
         slot.inUse = true;
         slot.inlineComplete = false;
-        slot.failure = nullptr;
+        SetSlotFailureUnlocked(slot, nullptr);
         counter = MakeCounter(slotIndex, slot.generation);
         generation = slot.generation;
 
@@ -724,7 +748,7 @@ auto JobSystem::Impl::ParallelFor(ParallelForDesc desc) -> Result<JobCounter> {
         auto& slot = slots_[slotIndex];
         slot.inUse = true;
         slot.inlineComplete = false;
-        slot.failure = nullptr;
+        SetSlotFailureUnlocked(slot, nullptr);
         counter = MakeCounter(slotIndex, slot.generation);
         generation = slot.generation;
 
@@ -1049,10 +1073,19 @@ void JobSystem::Impl::RecycleSlotUnlocked(std::size_t slotIndex) {
     auto& slot = slots_[slotIndex];
     slot.inUse = false;
     slot.inlineComplete = false;
-    slot.failure = nullptr;
+    SetSlotFailureUnlocked(slot, nullptr);
     slot.task.reset();
     slot.generation = NextGeneration(slot.generation);
     freeSlots_.push_back(slotIndex);
+}
+
+void JobSystem::Impl::SetSlotFailureUnlocked(Slot& slot, std::exception_ptr failure) noexcept {
+    if (slot.failure == nullptr && failure != nullptr) {
+        ++failedSlotCount_;
+    } else if (slot.failure != nullptr && failure == nullptr) {
+        --failedSlotCount_;
+    }
+    slot.failure = std::move(failure);
 }
 
 void JobSystem::Impl::MarkInlineCompletedUnlocked(std::size_t slotIndex, std::uint32_t generation,
@@ -1067,7 +1100,7 @@ void JobSystem::Impl::MarkInlineCompletedUnlocked(std::size_t slotIndex, std::ui
     }
 
     slot.inlineComplete = true;
-    slot.failure = failure;
+    SetSlotFailureUnlocked(slot, std::move(failure));
     slot.task.reset();
 }
 
@@ -1099,7 +1132,7 @@ void JobSystem::Impl::MarkTaskFailed(TaskRecord* task, std::exception_ptr failur
             continue;
         }
         if (slot.failure == nullptr) {
-            slot.failure = failure;
+            SetSlotFailureUnlocked(slot, std::move(failure));
         }
         return;
     }
@@ -1115,16 +1148,6 @@ auto JobSystem::Impl::CountIncompleteSlotsUnlocked() const -> std::size_t {
             continue;
         }
         if (slot.task == nullptr || !slot.task->IsComplete()) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-auto JobSystem::Impl::CountFailedSlotsUnlocked() const -> std::size_t {
-    std::size_t count = 0;
-    for (const auto& slot : slots_) {
-        if (slot.inUse && slot.failure != nullptr) {
             ++count;
         }
     }
@@ -1262,6 +1285,18 @@ bool JobSystem::IsInitialized() const noexcept {
 
 std::uint32_t JobSystem::WorkerCount() const noexcept {
     return impl_->WorkerCount();
+}
+
+std::size_t JobSystem::SlotCount() const noexcept {
+    return impl_->SlotCount();
+}
+
+std::size_t JobSystem::FreeSlotCount() const noexcept {
+    return impl_->FreeSlotCount();
+}
+
+std::size_t JobSystem::FailedSlotCount() const noexcept {
+    return impl_->FailedSlotCount();
 }
 
 auto JobSystem::Submit(JobDesc desc) -> Result<JobCounter> {

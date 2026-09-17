@@ -84,7 +84,8 @@ slot 必须通过 retire + exact cancellation cleanup，不能伪装成 submitte
 按 slot serial 与 `ActiveUnsubmitted` 状态匹配，允许对仍占用旧 slot 的 prepared frame 做
 out-of-order cancellation，而不依赖它仍是最新 active serial。`OwnerThreadToken` 与
 `FramesInFlightConfig` 是真实合同：owner mismatch、无限 CPU lead、未退休 slot 复用都会返回显式错误并写入
-diagnostics。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项；它必须绑定显式
+diagnostics（条目有界：达到上限后拒绝新增并计数，持续 back-pressure 不会让列表无界增长，也不会挤掉首个
+根因记录）。`FrameBackPressurePolicy::WaitForRetirement` 不是静态声明项；它必须绑定显式
 `IFrameRetirementWaiter`，等待成功后由 lifecycle 标记对应 GPU fence retired，不能隐式清理 frame
 slot。普通 shutdown 只允许从 `Idle` 调用 `DrainInFlightFrames()`；一旦进入 `DeviceLost`，GPU 完成已不可
 证明，owner 必须调用 `AbandonDeviceLostFrames()` 进入 `Destroyed` 终态并销毁整个 device-owned

@@ -228,6 +228,10 @@ TEST(MemorySampling, BuffersAtMostRingCapacityBeforeFlush) {
         EXPECT_EQ(sampler.BufferedSampleCount(), 1u);
         EXPECT_EQ(sampler.FlushedSampleCount(), 600u);
         EXPECT_EQ(sampler.DroppedSampleCount(), 0u);
+
+        // Sampler still alive: the first full batch must already be on disk, so a crash before
+        // destruction does not lose the samples that were flushed mid-session.
+        EXPECT_GE(ReadLines(SegmentPath(dir, 0)).size(), 600u);
     }
     EXPECT_EQ(ReadLines(SegmentPath(dir, 0)).size(), 601u);
 }
@@ -293,18 +297,34 @@ TEST(MemorySampling, UnavailableReadingsAreNullAndListedInSummary) {
     EXPECT_NE(lines[0].find("\"gpu.allocationCount\":null"), std::string::npos);
     EXPECT_EQ(lines[0].find("\"gpu.allocationCount\":0"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.residentBytes\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"diagnostics.droppedCount\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.slotCount\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.freeSlotCount\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.failedSlotCount\":null"), std::string::npos);
 
     const auto summary = ReadText(SummaryPath(dir));
     EXPECT_NE(summary.find("\"gpu.allocationCount\""), std::string::npos);
     EXPECT_NE(summary.find("\"allocator.currentBytes\""), std::string::npos);
     EXPECT_NE(summary.find("\"residency.deviceLostInvalidationCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"diagnostics.entryCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"diagnostics.droppedCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"jobs.slotCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"jobs.freeSlotCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"jobs.failedSlotCount\""), std::string::npos);
 }
 
 TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     auto dir = MakeTempDir("memory_sampling_filled");
     {
         Sampler sampler = Sampler::Create(MakeConfig(dir));
-        sampler.Submit(MakeFullGpuSample());
+        auto sample = MakeFullGpuSample();
+        sample.diagnostics.entryCount = 64u;
+        sample.diagnostics.droppedCount = 2u;
+        sample.jobs.slotCount = 8u;
+        sample.jobs.freeSlotCount = 3u;
+        sample.jobs.failedSlotCount = 1u;
+        sampler.Submit(sample);
     }
 
     const auto lines = ReadLines(SegmentPath(dir, 0));
@@ -313,10 +333,17 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     EXPECT_NE(lines[0].find("\"deviceLost\":false"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.allocationLive\":9"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.pressureLevel\":1"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":64"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"diagnostics.droppedCount\":2"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.slotCount\":8"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.freeSlotCount\":3"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"jobs.failedSlotCount\":1"), std::string::npos);
 
     const auto summary = ReadText(SummaryPath(dir));
     EXPECT_EQ(summary.find("\"gpu.allocationLive\""), std::string::npos);
     EXPECT_NE(summary.find("\"commandStack.historyEntries\""), std::string::npos);
+    EXPECT_EQ(summary.find("\"diagnostics.entryCount\""), std::string::npos);
+    EXPECT_EQ(summary.find("\"jobs.slotCount\""), std::string::npos);
 }
 
 TEST(MemorySampling, SummaryRecordsScenarioFacts) {

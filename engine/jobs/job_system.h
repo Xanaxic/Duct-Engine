@@ -2,6 +2,7 @@
 
 #include "engine/jobs/job_types.h"
 
+#include <cstddef>
 #include <memory>
 
 namespace duct::jobs {
@@ -24,6 +25,15 @@ class JobSystem {
 
     [[nodiscard]] bool IsInitialized() const noexcept;
     [[nodiscard]] std::uint32_t WorkerCount() const noexcept;
+
+    // Read-only slot accounting. Each call takes the same internal lock as IsInitialized() and
+    // WorkerCount(), so any thread may call it while work is in flight; the three values are
+    // separate snapshots, not one atomic view. SlotCount is the allocated slot high-water mark
+    // (slots are reused, never shrunk until Shutdown), FreeSlotCount is the reusable subset, and
+    // FailedSlotCount counts in-use slots whose recorded failure Wait() has not consumed yet.
+    [[nodiscard]] std::size_t SlotCount() const noexcept;
+    [[nodiscard]] std::size_t FreeSlotCount() const noexcept;
+    [[nodiscard]] std::size_t FailedSlotCount() const noexcept;
 
     // Regular jobs may be submitted from the owning thread or from a worker currently executing
     // a job for this JobSystem. Another instance's worker and unregistered threads are rejected

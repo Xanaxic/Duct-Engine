@@ -1,5 +1,7 @@
 #include "editor_memory_sampling.h"
 
+#include "engine/jobs/job_system.h"
+#include "engine/rendering/render_core/render_diagnostics.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
@@ -39,6 +41,18 @@ void FillEditorMemorySample(const EditorMemorySampleSources& sources,
         sample.residency.failedRequests = residency.failedRequests;
         sample.residency.evictionRequests = residency.evictionRequests;
         sample.residency.deviceLostInvalidationCount = residency.deviceLostInvalidationCount;
+    }
+    if (sources.lifecycleDiagnostics != nullptr) {
+        sample.diagnostics.entryCount =
+            static_cast<std::uint32_t>(sources.lifecycleDiagnostics->EntryCount());
+        sample.diagnostics.droppedCount =
+            static_cast<std::uint32_t>(sources.lifecycleDiagnostics->DroppedCount());
+    }
+    if (sources.jobSystem != nullptr) {
+        sample.jobs.slotCount = static_cast<std::uint32_t>(sources.jobSystem->SlotCount());
+        sample.jobs.freeSlotCount = static_cast<std::uint32_t>(sources.jobSystem->FreeSlotCount());
+        sample.jobs.failedSlotCount =
+            static_cast<std::uint32_t>(sources.jobSystem->FailedSlotCount());
     }
 }
 

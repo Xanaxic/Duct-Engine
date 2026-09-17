@@ -525,11 +525,13 @@ Application::Create(desc)
        - configured [resources] engine_resource_dir is resolved relative to the loaded config file
        - configured missing/non-directory root -> Err
      - resolve shader package root from [rendering] shader_dir
-       - empty (default) -> compile-time DUCT_SHADER_DIR root
-       - explicit -> resolved relative to the loaded config file; a missing package root fails
-         explicitly with the existing missing-manifest error when the render path loads it
-     - migration: deleting the former "shaders" literal special case means an old explicit
-       shader_dir = "shaders" now resolves config-file-relative instead of to the compile-time root
+       - empty (default) -> compile-time DUCT_SHADER_DIR root, no package manifest check
+       - explicit -> resolved relative to the loaded config file and required to contain
+         shader_packages.ductshader; a missing manifest fails here with Err(InvalidPath) naming
+         the resolved path plus the migration hint, before any render path loads the package
+     - migration: an explicit shader_dir resolves config-file-relative instead of to the
+       compile-time root (the former "shaders" literal special case is gone); removing the key
+       falls back to the engine default shader root
   6. Init profiler
      - failure logs WARN and continues
   7. Create Platform

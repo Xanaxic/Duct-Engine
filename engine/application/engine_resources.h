@@ -30,7 +30,9 @@ namespace duct::app {
 
 /// Resolve the shader package root passed to render-path creation as validated UTF-8 text.
 /// Empty `[rendering] shader_dir` uses the compile-time DUCT_SHADER_DIR root. A non-empty value
-/// is resolved relative to configPath, matching `[resources] engine_resource_dir`.
+/// is resolved relative to configPath, matching `[resources] engine_resource_dir`, and must
+/// contain the shader_packages.ductshader manifest; a missing manifest returns `InvalidPath`
+/// with a migration hint before any render path tries to load the package.
 [[nodiscard]] auto ResolveShaderDirectory(const config::EngineConfig& config,
                                           const std::filesystem::path& configPath)
     -> Result<std::string>;

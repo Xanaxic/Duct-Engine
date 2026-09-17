@@ -6,6 +6,14 @@ namespace duct::editor_framework {
 class CommandStack;
 } // namespace duct::editor_framework
 
+namespace duct::jobs {
+class JobSystem;
+} // namespace duct::jobs
+
+namespace duct::render {
+struct Diagnostics;
+} // namespace duct::render
+
 namespace duct::render_runtime {
 struct FrameDiagnostics;
 } // namespace duct::render_runtime
@@ -23,6 +31,8 @@ struct EditorMemorySampleSources {
     const editor_framework::CommandStack* commandStack = nullptr;
     const resource::Registry* resourceRegistry = nullptr;
     const render_runtime::FrameDiagnostics* frameDiagnostics = nullptr;
+    const render::Diagnostics* lifecycleDiagnostics = nullptr;
+    const jobs::JobSystem* jobSystem = nullptr;
     app::memory_sampling::Reading<bool> deviceLost;
 };
 

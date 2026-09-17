@@ -132,6 +132,18 @@ WSL sanitizer verification requires the Linux environment to provide the configu
 build tools (`cmake`, `ninja`, `clang++` for the clang sanitizer presets). Missing prerequisites are
 an environment blocker, not a passing sanitizer result.
 
+Sanitizer runs are headless: the generated script exports `SDL_VIDEODRIVER=dummy`, so the SDL3 X11
+backend cannot contribute third-party libX11 globals to LSan (C2). No SDL X11 suppressions are
+added, and portability runs keep the normal video driver.
+
+Every phase in the generated script - configure, build, shader validation, include boundaries,
+build-graph audit, unit tests, and non-GPU integration tests - is captured through a stage runner.
+Each stage prints `[wsl-linux] stage start/pass/FAIL`; if configure or build fails, the later
+build-dependent stages report `SKIP` instead of running, and the closing
+`[wsl-linux] stage summary` block lists every stage result. The script exits non-zero
+when any stage failed; both ctest stages keep `--no-tests=error`, so an empty test selection is a
+failure rather than a pass.
+
 ## GPU And Window Gates
 
 GPU/window rendering tests have two modes:

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -299,6 +300,23 @@ TEST(RenderCoreLifecycle, BackPressureAndOwnerThreadPolicyAreContracts) {
     EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsErr());
     ASSERT_TRUE(lifecycle.MarkGpuFenceRetired(FrameSerial{1}).IsOk());
     EXPECT_TRUE(lifecycle.BeginFrame(MakeBeginDesc()).IsOk());
+}
+
+TEST(RenderCoreLifecycle, DiagnosticsStayBoundedUnderRepeatedBackPressure) {
+    auto lifecycle = MakeLifecycle(1, 1);
+    SubmitIdleFrame(lifecycle);
+
+    constexpr std::size_t kAttempts = 200;
+    for (std::size_t attempt = 0; attempt < kAttempts; ++attempt) {
+        auto begin = lifecycle.BeginFrame(MakeBeginDesc());
+        ASSERT_TRUE(begin.IsErr()) << "attempt " << attempt;
+        EXPECT_EQ(begin.GetError().Code(), ErrorCode::FrameAllocatorExhausted);
+    }
+
+    const Diagnostics& diagnostics = lifecycle.Diagnostics();
+    EXPECT_EQ(diagnostics.EntryCount(), Diagnostics::kMaxEntryCount);
+    EXPECT_EQ(diagnostics.entries.size(), Diagnostics::kMaxEntryCount);
+    EXPECT_EQ(diagnostics.DroppedCount(), kAttempts - Diagnostics::kMaxEntryCount);
 }
 
 TEST(RenderCoreLifecycle, WaitBackPressurePolicyRequiresAndUsesExplicitRetirementWaiter) {

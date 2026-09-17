@@ -171,6 +171,17 @@ Use this when a Windows machine needs to prove the code is not only MSVC/clang-c
 runs the Linux GCC and/or Clang presets inside WSL, then runs the include-boundary checker plus
 unit and non-GPU integration tests.
 
+Every phase reports independently: configure, build, shader validation, include boundaries,
+build-graph audit, unit tests, and non-GPU integration tests each prints `[wsl-linux] stage
+start/pass/FAIL`, and the closing `[wsl-linux] stage summary` block lists every result. A failed
+stage no longer stops later stages, but the run exits non-zero if any stage failed; unit and
+integration both keep `--no-tests=error`, so an empty selection fails instead of passing.
+
+Sanitizer runs (`-Sanitizer asan-ubsan` or `-Sanitizer tsan`) are headless: the script exports
+`SDL_VIDEODRIVER=dummy` so the SDL3 X11 backend's third-party libX11 globals are not reported as
+first-party LSan leaks (C2). No SDL X11 suppressions are added, and ordinary portability runs keep
+the normal video driver.
+
 ```powershell
 .\tools\run_wsl_linux_verification.ps1 -Compiler both
 ```

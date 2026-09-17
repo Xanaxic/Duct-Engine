@@ -72,6 +72,10 @@ if ($Sanitizer -ne 'none') {
     }
 }
 
+# The headless leak gate (C2) applies to sanitizer runs only; portability runs keep the
+# normal video environment so ordinary Linux behavior is not masked by the dummy driver.
+$headlessVideo = ($Sanitizer -ne 'none')
+
 $scriptOutDir = Join-Path $repoRoot 'build\wsl-verification'
 New-Item -ItemType Directory -Path $scriptOutDir -Force | Out-Null
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
@@ -88,8 +92,20 @@ function New-LinuxVerificationScript {
         [string]$CompilerExe,
 
         [Parameter(Mandatory = $true)]
-        [string]$ConfigurePreset
+        [string]$ConfigurePreset,
+
+        [switch]$Headless
     )
+
+    $headlessExport = ''
+    if ($Headless) {
+        $headlessExport = @'
+# Sanitizer runs are headless (C2): SDL uses the dummy video driver so the SDL3
+# X11 backend's third-party libX11 globals are not reported as first-party LSan
+# leaks; no SDL X11 suppressions are added. Portability runs keep the normal driver.
+export SDL_VIDEODRIVER=dummy
+'@
+    }
 
     $template = @'
 set -euo pipefail
@@ -130,23 +146,62 @@ if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
 fi
 
 echo "[wsl-linux] compiler=__COMPILER_EXE__ preset=__CONFIGURE_PRESET__ VCPKG_ROOT=$VCPKG_ROOT"
-cmake --preset __CONFIGURE_PRESET__ -B __BUILD_DIR__ -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON \
+__HEADLESS_EXPORT__
+stage_results=()
+stage_failed=0
+stage_blocked=0
+
+run_stage() {
+    stage_name="$1"
+    shift
+    if [ "$stage_blocked" -ne 0 ]; then
+        echo "[wsl-linux] stage SKIP (configure/build failed): $stage_name"
+        stage_results+=("SKIP $stage_name")
+        return 0
+    fi
+    echo "[wsl-linux] stage start: $stage_name"
+    if "$@"; then
+        echo "[wsl-linux] stage pass: $stage_name"
+        stage_results+=("PASS $stage_name")
+    else
+        stage_code=$?
+        echo "[wsl-linux] stage FAIL exit=$stage_code: $stage_name" >&2
+        stage_results+=("FAIL exit=$stage_code: $stage_name")
+        stage_failed=1
+        case "$stage_name" in
+            configure|build) stage_blocked=1 ;;
+        esac
+    fi
+}
+
+run_stage configure cmake --preset __CONFIGURE_PRESET__ -B __BUILD_DIR__ -DDUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON \
     '-DCMAKE_JOB_POOLS=compile=__PARALLEL__;link=__LINK_PARALLEL__' \
     -DCMAKE_JOB_POOL_COMPILE=compile -DCMAKE_JOB_POOL_LINK=link
-cmake --build __BUILD_DIR__ --parallel __PARALLEL__
+run_stage build cmake --build __BUILD_DIR__ --parallel __PARALLEL__
 # Explicitly build and run shader validation as a gate before any ctest.
 # If glslangValidator or spirv-val are missing the build step will fail here.
-cmake --build __BUILD_DIR__ --target duct_validate_shaders --parallel __PARALLEL__
-python3 tools/check_include_boundaries.py --root .
-python3 tools/build_test/audit_build_graph.py --root .
-ctest --test-dir __BUILD_DIR__ --build-config Debug -L unit --parallel __PARALLEL__ --output-on-failure --no-tests=error
-ctest --test-dir __BUILD_DIR__ --build-config Debug -L integration -LE 'gpu|window|vulkan' --parallel __PARALLEL__ --output-on-failure --no-tests=error
+run_stage shader-validation cmake --build __BUILD_DIR__ --target duct_validate_shaders --parallel __PARALLEL__
+run_stage include-boundaries python3 tools/check_include_boundaries.py --root .
+run_stage build-graph-audit python3 tools/build_test/audit_build_graph.py --root .
+run_stage unit-tests ctest --test-dir __BUILD_DIR__ --build-config Debug -L unit --parallel __PARALLEL__ --output-on-failure --no-tests=error
+run_stage integration-tests ctest --test-dir __BUILD_DIR__ --build-config Debug -L integration -LE 'gpu|window|vulkan' --parallel __PARALLEL__ --output-on-failure --no-tests=error
+
+echo "[wsl-linux] stage summary:"
+for stage_result in "${stage_results[@]}"; do
+    echo "[wsl-linux]   $stage_result"
+done
+if [ "$stage_failed" -ne 0 ]; then
+    echo "[wsl-linux] one or more stages failed" >&2
+    exit 1
+fi
+echo "[wsl-linux] all stages passed"
 '@
 
     return $template.Replace('__REPO__', $Repo).
         Replace('__BUILD_DIR__', $BuildDir).
         Replace('__COMPILER_EXE__', $CompilerExe).
         Replace('__CONFIGURE_PRESET__', $ConfigurePreset).
+        Replace('__HEADLESS_EXPORT__', $headlessExport).
         Replace('__PARALLEL__', [string]$Parallel).
         Replace('__LINK_PARALLEL__', [string]$LinkParallel)
 }
@@ -193,7 +248,8 @@ foreach ($run in $runs) {
     $script = New-LinuxVerificationScript -Repo $repoWslQuoted `
         -BuildDir "'$buildDirectory'" `
         -CompilerExe $run.CompilerExe `
-        -ConfigurePreset $run.ConfigurePreset
+        -ConfigurePreset $run.ConfigurePreset `
+        -Headless:$headlessVideo
 
     $scriptPath = Join-Path $scriptOutDir "$($run.Name)-verify.sh"
     $scriptLf = $script -replace "`r`n", "`n"

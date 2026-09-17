@@ -148,6 +148,11 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("residency.failedRequests", sample.residency.failedRequests);
     visit("residency.evictionRequests", sample.residency.evictionRequests);
     visit("residency.deviceLostInvalidationCount", sample.residency.deviceLostInvalidationCount);
+    visit("diagnostics.entryCount", sample.diagnostics.entryCount);
+    visit("diagnostics.droppedCount", sample.diagnostics.droppedCount);
+    visit("jobs.slotCount", sample.jobs.slotCount);
+    visit("jobs.freeSlotCount", sample.jobs.freeSlotCount);
+    visit("jobs.failedSlotCount", sample.jobs.failedSlotCount);
 }
 
 template <typename T> void AppendScalar(std::string& out, const T& value) {
