@@ -887,6 +887,17 @@ M2b 健康退出与 M2c device-lost全链终止仍按专题要求补齐跨owner�
 
 **验收：**每个高优先风险有修复与证明或明确阻塞/保留理由；全域覆盖盲区可见；触及资源生命周期的后续包能复用相关回归。没有运行堆分析不能写“全仓零泄漏”。
 
+**R15.3 施工裁定（2026-09-17，负责判断者，基点 `148f67e9`）：**
+- **C32 判据改述**：持续出帧时 `retiring` 不可能观测到 0（采样点在帧收尾后、记录要到下一帧 `CollectRetired`）；判据为“有界基线=`framesInFlight`(2)、交互峰值≤8、交互后回落、无跨帧累积；帧停止/关闭后归零”。`CollectRetired→0` 已由 MockDevice 用例锁定，不再要求持续出帧观测零值。
+- **C33**：在 `duct_test_memory_sampling` 补“采样器存活期读盘”断言（601 次提交后、析构前盘上已有 600 行）；真机中段检查可选。
+- **C31**：在 `ResolveShaderDirectory`（application 层）对显式 `shader_dir` 做存在性检查，失败信息附迁移提示（显式值相对 config 解析；删除该键回退引擎默认根）；`12-application.md` 失败时点改写；补 missing-dir 用例（不动 shader_system 文案）。
+- **读数补齐（工程决定）**：① `FrameLifecycle::Diagnostics` 有界化（容量上限 + 丢弃计数 + O(1) 计数 getter；无产品消费者），计数接入采样；② `JobSystem` 增加 O(1) 只读计数（slots/free/failed）并接入采样；③ 窗口 tombstone、transient pool、allocator 维持 unavailable 并记录（不新增平台公共 API；allocator 产品无实例）。
+- **回归**：diagnostics 重复 back-pressure 不增长（有界）、Jobs 失败槽计数语义、同资源重复 Load 的 count/refCount 差分、staging 重复上传（M1 既有）、采样上限（既有）。
+- **M6 接线**：`run_wsl_linux_verification.ps1` 的 sanitizer 运行加 `SDL_VIDEODRIVER=dummy`；unit/integration 改为分阶段捕获+汇总（失败继续、最后非零退出）；`testing-gates.md`/`local-windows-setup.md` 同步；随后跑一次干净 WSL LSan 作为验收证据（B8 执行证据单独记录）。
+- **采样关对照**：on/off 各 5 分钟短会话（用户操作），对照 `cpuTotalMs`/`private` 斜率；弱对照（35 分钟 on）不采用。
+- **文档**：`memory-checks.md` 在 R15.3 收尾创建（真实命令+判读）；`docs/reference/memory/` 视精简结论需要。
+- **用户保留项**：Undo 预算、缓存淘汰/自动卸载、日志类别上限只给现状与选项，不自动限额。device lost 真实注入仍挂 B6。
+
 <a id="r16"></a>
 ## R16 — 测试、构建、工具与 CI 自身的维护性
 
@@ -1116,12 +1127,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R15 基点 `17354660`；R16 已提交 `e0302d3c`（记录 `76cd202a`）与 P3 批（`156ca8d4`/`7b399b7f`）。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树 dirty：R15.2 批次（待验收） |
+| 施工 baseline | R15 基点 `148f67e9`（R15.2 已提交 `45c02807`/`148f67e9`）。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树 dirty：R15.3 批次（待验收） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R15.2 已实现并完成首轮测量、待用户验收：采样设施 + 只读计数 + 编辑器接线 + 进程脚本；工作区 35 分钟无增长信号。下一包：R15.3 归因（含 C32/C33/C31）、采样关对照；device lost 真机注入仍挂 B6；R12 真机/人工门挂 B7；hosted CI 证据挂 B8 |
-| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为本包 R15.2 批次（引擎采样/只读计数/编辑器接线/tools 脚本/架构文档，待验收） |
+| 当前施工包 | R15.3 已实现并验证、待用户验收：C31/C32/C33 收口、诊断有界、Jobs 计数、WSL LSan 门 headless+分阶段。下一包按计划：R17 文档与覆盖闭合；采样关对照与干净 WSL LSan 执行证据待补（B8）；device lost 真机注入挂 B6；R12 真机/人工门挂 B7 |
+| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为本包 R15.3 批次（application/jobs/render_core/editor-app/tools/tests/文档，待验收） |
 | 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；R16（`e0302d3c`/`76cd202a`）与 P3 批（`156ca8d4`/`7b399b7f`）已提交并验收；R15.2 已实现并完成首轮测量、待用户验收；未推送（本地领先 `origin/main` `d4b9af58`，距离以 `git rev-list --count` 为准） |
-| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。R16：全量 CTest（no-benchmark，`-j 4`）4284/4285（唯一失败 C8 环境项，180s）；关键目标 356/356、math 39/39；python 263 通过；前后端 checker/archmap 干净；改坏→恢复演练通过；日志 `build/verification/r16-wave/`。R15.2：目标批 91/91 构建；190/190 测试含采样设施 10 例与编辑器填充 3 例；采样点帧序修正后复验 61/61；工作区 35 分钟测量见记录块；未跑 GPU 树/人工视觉 |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。R16：全量 CTest（no-benchmark，`-j 4`）4284/4285（唯一失败 C8 环境项，180s）；关键目标 356/356、math 39/39；python 263 通过；前后端 checker/archmap 干净；改坏→恢复演练通过；日志 `build/verification/r16-wave/`。R15.2：目标批 91/91 构建；190/190 测试含采样设施 10 例与编辑器填充 3 例；采样点帧序修正后复验 61/61；工作区 35 分钟测量见记录块。R15.3：目标批 97 步 + 全仓补齐 124 步（30:31）全绿；ctest 148/148（C31/诊断有界/失败槽/采样 5 字段/C33 均实际运行）；WSL 脚本测试 9 passed；checker/格式/diff check 全绿。未跑 GPU 树/人工视觉 |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1249,6 +1260,14 @@ R15.2 | 已实现、待提交与用户验收 | 内存观测接线与首轮测量
 实现：`memory_sampling` 有界设施（环境变量 `DUCT_MEMORY_SAMPLING` 开关、600 环形、2×8MiB 轮转、摘要与丢样计数、unavailable 不产假零）归 `engine/application`；GPU ledger 1 Hz 采样点位于帧收尾之后（本轮修正，C32）；编辑器 1 Hz 提交 commandStack/registry/residency/deviceLost；只读 getter（CommandStack 4 项、Registry 引用汇总、residency 13 字段入 `GetFrameDiagnostics`）；`tools/memory/sample_process_memory.ps1`（JSONL、上限轮转、失败显式状态）。
 测量（2026-09-17，工作区 35 分钟）：editor 2079 + app 2080 样本，flushed 4159 / dropped 0；进程 2027 样本 1 缺样。结果：private/working 全程平台（末 10 分钟 private 斜率 0.006 MB/min）；命令栈 0→60→undo 60、redo 峰值 6；registry 4/4 稳定；residency 21.3 MB 第 3 分钟起平台；staging/upload/readback 0；pressure 0。**无增长信号**（工作区稳态）。
 缺口：采样关对照未跑；`allocator` 全程 unavailable（产品无实例，符合裁定）；轮转中段可见性未复核（C33）；`retiring` 基线待新采样口径复核归零（C32）；C31 迁移提示待做。
+```
+
+```text
+R15.3 | 已实现、待提交与用户验收 | 尾巴收口、读数补齐与 M6 接线（合同裁定 2026-09-17，基点 `148f67e9`）
+实现：C31 显式 `shader_dir` 在 resolve 门检查 manifest 存在并附迁移提示（`12-application.md` 同步）；`FrameLifecycle::Diagnostics` 有界（64 上限、拒绝新增+丢弃计数、O(1) getter）；`JobSystem` slot/free/failed O(1) 计数（失败槽计数与写入点收敛）；采样新增 diagnostics/jobs 字段并接入编辑器 owner；C33 存活期读盘断言；WSL sanitizer headless（`SDL_VIDEODRIVER=dummy` 仅 sanitizer）+ 7 阶段继续/汇总（configure/build 失败后依赖阶段 SKIP）。
+判据改述：C32 = 持续出帧有界基线 `framesInFlight`、峰值 ≤8、不累积；帧停/关闭归零（MockDevice 已锁）；C31/C32/C33 关闭，新增 C34/C35。
+验证：构建 97 步目标批 + 124 步全仓补齐（30:31）全绿；ctest 148/148（C31、诊断有界、失败槽、采样 5 字段、C33 均实际运行）；WSL 脚本测试 9 passed；checker/格式/diff check 全绿；`memory-checks.md` 建立（命令+首轮基线+判读规则）。
+缺口：采样关对照（on/off 各 5 分钟）与干净 WSL LSan 执行证据未跑（B8）；窗口 tombstone/transient pool/allocator 维持 unavailable；Undo 预算、缓存淘汰、日志类别上限待用户决定。
 ```
 
 ```text
@@ -1855,9 +1874,11 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C28 | 两 checker 严格度不一致：native ImGui 使用由 UI 架构 checker 白名单授权，include checker 只认拼写；editor 测试经 `dgui_test_frame.h` 间接引入 | R14 验证 | 仍开：规则组合口径自洽但严格度差保留；后续对齐时需同时改规则与测试 |
 | C29 | `IRenderPath` 等接口测试替身重复（9 个散在 5 文件），`RecordingCommandList` 等 mock 另有自建副本；`IFrameRetirementWaiter`/`ICommandContext`/`IDocument` 同族 | R16.2 审查 | 下次触及对应模块或第三次出现时并入 `tests/shared` 单一 support 头；本轮只收敛了 FontResolver |
 | C30 | `duct_add_gtest` 已无条件链 `duct_test_shared`，LIBS 重复项可被新目标再次引入且无自动检查（本轮清零 28 处） | R16 P3 | 后续可加轻量 CMake lint 或把该规则写进 `28-testing.md`；同时测试 CMake 缩进风格不统一制造编辑噪音 |
-| C31 | 旧项目显式 `shader_dir = "shaders"` 在 R14.3 后按项目 config 相对解析，缺失时错误只报 resolved 路径，未提示迁移动作（删键→引擎默认根） | R15.2c 实测（`D:\project\DuctTest`） | 在 shader package 缺失错误或启动失败日志补一句迁移提示；小改动，排在 R15.3/R16 一起做 |
-| C32 | GPU ledger 采样点原位于 `CollectRetired` 之前，`retiring` 恒显 2/4/8（transient backing 按 frameSlots 退休，非堆积）；本轮已改为帧收尾后采样 | R15.2c 判读 | R15.3 用新口径复核 `retiring` 基线归零，并确认无跨帧残留 |
-| C33 | 引擎样本轮转文件在会话中段可见性未独立复核（关闭时一次落盘 4159 条；上限/轮转已有单测） | R15.2c 判读 | R15.3 用短会话或注入复核中段落盘，确认崩溃不丢样本 |
+| C31 | 旧项目显式 `shader_dir = "shaders"` 在 R14.3 后按项目 config 相对解析，缺失时错误只报 resolved 路径，未提示迁移动作（删键→引擎默认根） | R15.2c 实测（`D:\project\DuctTest`） | 已关闭（R15.3）：`ResolveShaderDirectory` 在 resolve 门检查 manifest 存在并附迁移提示；`12-application.md` 同步 |
+| C32 | GPU ledger 采样点原位于 `CollectRetired` 之前，`retiring` 恒显 2/4/8（transient backing 按 frameSlots 退休，非堆积）；本轮已改为帧收尾后采样 | R15.2c 判读 | 已收口（R15.3 判据改述）：持续出帧时基线与 `framesInFlight` 一致、峰值 ≤8、不累积，帧停/关闭归零；MockDevice 已锁 `CollectRetired→0` |
+| C33 | 引擎样本轮转文件在会话中段可见性未独立复核（关闭时一次落盘 4159 条；上限/轮转已有单测） | R15.2c 判读 | 已收口（R15.3）：`duct_test_memory_sampling` 补“采样器存活期读盘”断言；真机中段检查可选 |
+| C34 | shader package manifest 文件名在 `shader_library.cpp`（匿名常量）、`application.cpp` 与测试三处字面量重复 | R15.3 C31 批 | 后续由 `shader_library.h` 导出常量后 app 层复用；当前不扩 shader_system API |
+| C35 | PATH 上的 `ctest` 3.31.5 与构建树 CMake 4.3.2 不兼容（discovery 要求 ≥4.2），裸跑报错并误导 | R15/R16 验证多次 | 在 `local-windows-setup.md` 明确“CTest 经 `tools/with_msvc_env.ps1` 运行”；不改脚本入口 |
 
 **D. 已裁定保留（备查，无需动作）**
 
