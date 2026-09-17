@@ -8,7 +8,8 @@ high_dpi = true
 [rendering]
 mode = "scene"
 backend = "vulkan"
-shader_dir = "shaders"
+# shader_dir is unset on purpose: the compile-time DUCT_SHADER_DIR root is used.
+# An explicit value would be resolved relative to this config file.
 validation = "optional"
 vsync = "on"
 

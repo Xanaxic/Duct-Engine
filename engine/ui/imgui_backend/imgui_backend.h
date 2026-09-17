@@ -112,9 +112,9 @@ struct ImGuiBackendDesc {
     std::uint32_t framesInFlight = 0;
     TextureBudgetDesc textureBudget{};
 
-    // Disabled is the product-compatible default. Required is an explicit
-    // opt-in for labs/future products and fails initialization unless the
-    // complete Platform/RHI contract is present.
+    // Disabled leaves supplemental-window management off; the Editor product
+    // render path uses Required, which enables it and fails initialization
+    // unless the complete Platform/RHI contract is present.
     MultiViewportPolicy multiViewportPolicy = MultiViewportPolicy::Disabled;
     platform::Platform* platform = nullptr;
     platform::Window* primaryWindow = nullptr;

@@ -1044,6 +1044,10 @@ duct-project new 流程:
       target_compile_definitions(my_game PRIVATE DUCT_RUNTIME)
 ```
 
+> **Gap:** the engine does not provide an install/export package yet. `find_package(DuctEngine)` and
+> `DuctEngine::duct_engine` are design intent only; install/package rules are not wired, and the
+> former `cmake/DuctConfig.cmake.in` placeholder was removed as a non-consumed orphan.
+
 #### 5.2 项目文件格式 (`.ductproj`)
 
 当前 core parser 只接受 `[project]` v1 字段；下面的 `[build]` / `[platforms]` / `[features]` /

@@ -15,7 +15,4 @@ add_subdirectory(rendering_lab)
 add_subdirectory(native_chrome_lab)
 add_subdirectory(multi_window_lab)
 
-if(WIN32)
-    add_subdirectory(startup_handoff_probe)
-    add_subdirectory(multi_window_presentation_probe)
-endif()
+# `geometry_lab` 是非 CMake 的用户原型(Node/Playwright),不在这里注册。

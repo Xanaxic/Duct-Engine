@@ -1,5 +1,11 @@
 # Startup Handoff Probe Baseline
 
+> **Historical record:** the corresponding `labs/startup_handoff_probe/` lab was deleted on
+> 2026-09-16. This document is kept as history only; its commands cannot be run as written.
+> The probe's `assets/startup_background.jpg` was not probe glue: it is the original
+> `download1.jpg` startup source (2752 x 1536) and now lives at
+> `resources/source/design/startup/download1.jpg`.
+
 Status: S1-0 admission passed for one explicit Windows/GPU/runtime combination; this is not Editor
 product-path parity
 

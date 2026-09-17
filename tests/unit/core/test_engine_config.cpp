@@ -31,7 +31,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_EQ(config.rendering.validationPolicy, RenderingValidationPolicy::Optional);
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
     EXPECT_TRUE(config.rendering.mode == "scene");
-    EXPECT_TRUE(config.rendering.shaderDir == "shaders");
+    EXPECT_TRUE(config.rendering.shaderDir.empty());
     EXPECT_TRUE(config.resources.engineResourceDir.empty());
 }
 

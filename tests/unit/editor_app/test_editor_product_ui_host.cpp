@@ -16,9 +16,9 @@
 #include "engine/platform/window.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
-#include <imgui.h>
 
 #include <array>
 #include <utility>

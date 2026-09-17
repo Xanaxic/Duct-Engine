@@ -85,7 +85,7 @@ Application
 | `engine/application/startup_handoff.h/.cpp` | `duct::app` | Pure immediate/deferred primary readiness state machine plus the pre-ready lifecycle-event allow-list. |
 | `engine/application/render_frame_completion.h` | `duct::app` | Closed primary-frame result: Presented with exact extent, typed NotPresented reason, or explicit no-render-device. |
 | `engine/application/engine_context.h` | `duct::app` | Borrowed service view passed to render paths. |
-| `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
+| `engine/application/engine_resources.h` | `duct::app` | Application-owned `/engine` and shader-package root resolution, VFS mount, and built-in asset registration helpers used by runtime startup and tests. |
 | `engine/application/render_path.h` | `duct::app` | App-level render path interface (`Tick`, `BuildFrameGraph`, resize, typed shutdown context) plus `IFrameLifecyclePath` for RF-01 lifecycle-aware adapters. |
 | `engine/application/render_path_runtime_contract.*` | `duct::app` | Move-only render-path owner plus a closed lifecycle/physicalization service profile selected at creation time. |
 | `engine/application/supplemental_presentation_path.h` | `duct::app` | Optional UI-agnostic owner contract for supplemental Window identity, target collection, and complete Inactive/Submitted frame reports. |
@@ -147,7 +147,7 @@ struct ApplicationDesc {
   non-empty `projectPath` and a non-null ID; `Application::Create()` compares it with the ID from
   its own manifest load before Platform/Window startup. A mismatch returns `InvalidData` containing
   both identities and never opens a replacement project silently.
-- `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
+- `engineResourceRoot`: Optional owned native physical root for built-in engine resources. When the selected render path requires `/engine`, this takes precedence over the UTF-8 `[resources] engine_resource_dir`; missing, invalid, or non-directory paths return `Err(InvalidPath)` and no alternate path is tried. A configured relative `engine_resource_dir` is resolved against the loaded config file (project mode: the project-owned engine config path); an empty configured value returns `Err(InvalidPath)`. When the selected render path does not require `/engine`, Application does not mount or validate engine resources.
 - `enableRendering`: skips RHI/render path creation when false. This is a v0 no-render path, not the final headless contract.
 - `renderPathRequiresEngineResources`: requirement declaration for custom `renderPathFactory`. Built-in product mode `"scene"` requires `/engine`. `duct_editor_app` sets this field to true because `EditorRenderPath` embeds the render-runtime forward scene owner.
 - `initialFramePolicy`: `Immediate` preserves ordinary runtime/Manager behavior. A Workspace startup transaction may choose `ShowAfterFirstPresentedFrame`; it requires a deferred primary Window and a second stable post-reveal Present before Ready. Application normally owns `Window.Show(NoActivate)` after the qualifying hidden Present. If native visibility is already observed at that boundary, it records that fact instead of retrying `Show`, then still requires a later event-pump generation and visible Present before Ready.
@@ -327,7 +327,7 @@ kind/policy, and frame serial/slot where relevant before a pass can access them.
 adapter may bind real RHI frame resources after an Active batch is established, but it must not grow into a renderer
 abstraction or expose long-lived owner state to pass callbacks.
 
-The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(mode, ctx, shaderDir)`).
+The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(std::string_view, RenderPathCreateContext)`).
 
 RF-11.2 transient physicalization uses `IFramePhysicalizationPath` as a neutral adapter seam
 declared by `RenderPathRuntimeContract`, never discovered by `dynamic_cast`.
@@ -517,23 +517,31 @@ Application::Create(desc)
   4. Resolve built-in/custom render path engine-resource requirement
      - scene -> required
      - external factory -> ApplicationDesc::renderPathRequiresEngineResources
-  5. If required, resolve and validate engine resource root before Platform/Window/RHI startup
-     - ApplicationDesc::engineResourceRoot overrides config
-     - configured missing/non-directory root -> Err
+  5. Within the app.resolve_engine_resources gate (steps 3-5), resolve resource roots before
+     Platform/Window/RHI startup:
+     - if required, resolve and validate engine resource root
+       - ApplicationDesc::engineResourceRoot overrides config
+       - configured [resources] engine_resource_dir is resolved relative to the loaded config file
+       - configured missing/non-directory root -> Err
+     - resolve shader package root from [rendering] shader_dir
+       - empty (default) -> compile-time DUCT_SHADER_DIR root
+       - explicit -> resolved relative to the loaded config file; a missing package root fails
+         explicitly with the existing missing-manifest error when the render path loads it
+     - migration: deleting the former "shaders" literal special case means an old explicit
+       shader_dir = "shaders" now resolves config-file-relative instead of to the compile-time root
   6. Init profiler
      - failure logs WARN and continues
   7. Create Platform
   8. Create Window with selected surface intent and initial visibility policy
   9. Create the selected RHI Device when rendering is enabled; verify actual backend and the
      factory-returned primary target's WindowId identity
- 10. Resolve shader directory
- 11. Create ApplicationRuntimeState
- 12. Initialize runtime VFS mounts
+ 10. Create ApplicationRuntimeState
+ 11. Initialize runtime VFS mounts
      - VFS
      - if required, mount configured engine resources at /engine and register built-in assets
      - project mode mounts Project.contentRoot at /project
- 13. Initialize JobSystem
- 14. Create runtime services
+ 12. Initialize JobSystem
+ 13. Create runtime services
      - VFS
      - AssetRegistry
      - resource::Registry
@@ -541,12 +549,12 @@ Application::Create(desc)
      - SceneWorld
      - ComputeWorldTransforms
      - CameraSystem
- 15. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
- 16. Create gpu_runtime::Runtime when RHI exists
- 17. Build temporary EngineContext, move the render-path gate writer through
+ 14. Create SimulationDomain, register built-in fixed-step simulation systems, and build it
+ 15. Create gpu_runtime::Runtime when RHI exists
+ 16. Build temporary EngineContext, move the render-path gate writer through
      RenderPathCreateContext, create configured render path, and require that segment exhausted
- 18. Claim/begin the single cross-frame workspace.complete_startup_handoff gate when present
- 19. Assemble Application::Impl and return Ok
+ 17. Claim/begin the single cross-frame workspace.complete_startup_handoff gate when present
+ 18. Assemble Application::Impl and return Ok
 ```
 
 Initialization failures return `Result<Application>::Err` and rely on RAII to clean already-created values.

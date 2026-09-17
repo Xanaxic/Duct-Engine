@@ -40,7 +40,6 @@ high_dpi = true
 
 [rendering]
 mode = "scene"
-shader_dir = "shaders"
 )";
 
 struct ProjectTemplatePreflight {

@@ -24,6 +24,7 @@ resources/source/design/
     32/
     48/
   startup/
+    download1.jpg
     editor_startup_background_master.png
 ```
 
@@ -32,7 +33,9 @@ resources/source/design/
 - `icons/<size>/`: functional UI icon sources, one folder per nominal pixel
   size. Transparent background, `regular`/`filled` style only.
 - `startup/`: opaque 3200 x 1800 sRGB clean-plate master for the independent native startup
-  presentation. It is not packed into the icon atlas.
+  presentation. It is not packed into the icon atlas. `download1.jpg` (2752 x 1536,
+  SHA-256 `ecc6826aa1eb213d0a91320edfef6e936aba008faab2ebe1872bfcec0b2a988e`) is the original
+  logical source of that master, recovered from the deleted startup handoff probe lab.
 
 Only two `class` values exist in the manifest: `brand` and `icon`. There is no
 more per-consumer taxonomy (toolbar/status/asset/panels/etc.); that

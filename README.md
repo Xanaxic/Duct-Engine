@@ -12,8 +12,8 @@
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
 Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 40 个 `engine/` 静态库 target、
-3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 2 个 opt-in lab
-入口（`rendering_lab`、`native_chrome_lab`）、Application 游戏循环、
+3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`；opt-in lab 入口见
+[labs/README.md](labs/README.md)）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
@@ -82,7 +82,8 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `.ductproj` v1、`ProjectId`、项目内 `engine.toml`、`/project` VFS mount。
   - `duct_runtime --project <path>` / `duct_editor --project <path>` 统一从项目 manifest 启动；
     `duct_editor` 无参数启动 Project Manager。
-    两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录。
+    两个入口都支持 `--engine-resource-root <path>` 显式指定内置 `/engine` 资源目录；
+    `duct_runtime` 在项目 engine.toml 未配置 `[resources] engine_resource_dir` 时必须提供该参数。
   - Editor File → Open Scene / Save / Save As 通过 document controller 和 owner-window native dialogs；
     project mode 默认 Save 写 `Project.defaultScene` 相对 content root；无项目时先进入 Project Manager，
     不再提供临时空 workspace 入口。
@@ -136,32 +137,27 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 ### 如何运行
 
 ```bash
-# 默认 clear mode
+# 唯一受支持的运行模式是 scene（config/engine.toml [rendering] mode；其它值在配置加载时被拒绝）
 ./build/debug-msvc-ninja/runtime-app/duct_runtime.exe
 
 # 从项目 manifest 启动
-./build/debug-msvc-ninja/runtime-app/duct_runtime.exe --project path/to/game.ductproj
+# 项目内 engine.toml 未提供 [resources] engine_resource_dir 时，runtime 必须额外指定内置资源根
+./build/debug-msvc-ninja/runtime-app/duct_runtime.exe --project path/to/game.ductproj --engine-resource-root resources/engine
 ./build/debug-msvc-ninja/editor-app/duct_editor.exe --project path/to/game.ductproj
+
+# 无参数 editor 启动 Project Manager（同样使用 scene mode 与内置 /engine 资源）
 ./build/debug-msvc-ninja/editor-app/duct_editor.exe
 
-# 从非 repo-root 工作目录启动 scene/editor 时，显式指定内置资源目录
+# 从非 repo-root 工作目录启动 runtime/editor 时，显式指定内置资源目录
 ./build/debug-msvc-ninja/runtime-app/duct_runtime.exe --engine-resource-root path/to/resources/engine
 ./build/debug-msvc-ninja/editor-app/duct_editor.exe --engine-resource-root path/to/resources/engine
 
-# 切换为 triangle mode：编辑 config/engine.toml
-#   [rendering]
-#   mode = "triangle"
-
-# 切换为 textured_quad mode：
-#   mode = "textured_quad"
-
-# 切换为 scene mode：
-#   mode = "scene"
 # scene mode 会从 --engine-resource-root 或 [resources] engine_resource_dir 挂载 /engine，并加载内置
 # sample mesh/material。preview sample 不创建默认 environment；当场景显式提供 EnvironmentComponent
 # 时，preview path 仍可解析 /engine 下的 kiara_1_dawn.ductenv 和 brdf_lut.ducttex。
 # IBL 验证路径是 real-content DamagedHelmet E2E；缺失资源会显式失败。
-# 默认 clear / triangle / textured_quad 不要求 /engine 资源。
+# editor 的产品资源根来自 bootstrap：显式 --engine-resource-root，或未提供时按默认 CWD 路径加载
+# config/engine.toml 的 [resources] engine_resource_dir；它不读取项目内 engine.toml 的 [resources] 段。
 ```
 
 ### 已知限制
@@ -300,10 +296,9 @@ python tools\ci\run_gpu_rendering_gate.py --preset debug-gpu --manifest tools\ci
 ## 运行入口
 
 ```powershell
-.\build\debug\runtime-app\duct_runtime.exe
-.\build\debug\editor-app\duct_editor.exe
-.\build\debug-clangcl\runtime-app\duct_runtime.exe
-.\build\debug-clangcl\editor-app\duct_editor.exe
+# canonical Windows 树（compiler fallback 为 build/debug-clangcl）
+.\build\debug-msvc-ninja\runtime-app\duct_runtime.exe
+.\build\debug-msvc-ninja\editor-app\duct_editor.exe
 ```
 
 ## 依赖说明
@@ -321,7 +316,7 @@ Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
-labs/          opt-in 实验沙盒（rendering_lab / native_chrome_lab）
+labs/          opt-in 实验沙盒（见 labs/README.md）
 tests/         单元测试
 cmake/         公共 CMake 模块
 config/        默认配置

@@ -16,7 +16,8 @@ high_dpi = true
 # Product builds expose the scene render path as the only built-in application mode.
 # Backend smoke paths live in labs/tests, not in the production Application mode table.
 mode = "scene"
-shader_dir = "shaders"
+# shader_dir is unset on purpose: the compile-time DUCT_SHADER_DIR root is used.
+# An explicit value would be resolved relative to this config file.
 clear_color = [0.05, 0.08, 0.12, 1.0]
 validation = "optional"
 vsync = "mailbox"

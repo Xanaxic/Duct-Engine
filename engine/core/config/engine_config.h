@@ -45,9 +45,11 @@ struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
     RenderingBackend backend = RenderingBackend::Vulkan;
     RenderingValidationPolicy validationPolicy = RenderingValidationPolicy::Optional;
-    std::string vsync = "mailbox";     // "off", "on", "mailbox", "adaptive"
-    std::string mode = "scene";        // production built-in render path
-    std::string shaderDir = "shaders"; // relative to working dir or repo root
+    std::string vsync = "mailbox"; // "off", "on", "mailbox", "adaptive"
+    std::string mode = "scene";    // production built-in render path
+    // Empty selects the compile-time DUCT_SHADER_DIR root. A non-empty value is resolved
+    // relative to the loaded config file, matching [resources] engine_resource_dir.
+    std::string shaderDir;
 };
 
 /// Simulation configuration loaded from config/engine.toml.

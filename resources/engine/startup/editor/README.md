@@ -6,7 +6,7 @@ Only repo-run availability is closed. Install/package staging is not implemented
 
 ## Background provenance
 
-- Original logical file: `download1.jpg` (2752 x 1536, SHA-256 `ecc6826aa1eb213d0a91320edfef6e936aba008faab2ebe1872bfcec0b2a988e`).
+- Original logical file: `download1.jpg` (2752 x 1536, SHA-256 `ecc6826aa1eb213d0a91320edfef6e936aba008faab2ebe1872bfcec0b2a988e`). The repository copy lives at `resources/source/design/startup/download1.jpg`.
 - Rights basis: Provided by the Duct Engine project owner for product startup use in this task on 2026-07-22.
 - Master import: Center-crop the original by 16 px left/right and 3 px top/bottom to 2720 x 1530, then resize to 3200 x 1800 with Pillow 12.1.1 LANCZOS (reducing_gap=3.0).
 - Color management: The original JPEG carried no ICC profile; its existing RGB values were assigned the standard Pillow sRGB display profile without a color-value transform.

@@ -161,8 +161,10 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   validator 和 Core path codec，把 typed field state、native display path 与 Create capability 投影给
   surface；surface 不复制文件系统规则或手写平台分隔符。字段显示或水平裁剪不得截断、改写底层值。
 - `RunBootstrap()` 在进入 Manager/Workspace coordinator 前解析一次产品 engine resource root，
-  并把同一 resolved root 显式传入两种 Application。Project Manager 不依赖 frame-scoped theme 来完成
-  Workspace 初始化，也不通过 cwd、默认路径或 silent fallback 猜测资源根。
+  并把同一 resolved root 显式传入两种 Application。显式 `--engine-resource-root` 优先；未提供时
+  仍按默认 CWD-relative 路径加载 `config/engine.toml`，并把其中的 `[resources] engine_resource_dir`
+  相对该 config 文件解析。Project Manager 不依赖 frame-scoped theme 来完成 Workspace 初始化，
+  也不做其它 cwd 猜测或 silent fallback。
 - `RunBootstrap()` 同时创建唯一 bootstrap-lifetime `SettingsSession`：进程内只加载一次
   `editor_settings.toml`，Manager 与 Workspace 的 launch descriptor、render path、surface projection 和
   window size policy 都借用该 owner。Project Manager Settings 与 Workspace 临时 Settings 齿轮提交的是

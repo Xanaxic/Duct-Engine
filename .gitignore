@@ -12,6 +12,9 @@ install/
 vcpkg_installed/
 
 # IDE and editor state
+# ImGui layout state; the editor disables ImGui ini persistence (io.IniFilename = nullptr)
+# and tests do not read this file.
+imgui.ini
 .vs/
 .vscode/*
 !.vscode/extensions.json

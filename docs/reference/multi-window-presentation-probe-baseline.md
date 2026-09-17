@@ -1,5 +1,8 @@
 # Multi-Window Presentation Probe Baseline
 
+> **Historical record:** the corresponding `labs/multi_window_presentation_probe/` lab was deleted
+> on 2026-09-16. This document is kept as history only; its commands cannot be run as written.
+
 Status: M1-0 feasibility admission passed for one explicit Windows/GPU/runtime combination;
 mixed-DPI, mixed-refresh, other-driver, and product-path parity remain unverified
 

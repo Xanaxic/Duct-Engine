@@ -252,6 +252,21 @@ auto ResolveEngineResourceRoot(const ApplicationDesc& desc, const config::Engine
         .AndThen([&](auto path) { return ValidateEngineResourceRoot(std::move(path)); });
 }
 
+auto ResolveShaderDirectory(const config::EngineConfig& config,
+                            const std::filesystem::path& configPath) -> Result<std::string> {
+    if (config.rendering.shaderDir.empty()) {
+        return Result<std::string>::Ok(DUCT_SHADER_DIR);
+    }
+
+    auto configuredDir = io::PathFromUtf8(config.rendering.shaderDir);
+    if (configuredDir.IsErr()) {
+        return Result<std::string>::Err(std::move(configuredDir).TakeError());
+    }
+    DUCT_TRY_ASSIGN(auto resolved,
+                    ResolvePathAgainstConfig(configPath, std::move(configuredDir).Unwrap()));
+    return io::PathToUtf8(resolved);
+}
+
 auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
     if (mode == "scene") {
         return Result<bool>::Ok(true);
@@ -459,11 +474,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
         engineResourceRoot = std::move(engineResourceRootResult).Unwrap();
     }
 
-    // Resolve shader directory while the product resource-resolution gate is active.
-    std::string shaderDir = config.rendering.shaderDir;
-    if (shaderDir.empty() || shaderDir == "shaders") {
-        shaderDir = DUCT_SHADER_DIR;
-    }
+    // Resolve the shader package root while the product resource-resolution gate is active.
+    // Empty config selects the compile-time root; an explicit value is config-file-relative.
+    std::string shaderDir;
+    DUCT_TRY_ASSIGN(shaderDir, ResolveShaderDirectory(config, configPath));
 
     DUCT_TRY(completeApplicationGate());
 

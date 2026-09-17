@@ -11,6 +11,7 @@
 #include "engine/core/error/result.h"
 
 #include <filesystem>
+#include <string>
 
 namespace duct::io {
 class VFS;
@@ -26,6 +27,13 @@ namespace duct::app {
                                              const config::EngineConfig& config,
                                              const std::filesystem::path& configPath)
     -> Result<std::filesystem::path>;
+
+/// Resolve the shader package root passed to render-path creation as validated UTF-8 text.
+/// Empty `[rendering] shader_dir` uses the compile-time DUCT_SHADER_DIR root. A non-empty value
+/// is resolved relative to configPath, matching `[resources] engine_resource_dir`.
+[[nodiscard]] auto ResolveShaderDirectory(const config::EngineConfig& config,
+                                          const std::filesystem::path& configPath)
+    -> Result<std::string>;
 
 [[nodiscard]] auto InitializeEngineResources(resource::AssetRegistry& assetRegistry, io::VFS& vfs,
                                              const std::filesystem::path& engineResourceRoot)

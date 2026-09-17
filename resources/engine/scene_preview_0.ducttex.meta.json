@@ -1,0 +1,13 @@
+{
+  "output": "resources/engine/scene_preview_0.ducttex",
+  "output_sha256": "b6974e9ca6e68ba991633f6c76e550ea48a579b2929189724fe84b467eeed9dd",
+  "format": {
+    "magic": "DTEX",
+    "version": 1
+  },
+  "provenance": "historical preview fixture; no generator tool is tracked in this repository",
+  "consumers": [
+    "engine/application/application.cpp (built-in asset registration for the scene mode)",
+    "tests/shared/rendering/preview_sample_scene.h"
+  ]
+}

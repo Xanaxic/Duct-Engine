@@ -23,6 +23,13 @@ build\debug-msvc-ninja\editor-app\duct_editor.exe `
   --engine-resource-root resources\engine
 ```
 
+> **Unavailable entry:** the current `duct_editor` argument parser (`editor-app/main.cpp`) does not
+> accept `--editor-preview`; that flag came from a source branch that is not merged. The live visual
+> entry is `--pm-visual-preview` (with `--pm-visual-preview-capture-sync`,
+> `--pm-visual-preview-scenario`, and `--pm-visual-preview-target`) for the Project Manager
+> renderer, and the `--editor-*-visual-review` flags for the workspace surfaces. The visual
+> baseline below still describes the preview surfaces, but this command is historical.
+
 The preview owns its workspace state and interactions. The current Asset Browser supports directory
 navigation, breadcrumb navigation, search, filtering, sorting, grid/list switching, thumbnail-size
 control, source-tree resizing, selection, and conditional scrollbars. Scrollbars participate in

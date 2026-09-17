@@ -95,3 +95,6 @@ duct_add_gtest(duct_test_application_resource_root
         duct_core
     LABELS "unit;application"
 )
+target_compile_definitions(duct_test_application_resource_root PRIVATE
+    DUCT_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+)

@@ -56,9 +56,13 @@ input SHA-256, source URL/license, parameters, and output SHA-256.
 ## Preview sample resources
 
 `scene_preview.ductmesh`, `scene_preview_0.ducttex`, and `scene_preview_0.ductmat` are
-checked-in engine built-ins used by runtime `scene` mode. Application registers them under `/engine`;
-`ScenePreviewRenderPath` loads them through `ResourceRegistry` and must not write or mount temporary
-sample assets at runtime.
+checked-in engine built-ins used by the built-in `scene` mode. Application registers them under
+`/engine`; `tests/shared/rendering/preview_sample_scene.h` loads them through `ResourceRegistry`.
+The product scene path must not write or mount temporary sample assets at runtime.
+
+Each file has a minimal provenance sidecar (`*.meta.json`) recording the output SHA-256, the format
+version read from the file header, that it is a historical fixture with no tracked generator tool,
+and its current consumers.
 
 The checked-in preview mesh uses the current `ductmesh.v2` geometry schema. The preview material
 uses the current `ductmat.v3` writer output and stores its base-color texture reference as
@@ -83,6 +87,11 @@ baker contract, format version, procedural inputs, and output hash. Regenerate w
 .\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target duct_generate_editor_box
 .\build\debug-msvc-ninja\duct_generate_editor_box.exe resources\engine
 ```
+
+Source gap: no commit-time check regenerates the baker output and compares it with the checked-in
+binaries, so the sidecar hashes are the only reference for the current bytes. Reproduction depends
+on the canonical local build tree above; the gap is recorded here instead of hand-editing the
+outputs.
 
 Missing or corrupt built-in data must fail resource loading explicitly; preview and test code must
 not synthesize replacement assets or environments. Real-content IBL validation lives in the

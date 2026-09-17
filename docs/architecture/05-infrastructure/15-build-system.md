@@ -189,9 +189,7 @@ duct_runtime  (executable: pure runtime, no editor)
   |-- duct_application
 
 duct_editor  (executable: editor mode, no headless yet)
-  |-- duct_core
-  |-- duct_platform
-  |-- duct_rhi
+  |-- duct_editor_app  (L12; the only editor library that may depend on duct_application)
 ```
 
 Key architectural points:
@@ -342,6 +340,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 option(DUCT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(DUCT_ENABLE_TESTS "Build Duct Engine tests" ON)
 option(DUCT_ENABLE_GPU_TESTS "Enable GPU and window integration tests (requires GPU backend and display)" OFF)
+option(DUCT_BUILD_LABS "Build experimentation labs under labs/ (sandbox executables, not shipped)" OFF)
 option(DUCT_REQUIRE_SHADER_VALIDATION_TOOLS "Require GLSL/SPIR-V validation tools during configure" OFF)
 ```
 
@@ -377,7 +376,12 @@ add_subdirectory(editor-app)
 add_subdirectory(tools/asset_database)
 add_subdirectory(tools/asset_manifest_io)
 add_subdirectory(tools/asset_importer)
+add_subdirectory(tools/generate_editor_box)
 add_subdirectory(shaders)
+
+if(DUCT_BUILD_LABS)
+    add_subdirectory(labs)
+endif()
 
 if(DUCT_ENABLE_TESTS)
     add_subdirectory(tests)
@@ -706,9 +710,9 @@ add_executable(duct_runtime main.cpp)
 target_link_libraries(duct_runtime PRIVATE duct_application)
 target_compile_definitions(duct_runtime PRIVATE DUCT_RUNTIME)
 
-# Editor executable (includes editor modules, links engine libs directly)
+# Editor executable (links the editor application layer; engine libs arrive transitively)
 add_executable(duct_editor main.cpp)
-target_link_libraries(duct_editor PRIVATE duct_core duct_platform duct_rhi)
+target_link_libraries(duct_editor PRIVATE duct_editor_app)
 target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 ```
 
@@ -716,7 +720,10 @@ target_compile_definitions(duct_editor PRIVATE DUCT_EDITOR)
 - `duct_runtime` links `duct_application` and defines `DUCT_RUNTIME`. `duct_application` exposes
   only public API dependencies while keeping platform/RHI/backend implementation dependencies
   private. It is the stripped-down player shipped to end users.
-- `duct_editor` links engine libraries **directly** (`duct_core`, `duct_platform`, `duct_rhi`) and defines `DUCT_EDITOR`. It will eventually also link editor-specific libraries (`duct_editor_core`, ImGui, etc.) -- this direct linkage gives the editor explicit control over its dependency surface.
+- `duct_editor` links only `duct_editor_app` (L12) and defines `DUCT_EDITOR`. `editor-app/CMakeLists.txt`
+  intentionally keeps `duct_core`, `duct_platform`, and `duct_rhi` out of the executable link line;
+  they are reachable transitively and the absence enforces the layer boundary. Editor-specific
+  dependencies live in `duct_editor_app`.
 
 A **headless** variant (`duct_headless`) is planned for dedicated server, CI testing, and asset cooking scenarios. It will exclude all rendering and windowing dependencies:
 
@@ -740,8 +747,8 @@ duct_headless (planned) → duct_core + duct_platform (event loop only, no windo
 | `DUCT_DEBUG` | `CMAKE_BUILD_TYPE=Debug` | Debug build (verbose logging, leak detection, full asserts) |
 | `DUCT_DEVELOPMENT` | `CMAKE_BUILD_TYPE=RelWithDebInfo` | Development build (editor + profiler + hot reload) |
 | `DUCT_RELEASE` | `CMAKE_BUILD_TYPE=Release` | Release build (max optimization, no debug features) |
-| `DUCT_EDITOR` | Target = `duct_editor` | Include editor modules and editor-specific code paths |
-| `DUCT_RUNTIME` | Target = `duct_runtime` | Pure runtime, no editor code compiled in |
+| `DUCT_EDITOR` | Target = `duct_editor` | Target identity macro; no engine/editor source currently consumes it |
+| `DUCT_RUNTIME` | Target = `duct_runtime` | Target identity macro; no engine/runtime source currently consumes it |
 | `DUCT_PLATFORM_WINDOWS` | `WIN32` is true | Windows platform code paths |
 | `DUCT_PLATFORM_LINUX` | `UNIX AND NOT APPLE` | Linux platform code paths |
 | `DUCT_ENABLE_PROFILING` | `DUCT_ENABLE_PROFILING=ON` | Tracy profiler instrumentation enabled |

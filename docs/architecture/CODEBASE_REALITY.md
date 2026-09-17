@@ -9,14 +9,14 @@
 
 ## 一句话总结
 
-当前 `engine/` 已有 **177,446 LOC / 899 个 engine `.h/.cpp` 文件**，`engine/` 下有 **41 个真实
+当前 `engine/` 已有 **177,446 LOC / 899 个 engine `.h/.cpp` 文件**，`engine/` 下有 **40 个真实
 静态库 target**（含 E6 新增的 `duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、
 `duct_editor_project`（位于 `engine/tools/`），E7 新增的 `duct_ui_runtime` 与 `duct_dgui`、`duct_editor_surfaces`，以及
 RF-05~RF-11 新增/硬化的 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、
 `duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、
 `duct_gpu_runtime`、`duct_shader_system`、S1-D 新增且 S1-E 已由产品消费的 `duct_startup_presentation`；`duct_gpu_bridge` 已被 `duct_gpu_runtime` +
 `duct_render_residency` 替代移除）。再加上
-`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `rendering_lab` / `native_chrome_lab` / `startup_handoff_probe` / `multi_window_presentation_probe` / `multi_window_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
+`duct_editor_app`、3 个工具静态库和 3 个默认可执行入口（另有 opt-in `rendering_lab` / `native_chrome_lab` / `multi_window_lab`，以及非 CMake 的用户原型 `geometry_lab`），项目已经从"只会渲染场景"推进到：场景渲染、资源/序列化、ECS Scheduler、
 JobSystem、编辑器 Viewport/Hierarchy/可写 Inspector + 项目默认场景 Save、SimulationDomain、
 Project manifest seam、networking N0+N1 地基以及 N2 replication pilot，
 **加上 E6 新增并在 E8 收口命名的 Editor Platform Foundation（主题系统、Workbench composition
@@ -310,10 +310,10 @@ L0 平台
 
 - `engine/` 自写代码：**177,446 LOC**，**899** 个 `.h/.cpp` 文件。
 - 仓库 runtime/editor/tool/labs/tests/imguizmo/shaders 合计：**375,992 LOC**，**1,586** 个 `.h/.cpp` 文件（2026-09-05 按磁盘重枚举）。
-     - 口径拆分：`engine/` 177,446 + `editor-app/` 38,736 + `runtime-app/` 123 + `tests/` 136,601 + `labs/` 14,134 + `tools/` 5,208 + `extern/imguizmo/` 3,744 + `shaders/` 0。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。
-- `engine/` 静态库 target：**41** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`，S1-D 新增 `duct_startup_presentation`；`duct_gpu_bridge` 已移除）。
+     - 口径拆分：`engine/` 177,446 + `editor-app/` 38,736 + `runtime-app/` 123 + `tests/` 136,601 + `labs/` 14,134 + `tools/` 5,208 + `extern/imguizmo/` 3,744 + `shaders/` 0。`extern/imguizmo` 是 vendored 上游库，纯用于离散差异计算时排除即可。（`labs/` 于 2026-09-16 删除两个已过 admission 的 probe，未按同一口径重测；当前 `labs/` 文本行约 9,587，R14.1 记录。）
+- `engine/` 静态库 target：**40** 个（含 E6 新增：`duct_ui_theme`、`duct_editor_documents`、`duct_editor_tools`、`duct_editor_project`（位于 `engine/tools/`），E7 新增 `duct_ui_runtime`、`duct_dgui`、`duct_editor_surfaces`，RF-05~RF-11/E8 新增/硬化 `duct_render_core`、`duct_render_runtime`、`duct_render_pipeline_forward`、`duct_render_pipeline_forward_runtime_provider`、`duct_render_overlays`、`duct_render_transient_runtime`、`duct_render_residency`、`duct_render_assets`、`duct_gpu_runtime`、`duct_shader_system`，S1-D 新增 `duct_startup_presentation`；`duct_gpu_bridge` 已移除）。
 - 其他静态库 target：`duct_editor_app` + 3 个 tool libs。
-- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **5** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`startup_handoff_probe`、`multi_window_presentation_probe`、`multi_window_lab`，需 `DUCT_BUILD_LABS=ON`）。
+- 可执行入口：**3** 个默认入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）+ **3** 个 opt-in lab（`rendering_lab`、`native_chrome_lab`、`multi_window_lab`，需 `DUCT_BUILD_LABS=ON`）；`labs/geometry_lab/` 为不构建引擎的非 CMake 原型，不属于可执行入口。
 - 测试源码文件：**449** 个。
 - 快照日期：原全局快照为 2026-07-26；2026-09-05 按 `Measure-Object -Line` / `wc -l` 重枚举仓库总量与 editor 产品路径相关模块行。其余 engine 模块行（rendering/platform 等）仍沿用 2026-08-18 数字，不能与新的 engine 总量逐行加总。
 
@@ -339,6 +339,9 @@ foreach ($r in 'engine','editor-app','runtime-app','tests','labs','tools','exter
 
 # target list
 rg "add_library\(|add_executable\(" engine runtime-app editor-app tools -g CMakeLists.txt
+
+# engine/ 静态库 target 计数（口径：STATIC 实体，排除 alias/interface 与第三方）
+(rg -n "add_library\(duct_[A-Za-z0-9_]+ STATIC" engine -g CMakeLists.txt | Measure-Object).Count
 
 # planned docs with no CMake target
 rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"

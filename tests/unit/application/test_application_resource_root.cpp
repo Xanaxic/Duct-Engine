@@ -6,6 +6,7 @@
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/platform/platform.h"
 #include "tests/shared/temp_dir.h"
 
@@ -143,6 +144,49 @@ TEST(ApplicationResourceRootPolicy, MissingEngineResourceRootReturnsInvalidPath)
     auto result = duct::app::ResolveEngineResourceRoot(desc, config, temp.Subpath("engine.toml"));
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
+}
+
+TEST(ApplicationShaderDirectoryPolicy, EmptyShaderDirUsesCompileTimeRoot) {
+    duct::config::EngineConfig config;
+
+    auto result = duct::app::ResolveShaderDirectory(config, "engine.toml");
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), DUCT_SHADER_DIR);
+}
+
+TEST(ApplicationShaderDirectoryPolicy, ExplicitShaderDirIsRelativeToConfigFile) {
+    auto temp = MakeTempDir("app_shader_dir_config_relative");
+    const auto configDir = temp.Subpath("config");
+    const auto shaderRoot = temp.Subpath("shaders");
+    ASSERT_TRUE(std::filesystem::create_directories(configDir));
+    ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
+
+    duct::config::EngineConfig config;
+    config.rendering.shaderDir = "../shaders";
+
+    auto result = duct::app::ResolveShaderDirectory(config, configDir / "engine.toml");
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    auto resolved = duct::io::PathFromUtf8(result.Unwrap());
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    EXPECT_EQ(Canonical(resolved.Unwrap()), Canonical(shaderRoot));
+}
+
+TEST(ApplicationShaderDirectoryPolicy, ExplicitShadersLiteralIsConfigRelativeNotCompileTimeRoot) {
+    auto temp = MakeTempDir("app_shader_dir_literal_config_relative");
+    const auto configDir = temp.Subpath("config");
+    const auto shaderRoot = configDir / "shaders";
+    ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
+
+    duct::config::EngineConfig config;
+    config.rendering.shaderDir = "shaders";
+
+    auto result = duct::app::ResolveShaderDirectory(config, configDir / "engine.toml");
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    auto resolved = duct::io::PathFromUtf8(result.Unwrap());
+    ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
+    const auto resolvedPath = Canonical(resolved.Unwrap());
+    EXPECT_EQ(resolvedPath, Canonical(shaderRoot));
+    EXPECT_NE(resolvedPath, Canonical(std::filesystem::path(DUCT_SHADER_DIR)));
 }
 
 TEST(ApplicationCreateResourceRoot, RenderingDisabledDoesNotRequireEngineResources) {

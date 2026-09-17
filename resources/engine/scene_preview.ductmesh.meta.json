@@ -1,0 +1,13 @@
+{
+  "output": "resources/engine/scene_preview.ductmesh",
+  "output_sha256": "5ee1ba8e38f5a8772cdb408c6f741ef3ac3b80b6985e5cb6dccb6e98daeee857",
+  "format": {
+    "magic": "DMSH",
+    "version": 2
+  },
+  "provenance": "historical preview fixture; no generator tool is tracked in this repository",
+  "consumers": [
+    "engine/application/application.cpp (built-in asset registration for the scene mode)",
+    "tests/shared/rendering/preview_sample_scene.h"
+  ]
+}

@@ -33,6 +33,12 @@ not as a public contract of ad hoc shader file paths.
   DXBC container structure, and be covered by the package manifest. Deeper DXIL validation
   (disassembly, validator version, DXIL validator) is not available without a DXC toolchain and is
   tracked as a gap.
+- `glslang-committed-spirv-v1` is a repository label, not a pinned glslang release: validation takes
+  `glslangValidator` from `PATH` with no version pin, so the regenerated-disassembly comparison can
+  drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
+- `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806` while every other committed DXIL artifact declares
+  `dxc-1.9.0.5180`. The artifact is left unrecompiled because this repository has no pinned DXC
+  toolchain; its manifest hash and DXBC container structure are still validated.
 
 ## Clip-space ABI
 
@@ -63,5 +69,11 @@ python tools\validate_shaders.py --root .
 Both paths require Vulkan SDK or platform packages that provide `glslangValidator`, `spirv-val`,
 and `spirv-dis` on `PATH`.
 
-CI configures with `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`, so missing tools or stale committed
-SPIR-V fails the non-GPU test gate.
+Linux CI jobs configure with `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`, so missing validation tools
+fail their configure step. Those jobs' CTest steps run `-L unit -LE tools`, which excludes
+`duct_validate_shaders` (label `unit;tools`), so stale committed SPIR-V does not fail the CI test
+gate today. The Windows GPU workflow configures the `debug-msvc-vcpkg-ninja-gpu-assets` preset,
+which does not set that requirement. The canonical local daily preset
+(`ctest --preset debug-msvc-ninja-no-benchmark`) has no `tools` exclusion and runs
+`duct_validate_shaders` when the tools are installed. Whether CI should run the shader gate is
+tracked as a pending gate decision.
