@@ -918,6 +918,13 @@ M2b 健康退出与 M2c device-lost全链终止仍按专题要求补齐跨owner�
 
 **验收：**增量与相关fresh配置都无隐式旧文件依赖；模块依赖方向保持，local/CI使用一致入口；构建和测试成本变化有记录。任何无意广泛重编先解释include/link原因，不凭新增PImpl或拆库“优化”。
 
+**R16 施工裁定（2026-09-17，负责判断者，基点 `d3e0792b`）：**
+- **R16.1（测量 + 两个试点合并）**：① 施工前抓 CTest JSON 清单作为 before；实测四类成本（无改动增量、单源变动、公共头变动、链接与 PRE_TEST 发现开销），用 `tools/build_test/profile_build.ps1` 与 `.ninja_log`/`CTestCostData.txt` 可复用证据，数字记录到 `build/verification/r16-wave/`。② 试点一：`tests/unit/math` 39 个单例 exe 合并为 `duct_test_math`（suite/case 名不变、CTest 前缀变化接受的同步更新所有引用过滤器）；试点二：`tests/unit/editor_app` 的 workspace 族合并（保留 env 变异、Win32 窗口、VFS 依赖目标独立）。③ 必须隔离的类别不合并：gpu/window/vulkan/d3d12 标签、integration、benchmark、死亡/内存安全、SDL 全局注册、env 污染、并发。④ C7：在 `duct_add_gtest` 显式设 `DISCOVERY_TIMEOUT`（30s），并记录 CMake 版本前置（GoogleTestAddTests 需 CMake ≥4.2）。
+- **R16.2（断言契约）**：① 修 R09–R14 新增的 15 条 OVR-006 违规（比较宏）与 `test_editor_viewport_camera.cpp:116` 恒真容差；浮点统一明确容差。② 文案断言：启动 splash、PM、预览等完整英文属 OVR-007 用户保留面，**本轮不动**；DebugDump 全文 golden 维持 R10.2 裁定；`callOrder`/事件 exactly-once 属真实合同保留。③ 夹具：`TestFontResolver` 7 版本中逐字节相同的并入 `tests/shared/` 单一头；`IRenderPath` 替身等重复登记 C29，不在本轮扩散。④ 施工时对抽中包做一次"行为改坏→测试失败→恢复→通过"演练并留日志。
+- **R16.3（CI 与工具可信度）**：① CI 六处 ctest 统一加 `--no-tests=error`；classify 改为显式 full 模式（去掉伪 diff 文案/自我指向固定路径的误导），不接真实 base/head（手动完整审计是当前合同）。② checker 加固：root 不存在/解析失败/0 扫描不得当通过（0 扫描输出显式计数并默认非零，提供显式 `--allow-empty` 逃生口）；`check_error_policy` 读失败改为干净错误而非 traceback；`audit_build_graph` 缺 `--build-dir` 时显式报告跳过而非静默。③ C25 落实：include checker 补 labs 正反 fixture；`audit_build_graph` 增加“产品 target 不得 link labs”规则与正负例。④ C26 裁定：shader 校验为**本地/WSL 门**（hosted runner 无钉版 glslang），保留 `-LE tools`，在 `15-build-system.md` 写明；README 已如实。⑤ C24：watchdog 失败/超时退出码可断言，测试补失败传播；输出证据仍以 `build/watchdog-logs/` 为准。⑥ C5：删除 `tools/migrate_result.py` 与其 46 例测试（迁移已完成、无产品消费者），hosted preflight 的红项随之消失；WSL 脚本保持各阶段独立 `--no-tests=error`，分项汇报登记为后续。
+- **R16.4（清单同步清理）**：① 删 `tests/unit/editor_layout`、`editor_registry` 空目录与两行 add_subdirectory。② 删未用 preset `development`/`ci`；保留 `debug`/`release` 继承基与 `debug-no-benchmark`（`profile_build.ps1` 消费者）；`build/debug` 旧树只按既有 local-setup 清理产物、保留 `vcpkg_installed`。③ `DUCT_EDITOR`/`DUCT_RUNTIME` 无消费者，删除并同步 `15-build-system.md`。④ 测试重复编译定义（`DUCT_ENGINE_RESOURCE_DIR`/`DUCT_SHADER_DIR`/`DUCT_SHADER_PACKAGE_ROOT`）收敛到 `duct_test_shared` INTERFACE（同值者），不同值目标保留；⑤ `duct_test_mesh`/`duct_test_material_golden` 兼容 CTest 名保留并注明理由；聚合别名登记为开发者入口（R16.1 合并后同步改写）。⑥ `15-build-system.md` 的过期 source 列表改为按 target/变量描述，不复制全量文件清单。⑦ `tools/mcp_bocha_search.py` 保留并在 `tools/README` 登记用途；build 树 26 个陈旧发现文件在验证批清理（仅本任务拥有的构建树路径）。
+- 验证边界：R16.1 合并前后 case 集合一致与失败诊断一致性以 `ctest --show-only=json-v1` 对照为准；CI 合同由 workflow 契约测试+本地等价命令验证，hosted 执行证据当前不可得（登记 B8）。
+
 <a id="r17"></a>
 ## R17 — 文档、最终模块拓扑与覆盖闭合
 
@@ -1099,12 +1106,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R14 已提交 `41437372`（基点 `edcdc954`）；R13 已提交 `d964f188`，R12 已提交 `f943ccbc`（记录 `81483120`）。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树仅剩本记录更新 |
+| 施工 baseline | R16 基点 `d3e0792b`；R14 已提交 `41437372`（记录 `d3e0792b`）。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树 dirty：R16 批次（待验收） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R14 已提交并验收（`41437372`）：labs 去废弃、资源 provenance、构建/配置一致性。下一包按计划顺延（R15.2/R15.3 观测或 R16，按用户选择）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7 |
-| 受保护 dirty | 无其它会话 C++ dirty；R14 已提交（`41437372`），工作树仅本记录更新 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；未推送（本地领先 `origin/main` `d4b9af58` 4 个提交） |
-| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。未跑 GPU 树/人工视觉 |
+| 当前施工包 | R16 已实现并验证、待用户验收：测试拓扑两处试点合并、断言契约、CI/工具加固、CMake/清单清理。下一包按计划顺延（R15.2/R15.3 观测归因或 R17）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7；hosted CI 证据挂 B8 |
+| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为本包 R16 批次（76 项，含 CI/tools/CMake/测试源/架构文档，待验收）；`resources/source/ui/fonts/*.txt` 为无内容差异的 stat 噪音，不纳入提交 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；R16 已实现并验证、待用户验收；未推送（本地领先 `origin/main` `d4b9af58` 5 个提交） |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。R16：全量 CTest（no-benchmark，`-j 4`）4284/4285（唯一失败 C8 环境项，180s）；关键目标 356/356、math 39/39；python 263 通过；前后端 checker/archmap 干净；改坏→恢复演练通过；日志 `build/verification/r16-wave/`。未跑 GPU 树/人工视觉 |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1215,6 +1222,16 @@ R14.2：scene_preview 三件套补 provenance sidecar（历史 fixture、无生�
 R14.3：shader_dir 基准统一（未设置→编译期根；显式→相对 config 文件），删除字面量特例；config/template/lab configs 同步；README 运行模式（仅 scene）、canonical 路径与 `--project` 需 root 写明；12-application/15-build-system/editor-app/handoff 文档漂移修正；孤儿 `DuctConfig.cmake.in` 删除（install 缺口登记）；未用 preset 与 `build/debug` 旧树登记 C27。
 验证：主树构建 29/29；CTest 41/41（含 shader_dir 两分支与 literal 用例，资源根目标 18/18）；labs 临时树 configure + dry-run 确认 3 target 在图（375 步，按合同只 configure，临时树已删）；tools pytest 240/240；include checker 修 gate 后 0 违规；clang-format/diff check/error policy 通过。独立审查无 P1（P2 两项由本记录/提交动作收口；P3 已修：迁移说明、literal 用例、probe 基线标注、CI 陈述范围、静态库计数）。
 缺口：旧项目显式 `shader_dir="shaders"` 语义变化已文档化（无迁移脚本）；build/debug 旧树与未用 preset 待 R16（C27）；两 checker 严格度不一致（C28）；labs 当前 head 未实际编译（只有 configure 证据）。
+```
+
+```text
+R16 | 已实现、待提交与用户验收 | 测试/构建/工具/CI 维护性（合同裁定 2026-09-17，基点 `d3e0792b`）
+R16.1：math 39 单例 exe→`duct_test_math`（suite/case 全保留，前缀变更已同步 `local-windows-setup.md`、`15-build-system.md`、`test_profile_build.py`）；editor_app 18 目标→`duct_test_editor_workspace`(161) 与 `duct_test_editor_app_services`(51)；env 变异、VFS、Win32、并发/死亡类保持独立；`duct_add_gtest` 显式 `DISCOVERY_TIMEOUT 30`（C7 关闭）。
+R16.2：修 R09–R14 新增 15 条 OVR-006 违规与 1 条恒真容差；`TestFontResolver` 19 份同源副本等收敛为 `tests/shared/font_resolver_test_support.h`（27 消费文件）；文案/DebugDump golden/callOrder 按保留面不动；"改坏→失败→恢复"演练（resource 15/40 失败→恢复 40/40）。
+R16.3：CI 8 处 ctest 加 `--no-tests=error`；classify 改显式 `--full`（去掉伪 diff，输出 `mode=full`）；include/error/clang-format/audit/archmap 加固（root 缺失/解析失败/0 扫描默认非零，`--allow-empty` 显式逃生，audit 报告 skipped 原因）；C25 落地（labs 正反 fixture + `labs-target-consumer-not-allowed` 规则与测试）；C26 裁定本地/WSL 门（C5/C7/C24/C25/C26 关闭）；C5 删除 `tools/migrate_result.py` 与 46 例测试。
+R16.4：删空目录 editor_layout/editor_registry 与两行 subdirectory；删未用 preset `development`/`ci`；删 `DUCT_EDITOR`/`DUCT_RUNTIME`；测试重复编译定义 39 处收敛到 `duct_test_shared` INTERFACE；兼容 CTest 名与开发聚合别名登记入 `28-testing.md`；`15-build-system.md` 过期 source 列表改按 target/变量描述。
+验证：全量 CTest（no-benchmark，`-j 4`）4284/4285，唯一失败 `duct_py_tools_tests`（C8 环境 ACL）；关键目标 356/356、math 39/39；python 263 通过；include/error/audit/archmap 干净；演练与恢复通过；构建收尾 dry-run 3 行。
+缺口：before-JSON 快照因验证批取消未捕获，case 集合以 math/editor_app 文本映射与定向运行对照（如实记录）；R16.1 四类成本仅测到单源重建（约 34s），公共头扇出与发现开销未单独量化（全量 180s 含 discovery）；C27 旧 preset/`build/debug` 未动；C28 保留；hosted CI 执行证据不可得（B8）。
 ```
 
 ```text
@@ -1785,6 +1802,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | B5 | R10 波次 A 的 GPU 门禁 | R10.1/R10.4 | 已闭环：GPU 树按 C3 `--fresh` 恢复并全量建成（546/546）；`duct_test_editor_render_path_startup_failure_gpu` 真机 5/5（RTX 2060 / Vulkan validation，夹具补 `CrossWindowDrag` 路由 `7f71a27f`）；人工画面比较已做（2026-09-16 用户检查编辑器运行，未报告画面问题；唯一输出为已知无害 Platform WARN，见 D） |
 | B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | Mock/可控 DeviceLost 现覆盖路径关闭、owner Shutdown，以及 Open-transaction Abort/析构/Submit 中途失败回滚。真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证 |
 | B7 | R12 真机/人工门 | R12.1/12.2/12.3 | 真实 DPI 跨屏（aux resize/字体/布局重建属既有未来项）、真实窗口拖出/跨窗释放、IME 组合、真实原生对话框成功/取消/关窗 pending/OS 退出、aux 原生创建失败不可注入（以预算/target 失败代理）；自动层不代替这些 |
+| B8 | CI hosted 执行证据不可得 | R16.3 | 仓库内无任何 workflow 运行日志/结论；CI 契约由 workflow 契约测试与本地等价命令验证，人工触发后的 run URL/结论需单独记录 |
 
 **C. 工具/门禁**
 
@@ -1793,9 +1811,9 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C1 | UI 边界 checker 不是 CI 独立步骤（随 `pytest tools/tests`）；全仓尚有 83 条既有其它规则命中 | R00.3 | 归 R16；处理前不宣称全仓 UI 无违规 |
 | C2 | Windows ASan 无 LSan；Linux/WSL LSan 已可用（R08.4 首扫验证）。首扫第一方无泄漏，44 项失败全部为第三方 SDL3 X11 全局泄漏（`SDL_VIDEODRIVER=dummy` 对照为 0） | R08.4 武器 | 已裁定（2026-09-14）：WSL 泄漏门禁走 headless（`SDL_VIDEODRIVER=dummy`），不给 SDL X11 加 suppression；接线随 M6。Windows ASan 无 LSan 保持登记 |
 | C4 | Linux 手动门禁自 09-13 起未跑，R03/R05 引入 2 处 clang/gcc-only 编译回归（nested NSDMI 默认实参、missing-field-initializers）直到 R08.4 WSL 才扫出 | R08.4 武器 | 已修（重载 / `= std::nullopt`）；已裁定：提交后把 Linux build 纳入例行门禁，不靠有人想起去跑，接线随 R16/M6 |
-| C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 随 M6/R16 修脚本与测试；修复前 WSL unit 结果需人工拆分 |
+| C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 已关闭（R16.3）：删除 `tools/migrate_result.py` 与 46 例测试（迁移完成、无消费者），hosted preflight 红项消除；WSL unit/integration 分项汇报仍登记后续 |
 | C6 | 360 安全卫士在每次重链后约 30 秒内删除 `duct_test_world.exe`（复现 3 次），全量 CTest 出现 `duct_test_world_NOT_BUILT` 占位失败 | R08.2/R08.3 收尾 | 已解决：用户卸载 360 后 exe 不再被删；最终全量 CTest 4157/4157 通过（含 world 29 例） |
-| C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 预热（先跑一次 `--gtest_list_tests`）或复制运行可解；是否给个别目标加 `DISCOVERY_TIMEOUT` 随 R16/M6 决定 |
+| C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 已关闭（R16.1）：`duct_add_gtest` 显式 `DISCOVERY_TIMEOUT 30`，并记录 GoogleTestAddTests 需 CMake ≥4.2 |
 | C8 | 仓库根 `.pytest-managed`（`pytest.ini` 的 basetemp）被写成拒绝访问的 ACL，未提权无法删除/改名，导致 `duct_py_tools_tests` 全部 fixture setup 失败 | R08.2/R08.3 审查修正 | 需在管理员 shell 执行 `takeown /F ".pytest-managed" /A` 后 `rd /S /Q ".pytest-managed"`；本轮用 `--basetemp` 替代目录验证 264/264 通过 |
 | C9 | 场景/registry 测试缺最小故障注入接缝：`SetTag` 的 `AddComponent` 失败、`scene::World` 无单例世界都只能整体替换 registry 模拟；`PlaceMesh` 失败借用可写测试字段 | R09.1/R09.5 | 随 R16/M6 评估加最小 `RemoveSingleton`/faults 接缝；此前失败分支回归只能间接 |
 | C10 | `SystemAccess::mainThreadOnly` 合同无执行语义消费者；render 路径直接 `Scheduler::Execute()` 不聚合 `System::LastError()`（仅 `SimulationDomain::Step` 聚合） | R09.3 | 并行度批次或 R10 接线时统一裁定；此前不据其声明做并发假设 |
@@ -1813,11 +1831,11 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C21 | 控件级 `QueryInputState` 残余（`duct_tool_rail`、`duct_command_menu`）与多份闭/半开局部矩形命中（pane tab strip 等） | R12.2 审查 | 超出本包点名范围保留；第三次触及时统一到 `dgui::ContainsPoint` 或命名区分，不做全仓扫描 |
 | C20 | `bcc6380f` `MergeAttempt` 无默认成员初始化（非 MSVC `-Wmissing-field-initializers`）；`3d92a1d9` 提交 lambda 捕获未用 `this`（Clang `-Wunused-lambda-capture`） | R10 审查修正 | 已修字段默认初始化与 `[&map, key]`。本会话未建 GCC/Clang 产品树；语法探针见 F1–F5 记录。不放宽 `DUCT_WARNINGS_AS_ERRORS` |
 | C23 | `ApplySnapshot` commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败；剩余理论边界为非 Transform 可失败 setter（`BuildSchema` 不拒 `Replicated\|ReadOnly`），已把 `27-replication.md` 与 `apply.h` 原子性限定为 packet-level | R13.2 审查 | 第三次触及提交阶段失败或引入可失败 setter 时，评估两阶段扩展（回滚材料/先验可失败判定）并在模块合同内收敛 |
-| C24 | `tools/run_with_watchdog.ps1` 以 `exit` 结束调用进程，`Tee-Object` 管道拿不到其输出；日志需从 `build/watchdog-logs/` 原始捕获取 | R13 验证 | 后续统一用原始捕获落盘或改 wrapper 输出方式；不属产品缺陷 |
-| C25 | labs 边界规则当前无成对 fixture（`test_check_include_boundaries.py` 无 labs 负例）；`audit_build_graph.py` 无通用“产品 target 不得 link lab”规则（靠 labs OFF 时 target 不存在兜底） | R14.1 审查 | 随 R16 补 checker fixture 与 link 方向审计；不改规则本身 |
-| C26 | `duct_validate_shaders` label 为 `unit;tools`，Linux CI 的 `-LE tools` 使其不跑；GPU 工作流不设 `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` | R14.2 审查 | R16 决定 CI 门禁策略（纳入必跑或明确本地门），本轮已把 README 改为实况 |
-| C27 | 未使用 preset（`debug`/`development`/`release`/`ci`）与 `build/debug` 旧树（同时是共享 vcpkg 父目录）无活跃文档消费者 | R14.3 审查 | R16/local-setup 决定删除/降级/文档化；本轮不动 |
-| C28 | 两 checker 严格度不一致：native ImGui 使用由 UI 架构 checker 白名单授权，include checker 只认拼写；editor 测试经 `dgui_test_frame.h` 间接引入 | R14 验证 | 随 R16 对齐规则或在 checker 注释写明组合口径；不为测试改规则 |
+| C24 | `tools/run_with_watchdog.ps1` 以 `exit` 结束调用进程，`Tee-Object` 管道拿不到其输出；日志需从 `build/watchdog-logs/` 原始捕获取 | R13 验证 | 已关闭（R16.3）：输出改 `Write-Output` 后可被管道捕获，失败/总超时/空闲超时/管道捕获 4 用例覆盖；原始捕获仍是证据来源 |
+| C25 | labs 边界规则当前无成对 fixture（`test_check_include_boundaries.py` 无 labs 负例）；`audit_build_graph.py` 无通用“产品 target 不得 link lab”规则（靠 labs OFF 时 target 不存在兜底） | R14.1 审查 | 已关闭（R16.3）：include checker 补 labs 正反 fixture；`audit_build_graph` 新增 `labs-target-consumer-not-allowed` 规则与正负例 |
+| C26 | `duct_validate_shaders` label 为 `unit;tools`，Linux CI 的 `-LE tools` 使其不跑；GPU 工作流不设 `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` | R14.2 审查 | 已关闭（R16.3 裁定）：shader 校验为本地/WSL 门（hosted runner 无钉版 glslang），CI 保留 `-LE tools`；`15-build-system.md` 已写明 |
+| C27 | 未使用 preset（`debug`/`development`/`release`/`ci`）与 `build/debug` 旧树（同时是共享 vcpkg 父目录）无活跃文档消费者 | R14.3 审查 | 部分关闭（R16.4）：删 `development`/`ci`；保留 `debug`/`release` 继承基与 `debug-no-benchmark`（`profile_build.ps1` 消费者）；`build/debug` 旧树按 local-setup 手动清理，本轮未动 |
+| C28 | 两 checker 严格度不一致：native ImGui 使用由 UI 架构 checker 白名单授权，include checker 只认拼写；editor 测试经 `dgui_test_frame.h` 间接引入 | R14 验证 | 仍开：规则组合口径自洽但严格度差保留；后续对齐时需同时改规则与测试 |
 
 **D. 已裁定保留（备查，无需动作）**
 
