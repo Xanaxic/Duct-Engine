@@ -837,6 +837,12 @@ shader stage/entry、反射绑定、alignment/格式、CPU/GPU 共享数据、li
 
 **验收：**当前声称支持的启动方式均定位正确资源；从不同cwd启动的合同可解释；缺资源报错不是假成功。未支持的安装路径列为功能缺口，不纳入本轮“必须实现”的清理范围。
 
+**R14 施工裁定（2026-09-16，负责判断者，基点 `edcdc954`）：**
+- **R14.1**：硬隔离已成立（labs 默认 OFF、无产品↔lab 反向依赖、CI 跑 include 边界），本包做清点与去废弃：① 删除 `startup_handoff_probe`、`multi_window_presentation_probe`（admission 已过、无当前 gate/消费者；基线文档留档）；保留 `multi_window_lab`（H2 活跃人工认证宿主）与 `geometry_lab`（用户原型，登记进 `labs/README`，非 CMake）。`native_chrome_lab`/`rendering_lab` 保留，并在 `labs/README` 写明用途与最近验证日期。② `labs/README` 以实际 target 补齐，根 README 的 lab 数量同步。③ 修正 `imgui_backend.h` 过时注释（`Required` 已是产品路径）。④ `15-build-system.md` editor 链接描述与实际不符，修正。⑤ labs 规则的成对 fixture 与通用 link 方向审计属 R16（C25）。runtime-app 无 lab 混入，不改。
+- **R14.2**：① `resources/engine/scene_preview.{ductmesh,ducttex,ductmat}` 补最小 provenance sidecar（历史 fixture、无生成工具、当前格式版本、加载方），不伪造来源。② `shaders/README.md` 的 CI 陈述改为实况（CI 当前 `-LE tools`，本地 daily preset 会跑），CI 门禁决定登记 C26。③ swizzle 补 `--check` + pytest（重算比对 committed `.inl`），不改输出位置与内容。④ 根 `imgui.ini` 移出跟踪并加 `.gitignore`（产品/测试均禁用 ImGui ini，无读取者）。⑤ D3D12 fixture `.sha256` 补工具测试校验。⑥ `imgui.ps.dxil` 的 dxc 版本不一致保留（无钉版 DXC，不重编），在 shader README 注明。⑦ `brand-duct-mark-128.svg` 作为品牌源保留。⑧ editor_box 无重生比对、glslang 未钉版登记为来源缺口，不新增生成平台。⑨ `tools/migrate_result.py` 归 R16（既有 C5），不在此删。
+- **R14.3**：① `shader_dir` 解析基准统一为与 `engine_resource_dir` 一致（未设置→编译期根；设置→相对 config 文件），删除字面量特例，`12-application.md` 写明。② README 运行模式（当前仅 `scene` 受支持）与运行路径（canonical 树）修正；`--project` 模式需 `--engine-resource-root` 的要求写明。③ 文档漂移修正：`15-build-system.md` root CMake 摘录补 `DUCT_BUILD_LABS`/`labs`/`generate_editor_box`；`editor-app.md` 的 CWD 措辞限定；`editor-ui-preview-visual-handoff.md` 死入口标注来源分支不可用。④ 孤儿 `cmake/DuctConfig.cmake.in` 无消费者（install 未实现），删除；若被文档引用则改为缺口登记。⑤ 未使用 preset（`debug`/`development`/`release`/`ci`）与 `build/debug` 旧树本轮不动，登记 C27。⑥ 安装/打包按既有缺口声明不实现；`DUCT_EDITOR`/`DUCT_RUNTIME` 未用宏按文档修正处理。
+- 验证边界：labs 删除后用现有 opt-in 命令做离线构建验证；不涉及 GPU/人工门。
+
 <a id="r15"></a>
 ## R15 — 内存与生命周期横向主线
 
@@ -1093,12 +1099,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R13 已提交 `d964f188`（基点 `05010e4a`）；R12 已提交 `f943ccbc`（记录 `81483120`），用户 input 重构 `d4b9af58`/`05010e4a` 已提交。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树仅剩本记录更新 |
+| 施工 baseline | R14 已提交 `41437372`（基点 `edcdc954`）；R13 已提交 `d964f188`，R12 已提交 `f943ccbc`（记录 `81483120`）。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树仅剩本记录更新 |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R13 已提交并验收（`d964f188`）。下一包按计划顺延（R14 Runtime/labs/资源/生成器）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7 |
-| 受保护 dirty | 无其它会话 C++ dirty；R13 已提交（`d964f188`），工作树仅本记录更新 |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13 已提交并验收（`d964f188`，用户对照合同与 diff、独立复跑 55/55）；未推送（本地领先 `origin/main` `d4b9af58` 2 个提交） |
-| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。未跑 GPU 树/人工视觉 |
+| 当前施工包 | R14 已提交并验收（`41437372`）：labs 去废弃、资源 provenance、构建/配置一致性。下一包按计划顺延（R15.2/R15.3 观测或 R16，按用户选择）。真实 device-lost 注入仍挂 B6；R12 真机/人工门挂 B7 |
+| 受保护 dirty | 无其它会话 C++ dirty；R14 已提交（`41437372`），工作树仅本记录更新 |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；未推送（本地领先 `origin/main` `d4b9af58` 4 个提交） |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。未跑 GPU 树/人工视觉 |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1200,6 +1206,15 @@ R13.1：`CaptureSystem`/`ApplySystem` 各自收敛为私有 `CaptureOnce`/`Apply
 R13.2：`ApplySnapshot` 两阶段原子（阶段一全量 resolve/decode 暂存，阶段二**先全部写值再统一 `MarkTransformDirty`**，缓存 view 不跨 World 结构变异；staging 复用 `scene::ValidateTransformDirtyTarget` 校验 dirty 前置，使 commit 对 Transform pilot 不可失败；失败零写入，旧单组件语义与错误码/文案逐字保留；`apply.h` 与模块文档统一为 packet-level 原子表述）；四类校验下沉 `replication_wire`（count≤u32、count≤remaining 带最小线宽、包上限、trailing）；`ReadBlob` 事务回退、双键 IdMap、Transform-only pilot、wire/disk 分离、无 tick/序号门禁保留；IdMap 生命周期注释。新增测试：announce 重复/空/截断/超包 7、capture_apply 原子与错误 5（含裸 World 缺 dirty target 在 staging 失败）、snapshot 46B 字节 golden、wireSize 一致性、IdMap Clear 复用。
 验证：定向构建 26 步一次通过；9 目标 65/65（system 12、e2e 2、announce 12、capture_apply 7、snapshot 7、codec 4、id_map 3、wire 4、packet_codec 14）；用户独立复跑 9 目标增量构建 + `-R duct_test_replication` 55/55（以其为准）。审查收口两批：capture_apply 7/7、announce 12/12（packet-level 措辞、失败路径 dirty 断言、超包 message）；commit 阶段修正批 capture_apply 8/8、e2e 2/2、announce 12/12。clang-format/diff check/error policy 通过。独立审查无 P1/P2。
 缺口：commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败，剩余理论边界为非 Transform 可失败 setter（C23，文档限定 packet-level）；decode 错误 origin 随 helper 移至 `replication_wire`（诊断位置，code/message 不变）；多故障包 first-error 优先级因两阶段而后置 resolve（理论边界，记录）；archive batch-D 未回写（归档只读，live 合同已改）；原子用例清 dirty 基线各自重复 4 行（测试 helper 后续归并）。
+```
+
+```text
+R14 | 已提交 `41437372`、已验收（2026-09-17 用户对照合同与 diff；独立复跑 64/64 + swizzle/DXIL 4/4，未复跑全量） | Runtime/labs/资源/生成器/交付入口（合同裁定 2026-09-16，基点 `edcdc954`）
+R14.1：删除两个已过 admission、无当前 gate/消费者的 probe（startup_handoff、multi_window_presentation），基线文档留档并加历史标注；其中 `assets/startup_background.jpg` 经核实为启动图原始源 `download1.jpg`（SHA `ecc6826a…`），归位到 `resources/source/design/startup/download1.jpg`（资源恢复、非改图；提交说明已写明）；保留 multi_window_lab（H2 活跃人工认证）与 geometry_lab（用户原型，登记入 labs/README）、native_chrome_lab/rendering_lab（用途与验证日期如实标注）；labs/README 与根 README/CODEBASE_REALITY 清单同步；imgui_backend.h 的 Required 注释修正。labs 默认 OFF 与 include 边界保持。`imgui.ini` 已 untrack（`.gitignore` 生效）。
+R14.2：scene_preview 三件套补 provenance sidecar（历史 fixture、无生成工具、格式版本、消费者，SHA 实测）；shaders/README 修正 CI 实况（`-LE tools`；Linux job 才设 REQUIRE flag）与 dxc 版本不一致说明；swizzle 增 `--check` + python 测试（输出锚定脚本目录，committed 内容不变）；`.gitignore` 加 `imgui.ini` 并在提交时 untrack；D3D12 fixture `.sha256` 工具测试；editor_box 无重生比对与 glslang 未钉版登记为来源缺口。
+R14.3：shader_dir 基准统一（未设置→编译期根；显式→相对 config 文件），删除字面量特例；config/template/lab configs 同步；README 运行模式（仅 scene）、canonical 路径与 `--project` 需 root 写明；12-application/15-build-system/editor-app/handoff 文档漂移修正；孤儿 `DuctConfig.cmake.in` 删除（install 缺口登记）；未用 preset 与 `build/debug` 旧树登记 C27。
+验证：主树构建 29/29；CTest 41/41（含 shader_dir 两分支与 literal 用例，资源根目标 18/18）；labs 临时树 configure + dry-run 确认 3 target 在图（375 步，按合同只 configure，临时树已删）；tools pytest 240/240；include checker 修 gate 后 0 违规；clang-format/diff check/error policy 通过。独立审查无 P1（P2 两项由本记录/提交动作收口；P3 已修：迁移说明、literal 用例、probe 基线标注、CI 陈述范围、静态库计数）。
+缺口：旧项目显式 `shader_dir="shaders"` 语义变化已文档化（无迁移脚本）；build/debug 旧树与未用 preset 待 R16（C27）；两 checker 严格度不一致（C28）；labs 当前 head 未实际编译（只有 configure 证据）。
 ```
 
 ```text
@@ -1799,6 +1814,10 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C20 | `bcc6380f` `MergeAttempt` 无默认成员初始化（非 MSVC `-Wmissing-field-initializers`）；`3d92a1d9` 提交 lambda 捕获未用 `this`（Clang `-Wunused-lambda-capture`） | R10 审查修正 | 已修字段默认初始化与 `[&map, key]`。本会话未建 GCC/Clang 产品树；语法探针见 F1–F5 记录。不放宽 `DUCT_WARNINGS_AS_ERRORS` |
 | C23 | `ApplySnapshot` commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败；剩余理论边界为非 Transform 可失败 setter（`BuildSchema` 不拒 `Replicated\|ReadOnly`），已把 `27-replication.md` 与 `apply.h` 原子性限定为 packet-level | R13.2 审查 | 第三次触及提交阶段失败或引入可失败 setter 时，评估两阶段扩展（回滚材料/先验可失败判定）并在模块合同内收敛 |
 | C24 | `tools/run_with_watchdog.ps1` 以 `exit` 结束调用进程，`Tee-Object` 管道拿不到其输出；日志需从 `build/watchdog-logs/` 原始捕获取 | R13 验证 | 后续统一用原始捕获落盘或改 wrapper 输出方式；不属产品缺陷 |
+| C25 | labs 边界规则当前无成对 fixture（`test_check_include_boundaries.py` 无 labs 负例）；`audit_build_graph.py` 无通用“产品 target 不得 link lab”规则（靠 labs OFF 时 target 不存在兜底） | R14.1 审查 | 随 R16 补 checker fixture 与 link 方向审计；不改规则本身 |
+| C26 | `duct_validate_shaders` label 为 `unit;tools`，Linux CI 的 `-LE tools` 使其不跑；GPU 工作流不设 `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` | R14.2 审查 | R16 决定 CI 门禁策略（纳入必跑或明确本地门），本轮已把 README 改为实况 |
+| C27 | 未使用 preset（`debug`/`development`/`release`/`ci`）与 `build/debug` 旧树（同时是共享 vcpkg 父目录）无活跃文档消费者 | R14.3 审查 | R16/local-setup 决定删除/降级/文档化；本轮不动 |
+| C28 | 两 checker 严格度不一致：native ImGui 使用由 UI 架构 checker 白名单授权，include checker 只认拼写；editor 测试经 `dgui_test_frame.h` 间接引入 | R14 验证 | 随 R16 对齐规则或在 checker 注释写明组合口径；不为测试改规则 |
 
 **D. 已裁定保留（备查，无需动作）**
 
