@@ -44,6 +44,22 @@ ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& di
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,
+        .residency =
+            render_runtime::ResidencyDiagnostics{
+                .residentMeshCount = diagnostics.residency.residentMeshCount,
+                .residentTextureCount = diagnostics.residency.residentTextureCount,
+                .residentMaterialCount = diagnostics.residency.residentMaterialCount,
+                .residentEnvironmentCount = diagnostics.residency.residentEnvironmentCount,
+                .residentMeshBytes = diagnostics.residency.residentMeshBytes,
+                .residentTextureBytes = diagnostics.residency.residentTextureBytes,
+                .residentMaterialBytes = diagnostics.residency.residentMaterialBytes,
+                .residentEnvironmentBytes = diagnostics.residency.residentEnvironmentBytes,
+                .residentBytes = diagnostics.residency.residentBytes,
+                .uploadBytes = diagnostics.residency.uploadBytes,
+                .failedRequests = diagnostics.residency.failedRequests,
+                .evictionRequests = diagnostics.residency.evictionRequests,
+                .deviceLostInvalidationCount = diagnostics.residency.deviceLostInvalidationCount,
+            },
     };
 }
 

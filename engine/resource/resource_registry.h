@@ -58,6 +58,13 @@ class Registry {
     [[nodiscard]] auto GetLoadedCount() const noexcept -> std::size_t;
     [[nodiscard]] auto GetSlotCount() const noexcept -> std::size_t;
 
+    /// Sum of reference counts held by loaded slots, for load/unload pairing
+    /// observation only. GetLoadedCount() alone does not prove reference
+    /// balance or bounded bytes: loading the same path again bumps the
+    /// refcount without adding a loaded record. This is not a substitute for
+    /// refcount or byte accounting. Owner thread only; linear scan over slots.
+    [[nodiscard]] auto GetHeldRefCountTotal() const noexcept -> std::size_t;
+
     /// Direct access to the underlying VFS.
     [[nodiscard]] auto GetVFS() noexcept -> duct::io::VFS&;
 

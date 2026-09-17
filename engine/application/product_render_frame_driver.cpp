@@ -2,14 +2,69 @@
 
 #include "engine/application/internal/application_internal.h"
 #include "engine/application/internal/render_frame_transaction.h"
+#include "engine/application/memory_sampling.h"
 #include "engine/application/product_render_frame_driver_detail.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 
+#include <chrono>
 #include <utility>
 
 namespace duct::app::product_render_runtime {
+
+namespace {
+
+constexpr auto kGpuLedgerSampleInterval = std::chrono::seconds(1);
+
+void FillGpuLedgerReadings(memory_sampling::Sample& sample,
+                           const gpu_runtime::LedgerSnapshot& ledger) {
+    sample.gpu.allocationCount = ledger.runtimeAllocationCount;
+    sample.gpu.allocationLive = ledger.runtimeAllocationLiveCount;
+    sample.gpu.allocationRetiring = ledger.runtimeAllocationRetiringCount;
+    sample.gpu.allocationLiveBytes = ledger.liveRuntimeAllocationBytes;
+    sample.gpu.committedMirrorCount = ledger.committedRhiResourceMirrorCount;
+    sample.gpu.committedMirrorBytes = ledger.committedRhiMirrorBytes;
+    sample.gpu.descriptorLive = ledger.descriptorLiveCount;
+    sample.gpu.descriptorRetired = ledger.descriptorRetiredCount;
+    sample.gpu.bindlessLive = ledger.bindlessLiveCount;
+    sample.gpu.bindlessRetired = ledger.bindlessRetiredCount;
+    sample.gpu.uploadTicketCount = ledger.uploadTicketCount;
+    sample.gpu.readbackTicketCount = ledger.readbackTicketCount;
+    sample.gpu.stagingRecordCount = ledger.stagingRingRecordCount;
+    sample.gpu.stagingRecordCapacity = ledger.stagingRingRecordCapacity;
+    sample.gpu.stagingInFlightBytes = ledger.stagingRingInFlightBytes;
+    sample.gpu.stagingRingCapacityBytes = ledger.stagingRingCapacityBytes;
+    sample.gpu.readbackQueueInFlightBytes = ledger.readbackQueueInFlightBytes;
+    sample.gpu.pressureLevel = ledger.pressureLevel;
+}
+
+// Captures the GPU ledger at most once per second on the owner thread. CaptureLedgerSnapshot takes
+// the runtime mutex and walks the live records; the 1 Hz gate keeps that hold off the per-frame
+// path. Sampling runs after the frame's CollectRetired safe point so retiring counts show what is
+// still in flight instead of what the frame is about to collect. No try-lock fallback: a missing
+// runtime is recorded as unavailable rather than silently skipped.
+void SampleGpuLedgerIfDue(memory_sampling::Sampler& sampler, gpu_runtime::Runtime* gpuRuntime,
+                          rhi::Device& device,
+                          std::chrono::steady_clock::time_point& nextSampleTime) {
+    if (!sampler.Enabled()) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now < nextSampleTime) {
+        return;
+    }
+    nextSampleTime = now + kGpuLedgerSampleInterval;
+
+    memory_sampling::Sample sample;
+    sample.deviceLost = device.IsDeviceLost();
+    if (gpuRuntime != nullptr) {
+        FillGpuLedgerReadings(sample, gpuRuntime->CaptureLedgerSnapshot());
+    }
+    sampler.Submit(sample);
+}
+
+} // namespace
 
 auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime,
                       EngineContext& context) -> Result<FrameOutcome> {
@@ -49,7 +104,10 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
                                          ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
-    return detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);
+    auto outcome = detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);
+    SampleGpuLedgerIfDue(impl.memorySampler_, impl.runtimeState_->gpuRuntime.get(),
+                         *impl.rhiDevice_, impl.nextGpuMemorySampleTime_);
+    return outcome;
 }
 
 } // namespace duct::app::product_render_runtime

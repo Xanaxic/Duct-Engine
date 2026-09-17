@@ -112,10 +112,30 @@ struct CreateOptions {
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
+// Value copy of the active pipeline's residency counters. The provider maps
+// them across the pipeline interface; render_runtime keeps no residency
+// dependency and no record or handle is exposed.
+struct ResidencyDiagnostics {
+    std::uint32_t residentMeshCount = 0;
+    std::uint32_t residentTextureCount = 0;
+    std::uint32_t residentMaterialCount = 0;
+    std::uint32_t residentEnvironmentCount = 0;
+    std::uint64_t residentMeshBytes = 0;
+    std::uint64_t residentTextureBytes = 0;
+    std::uint64_t residentMaterialBytes = 0;
+    std::uint64_t residentEnvironmentBytes = 0;
+    std::uint64_t residentBytes = 0;
+    std::uint64_t uploadBytes = 0;
+    std::uint32_t failedRequests = 0;
+    std::uint32_t evictionRequests = 0;
+    std::uint32_t deviceLostInvalidationCount = 0;
+};
+
 struct FrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
+    ResidencyDiagnostics residency{};
 };
 
 class PipelineControls {

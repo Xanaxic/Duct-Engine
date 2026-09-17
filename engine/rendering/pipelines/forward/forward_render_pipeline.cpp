@@ -1109,7 +1109,28 @@ auto PipelineInstance::GetPublishedDisplayColor() const noexcept
 }
 
 auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics {
-    return frameDiagnostics_;
+    auto diagnostics = frameDiagnostics_;
+    if (residency_ != nullptr) {
+        // Owner-thread read of the residency manager's cached counters. The
+        // caller receives a value copy and no reference to residency state.
+        const auto& metrics = residency_->Metrics();
+        diagnostics.residency = ResidencyDiagnostics{
+            .residentMeshCount = metrics.residentMeshCount,
+            .residentTextureCount = metrics.residentTextureCount,
+            .residentMaterialCount = metrics.residentMaterialCount,
+            .residentEnvironmentCount = metrics.residentEnvironmentCount,
+            .residentMeshBytes = metrics.residentMeshBytes,
+            .residentTextureBytes = metrics.residentTextureBytes,
+            .residentMaterialBytes = metrics.residentMaterialBytes,
+            .residentEnvironmentBytes = metrics.residentEnvironmentBytes,
+            .residentBytes = metrics.residentBytes,
+            .uploadBytes = metrics.uploadBytes,
+            .failedRequests = metrics.failedRequests,
+            .evictionRequests = metrics.evictionRequests,
+            .deviceLostInvalidationCount = metrics.deviceLostInvalidationCount,
+        };
+    }
+    return diagnostics;
 }
 
 void PipelineInstance::InvalidateFrameInputs() noexcept {

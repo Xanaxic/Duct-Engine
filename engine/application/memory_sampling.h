@@ -1,0 +1,153 @@
+#pragma once
+
+#include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string_view>
+
+namespace duct::app::memory_sampling {
+
+// Bounded, opt-in memory-observation output for the running product. The sampler is disabled by
+// default and only turns on when DUCT_MEMORY_SAMPLING is "1" or "true" at process start; the
+// output directory defaults to <CWD>/build/verification/memory-observation and can be overridden
+// with DUCT_MEMORY_SAMPLING_DIR. There is no runtime switch: a sampler reads its configuration
+// once and never changes it.
+//
+// Samples are plain value copies. Owners fill the reading groups they own on their legal thread
+// and hand the copy to Submit; the sampler never holds or borrows an observed object. A reading
+// that an owner cannot provide (owner absent, locking, device lost, not wired yet) stays empty and
+// is recorded as unavailable instead of a fake zero, so an unmeasured field is never read as a
+// real measurement.
+
+// One reading from one source field. Empty means the owner could not provide it at this sample.
+template <typename T> using Reading = std::optional<T>;
+
+// GPU runtime ledger fields. The whole group is captured from one GpuRuntime::CaptureLedgerSnapshot
+// call: allocation records, committed RHI mirror records, descriptor/bindless records, upload and
+// readback tickets, staging records, and the runtime's memory pressure level.
+struct GpuLedgerReadings {
+    Reading<std::uint32_t> allocationCount;
+    Reading<std::uint32_t> allocationLive;
+    Reading<std::uint32_t> allocationRetiring;
+    Reading<std::uint64_t> allocationLiveBytes;
+    Reading<std::uint32_t> committedMirrorCount;
+    Reading<std::uint64_t> committedMirrorBytes;
+    Reading<std::uint32_t> descriptorLive;
+    Reading<std::uint32_t> descriptorRetired;
+    Reading<std::uint32_t> bindlessLive;
+    Reading<std::uint32_t> bindlessRetired;
+    Reading<std::uint32_t> uploadTicketCount;
+    Reading<std::uint32_t> readbackTicketCount;
+    Reading<std::uint32_t> stagingRecordCount;
+    Reading<std::uint32_t> stagingRecordCapacity;
+    Reading<std::uint64_t> stagingInFlightBytes;
+    Reading<std::uint64_t> stagingRingCapacityBytes;
+    Reading<std::uint64_t> readbackQueueInFlightBytes;
+    Reading<rhi::GpuMemoryPressureLevel> pressureLevel;
+};
+
+// Process allocator totals. No owner reports these yet, so they stay unavailable rather than
+// fabricated as zero.
+struct AllocatorReadings {
+    Reading<std::uint64_t> currentBytes;
+    Reading<std::uint64_t> peakBytes;
+    Reading<std::uint32_t> liveAllocationCount;
+};
+
+// Editor command stack counts: history entries, undo/redo entries, and redo entries staged by an
+// in-progress merge gesture.
+struct CommandStackReadings {
+    Reading<std::uint32_t> historyEntries;
+    Reading<std::uint32_t> undoEntries;
+    Reading<std::uint32_t> redoEntries;
+    Reading<std::uint32_t> mergeStagedRedoEntries;
+};
+
+// Resource registry summary: loaded records, slots, and the sum of loaded-record reference counts
+// (pairing observation only; it does not replace a real refcount).
+struct ResourceRegistryReadings {
+    Reading<std::uint32_t> loadedRecords;
+    Reading<std::uint32_t> slotCount;
+    Reading<std::uint64_t> referenceCountSum;
+};
+
+// Render residency totals. Filled from the pipeline diagnostics read once residency exposes them.
+struct ResidencyReadings {
+    Reading<std::uint32_t> residentMeshCount;
+    Reading<std::uint32_t> residentTextureCount;
+    Reading<std::uint32_t> residentMaterialCount;
+    Reading<std::uint32_t> residentEnvironmentCount;
+    Reading<std::uint64_t> residentBytes;
+    Reading<std::uint64_t> uploadBytes;
+    Reading<std::uint32_t> failedRequests;
+    Reading<std::uint32_t> evictionRequests;
+    Reading<std::uint32_t> deviceLostInvalidationCount;
+};
+
+struct Sample {
+    // Process metadata is stamped by the sampler on Submit, so every stored sample carries the
+    // same clock and identity basis as the external process monitor.
+    std::uint64_t wallClockMsUtc = 0;
+    std::uint32_t pid = 0;
+    bool samplingEnabled = false;
+
+    Reading<bool> deviceLost;
+    GpuLedgerReadings gpu;
+    AllocatorReadings allocator;
+    CommandStackReadings commandStack;
+    ResourceRegistryReadings resourceRegistry;
+    ResidencyReadings residency;
+};
+
+// Fixed output bounds: at most 600 compact samples buffered in memory, at most two rotating
+// sample segments of 8 MiB each, plus one small scenario summary.
+inline constexpr std::size_t kSampleRingCapacity = 600;
+inline constexpr std::uint64_t kOutputSegmentByteLimit = 8u * 1024u * 1024u;
+inline constexpr const char* kSampleSegmentPrefix = "samples.";
+inline constexpr const char* kSummaryFileName = "summary.json";
+
+class Sampler {
+  public:
+    struct Config {
+        bool enabled = false;
+        std::filesystem::path outputDirectory{"build/verification/memory-observation"};
+    };
+
+    // Reads DUCT_MEMORY_SAMPLING and DUCT_MEMORY_SAMPLING_DIR once. Never fails: an unwritable
+    // output directory leaves the sampler enabled and counts every dropped sample.
+    [[nodiscard]] static auto FromEnvironment() -> Sampler;
+    [[nodiscard]] static auto Create(const Config& config) -> Sampler;
+
+    Sampler(Sampler&&) noexcept;
+    auto operator=(Sampler&&) noexcept -> Sampler&;
+    ~Sampler();
+
+    Sampler(const Sampler&) = delete;
+    auto operator=(const Sampler&) -> Sampler& = delete;
+
+    [[nodiscard]] auto Enabled() const noexcept -> bool;
+
+    // Stores one sample. Process metadata (wall-clock UTC milliseconds, PID, enabled state) is
+    // stamped by the sampler; callers fill the reading fields they own. Owner-thread only,
+    // noexcept and lock-free; no-op when disabled.
+    void Submit(const Sample& sample) noexcept;
+
+    // Bounded-output diagnostics. submitted = flushed + dropped + buffered.
+    [[nodiscard]] auto SubmittedSampleCount() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto FlushedSampleCount() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto DroppedSampleCount() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto BufferedSampleCount() const noexcept -> std::uint64_t;
+
+  private:
+    struct Impl;
+
+    explicit Sampler(std::unique_ptr<Impl> impl) noexcept;
+
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::app::memory_sampling

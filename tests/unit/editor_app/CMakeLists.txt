@@ -365,6 +365,7 @@ duct_add_gtest(duct_test_editor_app_services
     SOURCES
         test_editor_scene_file_io.cpp
         test_editor_interactive_resize_controller.cpp
+        test_editor_memory_sampling.cpp
         test_editor_workspace_product_path.cpp
         test_editor_product_style_sheet.cpp
         test_editor_scene_viewport_integration.cpp

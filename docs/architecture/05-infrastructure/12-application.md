@@ -491,6 +491,7 @@ Rules:
 - Render paths may use context only during the callback that received it.
 - Render paths must not persist `EngineContext*` or raw service pointers from it.
 - `EngineContext::project` is non-null only in project mode. Callers that require project-owned content must fail explicitly when it is null.
+- `EngineContext::memorySampler` is the Application-owned opt-in memory sampler and may be null. Owners submit value copies on their legal thread and must not cache the pointer or an observed object.
 - Cached runtime handles are allowed only when their owner registry lifetime and invalidation rule are documented.
 - Missing required services must fail explicitly; no silent fallback to half-initialized rendering state.
 

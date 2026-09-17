@@ -313,6 +313,32 @@ TEST(ResourceRegistry, RegistryGetLoadedCount) {
     RemoveTempDir(tempDir);
 }
 
+TEST(ResourceRegistry, GetHeldRefCountTotalCountsRepeatedLoadsWithoutGrowingLoadedCount) {
+    duct::io::VFS vfs;
+    duct::resource::Registry registry(vfs);
+    EXPECT_EQ(registry.GetHeldRefCountTotal(), 0U);
+
+    std::vector<std::byte> data{std::byte{'x'}};
+    auto registered = registry.RegisterLoaded<duct::resource::RawData>(
+        "/test/held_refs.bin", duct::resource::RawData(data));
+    ASSERT_TRUE(registered.IsOk());
+    auto handle = std::move(registered).Unwrap();
+    EXPECT_EQ(registry.GetLoadedCount(), 1U);
+    EXPECT_EQ(registry.GetHeldRefCountTotal(), 1U);
+
+    auto second = registry.Load<duct::resource::RawData>("/test/held_refs.bin");
+    ASSERT_TRUE(second.IsOk());
+    EXPECT_EQ(registry.GetLoadedCount(), 1U);
+    EXPECT_EQ(registry.GetHeldRefCountTotal(), 2U);
+
+    ASSERT_TRUE(registry.Unload<duct::resource::RawData>(handle).IsOk());
+    EXPECT_EQ(registry.GetHeldRefCountTotal(), 1U);
+
+    ASSERT_TRUE(registry.Unload<duct::resource::RawData>(handle).IsOk());
+    EXPECT_EQ(registry.GetLoadedCount(), 0U);
+    EXPECT_EQ(registry.GetHeldRefCountTotal(), 0U);
+}
+
 TEST(ResourceRegistry, RegistryMoveConstruction) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "move_test.bin", "move");

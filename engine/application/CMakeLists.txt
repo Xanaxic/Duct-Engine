@@ -4,6 +4,7 @@ set(DUCT_APPLICATION_SOURCES
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
+    memory_sampling.cpp
     prepared_render_frame_cleanup.cpp
     product_render_frame_driver.cpp
     rendering_backend_selection.cpp
@@ -28,6 +29,7 @@ set(DUCT_APPLICATION_HEADERS
     game_loop.h
     internal/application_internal.h
     internal/render_frame_transaction.h
+    memory_sampling.h
     prepared_render_frame_cleanup.h
     product_render_frame_driver.h
     product_render_frame_driver_detail.h

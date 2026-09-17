@@ -3,6 +3,7 @@
 #include "engine/ui/editor_framework/editor_command.h"
 #include "engine/ui/editor_framework/editor_command_context.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -41,6 +42,22 @@ class CommandStack {
     [[nodiscard]] auto CanRedo() const noexcept -> bool;
     void MarkSavePoint();
     [[nodiscard]] auto IsDirty() const noexcept -> bool;
+
+    // Read-only counts for memory observation. These are O(1) reads of the
+    // stack's own state and expose entry counts only; there is no ICommand
+    // deep-size interface. CommandStack is single-thread-owned (no internal
+    // synchronization), so call these on the thread that owns the stack.
+
+    /// Entries in the applied branch. An active merge gesture parks the redo
+    /// branch in displacedRedo, so those entries are not counted here.
+    [[nodiscard]] auto GetHistoryCount() const noexcept -> std::size_t;
+    /// Applied entries before the redo branch; equals the undo depth.
+    [[nodiscard]] auto GetUndoCursor() const noexcept -> std::size_t;
+    /// Entries after the cursor in the applied branch. During an active merge
+    /// gesture the parked redo branch is reported by GetMergeDisplacedRedoCount.
+    [[nodiscard]] auto GetRedoCount() const noexcept -> std::size_t;
+    /// Redo entries parked by an active merge gesture; zero when none is active.
+    [[nodiscard]] auto GetMergeDisplacedRedoCount() const noexcept -> std::size_t;
 
   private:
     struct Entry {

@@ -48,6 +48,10 @@ namespace duct::config {
 struct Project;
 } // namespace duct::config
 
+namespace duct::app::memory_sampling {
+class Sampler;
+} // namespace duct::app::memory_sampling
+
 namespace duct::app {
 
 class IApplicationControl {
@@ -79,6 +83,10 @@ struct EngineContext {
 
     gpu_runtime::Runtime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;
+
+    // Opt-in bounded memory observation owned by Application. Sampling owners submit value copies
+    // on the thread they already own; render paths must not cache this pointer or any sample.
+    memory_sampling::Sampler* memorySampler = nullptr;
 };
 
 auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void>;

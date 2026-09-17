@@ -6,6 +6,7 @@
 #include "engine/application/application.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/memory_sampling.h"
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
@@ -28,6 +29,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/scene/systems/velocity_integrator.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -83,6 +85,12 @@ struct Application::Impl final : IApplicationControl {
     std::shared_ptr<StartupTransaction> startupTransaction_;
     std::optional<StartupGateWriter> startupHandoffWriter_;
     std::optional<StartupHandoffStateMachine> startupHandoff_;
+
+    // Opt-in bounded sampling. Declared after the observed owners so the sampler's final flush
+    // cannot outlive the frame driver that submits only value copies.
+    memory_sampling::Sampler memorySampler_;
+    std::chrono::steady_clock::time_point nextGpuMemorySampleTime_{};
+
     RenderPathShutdownDisposition renderPathShutdownDisposition_ =
         RenderPathShutdownDisposition::NormalExit;
     bool shouldQuit_ = false;

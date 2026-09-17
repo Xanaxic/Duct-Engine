@@ -432,6 +432,12 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
     EXPECT_EQ(diagnostics.hardGpuErrorCount, 0U);
     EXPECT_GE(diagnostics.materialEntryCount, 1U);
     EXPECT_GT(diagnostics.materialResidentBytes, 0U);
+    EXPECT_GE(diagnostics.residency.residentMeshCount, 1U);
+    EXPECT_GT(diagnostics.residency.residentBytes, 0U);
+    EXPECT_EQ(diagnostics.residency.residentBytes,
+              diagnostics.residency.residentMeshBytes + diagnostics.residency.residentTextureBytes +
+                  diagnostics.residency.residentMaterialBytes +
+                  diagnostics.residency.residentEnvironmentBytes);
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

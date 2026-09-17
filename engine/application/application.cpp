@@ -1,6 +1,7 @@
 #include "application.h"
 #include "create_render_path.h"
 #include "engine/application/internal/application_internal.h"
+#include "engine/application/memory_sampling.h"
 #include "engine/application/rendering_backend_selection.h"
 #include "engine/application/startup_gates.h"
 #include "engine_resources.h"
@@ -63,7 +64,8 @@ Application::Impl::Impl(config::EngineConfig config, platform::Platform platform
       primaryPresentationTarget_(primaryPresentationTarget), runtimeState_(std::move(runtimeState)),
       renderPathRuntime_(std::move(renderPathRuntime)),
       startupTransaction_(std::move(startupTransaction)),
-      startupHandoffWriter_(std::move(startupHandoffWriter)) {
+      startupHandoffWriter_(std::move(startupHandoffWriter)),
+      memorySampler_(memory_sampling::Sampler::FromEnvironment()) {
     if (startupTransaction_ != nullptr) {
         startupHandoff_.emplace(initialFramePolicy);
     }
@@ -88,6 +90,7 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .cameraSystem = runtimeState_->cameraSystem.get(),
         .gpuRuntime = runtimeState_->gpuRuntime.get(),
         .jobSystem = &runtimeState_->jobSystem,
+        .memorySampler = &memorySampler_,
     };
 }
 

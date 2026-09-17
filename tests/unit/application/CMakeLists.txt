@@ -71,6 +71,14 @@ duct_add_gtest(duct_test_window_resize_coalescer
     LABELS "unit;application"
 )
 
+duct_add_gtest(duct_test_memory_sampling
+    SOURCES test_memory_sampling.cpp
+    LIBS
+        duct_application
+        duct_core
+    LABELS "unit;application"
+)
+
 duct_add_gtest(duct_test_engine_builtin_resources
     SOURCES test_engine_builtin_resources.cpp
     LIBS

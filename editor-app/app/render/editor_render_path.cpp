@@ -3,11 +3,13 @@
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor_memory_sampling.h"
 #include "editor_product_ui_host.h"
 #include "editor_ui_scale_policy.h"
 
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
+#include "engine/application/memory_sampling.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
@@ -76,6 +78,7 @@ namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
 constexpr render::OwnerThreadToken kEditorRenderOwner{1};
 constexpr std::uint32_t kEditorFramesInFlight = 2;
+constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
 
 [[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
                                     const app::StartupGateSpec& gate) -> Result<void> {
@@ -309,6 +312,49 @@ struct EditorRenderPath::Impl {
 
     std::chrono::steady_clock::time_point lastTime{};
     bool haveLastTime = false;
+    std::chrono::steady_clock::time_point nextMemorySampleTime{};
+
+    // Submits one editor-owned memory sample at most once per second on the render owner thread.
+    // Groups with no reachable owner stay empty so the sampler records unavailable instead of a
+    // fabricated zero; a failed services lookup only degrades the command-stack group and never
+    // fails the frame.
+    void SubmitMemorySampleIfDue(app::EngineContext& engine) {
+        auto* sampler = engine.memorySampler;
+        if (sampler == nullptr || !sampler->Enabled()) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now < nextMemorySampleTime) {
+            return;
+        }
+        nextMemorySampleTime = now + kMemorySampleInterval;
+
+        EditorMemorySampleSources sources;
+        if (engine.rhiDevice != nullptr) {
+            sources.deviceLost = engine.rhiDevice->IsDeviceLost();
+        }
+        if (workbench != nullptr) {
+            auto services = workbench->Services();
+            if (services.IsOk()) {
+                const auto* editContext = services.Unwrap().editContext;
+                if (editContext != nullptr) {
+                    sources.commandStack = &editContext->commandStack;
+                }
+            }
+        }
+        sources.resourceRegistry = engine.resourceRegistry;
+        std::optional<render_runtime::FrameDiagnostics> frameDiagnostics;
+        if (scene != nullptr) {
+            frameDiagnostics = scene->GetFrameDiagnostics();
+        }
+        if (frameDiagnostics.has_value()) {
+            sources.frameDiagnostics = &*frameDiagnostics;
+        }
+
+        app::memory_sampling::Sample sample;
+        FillEditorMemorySample(sources, sample);
+        sampler->Submit(sample);
+    }
 
     // E3 — Viewport panel: the offscreen ViewportColor (tonemapped LDR) is
     // registered with the UI backend as a stable texture handle and drawn via
@@ -957,6 +1003,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.deltaSeconds = dt;
         DUCT_TRY(impl_->workbench->BeginFrame(engine, frameDesc));
         workbenchFrameActive = true;
+        impl_->SubmitMemorySampleIfDue(engine);
 
         if (impl_->gridOverlay) {
             auto gridConfig = impl_->workbench->BuildAnalyticGridOverlayConfig();

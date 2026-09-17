@@ -48,6 +48,8 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_ui_frame_session.cpp
     render/editor_interactive_resize_controller.h
     render/editor_interactive_resize_controller.cpp
+    render/editor_memory_sampling.h
+    render/editor_memory_sampling.cpp
     render/editor_ui_scale_policy.h
     render/editor_ui_scale_policy.cpp
     render/editor_ui_runtime_assets.h

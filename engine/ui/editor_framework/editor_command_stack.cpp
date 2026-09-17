@@ -187,4 +187,20 @@ auto CommandStack::IsDirty() const noexcept -> bool {
     return !savePoint_.has_value() || cursor_ != *savePoint_;
 }
 
+auto CommandStack::GetHistoryCount() const noexcept -> std::size_t {
+    return commands_.size();
+}
+
+auto CommandStack::GetUndoCursor() const noexcept -> std::size_t {
+    return cursor_;
+}
+
+auto CommandStack::GetRedoCount() const noexcept -> std::size_t {
+    return commands_.size() - cursor_;
+}
+
+auto CommandStack::GetMergeDisplacedRedoCount() const noexcept -> std::size_t {
+    return activeMergeGesture_.has_value() ? activeMergeGesture_->displacedRedo.size() : 0;
+}
+
 } // namespace duct::editor_framework

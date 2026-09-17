@@ -2186,6 +2186,32 @@ TEST(RenderRuntimeInstance, NoActiveCameraSkipsGeometryResourceResolution) {
     harness.Shutdown();
 }
 
+TEST(RenderRuntimeInstance, FrameDiagnosticsCarryForwardResidencyCounters) {
+    SceneRuntimeHarness harness;
+    ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));
+    MountPreviewSampleAssets(harness.vfs, harness.assets);
+    auto bootstrap = duct::tests::rendering::BootstrapPreviewSampleScene(
+        harness.world, harness.sceneWorld, harness.assets, harness.resources);
+    ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
+
+    auto begun = harness.BeginSceneFrame();
+    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+    auto [token, snapshot] = std::move(begun).Unwrap();
+    ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+    duct::render::FrameContext frameContext;
+    ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
+
+    const auto diagnostics = harness.runtime->GetFrameDiagnostics();
+    EXPECT_GE(diagnostics.residency.residentMeshCount, 1U);
+    EXPECT_GT(diagnostics.residency.residentBytes, 0U);
+
+    ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
+    ASSERT_TRUE(
+        harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed).IsOk());
+    ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+    harness.Shutdown();
+}
+
 TEST(RenderRuntimeInstance, ProductExtractUpdatesWorldTransformsOnce) {
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));

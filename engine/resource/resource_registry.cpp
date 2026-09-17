@@ -60,6 +60,17 @@ auto Registry::GetSlotCount() const noexcept -> std::size_t {
     return slots_.size();
 }
 
+auto Registry::GetHeldRefCountTotal() const noexcept -> std::size_t {
+    CheckOwnerThread();
+    std::size_t total = 0;
+    for (const Slot& slot : slots_) {
+        if (slot.base != nullptr) {
+            total += slot.base->GetRefCount();
+        }
+    }
+    return total;
+}
+
 auto Registry::GetVFS() noexcept -> duct::io::VFS& {
     CheckOwnerThread();
     DUCT_ASSERT(vfs_ != nullptr, "ResourceRegistry::GetVFS called on moved-from registry");

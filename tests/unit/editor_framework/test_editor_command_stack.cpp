@@ -378,4 +378,41 @@ TEST(EditorCommandStack, CancelMergeGestureKeepsDisplacedRedoWhenRevertFails) {
     EXPECT_EQ(value, 14);
 }
 
+TEST(EditorCommandStack, ObservationCountsTrackHistoryCursorRedoAndMergeDisplacedRedo) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+
+    EXPECT_EQ(stack.GetHistoryCount(), 0U);
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    EXPECT_EQ(stack.GetRedoCount(), 0U);
+    EXPECT_EQ(stack.GetMergeDisplacedRedoCount(), 0U);
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 2U);
+    EXPECT_EQ(stack.GetUndoCursor(), 1U);
+    EXPECT_EQ(stack.GetRedoCount(), 1U);
+
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 77};
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 1U);
+    EXPECT_EQ(stack.GetUndoCursor(), 1U);
+    EXPECT_EQ(stack.GetRedoCount(), 0U);
+    EXPECT_EQ(stack.GetMergeDisplacedRedoCount(), 1U);
+
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 3, 5), ctx, gesture).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 2U);
+    EXPECT_EQ(stack.GetUndoCursor(), 2U);
+    EXPECT_EQ(stack.GetMergeDisplacedRedoCount(), 1U);
+
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 2U);
+    EXPECT_EQ(stack.GetUndoCursor(), 2U);
+    EXPECT_EQ(stack.GetRedoCount(), 0U);
+    EXPECT_EQ(stack.GetMergeDisplacedRedoCount(), 0U);
+}
+
 } // namespace
