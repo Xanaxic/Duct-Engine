@@ -499,7 +499,7 @@ TEST(ForwardRenderPipeline, BeginFrameAdvancesResidencyFrameClock) {
     EXPECT_GT(afterSecondBegin.appliedFrameIndex, afterFirstBegin.appliedFrameIndex);
     EXPECT_EQ(afterSecondBegin.residentMeshCount, afterFirstBegin.residentMeshCount);
     EXPECT_EQ(afterSecondBegin.residentBytes, afterFirstBegin.residentBytes);
-    EXPECT_EQ(afterSecondBegin.evictionRequests, afterFirstBegin.evictionRequests);
+    EXPECT_EQ(afterSecondBegin.evictionsPerformed, 0U);
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

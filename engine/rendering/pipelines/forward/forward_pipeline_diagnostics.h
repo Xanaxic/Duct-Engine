@@ -8,9 +8,11 @@
 
 namespace duct::render_pipeline_forward {
 
-// Value copy of render_residency::Metrics for frame diagnostics. Plain counters
-// keep this header free of the residency manager include, and the copy never
-// carries residency records or handles.
+// Observational subset of render_residency::Metrics for frame diagnostics: the
+// frame clock plus resident, upload and cumulative eviction counters.
+// render_residency::Metrics stays authoritative for the full field set. Plain
+// counters keep this header free of the residency manager include, and the copy
+// never carries residency records or handles.
 struct ResidencyDiagnostics {
     std::uint32_t residentMeshCount = 0;
     std::uint32_t residentTextureCount = 0;
@@ -26,6 +28,8 @@ struct ResidencyDiagnostics {
     std::uint32_t evictionRequests = 0;
     std::uint32_t deviceLostInvalidationCount = 0;
     std::uint64_t appliedFrameIndex = 0;
+    std::uint64_t evictionsPerformed = 0;
+    std::uint64_t evictedBytes = 0;
 };
 
 struct PipelineFrameDiagnostics {

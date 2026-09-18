@@ -112,9 +112,11 @@ struct CreateOptions {
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-// Value copy of the active pipeline's residency counters. The provider maps
-// them across the pipeline interface; render_runtime keeps no residency
-// dependency and no record or handle is exposed.
+// Observational subset of the active pipeline's residency counters: the frame
+// clock plus resident, upload and cumulative eviction counters. The full field
+// set is defined by render_residency::Metrics. The provider maps them across
+// the pipeline interface; render_runtime keeps no residency dependency and no
+// record or handle is exposed.
 struct ResidencyDiagnostics {
     std::uint32_t residentMeshCount = 0;
     std::uint32_t residentTextureCount = 0;
@@ -130,6 +132,8 @@ struct ResidencyDiagnostics {
     std::uint32_t evictionRequests = 0;
     std::uint32_t deviceLostInvalidationCount = 0;
     std::uint64_t appliedFrameIndex = 0;
+    std::uint64_t evictionsPerformed = 0;
+    std::uint64_t evictedBytes = 0;
 };
 
 struct FrameDiagnostics {
