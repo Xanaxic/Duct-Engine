@@ -25,6 +25,7 @@
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_config.h"
@@ -81,6 +82,11 @@ constexpr std::uint32_t kCaptureHeight = 128;
 constexpr std::size_t kBytesPerPixel = 4;
 constexpr duct::render::OwnerThreadToken kRenderOwner{11};
 
+// Residency records touched by the last extracted frame must stay below the minimum eviction age
+// without being evicted, then become eligible once the frame-only ticks pass that age.
+constexpr std::uint64_t kBelowAgeGateTicks = duct::render_residency::kMinimumEvictionAgeFrames - 1;
+constexpr std::uint64_t kPressureAgeGateTicks = 20;
+
 struct LogScope {
     ~LogScope() {
         if (active) {
@@ -92,7 +98,9 @@ struct LogScope {
 };
 
 [[nodiscard]] auto CreateForwardPipelineGpuWindowTestContext(
-    const duct::tests::rendering::GpuWindowTestContextDesc& desc)
+    const duct::tests::rendering::GpuWindowTestContextDesc& desc,
+    duct::gpu_runtime::MemoryPressureLevel deterministicPressureLevel =
+        duct::gpu_runtime::MemoryPressureLevel::Normal)
     -> duct::tests::rendering::GpuWindowSetupResult {
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
     duct::tests::rendering::GpuWindowSetupResult result;
@@ -164,7 +172,8 @@ struct LogScope {
     }
 
     auto runtimeResult = duct::gpu_runtime::Runtime::Create(
-        duct::gpu_runtime::CreateDesc{.device = result.context.device.get()});
+        duct::gpu_runtime::CreateDesc{.device = result.context.device.get(),
+                                      .deterministicPressureLevel = deterministicPressureLevel});
     if (runtimeResult.IsErr()) {
         result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
         result.error = runtimeResult.GetError().Code();
@@ -178,7 +187,27 @@ struct LogScope {
     result.step = "CreateForwardPipelineGpuWindowTestContext";
     return result;
 #else
-    return duct::tests::rendering::CreateGpuWindowTestContext(desc);
+    auto result = duct::tests::rendering::CreateGpuWindowTestContext(desc);
+    if (result.status != duct::tests::rendering::GpuWindowSetupStatus::Ready ||
+        deterministicPressureLevel == duct::gpu_runtime::MemoryPressureLevel::Normal) {
+        return result;
+    }
+    // The shared non-D3D12 context cannot inject a deterministic pressure level, so replace its
+    // fresh runtime before any pipeline is created against it.
+    auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
+        .device = result.context.device.get(),
+        .deterministicPressureLevel = deterministicPressureLevel,
+    });
+    if (runtimeResult.IsErr()) {
+        result.status = duct::tests::rendering::GpuWindowSetupStatus::Fail;
+        result.error = runtimeResult.GetError().Code();
+        result.step = "GpuRuntime::Create";
+        result.message = runtimeResult.GetError().Message();
+        return result;
+    }
+    result.context.gpuRuntime =
+        std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
+    return result;
 #endif
 }
 
@@ -265,6 +294,43 @@ struct ForwardTransparencyRuntimeFrame {
         .snapshot = std::move(snapshotResult).Unwrap(),
         .frameContext = {},
     });
+}
+
+// Advances one product frame through the runtime without extraction: the pipeline ticks its
+// residency clock, but no record is requested or touched, so last-use ages while nothing new is
+// uploaded. The lifecycle frame is released with the unsubmitted-frame contract because no GPU
+// work is produced.
+[[nodiscard]] auto RunEmptyRuntimeFrame(duct::render::FrameLifecycle& lifecycle,
+                                        duct::render_runtime::Instance& runtime)
+    -> duct::Result<void> {
+    auto frameResult = BeginRuntimeFrame(lifecycle);
+    if (frameResult.IsErr()) {
+        return duct::Result<void>::Err(std::move(frameResult).TakeError());
+    }
+    auto frame = std::move(frameResult).Unwrap();
+
+    auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
+    if (runtimeBegin.IsErr()) {
+        (void)frame.lifecycle->Abort(frame.token, duct::render::FrameAbortReason::ValidationFailed);
+        (void)frame.lifecycle->RetireFrame(frame.serial);
+        (void)frame.lifecycle->CancelUnsubmittedFrame(frame.serial);
+        return duct::Result<void>::Err(std::move(runtimeBegin).TakeError());
+    }
+    auto runtimeEnd = runtime.EndFrame(frame.serial, false);
+    auto abort =
+        frame.lifecycle->Abort(frame.token, duct::render::FrameAbortReason::ValidationFailed);
+    auto retire = frame.lifecycle->RetireFrame(frame.serial);
+    auto cancel = frame.lifecycle->CancelUnsubmittedFrame(frame.serial);
+    if (runtimeEnd.IsErr()) {
+        return duct::Result<void>::Err(std::move(runtimeEnd).TakeError());
+    }
+    if (abort.IsErr()) {
+        return duct::Result<void>::Err(std::move(abort).TakeError());
+    }
+    if (retire.IsErr()) {
+        return duct::Result<void>::Err(std::move(retire).TakeError());
+    }
+    return cancel;
 }
 
 [[nodiscard]] auto MakeQuadMesh(float left, float right, float bottom, float top) -> MeshResource {
@@ -1415,6 +1481,233 @@ void VerifyReadOnlyDepthPreservation() {
     EXPECT_TRUE(evidence.MarkCompleted().IsOk());
 }
 
+// Drives the product frame path into a populated residency cache, then advances frame-only ticks
+// past kMinimumEvictionAgeFrames. Under Warning pressure the aged mesh/material records must be
+// evicted while the inert environment and explicit fallback textures stay pinned; under Normal
+// pressure the same construction must retain them (hysteresis control).
+void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pressureLevel,
+                                      bool expectEviction) {
+    auto evidenceResult =
+        duct::tests::rendering::GpuFailureEvidence::Create("forward-transparency-capture-v1");
+    ASSERT_TRUE(evidenceResult.IsOk()) << evidenceResult.GetError().Message();
+    auto evidence = std::move(evidenceResult).Unwrap();
+
+    duct::tests::rendering::InstallGpuTestCrashHandler();
+    auto logResult = duct::log::Init();
+    ASSERT_TRUE(logResult.IsOk()) << logResult.GetError().Message();
+    LogScope logScope{.active = true};
+
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    auto setup = CreateForwardPipelineGpuWindowTestContext(
+        duct::tests::rendering::GpuWindowTestContextDesc{
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+            .appName = "Duct Test - D3D12 Forward Pipeline",
+            .probeAppName = "Duct Test - D3D12 Forward Pipeline Probe",
+            .windowTitle = "D3D12 Forward Pipeline Test",
+#else
+            .appName = "Duct Test - Forward Transparency",
+            .probeAppName = "Duct Test - Forward Transparency Probe",
+            .windowTitle = "Forward Transparency Test",
+#endif
+            .width = 320,
+            .height = 240,
+            .resizable = false,
+            .validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy,
+            .maxFramesInFlight = 2,
+        },
+        pressureLevel);
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.step << ": " << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
+        << setup.step << ": " << setup.message;
+    ASSERT_TRUE(setup.context.adapter.has_value());
+    auto adapterEvidence = evidence.WriteAdapterMetadata(*setup.context.adapter);
+    ASSERT_TRUE(adapterEvidence.IsOk()) << adapterEvidence.GetError().Message();
+
+    auto& platform = *setup.context.platform;
+    auto& device = *setup.context.device;
+    auto& gpuRuntime = *setup.context.gpuRuntime;
+    validationDiagnostics.Arm(device, device.GetBackend());
+
+    duct::io::VFS vfs;
+    duct::resource::AssetRegistry assetRegistry;
+    duct::resource::Registry resourceRegistry(vfs);
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms computeWorldTransforms(world);
+    duct::jobs::JobSystem jobSystem;
+    auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
+    ASSERT_TRUE(jobInit.IsOk()) << jobInit.GetError().Message();
+
+    const AssetId fullQuadMeshId{0x1101, 0};
+    const AssetId blockerMeshId{0x1102, 0};
+    const AssetId redMaterialId{0x2101, 0};
+    const AssetId greenMaterialId{0x2102, 0};
+    const AssetId blueMaterialId{0x2103, 0};
+
+    RegisterMesh(resourceRegistry, assetRegistry, fullQuadMeshId, "/test/full_quad.mesh",
+                 MakeQuadMesh(-0.85f, 0.85f, -0.85f, 0.85f));
+    RegisterMesh(resourceRegistry, assetRegistry, blockerMeshId, "/test/right_blocker.mesh",
+                 MakeQuadMesh(0.25f, 0.85f, -0.45f, 0.45f));
+    RegisterMaterial(resourceRegistry, assetRegistry, redMaterialId, "/test/red_blend.material",
+                     float4{1.0f, 0.0f, 0.0f, 0.5f}, MaterialAlphaMode::Blend);
+    RegisterMaterial(resourceRegistry, assetRegistry, greenMaterialId, "/test/green_blend.material",
+                     float4{0.0f, 1.0f, 0.0f, 0.5f}, MaterialAlphaMode::Blend);
+    RegisterMaterial(resourceRegistry, assetRegistry, blueMaterialId, "/test/blue_opaque.material",
+                     float4{0.0f, 0.0f, 1.0f, 1.0f}, MaterialAlphaMode::Opaque);
+
+    AddAmbientOnlyLight(sceneWorld, world);
+    AddRenderable(sceneWorld, world, blockerMeshId, blueMaterialId, 0.5f);
+    AddRenderable(sceneWorld, world, fullQuadMeshId, greenMaterialId, 0.0f);
+    AddRenderable(sceneWorld, world, fullQuadMeshId, redMaterialId, -1.0f);
+
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << shaderLibrary.GetError().Message();
+    auto shaderService = std::move(shaderLibrary).Unwrap();
+
+    duct::render_runtime::PipelineRegistry pipelineRegistry;
+    auto provider = duct::render_pipeline_forward_runtime::CreateForwardRuntimeProvider();
+    auto providerRegistration = pipelineRegistry.Register(std::move(provider));
+    ASSERT_TRUE(providerRegistration.IsOk()) << providerRegistration.GetError().Message();
+
+    duct::render_runtime::Context runtimeContext{
+        .rhiDevice = &device,
+        .primaryPresentationTarget = setup.context.primaryPresentationTarget,
+        .gpuRuntime = &gpuRuntime,
+        .vfs = &vfs,
+        .assetRegistry = &assetRegistry,
+        .resourceRegistry = &resourceRegistry,
+        .world = &world,
+        .sceneWorld = &sceneWorld,
+        .computeWorldTransforms = &computeWorldTransforms,
+        .cameraSystem = nullptr,
+        .jobSystem = &jobSystem,
+    };
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+
+    auto lifecycleResult = CreateFrameLifecycle();
+    ASSERT_TRUE(lifecycleResult.IsOk()) << lifecycleResult.GetError().Message();
+    auto frameLifecycle = std::move(lifecycleResult).Unwrap();
+
+    auto runtimeResult = duct::render_runtime::Instance::Create(duct::render_runtime::CreateDesc{
+        .context = runtimeContext,
+        .shaderLibrary = shaderService,
+        .options = options,
+        .pipelineId = duct::render_pipeline_forward::kRenderPipelineId,
+        .pipelineRegistry = &pipelineRegistry,
+    });
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto runtime = std::move(runtimeResult).Unwrap();
+    auto lifecycleBinding = runtime->BindFrameLifecycle(*frameLifecycle);
+    ASSERT_TRUE(lifecycleBinding.IsOk()) << lifecycleBinding.GetError().Message();
+
+    auto cameraView = MakeExternalCameraView();
+    ASSERT_TRUE(cameraView.IsOk()) << cameraView.GetError().Message();
+
+    // One extracted product frame populates the evictable cache (two meshes, three materials) and
+    // the pinned entries (inert environment, explicit standard PBR fallback textures).
+    auto captureStarted = evidence.MarkCaptureStarted();
+    ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+    auto image = RenderAndReadViewport(platform, device, setup.context.primaryPresentationTarget,
+                                       *runtime, *frameLifecycle, cameraView.Unwrap());
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto viewport = std::move(image).Unwrap();
+    auto actualEvidence = evidence.WriteRgba8Ppm("actual/viewport.ppm", viewport.width,
+                                                 viewport.height, viewport.pixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+
+    const auto before = runtime->GetFrameDiagnostics().residency;
+    ASSERT_EQ(before.evictionsPerformed, 0U);
+    ASSERT_GT(before.residentMeshCount, 0U);
+    ASSERT_GT(before.residentMaterialCount, 0U);
+    ASSERT_GT(before.residentBytes, 0U);
+    ASSERT_GE(before.residentTextureCount, 4U)
+        << "standard PBR fallback textures must be resident before pressure";
+    ASSERT_GE(before.residentEnvironmentCount, 1U)
+        << "inert environment must be resident before pressure";
+
+    for (std::uint64_t tick = 0; tick < kBelowAgeGateTicks; ++tick) {
+        auto tickResult = RunEmptyRuntimeFrame(*frameLifecycle, *runtime);
+        ASSERT_TRUE(tickResult.IsOk()) << tickResult.GetError().Message();
+    }
+    const auto belowAgeGate = runtime->GetFrameDiagnostics().residency;
+    EXPECT_EQ(belowAgeGate.appliedFrameIndex, before.appliedFrameIndex + kBelowAgeGateTicks);
+    EXPECT_EQ(belowAgeGate.evictionsPerformed, 0U)
+        << "residency records must survive below kMinimumEvictionAgeFrames";
+    EXPECT_EQ(belowAgeGate.residentMeshCount, before.residentMeshCount);
+    EXPECT_EQ(belowAgeGate.residentMaterialCount, before.residentMaterialCount);
+    EXPECT_EQ(belowAgeGate.residentBytes, before.residentBytes);
+
+    for (std::uint64_t tick = 0; tick < kPressureAgeGateTicks; ++tick) {
+        auto tickResult = RunEmptyRuntimeFrame(*frameLifecycle, *runtime);
+        ASSERT_TRUE(tickResult.IsOk()) << tickResult.GetError().Message();
+    }
+    const auto after = runtime->GetFrameDiagnostics().residency;
+    EXPECT_EQ(after.appliedFrameIndex,
+              before.appliedFrameIndex + kBelowAgeGateTicks + kPressureAgeGateTicks);
+
+    EXPECT_GE(after.residentEnvironmentCount, 1U)
+        << "inert environment is hard-pinned against memory pressure";
+    EXPECT_EQ(after.residentEnvironmentBytes, before.residentEnvironmentBytes);
+    EXPECT_GE(after.residentTextureCount, 4U)
+        << "explicit fallback textures are hard-pinned against memory pressure";
+    EXPECT_EQ(after.residentTextureBytes, before.residentTextureBytes);
+
+    if (expectEviction) {
+        EXPECT_GT(after.evictionsPerformed, 0U);
+        EXPECT_GT(after.evictedBytes, 0U);
+        EXPECT_LT(after.residentMeshCount, before.residentMeshCount);
+        EXPECT_LT(after.residentMaterialCount, before.residentMaterialCount);
+        EXPECT_LT(after.residentBytes, before.residentBytes);
+    } else {
+        EXPECT_EQ(after.evictionsPerformed, 0U)
+            << "Normal pressure must not evict aged residency records";
+        EXPECT_EQ(after.residentMeshCount, before.residentMeshCount);
+        EXPECT_EQ(after.residentMaterialCount, before.residentMaterialCount);
+        EXPECT_EQ(after.residentBytes, before.residentBytes);
+    }
+
+    const std::string comparisonMetadata = "{\n"
+                                           "  \"schemaVersion\": 1,\n"
+                                           "  \"comparison\": \"residency-pressure-eviction\",\n"
+                                           "  \"pressureLevel\": \"" +
+                                           std::string(expectEviction ? "Warning" : "Normal") +
+                                           "\",\n"
+                                           "  \"belowAgeGateTicks\": " +
+                                           std::to_string(kBelowAgeGateTicks) +
+                                           ",\n"
+                                           "  \"pressureAgeGateTicks\": " +
+                                           std::to_string(kPressureAgeGateTicks) +
+                                           ",\n"
+                                           "  \"evictionsPerformed\": " +
+                                           std::to_string(after.evictionsPerformed) +
+                                           ",\n"
+                                           "  \"evictedBytes\": " +
+                                           std::to_string(after.evictedBytes) +
+                                           ",\n"
+                                           "  \"residentBytesBefore\": " +
+                                           std::to_string(before.residentBytes) +
+                                           ",\n"
+                                           "  \"residentBytesAfter\": " +
+                                           std::to_string(after.residentBytes) +
+                                           "\n"
+                                           "}\n";
+    auto comparisonEvidence = evidence.WriteText("metadata/comparison.json", comparisonMetadata);
+    ASSERT_TRUE(comparisonEvidence.IsOk()) << comparisonEvidence.GetError().Message();
+    auto evidenceReady = evidence.MarkEvidenceReady();
+    ASSERT_TRUE(evidenceReady.IsOk()) << evidenceReady.GetError().Message();
+
+    runtime->Shutdown();
+    auto shutdown = jobSystem.Shutdown();
+    EXPECT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
+    auto evidenceCompleted = evidence.MarkCompleted();
+    EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
 TEST(D3D12ForwardPipeline, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
     VerifyReadOnlyDepthPreservation();
@@ -1425,6 +1718,12 @@ TEST(D3D12ForwardPipeline, SortedBlendAndDepthReadReachViewportReadback) {
 TEST(D3D12ForwardPipeline, TransparentGridOutlinePreservesDepthClassification) {
     RunForwardDepthCapture(true);
 }
+TEST(D3D12ForwardPipeline, WarningPressureEvictsAgedResidencyAndKeepsPins) {
+    RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Warning, true);
+}
+TEST(D3D12ForwardPipeline, NormalPressureKeepsAgedResidencyResident) {
+    RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Normal, false);
+}
 #else
 TEST(ForwardTransparency, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
     VerifyReadOnlyDepthPreservation();
@@ -1434,5 +1733,11 @@ TEST(ForwardTransparency, SortedBlendAndDepthReadReachViewportReadback) {
 }
 TEST(ForwardTransparency, TransparentGridOutlinePreservesDepthClassification) {
     RunForwardDepthCapture(true);
+}
+TEST(ForwardTransparency, WarningPressureEvictsAgedResidencyAndKeepsPins) {
+    RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Warning, true);
+}
+TEST(ForwardTransparency, NormalPressureKeepsAgedResidencyResident) {
+    RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Normal, false);
 }
 #endif
