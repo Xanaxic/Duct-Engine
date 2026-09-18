@@ -69,4 +69,4 @@ private 轨迹一致（266–269 MB 平台），末 2 分钟斜率 ±0.006 MB/mi
 ## 规则
 
 - 没跑堆分析不写“全仓零泄漏”；不通过清缓存、截 Undo、丢日志或 WaitIdle 伪造平线。
-- 缓冲区/历史上限（Undo 预算、residency 淘汰、日志类别）属用户保留策略：只报现状与选项，不自动限额。
+- 撤销历史上限已由用户决定（默认 256 步，`0 = 无限`，见 `CommandStack`）；residency 缓存淘汰策略已在 `render_residency::Manager` 内实现（`ApplyMemoryPressure`），生产预算接线属 R15.4b。其余缓冲区/历史上限仍属用户保留策略：只报现状与选项，不自动限额。

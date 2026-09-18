@@ -15,6 +15,7 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -135,6 +136,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     FrameTargets frameTargets_{};
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::Manager> residency_;
+    std::uint64_t residencyFrameIndex_ = 0;
     std::vector<render::OverlayPassDesc> overlayPasses_{};
     std::optional<PipelineFrameSettings> frameSettings_{};
     rhi::ClearColor clearColor_{};

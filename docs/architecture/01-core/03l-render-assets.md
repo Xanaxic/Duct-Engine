@@ -109,8 +109,11 @@ handles remain outside the persistent render asset contract.
   frame-boundary bounded eviction pass: budget-signal-driven LRU over its records with hard pins
   (fallback/explicit textures, inert environment, shared BRDF LUTs, textures still referenced by
   live materials), minimum eviction age, Warning/Critical batch caps, and Material→Texture
-  cascade; destruction uses the existing completed-token retirement path. Production budget wiring
-  and transient budget truth are R15.4b.
+  cascade; destruction uses the existing completed-token retirement path. The forward product
+  pipeline invokes it from its per-frame entry on the render owner thread every frame, including
+  Normal, to advance the last-use clock. Production budget wiring is still unwired, so the product
+  path stays at Normal and performs no eviction yet, and eviction counts are not yet part of frame
+  sampling; production budget wiring and transient budget truth are R15.4b.
 - `render_residency::ToString()` maps typed residency states to stable diagnostic names.
 
 ## 设计决策

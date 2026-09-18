@@ -397,6 +397,12 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
     auto begin = frameState_.BeginFrame();
     if (begin.IsOk()) {
         activeFrameSerial_ = context.snapshot.serial;
+        // Owner-thread residency clock tick at the frame boundary. The budget snapshot is a small
+        // value type (one GpuRuntime query, no provider wired yet) and ApplyMemoryPressure scans
+        // candidates only under Warning/Critical; Normal advances the last-use clock and returns
+        // before any eviction, so this stays a cheap per-frame call with no frame-order effect.
+        (void)residency_->ApplyMemoryPressure(device_.gpuRuntime->CaptureMemoryBudgetSnapshot(),
+                                              ++residencyFrameIndex_);
     }
     return begin;
 }
