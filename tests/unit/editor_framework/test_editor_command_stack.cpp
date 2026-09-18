@@ -282,11 +282,13 @@ TEST(EditorCommandStack, HistoryBeyondLimitDropsOldestAndKeepsRemainingHistoryUn
 }
 
 TEST(EditorCommandStack, HistoryLimitReleasesDroppedCommandPayloads) {
-    MockCommandContext ctx;
-    duct::editor_framework::CommandStack stack;
+    // Counters must outlive the stack: commands read them from their destructors, and locals are
+    // destroyed in reverse declaration order.
     int value = 0;
     int liveCommands = 0;
     int destroyedCommands = 0;
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
 
     stack.SetHistoryLimit(2);
     for (int index = 0; index < 2; ++index) {
