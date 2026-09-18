@@ -281,6 +281,9 @@ struct Metrics {
     std::uint64_t evictionsPerformed = 0;
     std::uint64_t evictedBytes = 0;
     std::uint32_t deviceLostInvalidationCount = 0;
+    // Highest frame index applied through ApplyMemoryPressure. Normal ticks advance it without
+    // evicting, so it is the last-use clock a later pressure pass judges against.
+    std::uint64_t appliedFrameIndex = 0;
 };
 
 struct EvictionCandidate {

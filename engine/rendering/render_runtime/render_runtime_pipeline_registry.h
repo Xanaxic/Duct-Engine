@@ -129,6 +129,7 @@ struct ResidencyDiagnostics {
     std::uint32_t failedRequests = 0;
     std::uint32_t evictionRequests = 0;
     std::uint32_t deviceLostInvalidationCount = 0;
+    std::uint64_t appliedFrameIndex = 0;
 };
 
 struct FrameDiagnostics {

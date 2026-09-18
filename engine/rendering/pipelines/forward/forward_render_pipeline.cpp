@@ -1134,6 +1134,7 @@ auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiag
             .failedRequests = metrics.failedRequests,
             .evictionRequests = metrics.evictionRequests,
             .deviceLostInvalidationCount = metrics.deviceLostInvalidationCount,
+            .appliedFrameIndex = metrics.appliedFrameIndex,
         };
     }
     return diagnostics;

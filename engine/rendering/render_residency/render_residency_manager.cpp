@@ -1758,6 +1758,7 @@ void Manager::RecomputeMetrics() noexcept {
     metrics_.evictionsPerformed = evictionsPerformed;
     metrics_.evictedBytes = evictedBytes;
     metrics_.deviceLostInvalidationCount = deviceLostInvalidationCount;
+    metrics_.appliedFrameIndex = frameIndex_;
 
     for (const auto& [key, record] : meshes_) {
         (void)key;
@@ -1927,6 +1928,7 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     }
     if (frameIndex > frameIndex_) {
         frameIndex_ = frameIndex;
+        metrics_.appliedFrameIndex = frameIndex_;
     }
 
     auto normalizedBudget = snapshot;

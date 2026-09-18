@@ -59,6 +59,7 @@ ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& di
                 .failedRequests = diagnostics.residency.failedRequests,
                 .evictionRequests = diagnostics.residency.evictionRequests,
                 .deviceLostInvalidationCount = diagnostics.residency.deviceLostInvalidationCount,
+                .appliedFrameIndex = diagnostics.residency.appliedFrameIndex,
             },
     };
 }
