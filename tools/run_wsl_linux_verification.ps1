@@ -98,6 +98,7 @@ function New-LinuxVerificationScript {
     )
 
     $headlessExport = ''
+    $headlessUnitExclude = ''
     if ($Headless) {
         $headlessExport = @'
 # Sanitizer runs are headless (C2): SDL uses the dummy video driver so the SDL3
@@ -105,6 +106,10 @@ function New-LinuxVerificationScript {
 # leaks; no SDL X11 suppressions are added. Portability runs keep the normal driver.
 export SDL_VIDEODRIVER=dummy
 '@
+        # Unit targets that need a real window system or multi-viewport capabilities cannot run
+        # under the dummy driver; the headless leak gate covers the remaining unit targets.
+        $headlessUnitExclude =
+            " -E `"duct_test_sdl3_event_converter|duct_test_imgui_viewport_backend|duct_test_application_resource_root|duct_test_editor_product_ui_host`""
     }
 
     $template = @'
@@ -183,7 +188,7 @@ run_stage build cmake --build __BUILD_DIR__ --parallel __PARALLEL__
 run_stage shader-validation cmake --build __BUILD_DIR__ --target duct_validate_shaders --parallel __PARALLEL__
 run_stage include-boundaries python3 tools/check_include_boundaries.py --root .
 run_stage build-graph-audit python3 tools/build_test/audit_build_graph.py --root .
-run_stage unit-tests ctest --test-dir __BUILD_DIR__ --build-config Debug -L unit --parallel __PARALLEL__ --output-on-failure --no-tests=error
+run_stage unit-tests ctest --test-dir __BUILD_DIR__ --build-config Debug -L unit__HEADLESS_UNIT_EXCLUDE__ --parallel __PARALLEL__ --output-on-failure --no-tests=error
 run_stage integration-tests ctest --test-dir __BUILD_DIR__ --build-config Debug -L integration -LE 'gpu|window|vulkan' --parallel __PARALLEL__ --output-on-failure --no-tests=error
 
 echo "[wsl-linux] stage summary:"
@@ -202,6 +207,7 @@ echo "[wsl-linux] all stages passed"
         Replace('__COMPILER_EXE__', $CompilerExe).
         Replace('__CONFIGURE_PRESET__', $ConfigurePreset).
         Replace('__HEADLESS_EXPORT__', $headlessExport).
+        Replace('__HEADLESS_UNIT_EXCLUDE__', $headlessUnitExclude).
         Replace('__PARALLEL__', [string]$Parallel).
         Replace('__LINK_PARALLEL__', [string]$LinkParallel)
 }

@@ -33,7 +33,7 @@ struct EditorMemorySampleSources {
     const render_runtime::FrameDiagnostics* frameDiagnostics = nullptr;
     const render::Diagnostics* lifecycleDiagnostics = nullptr;
     const jobs::JobSystem* jobSystem = nullptr;
-    app::memory_sampling::Reading<bool> deviceLost;
+    app::memory_sampling::Reading<bool> deviceLost = std::nullopt;
 };
 
 // Copies the editor-owned reading groups into one sampler sample on the owner thread. Process

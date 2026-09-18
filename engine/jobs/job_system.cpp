@@ -1105,9 +1105,10 @@ void JobSystem::Impl::MarkInlineCompletedUnlocked(std::size_t slotIndex, std::ui
 }
 
 auto JobSystem::Impl::TakeCompletedSlotUnlocked(std::size_t slotIndex) -> std::exception_ptr {
-    // Move the failure out and recycle the slot while mutex_ is held. The caller must keep the
-    // returned exception_ptr until after unlock: its destructor may re-enter JobSystem.
-    auto failure = std::move(slots_[slotIndex].failure);
+    // Keep the failure alive, recycle the slot while mutex_ is held (its clear path decrements the
+    // failed-slot counter), and return after unlock: the returned exception_ptr's destructor may
+    // re-enter JobSystem.
+    auto failure = slots_[slotIndex].failure;
     RecycleSlotUnlocked(slotIndex);
     return failure;
 }

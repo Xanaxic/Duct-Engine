@@ -92,8 +92,8 @@ struct ResourceAliasingBarrierDesc {
     BackingBlockHandle backingBlock{};
     std::uint64_t offset = 0;
     std::uint64_t size = 0;
-    AliasedResourceRef before; // invalid-allowed
-    AliasedResourceRef after;
+    AliasedResourceRef before{}; // invalid-allowed
+    AliasedResourceRef after{};
     const char* debugName = nullptr;
 };
 

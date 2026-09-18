@@ -45,10 +45,16 @@ JSONL 每行 `type=sample/status/summary`；与引擎样本同用 UTC 毫秒，�
 同实体移动+撤销 10 次 → 1 分钟空闲 → 正常关闭。对照 `process.jsonl` 的 `cpuTotalMs` 斜率、
 `privateBytes` 首尾差与斜率。采样关时引擎侧无 JSONL/summary（预期）。
 
+## 采样开关开销（2026-09-18 对照）
+
+同场景 on/off 稳态（末 3 分钟）：核占用 1.017 vs 1.001（约 +1.6% 单核）；启动段 0.860 vs 0.873（噪声内）；
+private 轨迹一致（266–269 MB 平台），末 2 分钟斜率 ±0.006 MB/min。采样开销受控，未观察到内存轨迹偏差。
+
 ## 泄漏与原生资源门
 
 - 第一方 CPU 泄漏：WSL/Linux clang ASan+LSan（headless）。sanitizer 运行会自动 export
-  `SDL_VIDEODRIVER=dummy`，第三方 SDL3 X11 全局泄漏不在门内、也不加 suppression：
+  `SDL_VIDEODRIVER=dummy`，第三方 SDL3 X11 全局泄漏不在门内、也不加 suppression；无显示环境下
+  4 个窗口类 unit 目标由脚本排除（C37）：
 
   ```powershell
   .\tools\run_wsl_linux_verification.ps1 -Sanitizer asan-ubsan

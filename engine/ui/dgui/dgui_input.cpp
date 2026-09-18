@@ -75,13 +75,17 @@ auto ConsumeItemKey(const Context& context, Key key, bool repeat) -> Result<KeyP
     }
     const auto flags = repeat ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None;
     bool pressed = ImGui::IsKeyPressed(native, flags, item);
+    // LockUntilRelease lives in ImGui's private flags enum; convert explicitly so the owner flags
+    // stay in the public flag type without mixing enums in a conditional expression.
+    ImGuiInputFlags ownerFlags = ImGuiInputFlags_None;
+    if (pressed) {
+        ownerFlags = static_cast<ImGuiInputFlags>(ImGuiInputFlags_LockUntilRelease);
+    }
     if (key == Key::Enter) {
         pressed = pressed || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, flags, item);
-        ImGui::SetKeyOwner(ImGuiKey_KeypadEnter, item,
-                           pressed ? ImGuiInputFlags_LockUntilRelease : ImGuiInputFlags_None);
+        ImGui::SetKeyOwner(ImGuiKey_KeypadEnter, item, ownerFlags);
     }
-    ImGui::SetKeyOwner(native, item,
-                       pressed ? ImGuiInputFlags_LockUntilRelease : ImGuiInputFlags_None);
+    ImGui::SetKeyOwner(native, item, ownerFlags);
     return Result<KeyPressResult>::Ok({.pressed = pressed});
 }
 

@@ -67,6 +67,18 @@ def test_sanitizer_script_exports_headless_video_driver(tmp_path: Path) -> None:
     assert "SDL_VIDEODRIVER" not in portability
 
 
+def test_headless_unit_run_excludes_window_dependent_targets(tmp_path: Path) -> None:
+    headless = _generate_verification_script(tmp_path, headless=True)
+    assert (
+        '-E "duct_test_sdl3_event_converter|duct_test_imgui_viewport_backend|'
+        'duct_test_application_resource_root|duct_test_editor_product_ui_host"' in headless
+    )
+    assert "-L unit -E" in headless
+
+    portability = _generate_verification_script(tmp_path, headless=False)
+    assert "duct_test_sdl3_event_converter" not in portability
+
+
 def test_stage_runner_reports_every_phase_and_fails_nonzero(tmp_path: Path) -> None:
     script = _generate_verification_script(tmp_path, headless=True)
 

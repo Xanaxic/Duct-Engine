@@ -953,7 +953,7 @@ auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc) -> Re
                 !ImGui::IsKeyPressed(key, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
                 return false;
             ImGui::SetKeyOwner(key, ImGui::GetCurrentWindow()->ID,
-                               ImGuiInputFlags_LockUntilRelease);
+                               static_cast<ImGuiInputFlags>(ImGuiInputFlags_LockUntilRelease));
             return true;
         };
         scope.interaction_.escapePressed = desc.closeOnEscape && consume(ImGuiKey_Escape);
