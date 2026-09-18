@@ -1,4 +1,4 @@
-#include "vk_presentation_owner.h"
+#include "vk_presentation_owner_internal.h"
 
 #include "vk_common.h"
 #include "vk_swapchain.h"

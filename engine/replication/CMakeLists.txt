@@ -1,5 +1,4 @@
 add_library(duct_replication STATIC
-    replication.h
     replication.cpp
     replication_component_set.h
     replication_component_set.cpp
@@ -52,7 +51,6 @@ duct_set_target_warnings(duct_replication)
 duct_target_precompiled_headers(duct_replication)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    replication.h
     replication.cpp
     replication_component_set.h
     replication_component_set.cpp

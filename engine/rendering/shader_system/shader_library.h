@@ -7,6 +7,9 @@
 
 namespace duct::shader {
 
+/// File name of the versioned shader package manifest expected in a package root.
+inline constexpr const char* kPackageManifestName = "shader_packages.ductshader";
+
 class Library final {
   public:
     [[nodiscard]] static auto LoadFromPackageRoot(const std::filesystem::path& packageRoot)

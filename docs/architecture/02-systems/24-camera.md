@@ -1155,5 +1155,5 @@ Component SplitScreen:
 - `11-editor.md` — 编辑器相机操作
 - `04-ecs.md` — ECS System 使用相机做视口剔除
 - `13-runtime-ui.md` — PiP 相机的 RenderTexture 作为 UI Image 显示
-- `08-physics.md` — 相机碰撞检测使用物理 SphereCast
+- `07-physics.md` — 相机碰撞检测使用物理 SphereCast
 - `01-platform.md` — 相机控制使用 Input.GetAction() / Input.GetMouseDelta()

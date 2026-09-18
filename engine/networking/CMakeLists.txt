@@ -1,6 +1,5 @@
 add_library(duct_networking STATIC
     network_ids.h
-    networking.h
     packet_writer.h
     packet_writer.cpp
     packet_reader.h
@@ -36,7 +35,6 @@ duct_target_precompiled_headers(duct_networking)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     network_ids.h
-    networking.h
     packet_writer.h
     packet_writer.cpp
     packet_reader.h

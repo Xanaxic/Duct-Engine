@@ -9,7 +9,7 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_device.h
     d3d12_device_internal.h
     d3d12_device_util.h
-    d3d12_device_resource_util.h
+    d3d12_device_resource_util_internal.h
     d3d12_device.cpp
     d3d12_command_list.cpp
     d3d12_device_binding.cpp
@@ -30,7 +30,7 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_present_status.h
-    d3d12_presentation_owner.h
+    d3d12_presentation_owner_internal.h
     d3d12_presentation_owner.cpp
     d3d12_presentation_target.h
     d3d12_presentation_target.cpp
@@ -98,7 +98,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_device.h
     d3d12_device_internal.h
     d3d12_device_util.h
-    d3d12_device_resource_util.h
+    d3d12_device_resource_util_internal.h
     d3d12_device.cpp
     d3d12_command_list.cpp
     d3d12_device_binding.cpp
@@ -119,7 +119,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_pipeline.h
     d3d12_pipeline.cpp
     d3d12_present_status.h
-    d3d12_presentation_owner.h
+    d3d12_presentation_owner_internal.h
     d3d12_presentation_owner.cpp
     d3d12_presentation_target.h
     d3d12_presentation_target.cpp

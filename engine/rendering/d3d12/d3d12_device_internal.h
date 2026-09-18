@@ -6,7 +6,7 @@
 #include "d3d12_device_lost.h"
 #include "d3d12_frame_executor.h"
 #include "d3d12_gpu_allocator.h"
-#include "d3d12_presentation_owner.h"
+#include "d3d12_presentation_owner_internal.h"
 #include "d3d12_resource_registry.h"
 #include "d3d12_validation_diagnostics.h"
 

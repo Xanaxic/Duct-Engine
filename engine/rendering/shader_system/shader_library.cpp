@@ -11,8 +11,6 @@ namespace duct::shader {
 
 namespace {
 
-constexpr const char* kPackageManifestName = "shader_packages.ductshader";
-
 [[nodiscard]] auto Split(const std::string& line, char delimiter) -> std::vector<std::string> {
     std::vector<std::string> parts;
     std::stringstream stream(line);

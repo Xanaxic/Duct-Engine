@@ -5,6 +5,7 @@
 > Date: 2026-08-13
 > Amended: 2026-08-14（Select 展示字段裁定；SearchField / PanelHeader / Button 结案）；2026-08-15（Command Menu：Asset Add 迁入目录文法）；2026-09-05（Command Menu：canvas recipe `DuctCommandMenu`；家族最低外宽；shell `SurfaceChrome`；Window 贴芯片下沿）
 > Baseline: `codex/editor-ui-preview@cdbd655b`
+> 批次迁移与逐项验收历史：[ui-language-convergence-plan.md（已归档）](../archive/plans/ui-language-convergence-plan.md)；正文只保留当前合同。
 > Visual rulings: [`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
 >
 > **Agent 禁令**：未获用户书面批准前，不得把 Status 改成 `approved`，也不得开始 `UL-1+`。
@@ -349,7 +350,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 概念 | 完成后只准剩 | 当前重复（基线事实，不是授权继续） |
 |------|--------------|------------------------------------|
 | `WithAlpha` | `dgui_color` 一处 | surface/widget 多份 + `editor_product_surface.cpp` |
-| Rect 合法性 | `dgui_layout` 一处 | dgui/widget/surface 多份 + `editor_workspace_shell_layout.cpp` + `editor_scene_intent_dispatcher.cpp` |
+| Rect 合法性 | `dgui_layout` 一处 | dgui/widget/surface 多份 + `editor_workspace_shell_layout.cpp`（已随 workspace ownership 收口删除，历史条目） + `editor_scene_intent_dispatcher.cpp` |
 | Inset / Center / Align | `dgui_layout` | 各文件手算 `(h - size) * 0.5F` |
 | 标准 Select | `Select` | `DrawDropDownField` 是未接通工作区展示字段，不是普通 Select。Debug Configuration 与 Settings 齿轮是目录特例 |
 | 标准 Button 交互 + 视觉 | `Button`（§2.1，按目录区域 kind） | PM / dialog / Asset / Console·Output / Workspace Empty / modal close 已迁。ToolRail hit geometry 仍专用 |
@@ -383,7 +384,7 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 | Inspector `DrawPanelChrome`（标题 + more） | `editor_inspector_surface.cpp` | **PanelHeader**（`PanelHeader` Inspector kind） | Toolbar / Tab |
 | Asset Browser 29px 条（Add/Import/Filter/Sort） | `editor_asset_browser_surface.cpp` | **Toolbar**（目录已有 Asset toolbar 视觉族） | PanelHeader |
 | Material / Animation / Profiler 面板头 | 各 workspace surface | **PanelHeader**（`PanelHeader` Workspace kind） | 领域图 / timeline |
-| Work Tray `DrawHeaderSurface` + tab strip | `editor_work_tray_surface.cpp` | Tab + 可选 PanelHeader 底板 | 万能 Header |
+| Work Tray `DrawHeaderSurface` + tab strip | `editor_work_tray_surface.cpp`（已删除，历史条目） | Tab + 可选 PanelHeader 底板 | 万能 Header |
 | Hierarchy / Asset Browser / PM `DrawSearch` | 各 surface | **SearchField**（`SearchField`） | Console 命令行 |
 | PM project row / template card | `project_manager_surface_controls_*.cpp` | **Row / Card**（区域 recipe） | PM surface 自绘标准 hit/chrome；万能 selectable item |
 | Console 工具条搜索 / Output Log 搜索 | `editor_console_surface.cpp` / `editor_output_log_surface.cpp` | **SearchField**（WorkTray kind） | Console 命令行 |
@@ -457,7 +458,7 @@ PanelHeader
 SearchField
 ```
 
-批次编号只存在于 `docs/plans/ui-language-convergence-plan.md`，写作 `UL-0` … `UL-13`。
+批次编号只存在于已归档的 `docs/archive/plans/ui-language-convergence-plan.md`，写作 `UL-0` … `UL-13`。
 代码注释里不要写 “UL-3 layout engine”。
 
 ---
@@ -473,10 +474,14 @@ engine/ui/dgui/dgui_scoped_dock_layout.h
 engine/ui/dgui/dgui_scoped_dock_layout.cpp
 engine/ui/editor_widgets/duct_dock_empty_state.h
 engine/ui/editor_widgets/duct_dock_empty_state.cpp
-editor-app/app/workspace/editor_scene_workspace_docking.h
-editor-app/app/workspace/editor_scene_workspace_docking.cpp
-editor-app/app/workspace/editor_dock_region.h
+editor-app/app/workspace/editor_scene_workspace_docking.h    # 已删除（workspace product ownership 收口）
+editor-app/app/workspace/editor_scene_workspace_docking.cpp  # 已删除
+editor-app/app/workspace/editor_dock_region.h                # 已删除
 ```
+
+上述三个 editor-app 条目已随 workspace product ownership 删除，不再属于冻结范围；当前 pane /
+workspace 合同见 `../architecture/04-editor/editor-workspace-runtime.md` 与
+`../reference/editor-workspace/README.md`。
 
 `duct_pane_tab_style.*` 与 `duct_pane_tab_strip.*` 属于当前产品 Pane Tab 路径，不属于冻结的
 native Dock 拓扑。

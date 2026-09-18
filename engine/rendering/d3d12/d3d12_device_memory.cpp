@@ -1,5 +1,5 @@
 #include "d3d12_device_internal.h"
-#include "d3d12_device_resource_util.h"
+#include "d3d12_device_resource_util_internal.h"
 #include "d3d12_device_util.h"
 #include "d3d12_resource_state.h"
 

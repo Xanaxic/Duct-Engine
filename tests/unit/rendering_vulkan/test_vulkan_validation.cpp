@@ -1,4 +1,4 @@
-#include "engine/rendering/vulkan/vk_debug.h"
+#include "engine/rendering/vulkan/vk_debug_internal.h"
 
 #include <gtest/gtest.h>
 #include <string_view>

@@ -8,7 +8,7 @@
 #include "vk_instance.h"
 #include "vk_physical_device.h"
 #include "vk_pipeline_manager.h"
-#include "vk_presentation_owner.h"
+#include "vk_presentation_owner_internal.h"
 #include "vk_resource_manager.h"
 
 #include <vulkan/vulkan.h>

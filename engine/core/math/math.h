@@ -1,5 +1,7 @@
 #pragma once
 
+// Test/benchmark aggregate; do not move.
+
 #include "angle.h"
 #include "bvh.h"
 #include "color.h"

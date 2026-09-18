@@ -10,7 +10,6 @@
 # Duct-owned transform contract. Scene mutation lives in editor-app.
 
 add_library(duct_editor_tools STATIC
-    editor_tools.h
     editor_tool.h
     editor_tool_manager.h
     editor_tool_manager.cpp
@@ -42,7 +41,6 @@ duct_set_target_warnings(duct_editor_tools)
 duct_target_precompiled_headers(duct_editor_tools)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    editor_tools.h
     editor_tool.h
     editor_tool_manager.h
     editor_tool_manager.cpp

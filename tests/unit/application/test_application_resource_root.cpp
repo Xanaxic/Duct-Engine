@@ -8,6 +8,7 @@
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/platform/platform.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/temp_dir.h"
 
 #include <filesystem>
@@ -160,7 +161,7 @@ TEST(ApplicationShaderDirectoryPolicy, ExplicitShaderDirIsRelativeToConfigFile) 
     const auto shaderRoot = temp.Subpath("shaders");
     ASSERT_TRUE(std::filesystem::create_directories(configDir));
     ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
-    WriteTextFile(shaderRoot / "shader_packages.ductshader", "");
+    WriteTextFile(shaderRoot / duct::shader::kPackageManifestName, "");
 
     duct::config::EngineConfig config;
     config.rendering.shaderDir = "../shaders";
@@ -177,7 +178,7 @@ TEST(ApplicationShaderDirectoryPolicy, ExplicitShadersLiteralIsConfigRelativeNot
     const auto configDir = temp.Subpath("config");
     const auto shaderRoot = configDir / "shaders";
     ASSERT_TRUE(std::filesystem::create_directories(shaderRoot));
-    WriteTextFile(shaderRoot / "shader_packages.ductshader", "");
+    WriteTextFile(shaderRoot / duct::shader::kPackageManifestName, "");
 
     duct::config::EngineConfig config;
     config.rendering.shaderDir = "shaders";
@@ -206,7 +207,7 @@ TEST(ApplicationShaderDirectoryPolicy,
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
     const std::string_view message = result.GetError().Message();
-    EXPECT_NE(message.find("shader_packages.ductshader"), std::string_view::npos);
+    EXPECT_NE(message.find(duct::shader::kPackageManifestName), std::string_view::npos);
     EXPECT_NE(message.find("default shader root"), std::string_view::npos);
 }
 

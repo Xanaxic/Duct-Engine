@@ -212,6 +212,11 @@ Fail。真实 release cleanup 同时失败时必须显示 sticky fatal 并保留
 
 ## 7. 历史本机实时复验记录（2026-07-22）
 
+> **历史记录：** §7–§12 是 2026-07-22/23 锚定 `codex/worktree@54d7084a` 与
+> `codex/editor-ui-preview@9a0d3b00` 的 LIVE-* 验收日志，只用于追溯当时问题与人工操作。
+> 当前 head 的证据边界以 §0 与 §13 为准；不得把这里的 `100/100`、Pass 或 Accepted 直接改写成
+> 当前 head 的新鲜证据。
+
 本节保留当时远程 `codex/worktree` 在验收机上的实时结果，锚定
 `54d7084a + M1 manual working-tree fixes`，不是当前 head 汇总。它只用于追溯当时问题与人工操作；
 不得把其中的 `100/100`、Pass 或 Accepted 直接改写为 `0670cab2` 的新鲜证据。

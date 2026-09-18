@@ -322,46 +322,16 @@ expected color, extent, and pixel-match metadata are in `events.jsonl`.
 | `timings.csv` | 67,483 | `066F708A7362E4EAC715A9987629F4E949812696D73EA0ABCDE1E1CD3DF1D178` |
 | `vulkan-validation.txt` | 13,895 | `573030ADB270AE888774C2AB98B60E2B067070BA9D4B20E26C4736C371D1B304` |
 
-## Replay commands
+## Replay commands (historical)
 
-From the repository root in PowerShell:
-
-```powershell
-$commit = 'f7ebf81f6b7903edf0d967c55e136b44d322791d'
-if ((git rev-parse HEAD).Trim() -ne $commit) { throw "check out the exact M1-0 source commit" }
-if ((git status --porcelain).Count -ne 0) { throw "admission requires a clean worktree" }
-
-.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja -DDUCT_BUILD_LABS=ON
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja `
-  --target multi_window_presentation_probe
-
-$exe = '.\build\debug-msvc-ninja\labs\multi_window_presentation_probe\multi_window_presentation_probe.exe'
-$output = '.\build\m1-probe-admission\f7ebf81f'
-
-& $exe --backend vulkan --windows 1 --frames 120 --recreate-cycles 1 `
-  --output $output --run-id 20260721-admission-f7ebf81f-vulkan-w1-f120-c1-hidden `
-  --repo-commit $commit --repo-dirty false
-& $exe --backend vulkan --windows 2 --frames 120 --recreate-cycles 100 `
-  --output $output --run-id 20260721-admission-f7ebf81f-vulkan-w2-f120-c100-hidden `
-  --repo-commit $commit --repo-dirty false
-& $exe --backend vulkan --windows 4 --frames 120 --recreate-cycles 1 `
-  --output $output --run-id 20260721-admission-f7ebf81f-vulkan-w4-f120-c1-hidden `
-  --repo-commit $commit --repo-dirty false
-
-& $exe --backend d3d12 --windows 1 --frames 120 --recreate-cycles 1 `
-  --output $output --run-id 20260721-admission-f7ebf81f-d3d12-w1-f120-c1-hidden `
-  --repo-commit $commit --repo-dirty false
-& $exe --backend d3d12 --windows 2 --frames 120 --recreate-cycles 100 `
-  --output $output --run-id 20260721-admission-f7ebf81f-d3d12-w2-f120-c100-hidden `
-  --repo-commit $commit --repo-dirty false
-& $exe --backend d3d12 --windows 4 --frames 120 --recreate-cycles 1 `
-  --output $output --run-id 20260721-admission-f7ebf81f-d3d12-w4-f120-c1-hidden `
-  --repo-commit $commit --repo-dirty false
-```
-
-The probe refuses to overwrite a non-empty run directory. Admission requires validation enabled,
-lifecycle enabled, a clean inspectable commit, and `--repo-dirty false`; `--no-validation`,
-`--no-lifecycle`, or `--show-recreate-soak` are diagnostic-only deviations.
+`labs/multi_window_presentation_probe/` and its `multi_window_presentation_probe` target were deleted
+on 2026-09-16, so the original commands cannot be replayed from the current repository. The admission
+procedure checked out `f7ebf81f6b7903edf0d967c55e136b44d322791d`, required a clean worktree,
+configured `debug-msvc-vcpkg-ninja` with `DUCT_BUILD_LABS=ON`, built target
+`multi_window_presentation_probe`, then ran the executable on both backends with `--windows 1/2/4`,
+`--frames 120`, `--recreate-cycles 1/100`, explicit `--output`, `--run-id`, `--repo-commit`, and
+`--repo-dirty false`. Admission required validation and lifecycle enabled; `--no-validation`,
+`--no-lifecycle`, and `--show-recreate-soak` were diagnostic-only deviations.
 
 ## Limits and next unit
 

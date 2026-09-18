@@ -44,6 +44,11 @@ standards:
 | `duct_asset_manifest_io` | Current v0/dev | JSON read/write and dev `LoadAndMountManifest()` convenience | shipping pack manifest loader |
 | `duct-cook` / `duct-pack` | Planned | deterministic cook, platform profiles, bundle/chunk manifests | currently available CLI targets |
 | `duct-project`, editor orchestration, validation, profiler CLI | Planned | project scaffolding/build/package, editor-facing workflows, CI reports | implemented tooling |
+| `tools/bootstrap_vcpkg.ps1` | Current dev | clones/pins `extern/vcpkg` and installs manifest dependencies into `build/debug/vcpkg_installed` | product build or packaging step |
+| `tools/print_env_report.ps1` | Current dev | prints local MSVC/CMake/Ninja/Python/vcpkg tool paths and versions for build-test diagnostics | CI gate or product tool |
+| `tools/compile_dxil_fixture.ps1` | Current dev | compiles the `tests/data/d3d12` HLSL fixtures to DXIL with `dxc` for D3D12 shader/reflection tests | runtime shader compiler or shader package build |
+| `tools/ui_visual/*` | Current dev | Windows-only deterministic Project Manager visual-preview capture and baseline tooling; dev evidence oracle | product UI or shipped asset |
+| `tests/data/fetch_gltf_samples.py` | Current test infra | fetches the pinned optional glTF sample assets (Box / DamagedHelmet) into the build tree, driven by the `duct_fetch_gltf_samples` target | product asset pipeline or shipped content |
 
 The implemented tools produce dev/runtime resource files and metadata that can be mounted for tests,
 preview, and early runtime work. Shipping build flows must wait for the planned cook/pack contract

@@ -129,7 +129,7 @@ TEST(ShaderLibrary, LoadsD3D12DxilPackageWithoutVulkanFallback) {
         artifact.write("DXBCduct-test", 13);
     }
     {
-        std::ofstream manifest(packageRoot / "shader_packages.ductshader");
+        std::ofstream manifest(packageRoot / kPackageManifestName);
         manifest << "version|2\n"
                  << "package|d3d12.forward|standard_pbr|1|0|vertex|main|spirv|"
                     "vulkan_forward.vs.spv|glslang-test-spirv-v1|"
@@ -179,7 +179,7 @@ TEST(ShaderLibrary, LoadsCrLfManifestWithoutPollutingPackageFields) {
                        static_cast<std::streamsize>(spirvBytes.size()));
     }
     {
-        std::ofstream manifest(packageRoot / "shader_packages.ductshader", std::ios::binary);
+        std::ofstream manifest(packageRoot / kPackageManifestName, std::ios::binary);
         manifest << "version|2\r\n"
                  << "package|crlf.shader|standard|1|0|vertex|main|spirv|crlf.vs.spv|"
                     "glslang-test-crlf-v1|"

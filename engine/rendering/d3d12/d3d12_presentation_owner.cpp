@@ -1,4 +1,4 @@
-#include "d3d12_presentation_owner.h"
+#include "d3d12_presentation_owner_internal.h"
 
 #include "d3d12_presentation_target.h"
 #include "d3d12_window.h"

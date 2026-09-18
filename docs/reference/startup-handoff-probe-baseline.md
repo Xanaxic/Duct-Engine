@@ -167,25 +167,16 @@ All BMPs were produced by `win32-gdi-bitblt-v1`; their ownership/match metadata 
 | `vulkan-reveal-prepared.bmp` | 3,686,454 | `8CDF110CF9131630018D21C7FD6CF6D147E10C869CB088EEBC3079665E6E1EAF` |
 | `vulkan-validation.log` | 17,439 | `856A915241F2FE447098AF9DBD1E1C5B692DD8C63B1EB8B61EB786857FFDC864` |
 
-## Replay commands
+## Replay commands (historical)
 
-From the repository root in PowerShell:
-
-```powershell
-.\tools\with_msvc_env.ps1 cmake --preset debug-msvc-vcpkg-ninja -DDUCT_BUILD_LABS=ON
-.\tools\with_msvc_env.ps1 cmake --build --preset debug-msvc-vcpkg-ninja --target startup_handoff_probe
-
-.\labs\startup_handoff_probe\run_probe.ps1 `
-  -Mode d3d12 -RevealMechanism sdl-hidden `
-  -OutputRoot .\build\s1-probe-admission -ObservationMilliseconds 500
-
-.\labs\startup_handoff_probe\run_probe.ps1 `
-  -Mode vulkan -RevealMechanism sdl-hidden `
-  -OutputRoot .\build\s1-probe-admission -ObservationMilliseconds 500
-```
-
-The harness rejects dirty admission runs and every non-`sdl-hidden` admission mechanism. Use
-`-AllowDirtyDiagnostic` only for development evidence that will not enter this ledger.
+`labs/startup_handoff_probe/` and its `startup_handoff_probe` target were deleted on 2026-09-16, so the
+original commands cannot be replayed from the current repository. The admission procedure was:
+configure `debug-msvc-vcpkg-ninja` with `DUCT_BUILD_LABS=ON`, build target `startup_handoff_probe`,
+then run `labs/startup_handoff_probe/run_probe.ps1` with `-Mode d3d12` / `-Mode vulkan`,
+`-RevealMechanism sdl-hidden`, `-OutputRoot .\build\s1-probe-admission`, and
+`-ObservationMilliseconds 500` for each backend. The harness rejected dirty admission runs and every
+non-`sdl-hidden` admission mechanism; `-AllowDirtyDiagnostic` was development-only and never entered
+this ledger.
 
 ## Non-winning mechanisms and limits
 

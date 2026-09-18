@@ -12,8 +12,8 @@
 > Physics、audio、scripting、runtime UI、save system 等 gameplay-facing 模块仍是 planned。
 
 Duct Engine 是一个 C++20 3D 游戏引擎工程。当前仓库具备 40 个 `engine/` 静态库 target、
-3 个默认可执行入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`；opt-in lab 入口见
-[labs/README.md](labs/README.md)）、Application 游戏循环、
+3 个产品入口（`duct_runtime`、`duct_editor`、`duct_asset_importer`）和 1 个构建工具入口
+（`duct_generate_editor_box`；opt-in lab 入口见 [labs/README.md](labs/README.md)）、Application 游戏循环、
 Vulkan/SDL3 runtime、D3D12 resource/copy/draw Forward slice、场景渲染、资源/序列化、SimulationDomain、
 Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。当前真实/计划边界以
 [docs/architecture/CODEBASE_REALITY.md](docs/architecture/CODEBASE_REALITY.md) 为准。
@@ -49,7 +49,7 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
   - `duct_ecs`：World、EntityHandle、components、ECB、System access metadata、顺序 ECS Scheduler、
     fixed-step `SimulationDomain`。
   - `duct_serialization`：Binary format v2、CRC-32、schema validation、stable reflection names、enum metadata/property 支持。
-  - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v5、SceneEntityId 双向 remap。
+  - `duct_scene`：SceneWorld、Transform/Hierarchy/Name/Tag/EnvironmentComponent、SceneSerializer v6、SceneEntityId 双向 remap。
   - `duct_resource`：AssetRegistry、ResourceRegistry、ResourceRef/Handle、同步 ResourceLoadQueue；
     `.ducttex` CPU-side format 覆盖 RGBA8、RGBA16F、R16G16F，`.ductenv` 覆盖 RGBA16F environment cube / irradiance / GGX prefilter payload。
   - `duct_camera`：CameraComponent、ProjectionType enum reflection、CameraSystem。
@@ -133,6 +133,12 @@ Project manifest、编辑器 v0、UI/渲染实验沙盒和网络/复制地基。
 | CI | `.github/workflows/ci.yml` 覆盖 hosted Ubuntu CPU/tooling 门禁；渲染相关 PR 记录本地 GPU 证据需求，但不调度仓库中不存在的 GPU runner |
 | 代码格式 | `.clang-format` + 钉死的 `tools/clang-format-version.txt`；`python tools/check_clang_format.py --root . --version-only` |
 | Include Boundary | `python tools/check_include_boundaries.py` |
+
+### 关键专题入口
+
+- Asset Browser 架构与 owner 边界：[duct-asset-browser-architecture.svg](docs/reference/rendering/duct-asset-browser-architecture.svg)
+- Editor Workspace / Dock 当前合同：[docs/reference/editor-workspace/README.md](docs/reference/editor-workspace/README.md)
+- 内存观测与采样操作手册：[docs/engineering/memory-checks.md](docs/engineering/memory-checks.md)
 
 ### 如何运行
 
@@ -316,6 +322,7 @@ Editor / UI icon 资产交付标准见 [docs/engineering/ui-icon-asset-standards
 engine/        引擎静态库源码
 runtime-app/   运行时入口
 editor-app/    编辑器入口
+tools/         构建/开发工具与离线 tool 目标
 labs/          opt-in 实验沙盒（见 labs/README.md）
 tests/         单元测试
 cmake/         公共 CMake 模块

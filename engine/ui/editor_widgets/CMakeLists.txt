@@ -1,5 +1,4 @@
 add_library(duct_editor_widgets STATIC
-    editor_widgets.h
     editor_widgets.cpp
     duct_action.h
     duct_button.h
@@ -77,7 +76,6 @@ duct_set_target_warnings(duct_editor_widgets)
 duct_target_precompiled_headers(duct_editor_widgets)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    editor_widgets.h
     editor_widgets.cpp
     duct_action.h
     duct_button.h

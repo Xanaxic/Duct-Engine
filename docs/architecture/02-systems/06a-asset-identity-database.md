@@ -153,7 +153,7 @@ authored scene/save 的长期身份合同。
 - Importer/database/JSON/Assimp 属于 tool/editor/dev 链路，不进入 shipping runtime。
 - `.ductmanifest` 是导入输出清单，不是项目数据库，也不是 pack/bundle manifest。
 - Editor 消费路径的现行 owner 以
-  [`duct-asset-browser-architecture.svg`](../reference/rendering/duct-asset-browser-architecture.svg)
+  [`duct-asset-browser-architecture.svg`](../../reference/rendering/duct-asset-browser-architecture.svg)
   为准；capability 粒度不在本模块收口。
 - Runtime loader encountering unsupported rendering asset schema must fail visibly with version
   diagnostics; it must not guess missing fields, synthesize default assets, or dual-read old material,

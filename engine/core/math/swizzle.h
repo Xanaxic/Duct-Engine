@@ -1,5 +1,7 @@
 #pragma once
 
+// Test/benchmark aggregate; do not move.
+
 #include "vec2.h"
 #include "vec3.h"
 #include "vec4.h"

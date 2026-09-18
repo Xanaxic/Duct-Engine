@@ -1,4 +1,4 @@
-#include "vk_debug.h"
+#include "vk_debug_internal.h"
 
 #include "engine/core/log/log.h"
 #include "vk_common.h"

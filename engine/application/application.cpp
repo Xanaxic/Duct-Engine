@@ -25,6 +25,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -268,7 +269,7 @@ auto ResolveShaderDirectory(const config::EngineConfig& config,
     DUCT_TRY_ASSIGN(auto resolved,
                     ResolvePathAgainstConfig(configPath, std::move(configuredDir).Unwrap()));
 
-    const std::filesystem::path manifestPath = resolved / "shader_packages.ductshader";
+    const std::filesystem::path manifestPath = resolved / shader::kPackageManifestName;
     std::error_code ec;
     if (!std::filesystem::is_regular_file(manifestPath, ec)) {
         return Result<std::string>::Err(

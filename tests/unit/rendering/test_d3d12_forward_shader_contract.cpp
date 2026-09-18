@@ -55,7 +55,7 @@ TEST(D3D12ForwardShaderContract, RejectsSpirvOnlyPackageWithoutFallback) {
                        static_cast<std::streamsize>(spirvBytes.size()));
     }
     {
-        std::ofstream manifest(packageRoot / "shader_packages.ductshader");
+        std::ofstream manifest(packageRoot / kPackageManifestName);
         manifest
             << "version|2\n"
             << "package|scene_renderer.forward|standard_pbr|1|0|vertex|main|spirv|"
