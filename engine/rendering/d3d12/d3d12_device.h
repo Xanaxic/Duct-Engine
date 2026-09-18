@@ -33,6 +33,7 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics override;
+    [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot override;
 
     [[nodiscard]] auto CreatePresentationTarget(const platform::Window& window,
                                                 const PresentationTargetDesc& desc)

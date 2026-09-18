@@ -708,4 +708,42 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     return snapshot;
 }
 
+auto GpuAllocator::CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot {
+    return BuildMemoryBudgetSnapshot(SampleBudget(), memoryProperties_);
+}
+
+auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget,
+                               const VkPhysicalDeviceMemoryProperties& memoryProperties)
+    -> GpuMemoryBudgetSnapshot {
+    if (!budget.supported) {
+        return MakeUnsupportedMemoryBudgetSnapshot(
+            "Vulkan", budget.diagnostic.empty()
+                          ? "VK_EXT_memory_budget heap budget sampling is unavailable"
+                          : budget.diagnostic);
+    }
+
+    GpuMemoryBudgetSnapshot snapshot;
+    const std::uint32_t heapCount =
+        std::min<std::uint32_t>(budget.heapCount, memoryProperties.memoryHeapCount);
+    snapshot.heaps.reserve(heapCount);
+    for (std::uint32_t index = 0; index < heapCount; ++index) {
+        const bool deviceLocal =
+            (memoryProperties.memoryHeaps[index].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
+        // A non-device-local heap is system memory shared by upload/readback allocations rather
+        // than one public allocation domain, so it is reported as a backend-private bucket.
+        snapshot.heaps.push_back(GpuMemoryHeapBudget{
+            .domain = deviceLocal ? GpuMemoryDomain::DeviceLocal : GpuMemoryDomain::BackendPrivate,
+            .budgetClass =
+                deviceLocal ? GpuMemoryBudgetClass::Default : GpuMemoryBudgetClass::BackendPrivate,
+            .usageBytes = budget.heapUsage[index],
+            .budgetBytes = budget.heapBudget[index],
+            .budgetSupported = true,
+            .debugName = "Vulkan heap " + std::to_string(index) +
+                         (deviceLocal ? " (device-local)" : " (system)"),
+        });
+    }
+    FinalizeBudgetSnapshot(snapshot);
+    return snapshot;
+}
+
 } // namespace duct::rhi::vulkan

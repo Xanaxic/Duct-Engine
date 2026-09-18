@@ -41,6 +41,8 @@ void FillEditorMemorySample(const EditorMemorySampleSources& sources,
         sample.residency.failedRequests = residency.failedRequests;
         sample.residency.evictionRequests = residency.evictionRequests;
         sample.residency.deviceLostInvalidationCount = residency.deviceLostInvalidationCount;
+        sample.residency.evictionsPerformed = residency.evictionsPerformed;
+        sample.residency.evictedBytes = residency.evictedBytes;
     }
     if (sources.lifecycleDiagnostics != nullptr) {
         sample.diagnostics.entryCount =

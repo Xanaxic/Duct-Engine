@@ -431,4 +431,56 @@ TEST(RhiAliasingBarrier, MockCommandListRejectsInvalidAliasingBarrier) {
     EXPECT_TRUE(cmdList.recordedBarriers.empty());
 }
 
+// ── Memory budget capture ─────────────────────────────────────────────────
+
+using duct::rhi::GpuDiagnosticSeverity;
+using duct::rhi::GpuMemoryBudgetClass;
+using duct::rhi::GpuMemoryBudgetSnapshot;
+using duct::rhi::GpuMemoryHeapBudget;
+using duct::rhi::GpuMemoryPressureLevel;
+using duct::rhi::GpuPressureDiagnosticKind;
+
+TEST(RhiMemoryBudget, UnsupportedDeviceReportsDiagnosticWithoutFabricatedHeaps) {
+    MockDevice device;
+    ASSERT_FALSE(device.GetFeatureProfile().supportsMemoryBudget);
+
+    const auto budget = device.CaptureMemoryBudget();
+    EXPECT_TRUE(budget.heaps.empty());
+    EXPECT_EQ(budget.totalUsageBytes, 0u);
+    EXPECT_EQ(budget.totalBudgetBytes, 0u);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+    ASSERT_EQ(budget.diagnostics.size(), 1u);
+    EXPECT_EQ(budget.diagnostics[0].kind, GpuPressureDiagnosticKind::UnsupportedFeature);
+    EXPECT_EQ(budget.diagnostics[0].severity, GpuDiagnosticSeverity::Warning);
+    EXPECT_EQ(budget.diagnostics[0].pressureLevel, GpuMemoryPressureLevel::Normal);
+    EXPECT_FALSE(budget.diagnostics[0].message.empty());
+}
+
+TEST(RhiMemoryBudget, InjectedSampleMapsHeapsAndEvaluatesPressure) {
+    MockDevice device;
+    GpuMemoryBudgetSnapshot injected;
+    injected.sampleSerial = 42;
+    injected.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .budgetClass = GpuMemoryBudgetClass::Default,
+        .usageBytes = 950,
+        .budgetBytes = 1000,
+        .budgetSupported = true,
+        .debugName = "injected device-local heap",
+    });
+    device.SetMemoryBudgetSnapshot(injected);
+    ASSERT_TRUE(device.GetFeatureProfile().supportsMemoryBudget);
+
+    const auto budget = device.CaptureMemoryBudget();
+    EXPECT_EQ(budget.sampleSerial, 42u);
+    ASSERT_EQ(budget.heaps.size(), 1u);
+    EXPECT_EQ(budget.heaps[0].usageBytes, 950u);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 1000u);
+    EXPECT_EQ(budget.heaps[0].pressureLevel, GpuMemoryPressureLevel::Critical);
+    EXPECT_EQ(budget.totalUsageBytes, 950u);
+    EXPECT_EQ(budget.totalBudgetBytes, 1000u);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Critical);
+    EXPECT_TRUE(budget.diagnostics.empty());
+}
+
 } // namespace

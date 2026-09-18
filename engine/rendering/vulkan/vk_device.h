@@ -85,6 +85,7 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics override;
+    [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot override;
     [[nodiscard]] auto GetFrameResourceContext() const -> Result<FrameResourceContext> override;
     [[nodiscard]] auto BeginCommandList() -> Result<rhi::CommandList*> override;
 

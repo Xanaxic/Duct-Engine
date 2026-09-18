@@ -150,6 +150,15 @@ class Device {
     [[nodiscard]] virtual auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics = 0;
 
+    // Capture a backend-neutral GPU memory budget sample for the device's current state.
+    // The returned snapshot is finalized: totals and per-heap/overall pressure use
+    // FinalizeBudgetSnapshot/EvaluateGpuMemoryPressure semantics. The FeatureProfile
+    // supportsMemoryBudget flag declares whether this device can produce real heap data. A
+    // backend that cannot sample a real budget (missing capability/extension or an uninitialized
+    // device) returns no heaps plus an explicit GpuPressureDiagnosticKind::UnsupportedFeature
+    // diagnostic and keeps pressure Normal; it must not fabricate zero budget data.
+    [[nodiscard]] virtual auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot = 0;
+
     // Query the current frame-resource context.
     // Valid ONLY while an active presentation batch owns the device frame.
     [[nodiscard]] virtual auto GetFrameResourceContext() const -> Result<FrameResourceContext> = 0;

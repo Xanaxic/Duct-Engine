@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace duct::rhi {
@@ -245,6 +246,24 @@ inline void FinalizeBudgetSnapshot(GpuMemoryBudgetSnapshot& snapshot) {
     for (const auto& diagnostic : snapshot.diagnostics) {
         snapshot.pressureLevel = MaxPressure(snapshot.pressureLevel, diagnostic.pressureLevel);
     }
+}
+
+// Explicit unsupported result for Device::CaptureMemoryBudget() implementations. Unsupported
+// budget queries must not fabricate zero heap data, so the snapshot carries only an
+// UnsupportedFeature diagnostic and keeps pressure Normal.
+[[nodiscard]] inline auto MakeUnsupportedMemoryBudgetSnapshot(std::string_view owner,
+                                                              std::string message)
+    -> GpuMemoryBudgetSnapshot {
+    GpuMemoryBudgetSnapshot snapshot;
+    snapshot.diagnostics.push_back(GpuPressureDiagnostic{
+        .kind = GpuPressureDiagnosticKind::UnsupportedFeature,
+        .severity = GpuDiagnosticSeverity::Warning,
+        .pressureLevel = GpuMemoryPressureLevel::Normal,
+        .owner = std::string(owner),
+        .handleKind = "GpuMemoryBudget",
+        .message = std::move(message),
+    });
+    return snapshot;
 }
 
 } // namespace duct::rhi

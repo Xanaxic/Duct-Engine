@@ -50,6 +50,8 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     frameDiagnostics.residency.failedRequests = 6;
     frameDiagnostics.residency.evictionRequests = 7;
     frameDiagnostics.residency.deviceLostInvalidationCount = 8;
+    frameDiagnostics.residency.evictionsPerformed = 9;
+    frameDiagnostics.residency.evictedBytes = 1024;
 
     render::Diagnostics lifecycleDiagnostics;
     lifecycleDiagnostics.Add(render::DiagnosticSeverity::Warning, "render.back_pressure",
@@ -108,6 +110,10 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     EXPECT_EQ(*sample.residency.evictionRequests, 7U);
     ASSERT_TRUE(sample.residency.deviceLostInvalidationCount.has_value());
     EXPECT_EQ(*sample.residency.deviceLostInvalidationCount, 8U);
+    ASSERT_TRUE(sample.residency.evictionsPerformed.has_value());
+    EXPECT_EQ(*sample.residency.evictionsPerformed, 9U);
+    ASSERT_TRUE(sample.residency.evictedBytes.has_value());
+    EXPECT_EQ(*sample.residency.evictedBytes, 1024U);
 
     ASSERT_TRUE(sample.diagnostics.entryCount.has_value());
     EXPECT_EQ(*sample.diagnostics.entryCount, 1U);
@@ -182,6 +188,8 @@ TEST(EditorMemorySampling, AbsentSourcesStayUnavailable) {
     EXPECT_FALSE(sample.residency.failedRequests.has_value());
     EXPECT_FALSE(sample.residency.evictionRequests.has_value());
     EXPECT_FALSE(sample.residency.deviceLostInvalidationCount.has_value());
+    EXPECT_FALSE(sample.residency.evictionsPerformed.has_value());
+    EXPECT_FALSE(sample.residency.evictedBytes.has_value());
     EXPECT_FALSE(sample.diagnostics.entryCount.has_value());
     EXPECT_FALSE(sample.diagnostics.droppedCount.has_value());
     EXPECT_FALSE(sample.jobs.slotCount.has_value());

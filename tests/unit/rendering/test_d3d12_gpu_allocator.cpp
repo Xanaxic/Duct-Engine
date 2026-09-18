@@ -24,6 +24,7 @@ using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
 using duct::rhi::d3d12::BuildGpuAllocationPolicy;
+using duct::rhi::d3d12::BuildMemoryBudgetSnapshot;
 using duct::rhi::d3d12::Device;
 using duct::rhi::d3d12::DomainForGpuMemoryDomain;
 using duct::rhi::d3d12::DomainForMemoryUsage;
@@ -32,6 +33,7 @@ using duct::rhi::d3d12::GpuAllocationCreateInfo;
 using duct::rhi::d3d12::GpuAllocationDomain;
 using duct::rhi::d3d12::GpuAllocationResourceKind;
 using duct::rhi::d3d12::GpuAllocator;
+using duct::rhi::d3d12::GpuBudgetSnapshot;
 using duct::rhi::d3d12::MakeBackingAllocationCreateInfo;
 using duct::rhi::d3d12::MakeBufferResourceDesc;
 using duct::rhi::d3d12::MakeOptimizedClearValue;
@@ -337,6 +339,57 @@ TEST(D3D12Device, DefaultConstructedDeviceRejectsPlacedRequirementQueries) {
     EXPECT_NE(
         std::string(textureResult.GetError().Message()).find("requires an initialized device"),
         std::string::npos);
+}
+
+TEST(D3D12GpuAllocator, MapsSampledBudgetToPublicSnapshot) {
+    GpuBudgetSnapshot sample;
+    sample.supported = true;
+    sample.localUsage = 800;
+    sample.localBudget = 1000;
+    sample.nonLocalUsage = 100;
+    sample.nonLocalBudget = 500;
+
+    const auto budget = BuildMemoryBudgetSnapshot(sample);
+
+    ASSERT_EQ(budget.heaps.size(), 2U);
+    EXPECT_EQ(budget.heaps[0].domain, GpuMemoryDomain::DeviceLocal);
+    EXPECT_TRUE(budget.heaps[0].budgetSupported);
+    EXPECT_EQ(budget.heaps[0].usageBytes, 800U);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 1000U);
+    EXPECT_EQ(budget.heaps[0].pressureLevel, GpuMemoryPressureLevel::Warning);
+    EXPECT_EQ(budget.heaps[1].domain, GpuMemoryDomain::BackendPrivate);
+    EXPECT_TRUE(budget.heaps[1].budgetSupported);
+    EXPECT_EQ(budget.heaps[1].usageBytes, 100U);
+    EXPECT_EQ(budget.heaps[1].budgetBytes, 500U);
+    EXPECT_EQ(budget.totalUsageBytes, 900U);
+    EXPECT_EQ(budget.totalBudgetBytes, 1500U);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Warning);
+}
+
+TEST(D3D12GpuAllocator, UnsupportedBudgetSampleCarriesExplicitDiagnostic) {
+    GpuBudgetSnapshot sample;
+    sample.diagnostic = "D3D12MA allocator is not initialized";
+
+    const auto budget = BuildMemoryBudgetSnapshot(sample);
+
+    EXPECT_TRUE(budget.heaps.empty());
+    EXPECT_EQ(budget.totalBudgetBytes, 0U);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+    ASSERT_EQ(budget.diagnostics.size(), 1U);
+    EXPECT_EQ(budget.diagnostics[0].kind, duct::rhi::GpuPressureDiagnosticKind::UnsupportedFeature);
+    EXPECT_NE(budget.diagnostics[0].message.find("D3D12MA allocator"), std::string::npos);
+}
+
+TEST(D3D12Device, DefaultConstructedDeviceReportsUnsupportedMemoryBudget) {
+    Device device;
+
+    const auto budget = device.CaptureMemoryBudget();
+
+    EXPECT_TRUE(budget.heaps.empty());
+    EXPECT_EQ(budget.totalBudgetBytes, 0U);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+    ASSERT_EQ(budget.diagnostics.size(), 1U);
+    EXPECT_EQ(budget.diagnostics[0].kind, duct::rhi::GpuPressureDiagnosticKind::UnsupportedFeature);
 }
 
 TEST(D3D12Device, DefaultConstructedDeviceRejectsCreateBindGroupLayout) {

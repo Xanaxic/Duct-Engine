@@ -54,6 +54,7 @@ class ResourceManager {
     void FlushAllRetiredObjects();
 
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport;
+    [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot;
 
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;

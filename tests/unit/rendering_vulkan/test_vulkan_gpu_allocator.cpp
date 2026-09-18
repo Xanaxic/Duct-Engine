@@ -11,11 +11,13 @@ using duct::rhi::GpuMemoryDomain;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::vulkan::BuildGpuAllocationPolicy;
+using duct::rhi::vulkan::BuildMemoryBudgetSnapshot;
 using duct::rhi::vulkan::DomainForMemoryUsage;
 using duct::rhi::vulkan::GpuAllocationCreateInfo;
 using duct::rhi::vulkan::GpuAllocationDomain;
 using duct::rhi::vulkan::GpuAllocationResourceKind;
 using duct::rhi::vulkan::GpuAllocatorStats;
+using duct::rhi::vulkan::GpuBudgetSnapshot;
 using duct::rhi::vulkan::IsMappableDomain;
 using duct::rhi::vulkan::MappingCoherencyForMemoryProperties;
 using duct::rhi::vulkan::MemoryPropertyFlagsForDomain;
@@ -175,6 +177,54 @@ TEST(VulkanGpuAllocator, NonPreferredHeapPlacementEmitsPressureDiagnostic) {
     EXPECT_EQ(diagnostics[0].owner, std::string_view("RHI/Vulkan"));
     EXPECT_EQ(diagnostics[0].handleKind, std::string_view("Buffer"));
     EXPECT_EQ(diagnostics[0].debugName, std::string_view("streamed vertex buffer"));
+}
+
+TEST(VulkanGpuAllocator, MapsHeapBudgetsToPublicSnapshot) {
+    GpuBudgetSnapshot sample;
+    sample.supported = true;
+    sample.heapCount = 2;
+    sample.heapUsage[0] = 100;
+    sample.heapBudget[0] = 1000;
+    sample.heapUsage[1] = 60;
+    sample.heapBudget[1] = 100;
+
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    memoryProperties.memoryHeapCount = 2;
+    memoryProperties.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+    memoryProperties.memoryHeaps[1].flags = 0;
+
+    const auto budget = BuildMemoryBudgetSnapshot(sample, memoryProperties);
+
+    ASSERT_EQ(budget.heaps.size(), 2U);
+    EXPECT_EQ(budget.heaps[0].domain, GpuMemoryDomain::DeviceLocal);
+    EXPECT_TRUE(budget.heaps[0].budgetSupported);
+    EXPECT_EQ(budget.heaps[0].usageBytes, 100U);
+    EXPECT_EQ(budget.heaps[0].budgetBytes, 1000U);
+    EXPECT_EQ(budget.heaps[1].domain, GpuMemoryDomain::BackendPrivate);
+    EXPECT_TRUE(budget.heaps[1].budgetSupported);
+    EXPECT_EQ(budget.heaps[1].usageBytes, 60U);
+    EXPECT_EQ(budget.heaps[1].budgetBytes, 100U);
+    EXPECT_EQ(budget.totalUsageBytes, 160U);
+    EXPECT_EQ(budget.totalBudgetBytes, 1100U);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+}
+
+TEST(VulkanGpuAllocator, UnsupportedBudgetSampleCarriesExplicitDiagnostic) {
+    GpuBudgetSnapshot sample;
+    sample.diagnostic = "VK_EXT_memory_budget unavailable";
+
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    memoryProperties.memoryHeapCount = 1;
+    memoryProperties.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+
+    const auto budget = BuildMemoryBudgetSnapshot(sample, memoryProperties);
+
+    EXPECT_TRUE(budget.heaps.empty());
+    EXPECT_EQ(budget.totalBudgetBytes, 0U);
+    EXPECT_EQ(budget.pressureLevel, GpuMemoryPressureLevel::Normal);
+    ASSERT_EQ(budget.diagnostics.size(), 1U);
+    EXPECT_EQ(budget.diagnostics[0].kind, duct::rhi::GpuPressureDiagnosticKind::UnsupportedFeature);
+    EXPECT_NE(budget.diagnostics[0].message.find("VK_EXT_memory_budget"), std::string::npos);
 }
 
 } // namespace

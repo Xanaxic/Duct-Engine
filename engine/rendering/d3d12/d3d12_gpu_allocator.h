@@ -124,6 +124,11 @@ struct GpuBudgetSnapshot {
     std::string diagnostic;
 };
 
+// Map a backend-private D3D12MA budget sample into the public RHI snapshot. Unsupported
+// samples become an explicit unsupported diagnostic with no heaps and Normal pressure.
+[[nodiscard]] auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget)
+    -> GpuMemoryBudgetSnapshot;
+
 struct GpuAllocatorInitInfo {
     IDXGIAdapter* adapter = nullptr;
     ID3D12Device* device = nullptr;

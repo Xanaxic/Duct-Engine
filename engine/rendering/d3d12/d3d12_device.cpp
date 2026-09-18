@@ -467,6 +467,14 @@ auto Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnosti
     return impl_->descriptorStorage_.CaptureDescriptorHeapDiagnostics();
 }
 
+auto Device::CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot {
+    if (!impl_) {
+        return MakeUnsupportedMemoryBudgetSnapshot(
+            "D3D12", "D3D12 memory budget sampling requires an initialized device");
+    }
+    return BuildMemoryBudgetSnapshot(impl_->gpuAllocator_.SampleBudget());
+}
+
 void Device::WaitIdle() noexcept {
     if (!impl_) {
         return;

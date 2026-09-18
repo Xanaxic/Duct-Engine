@@ -297,6 +297,8 @@ TEST(MemorySampling, UnavailableReadingsAreNullAndListedInSummary) {
     EXPECT_NE(lines[0].find("\"gpu.allocationCount\":null"), std::string::npos);
     EXPECT_EQ(lines[0].find("\"gpu.allocationCount\":0"), std::string::npos);
     EXPECT_NE(lines[0].find("\"residency.residentBytes\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":null"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"residency.evictedBytes\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.droppedCount\":null"), std::string::npos);
     EXPECT_NE(lines[0].find("\"jobs.slotCount\":null"), std::string::npos);
@@ -307,6 +309,8 @@ TEST(MemorySampling, UnavailableReadingsAreNullAndListedInSummary) {
     EXPECT_NE(summary.find("\"gpu.allocationCount\""), std::string::npos);
     EXPECT_NE(summary.find("\"allocator.currentBytes\""), std::string::npos);
     EXPECT_NE(summary.find("\"residency.deviceLostInvalidationCount\""), std::string::npos);
+    EXPECT_NE(summary.find("\"residency.evictionsPerformed\""), std::string::npos);
+    EXPECT_NE(summary.find("\"residency.evictedBytes\""), std::string::npos);
     EXPECT_NE(summary.find("\"diagnostics.entryCount\""), std::string::npos);
     EXPECT_NE(summary.find("\"diagnostics.droppedCount\""), std::string::npos);
     EXPECT_NE(summary.find("\"jobs.slotCount\""), std::string::npos);
@@ -319,6 +323,8 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     {
         Sampler sampler = Sampler::Create(MakeConfig(dir));
         auto sample = MakeFullGpuSample();
+        sample.residency.evictionsPerformed = 12u;
+        sample.residency.evictedBytes = 8192u;
         sample.diagnostics.entryCount = 64u;
         sample.diagnostics.droppedCount = 2u;
         sample.jobs.slotCount = 8u;
@@ -333,6 +339,8 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     EXPECT_NE(lines[0].find("\"deviceLost\":false"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.allocationLive\":9"), std::string::npos);
     EXPECT_NE(lines[0].find("\"gpu.pressureLevel\":1"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"residency.evictionsPerformed\":12"), std::string::npos);
+    EXPECT_NE(lines[0].find("\"residency.evictedBytes\":8192"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.entryCount\":64"), std::string::npos);
     EXPECT_NE(lines[0].find("\"diagnostics.droppedCount\":2"), std::string::npos);
     EXPECT_NE(lines[0].find("\"jobs.slotCount\":8"), std::string::npos);
@@ -342,6 +350,8 @@ TEST(MemorySampling, FilledReadingsLandInSamplesAndClearTheirUnavailableEntry) {
     const auto summary = ReadText(SummaryPath(dir));
     EXPECT_EQ(summary.find("\"gpu.allocationLive\""), std::string::npos);
     EXPECT_NE(summary.find("\"commandStack.historyEntries\""), std::string::npos);
+    EXPECT_EQ(summary.find("\"residency.evictionsPerformed\""), std::string::npos);
+    EXPECT_EQ(summary.find("\"residency.evictedBytes\""), std::string::npos);
     EXPECT_EQ(summary.find("\"diagnostics.entryCount\""), std::string::npos);
     EXPECT_EQ(summary.find("\"jobs.slotCount\""), std::string::npos);
 }

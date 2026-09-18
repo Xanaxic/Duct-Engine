@@ -148,6 +148,8 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("residency.failedRequests", sample.residency.failedRequests);
     visit("residency.evictionRequests", sample.residency.evictionRequests);
     visit("residency.deviceLostInvalidationCount", sample.residency.deviceLostInvalidationCount);
+    visit("residency.evictionsPerformed", sample.residency.evictionsPerformed);
+    visit("residency.evictedBytes", sample.residency.evictedBytes);
     visit("diagnostics.entryCount", sample.diagnostics.entryCount);
     visit("diagnostics.droppedCount", sample.diagnostics.droppedCount);
     visit("jobs.slotCount", sample.jobs.slotCount);

@@ -86,6 +86,10 @@ struct ResidencyReadings {
     Reading<std::uint32_t> failedRequests;
     Reading<std::uint32_t> evictionRequests;
     Reading<std::uint32_t> deviceLostInvalidationCount;
+    // Cumulative residency evictions and reclaimed bytes, same counters and units as the
+    // residency owner's Metrics.
+    Reading<std::uint64_t> evictionsPerformed;
+    Reading<std::uint64_t> evictedBytes;
 };
 
 // FrameLifecycle diagnostic accounting: retained entries and entries rejected after the bounded

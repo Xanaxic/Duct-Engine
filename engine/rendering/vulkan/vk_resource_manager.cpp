@@ -333,6 +333,10 @@ auto ResourceManager::CaptureResourceLeakReport() const -> ResourceLeakReport {
     return report;
 }
 
+auto ResourceManager::CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot {
+    return gpuAllocator_.CaptureMemoryBudget();
+}
+
 auto ResourceManager::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",

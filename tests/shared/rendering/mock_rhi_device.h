@@ -430,6 +430,23 @@ class MockDevice final : public duct::rhi::Device {
         featureProfile_.supportsDefragRelocation = value;
     }
 
+    void SetMemoryBudgetSupport(bool value) noexcept {
+        featureProfile_.supportsMemoryBudget = value;
+    }
+
+    // Test configuration: inject a GPU memory budget sample. Injection declares
+    // supportsMemoryBudget in the feature profile so the query maps the sample instead of
+    // returning the default unsupported diagnostic.
+    void SetMemoryBudgetSnapshot(duct::rhi::GpuMemoryBudgetSnapshot snapshot) {
+        featureProfile_.supportsMemoryBudget = true;
+        memoryBudgetSnapshot_ = std::move(snapshot);
+    }
+
+    void ClearMemoryBudgetSnapshot() noexcept {
+        featureProfile_.supportsMemoryBudget = false;
+        memoryBudgetSnapshot_.reset();
+    }
+
     [[nodiscard]] auto CreatePresentationTarget(const duct::platform::Window& window,
                                                 const duct::rhi::PresentationTargetDesc& desc)
         -> duct::Result<duct::rhi::PresentationTargetHandle> override {
@@ -733,6 +750,18 @@ class MockDevice final : public duct::rhi::Device {
         diagnostics.diagnostic =
             "mock RHI device does not emulate fixed descriptor heap diagnostics";
         return diagnostics;
+    }
+
+    [[nodiscard]] auto CaptureMemoryBudget() const -> duct::rhi::GpuMemoryBudgetSnapshot override {
+        if (!featureProfile_.supportsMemoryBudget || !memoryBudgetSnapshot_.has_value()) {
+            return duct::rhi::MakeUnsupportedMemoryBudgetSnapshot(
+                "MockDevice", featureProfile_.supportsMemoryBudget
+                                  ? "mock RHI device has no injected GPU memory budget snapshot"
+                                  : "mock RHI device does not declare GPU memory budget support");
+        }
+        auto snapshot = *memoryBudgetSnapshot_;
+        duct::rhi::FinalizeBudgetSnapshot(snapshot);
+        return snapshot;
     }
 
     [[nodiscard]] auto GetFrameResourceContext() const
@@ -2357,6 +2386,7 @@ class MockDevice final : public duct::rhi::Device {
     duct::rhi::Format preferredDepthFormat_ = duct::rhi::Format::D32_SFloat;
     std::vector<duct::rhi::Format> supportedDepthFormats_ = {duct::rhi::Format::D32_SFloat,
                                                              duct::rhi::Format::D16_UNorm};
+    std::optional<duct::rhi::GpuMemoryBudgetSnapshot> memoryBudgetSnapshot_{};
     duct::rhi::DeviceLostObserverRegistry deviceLostObservers_{};
     duct::rhi::FeatureProfile featureProfile_{
         .backend = duct::rhi::Backend::Vulkan,

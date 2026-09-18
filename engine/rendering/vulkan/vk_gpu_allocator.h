@@ -106,6 +106,13 @@ struct GpuBudgetSnapshot {
     std::string diagnostic;
 };
 
+// Map a backend-private VMA heap budget sample into the public RHI snapshot. Unsupported
+// samples become an explicit unsupported diagnostic with no heaps and Normal pressure.
+[[nodiscard]] auto
+BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget,
+                          const VkPhysicalDeviceMemoryProperties& memoryProperties)
+    -> GpuMemoryBudgetSnapshot;
+
 // Move-only allocation token. A valid token must be released through GpuAllocator before it
 // is overwritten or discarded; debug/development builds assert if a valid token reaches
 // destruction.
@@ -186,6 +193,7 @@ class GpuAllocator {
     [[nodiscard]] auto CreateAliasingImage(GpuAllocation& allocation, VkDeviceSize offset,
                                            const VkImageCreateInfo& imageInfo) -> Result<VkImage>;
     [[nodiscard]] auto SampleBudget() const -> GpuBudgetSnapshot;
+    [[nodiscard]] auto CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot;
 
     [[nodiscard]] auto GetStats() const noexcept -> const GpuAllocatorStats& { return stats_; }
     [[nodiscard]] auto SupportsDeviceLocalHostVisible() const noexcept -> bool {

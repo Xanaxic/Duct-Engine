@@ -939,4 +939,34 @@ auto GpuAllocator::SampleBudget() const -> GpuBudgetSnapshot {
     return snapshot;
 }
 
+auto BuildMemoryBudgetSnapshot(const GpuBudgetSnapshot& budget) -> GpuMemoryBudgetSnapshot {
+    if (!budget.supported) {
+        return MakeUnsupportedMemoryBudgetSnapshot(
+            "D3D12", budget.diagnostic.empty() ? "D3D12MA budget sampling is unavailable"
+                                               : budget.diagnostic);
+    }
+
+    GpuMemoryBudgetSnapshot snapshot;
+    snapshot.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = GpuMemoryDomain::DeviceLocal,
+        .budgetClass = GpuMemoryBudgetClass::Default,
+        .usageBytes = budget.localUsage,
+        .budgetBytes = budget.localBudget,
+        .budgetSupported = true,
+        .debugName = "D3D12MA local memory",
+    });
+    // The non-local segment aggregates system memory that backs upload/readback heaps rather
+    // than one public allocation domain, so it is reported as a backend-private bucket.
+    snapshot.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = GpuMemoryDomain::BackendPrivate,
+        .budgetClass = GpuMemoryBudgetClass::BackendPrivate,
+        .usageBytes = budget.nonLocalUsage,
+        .budgetBytes = budget.nonLocalBudget,
+        .budgetSupported = true,
+        .debugName = "D3D12MA non-local memory",
+    });
+    FinalizeBudgetSnapshot(snapshot);
+    return snapshot;
+}
+
 } // namespace duct::rhi::d3d12

@@ -675,6 +675,14 @@ auto Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnosti
     return diagnostics;
 }
 
+auto Device::CaptureMemoryBudget() const -> GpuMemoryBudgetSnapshot {
+    if (!impl_) {
+        return MakeUnsupportedMemoryBudgetSnapshot(
+            "Vulkan", "Vulkan memory budget sampling requires an initialized device");
+    }
+    return impl_->resourceManager_.CaptureMemoryBudget();
+}
+
 // ── GetFrameResourceContext ──────────────────────────────────────
 
 auto Device::GetFrameResourceContext() const -> Result<FrameResourceContext> {

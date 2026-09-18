@@ -647,9 +647,14 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_TRY(beginApplicationGate(CreateGpuRuntimeGate()));
     if (rhiDevice) {
+        // The provider borrows the Application-owned device; GpuRuntime is destroyed before
+        // rhiDevice_ (explicit shutdown and member order). It runs on the render owner thread
+        // from the pipeline's frame boundary. An unsupported backend budget keeps its diagnostic
+        // and pressure Normal instead of fabricating heap data.
         const gpu_runtime::CreateDesc gpuRuntimeDesc{
             .device = rhiDevice.get(),
             .debugName = "application_gpu_runtime",
+            .budgetProvider = [device = rhiDevice.get()] { return device->CaptureMemoryBudget(); },
         };
         DUCT_TRY_ASSIGN(auto createdRuntime, gpu_runtime::Runtime::Create(gpuRuntimeDesc),
                         "Failed to create GpuRuntime");
