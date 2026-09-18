@@ -2,7 +2,7 @@
 
 修订日期：2026-09-10。适用仓库：`D:\project\Duct Engine`。
 
-**状态：风险与执行边界已复核；代码、采样和本专题测试均未开始。** 本文是内存专题的唯一活跃计划。[翻新总计划](codebase-renovation-plan.md)只保留入口和总进度。
+**状态：已按实现同步。** M1 GPU 读数与 staging 修复随 `bcc6380f` 提交、待用户验收；M2b/M2c 收尾合同与实现 `af4c58e2` 已提交并验收，F1/F4 审查修正已进入 `20d20642`；M3 采样接线（`45c02807`/`148f67e9`）、R15.3 有界诊断与回归（`737c7318`/`03ddd701`）、R15.4a 撤销预算与淘汰策略（`d73fe125`/`c37698b5`，条件通过）、R15.4b 预算查询与淘汰采样（`5f634e73`/`f2370a68`）均已提交。M5 其余归因、M6 持续 CI 接线与真实 device-lost 注入仍未完成。本文是内存专题的唯一活跃计划。[翻新总计划](codebase-renovation-plan.md)只保留入口和总进度。
 
 本文替代初稿中的风险定级、批次顺序和“必须先提交才能测基线”等要求。不是全仓零泄漏证明，也不是所有批次均已具备施工条件的声明。
 
@@ -26,11 +26,11 @@
 | ID / 类型 | 触发与当前结论 | 实际管理者、证据与缺口 |
 |---|---|---|
 | MEM-01 / P1 / 对象失效 | Editor 已绑定 lifecycle 后，启动 gate completion 或 Workbench 初始化失败，默认析构使 lifecycle 先于 scene 结束；scene 的 Shutdown 随后访问已销毁的订阅发布者。静态调用链成立，尚未运行复现 | `editor-app/app/render/editor_render_path.cpp` 的 Impl 声明、Create、默认析构；`render_runtime_instance.cpp` 的析构/Shutdown；`transient_resource_pool.cpp` 的 Destroy/UnsubscribeFrom |
-| MEM-02 / P1 / 元数据增长 | `StageUpload` 的 StagingCopy 分支每次追加 `stagingRingRecords`；修复前记录从不删除（`active` 位创建后不再变化），连续上传会扩大 CPU 记录及扫描工作，不代表 GPU staging 字节不释放。M1 已改为证明后于完成/失败边界 erase | `gpu_runtime_upload.cpp` 的 StageUpload、MarkUploadResident、FailUpload；`gpu_runtime_retirement.cpp` 的 CollectRetired；`gpu_runtime_internal.h` 的 StagingRingInFlightBytes/范围分配扫描。需重复上传回归与前后测量 |
-| MEM-03 / P1 / 设备失效收尾 | residency 的失效通知没有生产调用点，Vulkan 已 lost 时拒绝完成退休 token，仍持有资源的清理可走 Fatal。FrameTargetManager 等也有同类清理；不是已证实的 UAF，不能只修 residency。**现状：** M2c 已接 Shutdown abandon；2026-09-16 审查修正补 Open-transaction 回滚入口。真机 lost 仍 B6 | `render_residency_manager.cpp` 的 InvalidateForDeviceLost/RetireOrFatal，`forward_frame_target_manager.cpp` 的 RetireTextureOrFatal，`vk_frame_executor.cpp` 的 IssueCompletedRetirementToken。完整终止政策待 M2c 闭合 |
+| MEM-02 / P1 / 元数据增长 | `StageUpload` 的 StagingCopy 分支每次追加 `stagingRingRecords`；修复前记录从不删除（`active` 位创建后不再变化），连续上传会扩大 CPU 记录及扫描工作，不代表 GPU staging 字节不释放。M1 已改为证明后于完成/失败边界 erase | `gpu_runtime_upload.cpp` 的 StageUpload、MarkUploadResident、FailUpload；`gpu_runtime_retirement.cpp` 的 CollectRetired；`gpu_runtime_internal.h` 的 StagingRingInFlightBytes/范围分配扫描。已提交（`bcc6380f`）、待用户验收；JobSystem slots/freeSlots 只读计数见 R15.3（`737c7318`） |
+| MEM-03 / P1 / 设备失效收尾 | residency 的失效通知没有生产调用点，Vulkan 已 lost 时拒绝完成退休 token，仍持有资源的清理可走 Fatal。FrameTargetManager 等也有同类清理；不是已证实的 UAF，不能只修 residency。**现状：** M2c 已接 Shutdown abandon；2026-09-16 审查修正补 Open-transaction 回滚入口。真机 lost 仍 B6 | `render_residency_manager.cpp` 的 InvalidateForDeviceLost/RetireOrFatal，`forward_frame_target_manager.cpp` 的 RetireTextureOrFatal，`vk_frame_executor.cpp` 的 IssueCompletedRetirementToken。完整终止政策见 §4.3，已随 `af4c58e2` 实施 |
 | MEM-04 / P2 / 退出验证缺口 | Application 没有直接写 CollectRetired，但调用的销毁链会执行；“最后一帧永远收不掉”的初稿结论撤销。应检查全部 owner 结束后的剩余项及检查点 | `application.cpp` 析构 → render path Shutdown → Forward DestroyOwners；`gpu_runtime_retirement.cpp` 的 RetireWithToken 会 CollectRetired，`postprocess/tonemap_pass.cpp` 的 DestroyTonemapPassResources 也会调用。尚未证明最终各域均已结束 |
 | MEM-05 / P2 / 观测口径不足 | `runtimeAllocationCount` 合并 Live/Retiring；staging 修复前仅有 in-flight bytes 读数，记录增长而读数归零。M1 已补 allocation Live/Retiring 与 staging 记录数/容器容量分项 | `gpu_runtime_diagnostics.cpp` 的 CaptureLedgerSnapshot。条数/容量是新增字段，既有字段含义未改；现有函数持锁扫描，并非 O(1) |
-| MEM-06 / 产品保留策略 | 撤销栈无预算上限，删除命令保留子树快照；有 merge 和清除 redo 分支，不是所有操作都只增不减。是否为最大 CPU 来源尚未测量 | `editor_command_stack.h/.cpp`、`delete_entity_command.h`、`scene_subtree_snapshot.h`。ICommand 和 ErasedComponentBlob 没有深层字节接口，不能声称只读一个现成数就能算完整内存 |
+| MEM-06 / 产品保留策略 | 撤销栈已有显式预算上限（R15.4a，`d73fe125`）；删除命令保留子树快照，有 merge 和清除 redo 分支，不是所有操作都只增不减。是否为最大 CPU 来源尚未测量 | `editor_command_stack.h/.cpp`、`delete_entity_command.h`、`scene_subtree_snapshot.h`。ICommand 和 ErasedComponentBlob 没有深层字节接口，不能声称只读一个现成数就能算完整内存 |
 | MEM-07 / 潜在增长，当前无产品接线 | ResourceLoadQueue 的请求和 ticket 索引保留已完成/失败/取消记录；当前未找到 engine/editor/runtime 产品实例调用 | `resource_load_queue.h/.cpp`。记录为设施风险；不为测试先把它接入产品，不算真实 Editor 已观察到的增长 |
 | MEM-08 / P2 / 部分观测缺失 | residency 的 Metrics 统计 Resident，符合这些字段名称；缺其他状态总览不等于现有字段错误。GetLoadedCount 只有资源个数，不能证明引用平衡或字节有界 | `RenderResidencyManager::RecomputeMetrics`；`ResourceRegistry::GetLoadedCount`、Load/AddRef/Unload。同一资源反复 Load 可能只增引用而不增 loaded count，必须单独验证 |
 
@@ -228,14 +228,14 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 |---|---|
 | 初稿及关键断言复核 | 已完成本文列明的静态核对；不是完整全仓动态审计，§2.2 明示剩余范围 |
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
-| M1 GPU 读数与 staging 修复 | 已实现并本地验证（2026-09-15）：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。未提交、待验收；JobSystem slots/freeSlots 只读计数仍按 R15.3 处理 |
-| M2a 启动失败清理 | 成员序修复已完成（R06.2）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
-| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已验收（`af4c58e2`）；F1/F4 审查修正未提交；真实后端 lost 注入仍缺（renovation B6） |
-| M3 计数与采样 | 未开始；R08.4 已用 scratch allocator 做 16 轮“成功+失败”任务循环回归（live=0、高水位不随循环增长），作为计数回归先例 |
-| M4 测量与基线 | 未运行；不以是否提交作为唯一前置条件。R08.4 首扫已产出：Windows ASan 199/199 无地址错误；WSL ASan+UBSan+LSan 第一方无泄漏、第三方 SDL3 X11 全局泄漏清单（证据 `build/wsl-verification/`） |
+| M1 GPU 读数与 staging 修复 | 已实现、已提交（`bcc6380f`）、待用户验收：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。JobSystem slots/freeSlots 只读计数见 R15.3（`737c7318`） |
+| M2a 启动失败清理 | 成员序修复已完成并提交（R06.2，`8164e8f9`）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
+| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已提交并验收（`af4c58e2`）；F1/F4 审查修正已进入 `20d20642`；真实后端 lost 注入仍缺（renovation B6） |
+| M3 计数与采样 | 已实现并提交：采样接线与 count 读数 `45c02807`/`148f67e9`（R15.2），有界诊断/失败槽/Job slots `737c7318`/`03ddd701`（R15.3），撤销预算与淘汰计数 `d73fe125`/`c37698b5`（R15.4a），预算查询与淘汰采样 `5f634e73`/`f2370a68`（R15.4b）；GPU 淘汰门并入 B9 统一收尾 |
+| M4 测量与基线 | 已运行：R08.4 首扫 Windows ASan 199/199 无地址错误、WSL ASan+UBSan+LSan 第一方无泄漏（证据 `build/wsl-verification/`）；R15.2 工作区测量与 R15.3/R15.4a 定向回归已记录；真实设备 lost 与统一 GPU/真机门（B6/B9）仍缺 |
 | M5 其他风险归因 | §2.2 范围待完成 |
-| M6 持续防护 | 未接入；已有 CI 配置不等于新问题已覆盖。R08.4 WSL 扫暴露：skip 正则掩盖 27 例泄漏、unit 失败中止 integration、`.cmd` stub 在 Linux 不可执行；第三方泄漏已裁定走 headless 驱动、不加 suppression |
+| M6 持续防护 | 部分接入：R15.3 有界诊断、job-slot 回归与 WSL LSan 门（`f8722a3c`/`44002d3e`）已提交；持续 CI 分类与周期回归仍待后续。R08.4 WSL 扫暴露：skip 正则掩盖 27 例泄漏、unit 失败中止 integration、`.cmd` stub 在 Linux 不可执行；第三方泄漏已裁定走 headless 驱动、不加 suppression |
 
 初稿的关闭绝对断言、统一 P0、ASan 全排除、全局诊断零调用、CPU 两大来源排名、静态 suppression 和提交前禁测已撤销；staging 与启动失败事实保留。M1 合并必要观测与 staging 修复，避免原方案把同一问题拆成多轮构建。未实施结果不填入已完成栏。
 
-每次交付只报告：本批真实 diff、关键回归与版本/产物对应、未覆盖项、下一步及一行摩擦/缺口。M2b/c 的接线缺口没有闭合前，不标整个内存专题“可直接一口气施工完成”。
+每次交付只报告：本批真实 diff、关键回归与版本/产物对应、未覆盖项、下一步及一行摩擦/缺口。真实 device-lost 注入、M5 归因与 M6 持续接线没有闭合前，不标整个内存专题“可直接一口气施工完成”。
