@@ -1127,12 +1127,12 @@ git diff --check
 
 | 字段 | 当前状态 |
 |---|---|
-| 施工 baseline | R15.3 已提交 `737c7318`（记录 `03ddd701`）；R15.2 `45c02807`/`148f67e9`；R16 `e0302d3c`/`76cd202a`。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树 dirty：WSL 门修正批（待提交） |
+| 施工 baseline | R15 全部收口 + R15.4a：R15.3 `737c7318`（记录 `03ddd701`）、WSL 修正 `f8722a3c`（记录 `44002d3e`）；R15.4a 与撤销上限待提交。日常树 `build/debug-msvc-ninja`，GPU 树 `build/debug-msvc-ninja-gpu`，主机生命周期专项复用 `build/debug-msvc-asan`。工作树 dirty：R15.4a/撤销批（待提交） |
 | 计划审查基线 | 编制时远程 `f320596e`；第八章索引行号/符号以该点为准，开工包按当前 HEAD 重核 |
-| 当前施工包 | R15 全部收口：R15.3 已提交，WSL LSan 门 7 阶段全绿（含 Jobs/clang/pytest/headless 修正），on/off 采样开销对照完成（+~1.6% 单核，内存无偏差）。下一包：R17 文档与覆盖闭合；device lost 真机注入挂 B6；R12 真机/人工门挂 B7；hosted CI 证据挂 B8 |
-| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为 WSL 门修正批（`job_system`/`dgui`/`rhi_rendering`/`pytest.ini`/WSL 脚本与测试/`memory-checks.md`，待提交） |
-| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；R16（`e0302d3c`/`76cd202a`）与 P3 批（`156ca8d4`/`7b399b7f`）已提交并验收；R15.2（`45c02807`/`148f67e9`）与 R15.3（`737c7318`/`03ddd701`）已提交并验收；WSL 门修正批待提交；未推送（本地领先 `origin/main` `d4b9af58`，距离以 `git rev-list --count` 为准） |
-| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。R16：全量 CTest（no-benchmark，`-j 4`）4284/4285（唯一失败 C8 环境项，180s）；关键目标 356/356、math 39/39；python 263 通过；前后端 checker/archmap 干净；改坏→恢复演练通过；日志 `build/verification/r16-wave/`。R15.2：目标批 91/91 构建；190/190 测试含采样设施 10 例与编辑器填充 3 例；采样点帧序修正后复验 61/61；工作区 35 分钟测量见记录块。R15.3：目标批 97 步 + 全仓补齐 124 步（30:31）全绿；ctest 148/148（C31/诊断有界/失败槽/采样 5 字段/C33 均实际运行）；WSL 脚本测试 9 passed；checker/格式/diff check 全绿。WSL LSan（2026-09-18）：7 阶段全 PASS（10:55，修复 4 类问题后）；对照 on/off 稳态核占用 1.017 vs 1.001。未跑 GPU 树/人工视觉 |
+| 当前施工包 | R15.4a 已实现并验证、待用户验收：撤销 256 步上限 + residency 有界淘汰策略（生产预算接线单开 R15.4b）。下一包：R15.4b（RHI 预算查询/双后端 + provider + GPU 门）或 R17（文档与覆盖闭合）。device lost 真机注入挂 B6；R12 真机/人工门挂 B7；hosted CI 证据挂 B8 |
+| 受保护 dirty | 无其它会话 C++ dirty；工作树 dirty 为 R15.4a/撤销批（`editor_command_stack`、`render_residency`、测试、`03g/03l/03a` 文档、`docs/reference/memory/industry-practices.md`、待提交） |
+| 代码修改/提交/推送 | R00–R01、R02.1–R02.3、R06.1、R03.1（`79bbb207`）、R03.2–R03.4（`0d6a503a`）、R04.1–R04.3 与助手收敛（`79fdd604`）、R05.1–R05.4 与轴色收口（`963999a8`）、R06.2/M2a（`8164e8f9`）、R06.3 收尾 B1–B3（`9321647b`）、R06.2 GPU 失败演练 A1（`ef474388`）、工具测试常量修正（`c0021c52`）、全仓格式化 D1（`1097b8c2`）、R07.2（`fc465fe9`）、R07.3（`bd4ddc58`）、R07.1/R07.4（`d0fefb88`）、R07 进度（`0bc3c457`）、Grok 优化（`a59d7ce2`）、摩擦登记（`40586781`）、R09.5 指派（`1a35b2e7`）已提交；R08.1 收敛/ASan 预设/计划记录（`3249f3a9`）、R08.4 Jobs（`e508fcf1`）、R08.2 路径收敛（`bf0767c5`）与审查修正（`4da9a28c`）、R08.3 时间/日志（`954af546`）及 geometry lab 搬迁（`0b38e68e`）、R09.1 首批与 R09.5 放置 lease（`094858bb`）已提交；R09.2/R09.3/R09.4（`9901f805`）已提交；R10 波次 A（R15.1/M1、R10.1、R10.2、R10.4，`bcc6380f`）已提交、待用户验收；M2b/M2c 合同记录（`360a1d5b`）已提交；M2b/M2c 实施（`af4c58e2`）已提交并验收；R10.3（`3d92a1d9`）已提交、待用户验收；R10 审查修正已进入 `20d20642`；R11 首轮已进入 `2bd9c570`，审查修正（`692ddb55`）已提交；R12（`f943ccbc`）已提交并验收；用户 input 重构（`d4b9af58`、`05010e4a`）已提交；R13（`d964f188`）已提交并验收；R14（`41437372`）已提交并验收；R16（`e0302d3c`/`76cd202a`）与 P3 批（`156ca8d4`/`7b399b7f`）已提交并验收；R15.2（`45c02807`/`148f67e9`）与 R15.3（`737c7318`/`03ddd701`）已提交并验收；WSL 门修正（`f8722a3c`/`44002d3e`）已提交；R15.4a 与撤销上限待提交；未推送（本地领先 `origin/main` `d4b9af58`，距离以 `git rev-list --count` 为准） |
+| C++/CTest/平台/GPU/人工UI | R11 首轮历史验证见下方执行记录（本次修正另列）：MSVC 两后端和 Editor 已构建；RHI/V7 594 项 + Vulkan 专属 105 项通过。真实 D3D12/Vulkan 共 85 个具名用例最终通过（初跑 84/85，夹具修正后多目标 16/16；公共 barrier 回归单项重跑通过）。透明桌面像素复跑 3 次通过。未运行 Linux、ASan、真实 device-lost 注入；自动桌面像素检查不代替用户视觉验收。日志位于 `build/verification/r11/`。R12：定向构建通过、ctest 305/305、审查修正批 181/181；clang-format/`git diff --check`/`check_error_policy` 通过；日志 `build/verification/r12-wave/`。R13：定向构建 26 步一次通过；9 目标 65/65，审查修正批 capture_apply 7/7、announce 12/12；日志 `build/verification/r13-wave/`。R14：主树构建 29/29；CTest 41/41（资源根 18/18 含 literal 用例）；labs 临时树 configure+dry-run（3 target 在图、375 步、树已删）；tools pytest 240/240；include checker 0 违规；日志 `build/verification/r14-wave/`。R16：全量 CTest（no-benchmark，`-j 4`）4284/4285（唯一失败 C8 环境项，180s）；关键目标 356/356、math 39/39；python 263 通过；前后端 checker/archmap 干净；改坏→恢复演练通过；日志 `build/verification/r16-wave/`。R15.2：目标批 91/91 构建；190/190 测试含采样设施 10 例与编辑器填充 3 例；采样点帧序修正后复验 61/61；工作区 35 分钟测量见记录块。R15.3：目标批 97 步 + 全仓补齐 124 步（30:31）全绿；ctest 148/148（C31/诊断有界/失败槽/采样 5 字段/C33 均实际运行）；WSL 脚本测试 9 passed；checker/格式/diff check 全绿。WSL LSan（2026-09-18）：7 阶段全 PASS（10:55，修复 4 类问题后）；对照 on/off 稳态核占用 1.017 vs 1.001。R15.4a：构建 153+278 步全绿；command_stack 21/21、residency 35/35、forward_pipeline 34/34。未跑 GPU 树/人工视觉 |
 | 最早的安全前置 | R15.1/M1 与 M2b/M2c 已落地；R10.3 已实现；审查修正补 Open-transaction lost 回滚与 Application WaitIdle 政策。真机 lost 认证仍挂 B6 |
 | 既有完成、不重做 | Result 能力与代表性 `DUCT_TRY` 迁移；域命名空间承载身份（`7d9c8b1b` / `f320596e` / `85426b2b`）；已废弃全仓命名扫描流程及对应棘轮工具 |
 
@@ -1268,8 +1268,35 @@ R15.3 | 已实现、待提交与用户验收 | 尾巴收口、读数补齐与 M6
 判据改述：C32 = 持续出帧有界基线 `framesInFlight`、峰值 ≤8、不累积；帧停/关闭归零（MockDevice 已锁）；C31/C32/C33 关闭，新增 C34/C35。
 验证：构建 97 步目标批 + 124 步全仓补齐（30:31）全绿；ctest 148/148（C31、诊断有界、失败槽、采样 5 字段、C33 均实际运行）；WSL 脚本测试 9 passed；checker/格式/diff check 全绿；`memory-checks.md` 建立（命令+首轮基线+判读规则）。WSL LSan 门（2026-09-18）7 阶段全绿；期间修掉：Jobs 失败槽计数漏减（`TakeCompletedSlotUnlocked` 绕过计数）、clang 枚举条件/缺省初始化 3 处、pytest basetemp 移入 `build/`（C8 解决）、headless 排除 4 个窗口类 unit 目标（C37）。
 对照（2026-09-18，on/off 同场景）：稳态核占用 1.017 vs 1.001（+~1.6% 单核），启动段 0.860 vs 0.873（噪声内），private 轨迹一致（266–269 MB 平台），末 2 分钟斜率 ±0.006 MB/min；观测开销受控。
-缺口：窗口 tombstone/transient pool/allocator 维持 unavailable；Undo 预算、缓存淘汰、日志类别上限待用户决定；C36/C37 已登记。
+缺口：窗口 tombstone/transient pool/allocator 维持 unavailable；C36/C37 已登记。
+用户决定（2026-09-18）：Undo 加步数上限（默认 256，0=无限）；资源淘汰按 D3D12 Residency 库模式单开 R15.4；日志维持现状。调研来源见 `docs/reference/memory/industry-practices.md`。
 ```
+
+```text
+R15.4a | 已实现、待提交与用户验收 | 撤销上限 + 有界淘汰策略（裁定 2026-09-18，基点 `44002d3e`）
+实现：`CommandStack` 默认 256 步上限（0=无限、可设置、丢最旧并释放载荷、保存点失效、merge/redo 语义保持）；`render_residency::Manager` 新增 `ApplyMemoryPressure(snapshot, frameIndex)`：last-use stamp、Warning 才淘汰/Normal 滞回、最短年龄 300 帧、硬 pin（fallback/explicit texture、inert environment、共享 brdfLut）、Material→Texture 级联、批量 ≤1（Warning）/≤4（Critical/OutOfBudget）、帧边界走既有 completed-token 销毁、device lost 跳过；`Metrics` 增 `evictionsPerformed/evictedBytes`。
+验证：构建 153 步目标批 + 全仓补齐 278 步（42:02）全绿；`duct_test_editor_command_stack` 21/21（257 丢 1、载荷释放、0=无限、保存点/手势）、`duct_test_render_residency_unit` 35/35（8 个淘汰用例：LRU/pin/级联/批量/滞回/重取/lost）、`duct_test_forward_pipeline` 34/34；格式/diff/error policy 全绿；`03g/03l/03a` 表述同步。
+缺口：生产预算接线与 `TransientBudgetInput` 真值属 **R15.4b**（当前 `budgetProvider` 生产未设、`pressureLevel` 恒 Normal、淘汰计数不进采样/诊断）；`CapturePressureSignal` 仍只报告候选（合理，策略已由 `ApplyMemoryPressure` 承担）；03b 的 L2 边界句按 L2 口径保留。
+```
+
+<a id="r15-4"></a>
+### R15.4 — 资源淘汰：预算驱动的 LRU 与 pinning【有界裁定】
+
+范围：residency/placed backing 的淘汰决策（预算、last-use、pin、churn 防护），淘汰执行走既有 retirement；不逐帧卸载，不改加载归属与产品交互。
+
+调研（2026-09-18）：D3D12 Residency 库、UE 纹理流、Unity Addressables 的共同模式=预算驱动 + 最近使用顺序 + 使用中固定（pin）+ 安全点淘汰，并避免卸载/重载 churn；来源见 `docs/reference/memory/industry-practices.md`。
+
+**R15.4 施工裁定（2026-09-18，负责判断者）：**
+- **拆分**：**R15.4a** 淘汰策略/执行/pin/churn/计数（预算可注入、单测可证，不新增 RHI API）；**R15.4b** 生产预算接线（D3D12/Vulkan 预算查询 + application provider + GPU 门用例）。避免先留下无生产消费者的策略代码。
+- **所有者**：策略归 `render_residency::Manager`（记录持有者），沿用 `03g-gpu-memory.md` 的“L2 发信号、上层选资产”，不新建 app 级 policy owner；新增 owner 线程、帧边界调用的 `ApplyMemoryPressure(snapshot, frameIndex)`。
+- **触发**：复用 1 Hz 采样点 + 帧边界执行；不接后端事件（D3D12 trim 通知、Vulkan 轮询作为 R15.4b 记录项）。
+- **资格与 pin**：命中 `GetOrUpload*`/`CreateExplicit*` 时 stamp `lastUseFrame`（touch-on-request，零调用方改动）；硬 pin：fallback 纹理、inert environment、共享 brdfLut；**Material 先于其 texture 淘汰，texture 仅当无 material 引用**；不淘汰本帧被请求者。
+- **执行**：帧边界、device 未 lost 时用现有 `Destroy*Record`（completed token 路径）；每 tick 批量上限（Warning ≤1、Critical ≤4）避免停顿；不做帧内销毁。
+- **churn 防护**：最短年龄（300 帧）、压力滞回（≥Warning 才淘汰，≤Normal 停）、批量上限；`evictionsPerformed`/`evictedBytes` 进 metrics 与采样字段。
+- **范围**：本轮只做 residency 记录；transient budget 恒 0 与 `TransientBudgetInput` 接真值随 R15.4b；device lost 沿用 M2c Abandon（跳过淘汰）。
+- **验证**：MockDevice + 注入 budget 单测（LRU 顺序、pin、material→texture 级联、淘汰后重取、三档触发、lost）；GPU manifest 淘汰用例列入 R15.4b。
+
+验收：预算变化/trim 触发可解释；使用中资源不被淘汰；淘汰后重取不 churn；不提前释放、不吞错误；device lost 沿用 M2c 合同。
 
 ```text
 R00.1 | 已验收 | HEAD 85426b2b / 本文件 §7.1
