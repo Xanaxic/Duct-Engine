@@ -1,3 +1,5 @@
+// Compiles the module's public headers together so their self-containment and include order stay
+// checked at build time; the widget implementations live in the concrete translation units.
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_card.h"

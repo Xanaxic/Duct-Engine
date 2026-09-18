@@ -164,7 +164,7 @@ engine/core/time/fixed_step_accumulator.h	duct_core	engine/application; editor-a
 engine/core/time/game_clock.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/time/game_clock.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/time/simulation_step.h	duct_core	game_loop writes interpolationAlpha; systems read dt/tick	1	1		已检查-见 findings B-11
-engine/core/time/time.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
+engine/core/time/time.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已删除-R17.2（聚合头移除；目录内具体头保留）
 engine/core/time/time_types.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/jobs	duct_jobs	application.cpp JobSystem; CullingSystem; EngineContext; tests/unit/jobs	4	4	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
 engine/jobs/CMakeLists.txt	duct_jobs	duct_jobs static lib	1	1		已检查-保留

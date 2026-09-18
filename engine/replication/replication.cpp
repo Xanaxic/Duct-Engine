@@ -1,3 +1,5 @@
+// Compiles the module's public headers together so their self-containment and include order stay
+// checked at build time; the replication library lives in the concrete translation units below.
 #include "engine/replication/announce.h"
 #include "engine/replication/apply.h"
 #include "engine/replication/capture.h"
