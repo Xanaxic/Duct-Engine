@@ -177,6 +177,7 @@ struct AccelerationStructureRecord {
 
 struct MeshRecord {
     State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::MeshResource> resourceHandle{};
     rhi::BufferHandle vertexBuffer{};
     rhi::BufferHandle indexBuffer{};
@@ -190,6 +191,7 @@ struct MeshRecord {
 struct TextureRecord {
     TextureHandle handle{};
     State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::TextureResource> resourceHandle{};
     std::string explicitPolicyKey{};
     resource::MaterialTextureSlot slot = resource::MaterialTextureSlot::BaseColor;
@@ -217,6 +219,7 @@ struct TextureRecord {
 
 struct MaterialRecord {
     State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::MaterialResource> resourceHandle{};
     TextureHandle albedoTexture{};
     TextureHandle normalTexture{};
@@ -247,6 +250,7 @@ struct EnvironmentTexture {
 
 struct EnvironmentRecord {
     State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::EnvironmentResource> resourceHandle{};
     bool inert = false;
     EnvironmentTexture envCubemap{};
@@ -274,6 +278,8 @@ struct Metrics {
     std::uint64_t uploadBytes = 0;
     std::uint32_t failedRequests = 0;
     std::uint32_t evictionRequests = 0;
+    std::uint64_t evictionsPerformed = 0;
+    std::uint64_t evictedBytes = 0;
     std::uint32_t deviceLostInvalidationCount = 0;
 };
 
@@ -296,6 +302,17 @@ struct PressureSignal {
 enum class EnvironmentPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
+};
+
+// A residency record must be unused for at least this many frames before memory pressure may
+// evict it. ApplyMemoryPressure advances the manager's frame index from the owner thread; a coarse
+// application cadence (for example the 1 Hz memory sample) therefore cannot evict a record that
+// was requested moments ago.
+inline constexpr std::uint64_t kMinimumEvictionAgeFrames = 300;
+
+struct EvictionOutcome {
+    std::uint32_t evictionsPerformed = 0;
+    std::uint64_t evictedBytes = 0;
 };
 
 enum class DestroyKind : std::uint8_t {
@@ -374,6 +391,14 @@ class Manager {
     [[nodiscard]] auto Metrics() const noexcept -> const ::duct::render_residency::Metrics&;
     [[nodiscard]] auto CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
         -> PressureSignal;
+    // Owner-thread, frame-boundary eviction pass. Advances the manager's frame index, then evicts
+    // at most one (Warning) or four (Critical/OutOfBudget) eligible records; Normal is a no-op
+    // (hysteresis). Records requested this frame, records younger than kMinimumEvictionAgeFrames,
+    // explicit/fallback textures, the inert environment, shared BRDF LUTs, and textures still
+    // referenced by a live material are kept. Destruction uses the existing completed-token
+    // retirement path; a device-lost tick skips eviction entirely (M2c abandon contract).
+    [[nodiscard]] auto ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
+                                           std::uint64_t frameIndex) -> EvictionOutcome;
     [[nodiscard]] auto LastShutdownDestroyOrder() const noexcept -> const std::vector<DestroyKind>&;
 
   private:
@@ -453,6 +478,7 @@ class Manager {
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;
+    std::uint64_t frameIndex_ = 0;
     bool deviceLost_ = false;
     bool shutdown_ = false;
     const void* activeUploadTransactionIdentity_ = nullptr;

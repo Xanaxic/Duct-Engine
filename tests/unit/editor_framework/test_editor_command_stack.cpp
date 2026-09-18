@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <memory>
 #include <string_view>
 
@@ -52,6 +53,37 @@ class AddValueCommand final : public duct::editor_framework::ICommand {
     int delta_ = 0;
     bool shouldFail_ = false;
     bool applied_ = false;
+};
+
+class TrackedAddCommand final : public duct::editor_framework::ICommand {
+  public:
+    TrackedAddCommand(int& value, int delta, int& liveCount, int& destroyedCount)
+        : value_(value), delta_(delta), liveCount_(liveCount), destroyedCount_(destroyedCount) {
+        ++liveCount_;
+    }
+
+    ~TrackedAddCommand() override {
+        --liveCount_;
+        ++destroyedCount_;
+    }
+
+    auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
+        value_ += delta_;
+        return duct::Result<void>::Ok();
+    }
+
+    auto Revert(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
+        value_ -= delta_;
+        return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto Label() const -> std::string_view override { return "TrackedAdd"; }
+
+  private:
+    int& value_;
+    int delta_ = 0;
+    int& liveCount_;
+    int& destroyedCount_;
 };
 
 class MergeSetValueCommand final : public duct::editor_framework::ICommand {
@@ -166,9 +198,9 @@ TEST(EditorCommandStack, ExecuteAfterUndoClearsRedo) {
     EXPECT_FALSE(stack.CanRedo());
 }
 
-// Product policy: undo history is never truncated to a capacity, so a long
-// sequence of undoable commands must still be fully walkable backwards.
-TEST(EditorCommandStack, UndoHistoryIsNotTruncatedForLongSequences) {
+// 40 edits stay under the default 256-step cap, so the whole sequence must
+// remain walkable backwards and forwards without truncation.
+TEST(EditorCommandStack, ShortHistoryRemainsFullyWalkableUnderDefaultLimit) {
     MockCommandContext ctx;
     duct::editor_framework::CommandStack stack;
     int value = 0;
@@ -192,6 +224,203 @@ TEST(EditorCommandStack, UndoHistoryIsNotTruncatedForLongSequences) {
     }
     EXPECT_EQ(value, kCommandCount);
     EXPECT_FALSE(stack.CanRedo());
+}
+
+TEST(EditorCommandStack, DefaultHistoryLimitKeepsTwoHundredFiftySixNewestEntries) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+
+    EXPECT_EQ(stack.GetHistoryLimit(), duct::editor_framework::CommandStack::kDefaultHistoryLimit);
+    EXPECT_EQ(stack.GetHistoryLimit(), 256U);
+
+    constexpr int kCommandCount = 257;
+    for (int index = 0; index < kCommandCount; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+
+    EXPECT_EQ(value, kCommandCount);
+    EXPECT_EQ(stack.GetHistoryCount(), 256U);
+    EXPECT_EQ(stack.GetUndoCursor(), 256U);
+    EXPECT_EQ(stack.GetRedoCount(), 0U);
+
+    for (int index = 0; index < 256; ++index) {
+        ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    }
+    // Only the dropped oldest entry added 1, so the surviving history unwinds to 1.
+    EXPECT_EQ(value, 1);
+    EXPECT_FALSE(stack.CanUndo());
+}
+
+TEST(EditorCommandStack, HistoryBeyondLimitDropsOldestAndKeepsRemainingHistoryUndoable) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+
+    stack.SetHistoryLimit(4);
+    for (int index = 0; index < 6; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+
+    EXPECT_EQ(value, 6);
+    EXPECT_EQ(stack.GetHistoryCount(), 4U);
+    EXPECT_EQ(stack.GetUndoCursor(), 4U);
+    EXPECT_EQ(stack.GetRedoCount(), 0U);
+
+    for (int index = 0; index < 4; ++index) {
+        ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    }
+    EXPECT_EQ(value, 2);
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    EXPECT_FALSE(stack.CanUndo());
+
+    for (int index = 0; index < 4; ++index) {
+        ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    }
+    EXPECT_EQ(value, 6);
+    EXPECT_FALSE(stack.CanRedo());
+}
+
+TEST(EditorCommandStack, HistoryLimitReleasesDroppedCommandPayloads) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+    int liveCommands = 0;
+    int destroyedCommands = 0;
+
+    stack.SetHistoryLimit(2);
+    for (int index = 0; index < 2; ++index) {
+        ASSERT_TRUE(stack
+                        .Execute(std::make_unique<TrackedAddCommand>(value, 1, liveCommands,
+                                                                     destroyedCommands),
+                                 ctx)
+                        .IsOk());
+    }
+    EXPECT_EQ(liveCommands, 2);
+    EXPECT_EQ(destroyedCommands, 0);
+
+    ASSERT_TRUE(
+        stack
+            .Execute(std::make_unique<TrackedAddCommand>(value, 1, liveCommands, destroyedCommands),
+                     ctx)
+            .IsOk());
+    EXPECT_EQ(liveCommands, 2);
+    EXPECT_EQ(destroyedCommands, 1);
+
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    ASSERT_TRUE(
+        stack
+            .Execute(std::make_unique<TrackedAddCommand>(value, 1, liveCommands, destroyedCommands),
+                     ctx)
+            .IsOk());
+    // The undone command is gone along with the replaced redo branch.
+    EXPECT_EQ(liveCommands, 2);
+    EXPECT_EQ(destroyedCommands, 2);
+
+    stack.SetHistoryLimit(1);
+    EXPECT_EQ(stack.GetHistoryCount(), 1U);
+    EXPECT_EQ(liveCommands, 1);
+    EXPECT_EQ(destroyedCommands, 3);
+}
+
+TEST(EditorCommandStack, ZeroHistoryLimitDisablesTruncation) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+
+    stack.SetHistoryLimit(0);
+    EXPECT_EQ(stack.GetHistoryLimit(), 0U);
+
+    constexpr int kCommandCount = 300;
+    for (int index = 0; index < kCommandCount; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+
+    EXPECT_EQ(stack.GetHistoryCount(), static_cast<std::size_t>(kCommandCount));
+    EXPECT_EQ(stack.GetUndoCursor(), static_cast<std::size_t>(kCommandCount));
+
+    // Re-applying a cap trims immediately down to the newest entries.
+    stack.SetHistoryLimit(10);
+    EXPECT_EQ(stack.GetHistoryCount(), 10U);
+    EXPECT_EQ(stack.GetUndoCursor(), 10U);
+    EXPECT_TRUE(stack.CanUndo());
+}
+
+TEST(EditorCommandStack, DroppingTheSavedEntryInvalidatesTheSavePoint) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 2), ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    stack.MarkSavePoint();
+    ASSERT_FALSE(stack.IsDirty());
+
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 4), ctx).IsOk());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 8), ctx).IsOk());
+    ASSERT_TRUE(stack.IsDirty());
+
+    stack.SetHistoryLimit(1);
+    EXPECT_EQ(stack.GetHistoryCount(), 1U);
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(value, 5);
+    EXPECT_FALSE(stack.CanUndo());
+    // The saved state was dropped with the oldest entries; reaching the oldest
+    // surviving state must not be reported as returning to it.
+    EXPECT_TRUE(stack.IsDirty());
+}
+
+TEST(EditorCommandStack, HistoryLimitKeepsMergeGestureCancelConsistent) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 601};
+    int value = 0;
+
+    stack.SetHistoryLimit(3);
+    for (int index = 0; index < 3; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 5, 100), ctx, gesture).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 3U);
+
+    ASSERT_TRUE(stack.CancelMergeGesture(gesture, ctx).IsOk());
+    EXPECT_EQ(value, 3);
+    EXPECT_EQ(stack.GetHistoryCount(), 2U);
+
+    // Cancel kept the remaining history revertible even though the gesture
+    // pushed out the oldest entry.
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(value, 1);
+    EXPECT_FALSE(stack.CanUndo());
+}
+
+TEST(EditorCommandStack, HistoryLimitTrimsWhenEmptyMergeGestureRestoresRedoBranch) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 602};
+    int value = 0;
+
+    stack.SetHistoryLimit(2);
+    for (int index = 0; index < 3; ++index) {
+        ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsOk());
+    }
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    ASSERT_EQ(value, 2);
+
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    stack.SetHistoryLimit(1);
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+
+    EXPECT_EQ(stack.GetHistoryCount(), 1U);
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    EXPECT_TRUE(stack.CanRedo());
+    ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    EXPECT_EQ(value, 3);
 }
 
 TEST(EditorCommandStack, MergedCommandKeepsSingleUndoStep) {

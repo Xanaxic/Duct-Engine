@@ -918,8 +918,9 @@ VMA budget stats 形成 heap budget/usage sample，D3D12 allocator 在当前 RF-
 报告 D3D12MA metadata/budget capability 与 residency-risk placement diagnostics。L2 GPU
 runtime 可消费 deterministic fake budget provider 以便无真实 GPU 测试 pressure level，并报告
 descriptor/upload pressure；它不选择要卸载的资产。Render residency 将 pressure 转成
-owner-visible eviction request signal 与 candidates，具体驱逐仍由 Resource/Scene/renderer
-上层策略决定。
+owner-visible eviction request signal 与 candidates，并在记录持有者内实现有界淘汰策略
+（`ApplyMemoryPressure`：帧边界、budget 信号驱动、pin/最短年龄/滞回/批量上限，R15.4a）；
+生产预算接线与 transient budget 接真值属 R15.4b。
 
 RF-10.10 还把未来 GPU residency/memory seams 命名为 public contract：`GpuVirtualAddress`
 和 `DeviceAddressable` usage 必须由 buffer-device-address/GPU virtual-address capability

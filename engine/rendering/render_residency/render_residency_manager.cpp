@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,8 @@ namespace {
 
 constexpr std::size_t kMaterialUniformBytes = 64;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
+constexpr std::uint32_t kWarningEvictionBatchLimit = 1;
+constexpr std::uint32_t kCriticalEvictionBatchLimit = 4;
 constexpr log::Category kLogCategory{"RenderResidency"};
 
 struct MaterialUniforms {
@@ -48,6 +51,23 @@ struct alignas(16) EnvironmentUniforms {
 [[nodiscard]] auto PressureRequestsEviction(rhi::GpuMemoryPressureLevel level) noexcept -> bool {
     return static_cast<std::uint8_t>(level) >=
            static_cast<std::uint8_t>(rhi::GpuMemoryPressureLevel::Warning);
+}
+
+[[nodiscard]] auto EvictionBatchLimit(rhi::GpuMemoryPressureLevel level) noexcept -> std::uint32_t {
+    if (level == rhi::GpuMemoryPressureLevel::Warning) {
+        return kWarningEvictionBatchLimit;
+    }
+    if (static_cast<std::uint8_t>(level) >=
+        static_cast<std::uint8_t>(rhi::GpuMemoryPressureLevel::Critical)) {
+        return kCriticalEvictionBatchLimit;
+    }
+    return 0;
+}
+
+[[nodiscard]] auto EvictionEligible(State state, std::uint64_t lastUseFrame,
+                                    std::uint64_t frameIndex) noexcept -> bool {
+    return state == State::Resident && lastUseFrame < frameIndex &&
+           frameIndex - lastUseFrame >= kMinimumEvictionAgeFrames;
 }
 
 [[nodiscard]] auto ResourceDebugName(const char* prefix, std::uint32_t index) -> std::string {
@@ -788,6 +808,7 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
     }
     auto it = meshes_.find(handle);
     if (it != meshes_.end()) {
+        it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(it->second));
     }
 
@@ -807,6 +828,7 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
     auto buffers = std::move(upload).Unwrap();
     MeshRecord record;
     record.state = transaction == nullptr ? State::Resident : State::Uploading;
+    record.lastUseFrame = frameIndex_;
     record.resourceHandle = handle;
     record.vertexBuffer = buffers.vertexBuffer;
     record.indexBuffer = buffers.indexBuffer;
@@ -912,6 +934,7 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
     const TextureKey key{.resource = handle, .policy = policy};
     auto it = textures_.find(key);
     if (it != textures_.end()) {
+        it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(it->second));
     }
 
@@ -922,7 +945,9 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
             std::move(record).TakeError());
     }
-    auto [emplacedIt, emplaced] = textures_.emplace(key, std::move(record).Unwrap());
+    auto value = std::move(record).Unwrap();
+    value.lastUseFrame = frameIndex_;
+    auto [emplacedIt, emplaced] = textures_.emplace(key, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
         RegisterTransactionEntryActions(*transaction, textures_, key,
@@ -957,6 +982,7 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
     const std::string key{policyKey};
     auto existing = explicitTextures_.find(key);
     if (existing != explicitTextures_.end()) {
+        existing->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(existing->second));
     }
 
@@ -976,6 +1002,7 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
     }
     auto value = std::move(record).Unwrap();
     value.explicitPolicyKey = key;
+    value.lastUseFrame = frameIndex_;
     auto [emplacedIt, emplaced] = explicitTextures_.emplace(key, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
@@ -1153,6 +1180,7 @@ auto Manager::GetOrUploadMaterial(
                     .emissiveTexture = emissiveTexture.handle};
     auto it = materials_.find(key);
     if (it != materials_.end()) {
+        it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
@@ -1164,6 +1192,7 @@ auto Manager::GetOrUploadMaterial(
     }
     auto value = std::move(record).Unwrap();
     value.resourceHandle = handle;
+    value.lastUseFrame = frameIndex_;
     if (transaction != nullptr) {
         value.state = State::Uploading;
     }
@@ -1209,6 +1238,7 @@ auto Manager::CreateExplicitMaterialEntry(
     const std::string key{policyKey};
     auto existing = explicitMaterials_.find(key);
     if (existing != explicitMaterials_.end()) {
+        existing->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(
             std::cref(existing->second));
     }
@@ -1220,6 +1250,7 @@ auto Manager::CreateExplicitMaterialEntry(
             std::move(record).TakeError());
     }
     auto value = std::move(record).Unwrap();
+    value.lastUseFrame = frameIndex_;
     if (transaction != nullptr) {
         value.state = State::Uploading;
     }
@@ -1341,6 +1372,7 @@ auto Manager::GetOrUploadEnvironment(resource::Handle<resource::EnvironmentResou
     }
     auto it = environments_.find(handle);
     if (it != environments_.end()) {
+        it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const EnvironmentRecord>>::Ok(std::cref(it->second));
     }
     auto record = CreateEnvironmentRecord(environment, brdfLut, handle, transaction);
@@ -1349,7 +1381,9 @@ auto Manager::GetOrUploadEnvironment(resource::Handle<resource::EnvironmentResou
         return Result<std::reference_wrapper<const EnvironmentRecord>>::Err(
             std::move(record).TakeError());
     }
-    auto [emplacedIt, emplaced] = environments_.emplace(handle, std::move(record).Unwrap());
+    auto value = std::move(record).Unwrap();
+    value.lastUseFrame = frameIndex_;
+    auto [emplacedIt, emplaced] = environments_.emplace(handle, std::move(value));
     (void)emplaced;
     if (transaction != nullptr) {
         RegisterTransactionEntryActions(*transaction, environments_, handle,
@@ -1489,6 +1523,7 @@ auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* t
             std::move(transactionValidation).TakeError());
     }
     if (inertEnvironmentCreated_) {
+        inertEnvironment_.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const EnvironmentRecord>>::Ok(
             std::cref(inertEnvironment_));
     }
@@ -1499,6 +1534,7 @@ auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* t
             std::move(record).TakeError());
     }
     inertEnvironment_ = std::move(record).Unwrap();
+    inertEnvironment_.lastUseFrame = frameIndex_;
     inertEnvironmentCreated_ = true;
     if (transaction != nullptr) {
         transaction->impl_->commitActions.emplace_back([this]() {
@@ -1713,10 +1749,14 @@ void Manager::Shutdown() noexcept {
 void Manager::RecomputeMetrics() noexcept {
     const std::uint32_t failedRequests = metrics_.failedRequests;
     const std::uint32_t evictionRequests = metrics_.evictionRequests;
+    const std::uint64_t evictionsPerformed = metrics_.evictionsPerformed;
+    const std::uint64_t evictedBytes = metrics_.evictedBytes;
     const std::uint32_t deviceLostInvalidationCount = metrics_.deviceLostInvalidationCount;
     metrics_ = {};
     metrics_.failedRequests = failedRequests;
     metrics_.evictionRequests = evictionRequests;
+    metrics_.evictionsPerformed = evictionsPerformed;
+    metrics_.evictedBytes = evictedBytes;
     metrics_.deviceLostInvalidationCount = deviceLostInvalidationCount;
 
     for (const auto& [key, record] : meshes_) {
@@ -1876,6 +1916,111 @@ auto Manager::CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget) 
         .bytes = metrics_.residentBytes,
     });
     return signal;
+}
+
+auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
+                                  std::uint64_t frameIndex) -> EvictionOutcome {
+    EvictionOutcome outcome;
+    AbandonGenerationIfDeviceLost();
+    if (!DeviceAvailable()) {
+        return outcome;
+    }
+    if (frameIndex > frameIndex_) {
+        frameIndex_ = frameIndex;
+    }
+
+    auto normalizedBudget = snapshot;
+    rhi::FinalizeBudgetSnapshot(normalizedBudget);
+    std::uint32_t remaining = EvictionBatchLimit(normalizedBudget.pressureLevel);
+    if (remaining == 0) {
+        return outcome;
+    }
+
+    auto evictOldest = [&](auto& map, auto destroy, auto&& additionallyEligible) {
+        std::vector<typename std::decay_t<decltype(map)>::iterator> candidates;
+        for (auto it = map.begin(); it != map.end(); ++it) {
+            const auto& record = it->second;
+            if (EvictionEligible(record.state, record.lastUseFrame, frameIndex_) &&
+                additionallyEligible(record)) {
+                candidates.push_back(it);
+            }
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const auto& lhs, const auto& rhs) {
+            return lhs->second.lastUseFrame < rhs->second.lastUseFrame;
+        });
+        for (auto it : candidates) {
+            if (remaining == 0 || !DeviceAvailable()) {
+                break;
+            }
+            outcome.evictedBytes += it->second.residentByteSize;
+            ++outcome.evictionsPerformed;
+            --remaining;
+            (this->*destroy)(it->second);
+            map.erase(it);
+        }
+    };
+
+    // Textures are evicted last, matching the Shutdown dependency chain: materials release their
+    // texture references first, environments release shared BRDF LUT references, and the texture
+    // phase judges eligibility against the materials and environments that survive this tick.
+    // Explicit policy-keyed texture entries (the fallback textures in current product paths) and
+    // the inert environment live outside these cache maps and are hard-pinned.
+    evictOldest(materials_, &Manager::DestroyMaterialRecord,
+                [](const MaterialRecord&) { return true; });
+    evictOldest(explicitMaterials_, &Manager::DestroyMaterialRecord,
+                [](const MaterialRecord&) { return true; });
+    evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
+                [](const EnvironmentRecord& record) { return !record.inert; });
+    evictOldest(meshes_, &Manager::DestroyMeshRecord, [](const MeshRecord&) { return true; });
+
+    std::vector<TextureHandle> referencedTextures;
+    auto collectReferencedTextures = [&referencedTextures](const MaterialRecord& record) {
+        referencedTextures.push_back(record.albedoTexture);
+        referencedTextures.push_back(record.normalTexture);
+        referencedTextures.push_back(record.metallicRoughnessTexture);
+        referencedTextures.push_back(record.emissiveTexture);
+    };
+    for (const auto& [key, record] : materials_) {
+        (void)key;
+        collectReferencedTextures(record);
+    }
+    for (const auto& [key, record] : explicitMaterials_) {
+        (void)key;
+        collectReferencedTextures(record);
+    }
+
+    std::vector<rhi::TextureHandle> sharedBrdfLuts;
+    for (const auto& [key, record] : environments_) {
+        (void)key;
+        if (record.brdfLut.texture.IsValid()) {
+            sharedBrdfLuts.push_back(record.brdfLut.texture);
+        }
+    }
+    if (inertEnvironmentCreated_ && inertEnvironment_.brdfLut.texture.IsValid()) {
+        sharedBrdfLuts.push_back(inertEnvironment_.brdfLut.texture);
+    }
+
+    evictOldest(textures_, &Manager::DestroyTextureRecord, [&](const TextureRecord& record) {
+        if (std::find(referencedTextures.begin(), referencedTextures.end(), record.handle) !=
+            referencedTextures.end()) {
+            return false;
+        }
+        return std::find(sharedBrdfLuts.begin(), sharedBrdfLuts.end(), record.texture) ==
+               sharedBrdfLuts.end();
+    });
+
+    if (outcome.evictionsPerformed > 0) {
+        metrics_.evictionsPerformed += outcome.evictionsPerformed;
+        metrics_.evictedBytes += outcome.evictedBytes;
+        RecomputeMetrics();
+        DUCT_LOG_INFO(kLogCategory,
+                      "render residency evicted %u records (%llu bytes) under memory pressure at "
+                      "frame %llu",
+                      outcome.evictionsPerformed,
+                      static_cast<unsigned long long>(outcome.evictedBytes),
+                      static_cast<unsigned long long>(frameIndex_));
+    }
+    return outcome;
 }
 
 auto Manager::LastShutdownDestroyOrder() const noexcept -> const std::vector<DestroyKind>& {

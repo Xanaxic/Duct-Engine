@@ -37,6 +37,7 @@ using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
 using duct::resource::StaticMeshVertex;
 using duct::resource::TextureResource;
+using duct::rhi::GpuMemoryBudgetSnapshot;
 using duct::rhi::GpuMemoryHeapBudget;
 using duct::rhi::GpuMemoryPressureLevel;
 using duct::tests::rendering::MockDevice;
@@ -138,6 +139,35 @@ struct SlottedFallbackTextures {
         .metallicRoughness = make(Slot::MetallicRoughness, "_mr"),
         .emissive = make(Slot::Emissive, "_emissive"),
     };
+}
+
+[[nodiscard]] auto MakeBudgetSnapshot(GpuMemoryPressureLevel level) -> GpuMemoryBudgetSnapshot {
+    std::uint64_t usageBytes = 500;
+    switch (level) {
+    case GpuMemoryPressureLevel::Warning:
+        usageBytes = 850;
+        break;
+    case GpuMemoryPressureLevel::Critical:
+        usageBytes = 950;
+        break;
+    case GpuMemoryPressureLevel::OutOfBudget:
+        usageBytes = 1000;
+        break;
+    case GpuMemoryPressureLevel::Normal:
+        break;
+    }
+    GpuMemoryBudgetSnapshot budget;
+    budget.sampleSerial = usageBytes;
+    budget.heaps.push_back(GpuMemoryHeapBudget{
+        .domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
+        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
+        .usageBytes = usageBytes,
+        .budgetBytes = 1000,
+        .pressureLevel = GpuMemoryPressureLevel::Normal,
+        .budgetSupported = true,
+        .debugName = "eviction test heap",
+    });
+    return budget;
 }
 
 } // namespace
@@ -766,6 +796,325 @@ TEST(RenderResidencyManager, PressureSignalRequestsEvictionWithoutDestroyingResi
                                })
                   ->state,
               State::Resident);
+}
+
+TEST(RenderResidencyEviction, WarningEvictsOldestUnusedTextureFirst) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    const auto handleA = Handle<TextureResource>{90, 1};
+    const auto handleB = Handle<TextureResource>{91, 1};
+    auto textureA = MakeTexture(2, 2);
+    auto textureB = MakeTexture(1, 1);
+    auto first = harness.manager->GetOrUploadTexture(handleA, textureA, policy);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto firstGpuTexture = first.Unwrap().get().texture;
+    const auto firstBytes = first.Unwrap().get().residentByteSize;
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 100)
+                  .evictionsPerformed,
+              0U);
+    auto second = harness.manager->GetOrUploadTexture(handleB, textureB, policy);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    const auto secondGpuTexture = second.Unwrap().get().texture;
+
+    auto oldest = harness.manager->ApplyMemoryPressure(
+        MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 350);
+    EXPECT_EQ(oldest.evictionsPerformed, 1U);
+    EXPECT_EQ(oldest.evictedBytes, firstBytes);
+    EXPECT_EQ(harness.manager->GetTexture(handleA, policy), nullptr);
+    ASSERT_NE(harness.manager->GetTexture(handleB, policy), nullptr);
+    EXPECT_TRUE(harness.device.GetTextureDestroyed(firstGpuTexture.index));
+    EXPECT_FALSE(harness.device.GetTextureDestroyed(secondGpuTexture.index));
+    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->Metrics().evictedBytes, firstBytes);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 350)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_NE(harness.manager->GetTexture(handleB, policy), nullptr);
+
+    auto younger = harness.manager->ApplyMemoryPressure(
+        MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 400);
+    EXPECT_EQ(younger.evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->GetTexture(handleB, policy), nullptr);
+    EXPECT_TRUE(harness.device.GetTextureDestroyed(secondGpuTexture.index));
+}
+
+TEST(RenderResidencyEviction, RecordsRequestedInTheCurrentFrameAreNotEvicted) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    const auto handle = Handle<TextureResource>{92, 1};
+    auto texture = MakeTexture(2, 2);
+    ASSERT_TRUE(harness.manager->GetOrUploadTexture(handle, texture, policy).IsOk());
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 500)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_TRUE(harness.manager->GetOrUploadTexture(handle, texture, policy).IsOk());
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 500)
+                  .evictionsPerformed,
+              0U);
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 799)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_NE(harness.manager->GetTexture(handle, policy), nullptr);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 800)
+                  .evictionsPerformed,
+              1U);
+    EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
+}
+
+TEST(RenderResidencyEviction, PressureLevelsBoundTheEvictionBatch) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    for (std::uint32_t index = 0; index < 6U; ++index) {
+        auto texture = MakeTexture(1, 1);
+        auto uploaded = harness.manager->GetOrUploadTexture(
+            Handle<TextureResource>{100U + index, 1}, texture, policy);
+        ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+    }
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 6U);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 1000)
+                  .evictionsPerformed,
+              0U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 6U);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 1000)
+                  .evictionsPerformed,
+              1U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 5U);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 1000)
+                  .evictionsPerformed,
+              4U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 1U);
+
+    EXPECT_EQ(
+        harness.manager
+            ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::OutOfBudget), 1000)
+            .evictionsPerformed,
+        1U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 6U);
+    EXPECT_GT(harness.manager->Metrics().evictedBytes, 0U);
+}
+
+TEST(RenderResidencyEviction, PinnedFallbackTexturesAndInertEnvironmentSurviveEviction) {
+    ResidencyHarness harness;
+    auto inert = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
+    ASSERT_TRUE(inert.IsOk()) << inert.GetError().Message();
+    const auto inertBindGroup = inert.Unwrap().get().bindGroup;
+    const auto fallbacks = MakeSlottedFallbackTextures(harness, "eviction_pin");
+    const auto albedoHandle = fallbacks.albedo.handle;
+
+    auto outcome = harness.manager->ApplyMemoryPressure(
+        MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 5000);
+
+    EXPECT_EQ(outcome.evictionsPerformed, 0U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 4U);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+
+    auto inertAgain = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
+    ASSERT_TRUE(inertAgain.IsOk()) << inertAgain.GetError().Message();
+    EXPECT_EQ(inertAgain.Unwrap().get().bindGroup, inertBindGroup);
+    auto albedoAgain = harness.manager->CreateExplicitTextureEntry(
+        MakeTexture(1, 1), "eviction_pin_albedo", duct::resource::MaterialTextureSlot::BaseColor);
+    ASSERT_TRUE(albedoAgain.IsOk()) << albedoAgain.GetError().Message();
+    EXPECT_EQ(albedoAgain.Unwrap().get().handle, albedoHandle);
+}
+
+TEST(RenderResidencyEviction, SharedBrdfLutFollowsEnvironmentLifetime) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy brdfPolicy{
+        .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
+        .colorSpace = duct::resource::MaterialColorSpace::Data,
+    };
+    const auto brdfHandle = Handle<TextureResource>{120, 1};
+    auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);
+    auto brdf = harness.manager->GetOrUploadTexture(brdfHandle, brdfTexture, brdfPolicy);
+    ASSERT_TRUE(brdf.IsOk()) << brdf.GetError().Message();
+    const auto brdfGpuTexture = brdf.Unwrap().get().texture;
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 200)
+                  .evictionsPerformed,
+              0U);
+    const auto environmentHandle = Handle<EnvironmentResource>{121, 1};
+    auto environment = MakeEnvironment();
+    auto environmentEntry = harness.manager->GetOrUploadEnvironment(environmentHandle, environment,
+                                                                    brdf.Unwrap().get());
+    ASSERT_TRUE(environmentEntry.IsOk()) << environmentEntry.GetError().Message();
+
+    // The shared BRDF LUT is older than the minimum age, but the live environment pins it.
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 400)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_NE(harness.manager->GetTexture(brdfHandle, brdfPolicy), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+
+    // The environment reaches the minimum age first and consumes the batch; the BRDF LUT is only
+    // evicted once it is unreferenced and a later tick has budget.
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 500)
+                  .evictionsPerformed,
+              1U);
+    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
+    ASSERT_NE(harness.manager->GetTexture(brdfHandle, brdfPolicy), nullptr);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 500)
+                  .evictionsPerformed,
+              1U);
+    EXPECT_EQ(harness.manager->GetTexture(brdfHandle, brdfPolicy), nullptr);
+    EXPECT_TRUE(harness.device.GetTextureDestroyed(brdfGpuTexture.index));
+}
+
+TEST(RenderResidencyEviction, MaterialEvictionCascadesToItsTexturesOnly) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy albedoPolicy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    const auto fallbacks = MakeSlottedFallbackTextures(harness, "cascade_fallback");
+    const auto oldTextureHandle = Handle<TextureResource>{130, 1};
+    const auto liveTextureHandle = Handle<TextureResource>{131, 1};
+    auto oldTexture = MakeTexture(1, 1);
+    auto liveTexture = MakeTexture(1, 1);
+    auto oldAlbedo =
+        harness.manager->GetOrUploadTexture(oldTextureHandle, oldTexture, albedoPolicy);
+    ASSERT_TRUE(oldAlbedo.IsOk()) << oldAlbedo.GetError().Message();
+    auto liveAlbedo =
+        harness.manager->GetOrUploadTexture(liveTextureHandle, liveTexture, albedoPolicy);
+    ASSERT_TRUE(liveAlbedo.IsOk()) << liveAlbedo.GetError().Message();
+    MaterialResource material = duct::render_assets::material::MakeStandardPBRFallbackMaterial();
+    const auto oldMaterialHandle = Handle<MaterialResource>{132, 1};
+    const auto liveMaterialHandle = Handle<MaterialResource>{133, 1};
+    auto oldMaterial = harness.manager->GetOrUploadMaterial(
+        oldMaterialHandle, material, oldAlbedo.Unwrap().get(), fallbacks.normal,
+        fallbacks.metallicRoughness, fallbacks.emissive);
+    ASSERT_TRUE(oldMaterial.IsOk()) << oldMaterial.GetError().Message();
+    auto liveMaterial = harness.manager->GetOrUploadMaterial(
+        liveMaterialHandle, material, liveAlbedo.Unwrap().get(), fallbacks.normal,
+        fallbacks.metallicRoughness, fallbacks.emissive);
+    ASSERT_TRUE(liveMaterial.IsOk()) << liveMaterial.GetError().Message();
+    const auto liveBindGroup = liveMaterial.Unwrap().get().bindGroup;
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 250)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_TRUE(
+        harness.manager->GetOrUploadTexture(liveTextureHandle, liveTexture, albedoPolicy).IsOk());
+    ASSERT_TRUE(harness.manager
+                    ->GetOrUploadMaterial(liveMaterialHandle, material, liveAlbedo.Unwrap().get(),
+                                          fallbacks.normal, fallbacks.metallicRoughness,
+                                          fallbacks.emissive)
+                    .IsOk());
+
+    auto outcome = harness.manager->ApplyMemoryPressure(
+        MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 500);
+
+    // The stale material releases its texture in the same tick; the texture still referenced by
+    // the live material is not evicted even though a younger record was requested later.
+    EXPECT_EQ(outcome.evictionsPerformed, 2U);
+    EXPECT_EQ(harness.manager->GetTexture(oldTextureHandle, albedoPolicy), nullptr);
+    ASSERT_NE(harness.manager->GetTexture(liveTextureHandle, albedoPolicy), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().residentMaterialCount, 1U);
+    auto liveAgain = harness.manager->GetOrUploadMaterial(
+        liveMaterialHandle, material, liveAlbedo.Unwrap().get(), fallbacks.normal,
+        fallbacks.metallicRoughness, fallbacks.emissive);
+    ASSERT_TRUE(liveAgain.IsOk()) << liveAgain.GetError().Message();
+    EXPECT_EQ(liveAgain.Unwrap().get().bindGroup, liveBindGroup);
+}
+
+TEST(RenderResidencyEviction, EvictedTextureCanBeRequestedAgainWithoutImmediateReEviction) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    const auto handle = Handle<TextureResource>{140, 1};
+    auto texture = MakeTexture(2, 2);
+    ASSERT_TRUE(harness.manager->GetOrUploadTexture(handle, texture, policy).IsOk());
+    const auto textureCreates = harness.device.GetTextureCreateCount();
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 300)
+                  .evictionsPerformed,
+              1U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
+
+    auto refetched = harness.manager->GetOrUploadTexture(handle, texture, policy);
+    ASSERT_TRUE(refetched.IsOk()) << refetched.GetError().Message();
+    EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 1U);
+    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 1U);
+
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 300)
+                  .evictionsPerformed,
+              0U);
+    EXPECT_EQ(harness.manager
+                  ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 599)
+                  .evictionsPerformed,
+              0U);
+    ASSERT_NE(harness.manager->GetTexture(handle, policy), nullptr);
+}
+
+TEST(RenderResidencyEviction, DeviceLostSkipsEvictionWithoutDestroyingRecords) {
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    const auto handle = Handle<TextureResource>{150, 1};
+    auto texture = MakeTexture(2, 2);
+    auto uploaded = harness.manager->GetOrUploadTexture(handle, texture, policy);
+    ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+    const auto gpuTexture = uploaded.Unwrap().get().texture;
+    const auto gpuSampler = uploaded.Unwrap().get().sampler;
+    const auto progressBefore = harness.device.GetLastSubmittedGpuProgress();
+
+    harness.device.NotifyDeviceLost();
+    harness.device.SetFailNextCompletedToken(true);
+    auto outcome = harness.manager->ApplyMemoryPressure(
+        MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 5000);
+
+    EXPECT_EQ(outcome.evictionsPerformed, 0U);
+    EXPECT_EQ(outcome.evictedBytes, 0U);
+    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 0U);
+    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    ASSERT_NE(harness.manager->GetTexture(handle, policy), nullptr);
+    EXPECT_EQ(harness.manager->GetTexture(handle, policy)->state, State::DeviceLost);
+    EXPECT_FALSE(harness.device.GetTextureDestroyed(gpuTexture.index));
+    EXPECT_FALSE(harness.device.GetSamplerDestroyed(gpuSampler.index));
+    EXPECT_EQ(harness.device.GetLastSubmittedGpuProgress(), progressBefore);
+    auto probe = harness.device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics,
+                                                              "lost-eviction probe");
+    ASSERT_TRUE(probe.IsErr());
 }
 
 TEST(RenderResidencyFutureSeams, AccelerationStructureRecordsCarryScratchAndCompactionMetadata) {

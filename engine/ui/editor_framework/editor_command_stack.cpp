@@ -50,6 +50,7 @@ auto CommandStack::CommitMergeGesture(CommandMergeKey mergeKey) -> Result<void> 
         savePoint_ = activeMergeGesture_->originalSavePoint;
     }
     activeMergeGesture_.reset();
+    TrimToHistoryLimit();
     return Result<void>::Ok();
 }
 
@@ -132,6 +133,7 @@ auto CommandStack::Execute(std::unique_ptr<ICommand> command, ICommandContext& c
 
     commands_.push_back(Entry{.command = std::move(command), .mergeKey = mergeKey});
     ++cursor_;
+    TrimToHistoryLimit();
     return Result<void>::Ok();
 }
 
@@ -201,6 +203,53 @@ auto CommandStack::GetRedoCount() const noexcept -> std::size_t {
 
 auto CommandStack::GetMergeDisplacedRedoCount() const noexcept -> std::size_t {
     return activeMergeGesture_.has_value() ? activeMergeGesture_->displacedRedo.size() : 0;
+}
+
+void CommandStack::SetHistoryLimit(std::size_t limit) {
+    historyLimit_ = limit;
+    TrimToHistoryLimit();
+}
+
+auto CommandStack::GetHistoryLimit() const noexcept -> std::size_t {
+    return historyLimit_;
+}
+
+void CommandStack::TrimToHistoryLimit() {
+    if (historyLimit_ == 0 || commands_.size() <= historyLimit_) {
+        return;
+    }
+
+    std::size_t dropCount = commands_.size() - historyLimit_;
+    const std::size_t droppable =
+        activeMergeGesture_.has_value() ? activeMergeGesture_->startCursor : cursor_;
+    if (dropCount > droppable) {
+        dropCount = droppable;
+    }
+    if (dropCount == 0) {
+        return;
+    }
+
+    commands_.erase(commands_.begin(), commands_.begin() + static_cast<std::ptrdiff_t>(dropCount));
+    cursor_ -= dropCount;
+    if (savePoint_.has_value()) {
+        // A save point inside the dropped prefix is unreachable; shifting it
+        // would report a dirty document as clean at the oldest surviving state.
+        if (*savePoint_ < dropCount) {
+            savePoint_.reset();
+        } else {
+            *savePoint_ -= dropCount;
+        }
+    }
+    if (activeMergeGesture_.has_value()) {
+        activeMergeGesture_->startCursor -= dropCount;
+        if (activeMergeGesture_->originalSavePoint.has_value()) {
+            if (*activeMergeGesture_->originalSavePoint < dropCount) {
+                activeMergeGesture_->originalSavePoint.reset();
+            } else {
+                *activeMergeGesture_->originalSavePoint -= dropCount;
+            }
+        }
+    }
 }
 
 } // namespace duct::editor_framework

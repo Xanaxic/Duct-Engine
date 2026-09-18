@@ -21,6 +21,16 @@ struct CommandMergeKey {
 
 class CommandStack {
   public:
+    // Undo retention is capped by a step count, not bytes: ICommand exposes no
+    // deep-size hook by design, and each entry owns its whole payload, so
+    // dropping an entry releases its memory. The cap bounds the number of
+    // entries kept in the stack (applied entries plus the in-stack redo
+    // branch; an active merge gesture parks its redo branch outside the
+    // stack). Once the cap is exceeded, the oldest applied entries are
+    // discarded and their states are no longer undoable. A limit of 0 disables
+    // the cap.
+    static constexpr std::size_t kDefaultHistoryLimit = 256;
+
     // A merge gesture is an explicit edit boundary for continuously updated
     // controls. Update commands carrying the same key merge into one undo item.
     // Cancel reverts applied merge commands on the success path and restores
@@ -59,6 +69,15 @@ class CommandStack {
     /// Redo entries parked by an active merge gesture; zero when none is active.
     [[nodiscard]] auto GetMergeDisplacedRedoCount() const noexcept -> std::size_t;
 
+    /// Caps the retained history and immediately discards the oldest applied
+    /// entries beyond the new cap. The cap is also enforced when history grows
+    /// (Execute, CommitMergeGesture). An active merge gesture may keep its own
+    /// entries above the cap because CancelMergeGesture must still be able to
+    /// revert them; later executions discard them once the gesture ends. 0
+    /// disables the cap.
+    void SetHistoryLimit(std::size_t limit);
+    [[nodiscard]] auto GetHistoryLimit() const noexcept -> std::size_t;
+
   private:
     struct Entry {
         std::unique_ptr<ICommand> command{};
@@ -72,8 +91,16 @@ class CommandStack {
         std::vector<Entry> displacedRedo{};
     };
 
+    // Discards the oldest applied entries while commands_.size() exceeds
+    // historyLimit_. Redo entries (past cursor_) and entries owned by an active
+    // merge gesture (past startCursor) are never dropped, so redo and
+    // CancelMergeGesture keep operating on the same states; cursor_ and
+    // savePoint_ are shifted to match what remains.
+    void TrimToHistoryLimit();
+
     std::vector<Entry> commands_{};
     std::size_t cursor_ = 0;
+    std::size_t historyLimit_ = kDefaultHistoryLimit;
     std::optional<std::size_t> savePoint_ = std::size_t{0};
     std::optional<ActiveMergeGesture> activeMergeGesture_{};
 };

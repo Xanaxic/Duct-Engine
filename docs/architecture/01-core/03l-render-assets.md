@@ -99,10 +99,18 @@ handles remain outside the persistent render asset contract.
   profile/block layout metadata, streaming mip range, virtual/tiled residency handles, and sparse
   binding shape. They do not execute ray tracing, choose streaming policy, perform live sparse
   binding, or relocate backing blocks.
-- `render_residency::Manager::Metrics()` exposes typed residency counters and resident bytes.
+- `render_residency::Manager::Metrics()` exposes typed residency counters and resident bytes,
+  including `evictionsPerformed` / `evictedBytes`.
 - `render_residency::Manager::CapturePressureSignal()` consumes a normalized GPU budget snapshot and
   exposes pressure level, diagnostics, eviction-request status, and owner-visible residency
-  candidates. It does not decide which asset to evict and does not destroy records.
+  candidates; the signal itself neither selects eviction victims nor destroys records (that is the
+  `ApplyMemoryPressure` pass).
+- `render_residency::Manager::ApplyMemoryPressure(snapshot, frameIndex)` is the owner-thread,
+  frame-boundary bounded eviction pass: budget-signal-driven LRU over its records with hard pins
+  (fallback/explicit textures, inert environment, shared BRDF LUTs, textures still referenced by
+  live materials), minimum eviction age, Warning/Critical batch caps, and Material→Texture
+  cascade; destruction uses the existing completed-token retirement path. Production budget wiring
+  and transient budget truth are R15.4b.
 - `render_residency::ToString()` maps typed residency states to stable diagnostic names.
 
 ## 设计决策
@@ -114,5 +122,5 @@ handles remain outside the persistent render asset contract.
 | Geometry compatibility is not upload policy | `.ductmesh` stream/index/submesh/LOD validation belongs to `duct_resource`; selected backend support/rejection belongs here; render residency only uploads validated geometry and records the resulting typed buffer residency. |
 | No backend handles in render assets | Render assets are stable CPU/cook contracts. RHI handles, descriptor slots, and residency records are runtime state owned by RF-10 systems. |
 | Residency is a separate runtime target | Runtime residency can depend on GPU runtime/upload/resource/render-assets without pulling those dependencies into persistent render asset schemas. |
-| Pressure signals are not policy | Render residency may report resident candidates and bytes under pressure, but asset streaming, visibility, and eviction policy remain upper-layer decisions. |
+| Pressure signals are not policy | Render residency may report resident candidates and bytes under pressure; eviction of its own records is a bounded record-holder policy (`ApplyMemoryPressure`: LRU/pin/min-age/hysteresis/batch cap), while asset streaming, visibility, and load ownership remain upper-layer decisions. |
 | Future seams are observable contracts | Unsupported acceleration structures, DeviceAddressable GPU virtual addresses, sparse/tiled binding, compression, and defrag relocation must be visible through setup diagnostics; render residency records name the future shape without adding fallback resources or pipeline-private policy. |
