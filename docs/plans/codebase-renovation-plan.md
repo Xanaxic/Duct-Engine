@@ -1313,6 +1313,7 @@ A6 改名交互 | 已提交 `72cb7a45`、待用户人工复验 | 文件夹与资
 实现：surface 模型 `editingItemId/Name/Focus`、intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`、capability `beginRename/completeRename`；内容区网格卡片、网格子行、列表行与侧栏树共用 `DrawRenameField`（同一编辑只有一处原生输入框，其他呈现镜像 draft，不改延迟）。product 拆为 `editor_asset_browser_name_edit.*`（CreatedFolder/Folder/Asset 三态，begin/commit/poll 唯一 owner；文件夹走 `RenameFolder`，资产复用 `ProjectAssets::Move` 且提交自动保留原扩展名，提交后按 receipt/catalog 轮询收会话，导航离开取消未提交的资产编辑）与 `editor_asset_browser_path_form.*`（路径表单只保留 Move/Trash/Restore，Rename 分支与预填删除）；子资产（材质/贴图子行）拒绝独立改名，避免误改父源文件。F2 改为选择敏感 `duct.action.edit.rename`（label "Rename"，文件夹或资产按选中项分派），`duct.action.folder.rename` 移除。
 验证：目标批 15/15 构建；定向 ctest 281/281；全量 CTest（no-benchmark，`-j 4`）4333/4333；clang-format 22.1.4 全绿（唯一命中为基线既有 `tools/asset_importer/project_asset_import.cpp`，登记 C40）。未跑 GPU 树（不触渲染）。
 缺口：人工复验未做（A6）；用户所说"还有一个地方"入口待点名后逐入口复核。
+复核修正（`646a84dc`，2026-09-19）：删除路径表单残留的 "Name" 死文案与 `AssetBrowserCompositionAction.action` 的 Rename 默认值；资产改名键入与原名同后缀（不分大小写）时不再生成双扩展名，并加回归（第三次改名为 `rig.ductscene`，断言无 `rig.ductscene.ductscene`）；`ActionHandler::Folder` → `Panel`（现在同时服务资产 F2，名字不再滞后）。复核确认无 P1/P2；F2 按 selection 模型（只导航时改当前文件夹）保留现行为交人工手感；QueuePaneAction 入口无直测记 C41（ProductSurface 无夹具，不为此单建）。复核后全量 CTest（no-benchmark，`-j 4`）4333/4333、clang-format 全绿（除 C40 基线文件）。
 ```
 
 <a id="r15-4"></a>
@@ -1890,7 +1891,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
 | A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
 | A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
-| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`。自动验证：全量 4333/4333。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名 |
+| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel（不再叫 Folder）。自动验证：全量 4333/4333。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名，以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为，专门按一次）。F2 产品入口 QueuePaneAction 无直测（C41） |
 
 **B. 测试覆盖欠账（已知边界，有环境/必要时补）**
 
@@ -1949,6 +1950,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C38 | 采样环形满 600 条时在 owner 线程同步 write+flush（约 5 分钟一次）；成功也可能卡一帧，失败丢样本 | R15.4a 审查 | R15.4b/后续评估异步写出或更小批次；当前 1 Hz 下影响有限，不改采样开关语义 |
 | C39 | forward GPU 集成测试已有约 4 处重复的 ~90 行 context/scene 装配，且无可参数化 deterministic pressure 的共享夹具，B9 新用例再次复制 | B9 用例编写 | 后续把 forward 场景 setup（含 pressure 注入）移入 `tests/shared/rendering/`；当前不阻塞门禁 |
 | C40 | `tools/asset_importer/project_asset_import.cpp` 在 `de38b85f` 基线即不满足 pinned clang-format（全仓 `check_clang_format` 会红；文件未被改名任务触碰） | A6 实现（格式检查暴露） | 待定：随某次相关改动顺带格式化，或记豁免；当前不宣称全仓格式门禁全绿 |
+| C41 | F2/产品入口 `ProductSurface::QueuePaneAction` 无直测（ProductSurface 尚无测试夹具）；改名链路由 dispatcher / BeginRename / 表面 Escape + 人工门覆盖 | A6 复核 | 后续若建 ProductSurface 夹具再补；当前靠人工复验与已有子层测试 |
 | B9 | 统一收尾 GPU/真机门（用户决定 2026-09-18 挂到最后一起跑） | R15.4b/B5/B7 | **GPU 部分已完成（2026-09-19）**：GPU 树重建 557 步（5:39）；`duct_test_forward_transparency`+`duct_test_d3d12_forward_pipeline`+`duct_test_editor_render_path_startup_failure_gpu` 真机 **15/15**（含 `WarningPressureEvictsAgedResidencyAndKeepsPins`/`NormalPressureKeepsAgedResidencyResident` 与 B5 套件）；每日树全量 CTest **4328/4328**（C8 修复后）；WSL LSan 7/7 全绿。**B7 人工项仍待用户**：高 DPI 跨屏、真实对话框关窗、拖出松手、IME；B6 真机 lost 注入仍缺 |
 
 **D. 已裁定保留（备查，无需动作）**
