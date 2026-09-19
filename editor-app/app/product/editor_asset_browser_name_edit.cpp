@@ -7,6 +7,7 @@
 #include "tools/asset_database/asset_database.h"
 
 #include <algorithm>
+#include <cctype>
 #include <ranges>
 #include <string>
 
@@ -160,7 +161,19 @@ namespace {
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(auto extension, io::PathToUtf8(relative.extension()));
-    DUCT_TRY_ASSIGN(auto filename, io::PathFromUtf8(edit.draft + std::string(extension)));
+    std::string filenameText = edit.draft;
+    if (!extension.empty() && filenameText.size() >= extension.size()) {
+        const auto tail =
+            std::string_view(filenameText).substr(filenameText.size() - extension.size());
+        const bool sameSuffix = std::ranges::equal(tail, extension, [](char left, char right) {
+            return std::tolower(static_cast<unsigned char>(left)) ==
+                   std::tolower(static_cast<unsigned char>(right));
+        });
+        if (sameSuffix) {
+            filenameText.resize(filenameText.size() - extension.size());
+        }
+    }
+    DUCT_TRY_ASSIGN(auto filename, io::PathFromUtf8(filenameText + std::string(extension)));
     auto renamed = assets.Move(assetId, relative.parent_path() / filename);
     if (renamed.IsErr()) {
         feedback = FormatError(renamed.GetError());

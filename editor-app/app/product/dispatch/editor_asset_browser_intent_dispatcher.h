@@ -29,7 +29,7 @@ enum class AssetBrowserCompositionKind : std::uint8_t {
 
 struct AssetBrowserCompositionAction {
     AssetBrowserCompositionKind kind = AssetBrowserCompositionKind::CreateFolder;
-    asset_browser::Action action = asset_browser::Action::Rename;
+    asset_browser::Action action = asset_browser::Action::Move;
     std::string stableId{};
     std::string name{};
 };

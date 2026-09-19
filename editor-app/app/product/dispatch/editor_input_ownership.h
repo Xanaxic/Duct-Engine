@@ -12,7 +12,7 @@
 
 namespace duct::editor {
 
-enum class ActionHandler { Command, Cancel, Folder };
+enum class ActionHandler { Command, Cancel, Panel };
 [[nodiscard]] auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler;
 
 struct ViewportFocus {

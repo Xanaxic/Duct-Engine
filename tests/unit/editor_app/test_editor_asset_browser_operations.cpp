@@ -754,6 +754,23 @@ TEST(EditorAssetBrowserOperations, AssetRenameCommitsAndPollsToCatalog) {
     EXPECT_TRUE(after.clearEdit);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes" / "hub.ductscene"));
     EXPECT_FALSE(std::filesystem::exists(scenePath));
+
+    std::optional<AssetBrowserNameEdit> typedSuffix = AssetBrowserNameEdit{
+        .itemId = pivot->stableId,
+        .previousName = "hub",
+        .draft = "rig.ductscene",
+        .kind = AssetBrowserNameEditKind::Asset,
+    };
+    ASSERT_TRUE(CommitRename(typedSuffix, assets, feedback).IsOk()) << feedback;
+    ASSERT_TRUE(typedSuffix.has_value());
+    pump();
+    auto typedPoll = PollNameEditAfterWrite(*typedSuffix, assets.Snapshot().get(),
+                                            assets.OperationReceipt(), assets.Diagnostic());
+    ASSERT_TRUE(typedPoll.IsOk()) << typedPoll.GetError().Message();
+    EXPECT_TRUE(typedPoll.Unwrap().clearEdit);
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes" / "rig.ductscene"));
+    EXPECT_FALSE(
+        std::filesystem::exists(project.contentRoot / "Meshes" / "rig.ductscene.ductscene"));
     assets.Close();
     ASSERT_TRUE(jobs.Shutdown().IsOk());
 }

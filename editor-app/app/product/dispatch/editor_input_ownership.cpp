@@ -10,7 +10,7 @@ auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
         return ActionHandler::Cancel;
     if (action == "duct.action.folder.create" || action == "duct.action.edit.rename" ||
         action == "duct.action.folder.open" || action == "duct.action.folder.parent")
-        return ActionHandler::Folder;
+        return ActionHandler::Panel;
     return ActionHandler::Command;
 }
 

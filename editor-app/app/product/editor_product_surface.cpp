@@ -708,9 +708,7 @@ struct AssetPathFormResult {
     } else {
         DUCT_TRY(canvas.AddText(
             typography.body, {origin.x + 20.0F * unit, origin.y + 68.0F * unit}, palette.text,
-            form.action == asset_browser::Action::Move ? "Destination path relative to Content"
-            : confirmation                             ? std::string_view{form.value}
-                                                       : std::string_view{"Name"}));
+            confirmation ? std::string_view{form.value} : "Destination path relative to Content"));
         DUCT_TRY(dgui::SetCursorScreenPosition(frame.Context(),
                                                {origin.x + 20.0F * unit, origin.y + 96.0F * unit}));
         if (!busy && !confirmation) {

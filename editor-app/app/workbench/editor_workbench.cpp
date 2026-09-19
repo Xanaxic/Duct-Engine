@@ -356,8 +356,8 @@ struct Workbench::Impl {
         DUCT_TRY_ASSIGN(const auto action, domainSession.Actions().Get(routed.action));
         const auto* pane = routed.target ? std::get_if<PaneStableKey>(&*routed.target) : nullptr;
         const auto handler = ResolveActionHandler(action.stableName);
-        if (handler == ActionHandler::Folder || (action.stableName == "duct.action.edit.delete" &&
-                                                 pane && *pane == paneKeys.assetBrowser)) {
+        if (handler == ActionHandler::Panel || (action.stableName == "duct.action.edit.delete" &&
+                                                pane && *pane == paneKeys.assetBrowser)) {
             if (pane)
                 DUCT_TRY(productSurface->QueuePaneAction(*pane, action.stableName, domainSession));
             return Result<void>::Ok();
