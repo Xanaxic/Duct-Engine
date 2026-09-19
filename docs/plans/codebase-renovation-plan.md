@@ -1878,11 +1878,12 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 | # | 事项 | 来源 | 现状 |
 |---|---|---|---|
-| A1 | 门 A：追一条 Asset Browser 文件夹重命名（正常与失败） | R01/R02.4、§5.5 门 A | 自动测试绿；人工未做 |
+| A1 | 门 A：追一条 Asset Browser 文件夹重命名（正常与失败） | R01/R02.4、§5.5 门 A | 自动测试绿；人工检查 2026-09-19 发现改名交互问题（见 A6），修毕后复验 |
 | A2 | 人工视觉：PM 布局试点（spec 明确只由用户签） | R05.1 spec §7 | 自动测试 208/208；视觉未签 |
 | A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
 | A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
 | A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
+| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联） | 现状：**资产改名走弹窗路径表单**（`Action::Rename → OpenAssetPathForm`，`editor_asset_browser_intent_dispatcher.cpp:336-342`），用户要求改为内联、不要弹窗；文件夹内联改名已实现（`DrawFolderRenameField`，侧栏 `:731` 与内容区网格/列表 `:1219/:1243`，入口 `:712/:1175`），但用户实测"只有侧栏可改、还有一个地方存在弹窗问题"未定位。待逐入口复核 + 用户内部/弹窗取舍裁定后实施 |
 
 **B. 测试覆盖欠账（已知边界，有环境/必要时补）**
 
@@ -1893,7 +1894,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | B3 | 循环级集成 | R06.3 | 无 game_loop 级集成测试（最小化+浮窗、不忙循环仅间接覆盖） |
 | B4 | 编辑器级真实 FS 注入 | R07.3 | 锁/权限注入会连带阻塞 Commit 内联恢复；当前用既有 observe 接缝；WriteSession 四阶段已参数化覆盖 |
 | B5 | R10 波次 A 的 GPU 门禁 | R10.1/R10.4 | 已闭环：GPU 树按 C3 `--fresh` 恢复并全量建成（546/546）；`duct_test_editor_render_path_startup_failure_gpu` 真机 5/5（RTX 2060 / Vulkan validation，夹具补 `CrossWindowDrag` 路由 `7f71a27f`）；人工画面比较已做（2026-09-16 用户检查编辑器运行，未报告画面问题；唯一输出为已知无害 Platform WARN，见 D） |
-| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | Mock/可控 DeviceLost 现覆盖路径关闭、owner Shutdown，以及 Open-transaction Abort/析构/Submit 中途失败回滚。真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证 |
+| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | Mock/可控 DeviceLost 现覆盖路径关闭、owner Shutdown，以及 Open-transaction Abort/析构/Submit 中途失败回滚。真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证；**待用户决定是否投入注入接缝** |
 | B7 | R12 真机/人工门 | R12.1/12.2/12.3 | 真实 DPI 跨屏（aux resize/字体/布局重建属既有未来项）、真实窗口拖出/跨窗释放、IME 组合、真实原生对话框成功/取消/关窗 pending/OS 退出、aux 原生创建失败不可注入（以预算/target 失败代理）；自动层不代替这些 |
 | B8 | CI hosted 执行证据不可得 | R16.3 | 仓库内无任何 workflow 运行日志/结论；CI 契约由 workflow 契约测试与本地等价命令验证，人工触发后的 run URL/结论需单独记录 |
 
@@ -1901,7 +1902,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 | # | 事项 | 来源 | 处置建议 |
 |---|---|---|---|
-| C1 | UI 边界 checker 不是 CI 独立步骤（随 `pytest tools/tests`）；全仓尚有 83 条既有其它规则命中 | R00.3 | 归 R16；处理前不宣称全仓 UI 无违规 |
+| C1 | UI 边界 checker 不是 CI 独立步骤（随 `pytest tools/tests`）；全仓尚有 41 条既有其它规则命中（2026-09-18 实测，原记 83 条） | R00.3 | 归 R16；处理前不宣称全仓 UI 无违规；**待用户决定现在清理还是继续记欠账** |
 | C2 | Windows ASan 无 LSan；Linux/WSL LSan 已可用（R08.4 首扫验证）。首扫第一方无泄漏，44 项失败全部为第三方 SDL3 X11 全局泄漏（`SDL_VIDEODRIVER=dummy` 对照为 0） | R08.4 武器 | 已裁定（2026-09-14）：WSL 泄漏门禁走 headless（`SDL_VIDEODRIVER=dummy`），不给 SDL X11 加 suppression；接线随 M6。Windows ASan 无 LSan 保持登记 |
 | C4 | Linux 手动门禁自 09-13 起未跑，R03/R05 引入 2 处 clang/gcc-only 编译回归（nested NSDMI 默认实参、missing-field-initializers）直到 R08.4 WSL 才扫出 | R08.4 武器 | 已修（重载 / `= std::nullopt`）；已裁定：提交后把 Linux build 纳入例行门禁，不靠有人想起去跑，接线随 R16/M6 |
 | C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 已关闭（R16.3）：删除 `tools/migrate_result.py` 与 46 例测试（迁移完成、无消费者），hosted preflight 红项消除；WSL unit/integration 分项汇报仍登记后续 |
