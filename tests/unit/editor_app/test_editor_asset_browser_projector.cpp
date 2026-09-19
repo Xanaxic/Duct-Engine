@@ -418,10 +418,9 @@ TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
     EXPECT_TRUE(capabilities.refresh);
     EXPECT_TRUE(capabilities.importAssets);
     EXPECT_TRUE(capabilities.createFolder);
-    EXPECT_TRUE(capabilities.beginFolderRename);
-    EXPECT_FALSE(capabilities.completeFolderRename);
+    EXPECT_TRUE(capabilities.beginRename);
+    EXPECT_FALSE(capabilities.completeRename);
     EXPECT_FALSE(capabilities.reimport);
-    EXPECT_FALSE(capabilities.renameAssets);
     EXPECT_FALSE(capabilities.moveAssets);
     EXPECT_FALSE(capabilities.trashAssets);
     EXPECT_FALSE(capabilities.restoreAssets);
@@ -460,10 +459,9 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
     EXPECT_TRUE(capabilities.refresh);
     EXPECT_FALSE(capabilities.importAssets);
     EXPECT_FALSE(capabilities.createFolder);
-    EXPECT_FALSE(capabilities.beginFolderRename);
-    EXPECT_FALSE(capabilities.completeFolderRename);
+    EXPECT_FALSE(capabilities.beginRename);
+    EXPECT_FALSE(capabilities.completeRename);
     EXPECT_FALSE(capabilities.reimport);
-    EXPECT_FALSE(capabilities.renameAssets);
     EXPECT_FALSE(capabilities.moveAssets);
     EXPECT_FALSE(capabilities.trashAssets);
     EXPECT_TRUE(capabilities.restoreAssets);
@@ -488,23 +486,21 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     const auto idle = OverlayIdle(selected.Unwrap());
     EXPECT_TRUE(idle.reimport);
-    EXPECT_TRUE(idle.renameAssets);
     EXPECT_TRUE(idle.moveAssets);
     EXPECT_TRUE(idle.trashAssets);
     EXPECT_TRUE(idle.importAssets);
     EXPECT_TRUE(idle.createFolder);
-    EXPECT_TRUE(idle.beginFolderRename);
-    EXPECT_FALSE(idle.completeFolderRename);
+    EXPECT_TRUE(idle.beginRename);
+    EXPECT_FALSE(idle.completeRename);
     EXPECT_FALSE(idle.restoreAssets);
     const auto scanning = OverlayAssetBrowserSessionCapabilities(selected.Unwrap().Capabilities(),
                                                                  false, false, false);
     EXPECT_FALSE(scanning.refresh);
     EXPECT_FALSE(scanning.importAssets);
     EXPECT_FALSE(scanning.createFolder);
-    EXPECT_FALSE(scanning.beginFolderRename);
-    EXPECT_FALSE(scanning.completeFolderRename);
+    EXPECT_FALSE(scanning.beginRename);
+    EXPECT_FALSE(scanning.completeRename);
     EXPECT_FALSE(scanning.reimport);
-    EXPECT_FALSE(scanning.renameAssets);
     EXPECT_FALSE(scanning.moveAssets);
     EXPECT_FALSE(scanning.trashAssets);
     EXPECT_FALSE(scanning.restoreAssets);
@@ -538,7 +534,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
     auto selectedScene = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(selectedScene.IsOk()) << selectedScene.GetError().Message();
     const auto sceneCaps = OverlayIdle(selectedScene.Unwrap());
-    EXPECT_TRUE(sceneCaps.renameAssets);
+    EXPECT_TRUE(sceneCaps.beginRename);
     EXPECT_TRUE(sceneCaps.moveAssets);
     EXPECT_TRUE(sceneCaps.trashAssets);
     EXPECT_FALSE(sceneCaps.reimport);
@@ -552,7 +548,7 @@ TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCa
     EXPECT_TRUE(OverlayIdle(selectedGltf.Unwrap()).reimport);
 }
 
-TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolder) {
+TEST(EditorAssetBrowserProjector, ActiveRenameOpensCommitAndClosesNewFolder) {
     auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     AssetBrowserProductState state;
@@ -561,13 +557,13 @@ TEST(EditorAssetBrowserProjector, ActiveFolderRenameOpensCommitAndClosesNewFolde
     const auto editing =
         OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(), true, true, true);
     EXPECT_FALSE(editing.createFolder);
-    EXPECT_FALSE(editing.beginFolderRename);
-    EXPECT_TRUE(editing.completeFolderRename);
+    EXPECT_FALSE(editing.beginRename);
+    EXPECT_TRUE(editing.completeRename);
     const auto busy =
         OverlayAssetBrowserSessionCapabilities(root.Unwrap().Capabilities(), false, true, true);
     EXPECT_FALSE(busy.createFolder);
-    EXPECT_FALSE(busy.beginFolderRename);
-    EXPECT_FALSE(busy.completeFolderRename);
+    EXPECT_FALSE(busy.beginRename);
+    EXPECT_FALSE(busy.completeRename);
 }
 
 TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyReadsMintedAssetRow) {

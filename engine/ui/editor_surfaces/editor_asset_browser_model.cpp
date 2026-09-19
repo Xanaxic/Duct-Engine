@@ -158,11 +158,6 @@ auto ValidateModel(const Model& model) -> Result<void> {
                                  "Asset browser selected folder id is not present in the model",
                                  ErrorSubsystem::Editor);
     }
-    if (!model.editingFolderId.empty() && !folderIds.contains(model.editingFolderId)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Asset browser folder rename target is not present in the model",
-                                 ErrorSubsystem::Editor);
-    }
 
     std::unordered_set<std::string_view> assetIds;
     assetIds.reserve(model.assets.size());
@@ -184,6 +179,12 @@ auto ValidateModel(const Model& model) -> Result<void> {
                                      "Asset browser preview kind is outside its supported domain",
                                      ErrorSubsystem::Editor);
         }
+    }
+    if (!model.editingItemId.empty() && !folderIds.contains(model.editingItemId) &&
+        !assetIds.contains(model.editingItemId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Asset browser rename target is not present in the model",
+                                 ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
 }

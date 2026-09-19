@@ -158,8 +158,8 @@ auto AssetBrowserVisualReview::Capabilities() const noexcept -> asset_browser::C
             .createFolder = false,
             .createMaterial = false,
             .createPrefab = false,
-            .beginFolderRename = false,
-            .completeFolderRename = false};
+            .beginRename = false,
+            .completeRename = false};
 }
 
 auto AssetBrowserVisualReview::HasFolder(std::string_view stableId) const noexcept -> bool {
@@ -322,11 +322,10 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                 state_.selectedFolderId = value.stableId;
                 state_.selectedAssetId.clear();
             } else if constexpr (std::is_same_v<Intent, asset_browser::NewFolderIntent> ||
-                                 std::is_same_v<Intent, asset_browser::BeginFolderRenameIntent> ||
-                                 std::is_same_v<Intent,
-                                                asset_browser::SetFolderRenameDraftIntent> ||
-                                 std::is_same_v<Intent, asset_browser::CommitFolderRenameIntent> ||
-                                 std::is_same_v<Intent, asset_browser::CancelFolderRenameIntent> ||
+                                 std::is_same_v<Intent, asset_browser::BeginRenameIntent> ||
+                                 std::is_same_v<Intent, asset_browser::SetRenameDraftIntent> ||
+                                 std::is_same_v<Intent, asset_browser::CommitRenameIntent> ||
+                                 std::is_same_v<Intent, asset_browser::CancelRenameIntent> ||
                                  std::is_same_v<Intent, asset_browser::TrashFolderIntent>) {
                 outcome =
                     Result<void>::Err(ErrorCode::InvalidData,

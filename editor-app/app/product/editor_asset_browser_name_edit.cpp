@@ -1,16 +1,12 @@
-#include "editor_asset_browser_folder_edit.h"
+#include "editor_asset_browser_name_edit.h"
 
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
-#include "engine/core/log/log.h"
-#include "engine/core/reflection/type_registry.h"
-#include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
 
 #include <algorithm>
-#include <map>
 #include <ranges>
 #include <string>
 
@@ -100,28 +96,97 @@ namespace {
                             snapshot.catalog.folders.end());
 }
 
-} // namespace
-
-auto BeginExistingFolderRename(std::string_view folderId, const AssetBrowserCatalog* catalog,
-                               bool scanning, bool editActive) -> BeginExistingFolderRenameResult {
-    if (scanning || editActive)
-        return {.rejection = "Folder rename requires an idle project"};
-    if (catalog == nullptr)
-        return {.rejection = "Folder rename requires a catalog"};
-    if (!CatalogHasFolder(*catalog, folderId))
-        return {.rejection = "Folder rename target does not exist"};
+[[nodiscard]] auto BeginFolderRename(std::string_view folderId, const AssetBrowserCatalog& catalog)
+    -> BeginRenameResult {
     const auto folder =
-        std::ranges::find(catalog->Folders(), folderId, &ProjectContentFolder::stableId);
-    if (folder->parentIndex == asset_browser::kNoFolder)
+        std::ranges::find(catalog.Folders(), folderId, &ProjectContentFolder::stableId);
+    if (folder == catalog.Folders().end()) {
+        return {.rejection = "Rename target does not exist"};
+    }
+    if (folder->parentIndex == asset_browser::kNoFolder) {
         return {.rejection = "Content root cannot be renamed"};
-    return {.edit = AssetBrowserFolderEdit{
-                .folderId = std::string(folderId),
-                .parentFolderId = catalog->Folders()[folder->parentIndex].stableId,
+    }
+    return {.edit = AssetBrowserNameEdit{
+                .itemId = std::string(folderId),
+                .parentFolderId = catalog.Folders()[folder->parentIndex].stableId,
                 .previousName = std::string(folder->label),
                 .draft = std::string(folder->label),
-                .kind = AssetBrowserFolderEditKind::Existing,
+                .kind = AssetBrowserNameEditKind::Folder,
                 .focusRequested = true,
             }};
+}
+
+[[nodiscard]] auto BeginAssetRename(std::string_view stableId, const AssetBrowserCatalog& catalog)
+    -> BeginRenameResult {
+    const auto asset =
+        std::ranges::find(catalog.Assets(), stableId, &ProjectContentAsset::stableId);
+    if (asset == catalog.Assets().end()) {
+        return {.rejection = "Rename target does not exist"};
+    }
+    if (!asset->sourceAvailable || asset->trashed) {
+        return {.rejection = "Asset cannot be renamed"};
+    }
+    if (!asset->parentStableId.empty()) {
+        return {.rejection = "Child assets cannot be renamed"};
+    }
+    return {.edit = AssetBrowserNameEdit{
+                .itemId = std::string(stableId),
+                .previousName = std::string(asset->label),
+                .draft = std::string(asset->label),
+                .kind = AssetBrowserNameEditKind::Asset,
+                .focusRequested = true,
+            }};
+}
+
+[[nodiscard]] auto CommitAssetRename(AssetBrowserNameEdit& edit,
+                                     const ProjectAssetSnapshot& snapshot, ProjectAssets& assets,
+                                     std::string& feedback) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto assetId, AssetIdFromBrowserKey(edit.itemId));
+    const auto record = std::ranges::find_if(snapshot.catalog.assets, [&](const auto& asset) {
+        return asset.assetId && *asset.assetId == assetId;
+    });
+    if (record == snapshot.catalog.assets.end()) {
+        feedback = "Asset rename target does not exist";
+        edit.focusRequested = true;
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto source, io::PathFromUtf8(record->sourcePath));
+    const auto relative =
+        (snapshot.catalog.projectRoot / source).lexically_relative(snapshot.catalog.contentRoot);
+    if (relative.empty() || relative.is_absolute() ||
+        (!relative.parent_path().empty() && *relative.begin() == "..")) {
+        feedback = "Asset is outside Content";
+        edit.focusRequested = true;
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto extension, io::PathToUtf8(relative.extension()));
+    DUCT_TRY_ASSIGN(auto filename, io::PathFromUtf8(edit.draft + std::string(extension)));
+    auto renamed = assets.Move(assetId, relative.parent_path() / filename);
+    if (renamed.IsErr()) {
+        feedback = FormatError(renamed.GetError());
+        edit.focusRequested = true;
+        return Result<void>::Ok();
+    }
+    edit.awaitingCatalog = true;
+    edit.sessionEpoch = snapshot.sessionEpoch;
+    edit.operationId = assets.OperationReceipt().operationId;
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+auto BeginRename(std::string_view stableId, const AssetBrowserCatalog* catalog, bool scanning,
+                 bool editActive) -> BeginRenameResult {
+    if (scanning || editActive) {
+        return {.rejection = "Rename requires an idle project"};
+    }
+    if (catalog == nullptr) {
+        return {.rejection = "Rename requires a catalog"};
+    }
+    if (stableId.starts_with(kProjectContentRootId)) {
+        return BeginFolderRename(stableId, *catalog);
+    }
+    return BeginAssetRename(stableId, *catalog);
 }
 
 auto BeginNewFolder(std::string_view requestedParentId, std::string_view currentFolderId,
@@ -158,12 +223,12 @@ auto BeginNewFolder(std::string_view requestedParentId, std::string_view current
         result.rejection = FormatError(created.GetError());
         return Result<BeginNewFolderResult>::Ok(std::move(result));
     }
-    result.edit = AssetBrowserFolderEdit{
-        .folderId = folderId,
+    result.edit = AssetBrowserNameEdit{
+        .itemId = folderId,
         .parentFolderId = std::move(parentId),
         .previousName = label,
         .draft = label,
-        .kind = AssetBrowserFolderEditKind::Created,
+        .kind = AssetBrowserNameEditKind::CreatedFolder,
         .awaitingCatalog = true,
         .sessionEpoch = snapshot->sessionEpoch,
         .operationId = assets.OperationReceipt().operationId,
@@ -171,19 +236,18 @@ auto BeginNewFolder(std::string_view requestedParentId, std::string_view current
     return Result<BeginNewFolderResult>::Ok(std::move(result));
 }
 
-void ApplyFolderRenameDraft(AssetBrowserFolderEdit& edit, std::string draft) {
+void ApplyRenameDraft(AssetBrowserNameEdit& edit, std::string draft) {
     if (!edit.awaitingCatalog)
         edit.draft = std::move(draft);
 }
 
-auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit, ProjectAssets& assets,
-                        std::string& feedback) -> Result<void> {
+auto CommitRename(std::optional<AssetBrowserNameEdit>& edit, ProjectAssets& assets,
+                  std::string& feedback) -> Result<void> {
     if (!edit || edit->awaitingCatalog)
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Folder rename commit requires an active folder rename",
+        return Result<void>::Err(ErrorCode::InvalidState, "Rename commit requires an active rename",
                                  ErrorSubsystem::Editor);
     if (assets.IsScanning())
-        return Result<void>::Err(ErrorCode::InvalidState, "Folder rename requires an idle project",
+        return Result<void>::Err(ErrorCode::InvalidState, "Rename requires an idle project",
                                  ErrorSubsystem::Editor);
     if (edit->draft == edit->previousName) {
         edit.reset();
@@ -196,84 +260,70 @@ auto CommitFolderRename(std::optional<AssetBrowserFolderEdit>& edit, ProjectAsse
     }
     const auto& snapshot = assets.Snapshot();
     if (!snapshot) {
-        feedback = "Folder rename requires a catalog";
+        feedback = "Rename requires a catalog";
         edit->focusRequested = true;
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit->folderId));
+    if (edit->kind == AssetBrowserNameEditKind::Asset) {
+        return CommitAssetRename(*edit, *snapshot, assets, feedback);
+    }
+    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(edit->itemId));
     auto renamed = assets.RenameFolder(relative, edit->draft);
     if (renamed.IsErr()) {
         feedback = FormatError(renamed.GetError());
         edit->focusRequested = true;
         return Result<void>::Ok();
     }
-    edit->kind = AssetBrowserFolderEditKind::Existing;
     edit->awaitingCatalog = true;
     edit->sessionEpoch = snapshot->sessionEpoch;
     edit->operationId = assets.OperationReceipt().operationId;
     return Result<void>::Ok();
 }
 
-auto PollFolderEditAfterWrite(AssetBrowserFolderEdit& edit, const ProjectAssetSnapshot* snapshot,
-                              const AssetOperationReceipt& receipt, std::string_view diagnostic)
-    -> Result<FolderEditAfterWrite> {
+auto PollNameEditAfterWrite(AssetBrowserNameEdit& edit, const ProjectAssetSnapshot* snapshot,
+                            const AssetOperationReceipt& receipt, std::string_view diagnostic)
+    -> Result<NameEditAfterWrite> {
     if (snapshot == nullptr || snapshot->sessionEpoch != edit.sessionEpoch) {
-        return Result<FolderEditAfterWrite>::Ok(
+        return Result<NameEditAfterWrite>::Ok(
             {.clearEdit = true, .feedback = "Asset project session changed"});
     }
     if (receipt.terminal && receipt.operationId == edit.operationId &&
         receipt.commitState == AssetCommitState::Committed) {
         if (receipt.catalogState == AssetCatalogState::Failed) {
-            return Result<FolderEditAfterWrite>::Ok(
+            return Result<NameEditAfterWrite>::Ok(
                 {.clearEdit = true, .feedback = FormatCatalogRefreshFailed(receipt)});
         }
-        if (edit.kind == AssetBrowserFolderEditKind::Created) {
+        if (edit.kind == AssetBrowserNameEditKind::CreatedFolder) {
             DUCT_TRY_ASSIGN(const bool found,
-                            CatalogContainsRelativeFolder(*snapshot, edit.folderId));
+                            CatalogContainsRelativeFolder(*snapshot, edit.itemId));
             if (found) {
                 edit.awaitingCatalog = false;
                 edit.focusRequested = true;
-                return Result<FolderEditAfterWrite>::Ok(
-                    {.selectFolder = true, .selectedFolderId = edit.folderId});
+                return Result<NameEditAfterWrite>::Ok(
+                    {.selectFolder = true, .selectedFolderId = edit.itemId});
             }
-            return Result<FolderEditAfterWrite>::Ok(
+            return Result<NameEditAfterWrite>::Ok(
                 {.clearEdit = true, .feedback = std::string(diagnostic)});
         }
-        FolderEditAfterWrite result{.clearEdit = true};
+        if (edit.kind == AssetBrowserNameEditKind::Asset) {
+            return Result<NameEditAfterWrite>::Ok({.clearEdit = true});
+        }
+        NameEditAfterWrite result{.clearEdit = true};
         const auto nextId = MakeContentFolderStableId(edit.parentFolderId, edit.draft);
         DUCT_TRY_ASSIGN(const bool found, CatalogContainsRelativeFolder(*snapshot, nextId));
         if (found) {
             result.selectFolder = true;
             result.selectedFolderId = nextId;
         }
-        return Result<FolderEditAfterWrite>::Ok(std::move(result));
+        return Result<NameEditAfterWrite>::Ok(std::move(result));
     }
-    if (edit.kind == AssetBrowserFolderEditKind::Created) {
-        return Result<FolderEditAfterWrite>::Ok(
+    if (edit.kind == AssetBrowserNameEditKind::CreatedFolder) {
+        return Result<NameEditAfterWrite>::Ok(
             {.clearEdit = true, .feedback = std::string(diagnostic)});
     }
     edit.awaitingCatalog = false;
     edit.focusRequested = true;
-    return Result<FolderEditAfterWrite>::Ok({.feedback = std::string(diagnostic)});
-}
-
-auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview) -> std::string {
-    std::string text = "Delete folder \"" + preview.folderName + "\"?\n";
-    text += std::to_string(preview.entries.size());
-    text += preview.entries.size() == 1 ? " entry" : " entries";
-    std::map<std::string, std::vector<std::string>> byType;
-    for (const auto& entry : preview.entries) {
-        byType[entry.typeName].push_back(entry.sourcePath);
-    }
-    for (const auto& [type, paths] : byType) {
-        text += "\n\n";
-        text += type;
-        for (const auto& path : paths) {
-            text += "\n  ";
-            text += path;
-        }
-    }
-    return text;
+    return Result<NameEditAfterWrite>::Ok({.feedback = std::string(diagnostic)});
 }
 
 auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::string {
@@ -283,107 +333,6 @@ auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::st
         text += receipt.catalogDiagnostic;
     }
     return text;
-}
-
-auto PrepareFolderTrashConfirmation(ProjectAssets& assets, std::string_view folderId,
-                                    const scene::World& scene, core::TypeRegistry& types,
-                                    const std::filesystem::path& activeSceneSource)
-    -> Result<FolderTrashConfirmation> {
-    DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
-    FolderTrashConfirmation confirmation;
-    confirmation.folderId = std::string(folderId);
-    confirmation.dialog.canCommit = false;
-    confirmation.dialog.refreshOnly = false;
-    if (const auto& snapshot = assets.Snapshot(); snapshot)
-        confirmation.dialog.sessionEpoch = snapshot->sessionEpoch;
-    auto preview = assets.PreviewTrashFolder(relative, scene, types, activeSceneSource);
-    if (preview.IsErr()) {
-        ApplyAssetOperationFailure(confirmation.dialog, preview.GetError());
-        return Result<FolderTrashConfirmation>::Ok(std::move(confirmation));
-    }
-    confirmation.dialog.phase = AssetPathDialogPhase::Preparing;
-    confirmation.dialog.status = std::string(kAssetBrowserPreparingFolderDeletion);
-    confirmation.dialog.previewRequestId = preview.Unwrap();
-    return Result<FolderTrashConfirmation>::Ok(std::move(confirmation));
-}
-
-auto PublishFolderTrashPreview(AssetPathDialogStatus& dialog,
-                               const std::optional<FolderTrashPreviewResult>& preview) -> bool {
-    if (!preview)
-        return false;
-    if (preview->requestId != dialog.previewRequestId ||
-        preview->sessionEpoch != dialog.sessionEpoch)
-        return false;
-    dialog.status.clear();
-    dialog.refreshOnly = false;
-    dialog.error = preview->error;
-    if (preview->preview) {
-        dialog.phase = AssetPathDialogPhase::Ready;
-        dialog.listing = FormatFolderTrashConfirmation(*preview->preview);
-        dialog.canCommit = true;
-    } else {
-        dialog.phase = AssetPathDialogPhase::Failed;
-        dialog.canCommit = false;
-        if (dialog.listing.empty())
-            dialog.listing = "Folder deletion is unavailable.";
-    }
-    return true;
-}
-
-void ApplyAssetOperationReceipt(AssetPathDialogStatus& dialog, const AssetOperationReceipt& receipt,
-                                std::string_view diagnostic) {
-    if (!receipt.terminal || receipt.sessionEpoch != dialog.sessionEpoch ||
-        receipt.operationId != dialog.operationId)
-        return;
-    dialog.status.clear();
-    if (receipt.commitState == AssetCommitState::Committed) {
-        if (receipt.catalogState == AssetCatalogState::Failed) {
-            dialog.phase = AssetPathDialogPhase::CatalogRefreshFailed;
-            dialog.error = FormatCatalogRefreshFailed(receipt);
-            dialog.canCommit = true;
-            dialog.refreshOnly = true;
-            return;
-        }
-        dialog.phase = AssetPathDialogPhase::Completed;
-        dialog.error.clear();
-        dialog.canCommit = false;
-        dialog.refreshOnly = false;
-        return;
-    }
-    dialog.phase = AssetPathDialogPhase::Failed;
-    dialog.refreshOnly = false;
-    dialog.canCommit = false;
-    if (!receipt.writeDiagnostic.empty())
-        dialog.error = receipt.writeDiagnostic;
-    else if (!diagnostic.empty())
-        dialog.error = std::string(diagnostic);
-    else
-        dialog.error = "Asset operation did not commit.";
-}
-
-void ApplyAssetOperationFailure(AssetPathDialogStatus& dialog, const Error& error) {
-    dialog.phase = AssetPathDialogPhase::Failed;
-    dialog.status.clear();
-    DUCT_LOG_ERROR_OBJECT(log::Category{"EditorAssetBrowser"}, error);
-    dialog.error = std::string(error.Message());
-    dialog.canCommit = false;
-    dialog.refreshOnly = false;
-}
-
-auto AssetPathDialogBusy(const AssetPathDialogStatus& dialog) noexcept -> bool {
-    return dialog.phase == AssetPathDialogPhase::Preparing ||
-           dialog.phase == AssetPathDialogPhase::Executing;
-}
-
-auto AssetPathDialogPrimaryLabel(asset_browser::Action action, const AssetPathDialogStatus& dialog)
-    -> std::string_view {
-    if (dialog.refreshOnly)
-        return "Refresh";
-    if (action == asset_browser::Action::Trash)
-        return "Delete";
-    if (action == asset_browser::Action::Restore)
-        return "Restore";
-    return "Apply";
 }
 
 } // namespace duct::editor

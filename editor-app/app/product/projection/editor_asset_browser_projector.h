@@ -126,7 +126,7 @@ class AssetBrowserProjection final {
 
 [[nodiscard]] auto OverlayAssetBrowserSessionCapabilities(asset_browser::Capabilities catalog,
                                                           bool sessionIdle, bool canImport,
-                                                          bool folderEditActive) noexcept
+                                                          bool nameEditActive) noexcept
     -> asset_browser::Capabilities;
 
 void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,

@@ -44,7 +44,6 @@ struct UiState {
 struct Capabilities {
     bool refresh = false;
     bool reimport = false;
-    bool renameAssets = false;
     bool moveAssets = false;
     bool trashAssets = false;
     bool restoreAssets = false;
@@ -52,8 +51,8 @@ struct Capabilities {
     bool createFolder = true;
     bool createMaterial = true;
     bool createPrefab = true;
-    bool beginFolderRename = false;
-    bool completeFolderRename = false;
+    bool beginRename = false;
+    bool completeRename = false;
 };
 
 struct Fonts {
@@ -154,17 +153,17 @@ struct NewFolderIntent {
     std::string parentFolderId;
 };
 
-struct BeginFolderRenameIntent {
+struct BeginRenameIntent {
     std::string stableId;
 };
 
-struct SetFolderRenameDraftIntent {
+struct SetRenameDraftIntent {
     std::string name;
 };
 
-struct CommitFolderRenameIntent {};
+struct CommitRenameIntent {};
 
-struct CancelFolderRenameIntent {};
+struct CancelRenameIntent {};
 
 struct TrashFolderIntent {
     std::string stableId;
@@ -194,10 +193,10 @@ using Intent =
     std::variant<NavigateBackIntent, NavigateForwardIntent, NavigateFolderIntent, SetSearchIntent,
                  SetFilterIntent, SetSortIntent, SetViewModeIntent, SetThumbnailSizeIntent,
                  SetSourcesOpenIntent, SetFolderExpandedIntent, SetAssetExpandedIntent,
-                 SelectAssetIntent, SelectFolderIntent, NewFolderIntent, BeginFolderRenameIntent,
-                 SetFolderRenameDraftIntent, CommitFolderRenameIntent, CancelFolderRenameIntent,
-                 TrashFolderIntent, SetSourceScrollIntent, SetContentScrollIntent,
-                 SetSourcesWidthIntent, SetOpenMenuIntent, RequestActionIntent>;
+                 SelectAssetIntent, SelectFolderIntent, NewFolderIntent, BeginRenameIntent,
+                 SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent, TrashFolderIntent,
+                 SetSourceScrollIntent, SetContentScrollIntent, SetSourcesWidthIntent,
+                 SetOpenMenuIntent, RequestActionIntent>;
 
 // Visitors must static_assert this for any new alternative.
 template <typename> inline constexpr bool kUnhandledIntent = false;

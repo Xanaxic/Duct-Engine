@@ -57,7 +57,7 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
     case asset_browser::Action::Restore:
         return capabilities.restoreAssets;
     case asset_browser::Action::Rename:
-        return capabilities.renameAssets;
+        return capabilities.beginRename;
     case asset_browser::Action::Move:
         return capabilities.moveAssets;
     case asset_browser::Action::NewFolder:
@@ -224,43 +224,42 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::CreateFolder,
                         .action = asset_browser::Action::NewFolder,
-                        .folderId = typed.parentFolderId,
+                        .stableId = typed.parentFolderId,
                     });
-                } else if constexpr (std::is_same_v<T, asset_browser::BeginFolderRenameIntent>) {
-                    if (!capabilities.beginFolderRename) {
+                } else if constexpr (std::is_same_v<T, asset_browser::BeginRenameIntent>) {
+                    if (!capabilities.beginRename) {
                         return Result<void>::Err(ErrorCode::InvalidState,
                                                  "Requested Asset Browser action is unavailable",
                                                  ErrorSubsystem::Editor);
                     }
                     return takeComposition({
-                        .kind = AssetBrowserCompositionKind::BeginFolderRename,
+                        .kind = AssetBrowserCompositionKind::BeginRename,
                         .action = asset_browser::Action::Rename,
-                        .folderId = typed.stableId,
+                        .stableId = typed.stableId,
                     });
-                } else if constexpr (std::is_same_v<T, asset_browser::SetFolderRenameDraftIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::SetRenameDraftIntent>) {
                     return takeComposition({
-                        .kind = AssetBrowserCompositionKind::SetFolderRenameDraft,
+                        .kind = AssetBrowserCompositionKind::SetRenameDraft,
                         .name = typed.name,
                     });
-                } else if constexpr (std::is_same_v<T, asset_browser::CommitFolderRenameIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::CommitRenameIntent>) {
                     if (projectAssets != nullptr && projectAssets->IsScanning()) {
                         return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Folder rename requires an idle project",
+                                                 "Rename requires an idle project",
                                                  ErrorSubsystem::Editor);
                     }
-                    if (!capabilities.completeFolderRename) {
-                        return Result<void>::Err(
-                            ErrorCode::InvalidState,
-                            "Folder rename commit requires an active folder rename",
-                            ErrorSubsystem::Editor);
+                    if (!capabilities.completeRename) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Rename commit requires an active rename",
+                                                 ErrorSubsystem::Editor);
                     }
                     return takeComposition({
-                        .kind = AssetBrowserCompositionKind::CommitFolderRename,
+                        .kind = AssetBrowserCompositionKind::CommitRename,
                         .action = asset_browser::Action::Rename,
                     });
-                } else if constexpr (std::is_same_v<T, asset_browser::CancelFolderRenameIntent>) {
+                } else if constexpr (std::is_same_v<T, asset_browser::CancelRenameIntent>) {
                     return takeComposition({
-                        .kind = AssetBrowserCompositionKind::CancelFolderRename,
+                        .kind = AssetBrowserCompositionKind::CancelRename,
                     });
                 } else if constexpr (std::is_same_v<T, asset_browser::TrashFolderIntent>) {
                     if (!ActionEnabled(asset_browser::Action::Trash, capabilities)) {
@@ -271,7 +270,7 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::TrashFolder,
                         .action = asset_browser::Action::Trash,
-                        .folderId = typed.stableId,
+                        .stableId = typed.stableId,
                     });
                 } else if constexpr (std::is_same_v<T, asset_browser::SetSourceScrollIntent>) {
                     if (!std::isfinite(typed.offset) || typed.offset < 0.0F) {
@@ -333,8 +332,7 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                             .action = asset_browser::Action::NewFolder,
                         });
                     }
-                    if (typed.action == asset_browser::Action::Rename ||
-                        typed.action == asset_browser::Action::Move ||
+                    if (typed.action == asset_browser::Action::Move ||
                         typed.action == asset_browser::Action::Trash ||
                         typed.action == asset_browser::Action::Restore) {
                         return takeComposition({
@@ -342,6 +340,8 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                             .action = typed.action,
                         });
                     }
+                    // Rename reaches the inline editor through BeginRenameIntent; the path form
+                    // stays reserved for operations that need a destination or confirmation.
                     // NewMaterial / NewPrefab stay in the Action enum but have no owner yet.
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser action has no operation owner",

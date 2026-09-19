@@ -678,7 +678,6 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
     const bool importableSource = hasSelection && IsImportableForeignSource(selected->extension);
     return {.refresh = true,
             .reimport = registeredPresent && importableSource,
-            .renameAssets = registeredPresent,
             .moveAssets = registeredPresent,
             .trashAssets = hasSelection ? registeredPresent : inContent,
             .restoreAssets = selectedTrashed,
@@ -686,21 +685,20 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
             .createFolder = inContent,
             .createMaterial = false,
             .createPrefab = false,
-            .beginFolderRename = inContent,
-            .completeFolderRename = false};
+            .beginRename = inContent,
+            .completeRename = false};
 }
 
 auto OverlayAssetBrowserSessionCapabilities(asset_browser::Capabilities catalog, bool sessionIdle,
-                                            bool canImport, bool folderEditActive) noexcept
+                                            bool canImport, bool nameEditActive) noexcept
     -> asset_browser::Capabilities {
     catalog.refresh = catalog.refresh && sessionIdle;
     catalog.importAssets = catalog.importAssets && canImport;
-    const bool canStartFolderOperation = catalog.createFolder && sessionIdle && !folderEditActive;
-    catalog.beginFolderRename = canStartFolderOperation;
-    catalog.createFolder = canStartFolderOperation;
-    catalog.completeFolderRename = sessionIdle && folderEditActive;
+    const bool canStartEdit = sessionIdle && !nameEditActive;
+    catalog.beginRename = catalog.beginRename && canStartEdit;
+    catalog.createFolder = catalog.createFolder && canStartEdit;
+    catalog.completeRename = sessionIdle && nameEditActive;
     catalog.reimport = catalog.reimport && sessionIdle;
-    catalog.renameAssets = catalog.renameAssets && sessionIdle;
     catalog.moveAssets = catalog.moveAssets && sessionIdle;
     catalog.trashAssets = catalog.trashAssets && sessionIdle;
     catalog.restoreAssets = catalog.restoreAssets && sessionIdle;

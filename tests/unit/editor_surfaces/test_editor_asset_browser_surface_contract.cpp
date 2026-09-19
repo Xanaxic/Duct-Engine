@@ -1150,7 +1150,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, BusinessShortcutsDoNotReadGlobalKeys)
     asset_browser::Model model{
         .folders = kFolders, .currentFolderId = "content", .selectedFolderId = "meshes"};
     const asset_browser::Capabilities capabilities{
-        .trashAssets = true, .createFolder = true, .beginFolderRename = true};
+        .trashAssets = true, .createFolder = true, .beginRename = true};
     auto draw = [&] {
         return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
                                 &model);
@@ -1173,23 +1173,61 @@ TEST(EditorAssetBrowserSurfaceInteraction, RenameEscapeBelongsToTheActiveTextIte
     asset_browser::Model model{.folders = kFolders,
                                .currentFolderId = "content",
                                .selectedFolderId = "meshes",
-                               .editingFolderId = "meshes",
-                               .editingFolderName = "meshes",
-                               .editingFolderFocus = true};
+                               .editingItemId = "meshes",
+                               .editingItemName = "meshes",
+                               .editingItemFocus = true};
     auto draw = [&] {
         return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
     };
     ASSERT_TRUE(draw().IsOk());
     ASSERT_TRUE(draw().IsOk());
-    model.editingFolderFocus = false;
+    model.editingItemFocus = false;
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
     auto cancelled = draw();
     ASSERT_TRUE(cancelled.IsOk());
     EXPECT_EQ(std::ranges::count_if(
                   cancelled.Unwrap().intents,
                   [](const auto& intent) {
-                      return std::holds_alternative<asset_browser::CancelFolderRenameIntent>(
-                          intent);
+                      return std::holds_alternative<asset_browser::CancelRenameIntent>(intent);
+                  }),
+              1);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, AssetRenameEscapeBelongsToTheActiveTextItem) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::Runtime runtime;
+    constexpr std::array assets{
+        asset_browser::AssetModel{
+            .stableId = "asset:hub",
+            .label = "hub",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+            .sourceAvailable = true,
+            .icon = duct::ui_theme::EditorIconRole::EditorMesh,
+            .preview = asset_browser::PreviewKind::Mesh,
+        },
+    };
+    asset_browser::Model model{.folders = kFolders,
+                               .assets = assets,
+                               .currentFolderId = "meshes",
+                               .selectedAssetId = "asset:hub",
+                               .editingItemId = "asset:hub",
+                               .editingItemName = "hub",
+                               .editingItemFocus = true};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    model.editingItemFocus = false;
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    auto cancelled = draw();
+    ASSERT_TRUE(cancelled.IsOk());
+    EXPECT_EQ(std::ranges::count_if(
+                  cancelled.Unwrap().intents,
+                  [](const auto& intent) {
+                      return std::holds_alternative<asset_browser::CancelRenameIntent>(intent);
                   }),
               1);
 }

@@ -8,7 +8,7 @@ namespace duct::editor {
 auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
     if (action == "duct.action.interaction.cancel")
         return ActionHandler::Cancel;
-    if (action == "duct.action.folder.create" || action == "duct.action.folder.rename" ||
+    if (action == "duct.action.folder.create" || action == "duct.action.edit.rename" ||
         action == "duct.action.folder.open" || action == "duct.action.folder.parent")
         return ActionHandler::Folder;
     return ActionHandler::Command;

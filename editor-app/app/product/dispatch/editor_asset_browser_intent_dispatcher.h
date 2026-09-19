@@ -19,10 +19,10 @@ class ProjectAssets;
 
 enum class AssetBrowserCompositionKind : std::uint8_t {
     CreateFolder,
-    BeginFolderRename,
-    SetFolderRenameDraft,
-    CommitFolderRename,
-    CancelFolderRename,
+    BeginRename,
+    SetRenameDraft,
+    CommitRename,
+    CancelRename,
     TrashFolder,
     OpenAssetPathForm,
 };
@@ -30,7 +30,7 @@ enum class AssetBrowserCompositionKind : std::uint8_t {
 struct AssetBrowserCompositionAction {
     AssetBrowserCompositionKind kind = AssetBrowserCompositionKind::CreateFolder;
     asset_browser::Action action = asset_browser::Action::Rename;
-    std::string folderId{};
+    std::string stableId{};
     std::string name{};
 };
 

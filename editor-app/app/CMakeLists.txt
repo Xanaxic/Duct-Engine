@@ -58,8 +58,10 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_render_path.cpp
     product/editor_project_assets.h
     product/editor_project_assets.cpp
-    product/editor_asset_browser_folder_edit.h
-    product/editor_asset_browser_folder_edit.cpp
+    product/editor_asset_browser_name_edit.h
+    product/editor_asset_browser_name_edit.cpp
+    product/editor_asset_browser_path_form.h
+    product/editor_asset_browser_path_form.cpp
     product/editor_asset_references.h
     product/editor_asset_references.cpp
     product/editor_placement_resource_lease.h

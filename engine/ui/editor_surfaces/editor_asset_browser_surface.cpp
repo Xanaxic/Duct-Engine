@@ -53,7 +53,7 @@ struct DrawContext {
     bool openContentContextMenu = false;
     bool openFilterMenu = false;
     std::string folderMenuTargetId{};
-    bool folderRenameFieldDrawn = false;
+    bool renameFieldDrawn = false;
 };
 
 constexpr float kToolbarHeight = 29.0F;
@@ -65,7 +65,7 @@ constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
 constexpr std::string_view kAssetContextPopupId = "editor.asset_browser.asset_context_menu";
 constexpr std::string_view kFolderContextPopupId = "editor.asset_browser.folder_context_menu";
 constexpr std::string_view kContentContextPopupId = "editor.asset_browser.content_context_menu";
-constexpr std::string_view kFolderNameFieldId = "editor.asset_browser.folder_name";
+constexpr std::string_view kRenameFieldId = "editor.asset_browser.rename";
 
 struct MenuCommand {
     std::string_view id{};
@@ -231,8 +231,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return std::isfinite(point.x) && std::isfinite(point.y);
 }
 
-[[nodiscard]] auto DrawFolderRenameField(DrawContext& context, const Rect& rect,
-                                         std::string_view folderId) -> Result<void>;
+[[nodiscard]] auto DrawRenameField(DrawContext& context, const Rect& rect, std::string_view itemId,
+                                   const ui_theme::FontBinding& font) -> Result<void>;
 
 [[nodiscard]] auto IsRootFolder(const Model& model, std::string_view stableId) noexcept -> bool {
     const auto found =
@@ -724,11 +724,11 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                       folder.contentFolder ? context.desc.style.folder
                                            : context.desc.style.textSecondary));
         const float labelInset = 7.0F + static_cast<float>(folder.depth) * 15.0F + 41.0F;
-        if (folder.stableId == context.desc.model.editingFolderId) {
+        if (folder.stableId == context.desc.model.editingItemId) {
             const Rect nameRect{row.x + Scaled(context, labelInset), row.y + Scaled(context, 2.0F),
                                 std::max(0.0F, row.width - Scaled(context, labelInset + 6.0F)),
                                 row.height - Scaled(context, 4.0F)};
-            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+            DUCT_TRY(DrawRenameField(context, nameRect, folder.stableId, context.desc.fonts.body));
         } else {
             DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, row, folder.label,
                                         selected ? context.desc.style.text
@@ -882,38 +882,37 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return Result<float>::Ok(headerHeight);
 }
 
-[[nodiscard]] auto DrawFolderRenameField(DrawContext& context, const Rect& rect,
-                                         std::string_view folderId) -> Result<void> {
-    // A folder may be visible in both the source tree and content view. One edit owns the
-    // native item; other presentations keep showing its draft without submitting it again.
-    if (context.folderRenameFieldDrawn) {
-        return TextVerticalCenter(context, context.desc.fonts.body, rect,
-                                  context.desc.model.editingFolderName, context.desc.style.text,
-                                  0.0F, kFontBody);
+[[nodiscard]] auto DrawRenameField(DrawContext& context, const Rect& rect, std::string_view itemId,
+                                   const ui_theme::FontBinding& font) -> Result<void> {
+    // One item may be visible in both the source tree and the content view. One edit owns the
+    // native field; other presentations keep showing its draft without submitting it again.
+    if (context.renameFieldDrawn) {
+        return TextVerticalCenter(context, font, rect, context.desc.model.editingItemName,
+                                  context.desc.style.text, 0.0F, kFontBody);
     }
-    context.folderRenameFieldDrawn = true;
-    std::string draft{context.desc.model.editingFolderName};
+    context.renameFieldDrawn = true;
+    std::string draft{context.desc.model.editingItemName};
     DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, Min(rect)));
-    const std::string fieldId = std::string(kFolderNameFieldId) + "." + std::string(folderId);
+    const std::string fieldId = std::string(kRenameFieldId) + "." + std::string(itemId);
     DUCT_TRY_ASSIGN(
         auto field,
         dgui::TextInput(context.dguiContext, dgui::DynamicTextInputDesc{
                                                  .id = {.value = fieldId},
                                                  .value = &draft,
-                                                 .font = context.desc.fonts.body,
+                                                 .font = font,
                                                  .width = std::max(0.0F, rect.width),
-                                                 .focus = context.desc.model.editingFolderFocus,
-                                                 .selectAll = context.desc.model.editingFolderFocus,
+                                                 .focus = context.desc.model.editingItemFocus,
+                                                 .selectAll = context.desc.model.editingItemFocus,
                                              }));
-    if (field.edited && draft != context.desc.model.editingFolderName) {
-        context.result.intents.emplace_back(SetFolderRenameDraftIntent{.name = draft});
+    if (field.edited && draft != context.desc.model.editingItemName) {
+        context.result.intents.emplace_back(SetRenameDraftIntent{.name = draft});
     }
     DUCT_TRY_ASSIGN(auto escape,
                     dgui::ConsumeItemKey(context.dguiContext, dgui::Key::Escape, false));
     if (escape.pressed) {
-        context.result.intents.emplace_back(CancelFolderRenameIntent{});
+        context.result.intents.emplace_back(CancelRenameIntent{});
     } else if (field.deactivated) {
-        context.result.intents.emplace_back(CommitFolderRenameIntent{});
+        context.result.intents.emplace_back(CommitRenameIntent{});
     }
     return Result<void>::Ok();
 }
@@ -935,7 +934,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     const bool interactionEnabled = context.desc.interactionEnabled;
     const bool root = IsRootFolder(context.desc.model, target);
     const bool canCreate = context.desc.capabilities.createFolder && interactionEnabled;
-    const bool canRename = context.desc.capabilities.beginFolderRename && interactionEnabled;
+    const bool canRename = context.desc.capabilities.beginRename && interactionEnabled;
     std::vector<MenuCommand> commands;
     commands.push_back({
         .id = "new_folder",
@@ -968,7 +967,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     if (menu.activatedId == "new_folder") {
         context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = std::move(target)});
     } else if (menu.activatedId == "rename") {
-        context.result.intents.emplace_back(BeginFolderRenameIntent{.stableId = std::move(target)});
+        context.result.intents.emplace_back(BeginRenameIntent{.stableId = std::move(target)});
     } else if (menu.activatedId == "delete") {
         context.result.intents.emplace_back(TrashFolderIntent{.stableId = std::move(target)});
     }
@@ -1037,8 +1036,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
         commands.push_back({
             .id = "rename",
             .label = "Rename",
-            .disabled = !context.desc.capabilities.renameAssets || !selected->sourceAvailable ||
-                        !interactionEnabled,
+            .disabled = !context.desc.capabilities.beginRename || !selected->sourceAvailable ||
+                        !selected->parentStableId.empty() || !interactionEnabled,
             .action = Action::Rename,
         });
         commands.push_back({
@@ -1065,6 +1064,11 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                                                  .items = items,
                                                  .openRequested = context.openAssetContextMenu,
                                                  .interactionEnabled = interactionEnabled}));
+    if (menu.activatedId == "rename") {
+        context.result.intents.emplace_back(
+            BeginRenameIntent{.stableId = std::string(selected->stableId)});
+        return Result<void>::Ok();
+    }
     ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     return Result<void>::Ok();
 }
@@ -1165,7 +1169,7 @@ struct ContentItem {
                                    const FolderModel& folder, bool grid, bool disabled)
     -> Result<void> {
     const auto id = "editor.asset_browser.folder.entry." + std::string(folder.stableId);
-    const bool editing = folder.stableId == context.desc.model.editingFolderId;
+    const bool editing = folder.stableId == context.desc.model.editingItemId;
     DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, rect, disabled || editing));
     if (!editing) {
         if (interaction.contextPressed) {
@@ -1216,7 +1220,7 @@ struct ContentItem {
                             rect.y + previewHeight + Scaled(context, 4.0F),
                             rect.width - Scaled(context, 8.0F), Scaled(context, 28.0F)};
         if (editing) {
-            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+            DUCT_TRY(DrawRenameField(context, nameRect, folder.stableId, context.desc.fonts.body));
         } else {
             DUCT_TRY_ASSIGN(auto label,
                             context.canvas.ElideText(context.desc.fonts.body, folder.label,
@@ -1240,7 +1244,7 @@ struct ContentItem {
                             rect.width * 0.32F - Scaled(context, 28.0F),
                             rect.height - Scaled(context, 4.0F)};
         if (editing) {
-            DUCT_TRY(DrawFolderRenameField(context, nameRect, folder.stableId));
+            DUCT_TRY(DrawRenameField(context, nameRect, folder.stableId, context.desc.fonts.body));
         } else {
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body, {rect.x, rect.y, rect.width * 0.32F, rect.height},
@@ -1397,7 +1401,8 @@ struct ContentItem {
                               Scaled(context, 16.0F), Scaled(context, 16.0F)};
             DUCT_TRY_ASSIGN(const bool expandClicked,
                             DrawAssetExpandControl(context, expand, asset, popupOpen));
-            DUCT_TRY_ASSIGN(auto interaction, Hit(context, cardId, card, popupOpen));
+            const bool editing = asset.stableId == context.desc.model.editingItemId;
+            DUCT_TRY_ASSIGN(auto interaction, Hit(context, cardId, card, popupOpen || editing));
             if (asset.dragPayload && context.desc.interactionEnabled && !popupOpen) {
                 DUCT_TRY_ASSIGN(auto dragging,
                                 context.canvas.PublishDragDropSource(
@@ -1425,12 +1430,20 @@ struct ContentItem {
             DUCT_TRY(DrawAssetPreview(context, preview, asset));
             DUCT_TRY_ASSIGN(auto cardClip,
                             context.canvas.BeginClipScope({.min = Min(card), .max = Max(card)}));
-            DUCT_TRY(Text(context, context.desc.fonts.body,
-                          {.x = card.x + Scaled(context, 5.0F),
-                           .y = card.y + previewHeight + Scaled(context, 7.0F)},
-                          asset.label,
-                          selected ? context.desc.style.text : context.desc.style.textSecondary,
-                          kFontBody));
+            if (editing) {
+                const Rect nameRect{card.x + Scaled(context, 5.0F),
+                                    card.y + previewHeight + Scaled(context, 4.0F),
+                                    card.width - Scaled(context, 10.0F), Scaled(context, 18.0F)};
+                DUCT_TRY(
+                    DrawRenameField(context, nameRect, asset.stableId, context.desc.fonts.body));
+            } else {
+                DUCT_TRY(Text(context, context.desc.fonts.body,
+                              {.x = card.x + Scaled(context, 5.0F),
+                               .y = card.y + previewHeight + Scaled(context, 7.0F)},
+                              asset.label,
+                              selected ? context.desc.style.text : context.desc.style.textSecondary,
+                              kFontBody));
+            }
             std::string caption = LocationCaption(asset.folderRelativePath);
             if (!caption.empty()) {
                 caption += " ";
@@ -1473,7 +1486,8 @@ struct ContentItem {
                                panel.width - Scaled(context, 12.0F), rowHeight};
                 const std::string rowId =
                     "editor.asset_browser.asset.child." + std::string(child.stableId);
-                DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
+                const bool editing = child.stableId == context.desc.model.editingItemId;
+                DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen || editing));
                 if (interaction.pressed || interaction.contextPressed) {
                     context.result.intents.emplace_back(
                         SelectAssetIntent{.stableId = std::string(child.stableId)});
@@ -1492,11 +1506,19 @@ struct ContentItem {
                               {row.x, row.y + Scaled(context, 4.0F), Scaled(context, 12.0F),
                                Scaled(context, 12.0F)},
                               selected ? context.desc.style.text : 0xFFFFFFFFU));
-                const Rect label{row.x, row.y, row.width - Scaled(context, 58.0F), row.height};
-                DUCT_TRY(TextVerticalCenter(
-                    context, context.desc.fonts.annotation, label, child.label,
-                    selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F,
-                    kFontAnnotation));
+                if (editing) {
+                    const Rect nameRect{
+                        row.x + Scaled(context, 16.0F), row.y + Scaled(context, 1.0F),
+                        row.width - Scaled(context, 74.0F), row.height - Scaled(context, 2.0F)};
+                    DUCT_TRY(DrawRenameField(context, nameRect, child.stableId,
+                                             context.desc.fonts.annotation));
+                } else {
+                    const Rect label{row.x, row.y, row.width - Scaled(context, 58.0F), row.height};
+                    DUCT_TRY(TextVerticalCenter(
+                        context, context.desc.fonts.annotation, label, child.label,
+                        selected ? context.desc.style.text : context.desc.style.textSecondary,
+                        16.0F, kFontAnnotation));
+                }
                 DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
                                             {row.x + row.width - Scaled(context, 56.0F), row.y,
                                              Scaled(context, 56.0F), row.height},
@@ -1528,7 +1550,8 @@ struct ContentItem {
                               Scaled(context, 12.0F), Scaled(context, 12.0F)};
             DUCT_TRY_ASSIGN(const bool expandClicked,
                             DrawAssetExpandControl(context, expand, asset, popupOpen));
-            DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
+            const bool editing = asset.stableId == context.desc.model.editingItemId;
+            DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen || editing));
             if (asset.dragPayload && context.desc.interactionEnabled && !popupOpen) {
                 DUCT_TRY_ASSIGN(auto dragging,
                                 context.canvas.PublishDragDropSource(
@@ -1561,12 +1584,21 @@ struct ContentItem {
                           {row.x + Scaled(context, iconX), row.y + Scaled(context, 4.0F),
                            Scaled(context, 16.0F), Scaled(context, 16.0F)},
                           selected ? context.desc.style.text : 0xFFFFFFFFU));
-            std::string name = std::string(asset.label);
             const auto location = LocationCaption(asset.folderRelativePath);
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body, {row.x, row.y, row.width * 0.32F, row.height},
-                name, selected ? context.desc.style.text : context.desc.style.textSecondary,
-                15.0F + iconX, kFontBody));
+            if (editing) {
+                const Rect nameRect{row.x + Scaled(context, 15.0F + iconX),
+                                    row.y + Scaled(context, 1.0F),
+                                    row.width * 0.32F - Scaled(context, 15.0F + iconX),
+                                    row.height - Scaled(context, 2.0F)};
+                DUCT_TRY(
+                    DrawRenameField(context, nameRect, asset.stableId, context.desc.fonts.body));
+            } else {
+                DUCT_TRY(TextVerticalCenter(
+                    context, context.desc.fonts.body, {row.x, row.y, row.width * 0.32F, row.height},
+                    asset.label,
+                    selected ? context.desc.style.text : context.desc.style.textSecondary,
+                    15.0F + iconX, kFontBody));
+            }
             std::string typeCaption =
                 location.empty() ? std::string(asset.type) : location + std::string(asset.type);
             DUCT_TRY(TextVerticalCenter(

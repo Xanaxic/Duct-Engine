@@ -90,9 +90,9 @@ struct Model {
     std::string_view currentFolderId{};
     std::string_view selectedAssetId{};
     std::string_view selectedFolderId{};
-    std::string_view editingFolderId{};
-    std::string_view editingFolderName{};
-    bool editingFolderFocus = false;
+    std::string_view editingItemId{};
+    std::string_view editingItemName{};
+    bool editingItemFocus = false;
     std::string_view search{};
     ViewMode viewMode = ViewMode::Grid;
     Filter filter = Filter::All;
