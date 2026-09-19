@@ -1883,7 +1883,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
 | A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
 | A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
-| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联） | 现状：**资产改名走弹窗路径表单**（`Action::Rename → OpenAssetPathForm`，`editor_asset_browser_intent_dispatcher.cpp:336-342`），用户要求改为内联、不要弹窗；文件夹内联改名已实现（`DrawFolderRenameField`，侧栏 `:731` 与内容区网格/列表 `:1219/:1243`，入口 `:712/:1175`），但用户实测"只有侧栏可改、还有一个地方存在弹窗问题"未定位。待逐入口复核 + 用户内部/弹窗取舍裁定后实施 |
+| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联） | 现状：**资产改名走弹窗路径表单**（`Action::Rename → OpenAssetPathForm`，`editor_asset_browser_intent_dispatcher.cpp:336-342`），模型没有资产内联编辑状态（只有 `editingFolderId/Name/Focus`）；文件夹内联改名已实现（`DrawFolderRenameField`，侧栏 `:731` 与内容区网格/列表 `:1219/:1243`，入口 `:712/:1164` 且内容区仅 `contentFolder` 可弹菜单），F2 `duct.action.folder.rename` 仅对文件夹选择生效（`editor_product_surface.cpp:2069`）。用户要求资产/文件夹统一内联、不要弹窗，且实测"只有侧栏可改、还有一个地方是弹窗"未定位。待逐入口复核 + 用户裁定后实施；内联资产改名需新增编辑状态与提交链路 |
 
 **B. 测试覆盖欠账（已知边界，有环境/必要时补）**
 
