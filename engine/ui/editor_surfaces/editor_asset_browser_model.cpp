@@ -124,6 +124,11 @@ auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool
     return false;
 }
 
+auto AssetMatchesQuery(const AssetModel& asset, Filter filter, std::string_view search) -> bool {
+    return AssetMatchesFilter(asset, filter) && (ContainsCaseInsensitive(asset.label, search) ||
+                                                 ContainsCaseInsensitive(asset.type, search));
+}
+
 auto ValidateModel(const Model& model) -> Result<void> {
     if (model.folders.empty() || model.currentFolderId.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -244,9 +249,7 @@ auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
             }
             continue;
         }
-        if (AssetMatchesFilter(asset, model.filter) &&
-            (ContainsCaseInsensitive(asset.label, model.search) ||
-             ContainsCaseInsensitive(asset.type, model.search))) {
+        if (AssetMatchesQuery(asset, model.filter, model.search)) {
             projected.push_back(index);
         }
     }
@@ -281,6 +284,33 @@ auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>
         return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
     });
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+}
+
+auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
+    -> std::vector<std::size_t> {
+    std::vector<std::size_t> projected;
+    const bool idle = model.filter == Filter::All && model.search.empty();
+    for (std::size_t index = 0; index < model.treeAssets.size(); ++index) {
+        const auto& asset = model.treeAssets[index];
+        if (asset.parentFolderId != folderId) {
+            continue;
+        }
+        if (idle) {
+            if (asset.parentStableId.empty() && AssetMatchesFilter(asset, model.filter)) {
+                projected.push_back(index);
+            }
+            continue;
+        }
+        if (AssetMatchesQuery(asset, model.filter, model.search)) {
+            projected.push_back(index);
+        }
+    }
+    std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
+        const auto& a = model.treeAssets[left];
+        const auto& b = model.treeAssets[right];
+        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+    });
+    return projected;
 }
 
 auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,

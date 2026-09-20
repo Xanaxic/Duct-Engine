@@ -2081,9 +2081,14 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
             }
             if (asset != nullptr && asset->sourceAvailable && !asset->trashed &&
                 asset->parentStableId.empty() && capabilities.beginRename) {
+                const bool visibleInContent =
+                    std::ranges::any_of(model.assets, [&](const auto& item) {
+                        return item.stableId == asset->stableId;
+                    });
                 intents.emplace_back(asset_browser::BeginRenameIntent{
                     .stableId = std::string(asset->stableId),
-                    .presentation = asset_browser::RenamePresentation::Content});
+                    .presentation = visibleInContent ? asset_browser::RenamePresentation::Content
+                                                     : asset_browser::RenamePresentation::Sources});
             }
         }
     } else if (action == "duct.action.folder.create") {

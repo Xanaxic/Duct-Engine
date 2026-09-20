@@ -150,9 +150,13 @@ struct SplitLayout {
 
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool;
+[[nodiscard]] auto AssetMatchesQuery(const AssetModel& asset, Filter filter,
+                                     std::string_view search) -> bool;
 [[nodiscard]] auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>;
+[[nodiscard]] auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
+    -> std::vector<std::size_t>;
 
 /// The rename editor starts in the presentation that owns the edit. If that presentation is not
 /// showing the item this frame, the other presentation takes the editor instead of leaving a

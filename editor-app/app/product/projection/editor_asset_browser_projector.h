@@ -20,6 +20,8 @@ inline constexpr std::string_view kProjectTrashRootId = "trash:/";
 inline constexpr std::string_view kAssetBrowserAssetKeyPrefix = "asset:";
 
 [[nodiscard]] auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId>;
+[[nodiscard]] auto FolderIsCurrentOrDescendant(std::string_view folderId,
+                                               std::string_view currentFolderId) -> bool;
 
 struct ProjectContentFolder {
     std::string stableId{};

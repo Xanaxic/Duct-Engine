@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -30,17 +33,36 @@ namespace {
            static_cast<std::uint8_t>(asset_browser::ThumbnailSize::Large);
 }
 
-void Navigate(AssetBrowserProductState& state, std::string stableId) {
-    if (stableId != state.currentFolderId) {
-        state.history.resize(state.historyIndex + 1);
-        state.history.push_back(stableId);
-        ++state.historyIndex;
-        state.currentFolderId = stableId;
-        state.surface.contentScroll = 0.0F;
-        state.surface.openMenu = asset_browser::Menu::None;
+void RevealFolder(AssetBrowserProductState& state, std::string folderId) {
+    if (folderId == state.currentFolderId) {
+        return;
     }
+    state.history.resize(state.historyIndex + 1);
+    state.history.push_back(std::move(folderId));
+    ++state.historyIndex;
+    state.currentFolderId = state.history.back();
+    state.surface.contentScroll = 0.0F;
+    state.surface.openMenu = asset_browser::Menu::None;
+}
+
+void Navigate(AssetBrowserProductState& state, std::string stableId) {
+    RevealFolder(state, std::move(stableId));
     state.selectedAssetId.clear();
     state.selectedFolderId = state.currentFolderId;
+}
+
+[[nodiscard]] auto FindProjectedAsset(const AssetBrowserProjection& projection,
+                                      std::string_view stableId)
+    -> const asset_browser::AssetModel* {
+    const auto& model = projection.Model();
+    for (const auto* items : {&model.assets, &model.treeAssets}) {
+        const auto found =
+            std::ranges::find(*items, stableId, &asset_browser::AssetModel::stableId);
+        if (found != items->end()) {
+            return &*found;
+        }
+    }
+    return nullptr;
 }
 
 [[nodiscard]] auto ActionEnabled(asset_browser::Action action,
@@ -199,6 +221,17 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                         return Result<void>::Err(ErrorCode::AssetNotFound,
                                                  "Asset Browser selection does not exist",
                                                  ErrorSubsystem::Editor);
+                    }
+                    if (!typed.stableId.empty()) {
+                        if (const auto* asset = FindProjectedAsset(projection, typed.stableId);
+                            asset != nullptr && asset->parentFolderId != next.currentFolderId) {
+                            const bool idle =
+                                next.filter == asset_browser::Filter::All && next.search.empty();
+                            if (idle || !FolderIsCurrentOrDescendant(asset->parentFolderId,
+                                                                     next.currentFolderId)) {
+                                RevealFolder(next, std::string(asset->parentFolderId));
+                            }
+                        }
                     }
                     next.selectedAssetId = typed.stableId;
                     next.selectedFolderId.clear();

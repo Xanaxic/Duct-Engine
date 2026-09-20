@@ -282,6 +282,8 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     EXPECT_EQ(oldHelmet->type, "Static Mesh");
     EXPECT_EQ(oldHelmet->status, "Content/Scenes/OldHelmet.glb");
     EXPECT_FALSE(oldHelmet->sourceAvailable);
+    EXPECT_TRUE(trashed.Unwrap().HasAsset(oldHelmet->stableId));
+    EXPECT_FALSE(live.Unwrap().HasAsset(oldHelmet->stableId));
 
     scenes.selectedAssetId = std::string(oldHelmet->stableId);
     ReconcileAssetBrowserState(catalog.Unwrap(), scenes);

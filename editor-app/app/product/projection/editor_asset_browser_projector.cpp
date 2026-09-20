@@ -13,6 +13,7 @@
 #include <ctime>
 #include <iomanip>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <string_view>
 #include <system_error>
@@ -161,16 +162,6 @@ struct ClassifiedAsset {
     return extension == ".glb" || extension == ".gltf";
 }
 
-[[nodiscard]] auto FolderIsCurrentOrDescendant(std::string_view folderId,
-                                               std::string_view currentFolderId) -> bool {
-    if (folderId == currentFolderId) {
-        return true;
-    }
-    const auto prefix = currentFolderId.ends_with('/') ? std::string(currentFolderId)
-                                                       : std::string(currentFolderId) + "/";
-    return folderId.starts_with(prefix);
-}
-
 [[nodiscard]] auto FolderRelativePath(std::string_view folderRelative,
                                       std::string_view currentRelative) -> std::string {
     if (folderRelative == currentRelative) {
@@ -187,6 +178,16 @@ struct ClassifiedAsset {
 }
 
 } // namespace
+
+auto FolderIsCurrentOrDescendant(std::string_view folderId, std::string_view currentFolderId)
+    -> bool {
+    if (folderId == currentFolderId) {
+        return true;
+    }
+    const auto prefix = currentFolderId.ends_with('/') ? std::string(currentFolderId)
+                                                       : std::string(currentFolderId) + "/";
+    return folderId.starts_with(prefix);
+}
 
 namespace {
 
@@ -742,8 +743,8 @@ auto AssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept
         folders_, [stableId](const auto& folder) { return folder.stableId == stableId; });
 }
 auto AssetBrowserProjection::HasAsset(std::string_view stableId) const noexcept -> bool {
-    return std::ranges::any_of(
-        treeAssets_, [stableId](const auto& asset) { return asset.stableId == stableId; });
+    const auto matches = [stableId](const auto& asset) { return asset.stableId == stableId; };
+    return std::ranges::any_of(assets_, matches) || std::ranges::any_of(treeAssets_, matches);
 }
 auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const -> Result<bool> {
     const auto folder =

@@ -225,6 +225,67 @@ TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlat
     EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
 }
 
+TEST(EditorAssetBrowserModelContract, SourceTreeFlattensQueryHitsAndHidesIdleChildren) {
+    constexpr std::array folders{
+        asset_browser::FolderModel{
+            .stableId = "content", .label = "Content", .expandable = true, .expanded = true},
+        asset_browser::FolderModel{.stableId = "scenes",
+                                   .label = "Scenes",
+                                   .parentIndex = 0,
+                                   .depth = 1,
+                                   .expandable = true,
+                                   .expanded = true},
+    };
+    constexpr std::array treeAssets{
+        asset_browser::AssetModel{
+            .stableId = "mesh.helmet",
+            .parentFolderId = "scenes",
+            .label = "DamagedHelmet",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .childCount = 1,
+            .preview = asset_browser::PreviewKind::Mesh,
+        },
+        asset_browser::AssetModel{
+            .stableId = "material.helmet",
+            .parentStableId = "mesh.helmet",
+            .parentFolderId = "scenes",
+            .label = "DefaultMaterial",
+            .type = "Material",
+            .extension = ".ductmat",
+            .preview = asset_browser::PreviewKind::Material,
+        },
+        asset_browser::AssetModel{
+            .stableId = "mesh.loose",
+            .parentFolderId = "content",
+            .label = "loose",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .preview = asset_browser::PreviewKind::Mesh,
+        },
+    };
+    asset_browser::Model model{
+        .folders = folders,
+        .treeAssets = treeAssets,
+        .currentFolderId = "content",
+    };
+
+    EXPECT_EQ(asset_browser::ProjectSourceTreeAssets(model, "scenes"),
+              (std::vector<std::size_t>{0}));
+    EXPECT_EQ(asset_browser::ProjectSourceTreeAssets(model, "content"),
+              (std::vector<std::size_t>{2}));
+
+    model.search = "DefaultMaterial";
+    EXPECT_EQ(asset_browser::ProjectSourceTreeAssets(model, "scenes"),
+              (std::vector<std::size_t>{1}));
+    EXPECT_TRUE(asset_browser::ProjectSourceTreeAssets(model, "content").empty());
+
+    model.search = {};
+    model.filter = asset_browser::Filter::Material;
+    EXPECT_EQ(asset_browser::ProjectSourceTreeAssets(model, "scenes"),
+              (std::vector<std::size_t>{1}));
+}
+
 TEST(EditorAssetBrowserModelContract, FilterDomainIsAllStaticMeshSceneMaterialTexture) {
     EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::Scene), 2);
     EXPECT_EQ(static_cast<std::uint8_t>(asset_browser::Filter::Texture), 4);

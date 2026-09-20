@@ -1315,7 +1315,8 @@ A6 改名交互 | 已提交 `72cb7a45`、待用户人工复验 | 文件夹与资
 缺口：人工复验未做（A6）；用户所说"还有一个地方"入口待点名后逐入口复核。
 复核修正（`646a84dc`，2026-09-19）：删除路径表单残留的 "Name" 死文案与 `AssetBrowserCompositionAction.action` 的 Rename 默认值；资产改名键入与原名同后缀（不分大小写）时不再生成双扩展名，并加回归（第三次改名为 `rig.ductscene`，断言无 `rig.ductscene.ductscene`）；`ActionHandler::Folder` → `Panel`（现在同时服务资产 F2，名字不再滞后）。复核确认无 P1/P2；F2 按 selection 模型（只导航时改当前文件夹）保留现行为交人工手感；QueuePaneAction 入口无直测记 C41（ProductSurface 无夹具，不为此单建）。复核后全量 CTest（no-benchmark，`-j 4`）4333/4333、clang-format 全绿（除 C40 基线文件）。
 人工测试反馈修正（`93fb6aee`，2026-09-20）：图一"只能在左侧改名"根因=原生输入框被先画的侧栏抢占；新增 `RenamePresentation`（Sources/Content）随 BeginRename 传递，模型 `RenameEditorStartsHere` 规定编辑器跟随触发呈现，另一呈现只镜像，触发呈现本帧不可见时另一侧兜底（避免草稿无人可输入）。验证：定向 281/281+282/282，全量 4333/4334（唯一失败为无关的 Jobs 关闭偶发用例，单跑 5/5 通过）。
-左栏层级树（`de67d045`，2026-09-20，用户选择"完整层级树"）：模型新增 `treeAssets`（全内容资产，带 `parentFolderId`；资产排除 Trash 行），投影 `AssetBrowserProjector` 新增 tree 存储；surface `BuildSourceTreeRows` 按 文件夹→其资产→展开资产的子资产 生成混合行（搜索非空时只显示文件夹行，类型过滤作用于资产行）；树资产行可选中、可展开子资产、右键/F2 改名（presentation=Sources）；dispatcher 的 select/expand/reimport 改用 `HasAsset`（跨文件夹选择合法），选择后由既有 `ReconcileAssetBrowserState` 把内容区导航到该资产目录。内容区候选范围不变（仍当前文件夹）。新增模型/投影/表面回归。全量 CTest 4333 全绿（14:46 运行，无失败）。
+左栏层级树（`de67d045`，2026-09-20，用户选择"完整层级树"）：模型新增 `treeAssets`（全内容资产，带 `parentFolderId`；资产排除 Trash 行），投影 `AssetBrowserProjector` 新增 tree 存储；surface `BuildSourceTreeRows` 按 文件夹→其资产→展开资产的子资产 生成混合行（空闲时展开文件夹下列父资产，搜索/过滤时在展开文件夹下摊平命中资产含子资产）；树资产行可选中、可展开子资产、右键/F2 改名（树菜单 presentation=Sources）；dispatcher 的 select/expand/reimport 用 `HasAsset`（`assets` ∪ `treeAssets`，Trash 内容行可选）；`SelectAssetIntent` 在选择落在当前文件夹子树外时揭示父文件夹（与 Reconcile 活资产分支同一 descendant 规则，不调用会清选择的 `Navigate`）。内容区候选范围不变（仍当前文件夹）。新增模型/投影/表面回归。全量 CTest 4333 全绿（14:46 运行，无失败）。
+树查询与改名落点修复（2026-09-20）：`HasAsset` 并集；Trash 选择 + 跨文件夹树选择后 `Project` 可通过；内容区资产 `DrawRenameField` 走 `RenameEditorStartsHere`；F2 资产在内容区可见时 Content、否则 Sources。自动化验证见本批交付。人工 A6 仍待用户（含 Trash 点选、搜索后点树命中资产）。
 ```
 
 <a id="r15-4"></a>
@@ -1893,7 +1894,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
 | A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
 | A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
-| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正、`93fb6aee` 入口呈现修正、`de67d045` 左栏层级树 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel。改名编辑器跟随触发呈现（侧栏 / 内容区），另一呈现只镜像。左栏源树按用户要求显示完整层级（文件夹+资产+子资产，可选中/展开/改名；搜索时仅文件夹行），内容区候选范围不变。自动验证：全量 CTest 4333 全绿。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名、跨文件夹树选择、树内改名呈现；以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为）。F2 产品入口 QueuePaneAction 无直测（C41） |
+| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正、`93fb6aee` 入口呈现修正、`de67d045` 左栏层级树 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel。改名编辑器跟随触发呈现（侧栏 / 内容区），另一呈现只镜像。左栏源树显示完整层级（文件夹+资产+子资产；空闲时层级、搜索/过滤时在展开文件夹下摊平命中项）。`HasAsset` 为 `assets` ∪ `treeAssets`；选择树中其它文件夹的资产会揭示其父文件夹。内容区候选范围不变。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名、跨文件夹树选择、Trash 点选、搜索后点树命中资产、树内改名呈现；以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为）。F2 产品入口 QueuePaneAction 无直测（C41） |
 
 **B. 测试覆盖欠账（已知边界，有环境/必要时补）**
 

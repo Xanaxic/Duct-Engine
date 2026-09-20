@@ -10,8 +10,11 @@
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "engine/core/config/project_config.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/guid.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/jobs/job_system.h"
+#include "engine/resource/asset_manifest.h"
 
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -658,6 +661,126 @@ TEST(EditorUtilityPaneIntegration, NewFolderThenInPlaceRenameAndExistingFolderRe
     EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Meshes"));
     assets.Close();
     ASSERT_TRUE(jobs.Shutdown().IsOk());
+}
+
+[[nodiscard]] auto MakeHelmetCatalog() -> asset_database::Catalog {
+    asset_database::Catalog source;
+    source.projectRoot = "C:/duct/project";
+    source.contentRoot = "C:/duct/project/Content";
+    source.folders = {"", "Scenes"};
+    const auto meshId = core::GenerateAssetIdV4();
+    source.assets.push_back({
+        .sourcePath = "Content/Scenes/DamagedHelmet.glb",
+        .assetId = meshId,
+        .sourceAssetId = meshId,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = meshId,
+                                               .sourcePath = "Content/Scenes/DamagedHelmet.glb",
+                                               .kind = resource::ManifestAssetKind::Mesh},
+    });
+    source.assets.push_back({
+        .sourcePath = "Content/loose.glb",
+        .identity = asset_database::AssetIdentityState::Untracked,
+    });
+    return source;
+}
+
+TEST(EditorUtilityPaneIntegration, TrashViewSelectsProjectedAssetsAndRejectsUnknownIds) {
+    auto source = MakeHelmetCatalog();
+    const auto trashedId = core::GenerateAssetIdV4();
+    source.assets.push_back({
+        .sourcePath = "Content/Scenes/OldHelmet.glb",
+        .assetId = trashedId,
+        .presence = asset_database::AssetSourcePresence::Trashed,
+        .identity = asset_database::AssetIdentityState::Valid,
+        .artifactState = asset_database::AssetArtifactState::Recorded,
+        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                                       .kind = resource::ManifestAssetKind::Mesh},
+    });
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
+    trash.historyIndex = 1;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto oldHelmet = std::ranges::find(projected.Unwrap().Model().assets, "OldHelmet",
+                                             &asset_browser::AssetModel::label);
+    ASSERT_NE(oldHelmet, projected.Unwrap().Model().assets.end());
+    EXPECT_TRUE(projected.Unwrap().HasAsset(oldHelmet->stableId));
+
+    const std::array<asset_browser::Intent, 1> select{
+        asset_browser::SelectAssetIntent{.stableId = std::string(oldHelmet->stableId)}};
+    ASSERT_TRUE(DispatchAssetBrowserIntents(trash, projected.Unwrap(), select,
+                                            projected.Unwrap().Capabilities())
+                    .IsOk());
+    EXPECT_EQ(trash.selectedAssetId, oldHelmet->stableId);
+    EXPECT_TRUE(trash.selectedFolderId.empty());
+    EXPECT_EQ(trash.currentFolderId, kProjectTrashRootId);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+
+    const auto before = trash.selectedAssetId;
+    const std::array<asset_browser::Intent, 1> unknown{
+        asset_browser::SelectAssetIntent{.stableId = "asset:missing"}};
+    EXPECT_TRUE(DispatchAssetBrowserIntents(trash, selected.Unwrap(), unknown,
+                                            selected.Unwrap().Capabilities())
+                    .IsErr());
+    EXPECT_EQ(trash.selectedAssetId, before);
+}
+
+TEST(EditorUtilityPaneIntegration, SelectingATreeAssetRevealsItsParentFolder) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState scenes;
+    scenes.currentFolderId = "content:/Scenes";
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
+    scenes.historyIndex = 1;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto loose = std::ranges::find(projected.Unwrap().Model().treeAssets, "loose",
+                                         &asset_browser::AssetModel::label);
+    ASSERT_NE(loose, projected.Unwrap().Model().treeAssets.end());
+    EXPECT_EQ(loose->parentFolderId, kProjectContentRootId);
+
+    const std::array<asset_browser::Intent, 1> select{
+        asset_browser::SelectAssetIntent{.stableId = std::string(loose->stableId)}};
+    ASSERT_TRUE(DispatchAssetBrowserIntents(scenes, projected.Unwrap(), select,
+                                            projected.Unwrap().Capabilities())
+                    .IsOk());
+    EXPECT_EQ(scenes.currentFolderId, kProjectContentRootId);
+    EXPECT_EQ(scenes.selectedAssetId, loose->stableId);
+    EXPECT_TRUE(scenes.selectedFolderId.empty());
+    EXPECT_EQ(scenes.history.size(), 3U);
+    EXPECT_EQ(scenes.history.back(), kProjectContentRootId);
+    auto revealed = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(revealed.IsOk()) << revealed.GetError().Message();
+}
+
+TEST(EditorUtilityPaneIntegration, SearchHitInsideCurrentSubtreeDoesNotNavigate) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    state.search = "Helmet";
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    auto hits = asset_browser::ProjectAssets(projected.Unwrap().Model());
+    ASSERT_TRUE(hits.IsOk()) << hits.GetError().Message();
+    ASSERT_EQ(hits.Unwrap().size(), 1U);
+    const auto& helmet = projected.Unwrap().Model().assets[hits.Unwrap().front()];
+    EXPECT_EQ(helmet.parentFolderId, "content:/Scenes");
+
+    const std::array<asset_browser::Intent, 1> select{
+        asset_browser::SelectAssetIntent{.stableId = std::string(helmet.stableId)}};
+    ASSERT_TRUE(DispatchAssetBrowserIntents(state, projected.Unwrap(), select,
+                                            projected.Unwrap().Capabilities())
+                    .IsOk());
+    EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
+    EXPECT_EQ(state.selectedAssetId, helmet.stableId);
 }
 
 } // namespace
