@@ -608,28 +608,9 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
                                  "EditorWorkbench requires one consistent DGUI theme context",
                                  duct::ErrorSubsystem::Editor);
     }
-    auto framebufferScale = dgui::CurrentFramebufferScale(dguiContext);
-    if (framebufferScale.IsErr()) {
-        DUCT_TRY(abortFrame());
-        return duct::PropagateError(std::move(framebufferScale).TakeError(),
-                                    "EditorWorkbench framebuffer scale");
-    }
-    auto layoutScale = dguiContext.LayoutScale();
-    if (layoutScale.IsErr()) {
-        DUCT_TRY(abortFrame());
-        return duct::PropagateError(std::move(layoutScale).TakeError(),
-                                    "EditorWorkbench layout scale");
-    }
-    auto scaleEnvironment =
-        ui_runtime::MakeScaleEnvironment(framebufferScale.Unwrap(), layoutScale.Unwrap().Value());
-    if (scaleEnvironment.IsErr()) {
-        DUCT_TRY(abortFrame());
-        return duct::PropagateError(std::move(scaleEnvironment).TakeError(),
-                                    "EditorWorkbench scale environment");
-    }
     auto style = impl_->styleSheet.Resolve(ProductStyleSheetDesc{
         .theme = frame.theme,
-        .scale = scaleEnvironment.Unwrap(),
+        .scale = frame.scale,
         .dpiGeneration = frame.dguiFrame->Context().RuntimeGeneration(),
     });
     if (style.IsErr()) {

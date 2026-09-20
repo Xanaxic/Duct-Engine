@@ -1,4 +1,5 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "tests/shared/editor/scene_document_test_support.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -28,48 +29,6 @@
 
 namespace duct::editor {
 namespace {
-
-class FakeCommandContext final : public editor_framework::ICommandContext {
-  public:
-    [[nodiscard]] auto DocumentType() const noexcept -> editor_framework::DocumentType override {
-        return editor_framework::DocumentType::Scene;
-    }
-};
-
-class FakeDocument final : public editor_framework::IDocument {
-  public:
-    [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
-        return editor_framework::DocumentId::FromTransient(editor_framework::DocumentType::Scene,
-                                                           1);
-    }
-
-    [[nodiscard]] auto Type() const noexcept -> editor_framework::DocumentType override {
-        return editor_framework::DocumentType::Scene;
-    }
-
-    [[nodiscard]] auto DisplayName() const noexcept -> std::string_view override { return "Fake"; }
-
-    [[nodiscard]] auto SourcePath() const noexcept
-        -> std::optional<std::filesystem::path> override {
-        return std::nullopt;
-    }
-
-    [[nodiscard]] auto Save() -> Result<void> override { return Result<void>::Ok(); }
-
-    [[nodiscard]] auto IsDirty() const noexcept -> bool override { return false; }
-
-    [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
-        return commandStack_;
-    }
-
-    [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
-        return context_;
-    }
-
-  private:
-    editor_framework::CommandStack commandStack_{};
-    FakeCommandContext context_{};
-};
 
 [[nodiscard]] auto ReadTransform(scene::World& world, ecs::EntityHandle entity)
     -> scene::Transform {
@@ -429,7 +388,7 @@ TEST(EditorGizmoInteraction, CommitExecuteFailureLeavesSessionIdle) {
     SceneInteractionSession interaction;
     SelectionController selection;
     SceneEditCoordinator coordinator{editContext, interaction, selection};
-    FakeDocument document;
+    tests::StubSceneDocument document;
     coordinator.SetActiveDocument(&document);
 
     ASSERT_TRUE(coordinator.ObserveGizmo(MakeObservation(id, before, after, true, true)).IsOk());

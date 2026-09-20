@@ -1,3 +1,4 @@
+#include "tests/shared/application/render_path_test_support.h"
 // tests/unit/application/test_event_routing.cpp
 //
 // Unit tests for the game loop event routing contract introduced in E0:
@@ -38,18 +39,7 @@ namespace {
 // Test double — controllable render path
 // ─────────────────────────────────────────────────────────────────────────────
 
-class BareRenderPath final : public IRenderPath {
-  public:
-    auto Name() const noexcept -> std::string_view override { return "bare"; }
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(RenderPathShutdownContext) override {}
-};
-
-class ControlledRenderPath final : public IRenderPath {
+class ControlledRenderPath final : public duct::tests::StubRenderPath {
   public:
     // Configurable behaviour for HandleEvent.
     enum class Behaviour { ReturnPassThrough, ReturnConsumed, ReturnError };
@@ -58,12 +48,6 @@ class ControlledRenderPath final : public IRenderPath {
     explicit ControlledRenderPath(Behaviour b = Behaviour::ReturnPassThrough) : behaviour_(b) {}
 
     auto Name() const noexcept -> std::string_view override { return "controlled"; }
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(RenderPathShutdownContext) override {}
 
     auto HandleEvent(EngineContext&, const Event& /*event*/) -> Result<EventDisposition> override {
         ++handleEventCallCount;
@@ -105,16 +89,10 @@ class ControlledRenderPath final : public IRenderPath {
     Behaviour behaviour_;
 };
 
-class ControlledSupplementalRenderPath final : public IRenderPath,
+class ControlledSupplementalRenderPath final : public duct::tests::StubRenderPath,
                                                public ISupplementalPresentationPath {
   public:
     auto Name() const noexcept -> std::string_view override { return "supplemental"; }
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(RenderPathShutdownContext) override {}
 
     auto HandleEvent(EngineContext&, const Event&) -> Result<EventDisposition> override {
         ++handleEventCallCount;
@@ -211,7 +189,7 @@ static Event MakeTextInput(const char* utf8) {
 TEST(EventRouting, DefaultHandleEventReturnsPassThrough) {
     // A concrete render path that does NOT override HandleEvent must still
     // return PassThrough (via the default implementation in render_path.cpp).
-    BareRenderPath path;
+    duct::tests::StubRenderPath path;
     EngineContext ctx{};
     Event e = MakeKeyDown(KeyCode::A);
     auto result = path.HandleEvent(ctx, e);

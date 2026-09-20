@@ -110,27 +110,6 @@ enum class FrameOutputPolicy : std::uint8_t {
     OneFrameLatencyViewport,
 };
 
-enum class ValidationErrorCode : std::uint8_t {
-    UndeclaredResource,
-    ConflictingDeclaration,
-    InvalidImportedOwnership,
-    InvalidExtent,
-    InvalidOutputPolicy,
-    StaleOutput,
-    MissingAccessIntent,
-    ReadBeforeWrite,
-    MissingFinalState,
-    QueueHazard,
-    InvalidScratchLifetime,
-};
-
-struct ValidationError {
-    ValidationErrorCode code = ValidationErrorCode::UndeclaredResource;
-    ResourceHandle resource = kInvalidResourceHandle;
-    std::string passName;
-    std::string message;
-};
-
 struct TextureDesc {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -441,13 +420,15 @@ struct CompilePlan {
     std::vector<AccelerationStructureBarrier> accelerationStructureBarriers;
     std::vector<PassCullingDiagnostic> culling;
     DebugDump debugDump;
-    std::vector<std::string> diagnostics;
-    std::vector<ValidationError> validationErrors;
 };
 
 [[nodiscard]] auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState;
 [[nodiscard]] auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState;
-[[nodiscard]] auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason = {})
+struct PhysicalizationPlan;
+// Supply the actual device plan when available; the compile plan only describes conservative
+// allocations and cannot contain device merge rejections.
+[[nodiscard]] auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason = {},
+                                  const PhysicalizationPlan* physicalization = nullptr)
     -> DebugDump;
 
 [[nodiscard]] auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan>;
@@ -469,21 +450,17 @@ struct CompilePlan {
 
 // ── Physicalization planning (device-read-only, no GPU resources created) ──
 
-// Advisory budget input for the physicalization planner. The snapshot is captured early in the
-// frame and may be stale by the time physicalization runs; DXGI and VMA budget semantics differ.
-// The authoritative failure is the real RHI allocation failure at physicalization time, not this
-// snapshot. The planner treats the snapshot as a pressure hint, not as a hard gate.
+// Explicit transient budget and aliasing policy for the physicalization planner.
+// Actual RHI allocation failures remain authoritative even when this budget admits the plan.
 struct TransientBudgetInput {
     // Hard ceiling on total transient backing bytes the planner may reserve. Zero means
-    // unbounded (planner will not reject on byte count alone; RHI allocation failure is
+    // not configured (planner will not reject on byte count alone; RHI allocation failure is
     // authoritative).
     std::uint64_t transientBudgetBytes = 0;
     // When false, the planner produces sole-occupant allocations (no alias reuse) regardless of
     // device capability. When true, the planner queries the device and forms alias groups.
     bool enableAliasing = true;
     const char* debugNamePrefix = nullptr;
-    // Advisory snapshot. May be default-constructed when the caller has no budget provider.
-    rhi::GpuMemoryBudgetSnapshot budgetSnapshot{};
 };
 
 // Result of BuildPhysicalizationPlan. Describes alias groups, per-resource backing layout and
@@ -496,10 +473,6 @@ struct PhysicalizationPlan {
     std::vector<AliasGroup> aliasGroups;
     std::vector<TransientAllocation> allocations;
     std::vector<PlacedResourceRequirement> placedResourceRequirements;
-    std::uint64_t totalTransientBytes = 0;
-    std::uint64_t budgetBytes = 0;
-    bool budgetExceeded = false;
-    std::vector<std::string> diagnostics;
 };
 
 } // namespace duct::frame_graph

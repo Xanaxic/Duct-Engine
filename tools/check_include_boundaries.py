@@ -44,6 +44,17 @@ import sys
 from pathlib import Path
 from typing import List, Tuple
 
+try:
+    from tools.ui_native_policy import (
+        NATIVE_UI_PRODUCTION_PREFIXES, NATIVE_UI_TEST_PREFIXES, native_ui_allowed,
+    )
+except ModuleNotFoundError:
+    from ui_native_policy import (
+        NATIVE_UI_PRODUCTION_PREFIXES, NATIVE_UI_TEST_PREFIXES, native_ui_allowed,
+    )
+
+NATIVE_UI_INCLUDE_RE = re.compile(r'[<"](?:imgui(?:_internal)?|ImGuizmo)\.h[>"]')
+
 # Patterns that indicate a dependency violation when found in #include directives
 # Each rule: (scope_glob, forbidden_include_patterns, description)
 Rule = Tuple[str, List[str], str]
@@ -808,81 +819,6 @@ RULES: List[Rule] = [
         ],
         "editor-app must not include official Dear ImGui SDL/Vulkan backend headers",
     ),
-    # Native Dear ImGui is an implementation detail of DGUI and the backend.
-    # Product-facing editor layers and their tests must consume the Duct-owned
-    # semantic APIs instead of coupling themselves to the native substrate.
-    # Keep this as explicit scopes so the private DGUI/backend allowlist remains
-    # obvious and cannot accidentally expand to the whole engine/ui tree.
-    (
-        "engine/ui/editor_widgets/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor widgets must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "engine/ui/editor_framework/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor framework must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "engine/ui/editor_surfaces/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor surfaces must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "engine/ui/editor_tools/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor tools must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "engine/ui/editor_ui/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "legacy editor UI must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "editor-app/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor-app must not include native Dear ImGui or ImGuizmo headers; use DGUI",
-    ),
-    (
-        "tests/unit/editor_*/**",
-        [
-            r"<imgui(?:_internal)?\.h>",
-            r'"imgui(?:_internal)?\.h"',
-            r"<ImGuizmo\.h>",
-            r'"ImGuizmo\.h"',
-        ],
-        "editor unit tests must not include native Dear ImGui or ImGuizmo headers; test DGUI contracts",
-    ),
     # duct_editor_widgets (~L8): stateless widget helpers — no engine application
     # state, no ECS, no Scene.
     (
@@ -1021,6 +957,16 @@ INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')
 Exemption = Tuple[str, str, str]
 
 EXEMPTIONS: List[Exemption] = [
+    (
+        "tests/unit/application/test_application_render_path_lifecycle.cpp",
+        r'^"engine/application/internal/render_frame_transaction\.h"$',
+        "Application transaction tests exercise move and terminalization without a public test API",
+    ),
+    (
+        "tests/integration/rendering/test_rhi_device_loss.cpp",
+        r'^"engine/rendering/vulkan/vk_device_internal\.h"$',
+        "Controlled loss integration reaches the real backend failure boundary through a private friend",
+    ),
     # rhi_dispatch's public API is intentionally platform-coupled: its
     # CreateRHIDevice / AdapterSupportsPresentation signatures take
     # const platform::Window&. Its unit test must include window.h to name that
@@ -1139,6 +1085,13 @@ def check_file(filepath: Path, root: Path) -> List[Tuple[str, int, str, str]]:
         # the RULES loop for this specific (file, include) pair.
         if is_exempt(rel_path, include_text):
             continue
+
+        rel = rel_path.as_posix()
+        if (NATIVE_UI_INCLUDE_RE.fullmatch(include_text)
+                and rel.startswith(NATIVE_UI_PRODUCTION_PREFIXES + NATIVE_UI_TEST_PREFIXES)
+                and not native_ui_allowed(rel)):
+            violations.append((str(rel_path), line_num, include_text,
+                               "must not include native Dear ImGui or ImGuizmo headers; use DGUI"))
 
         private_violation = private_include_violation(rel_path, include_text)
         if private_violation:

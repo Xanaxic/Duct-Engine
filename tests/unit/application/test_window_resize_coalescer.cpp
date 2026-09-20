@@ -87,6 +87,44 @@ TEST(WindowResizeCoalescer, IgnoresZeroExtent) {
         coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{}).has_value());
 }
 
+TEST(WindowResizeCoalescer, MinimizePublishesZeroExtentAndIgnoresStaleResizeUntilRestore) {
+    WindowResizeCoalescer coordinator;
+    const auto start = WindowResizeCoalescer::Clock::time_point{};
+    coordinator.Observe(SystemEvent(EventType::WindowInteractiveResizeBegin));
+    coordinator.Observe(Resize(800, 600));
+    ASSERT_TRUE(coordinator.TakeReadyExtent(start).has_value());
+    coordinator.Observe(Resize(900, 700));
+    coordinator.Observe(SystemEvent(EventType::WindowMinimized));
+    coordinator.Observe(Resize(900, 700));
+    coordinator.Observe(SystemEvent(EventType::WindowDisplayScaleChanged));
+
+    const auto minimized = coordinator.TakeReadyExtent(start + std::chrono::milliseconds(1));
+    ASSERT_TRUE(minimized.has_value());
+    EXPECT_EQ(minimized->width, 0U);
+    EXPECT_EQ(minimized->height, 0U);
+    EXPECT_FALSE(coordinator.IsInteractiveResize());
+    EXPECT_FALSE(coordinator.NeedsFramebufferExtentReconciliation());
+    coordinator.Observe(Resize(900, 700));
+    EXPECT_FALSE(coordinator.TakeReadyExtent(start).has_value());
+
+    coordinator.Observe(SystemEvent(EventType::WindowRestored));
+    EXPECT_TRUE(coordinator.NeedsFramebufferExtentReconciliation());
+    coordinator.Observe(Resize(900, 700));
+    const auto restored = coordinator.TakeReadyExtent(start);
+    ASSERT_TRUE(restored.has_value());
+    EXPECT_EQ(restored->width, 900U);
+    EXPECT_EQ(restored->height, 700U);
+}
+
+TEST(WindowResizeCoalescer, RestoreInSamePumpDiscardsPendingMinimizedExtent) {
+    WindowResizeCoalescer coordinator;
+    coordinator.Observe(SystemEvent(EventType::WindowMinimized));
+    coordinator.Observe(SystemEvent(EventType::WindowRestored));
+    EXPECT_TRUE(coordinator.NeedsFramebufferExtentReconciliation());
+    EXPECT_FALSE(
+        coordinator.TakeReadyExtent(WindowResizeCoalescer::Clock::time_point{}).has_value());
+}
+
 TEST(WindowResizeCoalescer, PrimaryRestoreRequestsLiveFramebufferReconciliation) {
     const duct::platform::WindowId primary{1, 4};
     WindowResizeCoalescer coordinator(primary);

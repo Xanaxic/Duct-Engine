@@ -134,6 +134,10 @@ If the client cannot resolve the announced scene id, applying the announce retur
 returns `EntityNotFound`. Tests keep this negative case explicit so identity is never hand-filled in
 the e2e path.
 
+`BuildSchema` rejects replicated properties for which `CanWrite()` is false (including ReadOnly
+and hidden properties). Known non-committable schemas fail before any client data is modified.
+This does not add rollback for future fallible setters.
+
 Snapshot apply is staged. `ApplySnapshot` first resolves every entity, matches schema hashes,
 decodes every component payload, looks up every component instance, and validates the Transform
 dirty target for every staged Transform write. That parse/resolve/decode phase is atomic at packet

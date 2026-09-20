@@ -56,8 +56,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     auto output = request.outputPath.is_absolute() ? request.outputPath : root / request.outputPath;
     if (request.outputPath.is_absolute()) {
         std::error_code outputEc;
-        if (auto canonicalOutput = std::filesystem::weakly_canonical(output, outputEc);
-            !outputEc) {
+        if (auto canonicalOutput = std::filesystem::weakly_canonical(output, outputEc); !outputEc) {
             output = std::move(canonicalOutput);
         }
     }

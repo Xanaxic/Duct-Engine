@@ -190,6 +190,7 @@ class Device final : public rhi::Device {
         -> Result<VkDescriptorSet>;
 
   private:
+    friend struct DeviceTestAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

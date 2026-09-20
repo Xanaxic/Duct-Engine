@@ -5,7 +5,7 @@ title: Render Assets
 status: v0
 group: renderer
 cmake_targets: [duct_render_assets, duct_render_residency]
-depends_on: [core, resource, rendering-rhi, gpu-runtime, gpu-upload]
+depends_on: [core, resource, rendering-rhi, gpu-runtime, gpu-upload, render-core]
 depends_on_planned: [gpu-memory]
 standards:
   layer-discipline: implements
@@ -44,7 +44,7 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 - `duct_rhi`, `duct_gpu_runtime`, and `duct_gpu_upload` for RF-10 typed residency ownership.
 
 `duct_render_assets` itself stays CPU/cook-facing. `duct_render_residency` may depend on RHI,
-GPU runtime, GPU upload, Resource, and Render Assets, but must not depend on FrameGraph, scene
+GPU runtime, GPU upload, Resource, Render Core data contracts, and Render Assets, but must not depend on FrameGraph, scene
 renderer, application, editor, ECS, Scene, or backend-private objects. GPU residency, descriptor
 lifetime, upload tickets, and memory retirement remain RF-10 responsibilities and must not leak
 into persistent render asset schemas.
@@ -78,6 +78,14 @@ handles remain outside the persistent render asset contract.
   Texture residency identity is the pair of resource handle and explicit slot/color-space policy;
   reusing the same texture asset as albedo, normal, data, or emissive input must produce distinct
   texture residency handles when the policy differs.
+- Residency metrics use `render::ResidencyMetrics` from `render_core/residency_metrics.h` directly in
+  Manager, Forward diagnostics, and Runtime statistics. Recalculation replaces only `current`;
+  `cumulative` survives recalculation. `appliedFrameIndex` is the pressure clock. The unused
+  candidate-only pressure API and its eviction-request counter have been removed; actual eviction,
+  pin/reference protection, upload completion, and device-loss invalidation remain Manager policies.
+- Environment loader and residency admission both call `resource::ValidateEnvironmentCubeBlob`
+  for RGBA16F size/mip/overflow validation. The two admission boundaries remain necessary because
+  callers may construct an EnvironmentResource directly.
 - Mesh residency consumes RF-07 geometry compatibility validation and preserves submesh metadata,
   bounds, RHI buffer handles, and resident byte metrics.
 - Texture residency consumes persistent texture schema plus render-assets color-space policy and

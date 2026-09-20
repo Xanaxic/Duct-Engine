@@ -21,6 +21,12 @@ class World;
 
 namespace duct::editor {
 
+inline constexpr std::string_view kAssetBrowserCatalogRefreshFailed =
+    "operation completed, catalog refresh failed";
+[[nodiscard]] auto ContentRelativeFolderPath(std::string_view folderId)
+    -> Result<std::filesystem::path>;
+[[nodiscard]] auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::string;
+
 inline constexpr std::string_view kAssetBrowserPreparingFolderDeletion =
     "Preparing folder deletion...";
 inline constexpr std::string_view kAssetBrowserApplyingAssetOperation =

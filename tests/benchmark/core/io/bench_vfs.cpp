@@ -1,4 +1,5 @@
 #include "engine/core/io/vfs.h"
+#include "tests/shared/temp_dir.h"
 
 #include "../../math/bench_utils.h"
 
@@ -16,24 +17,7 @@ static const bool kFlushEnvRegistered = [] {
 
 namespace {
 
-class TempDir {
-  public:
-    explicit TempDir(const char* name) : path_(std::filesystem::temp_directory_path() / name) {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-        std::filesystem::create_directories(path_);
-    }
-
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-
-    [[nodiscard]] auto Path() const -> const std::filesystem::path& { return path_; }
-
-  private:
-    std::filesystem::path path_;
-};
+using duct::tests::TempDir;
 
 void WriteText(const std::filesystem::path& path, const std::string& content) {
     std::filesystem::create_directories(path.parent_path());
@@ -45,8 +29,9 @@ void WriteText(const std::filesystem::path& path, const std::string& content) {
     duct::io::VFS vfs;
     roots.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
-        roots.emplace_back(
-            ("duct_bench_vfs_root_" + std::to_string(count) + "_" + std::to_string(i)).c_str());
+        roots.push_back(
+            TempDir::Create("bench_vfs_root_" + std::to_string(count) + "_" + std::to_string(i))
+                .Unwrap());
         auto mount = vfs.Mount({"/assets", roots.back().Path(), count - i});
         EXPECT_TRUE(mount.IsOk()) << mount.GetError().Message();
     }

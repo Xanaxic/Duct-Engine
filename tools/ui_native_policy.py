@@ -1,0 +1,39 @@
+"""Narrow native UI authorization shared by the UI and include boundary checks."""
+
+NATIVE_UI_ALLOWED_PREFIXES = (
+    "engine/ui/dgui/",
+    "engine/ui/imgui_backend/",
+    "tests/unit/dgui/",
+    "tests/unit/imgui_backend/",
+    # These tests deliberately drive real ImGui input to verify public DGUI
+    # widgets; production code remains forbidden from doing so.
+    "tests/unit/editor_widgets/",
+)
+
+NATIVE_UI_ALLOWED_PATHS = {
+    # Native input drives real product composition and modal behavior.
+    "tests/unit/editor_app/test_editor_dirty_document_dialog.cpp",
+    "tests/unit/editor_app/test_editor_workspace_composition.cpp",
+    # End-to-end input ownership proofs drive native input, then assert public product results.
+    "tests/unit/editor_app/test_editor_product_projection.cpp",
+    # Host lifecycle integration verifies cancellation of native keys through the real backend.
+    "tests/unit/editor_app/test_editor_product_ui_host.cpp",
+    "tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp",
+    "tests/unit/editor_surfaces/test_editor_work_tray_surface_contract.cpp",
+    "labs/multi_window_lab/multi_window_lab_render_path.cpp",
+    "labs/multi_window_lab/scripted_detach_redock.cpp",
+    "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",
+    "tests/integration/rendering/test_imgui_backend_gpu.cpp",
+}
+
+NATIVE_UI_PRODUCTION_PREFIXES = (
+    "engine/",
+    "editor-app/",
+    "runtime-app/",
+    "labs/",
+)
+
+NATIVE_UI_TEST_PREFIXES = ("tests/",)
+
+def native_ui_allowed(path: str) -> bool:
+    return path in NATIVE_UI_ALLOWED_PATHS or path.startswith(NATIVE_UI_ALLOWED_PREFIXES)

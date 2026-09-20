@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/render_core/residency_metrics.h"
+
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
@@ -112,35 +114,11 @@ struct CreateOptions {
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-// Observational subset of the active pipeline's residency counters: the frame
-// clock plus resident, upload and cumulative eviction counters. The full field
-// set is defined by render_residency::Metrics. The provider maps them across
-// the pipeline interface; render_runtime keeps no residency dependency and no
-// record or handle is exposed.
-struct ResidencyDiagnostics {
-    std::uint32_t residentMeshCount = 0;
-    std::uint32_t residentTextureCount = 0;
-    std::uint32_t residentMaterialCount = 0;
-    std::uint32_t residentEnvironmentCount = 0;
-    std::uint64_t residentMeshBytes = 0;
-    std::uint64_t residentTextureBytes = 0;
-    std::uint64_t residentMaterialBytes = 0;
-    std::uint64_t residentEnvironmentBytes = 0;
-    std::uint64_t residentBytes = 0;
-    std::uint64_t uploadBytes = 0;
-    std::uint32_t failedRequests = 0;
-    std::uint32_t evictionRequests = 0;
-    std::uint32_t deviceLostInvalidationCount = 0;
-    std::uint64_t appliedFrameIndex = 0;
-    std::uint64_t evictionsPerformed = 0;
-    std::uint64_t evictedBytes = 0;
-};
-
 struct FrameDiagnostics {
     std::size_t allowedNoEnvironmentUseCount = 0;
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};
-    ResidencyDiagnostics residency{};
+    render::ResidencyMetrics residency{};
 };
 
 class PipelineControls {

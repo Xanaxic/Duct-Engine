@@ -9,6 +9,7 @@ target_include_directories(duct_render_residency PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(duct_render_residency PUBLIC cxx_std_20)
 target_link_libraries(duct_render_residency PUBLIC
     duct_core
+    duct_render_core
     duct_gpu_runtime
     duct_gpu_upload
     duct_resource

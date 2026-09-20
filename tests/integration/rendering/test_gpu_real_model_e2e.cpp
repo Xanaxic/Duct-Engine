@@ -3226,10 +3226,10 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetError().Message();
     auto drawPayloads = std::move(drawPayloadResult).Unwrap();
     EXPECT_EQ(drawPayloads.size(), loadedMesh.GetSubMeshes().size());
-    EXPECT_GE(residency.Metrics().residentMaterialCount, 1u);
-    EXPECT_GT(residency.Metrics().residentMaterialBytes, 0u);
-    EXPECT_GE(residency.Metrics().residentTextureCount, 5u);
-    EXPECT_GT(residency.Metrics().residentTextureBytes, 0u);
+    EXPECT_GE(residency.Metrics().current.materialCount, 1u);
+    EXPECT_GT(residency.Metrics().current.materialBytes, 0u);
+    EXPECT_GE(residency.Metrics().current.textureCount, 5u);
+    EXPECT_GT(residency.Metrics().current.textureBytes, 0u);
 
     std::uint32_t drawnIndices = 0;
     for (const auto& cmd : drawPayloads) {
@@ -3252,8 +3252,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_EQ(metrics.visibleEntityCount, 1u);
     EXPECT_EQ(metrics.culledEntityCount, 0u);
     EXPECT_EQ(metrics.hardResourceErrorCount, 0u);
-    EXPECT_GE(residency.Metrics().residentMaterialCount, 1u);
-    EXPECT_GT(residency.Metrics().residentMaterialBytes, 0u);
+    EXPECT_GE(residency.Metrics().current.materialCount, 1u);
+    EXPECT_GT(residency.Metrics().current.materialBytes, 0u);
 
     auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
         device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,

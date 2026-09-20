@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace duct::resource {
@@ -58,6 +59,11 @@ class EnvironmentResource : public Resource {
         -> Result<EnvironmentResource>;
 };
 
+// Validates one face-major RGBA16F cube, including mip bounds and byte-size overflow.
+// Loading and GPU residency both use this contract without copying pixel storage.
+[[nodiscard]] auto ValidateEnvironmentCubeBlob(std::string_view label, std::uint32_t size,
+                                               std::uint32_t mipLevels, std::size_t byteSize)
+    -> Result<void>;
 [[nodiscard]] auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc)
     -> Result<void>;
 [[nodiscard]] auto CreateEnvironmentResource(EnvironmentResourceDesc desc)

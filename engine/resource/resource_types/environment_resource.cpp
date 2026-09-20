@@ -77,8 +77,13 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
     return duct::Result<std::uint32_t>::Ok(static_cast<std::uint32_t>(size));
 }
 
-[[nodiscard]] auto ValidateCubeBlob(const char* label, std::uint32_t size, std::uint32_t mipLevels,
-                                    std::size_t byteSize) -> duct::Result<void> {
+} // namespace
+
+namespace duct::resource {
+
+[[nodiscard]] auto ValidateEnvironmentCubeBlob(std::string_view label, std::uint32_t size,
+                                               std::uint32_t mipLevels, std::size_t byteSize)
+    -> duct::Result<void> {
     if (size == 0U) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        std::string(label) + " size must be non-zero",
@@ -109,10 +114,6 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
     }
     return duct::Result<void>::Ok();
 }
-
-} // namespace
-
-namespace duct::resource {
 
 EnvironmentResource::EnvironmentResource()
     : Resource(TypeHash("duct.resource.EnvironmentResource")) {}
@@ -162,20 +163,20 @@ auto EnvironmentResource::GetPrefilterData() const noexcept -> std::span<const s
 }
 
 auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Result<void> {
-    auto envResult = ValidateCubeBlob("envCubemap", desc.envCubemapSize, desc.envCubemapMipLevels,
-                                      desc.envCubemapPixels.size());
+    auto envResult = ValidateEnvironmentCubeBlob(
+        "envCubemap", desc.envCubemapSize, desc.envCubemapMipLevels, desc.envCubemapPixels.size());
     if (envResult.IsErr()) {
         return envResult;
     }
 
-    auto irradianceResult =
-        ValidateCubeBlob("irradiance", desc.irradianceSize, 1, desc.irradiancePixels.size());
+    auto irradianceResult = ValidateEnvironmentCubeBlob("irradiance", desc.irradianceSize, 1,
+                                                        desc.irradiancePixels.size());
     if (irradianceResult.IsErr()) {
         return irradianceResult;
     }
 
-    auto prefilterResult = ValidateCubeBlob("prefilter", desc.prefilterSize,
-                                            desc.prefilterMipLevels, desc.prefilterPixels.size());
+    auto prefilterResult = ValidateEnvironmentCubeBlob(
+        "prefilter", desc.prefilterSize, desc.prefilterMipLevels, desc.prefilterPixels.size());
     if (prefilterResult.IsErr()) {
         return prefilterResult;
     }

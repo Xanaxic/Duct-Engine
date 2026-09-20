@@ -352,6 +352,13 @@ auto Scheduler::Execute() -> Result<void> {
         }
     }
 
+    // Preserve registration-order error priority after all execution and ECB cleanup.
+    for (const auto& entry : impl_->systems) {
+        auto error = entry.system->LastError();
+        if (error.IsErr()) {
+            return error;
+        }
+    }
     return Result<void>::Ok();
 }
 

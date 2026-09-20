@@ -1554,6 +1554,13 @@ class ImGuiBackendInputTest : public ::testing::Test {
         desc.primaryPresentationTarget = device.PrimaryPresentationTarget();
         desc.supplementalWindowSurfaceIntent = WindowSurfaceIntent::NativeHandleOnly;
         auto initialized = backend.Initialize(desc);
+        // Only the known window-system capability rejection is an environment skip. Other
+        // initialization failures must still fail this fixture.
+        if (initialized.IsErr() && initialized.GetError().Code() == duct::ErrorCode::InvalidData &&
+            initialized.GetError().Message() == "Required ImGui multi-viewport capability set is "
+                                                "incomplete for this window system") {
+            GTEST_SKIP() << initialized.GetError().Message();
+        }
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         ImGui::GetIO().IniFilename = nullptr;
     }
@@ -1606,8 +1613,9 @@ TEST_F(ImGuiBackendInputTest, FrameFailureCancelsHeldAndQueuedInput) {
             Begin();
             ASSERT_TRUE(ImGui::GetIO().MouseDown[0]);
             ASSERT_TRUE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
-            if (queueRelease)
+            if (queueRelease) {
                 ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+            }
             if (failure == 0) {
                 ASSERT_TRUE(backend.AbortFrame(token).IsOk());
             } else if (failure == 1) {

@@ -43,6 +43,8 @@ PushNativeDockPaneStyle(const Context& context,
     -> Result<NativeDockStyleToken>;
 [[nodiscard]] auto PushNativeAuxiliaryHostStyle() noexcept -> NativeStyleToken;
 [[nodiscard]] auto PushNativePointerPreviewStyle() noexcept -> NativeStyleToken;
+[[nodiscard]] auto PushNativeDragPreviewStyle(const Context& context) -> Result<NativeStyleToken>;
+[[nodiscard]] auto PushNativeDragTargetStyle(const Context& context) -> Result<NativeStyleToken>;
 [[nodiscard]] auto PushNativeWindowStyle(bool noWindowPadding, bool noWindowBorder) noexcept
     -> NativeStyleToken;
 [[nodiscard]] auto PushNativeDockLeadingAccessoryStyle(const Context& context,

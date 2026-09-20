@@ -13,7 +13,8 @@ struct FramebufferExtent {
     std::uint32_t height = 0;
 };
 
-// Coalesces platform resize notifications without owning any renderer state.
+// Coalesces platform resize notifications without owning renderer state. Minimize publishes
+// a zero extent even when the native framebuffer keeps its previous dimensions.
 class WindowResizeCoalescer {
   public:
     using Clock = std::chrono::steady_clock;
@@ -42,6 +43,7 @@ class WindowResizeCoalescer {
     std::optional<FramebufferExtent> pendingExtent_;
     std::optional<Clock::time_point> lastCommit_;
     bool interactiveResize_ = false;
+    bool minimized_ = false;
     bool forceCommit_ = false;
     bool framebufferExtentReconciliationPending_ = false;
     std::uint64_t eventPumpGeneration_ = 0;

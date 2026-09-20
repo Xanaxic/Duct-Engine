@@ -1,6 +1,6 @@
 #include "editor_asset_browser_path_form.h"
 
-#include "editor_asset_browser_name_edit.h"
+#include "engine/core/io/path_codec.h"
 
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
@@ -14,6 +14,14 @@
 #include <vector>
 
 namespace duct::editor {
+
+auto ContentRelativeFolderPath(std::string_view folderId) -> Result<std::filesystem::path> {
+    if (!folderId.starts_with(kProjectContentRootId)) {
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Folder is outside Content", ErrorSubsystem::Editor);
+    }
+    return io::PathFromUtf8(folderId.substr(kProjectContentRootId.size()));
+}
 
 auto FormatFolderTrashConfirmation(const FolderTrashPreview& preview) -> std::string {
     std::string text = "Delete folder \"" + preview.folderName + "\"?\n";
@@ -133,6 +141,15 @@ auto AssetPathDialogPrimaryLabel(asset_browser::Action action, const AssetPathDi
     if (action == asset_browser::Action::Restore)
         return "Restore";
     return "Apply";
+}
+
+auto FormatCatalogRefreshFailed(const AssetOperationReceipt& receipt) -> std::string {
+    std::string text(kAssetBrowserCatalogRefreshFailed);
+    if (!receipt.catalogDiagnostic.empty()) {
+        text += ": ";
+        text += receipt.catalogDiagnostic;
+    }
+    return text;
 }
 
 } // namespace duct::editor

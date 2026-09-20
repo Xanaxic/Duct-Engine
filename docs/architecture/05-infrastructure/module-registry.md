@@ -33,7 +33,7 @@
 | 25 | gpu-upload | L4 | v0 | duct_gpu_upload | core, rendering-rhi, gpu-runtime, resource |
 | 26 | post-processing | L4 | v0 | duct_postprocess | core, rendering-rhi, gpu-runtime, render-core, pipeline-cache |
 | 27 | runtime-resource-resolution | L4 | v0 |  | core, resource |
-| 28 | render-assets | L5 | v0 | duct_render_assets, duct_render_residency | core, resource, rendering-rhi, gpu-runtime, gpu-upload |
+| 28 | render-assets | L5 | v0 | duct_render_assets, duct_render_residency | core, resource, rendering-rhi, gpu-runtime, gpu-upload, render-core |
 | 29 | scene | L5 | v0 | duct_scene | ecs, serialization, resource |
 | 30 | scene-identity-prefab | L5 | v0 |  | scene, ecs, serialization, resource |
 | 31 | scene-renderer | L5 | v1 | duct_scene_renderer | core, rendering-rhi, render-core, ecs, job-system, resource, render-assets, scene |
@@ -249,8 +249,8 @@
 - `duct_gpu_upload` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_resource`
 - `duct_postprocess` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_render_core`, `duct_shader_system`
 - `duct_resource` -> `duct_core`
-- `duct_render_assets` -> `duct_core`, `duct_resource`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`
-- `duct_render_residency` -> `duct_core`, `duct_resource`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`
+- `duct_render_assets` -> `duct_core`, `duct_resource`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
+- `duct_render_residency` -> `duct_core`, `duct_resource`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
 - `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
 - `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_scene`
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`

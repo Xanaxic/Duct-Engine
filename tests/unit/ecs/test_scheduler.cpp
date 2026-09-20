@@ -26,20 +26,47 @@ struct RenderLightingDataResource {};
 // caller-supplied SystemAccess.
 class RecordingSystem : public System {
   public:
-    RecordingSystem(World& world, std::vector<int>& log, int tag, SystemAccess access)
-        : System(world), log_(log), tag_(tag), access_(std::move(access)) {}
+    RecordingSystem(World& world, std::vector<int>& log, int tag, SystemAccess access,
+                    duct::Result<void> error = duct::Result<void>::Ok())
+        : System(world), log_(log), tag_(tag), access_(std::move(access)),
+          error_(std::move(error)) {}
 
     void OnUpdate() override { log_.push_back(tag_); }
 
     [[nodiscard]] auto DeclareAccess() const -> SystemAccess override { return access_; }
+    [[nodiscard]] auto LastError() const -> duct::Result<void> override { return error_; }
 
   private:
     std::vector<int>& log_;
     int tag_;
     SystemAccess access_;
+    duct::Result<void> error_;
 };
 
 } // namespace
+
+TEST(Scheduler, ReportsFirstRegisteredSystemErrorAfterAllStagesFinish) {
+    World world;
+    std::vector<int> log;
+    RecordingSystem first(
+        world, log, 1, {},
+        duct::Result<void>::Err(duct::ErrorCode::InvalidData, "first", duct::ErrorSubsystem::ECS));
+    RecordingSystem second(world, log, 2, {},
+                           duct::Result<void>::Err(duct::ErrorCode::EntityNotFound, "second",
+                                                   duct::ErrorSubsystem::ECS));
+    RecordingSystem last(world, log, 3, {});
+    Scheduler scheduler(world);
+    scheduler.RegisterSystem(Stage::Update, first);
+    scheduler.RegisterSystem(Stage::PreUpdate, second);
+    scheduler.RegisterSystem(Stage::EndFrame, last);
+    ASSERT_TRUE(scheduler.Build().IsOk());
+
+    const auto result = scheduler.Execute();
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(result.GetError().Message(), "first");
+    EXPECT_EQ(log, (std::vector<int>{2, 1, 3}));
+}
 
 // Registration assigns sequential, distinct SystemIds.
 TEST(Scheduler, RegisterAssignsDistinctIds) {

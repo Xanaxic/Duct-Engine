@@ -45,7 +45,7 @@ using duct::rhi::TextureHandle;
 using duct::tests::rendering::CreateMockSampledTexture;
 using duct::tests::rendering::MockDevice;
 
-class RecordingCommandList final : public CommandList {
+class PostprocessCommandList final : public CommandList {
   public:
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
@@ -75,7 +75,7 @@ class RecordingCommandList final : public CommandList {
         lastPipeline = pipeline;
         if (failSetPipeline) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "RecordingCommandList: forced SetPipeline failure",
+                                           "PostprocessCommandList: forced SetPipeline failure",
                                            duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
@@ -115,7 +115,7 @@ class RecordingCommandList final : public CommandList {
         lastFirstInstance = firstInstance;
         if (failDraw) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "RecordingCommandList: forced Draw failure",
+                                           "PostprocessCommandList: forced Draw failure",
                                            duct::ErrorSubsystem::Rendering);
         }
         return duct::Result<void>::Ok();
@@ -368,7 +368,7 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     const auto physicalHdr = CreateMockSampledTexture(device);
     duct::frame_graph::Physicalization physicalization;
     physicalization.textureHandles.emplace(desc.hdrInput.resource, physicalHdr);
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     auto unboundExecute = graph.Execute(device, commandList, physicalization);
     ASSERT_TRUE(unboundExecute.IsErr())
         << "Tonemap execution accepted a declared HDR input without a physical binding";
@@ -388,7 +388,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -796,7 +796,7 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -830,7 +830,7 @@ TEST(Postprocess, TonemapPassPresentationPathUnchanged) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -880,7 +880,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
@@ -913,7 +913,7 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     auto runtimeResult = CreateTestGpuRuntime(device);
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
-    RecordingCommandList commandList;
+    PostprocessCommandList commandList;
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);

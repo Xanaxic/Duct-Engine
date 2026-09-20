@@ -43,7 +43,6 @@ struct PhysicalizeResult {
     bool reusedAllFromPool = true; // false if any new AllocateBackingBlock/CreatePlaced* ran
     std::uint32_t newlyAllocatedBackingBlocks = 0;
     std::uint32_t newlyCreatedPlacedResources = 0;
-    std::vector<std::string> diagnostics;
 };
 
 // Bind an immutable PhysicalizationPlan to real RHI backing blocks and placed

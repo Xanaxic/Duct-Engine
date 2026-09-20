@@ -22,7 +22,9 @@ struct SystemAccess {
     std::vector<SystemId> before;   // this system runs before these
     std::vector<SystemId> after;    // this system runs after these
     bool requiresSyncPoint = false; // force ECB playback / barrier after this system
-    bool mainThreadOnly = false;    // pin to owner thread even when access is conflict-free
+    // Constraint for future parallel scheduling; Execute currently runs every system
+    // sequentially on its calling thread.
+    bool mainThreadOnly = false;
 
     // ── Fluent builders (optional sugar over the vectors above) ──
 

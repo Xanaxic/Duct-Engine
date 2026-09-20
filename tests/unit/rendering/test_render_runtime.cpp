@@ -2202,8 +2202,8 @@ TEST(RenderRuntimeInstance, FrameDiagnosticsCarryForwardResidencyCounters) {
     ASSERT_TRUE(harness.runtime->Extract(snapshot, frameContext, MakeEcsViewRequest()).IsOk());
 
     const auto diagnostics = harness.runtime->GetFrameDiagnostics();
-    EXPECT_GE(diagnostics.residency.residentMeshCount, 1U);
-    EXPECT_GT(diagnostics.residency.residentBytes, 0U);
+    EXPECT_GE(diagnostics.residency.current.meshCount, 1U);
+    EXPECT_GT(diagnostics.residency.current.residentBytes, 0U);
 
     ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
     ASSERT_TRUE(

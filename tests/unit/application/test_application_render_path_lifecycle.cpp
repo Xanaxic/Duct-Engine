@@ -1,4 +1,5 @@
 #include "engine/application/application.h"
+#include "engine/application/internal/render_frame_transaction.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/product_render_frame_driver_detail.h"
 #include "engine/application/render_frame_resource_binding.h"
@@ -599,6 +600,64 @@ struct TestSupplementalRuntime {
 }
 
 } // namespace
+
+TEST(ApplicationRenderPathLifecycle, MovingRuntimePreservesItsBorrowedServices) {
+    MockDevice device;
+    auto source = MakeTestRenderRuntime();
+    auto* path = source.path;
+    auto contract = std::move(source.contract);
+    EXPECT_EQ(&contract.Path(), path);
+    const auto* services =
+        std::get_if<duct::app::ManagedPhysicalizedFrameServices>(&contract.Services());
+    ASSERT_NE(services, nullptr);
+    EXPECT_EQ(&services->lifecycle.get(), static_cast<IFrameLifecyclePath*>(path));
+    EXPECT_EQ(&services->physicalization.get(), static_cast<IFramePhysicalizationPath*>(path));
+    auto context = MakeProductContext(device);
+    ASSERT_TRUE(
+        duct::app::product_render_runtime::detail::RunFrame(device, contract, context).IsOk());
+    EXPECT_EQ(path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, MovingTransactionTransfersSingleTerminalization) {
+    using duct::app::product_render_runtime::detail::RenderFrameTransaction;
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime();
+    auto context = MakeProductContext(device);
+    auto begun = RenderFrameTransaction::Begin(device, runtime.contract, context);
+    ASSERT_TRUE(begun.IsOk());
+    auto original = std::move(begun).Unwrap();
+    {
+        auto moved = std::move(original);
+        EXPECT_EQ(original.Run().GetError().Code(), ErrorCode::InvalidState);
+        ASSERT_TRUE(moved.Run().IsOk());
+        EXPECT_EQ(moved.Run().GetError().Code(), ErrorCode::InvalidState);
+    }
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 0U);
+    EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, MoveAssignmentReusesTerminalTransactionStorage) {
+    using duct::app::product_render_runtime::detail::RenderFrameTransaction;
+    MockDevice device;
+    auto first = MakeTestRenderRuntime();
+    auto second = MakeTestRenderRuntime({.failTick = true});
+    auto context = MakeProductContext(device);
+    auto begun = RenderFrameTransaction::Begin(device, first.contract, context);
+    ASSERT_TRUE(begun.IsOk());
+    auto terminal = std::move(begun).Unwrap();
+    ASSERT_TRUE(terminal.Run().IsOk());
+    auto next = RenderFrameTransaction::Begin(device, second.contract, context);
+    ASSERT_TRUE(next.IsOk());
+    auto active = std::move(next).Unwrap();
+    terminal = std::move(active);
+    EXPECT_EQ(active.Run().GetError().Code(), ErrorCode::InvalidState);
+    ASSERT_TRUE(terminal.Run().IsErr());
+    EXPECT_EQ(terminal.Run().GetError().Code(), ErrorCode::InvalidState);
+    EXPECT_EQ(first.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+    EXPECT_EQ(second.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+}
 
 TEST(ApplicationRenderPathLifecycle, SceneProductSetupFailsWithoutRhiInsteadOfFallbackClear) {
     EngineContext context{};

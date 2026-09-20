@@ -74,3 +74,26 @@ TEST(ReplicationSchema, EmptyComponentSetIsInvalidEvenWithoutReplicatedMetadata)
     ASSERT_TRUE(schemaResult.IsErr());
     EXPECT_EQ(schemaResult.GetError().Code(), duct::ErrorCode::InvalidData);
 }
+
+TEST(ReplicationSchema, RejectsReplicatedPropertiesThatCannotBeWritten) {
+    TypeRegistry source;
+    RegisterTransform(source);
+    const auto original = source.GetComponentType(Transform::StaticTypeHash());
+    ASSERT_TRUE(original.IsOk());
+    ComponentSet set;
+    ASSERT_TRUE(set.RegisterComponent<Transform>().IsOk());
+
+    for (const auto restriction : {PropertyHints::ReadOnly, PropertyHints::Hidden}) {
+        auto desc = original.Unwrap().get();
+        auto& property = desc.properties.front();
+        ASSERT_TRUE(property.HasHint(PropertyHints::Replicated));
+        property.hints = property.hints | restriction;
+        TypeRegistry registry;
+        ASSERT_TRUE(registry.RegisterComponent(std::move(desc)).IsOk());
+
+        const auto schema = BuildSchema(registry, set);
+        ASSERT_TRUE(schema.IsErr());
+        EXPECT_EQ(schema.GetError().Code(), duct::ErrorCode::InvalidData);
+        EXPECT_NE(std::string(schema.GetError().Message()).find("position"), std::string::npos);
+    }
+}

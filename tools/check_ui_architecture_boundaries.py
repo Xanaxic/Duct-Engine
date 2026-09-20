@@ -23,6 +23,16 @@ from pathlib import Path
 from typing import Iterable
 
 
+try:
+    from tools.ui_native_policy import (
+        NATIVE_UI_PRODUCTION_PREFIXES, NATIVE_UI_TEST_PREFIXES, native_ui_allowed,
+    )
+except ModuleNotFoundError:
+    from ui_native_policy import (
+        NATIVE_UI_PRODUCTION_PREFIXES, NATIVE_UI_TEST_PREFIXES, native_ui_allowed,
+    )
+
+
 SKIP_DIR_NAMES = {
     ".git",
     "build",
@@ -53,38 +63,6 @@ NATIVE_UI_PATTERNS = (
     (re.compile(r'\bImGuizmo(?:::|\b)'), "production UI code must not depend on ImGuizmo directly"),
 )
 
-NATIVE_UI_ALLOWED_PREFIXES = (
-    "engine/ui/dgui/",
-    "engine/ui/imgui_backend/",
-    "tests/unit/dgui/",
-    "tests/unit/imgui_backend/",
-    # These tests deliberately drive real ImGui input to verify public DGUI
-    # widgets; production code remains forbidden from doing so.
-    "tests/unit/editor_widgets/",
-)
-
-NATIVE_UI_ALLOWED_PATHS = {
-    # End-to-end input ownership proofs drive native input, then assert public product results.
-    "tests/unit/editor_app/test_editor_product_projection.cpp",
-    # Host lifecycle integration verifies cancellation of native keys through the real backend.
-    "tests/unit/editor_app/test_editor_product_ui_host.cpp",
-    "tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp",
-    "tests/unit/editor_surfaces/test_editor_work_tray_surface_contract.cpp",
-    "labs/multi_window_lab/multi_window_lab_render_path.cpp",
-    "labs/multi_window_lab/scripted_detach_redock.cpp",
-    "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",
-    "tests/integration/rendering/test_imgui_backend_gpu.cpp",
-}
-
-NATIVE_UI_PRODUCTION_PREFIXES = (
-    "engine/",
-    "editor-app/",
-    "runtime-app/",
-    "labs/",
-)
-
-NATIVE_UI_TEST_PREFIXES = ("tests/",)
-
 DGUI_NATIVE_STYLE_OWNER = "engine/ui/dgui/internal/dgui_native_style.cpp"
 DGUI_NATIVE_INTERACTION_OWNER = "engine/ui/dgui/internal/dgui_native_interaction.cpp"
 DGUI_NATIVE_STYLE_PATTERN = re.compile(
@@ -108,6 +86,7 @@ ALLOWED_IMGUI_CMAKE_PATHS = {
     "engine/ui/dgui/CMakeLists.txt",
     "engine/ui/imgui_backend/CMakeLists.txt",
     "tests/unit/dgui/CMakeLists.txt",
+    "tests/unit/editor_app/CMakeLists.txt",
     "tests/unit/imgui_backend/CMakeLists.txt",
 }
 PROJECT_MANAGER_SURFACE_INTERNAL_HEADERS = {
@@ -238,7 +217,7 @@ INTEGER_ID_ALIAS_RE = re.compile(
     r"(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b"
 )
 INTEGER_ID_WRAPPER_RE = re.compile(
-    r"\bstruct\s+(?!DuctWorkspaceTabId\b)[A-Za-z_]\w*(?:Id|ID)\s*\{"
+    r"\bstruct\s+[A-Za-z_]\w*(?:Id|ID)\s*\{"
     r"[^{}]*\b(?:std::)?(?:u?int(?:8|16|32|64)_t|size_t|int|unsigned(?:\s+int)?)\b",
     re.DOTALL,
 )
@@ -312,7 +291,7 @@ FILE_PATTERN_RULES = (
         "editor-app/app/manager/project_manager_render_path.cpp",
         (
             (
-                "DrawProjectManagerSurface(",
+                "project_manager::DrawSurface(",
                 "Project Manager render path must delegate through the app-private surface route",
             ),
         ),
@@ -340,7 +319,7 @@ ALLOWED_PROJECT_MANAGER_SURFACE_PATHS = {
 }
 
 PROJECT_MANAGER_SURFACE_RENDERER_TOKENS = (
-    "DrawProjectManagerSurface",
+    "project_manager::DrawSurface",
     "ProjectManagerChrome",
     "ResolveProjectManagerSurface",
 )
@@ -359,7 +338,7 @@ PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH = (
     "engine/ui/editor_surfaces/project_manager_surface.cpp"
 )
 PROJECT_MANAGER_SURFACE_DEFINITION_RE = re.compile(
-    r"\bauto\s+DrawProjectManagerSurface\s*\([^;{]*\)[^;{]*\{", re.DOTALL
+    r"\bauto\s+DrawSurface\s*\([^;{]*\)[^;{]*\{", re.DOTALL
 )
 APP_OWNED_PM_MOCK_TOKENS = (
     "ProjectManagerMockDataSource",
@@ -396,7 +375,7 @@ PRODUCT_FONT_RESOLUTION_SCAN_PREFIXES = (
     "engine/ui/editor_surfaces/",
     "engine/ui/editor_widgets/",
 )
-PRODUCT_FONT_RESOLUTION_TOKENS = ("IUiFontResolver", "ResolveFont(", "fontResolver")
+PRODUCT_FONT_RESOLUTION_TOKENS = ("IUiFontResolver", "fontResolver")
 UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES = (
     "editor-app/app/product/",
     "editor-app/app/manager/",
@@ -553,7 +532,7 @@ def _check_native_ui_source(path: Path, root: Path) -> list[Violation]:
     rel = path.relative_to(root).as_posix()
     if path.suffix not in NATIVE_SOURCE_SUFFIXES:
         return []
-    if rel in NATIVE_UI_ALLOWED_PATHS or any(rel.startswith(prefix) for prefix in NATIVE_UI_ALLOWED_PREFIXES):
+    if native_ui_allowed(rel):
         return []
     if not any(rel.startswith(prefix) for prefix in NATIVE_UI_PRODUCTION_PREFIXES + NATIVE_UI_TEST_PREFIXES):
         return []
@@ -858,7 +837,7 @@ def _check_project_manager_surface_public_renderer(root: Path) -> list[Violation
             Violation(
                 PROJECT_MANAGER_SURFACE_PUBLIC_IMPLEMENTATION_PATH,
                 1,
-                "DrawProjectManagerSurface",
+                "DrawSurface",
                 "ProjectManagerSurface must have exactly one public renderer definition",
             )
         ]
@@ -866,11 +845,29 @@ def _check_project_manager_surface_public_renderer(root: Path) -> list[Violation
         Violation(
             rel,
             line,
-            "DrawProjectManagerSurface",
+            "DrawSurface",
             "ProjectManagerSurface must have exactly one public renderer definition in project_manager_surface.cpp",
         )
         for rel, line in definitions
     ]
+
+
+def _dgui_pixel_projection_lines(lines: list[str]) -> set[int]:
+    """Only allow the scale as the direct final argument of an existing DGUI primitive."""
+    text = "\n".join(lines)
+    allowed: set[int] = set()
+    for call in re.finditer(r"\bdgui::Snap(?:ToFramebufferPixel|ToFramebufferPixelGrid|RectToFramebufferPixelGrid)\s*\(", text):
+        depth = 1
+        end = call.end()
+        while end < len(text) and depth:
+            depth += (text[end] == "(") - (text[end] == ")")
+            end += 1
+        argument = re.search(r",\s*[A-Za-z_]\w*\.FramebufferScale\(\)\s*\)$",
+                             text[call.end():end])
+        if depth == 0 and argument:
+            scale = text.index("FramebufferScale", call.end() + argument.start())
+            allowed.add(text.count("\n", 0, scale) + 1)
+    return allowed
 
 
 def _check_ui_layer_contracts(path: Path, root: Path) -> list[Violation]:
@@ -956,7 +953,9 @@ def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
 
     rel = path.relative_to(root).as_posix()
     violations: list[Violation] = []
-    for line_no, line in enumerate(_read_lines(path), start=1):
+    lines = _read_lines(path)
+    pixel_projection_lines = _dgui_pixel_projection_lines(lines)
+    for line_no, line in enumerate(lines, start=1):
         if _is_comment_only(line):
             continue
         if (
@@ -997,6 +996,7 @@ def _check_ui_environment_ownership(path: Path, root: Path) -> list[Violation]:
         if (
             any(rel.startswith(prefix) for prefix in UPPER_UI_FRAMEBUFFER_SCALE_SCAN_PREFIXES)
             and "FramebufferScale(" in line
+            and line_no not in pixel_projection_lines
         ):
             violations.append(
                 Violation(
@@ -1093,13 +1093,12 @@ def _check_widget_integer_identity(root: Path) -> list[Violation]:
         matches.extend(INTEGER_ID_ALIAS_RE.finditer(source))
         matches.extend(INTEGER_ID_WRAPPER_RE.finditer(source))
         for match in matches:
+            # Workspace tabs carry a product identity across frames, not a native widget id.
+            if (rel == "engine/ui/editor_widgets/duct_workspace_tab_strip.h"
+                    and re.match(r"struct\s+WorkspaceTabId\b", match.group(0))):
+                continue
             snippet = match.group(0)
             if rel == "engine/ui/dgui/dgui_canvas.h" and "scopeId" in snippet:
-                continue
-            if (
-                rel == "engine/ui/editor_widgets/duct_widget_action.h"
-                and "DuctWidgetActionId" in snippet
-            ):
                 continue
             line = source.count("\n", 0, match.start()) + 1
             violations.append(

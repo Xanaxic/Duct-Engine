@@ -108,6 +108,14 @@ auto BuildSchema(const core::TypeRegistry& typeRegistry, const ComponentSet& com
                 continue;
             }
 
+            if (!property.CanWrite()) {
+                return Result<Schema>::Err(
+                    ErrorCode::InvalidData,
+                    "Replicated property must be writable: " + std::string(desc.typeName) + "." +
+                        std::string(property.name),
+                    duct::ErrorSubsystem::Networking);
+            }
+
             auto wireSize = GetWireSize(property.type);
             if (wireSize.IsErr()) {
                 return Result<Schema>::Err(std::move(wireSize).TakeError());

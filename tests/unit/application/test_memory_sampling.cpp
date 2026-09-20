@@ -1,9 +1,11 @@
 #include "engine/application/memory_sampling.h"
 
+#include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -12,10 +14,26 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <semaphore>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace duct::app::memory_sampling {
+
+// Test-only access to the writer boundary, without a public sink or filesystem interface.
+class SamplerTestAccess {
+  public:
+    static auto Create(const Sampler::Config& config, std::function<void()> beforeWrite)
+        -> Sampler {
+        return Sampler(config, std::move(beforeWrite));
+    }
+    static void WaitForWrites(const Sampler& sampler) { sampler.WaitForWrites(); }
+};
+
+} // namespace duct::app::memory_sampling
 
 #if defined(_WIN32)
 #include <process.h>
@@ -31,6 +49,7 @@ using duct::app::memory_sampling::kSampleSegmentPrefix;
 using duct::app::memory_sampling::kSummaryFileName;
 using duct::app::memory_sampling::Sample;
 using duct::app::memory_sampling::Sampler;
+using duct::app::memory_sampling::SamplerTestAccess;
 using duct::tests::TempDir;
 
 [[nodiscard]] auto MakeTempDir(std::string_view label) -> TempDir {
@@ -120,52 +139,7 @@ using duct::tests::TempDir;
     return sample;
 }
 
-void SetEnv(const char* name, const std::optional<std::string>& value) {
-#if defined(_WIN32)
-    ASSERT_EQ(_putenv_s(name, value.has_value() ? value->c_str() : ""), 0);
-#else
-    const int result = value.has_value() ? setenv(name, value->c_str(), 1) : unsetenv(name);
-    ASSERT_EQ(result, 0);
-#endif
-}
-
-[[nodiscard]] auto GetEnv(const char* name) -> std::optional<std::string> {
-#if defined(_MSC_VER) && defined(_WIN32)
-    char* buffer = nullptr;
-    std::size_t size = 0;
-    if (_dupenv_s(&buffer, &size, name) != 0 || buffer == nullptr) {
-        return std::nullopt;
-    }
-    std::optional<std::string> result;
-    if (buffer[0] != '\0') {
-        result = std::string{buffer};
-    }
-    std::free(buffer);
-    return result;
-#else
-    const char* value = std::getenv(name);
-    if (value == nullptr || value[0] == '\0') {
-        return std::nullopt;
-    }
-    return std::string{value};
-#endif
-}
-
-class ScopedEnvVar {
-  public:
-    explicit ScopedEnvVar(const char* name) : name_(name), previous_(GetEnv(name)) {}
-    ~ScopedEnvVar() { SetEnv(name_.c_str(), previous_); }
-
-    ScopedEnvVar(const ScopedEnvVar&) = delete;
-    auto operator=(const ScopedEnvVar&) -> ScopedEnvVar& = delete;
-
-    void Set(const std::string& value) { SetEnv(name_.c_str(), value); }
-    void Clear() { SetEnv(name_.c_str(), std::nullopt); }
-
-  private:
-    std::string name_;
-    std::optional<std::string> previous_;
-};
+using duct::tests::ScopedEnvVar;
 
 TEST(MemorySampling, DisabledSamplerDoesNotSubmitOrWrite) {
     auto dir = MakeTempDir("memory_sampling_disabled");
@@ -212,28 +186,76 @@ TEST(MemorySampling, EnvironmentValuesOtherThanOneOrTrueStayOff) {
     EXPECT_TRUE(Sampler::FromEnvironment().Enabled());
 }
 
-TEST(MemorySampling, BuffersAtMostRingCapacityBeforeFlush) {
+TEST(MemorySampling, BlockedWriterDoesNotBlockSubmitAndDropsOnlyOverflow) {
     auto dir = MakeTempDir("memory_sampling_capacity");
+    std::binary_semaphore entered{0};
+    std::binary_semaphore resume{0};
+    std::atomic<bool> first{true};
     {
-        Sampler sampler = Sampler::Create(MakeConfig(dir));
-        for (std::size_t index = 0; index < kSampleRingCapacity; ++index) {
-            sampler.Submit(MakeFullGpuSample());
+        Sampler sampler = SamplerTestAccess::Create(MakeConfig(dir), [&] {
+            if (first.exchange(false)) {
+                entered.release();
+                resume.acquire();
+            }
+        });
+        Sample sample;
+        sample.gpu.allocationCount = 0;
+        sampler.Submit(sample);
+        entered.acquire();
+        for (std::uint32_t index = 1; index < kSampleRingCapacity; ++index) {
+            sample.gpu.allocationCount = index;
+            sampler.Submit(sample);
         }
         EXPECT_EQ(sampler.SubmittedSampleCount(), 600u);
         EXPECT_EQ(sampler.BufferedSampleCount(), 600u);
         EXPECT_EQ(sampler.FlushedSampleCount(), 0u);
-
         sampler.Submit(MakeFullGpuSample());
         EXPECT_EQ(sampler.SubmittedSampleCount(), 601u);
-        EXPECT_EQ(sampler.BufferedSampleCount(), 1u);
+        EXPECT_EQ(sampler.BufferedSampleCount(), 600u);
+        EXPECT_EQ(sampler.DroppedSampleCount(), 1u);
+        resume.release();
+        SamplerTestAccess::WaitForWrites(sampler);
+        EXPECT_EQ(sampler.BufferedSampleCount(), 0u);
         EXPECT_EQ(sampler.FlushedSampleCount(), 600u);
-        EXPECT_EQ(sampler.DroppedSampleCount(), 0u);
-
-        // Sampler still alive: the first full batch must already be on disk, so a crash before
-        // destruction does not lose the samples that were flushed mid-session.
-        EXPECT_GE(ReadLines(SegmentPath(dir, 0)).size(), 600u);
+        const auto lines = ReadLines(SegmentPath(dir, 0));
+        ASSERT_EQ(lines.size(), 600u);
+        for (std::size_t index = 0; index < lines.size(); ++index) {
+            EXPECT_NE(lines[index].find("\"gpu.allocationCount\":" + std::to_string(index) + ","),
+                      std::string::npos)
+                << "sample " << index;
+        }
     }
-    EXPECT_EQ(ReadLines(SegmentPath(dir, 0)).size(), 601u);
+    const auto summary = ReadText(SummaryPath(dir));
+    EXPECT_NE(summary.find("\"submittedSamples\":601"), std::string::npos);
+    EXPECT_NE(summary.find("\"flushedSamples\":600"), std::string::npos);
+    EXPECT_NE(summary.find("\"droppedSamples\":1"), std::string::npos);
+}
+
+TEST(MemorySampling, WriterFailureCountsTheBatchAndDoesNotStrandFollowingSamples) {
+    auto dir = MakeTempDir("memory_sampling_writer_failure");
+    bool failFirstWrite = true;
+    {
+        auto sampler = SamplerTestAccess::Create(MakeConfig(dir), [&] {
+            if (std::exchange(failFirstWrite, false)) {
+                throw std::runtime_error("controlled writer failure");
+            }
+        });
+        sampler.Submit(MakeFullGpuSample());
+        SamplerTestAccess::WaitForWrites(sampler);
+        EXPECT_EQ(sampler.DroppedSampleCount(), 1U);
+        EXPECT_EQ(sampler.BufferedSampleCount(), 0U);
+        sampler.Submit(MakeFullGpuSample());
+        SamplerTestAccess::WaitForWrites(sampler);
+        EXPECT_EQ(sampler.SubmittedSampleCount(), 2U);
+        EXPECT_EQ(sampler.FlushedSampleCount(), 1U);
+        EXPECT_EQ(sampler.DroppedSampleCount(), 1U);
+        EXPECT_EQ(sampler.BufferedSampleCount(), 0U);
+    }
+    EXPECT_EQ(ReadLines(SegmentPath(dir, 0)).size(), 1U);
+    const auto summary = ReadText(SummaryPath(dir));
+    EXPECT_NE(summary.find("\"submittedSamples\":2"), std::string::npos);
+    EXPECT_NE(summary.find("\"flushedSamples\":1"), std::string::npos);
+    EXPECT_NE(summary.find("\"droppedSamples\":1"), std::string::npos);
 }
 
 TEST(MemorySampling, RotatesSegmentsWithinByteLimit) {
@@ -243,6 +265,8 @@ TEST(MemorySampling, RotatesSegmentsWithinByteLimit) {
         Sampler sampler = Sampler::Create(MakeConfig(dir));
         for (std::size_t index = 0; index < kSubmitted; ++index) {
             sampler.Submit(MakeFullGpuSample());
+            if ((index + 1) % kSampleRingCapacity == 0)
+                SamplerTestAccess::WaitForWrites(sampler);
         }
         EXPECT_EQ(sampler.DroppedSampleCount(), 0u);
     }
@@ -279,8 +303,8 @@ TEST(MemorySampling, WriteFailureDropsSamplesAndCountsThem) {
         }
         EXPECT_EQ(sampler.SubmittedSampleCount(), 601u);
         EXPECT_EQ(sampler.FlushedSampleCount(), 0u);
-        EXPECT_EQ(sampler.DroppedSampleCount(), 600u);
-        EXPECT_EQ(sampler.BufferedSampleCount(), 1u);
+        EXPECT_EQ(sampler.DroppedSampleCount(), 601u);
+        EXPECT_EQ(sampler.BufferedSampleCount(), 0u);
     }
     EXPECT_TRUE(std::filesystem::is_regular_file(blockedPath));
 }

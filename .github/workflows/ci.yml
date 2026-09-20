@@ -99,6 +99,9 @@ jobs:
       - name: Check dependency boundaries
         run: python tools/check_include_boundaries.py --root .
 
+      - name: Check UI architecture boundaries
+        run: python tools/check_ui_architecture_boundaries.py --root .
+
       - name: Check build graph boundaries
         run: python tools/build_test/audit_build_graph.py --root .
 

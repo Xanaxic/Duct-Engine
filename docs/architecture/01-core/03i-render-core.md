@@ -46,6 +46,7 @@ shader library、material/mesh schema、Forward pipeline、render runtime compos
 | 文件 | 职责 |
 |---|---|
 | `render_ids.h` | Pipeline/output/surface/viewport/frame/registry ID 与 frame resource identity。 |
+| `residency_metrics.h` | Shared residency value contract: current occupancy, cumulative counters, and applied pressure frame index; no resource ownership. |
 | `render_setup.*` | `SetupDesc` 验证、capability negotiation 汇总、output set 校验。 |
 | `render_capabilities.*` | required/optional capability negotiation 与 downgrade diagnostics。 |
 | `render_output_surface.*` | Swapchain/viewport/offscreen/capture/XRViewArray 输出合同与 viewport extent policy。 |

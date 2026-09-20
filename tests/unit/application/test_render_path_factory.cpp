@@ -1,3 +1,4 @@
+#include "tests/shared/application/render_path_test_support.h"
 // tests/unit/application/test_render_path_factory.cpp
 //
 // Unit tests for the ApplicationDesc::RenderPathFactory dispatch logic and the
@@ -48,31 +49,10 @@ RenderPathCreateContext MakeMinimalRenderPathCreateContext(EngineContext& engine
     };
 }
 
-// A minimal concrete IRenderPath for factory tests that require a real path.
-class FakeRenderPath final : public IRenderPath {
-  public:
-    auto Name() const noexcept -> std::string_view override { return "fake"; }
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(RenderPathShutdownContext context) override {
-        shutdownDisposition = context.disposition;
-    }
-
-    std::optional<RenderPathShutdownDisposition> shutdownDisposition;
-};
-
-class FakeSupplementalRenderPath final : public IRenderPath, public ISupplementalPresentationPath {
+class FakeSupplementalRenderPath final : public duct::tests::StubRenderPath,
+                                         public ISupplementalPresentationPath {
   public:
     auto Name() const noexcept -> std::string_view override { return "fake-supplemental"; }
-    auto Tick(EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(RenderPathShutdownContext) override {}
     bool OwnsSupplementalWindow(platform::WindowId) const noexcept override { return false; }
     auto CollectPresentationTargets(EngineContext&)
         -> Result<std::vector<rhi::PresentationTargetHandle>> override {
@@ -98,18 +78,20 @@ static_assert(!std::is_copy_constructible_v<RenderPathCreateContext>);
 static_assert(!std::is_copy_assignable_v<RenderPathCreateContext>);
 
 TEST(RenderPathRuntimeContract, RejectsNullLabOrTestPath) {
-    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::unique_ptr<FakeRenderPath>{});
+    auto contract =
+        RenderPathRuntimeContract::CreateLabOrTest(std::unique_ptr<duct::tests::StubRenderPath>{});
 
     ASSERT_TRUE(contract.IsErr());
     EXPECT_EQ(contract.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(RenderPathRuntimeContract, OwnsLabOrTestPathWithoutOptionalServices) {
-    auto contract = RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<FakeRenderPath>());
+    auto contract =
+        RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<duct::tests::StubRenderPath>());
 
     ASSERT_TRUE(contract.IsOk()) << contract.GetError().Message();
     auto runtime = std::move(contract).Unwrap();
-    EXPECT_EQ(runtime.Path().Name(), "fake");
+    EXPECT_EQ(runtime.Path().Name(), "test");
     EXPECT_TRUE(std::holds_alternative<LabTestFrameServices>(runtime.Services()));
     EXPECT_EQ(runtime.SupplementalPresentation(), nullptr);
 }
@@ -126,7 +108,7 @@ TEST(RenderPathRuntimeContract, CapturesSupplementalCapabilityAtCreationTime) {
 }
 
 TEST(RenderPathShutdownContract, CarriesApplicationOwnedDisposition) {
-    FakeRenderPath path;
+    duct::tests::StubRenderPath path;
     EngineContext engine;
 
     path.Shutdown(RenderPathShutdownContext{engine, RenderPathShutdownDisposition::StartupFailed});
@@ -203,7 +185,8 @@ TEST(RenderPathFactoryDispatch, FactoryErrIsPropagated) {
 
 TEST(RenderPathFactoryDispatch, FactoryCannotReturnContractForNullPath) {
     RenderPathFactory factory = [](RenderPathCreateContext) -> Result<RenderPathRuntimeContract> {
-        return RenderPathRuntimeContract::CreateLabOrTest(std::unique_ptr<FakeRenderPath>{});
+        return RenderPathRuntimeContract::CreateLabOrTest(
+            std::unique_ptr<duct::tests::StubRenderPath>{});
     };
     auto ctx = NullContext();
     auto result =
@@ -215,14 +198,15 @@ TEST(RenderPathFactoryDispatch, FactoryCannotReturnContractForNullPath) {
 
 TEST(RenderPathFactoryDispatch, FactoryValidContractIsUsed) {
     RenderPathFactory factory = [](RenderPathCreateContext) -> Result<RenderPathRuntimeContract> {
-        return RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<FakeRenderPath>());
+        return RenderPathRuntimeContract::CreateLabOrTest(
+            std::make_unique<duct::tests::StubRenderPath>());
     };
     auto ctx = NullContext();
     auto result =
         ResolveRenderPath(std::move(factory), "scene", MakeMinimalRenderPathCreateContext(ctx));
     ASSERT_TRUE(result.IsOk()) << "factory returning a valid contract must succeed";
     auto contract = std::move(result).Unwrap();
-    EXPECT_EQ(contract.Path().Name(), "fake");
+    EXPECT_EQ(contract.Path().Name(), "test");
     EXPECT_TRUE(std::holds_alternative<LabTestFrameServices>(contract.Services()));
 }
 
@@ -254,7 +238,8 @@ TEST(RenderPathFactoryDispatch, MoveOnlyStartupWriterMustBeConsumedBeforeFactory
         if (complete.IsErr()) {
             return Result<RenderPathRuntimeContract>::Err(std::move(complete).TakeError());
         }
-        return RenderPathRuntimeContract::CreateLabOrTest(std::make_unique<FakeRenderPath>());
+        return RenderPathRuntimeContract::CreateLabOrTest(
+            std::make_unique<duct::tests::StubRenderPath>());
     };
 
     auto ctx = NullContext();

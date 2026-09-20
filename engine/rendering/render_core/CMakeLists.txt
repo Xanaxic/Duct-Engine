@@ -1,6 +1,7 @@
 add_library(duct_render_core STATIC
     render_ids.h
     render_diagnostics.h
+    residency_metrics.h
     render_capabilities.h
     render_capabilities.cpp
     render_output_surface.h
@@ -36,6 +37,7 @@ duct_target_precompiled_headers(duct_render_core)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_ids.h
     render_diagnostics.h
+    residency_metrics.h
     render_capabilities.h
     render_capabilities.cpp
     render_output_surface.h

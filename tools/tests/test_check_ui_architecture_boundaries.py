@@ -55,7 +55,7 @@ def test_project_manager_render_path_generic_renderer_call_is_rejected(tmp_path:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "void Draw() { DrawProjectManagerSurface(context, model); }\n",
+        "void Draw() { project_manager::DrawSurface(context, model); }\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -70,7 +70,7 @@ def test_app_surface_renderer_owner_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_surface.cpp",
-        "void DrawSettingsPreview() { DrawProjectManagerSurface(); }\n",
+        "void DrawSettingsPreview() { project_manager::DrawSurface(); }\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -82,7 +82,7 @@ def test_duplicate_project_manager_surface_file_is_rejected(tmp_path: Path) -> N
     module = _load_module()
     _write(
         tmp_path / "labs/ui/dgui_lab/windows/project_manager_surface.cpp",
-        "void DrawProjectManagerSurfaceCopy() {}\n",
+        "void DrawSurfaceCopy() {}\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -99,7 +99,7 @@ def test_project_manager_surface_named_tests_are_allowed(tmp_path: Path) -> None
 
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+        "auto DrawSurface() -> int { return 0; }\n",
     )
 
     assert module.check_root(tmp_path) == []
@@ -162,7 +162,7 @@ def test_feature_split_surface_product_logic_is_rejected(tmp_path: Path) -> None
     module = _load_module()
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+        "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
@@ -178,11 +178,11 @@ def test_second_public_surface_renderer_is_rejected(tmp_path: Path) -> None:
     module = _load_module()
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+        "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
-        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+        "auto DrawSurface() -> int { return 0; }\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -198,7 +198,7 @@ def test_clean_expected_split_has_no_violations(tmp_path: Path) -> None:
     )
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface.cpp",
-        "auto DrawProjectManagerSurface() -> int { return 0; }\n",
+        "auto DrawSurface() -> int { return 0; }\n",
     )
     _write(
         tmp_path / "engine/ui/editor_surfaces/project_manager_surface_projects.cpp",
@@ -548,7 +548,7 @@ def test_render_paths_cannot_reclaim_backend_or_surface_ownership(tmp_path: Path
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_render_path.cpp",
-        "ImGuiBackend backend;\nDrawProjectManagerSurface();\n"
+        "ImGuiBackend backend;\nproject_manager::DrawSurface();\n"
         "UiBackendFinalizedFrameToken finalized;\n",
     )
 
@@ -562,11 +562,11 @@ def test_project_manager_surface_symbols_are_confined_to_formal_route(tmp_path: 
     module = _load_module()
     _write(
         tmp_path / "editor-app/app/manager/project_manager_surface_route.cpp",
-        "DrawProjectManagerSurface();\nProjectManagerSurfaceState state;\n",
+        "project_manager::DrawSurface();\nProjectManagerSurfaceState state;\n",
     )
     _write(
         tmp_path / "editor-app/app/manager/illegal_surface_owner.cpp",
-        "DrawProjectManagerSurface();\n",
+        "project_manager::DrawSurface();\n",
     )
 
     violations = module.check_root(tmp_path)
@@ -659,12 +659,8 @@ def test_widget_integer_identity_is_rejected(tmp_path: Path) -> None:
     assert sum("widget identity" in v.description for v in violations) == 2
 
 
-def test_typed_action_and_canvas_scope_ids_are_allowed(tmp_path: Path) -> None:
+def test_canvas_scope_identity_is_allowed(tmp_path: Path) -> None:
     module = _load_module()
-    _write(
-        tmp_path / "engine/ui/editor_widgets/duct_widget_action.h",
-        "struct DuctWidgetActionId { std::uint32_t value; };\n",
-    )
     _write(
         tmp_path / "engine/ui/dgui/dgui_canvas.h",
         "struct ClipScope { std::uint64_t scopeId_; };\n",
@@ -918,3 +914,49 @@ def test_immediate_dock_view_boundary_rejects_session_include_in_composition_sou
         == "The Workspace Session remains the only mutable layout owner"
         for violation in violations
     )
+
+
+def test_existing_dgui_font_and_pixel_primitives_are_allowed(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/editor_widgets/surface.cpp",
+           "auto font = context.ResolveFont(ui_theme::FontRole::Body);\n"
+           "auto rect = dgui::SnapRectToFramebufferPixelGrid(\n"
+           "    {.min = origin, .max = {width, scale.Value()}},\n"
+           "    canvas.FramebufferScale());\n"
+           "dgui::DrawSurface(context, desc);\n")
+    assert module.check_root(tmp_path) == []
+
+
+def test_pixel_primitive_does_not_allow_caller_scale_arithmetic(tmp_path: Path) -> None:
+    module = _load_module()
+    _write(tmp_path / "engine/ui/editor_widgets/surface.cpp",
+           "auto rect = dgui::SnapRectToFramebufferPixelGrid(rect, canvas.FramebufferScale() * 2);\n"
+           "auto other = canvas.FramebufferScale();\n")
+    violations = module.check_root(tmp_path)
+    assert sum("physical-pixel projection" in v.description for v in violations) == 2
+
+
+def test_workspace_tab_identity_is_a_narrow_domain_exception(tmp_path: Path) -> None:
+    module = _load_module()
+    identity = "struct WorkspaceTabId { std::uint64_t value; };\n"
+    _write(tmp_path / "engine/ui/editor_widgets/duct_workspace_tab_strip.h", identity)
+    _write(tmp_path / "engine/ui/editor_widgets/unrelated_widget.h", identity)
+    violations = module.check_root(tmp_path)
+    assert len(violations) == 1
+    assert violations[0].file.endswith("unrelated_widget.h")
+
+
+def test_native_authorization_agrees_with_include_checker(tmp_path: Path) -> None:
+    from tools import check_include_boundaries as includes
+    module = _load_module()
+    for rel, allowed in (
+        ("tests/unit/editor_app/test_editor_dirty_document_dialog.cpp", True),
+        ("tests/unit/editor_app/test_editor_workspace_composition.cpp", True),
+        ("tests/unit/editor_app/unreviewed_native.cpp", False),
+        ("editor-app/app/product/native_modal.cpp", False),
+        ("engine/ui/dgui/internal/native_modal.cpp", True),
+    ):
+        path = tmp_path / rel
+        _write(path, "#include <imgui.h>\nvoid Input() { ImGui::GetIO(); }\n")
+        assert (includes.check_file(path, tmp_path) == []) == allowed
+        assert (module._check_native_ui_source(path, tmp_path) == []) == allowed

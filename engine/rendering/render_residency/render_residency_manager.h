@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/render_core/residency_metrics.h"
+
 #include "engine/core/error/result.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/vec3.h"
@@ -265,43 +267,6 @@ struct EnvironmentRecord {
     std::size_t residentByteSize = 0;
 };
 
-struct Metrics {
-    std::uint32_t residentMeshCount = 0;
-    std::uint32_t residentTextureCount = 0;
-    std::uint32_t residentMaterialCount = 0;
-    std::uint32_t residentEnvironmentCount = 0;
-    std::uint64_t residentMeshBytes = 0;
-    std::uint64_t residentTextureBytes = 0;
-    std::uint64_t residentMaterialBytes = 0;
-    std::uint64_t residentEnvironmentBytes = 0;
-    std::uint64_t residentBytes = 0;
-    std::uint64_t uploadBytes = 0;
-    std::uint32_t failedRequests = 0;
-    std::uint32_t evictionRequests = 0;
-    std::uint64_t evictionsPerformed = 0;
-    std::uint64_t evictedBytes = 0;
-    std::uint32_t deviceLostInvalidationCount = 0;
-    // Highest frame index applied through ApplyMemoryPressure. Normal ticks advance it without
-    // evicting, so it is the last-use clock a later pressure pass judges against.
-    std::uint64_t appliedFrameIndex = 0;
-};
-
-struct EvictionCandidate {
-    std::string owner{};
-    std::string handleKind{};
-    std::string debugName{};
-    std::uint64_t residentBytes = 0;
-    State state = State::Missing;
-};
-
-struct PressureSignal {
-    rhi::GpuMemoryPressureLevel pressureLevel = rhi::GpuMemoryPressureLevel::Normal;
-    std::uint64_t budgetSampleSerial = 0;
-    bool evictionRequested = false;
-    std::vector<EvictionCandidate> candidates{};
-    std::vector<rhi::GpuPressureDiagnostic> diagnostics{};
-};
-
 enum class EnvironmentPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
@@ -391,9 +356,7 @@ class Manager {
     void InvalidateForDeviceLost() noexcept;
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Metrics() const noexcept -> const ::duct::render_residency::Metrics&;
-    [[nodiscard]] auto CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget)
-        -> PressureSignal;
+    [[nodiscard]] auto Metrics() const noexcept -> const render::ResidencyMetrics&;
     // Owner-thread, frame-boundary eviction pass. Advances the manager's frame index, then evicts
     // at most one (Warning) or four (Critical/OutOfBudget) eligible records; Normal is a no-op
     // (hysteresis). Records requested this frame, records younger than kMinimumEvictionAgeFrames,
@@ -494,7 +457,7 @@ class Manager {
     std::unordered_map<EnvironmentKey, EnvironmentRecord, EnvironmentKeyHash> environments_;
     bool inertEnvironmentCreated_ = false;
     EnvironmentRecord inertEnvironment_{};
-    ::duct::render_residency::Metrics metrics_{};
+    render::ResidencyMetrics metrics_{};
     std::vector<DestroyKind> lastShutdownDestroyOrder_{};
 };
 

@@ -47,14 +47,11 @@ using ExecuteCallback = std::function<Result<void>(ExecuteContext& ctx)>;
 
 // Aliasing hazard record for diagnostics. The actual barrier is emitted by Execute before the
 // after-resource's first use; this record is for debug dump and failure attribution. The current
-// physicalize producer resolves the group/ref fields but leaves the pass-index fields at
-// kInvalidPassIndex; consumers use the record's presence, not its indices.
+// physicalize producer resolves the group and resource references.
 struct AliasHazard {
     std::uint32_t aliasGroupIndex = kInvalidResourceIndex;
     ResourceHandle beforeResource = kInvalidResourceHandle;
     ResourceHandle afterResource = kInvalidResourceHandle;
-    std::uint32_t beforePassIndex = kInvalidPassIndex;
-    std::uint32_t afterPassIndex = kInvalidPassIndex;
     std::string reason;
 };
 

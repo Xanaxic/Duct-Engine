@@ -10,7 +10,7 @@ void WindowResizeCoalescer::Observe(const platform::Event& event) noexcept {
     }
     switch (event.type) {
     case platform::EventType::WindowInteractiveResizeBegin:
-        interactiveResize_ = true;
+        interactiveResize_ = !minimized_;
         forceCommit_ = false;
         break;
     case platform::EventType::WindowInteractiveResizeEnd:
@@ -20,20 +20,25 @@ void WindowResizeCoalescer::Observe(const platform::Event& event) noexcept {
         }
         break;
     case platform::EventType::WindowMinimized:
+        minimized_ = true;
+        interactiveResize_ = false;
+        pendingExtent_ = FramebufferExtent{};
         framebufferExtentReconciliationPending_ = false;
         break;
     case platform::EventType::WindowRestored:
+        minimized_ = false;
+        pendingExtent_.reset();
         framebufferExtentReconciliationPending_ = true;
         break;
     case platform::EventType::WindowDisplayScaleChanged:
         // A DPI/display-scale change (e.g. the window moved to another monitor) is not guaranteed
         // to emit a framebuffer-resize event. Reconcile the live framebuffer on the next loop.
-        framebufferExtentReconciliationPending_ = true;
+        framebufferExtentReconciliationPending_ = !minimized_;
         break;
     case platform::EventType::WindowFramebufferResize: {
         const auto width = event.data.windowFramebufferResize.width;
         const auto height = event.data.windowFramebufferResize.height;
-        if (width > 0 && height > 0) {
+        if (!minimized_ && width > 0 && height > 0) {
             pendingExtent_ = FramebufferExtent{.width = width, .height = height};
             framebufferExtentReconciliationPending_ = false;
         }

@@ -491,7 +491,7 @@ Rules:
 - Render paths may use context only during the callback that received it.
 - Render paths must not persist `EngineContext*` or raw service pointers from it.
 - `EngineContext::project` is non-null only in project mode. Callers that require project-owned content must fail explicitly when it is null.
-- `EngineContext::memorySampler` is the Application-owned opt-in memory sampler and may be null. Owners submit value copies on their legal thread and must not cache the pointer or an observed object.
+- `EngineContext::memorySampler` is the Application-owned opt-in memory sampler and may be null. Owners submit value copies on their legal thread and must not cache the pointer or an observed object. The enabled sampler owns one writer thread and a 600-sample bounded queue. `Submit` stamps and enqueues without file operations or waiting; overflow drops the new sample. Destruction drains and joins before writing summary accounting. Two 8 MiB segments and optional/unavailable readings remain the output contract; see [memory checks](../../engineering/memory-checks.md).
 - Cached runtime handles are allowed only when their owner registry lifetime and invalidation rule are documented.
 - Missing required services must fail explicitly; no silent fallback to half-initialized rendering state.
 
@@ -697,6 +697,11 @@ while (!shouldQuit) {
   DUCT_PROFILE_FRAME()
 }
 ```
+
+`WindowMinimized` publishes a zero primary extent through `WindowResizeCoalescer`, even when the
+native framebuffer keeps its previous dimensions. Resize and DPI notifications cannot reactivate
+that target until restore; supplemental targets continue using their own availability. The zero
+extent only updates RHI availability; render-path resize callbacks retain their non-zero size contract.
 
 `WindowRestored` is an availability boundary, not proof that the operating system will also emit a
 new framebuffer-resize event. If the restored normal size equals the pre-minimize size, Windows may

@@ -647,7 +647,8 @@
         "resource",
         "rendering-rhi",
         "gpu-runtime",
-        "gpu-upload"
+        "gpu-upload",
+        "render-core"
       ],
       "depends_on_planned": [
         "gpu-memory"
@@ -2159,6 +2160,11 @@
     {
       "from": "render-assets",
       "to": "gpu-upload",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-assets",
+      "to": "render-core",
       "kind": "depends_on"
     },
     {

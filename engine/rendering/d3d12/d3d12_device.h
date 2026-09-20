@@ -133,6 +133,7 @@ class Device final : public rhi::Device {
         -> Result<bool> override;
 
   private:
+    friend struct DeviceTestAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

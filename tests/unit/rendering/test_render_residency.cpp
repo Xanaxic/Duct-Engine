@@ -194,13 +194,13 @@ TEST(RenderResidencyManager, MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics) 
               mesh.GetStaticVertexBytes().size() + std::as_bytes(mesh.GetIndices()).size());
 
     const auto& metrics = harness.manager->Metrics();
-    EXPECT_EQ(metrics.residentMeshCount, 1U);
-    EXPECT_EQ(metrics.residentBytes, record.residentByteSize);
+    EXPECT_EQ(metrics.current.meshCount, 1U);
+    EXPECT_EQ(metrics.current.residentBytes, record.residentByteSize);
 
     auto hit = harness.manager->GetOrUploadMesh(handle, mesh);
     ASSERT_TRUE(hit.IsOk()) << hit.GetError().Message();
     EXPECT_EQ(hit.Unwrap().get().vertexBuffer, record.vertexBuffer);
-    EXPECT_EQ(harness.manager->Metrics().residentMeshCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.meshCount, 1U);
 }
 
 TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownReleasesThem) {
@@ -221,7 +221,7 @@ TEST(RenderResidencyManager, RepeatedMeshReuseKeepsBuffersStableAndShutdownRelea
         ASSERT_TRUE(reused.IsOk());
         EXPECT_EQ(reused.Unwrap().get().vertexBuffer, useFirst ? firstVertex : secondVertex);
         EXPECT_EQ(reused.Unwrap().get().indexBuffer, useFirst ? firstIndex : secondIndex);
-        ASSERT_EQ(harness.manager->Metrics().residentMeshCount, 2U);
+        ASSERT_EQ(harness.manager->Metrics().current.meshCount, 2U);
     }
     harness.manager->Shutdown();
     EXPECT_TRUE(harness.device.GetBufferDestroyed(firstVertex.index));
@@ -253,7 +253,7 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
     EXPECT_TRUE(record.layerReadiness[0].resident);
     EXPECT_TRUE(record.texture.IsValid());
     EXPECT_TRUE(record.sampler.IsValid());
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 1U);
 
     auto cacheHit = harness.manager->GetOrUploadTexture(handle, texture, baseColorPolicy);
     ASSERT_TRUE(cacheHit.IsOk()) << cacheHit.GetError().Message();
@@ -271,7 +271,7 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
     EXPECT_EQ(normalRecord.slot, duct::resource::MaterialTextureSlot::Normal);
     EXPECT_EQ(normalRecord.colorSpace, duct::resource::MaterialColorSpace::Normal);
     EXPECT_NE(normalRecord.handle, uploadedResidencyHandle);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 2U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 2U);
 
     harness.device.SetFailNextCopyBufferToTexture(true);
     auto failedTexture = MakeTexture(2, 2);
@@ -282,8 +282,8 @@ TEST(RenderResidencyManager, TextureResidencyTracksColorSpaceMipLayerReadinessAn
             .colorSpace = duct::resource::MaterialColorSpace::Normal,
         });
     ASSERT_TRUE(failed.IsErr());
-    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 2U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.failedRequests, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 2U);
 }
 
 static_assert(!std::is_copy_constructible_v<UploadTransaction>);
@@ -314,7 +314,7 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
 
     EXPECT_EQ(first.Unwrap().get().state, State::Uploading);
     EXPECT_EQ(second.Unwrap().get().state, State::Uploading);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 0U);
     EXPECT_TRUE(harness.manager->BeginUploadTransaction().IsErr());
     EXPECT_TRUE(
@@ -331,7 +331,7 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
     ASSERT_NE(harness.manager->GetTexture(secondHandle, policy), nullptr);
     EXPECT_EQ(harness.manager->GetTexture(firstHandle, policy)->state, State::Resident);
     EXPECT_EQ(harness.manager->GetTexture(secondHandle, policy)->state, State::Resident);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 2U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 2U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 1U);
     EXPECT_TRUE(harness.manager->SubmitUploadTransaction(transaction).IsErr());
 }
@@ -357,7 +357,7 @@ TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRec
     EXPECT_TRUE(submit.IsErr());
     EXPECT_EQ(transaction.GetState(), UploadTransactionState::Failed);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 1U);
     auto next = harness.manager->BeginUploadTransaction();
     ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
@@ -382,7 +382,7 @@ TEST(RenderResidencyUploadTransaction, DestructionAbortsAndRollsBackWithoutSubmi
     }
 
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
     EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 0U);
     auto next = harness.manager->BeginUploadTransaction();
     ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
@@ -425,7 +425,7 @@ TEST(RenderResidencyUploadTransaction, DeviceLostAbortAbandonsPendingMeshWithout
     ASSERT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     EXPECT_EQ(transaction.GetState(), UploadTransactionState::Aborted);
     EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{40, 1}), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
                                             indexBuffer);
 }
@@ -453,7 +453,7 @@ TEST(RenderResidencyUploadTransaction,
     }
 
     EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{41, 1}), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
                                             indexBuffer);
 }
@@ -481,7 +481,7 @@ TEST(RenderResidencyUploadTransaction,
     ASSERT_TRUE(submit.IsErr());
     EXPECT_EQ(transaction.GetState(), UploadTransactionState::Failed);
     EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{42, 1}), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     ExpectLostRollbackDidNotProveCompletion(harness.device, progressBefore, vertexBuffer,
                                             indexBuffer);
 }
@@ -541,29 +541,29 @@ TEST(RenderResidencyManager, MaterialResidencyKeyIncludesMaterialAndSelectedText
     EXPECT_NE(firstBindGroup, secondBindGroup);
     EXPECT_NE(secondBindGroup, third.Unwrap().get().bindGroup);
     EXPECT_NE(secondNormalTexture, third.Unwrap().get().normalTexture);
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialCount, 3U);
-    const auto expectedResidentBytes = harness.manager->Metrics().residentTextureBytes +
-                                       harness.manager->Metrics().residentMaterialBytes;
-    EXPECT_EQ(harness.manager->Metrics().residentBytes, expectedResidentBytes);
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialBytes,
+    EXPECT_EQ(harness.manager->Metrics().current.materialCount, 3U);
+    const auto expectedResidentBytes = harness.manager->Metrics().current.textureBytes +
+                                       harness.manager->Metrics().current.materialBytes;
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes, expectedResidentBytes);
+    EXPECT_EQ(harness.manager->Metrics().current.materialBytes,
               3U * kMaterialResidentBytesPerEntry);
 }
 
 TEST(RenderResidencyManager, ExplicitTextureAndMaterialEntriesAreIncludedInMetrics) {
     ResidencyHarness harness;
     const auto fallbacks = MakeSlottedFallbackTextures(harness, "explicit_metrics");
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 4U);
-    EXPECT_GT(harness.manager->Metrics().residentTextureBytes, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 4U);
+    EXPECT_GT(harness.manager->Metrics().current.textureBytes, 0U);
 
     MaterialResource material = duct::render_assets::material::MakeStandardPBRFallbackMaterial();
     auto explicitMaterial = harness.manager->CreateExplicitMaterialEntry(
         "explicit_metrics_material", material, fallbacks.albedo, fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive);
     ASSERT_TRUE(explicitMaterial.IsOk()) << explicitMaterial.GetError().Message();
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialCount, 1U);
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialBytes, kMaterialResidentBytesPerEntry);
-    EXPECT_EQ(harness.manager->Metrics().residentBytes,
-              harness.manager->Metrics().residentTextureBytes + kMaterialResidentBytesPerEntry);
+    EXPECT_EQ(harness.manager->Metrics().current.materialCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.materialBytes, kMaterialResidentBytesPerEntry);
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes,
+              harness.manager->Metrics().current.textureBytes + kMaterialResidentBytesPerEntry);
 }
 
 TEST(RenderResidencyManager, ExplicitMaterialPolicyRejectsEmptyPolicyKey) {
@@ -606,7 +606,7 @@ TEST(RenderResidencyManager, DoubleSidedStandardPBRUploadsWhenGpuLayoutIsValid) 
         fallbacks.metallicRoughness, fallbacks.emissive);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(second.Unwrap().get().bindGroup, firstBindGroup);
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.materialCount, 1U);
 }
 
 TEST(RenderResidencyManager, EnvironmentResidencyRequiresExplicitInertPolicy) {
@@ -619,7 +619,7 @@ TEST(RenderResidencyManager, EnvironmentResidencyRequiresExplicitInertPolicy) {
     ASSERT_TRUE(allowed.IsOk()) << allowed.GetError().Message();
     EXPECT_EQ(allowed.Unwrap().get().state, State::Resident);
     EXPECT_TRUE(allowed.Unwrap().get().inert);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 }
 
 TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingEnvironment) {
@@ -634,8 +634,8 @@ TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingE
     EXPECT_EQ(failed.GetError().Message(), "mock: copy buffer to texture failure");
     EXPECT_EQ(harness.device.GetCopyBufferToTextureCount(), 1U);
     EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 1U);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.failedRequests, 1U);
     for (const auto& resource : harness.device.CaptureResourceLeakReport().committedResources) {
         EXPECT_FALSE(resource.debugName.starts_with("render_residency_inert_"))
             << resource.debugName;
@@ -643,7 +643,7 @@ TEST(RenderResidencyManager, FailedCubemapUploadRetiresTextureWithoutPublishingE
 
     auto retry = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 }
 
 TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAllowsRetry) {
@@ -661,8 +661,8 @@ TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAll
     EXPECT_EQ(failed.GetError().Message(), "mock: write buffer failure on call");
     EXPECT_EQ(harness.device.GetCopyBufferToTextureCount(), kCubeUploads);
     EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 4U);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.failedRequests, 1U);
     for (const auto& resource : harness.device.CaptureResourceLeakReport().committedResources) {
         EXPECT_FALSE(resource.debugName.starts_with("render_residency_inert_"))
             << resource.debugName;
@@ -670,7 +670,7 @@ TEST(RenderResidencyManager, FailedBrdfUploadRetiresAllEnvironmentTexturesAndAll
 
     auto retry = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(retry.IsOk()) << retry.GetError().Message();
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 }
 
 TEST(RenderResidencyManager, DefaultConstructedEnvironmentIsRejectedAtResidencyBoundary) {
@@ -695,8 +695,8 @@ TEST(RenderResidencyManager, DefaultConstructedEnvironmentIsRejectedAtResidencyB
     EXPECT_NE(std::string(result.GetError().Message()).find("envCubemap size must be non-zero"),
               std::string::npos);
     EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.failedRequests, 1U);
 }
 
 TEST(RenderResidencyManager, TextureUploadCleanupFailureIsAttachedToPrimaryError) {
@@ -721,8 +721,8 @@ TEST(RenderResidencyManager, TextureUploadCleanupFailureIsAttachedToPrimaryError
                   .find("completed token creation failed"),
               std::string::npos);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().failedRequests, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.failedRequests, 1U);
 }
 
 TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterAndBrdfRecords) {
@@ -749,53 +749,7 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     EXPECT_EQ(record.brdfLut.texture, brdfSnapshot.texture);
     EXPECT_EQ(record.prefilterCubemap.mipReadiness.size(), environment.GetPrefilterMipLevels());
     EXPECT_EQ(record.maxPrefilterLod, environment.GetMaxPrefilterLod());
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
-}
-
-TEST(RenderResidencyManager, PressureSignalRequestsEvictionWithoutDestroyingResidencyRecords) {
-    ResidencyHarness harness;
-    auto mesh = MakeTriangleMesh();
-    const auto meshHandle = Handle<MeshResource>{30, 1};
-    auto meshRecord = harness.manager->GetOrUploadMesh(meshHandle, mesh);
-    ASSERT_TRUE(meshRecord.IsOk()) << meshRecord.GetError().Message();
-
-    auto texture = MakeTexture(2, 2);
-    const auto textureHandle = Handle<TextureResource>{31, 1};
-    auto textureRecord = harness.manager->GetOrUploadTexture(
-        textureHandle, texture,
-        duct::render_residency::TexturePolicy{
-            .slot = duct::resource::MaterialTextureSlot::BaseColor,
-            .colorSpace = duct::resource::MaterialColorSpace::SRGB,
-        });
-    ASSERT_TRUE(textureRecord.IsOk()) << textureRecord.GetError().Message();
-
-    duct::rhi::GpuMemoryBudgetSnapshot criticalBudget;
-    criticalBudget.sampleSerial = 7;
-    criticalBudget.heaps.push_back(GpuMemoryHeapBudget{
-        .domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
-        .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
-        .usageBytes = 960,
-        .budgetBytes = 1000,
-        .pressureLevel = GpuMemoryPressureLevel::Critical,
-        .budgetSupported = true,
-        .debugName = "deterministic heap",
-    });
-
-    auto signal = harness.manager->CapturePressureSignal(criticalBudget);
-    EXPECT_TRUE(signal.evictionRequested);
-    EXPECT_EQ(signal.pressureLevel, GpuMemoryPressureLevel::Critical);
-    EXPECT_EQ(signal.budgetSampleSerial, 7u);
-    EXPECT_GE(signal.candidates.size(), 2U);
-    EXPECT_EQ(harness.manager->Metrics().evictionRequests, 1U);
-    EXPECT_EQ(harness.manager->GetMesh(meshHandle)->state, State::Resident);
-    EXPECT_EQ(harness.manager
-                  ->GetTexture(textureHandle,
-                               duct::render_residency::TexturePolicy{
-                                   .slot = duct::resource::MaterialTextureSlot::BaseColor,
-                                   .colorSpace = duct::resource::MaterialColorSpace::SRGB,
-                               })
-                  ->state,
-              State::Resident);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 }
 
 TEST(RenderResidencyEviction, WarningEvictsOldestUnusedTextureFirst) {
@@ -829,8 +783,8 @@ TEST(RenderResidencyEviction, WarningEvictsOldestUnusedTextureFirst) {
     ASSERT_NE(harness.manager->GetTexture(handleB, policy), nullptr);
     EXPECT_TRUE(harness.device.GetTextureDestroyed(firstGpuTexture.index));
     EXPECT_FALSE(harness.device.GetTextureDestroyed(secondGpuTexture.index));
-    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 1U);
-    EXPECT_EQ(harness.manager->Metrics().evictedBytes, firstBytes);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictedBytes, firstBytes);
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 350)
@@ -843,6 +797,11 @@ TEST(RenderResidencyEviction, WarningEvictsOldestUnusedTextureFirst) {
     EXPECT_EQ(younger.evictionsPerformed, 1U);
     EXPECT_EQ(harness.manager->GetTexture(handleB, policy), nullptr);
     EXPECT_TRUE(harness.device.GetTextureDestroyed(secondGpuTexture.index));
+    const auto evictedBytes = harness.manager->Metrics().cumulative.evictedBytes;
+    ASSERT_TRUE(harness.manager->GetOrUploadTexture(handleA, textureA, policy).IsOk());
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictionsPerformed, 2U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictedBytes, evictedBytes);
 }
 
 TEST(RenderResidencyEviction, RecordsRequestedInTheCurrentFrameAreNotEvicted) {
@@ -890,34 +849,34 @@ TEST(RenderResidencyEviction, PressureLevelsBoundTheEvictionBatch) {
             Handle<TextureResource>{100U + index, 1}, texture, policy);
         ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
     }
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 6U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 6U);
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Normal), 1000)
                   .evictionsPerformed,
               0U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 6U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 6U);
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 1000)
                   .evictionsPerformed,
               1U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 5U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 5U);
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 1000)
                   .evictionsPerformed,
               4U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 1U);
 
     EXPECT_EQ(
         harness.manager
             ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::OutOfBudget), 1000)
             .evictionsPerformed,
         1U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 6U);
-    EXPECT_GT(harness.manager->Metrics().evictedBytes, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictionsPerformed, 6U);
+    EXPECT_GT(harness.manager->Metrics().cumulative.evictedBytes, 0U);
 }
 
 TEST(RenderResidencyEviction, PinnedFallbackTexturesAndInertEnvironmentSurviveEviction) {
@@ -932,8 +891,8 @@ TEST(RenderResidencyEviction, PinnedFallbackTexturesAndInertEnvironmentSurviveEv
         MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 5000);
 
     EXPECT_EQ(outcome.evictionsPerformed, 0U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 4U);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 4U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 
     auto inertAgain = harness.manager->GetInertEnvironment(EnvironmentPolicy::AllowNoEnvironment);
     ASSERT_TRUE(inertAgain.IsOk()) << inertAgain.GetError().Message();
@@ -972,7 +931,7 @@ TEST(RenderResidencyEviction, SharedBrdfLutFollowsEnvironmentLifetime) {
                   .evictionsPerformed,
               0U);
     ASSERT_NE(harness.manager->GetTexture(brdfHandle, brdfPolicy), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
 
     // The environment reaches the minimum age first and consumes the batch; the BRDF LUT is only
     // evicted once it is unreferenced and a later tick has budget.
@@ -980,7 +939,7 @@ TEST(RenderResidencyEviction, SharedBrdfLutFollowsEnvironmentLifetime) {
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 500)
                   .evictionsPerformed,
               1U);
-    EXPECT_EQ(harness.manager->Metrics().residentEnvironmentCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 0U);
     ASSERT_NE(harness.manager->GetTexture(brdfHandle, brdfPolicy), nullptr);
 
     EXPECT_EQ(harness.manager
@@ -1041,7 +1000,7 @@ TEST(RenderResidencyEviction, MaterialEvictionCascadesToItsTexturesOnly) {
     EXPECT_EQ(outcome.evictionsPerformed, 2U);
     EXPECT_EQ(harness.manager->GetTexture(oldTextureHandle, albedoPolicy), nullptr);
     ASSERT_NE(harness.manager->GetTexture(liveTextureHandle, albedoPolicy), nullptr);
-    EXPECT_EQ(harness.manager->Metrics().residentMaterialCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.materialCount, 1U);
     auto liveAgain = harness.manager->GetOrUploadMaterial(
         liveMaterialHandle, material, liveAlbedo.Unwrap().get(), fallbacks.normal,
         fallbacks.metallicRoughness, fallbacks.emissive);
@@ -1064,14 +1023,14 @@ TEST(RenderResidencyEviction, EvictedTextureCanBeRequestedAgainWithoutImmediateR
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Warning), 300)
                   .evictionsPerformed,
               1U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
 
     auto refetched = harness.manager->GetOrUploadTexture(handle, texture, policy);
     ASSERT_TRUE(refetched.IsOk()) << refetched.GetError().Message();
     EXPECT_EQ(harness.device.GetTextureCreateCount(), textureCreates + 1U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 1U);
-    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictionsPerformed, 1U);
 
     EXPECT_EQ(harness.manager
                   ->ApplyMemoryPressure(MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical), 300)
@@ -1105,8 +1064,8 @@ TEST(RenderResidencyEviction, DeviceLostSkipsEvictionWithoutDestroyingRecords) {
 
     EXPECT_EQ(outcome.evictionsPerformed, 0U);
     EXPECT_EQ(outcome.evictedBytes, 0U);
-    EXPECT_EQ(harness.manager->Metrics().evictionsPerformed, 0U);
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.evictionsPerformed, 0U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     ASSERT_NE(harness.manager->GetTexture(handle, policy), nullptr);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy)->state, State::DeviceLost);
     EXPECT_FALSE(harness.device.GetTextureDestroyed(gpuTexture.index));
@@ -1231,7 +1190,7 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
     ASSERT_TRUE(textureResult.IsOk()) << textureResult.GetError().Message();
 
     harness.manager->InvalidateForDeviceLost();
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     EXPECT_EQ(harness.manager->GetMesh(Handle<MeshResource>{8, 1})->state, State::DeviceLost);
     const duct::render_residency::TexturePolicy texturePolicy{
         .slot = duct::resource::MaterialTextureSlot::BaseColor,
@@ -1246,9 +1205,9 @@ TEST(RenderResidencyManager, DeviceLostInvalidatesRecordsAndShutdownDestroysInEx
     ASSERT_GE(order.size(), 2U);
     EXPECT_EQ(order[0], duct::render_residency::DestroyKind::Environment);
     EXPECT_EQ(order[1], duct::render_residency::DestroyKind::Material);
-    EXPECT_EQ(harness.manager->Metrics().residentMeshCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().residentTextureCount, 0U);
-    EXPECT_EQ(harness.manager->Metrics().residentBytes, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.meshCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0U);
 }
 
 TEST(RenderResidencyManager, DeviceLostShutdownAbandonsRecordsWithoutDestroyingOnLostDevice) {
@@ -1276,12 +1235,12 @@ TEST(RenderResidencyManager, DeviceLostShutdownAbandonsRecordsWithoutDestroyingO
 
     // The lost shutdown routes through InvalidateForDeviceLost and then abandons the generation:
     // no completion token and no Destroy* on the lost device, records dropped.
-    EXPECT_EQ(harness.manager->Metrics().deviceLostInvalidationCount, 1U);
+    EXPECT_EQ(harness.manager->Metrics().cumulative.deviceLostInvalidationCount, 1U);
     EXPECT_FALSE(harness.device.GetBufferDestroyed(vertexBuffer.index));
     EXPECT_FALSE(harness.device.GetBufferDestroyed(indexBuffer.index));
     EXPECT_FALSE(harness.device.GetTextureDestroyed(textureHandle.index));
     EXPECT_FALSE(harness.device.GetSamplerDestroyed(samplerHandle.index));
-    EXPECT_EQ(harness.manager->Metrics().residentBytes, 0U);
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0U);
 }
 
 TEST(RenderResidencyManager, NonCopyableNonMovable) {

@@ -1,9 +1,10 @@
-#include "editor-app/app/product/editor_asset_browser_name_edit.h"
+#include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/editor_asset_browser_path_form.h"
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/atomic_file.h"
@@ -34,25 +35,6 @@
 namespace duct::editor {
 namespace {
 
-TEST(EditorAssetBrowserOperations, NextLabelUsesDefaultThenOrdinals) {
-    EXPECT_EQ(NextNewFolderLabel({}), kAssetBrowserNewFolderLabel);
-    const std::array<std::string_view, 1> taken{kAssetBrowserNewFolderLabel};
-    EXPECT_EQ(NextNewFolderLabel(taken), "New Folder (2)");
-    const std::array<std::string_view, 2> takenTwo{kAssetBrowserNewFolderLabel, "New Folder (2)"};
-    EXPECT_EQ(NextNewFolderLabel(takenTwo), "New Folder (3)");
-}
-
-TEST(EditorAssetBrowserOperations, NextLabelSkipsCaseInsensitiveCollision) {
-    const std::array<std::string_view, 1> taken{"new folder"};
-#if defined(_WIN32)
-    EXPECT_TRUE(asset_database::ContentNamesCollide("New Folder", "new folder"));
-    EXPECT_EQ(NextNewFolderLabel(taken), "New Folder (2)");
-#else
-    EXPECT_FALSE(asset_database::ContentNamesCollide("New Folder", "new folder"));
-    EXPECT_EQ(NextNewFolderLabel(taken), kAssetBrowserNewFolderLabel);
-#endif
-}
-
 TEST(EditorAssetBrowserOperations, RejectsIllegalFolderNames) {
     for (const auto* name : {"CON", "nul.txt", "Lpt9.mesh", "bad.", "bad ", "a:b", "a?b"})
         EXPECT_TRUE(asset_database::ValidateContentName(name).IsErr()) << name;
@@ -67,79 +49,6 @@ TEST(EditorAssetBrowserOperations, RejectsIllegalFolderNames) {
     EXPECT_FALSE(asset_database::ValidateContentName("..").IsOk());
     EXPECT_FALSE(asset_database::ValidateContentName("a/b").IsOk());
     EXPECT_FALSE(asset_database::ValidateContentName("a\\b").IsOk());
-}
-
-TEST(EditorAssetBrowserOperations, PendingRenameSurvivesRevisionAndKeepsFolderOnIllegalOrEscape) {
-    auto created = tests::TempDir::Create("editor_asset_browser_name_edit");
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto directory = std::move(created).Unwrap();
-    config::Project project;
-    project.id = core::GenerateProjectIdV4();
-    project.name = "Test";
-    project.projectRoot = directory.Path();
-    project.contentRoot = directory.Subpath("Content");
-    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
-    jobs::JobSystem jobs;
-    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    ProjectAssets assets;
-    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
-    auto pump = [&] {
-        ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
-        auto polled = assets.Poll();
-        ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
-        ASSERT_FALSE(assets.IsScanning());
-    };
-    pump();
-    auto scanned = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
-    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
-    auto catalog = std::move(scanned).Unwrap();
-    const auto siblings = SiblingFolderLabels(catalog, std::string(kProjectContentRootId));
-    const auto label = NextNewFolderLabel(siblings);
-    const auto folderId = MakeContentFolderStableId(kProjectContentRootId, label);
-    auto relativeResult = ContentRelativeFolderPath(folderId);
-    ASSERT_TRUE(relativeResult.IsOk()) << relativeResult.GetError().Message();
-    const auto relative = relativeResult.Unwrap();
-    AssetBrowserNameEdit edit{
-        .itemId = folderId,
-        .parentFolderId = std::string(kProjectContentRootId),
-        .previousName = label,
-        .draft = label,
-        .kind = AssetBrowserNameEditKind::CreatedFolder,
-        .awaitingCatalog = true,
-        .sessionEpoch = assets.Snapshot()->sessionEpoch,
-        .operationId = assets.Snapshot()->revision,
-    };
-    ASSERT_TRUE(assets.CreateFolder(relative).IsOk());
-    EXPECT_TRUE(edit.awaitingCatalog);
-    EXPECT_EQ(edit.itemId, folderId);
-    pump();
-    auto afterCreate = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
-    ASSERT_TRUE(afterCreate.IsOk()) << afterCreate.GetError().Message();
-    catalog = std::move(afterCreate).Unwrap();
-    EXPECT_TRUE(CatalogHasFolder(catalog, edit.itemId));
-    EXPECT_GT(assets.Snapshot()->revision, edit.operationId);
-    edit.awaitingCatalog = false;
-
-    ASSERT_TRUE(assets.RenameFolder(relative, "..").IsErr());
-    EXPECT_FALSE(asset_database::ValidateContentName("..").IsOk());
-    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / label));
-    EXPECT_TRUE(CatalogHasFolder(catalog, edit.itemId));
-    edit.draft = "..";
-    EXPECT_EQ(edit.itemId, folderId);
-
-    edit.draft.clear();
-    EXPECT_FALSE(asset_database::ValidateContentName(edit.draft).IsOk());
-    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / label));
-
-    edit = {};
-    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / label));
-    ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / label / "notes.txt", "keep").IsOk());
-    ASSERT_TRUE(assets.RenameFolder(relative, "Models").IsOk());
-    pump();
-    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / label));
-    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Models" / "notes.txt"));
-    assets.Close();
-    ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
 
 TEST(EditorAssetBrowserOperations,
@@ -611,21 +520,15 @@ TEST(EditorAssetBrowserOperations, ReceiptIgnoresLateResultFromClosedSession) {
     EXPECT_EQ(dialog.phase, AssetPathDialogPhase::Executing);
 }
 
-TEST(EditorAssetBrowserOperations, BeginRenameRejectsMissingCatalog) {
-    const auto begun = BeginRename("content:/Meshes", nullptr, false, false);
-    EXPECT_EQ(begun.rejection, "Rename requires a catalog");
-    EXPECT_FALSE(begun.edit.has_value());
-}
-
-TEST(EditorAssetBrowserOperations, BeginRenameRejectsContentRoot) {
-    asset_database::Catalog source;
-    source.folders = {"", "Meshes"};
-    auto scanned = AssetBrowserCatalog::FromCatalog(source);
-    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
-    auto catalog = std::move(scanned).Unwrap();
-    const auto begun = BeginRename(kProjectContentRootId, &catalog, false, false);
-    EXPECT_EQ(begun.rejection, "Content root cannot be renamed");
-    EXPECT_FALSE(begun.edit.has_value());
+auto StartAssetRename(AssetBrowserSession& session, const AssetBrowserCatalog& catalog,
+                      std::string stableId) -> Result<void> {
+    ProjectAssets assets;
+    AssetBrowserProductState state;
+    DUCT_TRY_ASSIGN(auto projection, AssetBrowserProjection::Project(catalog, state));
+    const std::array<asset_browser::Intent, 1> intents{
+        asset_browser::BeginRenameIntent{.stableId = std::move(stableId)}};
+    return session.Apply(state, projection, intents, {.beginRename = true},
+                         {.assets = &assets, .catalog = &catalog});
 }
 
 TEST(EditorAssetBrowserOperations, BeginAssetRenameReadsRegisteredAsset) {
@@ -642,13 +545,14 @@ TEST(EditorAssetBrowserOperations, BeginAssetRenameReadsRegisteredAsset) {
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
     const auto key = std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(assetId);
-    const auto begun = BeginRename(key, &catalog, false, false);
-    ASSERT_TRUE(begun.edit.has_value()) << begun.rejection;
-    EXPECT_EQ(begun.edit->kind, AssetBrowserNameEditKind::Asset);
-    EXPECT_EQ(begun.edit->itemId, key);
-    EXPECT_EQ(begun.edit->previousName, "hub");
-    EXPECT_EQ(begun.edit->draft, "hub");
-    EXPECT_TRUE(begun.edit->focusRequested);
+    AssetBrowserSession session;
+    ASSERT_TRUE(StartAssetRename(session, catalog, key).IsOk());
+    ASSERT_TRUE(session.NameEdit().has_value()) << session.Feedback();
+    EXPECT_EQ(session.NameEdit()->kind, AssetBrowserNameEditKind::Asset);
+    EXPECT_EQ(session.NameEdit()->itemId, key);
+    EXPECT_EQ(session.NameEdit()->previousName, "hub");
+    EXPECT_EQ(session.NameEdit()->draft, "hub");
+    EXPECT_TRUE(session.NameEdit()->focusRequested);
 }
 
 TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsUnavailableSource) {
@@ -659,9 +563,10 @@ TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsUnavailableSource) {
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
     auto catalog = std::move(scanned).Unwrap();
     ASSERT_EQ(catalog.Assets().size(), 1U);
-    const auto begun = BeginRename(catalog.Assets().front().stableId, &catalog, false, false);
-    EXPECT_EQ(begun.rejection, "Asset cannot be renamed");
-    EXPECT_FALSE(begun.edit.has_value());
+    AssetBrowserSession session;
+    ASSERT_TRUE(StartAssetRename(session, catalog, catalog.Assets().front().stableId).IsOk());
+    EXPECT_EQ(session.Feedback(), "Asset cannot be renamed");
+    EXPECT_FALSE(session.NameEdit().has_value());
 }
 
 TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsChildAsset) {
@@ -698,9 +603,10 @@ TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsChildAsset) {
     const auto child = std::ranges::find_if(
         catalog.Assets(), [](const auto& asset) { return !asset.parentStableId.empty(); });
     ASSERT_NE(child, catalog.Assets().end());
-    const auto begun = BeginRename(child->stableId, &catalog, false, false);
-    EXPECT_EQ(begun.rejection, "Child assets cannot be renamed");
-    EXPECT_FALSE(begun.edit.has_value());
+    AssetBrowserSession session;
+    ASSERT_TRUE(StartAssetRename(session, catalog, child->stableId).IsOk());
+    EXPECT_EQ(session.Feedback(), "Child assets cannot be renamed");
+    EXPECT_FALSE(session.NameEdit().has_value());
 }
 
 TEST(EditorAssetBrowserOperations, AssetRenameCommitsAndPollsToCatalog) {
@@ -741,219 +647,38 @@ TEST(EditorAssetBrowserOperations, AssetRenameCommitsAndPollsToCatalog) {
     ASSERT_NE(pivot, catalog.Assets().end());
     ASSERT_TRUE(pivot->sourceAvailable);
 
-    auto begun = BeginRename(pivot->stableId, &catalog, false, false);
-    ASSERT_TRUE(begun.edit.has_value()) << begun.rejection;
-    std::optional<AssetBrowserNameEdit> edit = std::move(begun.edit);
-    ApplyRenameDraft(*edit, "hub");
-    std::string feedback;
-    ASSERT_TRUE(CommitRename(edit, assets, feedback).IsOk()) << feedback;
-    ASSERT_TRUE(edit.has_value());
-    EXPECT_TRUE(edit->awaitingCatalog);
+    AssetBrowserProductState state;
+    state.selectedAssetId = pivot->stableId;
+    AssetBrowserSession session;
+    auto rename = [&](std::string draft) -> Result<void> {
+        DUCT_TRY_ASSIGN(auto projected, AssetBrowserProjection::Project(catalog, state));
+        const AssetBrowserServices services{.assets = &assets, .catalog = &catalog};
+        const std::array<asset_browser::Intent, 1> begin{
+            asset_browser::BeginRenameIntent{.stableId = state.selectedAssetId}};
+        DUCT_TRY(session.Apply(state, projected, begin, {.beginRename = true}, services));
+        const std::array<asset_browser::Intent, 2> commit{
+            asset_browser::SetRenameDraftIntent{std::move(draft)},
+            asset_browser::CommitRenameIntent{}};
+        return session.Apply(state, projected, commit, {.completeRename = true}, services);
+    };
+    ASSERT_TRUE(rename("hub").IsOk());
+    ASSERT_TRUE(session.NameEdit());
+    EXPECT_TRUE(session.NameEdit()->awaitingCatalog);
     pump();
-    auto polled = PollNameEditAfterWrite(*edit, assets.Snapshot().get(), assets.OperationReceipt(),
-                                         assets.Diagnostic());
-    ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
-    const auto after = std::move(polled).Unwrap();
-    EXPECT_TRUE(after.clearEdit);
+    ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    EXPECT_FALSE(session.NameEdit());
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes" / "hub.ductscene"));
     EXPECT_FALSE(std::filesystem::exists(scenePath));
-
-    std::optional<AssetBrowserNameEdit> typedSuffix = AssetBrowserNameEdit{
-        .itemId = pivot->stableId,
-        .previousName = "hub",
-        .draft = "rig.ductscene",
-        .kind = AssetBrowserNameEditKind::Asset,
-    };
-    ASSERT_TRUE(CommitRename(typedSuffix, assets, feedback).IsOk()) << feedback;
-    ASSERT_TRUE(typedSuffix.has_value());
+    auto refreshed = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(refreshed.IsOk());
+    catalog = std::move(refreshed).Unwrap();
+    ASSERT_TRUE(rename("rig.DUCTSCENE").IsOk());
     pump();
-    auto typedPoll = PollNameEditAfterWrite(*typedSuffix, assets.Snapshot().get(),
-                                            assets.OperationReceipt(), assets.Diagnostic());
-    ASSERT_TRUE(typedPoll.IsOk()) << typedPoll.GetError().Message();
-    EXPECT_TRUE(typedPoll.Unwrap().clearEdit);
+    ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    EXPECT_FALSE(session.NameEdit());
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Meshes" / "rig.ductscene"));
     EXPECT_FALSE(
-        std::filesystem::exists(project.contentRoot / "Meshes" / "rig.ductscene.ductscene"));
-    assets.Close();
-    ASSERT_TRUE(jobs.Shutdown().IsOk());
-}
-
-TEST(EditorAssetBrowserOperations, CommitKeepsEditAndFocusWhenNameIsIllegal) {
-    ProjectAssets assets;
-    std::optional<AssetBrowserNameEdit> edit = AssetBrowserNameEdit{
-        .itemId = "content:/Meshes",
-        .parentFolderId = std::string(kProjectContentRootId),
-        .previousName = "Meshes",
-        .draft = "..",
-        .kind = AssetBrowserNameEditKind::Folder,
-    };
-    std::string feedback;
-    const auto committed = CommitRename(edit, assets, feedback);
-    ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
-    ASSERT_TRUE(edit.has_value());
-    EXPECT_EQ(edit->draft, "..");
-    EXPECT_TRUE(edit->focusRequested);
-    EXPECT_FALSE(edit->awaitingCatalog);
-    const auto invalid = asset_database::ValidateContentName("..");
-    ASSERT_TRUE(invalid.IsErr());
-    EXPECT_EQ(feedback, FormatError(invalid.GetError()));
-}
-
-TEST(EditorAssetBrowserOperations, CommitRejectsWhileWaitingForCatalog) {
-    ProjectAssets assets;
-    std::optional<AssetBrowserNameEdit> edit = AssetBrowserNameEdit{
-        .itemId = "content:/Meshes",
-        .parentFolderId = std::string(kProjectContentRootId),
-        .previousName = "Meshes",
-        .draft = "Models",
-        .kind = AssetBrowserNameEditKind::Folder,
-        .awaitingCatalog = true,
-    };
-    std::string feedback;
-    const auto committed = CommitRename(edit, assets, feedback);
-    ASSERT_TRUE(committed.IsErr());
-    EXPECT_EQ(committed.GetError().Code(), ErrorCode::InvalidState);
-    EXPECT_EQ(committed.GetError().Message(), "Rename commit requires an active rename");
-    ASSERT_TRUE(edit.has_value());
-    EXPECT_TRUE(edit->awaitingCatalog);
-    EXPECT_TRUE(feedback.empty());
-}
-
-TEST(EditorAssetBrowserOperations, PollRestoresExistingRenameWhenWriteDoesNotCommit) {
-    AssetBrowserNameEdit edit{
-        .itemId = "content:/Meshes",
-        .parentFolderId = std::string(kProjectContentRootId),
-        .previousName = "Meshes",
-        .draft = "Models",
-        .kind = AssetBrowserNameEditKind::Folder,
-        .awaitingCatalog = true,
-        .sessionEpoch = 7,
-        .operationId = 3,
-    };
-    ProjectAssetSnapshot snapshot;
-    snapshot.sessionEpoch = 7;
-    snapshot.catalog.folders = {"", "Meshes"};
-    AssetOperationReceipt receipt;
-    receipt.operationId = 3;
-    receipt.sessionEpoch = 7;
-    auto polled = PollNameEditAfterWrite(edit, &snapshot, receipt, "disk name collides");
-    ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
-    const auto after = std::move(polled).Unwrap();
-    EXPECT_FALSE(after.clearEdit);
-    EXPECT_FALSE(after.selectFolder);
-    ASSERT_TRUE(after.feedback.has_value());
-    EXPECT_EQ(*after.feedback, "disk name collides");
-    EXPECT_FALSE(edit.awaitingCatalog);
-    EXPECT_TRUE(edit.focusRequested);
-    EXPECT_EQ(edit.draft, "Models");
-}
-
-TEST(EditorAssetBrowserOperations, PollClearsExpiredSessionWithoutSelecting) {
-    AssetBrowserNameEdit edit{
-        .itemId = "content:/Meshes",
-        .parentFolderId = std::string(kProjectContentRootId),
-        .previousName = "Meshes",
-        .draft = "Models",
-        .kind = AssetBrowserNameEditKind::Folder,
-        .awaitingCatalog = true,
-        .sessionEpoch = 7,
-        .operationId = 3,
-    };
-    ProjectAssetSnapshot snapshot;
-    snapshot.sessionEpoch = 8;
-    snapshot.catalog.folders = {"", "Models"};
-    AssetOperationReceipt receipt;
-    receipt.terminal = true;
-    receipt.operationId = 3;
-    receipt.sessionEpoch = 7;
-    receipt.commitState = AssetCommitState::Committed;
-    receipt.catalogState = AssetCatalogState::Published;
-    auto polled = PollNameEditAfterWrite(edit, &snapshot, receipt, {});
-    ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
-    const auto after = std::move(polled).Unwrap();
-    EXPECT_TRUE(after.clearEdit);
-    EXPECT_FALSE(after.selectFolder);
-    ASSERT_TRUE(after.feedback.has_value());
-    EXPECT_EQ(*after.feedback, "Asset project session changed");
-}
-
-TEST(EditorAssetBrowserOperations, BeginNewFolderRejectsMissingCatalog) {
-    ProjectAssets assets;
-    auto begun =
-        BeginNewFolder(kProjectContentRootId, kProjectContentRootId, nullptr, assets, false);
-    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-    const auto result = std::move(begun).Unwrap();
-    EXPECT_EQ(result.rejection, "Folder creation requires a catalog");
-    EXPECT_FALSE(result.edit.has_value());
-    EXPECT_TRUE(result.parentId.empty());
-}
-
-TEST(EditorAssetBrowserOperations, BeginNewFolderRejectsBusyEdit) {
-    ProjectAssets assets;
-    auto begun =
-        BeginNewFolder(kProjectContentRootId, kProjectContentRootId, nullptr, assets, true);
-    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-    const auto result = std::move(begun).Unwrap();
-    EXPECT_EQ(result.rejection, "Folder creation requires an idle project");
-    EXPECT_FALSE(result.edit.has_value());
-    EXPECT_TRUE(result.parentId.empty());
-}
-
-TEST(EditorAssetBrowserOperations, BeginNewFolderRejectsUnknownParent) {
-    asset_database::Catalog source;
-    source.folders = {"", "Meshes"};
-    auto scanned = AssetBrowserCatalog::FromCatalog(source);
-    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
-    auto catalog = std::move(scanned).Unwrap();
-    ProjectAssets assets;
-    auto begun = BeginNewFolder("content:/Missing", kProjectContentRootId, &catalog, assets, false);
-    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-    const auto result = std::move(begun).Unwrap();
-    EXPECT_EQ(result.rejection, "Folder creation target does not exist");
-    EXPECT_FALSE(result.edit.has_value());
-    EXPECT_TRUE(result.parentId.empty());
-}
-
-TEST(EditorAssetBrowserOperations, BeginNewFolderStartsEditAndAsksToNavigate) {
-    auto created = tests::TempDir::Create("editor_asset_browser_begin_new_folder");
-    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    auto directory = std::move(created).Unwrap();
-    config::Project project;
-    project.id = core::GenerateProjectIdV4();
-    project.name = "Test";
-    project.projectRoot = directory.Path();
-    project.contentRoot = directory.Subpath("Content");
-    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
-    jobs::JobSystem jobs;
-    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    ProjectAssets assets;
-    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
-    auto pump = [&] {
-        ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
-        auto polled = assets.Poll();
-        ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
-        ASSERT_FALSE(assets.IsScanning());
-    };
-    pump();
-    ASSERT_TRUE(assets.CreateFolder("Meshes").IsOk());
-    pump();
-    auto scanned = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
-    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
-    auto catalog = std::move(scanned).Unwrap();
-    auto begun = BeginNewFolder("content:/Meshes", kProjectContentRootId, &catalog, assets, false);
-    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-    auto result = std::move(begun).Unwrap();
-    EXPECT_TRUE(result.rejection.empty());
-    EXPECT_TRUE(result.navigateToParent);
-    EXPECT_EQ(result.parentId, "content:/Meshes");
-    ASSERT_TRUE(result.edit.has_value());
-    EXPECT_EQ(result.edit->kind, AssetBrowserNameEditKind::CreatedFolder);
-    EXPECT_TRUE(result.edit->awaitingCatalog);
-    EXPECT_EQ(result.edit->itemId, "content:/Meshes/New Folder");
-    pump();
-    auto afterCreate = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
-    ASSERT_TRUE(afterCreate.IsOk()) << afterCreate.GetError().Message();
-    EXPECT_TRUE(CatalogHasFolder(afterCreate.Unwrap(), result.edit->itemId));
+        std::filesystem::exists(project.contentRoot / "Meshes" / "rig.DUCTSCENE.ductscene"));
     assets.Close();
     ASSERT_TRUE(jobs.Shutdown().IsOk());
 }

@@ -1,4 +1,5 @@
 #include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/internal/dgui_native_style.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -550,20 +551,11 @@ auto Canvas::PublishDragDropSource(std::string_view type, std::span<const std::b
     const auto& context = frame_->Context();
     DUCT_TRY_ASSIGN(auto binding, context.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto font, ResolveFont(binding, "DGUI drag preview"));
-    DUCT_TRY_ASSIGN(auto textColor, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::ColorRole::SurfaceChrome));
-    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
     DUCT_TRY_ASSIGN(auto label,
                     ElideText(binding, preview, 240.0F * scale.Value(), TextElideMode::Middle));
+    DUCT_TRY_ASSIGN(auto style, detail::PushNativeDragPreviewStyle(context));
     ImGui::PushFont(font, binding.sizePx);
-    ImGui::PushStyleColor(ImGuiCol_Text, textColor);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, background);
-    ImGui::PushStyleColor(ImGuiCol_Border, border);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                        ImVec2(6.0F * scale.Value(), 4.0F * scale.Value()));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 3.0F * scale.Value());
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, scale.Value());
     const bool dragging = ImGui::BeginDragDropSource();
     if (dragging) {
         const std::string payloadType(type);
@@ -571,8 +563,7 @@ auto Canvas::PublishDragDropSource(std::string_view type, std::span<const std::b
         ImGui::TextUnformatted(label.text.data(), label.text.data() + label.text.size());
         ImGui::EndDragDropSource();
     }
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(3);
+    detail::PopNativeStyle(style);
     ImGui::PopFont();
     return Result<bool>::Ok(dragging);
 }
@@ -589,14 +580,13 @@ auto Canvas::AcceptDragDrop(Id id, Rect rect, std::string_view type)
     std::optional<DragDropPayload> result;
     if (ImGui::BeginDragDropTargetCustom(ImRect(ToImVec2(rect.min), ToImVec2(rect.max)),
                                          ImGui::GetID(targetId.c_str()))) {
-        auto accent = frame_->Context().ResolveColor(ui_theme::ColorRole::Accent);
-        if (accent.IsErr()) {
+        auto style = detail::PushNativeDragTargetStyle(frame_->Context());
+        if (style.IsErr()) {
             ImGui::EndDragDropTarget();
-            return Result<std::optional<DragDropPayload>>::Err(std::move(accent).TakeError());
+            return Result<std::optional<DragDropPayload>>::Err(std::move(style).TakeError());
         }
-        ImGui::PushStyleColor(ImGuiCol_DragDropTarget, accent.Unwrap());
         const auto* payload = ImGui::AcceptDragDropPayload(payloadType.c_str());
-        ImGui::PopStyleColor();
+        detail::PopNativeStyle(style.Unwrap());
         if (payload && payload->IsDelivery()) {
             if (payload->DataSize <= 0 || payload->DataSize > 4096) {
                 ImGui::EndDragDropTarget();

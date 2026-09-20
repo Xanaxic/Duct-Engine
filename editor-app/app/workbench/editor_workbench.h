@@ -11,6 +11,7 @@
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/imgui_backend/imgui_input_event.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <cstddef>
@@ -67,6 +68,7 @@ struct WorkbenchDesc {
 };
 
 struct WorkbenchFrameDesc {
+    ui_runtime::ScaleEnvironment scale{};
     dgui::Frame* dguiFrame = nullptr;
     ui_theme::RuntimeStore* theme = nullptr;
     render_runtime::Instance* scenePreview = nullptr;

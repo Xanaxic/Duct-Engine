@@ -432,12 +432,12 @@ TEST(ForwardRenderPipeline, SuccessfulPrepareRecordsCombinedGpuDiagnostics) {
     EXPECT_EQ(diagnostics.hardGpuErrorCount, 0U);
     EXPECT_GE(diagnostics.materialEntryCount, 1U);
     EXPECT_GT(diagnostics.materialResidentBytes, 0U);
-    EXPECT_GE(diagnostics.residency.residentMeshCount, 1U);
-    EXPECT_GT(diagnostics.residency.residentBytes, 0U);
-    EXPECT_EQ(diagnostics.residency.residentBytes,
-              diagnostics.residency.residentMeshBytes + diagnostics.residency.residentTextureBytes +
-                  diagnostics.residency.residentMaterialBytes +
-                  diagnostics.residency.residentEnvironmentBytes);
+    EXPECT_GE(diagnostics.residency.current.meshCount, 1U);
+    EXPECT_GT(diagnostics.residency.current.residentBytes, 0U);
+    EXPECT_EQ(diagnostics.residency.current.residentBytes,
+              diagnostics.residency.current.meshBytes + diagnostics.residency.current.textureBytes +
+                  diagnostics.residency.current.materialBytes +
+                  diagnostics.residency.current.environmentBytes);
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
@@ -480,7 +480,7 @@ TEST(ForwardRenderPipeline, BeginFrameAdvancesResidencyFrameClock) {
     auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
     ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
     const auto afterFirstBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
-    ASSERT_GE(afterFirstBegin.residentMeshCount, 1U);
+    ASSERT_GE(afterFirstBegin.current.meshCount, 1U);
 
     duct::render::FrameToken frameToken;
     duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
@@ -497,9 +497,9 @@ TEST(ForwardRenderPipeline, BeginFrameAdvancesResidencyFrameClock) {
 
     const auto afterSecondBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
     EXPECT_GT(afterSecondBegin.appliedFrameIndex, afterFirstBegin.appliedFrameIndex);
-    EXPECT_EQ(afterSecondBegin.residentMeshCount, afterFirstBegin.residentMeshCount);
-    EXPECT_EQ(afterSecondBegin.residentBytes, afterFirstBegin.residentBytes);
-    EXPECT_EQ(afterSecondBegin.evictionsPerformed, 0U);
+    EXPECT_EQ(afterSecondBegin.current.meshCount, afterFirstBegin.current.meshCount);
+    EXPECT_EQ(afterSecondBegin.current.residentBytes, afterFirstBegin.current.residentBytes);
+    EXPECT_EQ(afterSecondBegin.cumulative.evictionsPerformed, 0U);
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

@@ -1,4 +1,5 @@
 #include "engine/core/io/vfs.h"
+#include "tests/shared/temp_dir.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -13,24 +14,7 @@ using duct::io::VFS;
 
 namespace {
 
-class TempDir {
-  public:
-    explicit TempDir(const char* name) : path_(std::filesystem::temp_directory_path() / name) {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-        std::filesystem::create_directories(path_);
-    }
-
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-
-    [[nodiscard]] auto Path() const -> const std::filesystem::path& { return path_; }
-
-  private:
-    std::filesystem::path path_;
-};
+using duct::tests::TempDir;
 
 void WriteText(const std::filesystem::path& path, const std::string& content) {
     std::filesystem::create_directories(path.parent_path());
@@ -56,8 +40,8 @@ void WriteBinary(const std::filesystem::path& path, const std::vector<std::byte>
 } // namespace
 
 TEST(VfsReadErrors, HighPriorityMissingFallsBackToLowForTextAndBinary) {
-    TempDir high{"duct_vfs_read_errors_missing_high"};
-    TempDir low{"duct_vfs_read_errors_missing_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_missing_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_missing_low").Unwrap();
 
     WriteText(low.Path() / "shared.txt", "low text");
     const std::vector<std::byte> bytes{std::byte{0x01}, std::byte{0x02}, std::byte{0xFE}};
@@ -75,8 +59,8 @@ TEST(VfsReadErrors, HighPriorityMissingFallsBackToLowForTextAndBinary) {
 }
 
 TEST(VfsReadErrors, MissingIntermediateDirectoryFallsBackToLowForTextAndBinary) {
-    TempDir high{"duct_vfs_read_errors_missing_nested_high"};
-    TempDir low{"duct_vfs_read_errors_missing_nested_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_missing_nested_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_missing_nested_low").Unwrap();
 
     WriteText(low.Path() / "nested" / "shared.txt", "low nested text");
     const std::vector<std::byte> bytes{std::byte{0x03}, std::byte{0x04}};
@@ -94,8 +78,8 @@ TEST(VfsReadErrors, MissingIntermediateDirectoryFallsBackToLowForTextAndBinary) 
 }
 
 TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityText) {
-    TempDir high{"duct_vfs_read_errors_directory_text_high"};
-    TempDir low{"duct_vfs_read_errors_directory_text_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_directory_text_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_directory_text_low").Unwrap();
 
     std::filesystem::create_directories(high.Path() / "shared.txt");
     WriteText(low.Path() / "shared.txt", "low text must not be read");
@@ -108,8 +92,8 @@ TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityText) {
 }
 
 TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityBinary) {
-    TempDir high{"duct_vfs_read_errors_directory_binary_high"};
-    TempDir low{"duct_vfs_read_errors_directory_binary_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_directory_binary_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_directory_binary_low").Unwrap();
 
     std::filesystem::create_directories(high.Path() / "shared.bin");
     WriteBinary(low.Path() / "shared.bin", {std::byte{0xAA}, std::byte{0xBB}});
@@ -122,8 +106,8 @@ TEST(VfsReadErrors, HighPriorityDirectoryBlocksLowPriorityBinary) {
 }
 
 TEST(VfsReadErrors, HighPriorityDanglingSymlinkBlocksLowPriorityTextAndBinary) {
-    TempDir high{"duct_vfs_read_errors_dangling_symlink_high"};
-    TempDir low{"duct_vfs_read_errors_dangling_symlink_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_dangling_symlink_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_dangling_symlink_low").Unwrap();
 
     WriteText(low.Path() / "shared.txt", "low text must not be read");
     WriteBinary(low.Path() / "shared.bin", {std::byte{0xCA}, std::byte{0xFE}});
@@ -152,8 +136,8 @@ TEST(VfsReadErrors, HighPriorityDanglingSymlinkBlocksLowPriorityTextAndBinary) {
 }
 
 TEST(VfsReadErrors, HighPriorityIntermediateDanglingSymlinkBlocksLowPriorityContent) {
-    TempDir high{"duct_vfs_read_errors_intermediate_symlink_high"};
-    TempDir low{"duct_vfs_read_errors_intermediate_symlink_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_intermediate_symlink_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_intermediate_symlink_low").Unwrap();
 
     WriteText(low.Path() / "pkg" / "shared.txt", "low nested text must not be read");
     WriteBinary(low.Path() / "pkg" / "shared.bin", {std::byte{0x0D}, std::byte{0x0A}});
@@ -178,8 +162,8 @@ TEST(VfsReadErrors, HighPriorityIntermediateDanglingSymlinkBlocksLowPriorityCont
 }
 
 TEST(VfsReadErrors, HighPriorityIntermediateFileBlocksLowPriorityContent) {
-    TempDir high{"duct_vfs_read_errors_intermediate_file_high"};
-    TempDir low{"duct_vfs_read_errors_intermediate_file_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_intermediate_file_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_intermediate_file_low").Unwrap();
 
     WriteText(high.Path() / "pkg", "not a directory");
     WriteText(low.Path() / "pkg" / "shared.txt", "low nested text must not be read");
@@ -197,8 +181,8 @@ TEST(VfsReadErrors, HighPriorityIntermediateFileBlocksLowPriorityContent) {
 }
 
 TEST(VfsReadErrors, ExistsRejectsSymlinkEscapingMountRoot) {
-    TempDir root{"duct_vfs_exists_symlink_root"};
-    TempDir outside{"duct_vfs_exists_symlink_outside"};
+    auto root = TempDir::Create("duct_vfs_exists_symlink_root").Unwrap();
+    auto outside = TempDir::Create("duct_vfs_exists_symlink_outside").Unwrap();
 
     WriteText(outside.Path() / "secret.txt", "secret");
 
@@ -219,7 +203,7 @@ TEST(VfsReadErrors, ExistsRejectsSymlinkEscapingMountRoot) {
 }
 
 TEST(VfsReadErrors, TraversalInvalidPathForTextAndBinary) {
-    TempDir root{"duct_vfs_read_errors_traversal"};
+    auto root = TempDir::Create("duct_vfs_read_errors_traversal").Unwrap();
 
     VFS vfs;
     ASSERT_TRUE(vfs.Mount({"/assets", root.Path(), 0}).IsOk());
@@ -246,8 +230,8 @@ TEST(VfsReadErrors, NoMountReturnsFileNotFoundForTextAndBinary) {
 }
 
 TEST(VfsReadErrors, AllMatchingMountsMissingReturnFileNotFoundForTextAndBinary) {
-    TempDir high{"duct_vfs_read_errors_all_missing_high"};
-    TempDir low{"duct_vfs_read_errors_all_missing_low"};
+    auto high = TempDir::Create("duct_vfs_read_errors_all_missing_high").Unwrap();
+    auto low = TempDir::Create("duct_vfs_read_errors_all_missing_low").Unwrap();
 
     VFS vfs = MakeMountedVfs(high.Path(), low.Path());
 
@@ -261,8 +245,8 @@ TEST(VfsReadErrors, AllMatchingMountsMissingReturnFileNotFoundForTextAndBinary) 
 }
 
 TEST(VfsReadErrors, SamePriorityFirstMountedWinsForTextAndBinary) {
-    TempDir first{"duct_vfs_read_errors_same_priority_first"};
-    TempDir second{"duct_vfs_read_errors_same_priority_second"};
+    auto first = TempDir::Create("duct_vfs_read_errors_same_priority_first").Unwrap();
+    auto second = TempDir::Create("duct_vfs_read_errors_same_priority_second").Unwrap();
 
     WriteText(first.Path() / "shared.txt", "first text");
     WriteText(second.Path() / "shared.txt", "second text");

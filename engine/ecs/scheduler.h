@@ -67,7 +67,8 @@ class Scheduler {
     /// Execute all stages in order, each as its sequence of buckets. Plays back
     /// the ECB at sync points. Returns Err if Build() has not succeeded since the
     /// last registration, or if an ECB sync-point playback fails (subsequent
-    /// systems in the run are not executed).
+    /// systems in the run are not executed). After successful execution and ECB
+    /// playback, returns the first System::LastError() in registration order.
     auto Execute() -> Result<void>;
 
     /// The scheduler-owned command buffer for deferred structural mutation.

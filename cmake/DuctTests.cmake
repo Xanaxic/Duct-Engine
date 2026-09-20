@@ -29,6 +29,11 @@ function(duct_add_gtest target_name)
     set(multi_value_args SOURCES LIBS LABELS PROPERTIES)
     cmake_parse_arguments(DUCT_TEST "${options}" "${one_value_args}" "${multi_value_args}" ${ARGN})
 
+    if("duct_test_shared" IN_LIST DUCT_TEST_LIBS)
+        message(FATAL_ERROR
+            "duct_add_gtest(${target_name}) links duct_test_shared automatically; remove it from LIBS")
+    endif()
+
     if(NOT DUCT_TEST_SOURCES)
         message(FATAL_ERROR "duct_add_gtest(${target_name}) requires SOURCES")
     endif()

@@ -29,11 +29,6 @@ namespace {
            first.min.y < second.max.y;
 }
 
-[[nodiscard]] auto Contains(const dgui::Rect& rect, dgui::Vec2 point) noexcept -> bool {
-    return point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y &&
-           point.y < rect.max.y;
-}
-
 [[nodiscard]] auto Intersection(const dgui::Rect& rect, const dgui::Rect& bounds) noexcept
     -> dgui::Rect {
     return {
@@ -284,7 +279,7 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
         if (input.IsErr()) {
             return Result<ToolRailResult>::Err(std::move(input).TakeError());
         }
-        if (Contains(layout.mainContentRect, input.Unwrap().pointerPosition) &&
+        if (dgui::ContainsPoint(layout.mainContentRect, input.Unwrap().pointerPosition) &&
             input.Unwrap().scrollDelta.y != 0.0F) {
             result.nextScrollOffset =
                 std::clamp(layout.scrollOffset -

@@ -1,6 +1,7 @@
 #include "engine/ui/dgui/internal/dgui_native_style.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
@@ -342,6 +343,27 @@ auto PushNativePointerPreviewStyle() noexcept -> NativeStyleToken {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2{1.0F, 1.0F});
     return EncodeStyleDepth(0, 4);
+}
+
+auto PushNativeDragPreviewStyle(const Context& context) -> Result<NativeStyleToken> {
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(auto background, context.ResolveColor(ui_theme::ColorRole::SurfaceChrome));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+    ImGui::PushStyleColor(ImGuiCol_Text, text);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, background);
+    ImGui::PushStyleColor(ImGuiCol_Border, border);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                        ImVec2(6.0F * scale.Value(), 4.0F * scale.Value()));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 3.0F * scale.Value());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, scale.Value());
+    return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 3));
+}
+
+auto PushNativeDragTargetStyle(const Context& context) -> Result<NativeStyleToken> {
+    DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
+    ImGui::PushStyleColor(ImGuiCol_DragDropTarget, accent);
+    return Result<NativeStyleToken>::Ok(EncodeStyleDepth(1, 0));
 }
 
 auto PushNativeDockLeadingAccessoryStyle(const Context& context, float verticalPadding)

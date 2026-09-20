@@ -3,6 +3,7 @@
 #include "engine/core/log/log.h"
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <chrono>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -146,7 +148,6 @@ template <typename Visitor> void VisitReadings(const Sample& sample, Visitor&& v
     visit("residency.residentBytes", sample.residency.residentBytes);
     visit("residency.uploadBytes", sample.residency.uploadBytes);
     visit("residency.failedRequests", sample.residency.failedRequests);
-    visit("residency.evictionRequests", sample.residency.evictionRequests);
     visit("residency.deviceLostInvalidationCount", sample.residency.deviceLostInvalidationCount);
     visit("residency.evictionsPerformed", sample.residency.evictionsPerformed);
     visit("residency.evictedBytes", sample.residency.evictedBytes);
@@ -190,15 +191,59 @@ void AppendSampleJson(std::string& out, const Sample& sample) {
 } // namespace
 
 struct Sampler::Impl {
-    explicit Impl(const Config& config)
+    explicit Impl(const Config& config, std::function<void()> beforeWrite = {})
         : enabled_(config.enabled), outputDirectory_(config.outputDirectory),
-          startedUtcMs_(NowUtcMilliseconds()) {
+          startedUtcMs_(NowUtcMilliseconds()), beforeWrite_(std::move(beforeWrite)) {
         PrepareOutput();
+        if (outputReady_) {
+            try {
+                writer_ = std::thread([this] { WriteLoop(); });
+            } catch (const std::system_error& error) {
+                DUCT_LOG_ERROR(kLogCategory, "Memory sampling writer could not start: %s",
+                               error.what());
+            }
+        }
     }
 
     ~Impl() {
-        FlushPending();
+        stopping_.store(true, std::memory_order_release);
+        wake_.fetch_add(1, std::memory_order_release);
+        wake_.notify_one();
+        if (writer_.joinable())
+            writer_.join();
         WriteSummary();
+    }
+
+    void WriteLoop() noexcept {
+        for (;;) {
+            const auto wake = wake_.load(std::memory_order_acquire);
+            const auto begin = consumed_.load(std::memory_order_relaxed);
+            const auto end = published_.load(std::memory_order_acquire);
+            if (begin != end) {
+                const auto count = end - begin;
+                if (WriteBatch(begin, count))
+                    flushedCount_.fetch_add(count, std::memory_order_relaxed);
+                else
+                    droppedCount_.fetch_add(count, std::memory_order_relaxed);
+                // Keep every slot in this batch occupied until the write finishes. Submit never
+                // overwrites samples the writer is reading, even when the filesystem stalls.
+                consumed_.store(end, std::memory_order_release);
+                consumed_.notify_all();
+                continue;
+            }
+            if (stopping_.load(std::memory_order_acquire))
+                return;
+            wake_.wait(wake, std::memory_order_acquire);
+        }
+    }
+
+    void WaitForWrites() const {
+        const auto end = published_.load(std::memory_order_acquire);
+        auto consumed = consumed_.load(std::memory_order_acquire);
+        while (consumed != end) {
+            consumed_.wait(consumed, std::memory_order_acquire);
+            consumed = consumed_.load(std::memory_order_acquire);
+        }
     }
 
     [[nodiscard]] auto SegmentPath(std::uint32_t segment) const -> std::filesystem::path {
@@ -261,72 +306,52 @@ struct Sampler::Impl {
                        outputDirectory_.string().c_str());
     }
 
-    // Writes every buffered sample as one JSONL batch. On any failure the batch is dropped and
-    // counted; memory stays bounded and nothing propagates into the owner thread.
-    void FlushPending() noexcept {
-        if (pendingCount_ == 0) {
-            return;
-        }
+    // The sole writer serializes and rotates files. Failed batches are counted once and are
+    // never retried from Submit or turned into a second unbounded queue.
+    [[nodiscard]] auto WriteBatch(std::uint64_t begin, std::uint64_t count) noexcept -> bool {
         try {
-            if (!outputReady_) {
-                DropPending();
-                return;
-            }
+            if (beforeWrite_)
+                beforeWrite_();
             lineBuffer_.clear();
-            for (std::size_t offset = 0; offset < pendingCount_; ++offset) {
-                AppendSampleJson(lineBuffer_,
-                                 pending_[(pendingHead_ + offset) % kSampleRingCapacity]);
-            }
-            if (lineBuffer_.size() > kOutputSegmentByteLimit) {
-                DropPending();
-                return;
-            }
+            for (std::uint64_t offset = 0; offset < count; ++offset)
+                AppendSampleJson(lineBuffer_, pending_[(begin + offset) % kSampleRingCapacity]);
+            if (lineBuffer_.size() > kOutputSegmentByteLimit)
+                return false;
             if (segmentBytes_ + lineBuffer_.size() > kOutputSegmentByteLimit &&
-                !OpenSegment((segment_ + 1) % kOutputSegmentCount)) {
-                DropPending();
-                return;
-            }
+                !OpenSegment((segment_ + 1) % kOutputSegmentCount))
+                return false;
             stream_.write(lineBuffer_.data(), static_cast<std::streamsize>(lineBuffer_.size()));
             stream_.flush();
-            if (!stream_) {
-                DropPending();
-                return;
-            }
+            if (!stream_)
+                return false;
             segmentBytes_ += lineBuffer_.size();
-            flushedCount_ += pendingCount_;
-            pendingCount_ = 0;
-            pendingHead_ = 0;
+            return true;
         } catch (...) {
-            // Allocation or stream failure: drop the batch, report through the count only.
-            DropPending();
+            return false;
         }
-    }
-
-    void DropPending() noexcept {
-        droppedCount_ += pendingCount_;
-        pendingCount_ = 0;
-        pendingHead_ = 0;
     }
 
     void Submit(const Sample& sample) noexcept {
-        if (!enabled_) {
+        if (!enabled_)
+            return;
+        ++submittedCount_;
+        VisitReadings(sample, [this](std::size_t index, const char*, const auto& reading) {
+            if (reading.has_value() && index < kMaxReadingFieldCount)
+                availableFields_.set(index);
+        });
+        if (!writer_.joinable() ||
+            writeIndex_ - consumed_.load(std::memory_order_acquire) == kSampleRingCapacity) {
+            droppedCount_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        if (pendingCount_ == kSampleRingCapacity) {
-            FlushPending();
-        }
-        Sample stamped = sample;
+        auto& stamped = pending_[writeIndex_ % kSampleRingCapacity];
+        stamped = sample;
         stamped.wallClockMsUtc = NowUtcMilliseconds();
         stamped.pid = CurrentProcessId();
         stamped.samplingEnabled = true;
-        pending_[(pendingHead_ + pendingCount_) % kSampleRingCapacity] = stamped;
-        ++pendingCount_;
-        ++submittedCount_;
-        VisitReadings(stamped, [this](std::size_t index, const char*, const auto& reading) {
-            if (reading.has_value() && index < kMaxReadingFieldCount) {
-                availableFields_.set(index);
-            }
-        });
+        published_.store(++writeIndex_, std::memory_order_release);
+        wake_.fetch_add(1, std::memory_order_release);
+        wake_.notify_one();
     }
 
     // Scenario summary: when the scenario started and ended, its process identity, the sample
@@ -346,9 +371,9 @@ struct Sampler::Impl {
             summary += ",\"enabled\":true,\"submittedSamples\":";
             summary += std::to_string(submittedCount_);
             summary += ",\"flushedSamples\":";
-            summary += std::to_string(flushedCount_);
+            summary += std::to_string(flushedCount_.load());
             summary += ",\"droppedSamples\":";
-            summary += std::to_string(droppedCount_);
+            summary += std::to_string(droppedCount_.load());
             summary += ",\"unavailableFields\":[";
             bool first = true;
             const Sample fieldNames{};
@@ -384,18 +409,31 @@ struct Sampler::Impl {
     bool outputReady_ = false;
 
     std::array<Sample, kSampleRingCapacity> pending_{};
-    std::size_t pendingHead_ = 0;
-    std::size_t pendingCount_ = 0;
+    std::uint64_t writeIndex_ = 0;
+    std::atomic<std::uint64_t> published_{0};
+    std::atomic<std::uint64_t> consumed_{0};
+    std::atomic<std::uint64_t> wake_{0};
+    std::atomic<bool> stopping_{false};
 
     std::uint64_t startedUtcMs_ = 0;
     std::uint64_t submittedCount_ = 0;
-    std::uint64_t flushedCount_ = 0;
-    std::uint64_t droppedCount_ = 0;
+    std::atomic<std::uint64_t> flushedCount_{0};
+    std::atomic<std::uint64_t> droppedCount_{0};
     std::bitset<kMaxReadingFieldCount> availableFields_{};
     std::string lineBuffer_{};
+    std::function<void()> beforeWrite_{};
+    std::thread writer_{};
 };
 
 Sampler::Sampler(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+
+Sampler::Sampler(const Config& config, std::function<void()> beforeWrite)
+    : impl_(std::make_unique<Impl>(config, std::move(beforeWrite))) {}
+
+void Sampler::WaitForWrites() const {
+    if (impl_)
+        impl_->WaitForWrites();
+}
 
 Sampler::Sampler(Sampler&&) noexcept = default;
 
@@ -431,15 +469,15 @@ auto Sampler::SubmittedSampleCount() const noexcept -> std::uint64_t {
 }
 
 auto Sampler::FlushedSampleCount() const noexcept -> std::uint64_t {
-    return impl_ != nullptr ? impl_->flushedCount_ : 0;
+    return impl_ != nullptr ? impl_->flushedCount_.load(std::memory_order_relaxed) : 0;
 }
 
 auto Sampler::DroppedSampleCount() const noexcept -> std::uint64_t {
-    return impl_ != nullptr ? impl_->droppedCount_ : 0;
+    return impl_ != nullptr ? impl_->droppedCount_.load(std::memory_order_relaxed) : 0;
 }
 
 auto Sampler::BufferedSampleCount() const noexcept -> std::uint64_t {
-    return impl_ != nullptr ? impl_->pendingCount_ : 0;
+    return SubmittedSampleCount() - FlushedSampleCount() - DroppedSampleCount();
 }
 
 } // namespace duct::app::memory_sampling

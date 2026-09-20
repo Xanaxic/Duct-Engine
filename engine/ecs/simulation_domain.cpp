@@ -1,12 +1,8 @@
 #include "engine/ecs/simulation_domain.h"
 
-#include "engine/core/error/result_macros.h"
 #include "engine/core/time/simulation_step.h"
 #include "engine/ecs/system.h"
 #include "engine/ecs/world.h"
-
-#include <string>
-#include <vector>
 
 namespace duct::ecs {
 
@@ -15,7 +11,6 @@ struct SimulationDomain::Impl {
 
     World& world;
     Scheduler scheduler;
-    std::vector<System*> systems;
 };
 
 SimulationDomain::SimulationDomain(World& world) : impl_(std::make_unique<Impl>(world)) {}
@@ -23,9 +18,7 @@ SimulationDomain::SimulationDomain(World& world) : impl_(std::make_unique<Impl>(
 SimulationDomain::~SimulationDomain() = default;
 
 auto SimulationDomain::RegisterSystem(Stage stage, System& system) -> SystemId {
-    const SystemId id = impl_->scheduler.RegisterSystem(stage, system);
-    impl_->systems.push_back(&system);
-    return id;
+    return impl_->scheduler.RegisterSystem(stage, system);
 }
 
 auto SimulationDomain::Build() -> Result<void> {
@@ -37,12 +30,7 @@ auto SimulationDomain::Step(float fixedDeltaSeconds, std::uint64_t tick) -> Resu
     step.fixedDeltaSeconds = fixedDeltaSeconds;
     step.tick = tick;
 
-    DUCT_TRY(impl_->scheduler.Execute());
-
-    for (const System* system : impl_->systems) {
-        DUCT_TRY(system->LastError());
-    }
-    return Result<void>::Ok();
+    return impl_->scheduler.Execute();
 }
 
 } // namespace duct::ecs

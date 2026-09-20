@@ -472,10 +472,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     auto failGpu = [&](duct::Error error) -> Result<void> {
         ++frameDiagnostics_.hardGpuErrorCount;
         const auto& residencyMetrics = residency_->Metrics();
-        frameDiagnostics_.materialEntryCount = residencyMetrics.residentMaterialCount;
-        frameDiagnostics_.materialBindGroupCount = residencyMetrics.residentMaterialCount;
+        frameDiagnostics_.materialEntryCount = residencyMetrics.current.materialCount;
+        frameDiagnostics_.materialBindGroupCount = residencyMetrics.current.materialCount;
         frameDiagnostics_.materialResidentBytes =
-            static_cast<std::size_t>(residencyMetrics.residentMaterialBytes);
+            static_cast<std::size_t>(residencyMetrics.current.materialBytes);
         return Result<void>::Err(std::move(error));
     };
 
@@ -513,10 +513,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     }
 
     const auto& residencyMetrics = residency_->Metrics();
-    frameDiagnostics_.materialEntryCount = residencyMetrics.residentMaterialCount;
-    frameDiagnostics_.materialBindGroupCount = residencyMetrics.residentMaterialCount;
+    frameDiagnostics_.materialEntryCount = residencyMetrics.current.materialCount;
+    frameDiagnostics_.materialBindGroupCount = residencyMetrics.current.materialCount;
     frameDiagnostics_.materialResidentBytes =
-        static_cast<std::size_t>(residencyMetrics.residentMaterialBytes);
+        static_cast<std::size_t>(residencyMetrics.current.materialBytes);
 
     auto frameUniformsResult = BuildFrameUniforms(currentViewData_, frame.scene.lighting,
                                                   environment_->Prepared().useImageBasedLighting);
@@ -1119,25 +1119,7 @@ auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiag
     if (residency_ != nullptr) {
         // Owner-thread read of the residency manager's cached counters. The
         // caller receives a value copy and no reference to residency state.
-        const auto& metrics = residency_->Metrics();
-        diagnostics.residency = ResidencyDiagnostics{
-            .residentMeshCount = metrics.residentMeshCount,
-            .residentTextureCount = metrics.residentTextureCount,
-            .residentMaterialCount = metrics.residentMaterialCount,
-            .residentEnvironmentCount = metrics.residentEnvironmentCount,
-            .residentMeshBytes = metrics.residentMeshBytes,
-            .residentTextureBytes = metrics.residentTextureBytes,
-            .residentMaterialBytes = metrics.residentMaterialBytes,
-            .residentEnvironmentBytes = metrics.residentEnvironmentBytes,
-            .residentBytes = metrics.residentBytes,
-            .uploadBytes = metrics.uploadBytes,
-            .failedRequests = metrics.failedRequests,
-            .evictionRequests = metrics.evictionRequests,
-            .deviceLostInvalidationCount = metrics.deviceLostInvalidationCount,
-            .appliedFrameIndex = metrics.appliedFrameIndex,
-            .evictionsPerformed = metrics.evictionsPerformed,
-            .evictedBytes = metrics.evictedBytes,
-        };
+        diagnostics.residency = residency_->Metrics();
     }
     return diagnostics;
 }
@@ -1381,7 +1363,8 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             queuedReleaseToken_ = rollbackToken;
         }
         return duct::PropagateError(std::move(result).TakeError(),
-                                    "ForwardRenderPipeline Physicalize failed");
+                                    "ForwardRenderPipeline Physicalize failed\n" +
+                                        frame_graph::BuildDebugDump(compilePlan, {}, &plan).text);
     }
     if (transientPool_->HasQueuedResources()) {
         queuedReleaseToken_ = rollbackToken;

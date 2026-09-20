@@ -9,8 +9,6 @@ add_library(duct_editor_widgets STATIC
     duct_checkbox.cpp
     duct_command_menu.h
     duct_command_menu.cpp
-    duct_dialog_button_row.h
-    duct_dialog_button_row.cpp
     duct_structured_modal.h
     duct_structured_modal.cpp
     duct_select.h
@@ -21,7 +19,6 @@ add_library(duct_editor_widgets STATIC
     duct_scrollbar.cpp
     duct_row.h
     duct_row.cpp
-    duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
     duct_window_chrome.h
@@ -86,8 +83,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_checkbox.cpp
     duct_command_menu.h
     duct_command_menu.cpp
-    duct_dialog_button_row.h
-    duct_dialog_button_row.cpp
     duct_structured_modal.h
     duct_structured_modal.cpp
     duct_select.h
@@ -98,7 +93,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_scrollbar.cpp
     duct_row.h
     duct_row.cpp
-    duct_widget_action.h
     duct_widget_internal.h
     duct_widget_internal.cpp
     duct_window_chrome.h

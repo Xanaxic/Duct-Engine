@@ -48,11 +48,6 @@ struct alignas(16) EnvironmentUniforms {
     float params[4]{};
 };
 
-[[nodiscard]] auto PressureRequestsEviction(rhi::GpuMemoryPressureLevel level) noexcept -> bool {
-    return static_cast<std::uint8_t>(level) >=
-           static_cast<std::uint8_t>(rhi::GpuMemoryPressureLevel::Warning);
-}
-
 [[nodiscard]] auto EvictionBatchLimit(rhi::GpuMemoryPressureLevel level) noexcept -> std::uint32_t {
     if (level == rhi::GpuMemoryPressureLevel::Warning) {
         return kWarningEvictionBatchLimit;
@@ -68,10 +63,6 @@ struct alignas(16) EnvironmentUniforms {
                                     std::uint64_t frameIndex) noexcept -> bool {
     return state == State::Resident && lastUseFrame < frameIndex &&
            frameIndex - lastUseFrame >= kMinimumEvictionAgeFrames;
-}
-
-[[nodiscard]] auto ResourceDebugName(const char* prefix, std::uint32_t index) -> std::string {
-    return std::string(prefix) + ":" + std::to_string(index);
 }
 
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
@@ -190,98 +181,22 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return bytes;
 }
 
-// Mirrors resource::ExpectedCubeByteSize: rejects cube chains whose byte size cannot be
-// represented in std::size_t instead of letting the expected size wrap.
-[[nodiscard]] auto CheckedCubeByteSize(std::uint32_t size, std::uint32_t mipLevels) noexcept
-    -> std::optional<std::size_t> {
-    constexpr std::size_t kMaxSize = std::numeric_limits<std::size_t>::max();
-    std::size_t faceBytes = 0;
-    for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
-        const std::size_t extent = MipExtent(size, mip);
-        if (extent > kMaxSize / extent) {
-            return std::nullopt;
-        }
-        const std::size_t texels = extent * extent;
-        if (texels > kMaxSize - faceBytes) {
-            return std::nullopt;
-        }
-        faceBytes += texels;
-    }
-    if (faceBytes > kMaxSize / kRgba16fBytesPerTexel) {
-        return std::nullopt;
-    }
-    faceBytes *= kRgba16fBytesPerTexel;
-    if (faceBytes > kMaxSize / 6U) {
-        return std::nullopt;
-    }
-    return faceBytes * 6U;
-}
-
-[[nodiscard]] auto MaxMipLevels(std::uint32_t size) noexcept -> std::uint32_t {
-    std::uint32_t levels = 0;
-    do {
-        ++levels;
-        size >>= 1U;
-    } while (size > 0U);
-    return levels;
-}
-
-// Mirrors resource::ValidateCubeBlob so the residency management boundary rejects the same
-// malformed environment blobs the resource loader rejects, without copying the pixel data.
-[[nodiscard]] auto ValidateEnvironmentBlob(std::string_view label, std::uint32_t size,
-                                           std::uint32_t mipLevels, std::size_t byteSize)
-    -> Result<void> {
-    if (size == 0U) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderResidency: environment " + std::string(label) +
-                                     " size must be non-zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (mipLevels == 0U) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderResidency: environment " + std::string(label) +
-                                     " mipLevels must be non-zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (mipLevels > MaxMipLevels(size)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderResidency: environment " + std::string(label) +
-                                     " mipLevels exceed texture size",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    const auto expectedBytes = CheckedCubeByteSize(size, mipLevels);
-    if (!expectedBytes.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderResidency: environment " + std::string(label) +
-                                     " byte size overflow",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (byteSize != *expectedBytes) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderResidency: environment " + std::string(label) +
-                                     " pixel byte size mismatch: have " + std::to_string(byteSize) +
-                                     ", expected " + std::to_string(*expectedBytes),
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto ValidateEnvironmentForResidency(const resource::EnvironmentResource& environment)
     -> Result<void> {
-    auto envResult = ValidateEnvironmentBlob("envCubemap", environment.GetEnvCubemapSize(),
-                                             environment.GetEnvCubemapMipLevels(),
-                                             environment.GetEnvCubemapData().size());
+    auto envResult = resource::ValidateEnvironmentCubeBlob(
+        "envCubemap", environment.GetEnvCubemapSize(), environment.GetEnvCubemapMipLevels(),
+        environment.GetEnvCubemapData().size());
     if (envResult.IsErr()) {
         return envResult;
     }
-    auto irradianceResult = ValidateEnvironmentBlob("irradiance", environment.GetIrradianceSize(),
-                                                    1, environment.GetIrradianceData().size());
+    auto irradianceResult = resource::ValidateEnvironmentCubeBlob(
+        "irradiance", environment.GetIrradianceSize(), 1, environment.GetIrradianceData().size());
     if (irradianceResult.IsErr()) {
         return irradianceResult;
     }
-    auto prefilterResult = ValidateEnvironmentBlob("prefilter", environment.GetPrefilterSize(),
-                                                   environment.GetPrefilterMipLevels(),
-                                                   environment.GetPrefilterData().size());
+    auto prefilterResult = resource::ValidateEnvironmentCubeBlob(
+        "prefilter", environment.GetPrefilterSize(), environment.GetPrefilterMipLevels(),
+        environment.GetPrefilterData().size());
     if (prefilterResult.IsErr()) {
         return prefilterResult;
     }
@@ -311,23 +226,8 @@ static_assert(alignof(EnvironmentUniforms) == 16);
                               std::uint32_t mipLevels, std::span<const std::byte> pixels,
                               const char* debugName, gpu_runtime::UploadBatch* batch)
     -> Result<EnvironmentTexture> {
-    if (size == 0U || mipLevels == 0U || mipLevels > MaxMipLevels(size)) {
-        return Result<EnvironmentTexture>::Err(
-            ErrorCode::InvalidData,
-            "RenderResidency: cube upload requires non-zero size and mip levels within the "
-            "texture chain",
-            duct::ErrorSubsystem::Rendering);
-    }
+    DUCT_TRY(resource::ValidateEnvironmentCubeBlob(debugName, size, mipLevels, pixels.size()));
     const std::size_t faceBytes = FaceByteSize(size, mipLevels);
-    const std::size_t requiredBytes = faceBytes * 6U;
-    if (pixels.size() < requiredBytes) {
-        return Result<EnvironmentTexture>::Err(ErrorCode::InvalidData,
-                                               "RenderResidency: cube upload pixel span must cover "
-                                               "at least the cube mip chain: have " +
-                                                   std::to_string(pixels.size()) + ", expected " +
-                                                   std::to_string(requiredBytes),
-                                               duct::ErrorSubsystem::Rendering);
-    }
 
     rhi::TextureDesc desc{};
     desc.width = size;
@@ -814,14 +714,14 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
 
     auto validation = render_assets::geometry::ValidateGeometryBackendCompatibility(mesh);
     if (validation.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MeshRecord>>::Err(
             std::move(validation).TakeError());
     }
     auto upload = gpu_upload::UploadMeshBuffers(
         *gpuRuntime_, mesh, transaction == nullptr ? nullptr : &transaction->impl_->batch);
     if (upload.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MeshRecord>>::Err(std::move(upload).TakeError());
     }
 
@@ -941,7 +841,7 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
     auto record =
         CreateTextureRecord(handle, texture, "render_residency_texture", policy, transaction);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -988,7 +888,7 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
 
     auto colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
     if (colorSpace.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
             std::move(colorSpace).TakeError());
     }
@@ -996,7 +896,7 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
         {}, texture, policyKey, TexturePolicy{.slot = slot, .colorSpace = colorSpace.Unwrap()},
         transaction);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -1168,7 +1068,7 @@ auto Manager::GetOrUploadMaterial(
     auto layoutValidation = ValidateStandardPBRTextureBindings(
         albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
     if (layoutValidation.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             std::move(layoutValidation).TakeError());
     }
@@ -1186,7 +1086,7 @@ auto Manager::GetOrUploadMaterial(
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -1231,7 +1131,7 @@ auto Manager::CreateExplicitMaterialEntry(
     auto layoutValidation = ValidateStandardPBRTextureBindings(
         albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
     if (layoutValidation.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             std::move(layoutValidation).TakeError());
     }
@@ -1245,7 +1145,7 @@ auto Manager::CreateExplicitMaterialEntry(
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
                                        metallicRoughnessTexture, emissiveTexture);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -1377,7 +1277,7 @@ auto Manager::GetOrUploadEnvironment(resource::Handle<resource::EnvironmentResou
     }
     auto record = CreateEnvironmentRecord(environment, brdfLut, handle, transaction);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const EnvironmentRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -1529,7 +1429,7 @@ auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* t
     }
     auto record = CreateInertEnvironmentRecord(transaction);
     if (record.IsErr()) {
-        ++metrics_.failedRequests;
+        ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const EnvironmentRecord>>::Err(
             std::move(record).TakeError());
     }
@@ -1571,7 +1471,7 @@ void Manager::InvalidateForDeviceLost() noexcept {
         return;
     }
     deviceLost_ = true;
-    ++metrics_.deviceLostInvalidationCount;
+    ++metrics_.cumulative.deviceLostInvalidationCount;
     std::size_t abandonedRecordCount = meshes_.size() + textures_.size() +
                                        explicitTextures_.size() + materials_.size() +
                                        explicitMaterials_.size() + environments_.size();
@@ -1747,176 +1647,63 @@ void Manager::Shutdown() noexcept {
 }
 
 void Manager::RecomputeMetrics() noexcept {
-    const std::uint32_t failedRequests = metrics_.failedRequests;
-    const std::uint32_t evictionRequests = metrics_.evictionRequests;
-    const std::uint64_t evictionsPerformed = metrics_.evictionsPerformed;
-    const std::uint64_t evictedBytes = metrics_.evictedBytes;
-    const std::uint32_t deviceLostInvalidationCount = metrics_.deviceLostInvalidationCount;
-    metrics_ = {};
-    metrics_.failedRequests = failedRequests;
-    metrics_.evictionRequests = evictionRequests;
-    metrics_.evictionsPerformed = evictionsPerformed;
-    metrics_.evictedBytes = evictedBytes;
-    metrics_.deviceLostInvalidationCount = deviceLostInvalidationCount;
+    metrics_.current = {};
     metrics_.appliedFrameIndex = frameIndex_;
 
     for (const auto& [key, record] : meshes_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentMeshCount;
-            metrics_.residentMeshBytes += record.residentByteSize;
+            ++metrics_.current.meshCount;
+            metrics_.current.meshBytes += record.residentByteSize;
         }
     }
     for (const auto& [key, record] : textures_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentTextureCount;
-            metrics_.residentTextureBytes += record.residentByteSize;
+            ++metrics_.current.textureCount;
+            metrics_.current.textureBytes += record.residentByteSize;
         }
     }
     for (const auto& [key, record] : explicitTextures_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentTextureCount;
-            metrics_.residentTextureBytes += record.residentByteSize;
+            ++metrics_.current.textureCount;
+            metrics_.current.textureBytes += record.residentByteSize;
         }
     }
     for (const auto& [key, record] : materials_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentMaterialCount;
-            metrics_.residentMaterialBytes += record.residentByteSize;
+            ++metrics_.current.materialCount;
+            metrics_.current.materialBytes += record.residentByteSize;
         }
     }
     for (const auto& [key, record] : explicitMaterials_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentMaterialCount;
-            metrics_.residentMaterialBytes += record.residentByteSize;
+            ++metrics_.current.materialCount;
+            metrics_.current.materialBytes += record.residentByteSize;
         }
     }
     for (const auto& [key, record] : environments_) {
         (void)key;
         if (record.state == State::Resident) {
-            ++metrics_.residentEnvironmentCount;
-            metrics_.residentEnvironmentBytes += record.residentByteSize;
+            ++metrics_.current.environmentCount;
+            metrics_.current.environmentBytes += record.residentByteSize;
         }
     }
     if (inertEnvironmentCreated_ && inertEnvironment_.state == State::Resident) {
-        ++metrics_.residentEnvironmentCount;
-        metrics_.residentEnvironmentBytes += inertEnvironment_.residentByteSize;
+        ++metrics_.current.environmentCount;
+        metrics_.current.environmentBytes += inertEnvironment_.residentByteSize;
     }
-    metrics_.residentBytes = metrics_.residentMeshBytes + metrics_.residentTextureBytes +
-                             metrics_.residentMaterialBytes + metrics_.residentEnvironmentBytes;
-    metrics_.uploadBytes = metrics_.residentBytes;
+    metrics_.current.residentBytes = metrics_.current.meshBytes + metrics_.current.textureBytes +
+                                     metrics_.current.materialBytes +
+                                     metrics_.current.environmentBytes;
+    metrics_.current.uploadBytes = metrics_.current.residentBytes;
 }
 
-auto Manager::Metrics() const noexcept -> const ::duct::render_residency::Metrics& {
+auto Manager::Metrics() const noexcept -> const render::ResidencyMetrics& {
     return metrics_;
-}
-
-auto Manager::CapturePressureSignal(const rhi::GpuMemoryBudgetSnapshot& budget) -> PressureSignal {
-    auto normalizedBudget = budget;
-    rhi::FinalizeBudgetSnapshot(normalizedBudget);
-
-    PressureSignal signal;
-    signal.pressureLevel = normalizedBudget.pressureLevel;
-    signal.budgetSampleSerial = normalizedBudget.sampleSerial;
-    signal.diagnostics = normalizedBudget.diagnostics;
-
-    if (!PressureRequestsEviction(normalizedBudget.pressureLevel)) {
-        return signal;
-    }
-
-    signal.evictionRequested = true;
-    ++metrics_.evictionRequests;
-
-    for (const auto& [key, record] : meshes_) {
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Mesh",
-                .debugName = ResourceDebugName("mesh", key.index),
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    for (const auto& [key, record] : textures_) {
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Texture",
-                .debugName = ResourceDebugName("texture", key.resource.index),
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    for (const auto& [key, record] : explicitTextures_) {
-        (void)key;
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Texture",
-                .debugName = record.explicitPolicyKey,
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    for (const auto& [key, record] : materials_) {
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Material",
-                .debugName = ResourceDebugName("material", key.material.index),
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    for (const auto& [key, record] : explicitMaterials_) {
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Material",
-                .debugName = key,
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    for (const auto& [key, record] : environments_) {
-        if (record.state == State::Resident) {
-            signal.candidates.push_back(EvictionCandidate{
-                .owner = "RenderResidency",
-                .handleKind = "Environment",
-                .debugName = ResourceDebugName("environment", key.index),
-                .residentBytes = record.residentByteSize,
-                .state = record.state,
-            });
-        }
-    }
-    if (inertEnvironmentCreated_ && inertEnvironment_.state == State::Resident) {
-        signal.candidates.push_back(EvictionCandidate{
-            .owner = "RenderResidency",
-            .handleKind = "Environment",
-            .debugName = "inert-environment",
-            .residentBytes = inertEnvironment_.residentByteSize,
-            .state = inertEnvironment_.state,
-        });
-    }
-    signal.diagnostics.push_back(rhi::GpuPressureDiagnostic{
-        .kind = rhi::GpuPressureDiagnosticKind::EvictionRequest,
-        .severity = rhi::GpuDiagnosticSeverity::Warning,
-        .pressureLevel = normalizedBudget.pressureLevel,
-        .owner = "RenderResidency",
-        .handleKind = "ResidencySet",
-        .message = "render residency pressure signal requested upper-layer eviction review",
-        .bytes = metrics_.residentBytes,
-    });
-    return signal;
 }
 
 auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
@@ -2012,8 +1799,8 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
     });
 
     if (outcome.evictionsPerformed > 0) {
-        metrics_.evictionsPerformed += outcome.evictionsPerformed;
-        metrics_.evictedBytes += outcome.evictedBytes;
+        metrics_.cumulative.evictionsPerformed += outcome.evictionsPerformed;
+        metrics_.cumulative.evictedBytes += outcome.evictedBytes;
         RecomputeMetrics();
         DUCT_LOG_INFO(kLogCategory,
                       "render residency evicted %u records (%llu bytes) under memory pressure at "

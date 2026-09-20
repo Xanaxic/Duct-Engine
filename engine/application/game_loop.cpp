@@ -50,7 +50,9 @@ auto Run(Application& app) -> Result<void> {
             return duct::PropagateError(std::move(targetResize).TakeError(),
                                         "Primary presentation target extent update failed");
         }
-        if (impl->renderPathRuntime_) {
+        // Zero is presentation availability, not a new drawable size. Product surfaces retain
+        // their last usable dimensions while the primary window is minimized.
+        if (impl->renderPathRuntime_ && extent.width > 0 && extent.height > 0) {
             auto context = impl->BuildEngineContext();
             impl->renderPathRuntime_->Path().OnFramebufferResized(context, extent.width,
                                                                   extent.height);

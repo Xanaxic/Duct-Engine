@@ -380,25 +380,12 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
         }
     }
 
-    result.totalTransientBytes = totalBytes;
-    result.budgetBytes = budgetInput.transientBudgetBytes;
-
-    // Budget enforcement. When the budget is declared (non-zero) and exceeded, the planner fails
-    // with a diagnostic. The advisory budget snapshot is not a hard gate — the authoritative
-    // failure is the real RHI allocation failure at physicalization time.
+    // Zero leaves the dedicated ceiling unconfigured. Real RHI allocation can still fail after
+    // this admission check succeeds.
     if (budgetInput.transientBudgetBytes > 0 && totalBytes > budgetInput.transientBudgetBytes) {
-        result.budgetExceeded = true;
         std::ostringstream oss;
         oss << "transient budget exceeded: required=" << totalBytes
             << " budget=" << budgetInput.transientBudgetBytes << " bytes";
-        result.diagnostics.push_back(oss.str());
-        if (budgetInput.enableAliasing) {
-            result.policy = AliasPolicy::AliasDisabledByCapabilityOrBudget;
-            result.policyReason = "transient budget exceeded";
-        } else {
-            result.policy = AliasPolicy::ConservativeNoReuse;
-            result.policyReason = "aliasing disabled by policy";
-        }
         return Result<PhysicalizationPlan>::Err(ErrorCode::InvalidData, oss.str(),
                                                 duct::ErrorSubsystem::Rendering);
     }

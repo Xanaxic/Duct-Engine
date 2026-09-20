@@ -58,8 +58,6 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_render_path.cpp
     product/editor_project_assets.h
     product/editor_project_assets.cpp
-    product/editor_asset_browser_name_edit.h
-    product/editor_asset_browser_name_edit.cpp
     product/editor_asset_browser_path_form.h
     product/editor_asset_browser_path_form.cpp
     product/editor_asset_references.h
@@ -125,8 +123,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/dispatch/editor_inspector_intent_dispatcher.cpp
     product/dispatch/editor_scene_controls_intent_dispatcher.h
     product/dispatch/editor_scene_controls_intent_dispatcher.cpp
-    product/dispatch/editor_asset_browser_intent_dispatcher.h
-    product/dispatch/editor_asset_browser_intent_dispatcher.cpp
+    product/dispatch/editor_asset_browser_session.h
+    product/dispatch/editor_asset_browser_session.cpp
     product/dispatch/editor_output_log_intent_dispatcher.h
     product/dispatch/editor_output_log_intent_dispatcher.cpp
     workspace/editor_pane_identity.h

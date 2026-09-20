@@ -5,7 +5,10 @@
 #include "engine/application/startup_gates.h"
 #include "engine/application/startup_transaction.h"
 #include "engine/core/config/project_config.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/io/path_codec.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -19,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -30,6 +34,51 @@
 #include <vector>
 
 namespace {
+
+auto BuildPresentationClearGraph(duct::app::RenderPathFrameContext& context) -> duct::Result<void> {
+    if (!context.renderFrameResource) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                       "Presentation clear requires frame resource context",
+                                       duct::ErrorSubsystem::Rendering);
+    }
+    auto& builder = context.frameGraph.GetBuilder();
+    const duct::rhi::FrameResourceContext frame{
+        .frameSlot = context.renderFrameResource->frameSlot,
+        .framesInFlight = context.renderFrameResource->framesInFlight,
+        .frameSerial = context.renderFrameResource->frameSerial};
+    std::uint32_t targetIndex = 0;
+    for (const auto& acquired : context.acquiredPresentationTargets) {
+        const auto suffix = std::to_string(targetIndex++);
+        DUCT_TRY_ASSIGN(auto backbuffer, builder.ImportPresentationTarget(
+                                             ("application_loop.target." + suffix).c_str(),
+                                             acquired.target, acquired.info, frame));
+        DUCT_TRY(builder.BeginPass(
+            "application_loop.clear." + suffix, duct::frame_graph::PassType::Graphics,
+            [backbuffer, info = acquired.info](
+                duct::frame_graph::ExecuteContext& execute) -> duct::Result<void> {
+                DUCT_TRY_ASSIGN(auto target,
+                                execute.ResolvePresentationTarget(
+                                    backbuffer, duct::frame_graph::FrameAccessIntent::Write));
+                duct::rhi::RenderingInfo rendering;
+                rendering.colorAttachment.target.kind =
+                    duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
+                rendering.colorAttachment.target.presentationTarget = target;
+                rendering.colorAttachment.format = info.colorFormat;
+                rendering.colorAttachment.clearColor = {0.12F, 0.18F, 0.25F, 1.0F};
+                rendering.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
+                rendering.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
+                rendering.colorAttachment.finalState = duct::rhi::ResourceState::Present;
+                rendering.renderWidth = info.width;
+                rendering.renderHeight = info.height;
+                rendering.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
+                DUCT_TRY(execute.commandList.BeginRendering(rendering));
+                return execute.commandList.EndRendering();
+            }));
+        DUCT_TRY(builder.SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear,
+                                            duct::rhi::StoreOp::Store));
+    }
+    return duct::Result<void>::Ok();
+}
 
 struct StartupHandoffObservation final {
     bool factoryCalled = false;
@@ -180,78 +229,15 @@ class StartupHandoffRenderPath final : public duct::app::IRenderPath {
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context)
         -> duct::Result<void> override {
-        if (!context.renderFrameResource.has_value()) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "Startup handoff GPU test requires a render frame resource context",
-                duct::ErrorSubsystem::Rendering);
-        }
-        const auto* primaryTarget =
+        const auto* primary =
             context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
-        if (primaryTarget == nullptr) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidState,
-                "Startup handoff GPU test requires the acquired primary presentation target",
-                duct::ErrorSubsystem::Rendering);
+        if (primary == nullptr) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                           "Startup handoff requires an acquired primary target",
+                                           duct::ErrorSubsystem::Application);
         }
-
-        auto& builder = context.frameGraph.GetBuilder();
-        const duct::rhi::FrameResourceContext frameResource{
-            .frameSlot = context.renderFrameResource->frameSlot,
-            .framesInFlight = context.renderFrameResource->framesInFlight,
-            .frameSerial = context.renderFrameResource->frameSerial,
-        };
-        auto imported =
-            builder.ImportPresentationTarget("startup_handoff_gpu.primary", primaryTarget->target,
-                                             primaryTarget->info, frameResource);
-        if (imported.IsErr()) {
-            return duct::Result<void>::Err(std::move(imported).TakeError());
-        }
-        const auto backbuffer = imported.Unwrap();
-        const auto acquiredInfo = primaryTarget->info;
-        observation_.acquiredExtents.emplace_back(acquiredInfo.width, acquiredInfo.height);
-        auto pass = builder.BeginPass(
-            "startup_handoff_gpu.clear", duct::frame_graph::PassType::Graphics,
-            [backbuffer,
-             acquiredInfo](duct::frame_graph::ExecuteContext& execute) -> duct::Result<void> {
-                auto target = execute.ResolvePresentationTarget(
-                    backbuffer, duct::frame_graph::FrameAccessIntent::Write);
-                if (target.IsErr()) {
-                    return duct::PropagateError(std::move(target).TakeError(),
-                                                "Startup handoff target resolve failed");
-                }
-
-                duct::rhi::RenderingInfo renderingInfo;
-                renderingInfo.colorAttachment.target.kind =
-                    duct::rhi::RenderingAttachmentTargetKind::PresentationTarget;
-                renderingInfo.colorAttachment.target.presentationTarget = target.Unwrap();
-                renderingInfo.colorAttachment.format = acquiredInfo.colorFormat;
-                renderingInfo.colorAttachment.clearColor =
-                    duct::rhi::ClearColor{0.12F, 0.18F, 0.25F, 1.0F};
-                renderingInfo.colorAttachment.loadOp = duct::rhi::LoadOp::Clear;
-                renderingInfo.colorAttachment.storeOp = duct::rhi::StoreOp::Store;
-                renderingInfo.colorAttachment.finalState = duct::rhi::ResourceState::Present;
-                renderingInfo.renderWidth = acquiredInfo.width;
-                renderingInfo.renderHeight = acquiredInfo.height;
-                renderingInfo.transitionPolicy = duct::rhi::RenderingTransitionPolicy::External;
-
-                auto begun = execute.commandList.BeginRendering(renderingInfo);
-                if (begun.IsErr()) {
-                    return duct::PropagateError(std::move(begun).TakeError(),
-                                                "Startup handoff begin rendering failed");
-                }
-                auto ended = execute.commandList.EndRendering();
-                if (ended.IsErr()) {
-                    return duct::PropagateError(std::move(ended).TakeError(),
-                                                "Startup handoff end rendering failed");
-                }
-                return duct::Result<void>::Ok();
-            });
-        if (pass.IsErr()) {
-            return pass;
-        }
-        return builder.SetColorAttachment(backbuffer, duct::rhi::LoadOp::Clear,
-                                          duct::rhi::StoreOp::Store);
+        observation_.acquiredExtents.emplace_back(primary->info.width, primary->info.height);
+        return BuildPresentationClearGraph(context);
     }
 
     void OnFramebufferResized(duct::app::EngineContext&, std::uint32_t, std::uint32_t) override {}
@@ -480,6 +466,156 @@ void VerifyStartupHandoff(std::string_view backend, duct::rhi::Backend expectedB
         EXPECT_NE(acquiredResizedExtent, observation.acquiredExtents.end());
     }
 }
+
+struct LoopObservation {
+    std::uint32_t floatingPresentsWhilePrimaryMinimized = 0;
+    std::uint32_t inactiveFrames = 0;
+    std::uint32_t shutdownCalls = 0;
+    std::chrono::steady_clock::duration inactiveDuration{};
+};
+
+class WindowLoopRenderPath final : public duct::app::IRenderPath,
+                                   public duct::app::ISupplementalPresentationPath {
+  public:
+    WindowLoopRenderPath(LoopObservation& observation, duct::platform::Window window,
+                         duct::rhi::PresentationTargetHandle target)
+        : observation_(observation), window_(std::move(window)), target_(target) {}
+
+    auto Name() const noexcept -> std::string_view override { return "WindowLoopRenderPath"; }
+
+    auto Tick(duct::app::EngineContext& engine) -> duct::Result<void> override {
+        if (++ticks_ > 480) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                           "Application loop did not finish its minimize sequence",
+                                           duct::ErrorSubsystem::Application);
+        }
+        if (ticks_ == 2) {
+            DUCT_TRY(engine.window->Minimize());
+        }
+        if (observation_.floatingPresentsWhilePrimaryMinimized >= 8 && !floatingMinimized_) {
+            DUCT_TRY(window_.Minimize());
+            floatingMinimized_ = true;
+        }
+        if (observation_.inactiveFrames >= 32) {
+            observation_.inactiveDuration = std::chrono::steady_clock::now() - inactiveStart_;
+            engine.applicationControl->RequestQuit();
+        }
+        return duct::Result<void>::Ok();
+    }
+
+    auto BuildFrameGraph(duct::app::RenderPathFrameContext& context)
+        -> duct::Result<void> override {
+        return BuildPresentationClearGraph(context);
+    }
+    void OnFramebufferResized(duct::app::EngineContext&, std::uint32_t width,
+                              std::uint32_t height) override {
+        EXPECT_GT(width, 0U);
+        EXPECT_GT(height, 0U);
+    }
+
+    auto OwnsSupplementalWindow(duct::platform::WindowId id) const noexcept -> bool override {
+        return window_.Id() == id;
+    }
+    auto CollectPresentationTargets(duct::app::EngineContext& engine)
+        -> duct::Result<std::vector<duct::rhi::PresentationTargetHandle>> override {
+        DUCT_TRY_ASSIGN(auto extent, window_.GetFramebufferSize());
+        DUCT_TRY_ASSIGN(auto minimized, window_.IsMinimized());
+        DUCT_TRY(engine.rhiDevice->NotifyPresentationTargetExtentChanged(
+            target_, minimized ? 0 : extent.first, minimized ? 0 : extent.second));
+        return duct::Result<std::vector<duct::rhi::PresentationTargetHandle>>::Ok({target_});
+    }
+    auto OnSupplementalFrameOutcome(duct::app::EngineContext& engine,
+                                    const duct::app::SupplementalFrameOutcome& outcome)
+        -> duct::Result<void> override {
+        DUCT_TRY_ASSIGN(auto primaryMinimized, engine.window->IsMinimized());
+        if (const auto* submitted = std::get_if<duct::app::SupplementalFrameSubmitted>(&outcome)) {
+            for (const auto& result : submitted->outcomes) {
+                if (primaryMinimized &&
+                    std::holds_alternative<duct::rhi::PresentedTarget>(result)) {
+                    ++observation_.floatingPresentsWhilePrimaryMinimized;
+                }
+            }
+        } else if (primaryMinimized && floatingMinimized_) {
+            if (observation_.inactiveFrames++ == 0) {
+                inactiveStart_ = std::chrono::steady_clock::now();
+            }
+        }
+        return duct::Result<void>::Ok();
+    }
+    auto ServiceSupplementalRetirements(duct::app::EngineContext&) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    void Shutdown(duct::app::RenderPathShutdownContext context) override {
+        ++observation_.shutdownCalls;
+        auto released = context.engine.rhiDevice->ReleasePresentationTarget(target_);
+        EXPECT_TRUE(released.IsOk()) << released.GetError().Message();
+        auto drained = context.engine.rhiDevice->ServicePresentationRetirements(
+            duct::rhi::PresentationRetirementServiceMode::AllowPresentQueueDrain);
+        EXPECT_TRUE(drained.IsOk()) << drained.GetError().Message();
+    }
+
+  private:
+    LoopObservation& observation_;
+    duct::platform::Window window_;
+    duct::rhi::PresentationTargetHandle target_;
+    std::uint32_t ticks_ = 0;
+    bool floatingMinimized_ = false;
+    std::chrono::steady_clock::time_point inactiveStart_{};
+};
+
+void VerifyMinimizedApplicationLoop(std::string_view backend, duct::rhi::Backend expectedBackend) {
+    auto temporary = duct::tests::TempDir::Create("application_minimized_loop");
+    ASSERT_TRUE(temporary.IsOk());
+    auto tempDir = std::move(temporary).Unwrap();
+    auto written = WriteBackendConfig(tempDir, backend);
+    ASSERT_TRUE(written.IsOk());
+    auto encoded = duct::io::PathToUtf8(written.Unwrap());
+    ASSERT_TRUE(encoded.IsOk());
+    const auto config = std::move(encoded).Unwrap();
+    LoopObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    {
+        duct::app::ApplicationDesc desc;
+        desc.configPath = config.c_str();
+        desc.renderPathFactory = [&](duct::app::RenderPathCreateContext create)
+            -> duct::Result<duct::app::RenderPathRuntimeContract> {
+            auto& engine = create.engine;
+            diagnostics.Arm(*engine.rhiDevice, expectedBackend);
+            DUCT_TRY_ASSIGN(
+                auto floating,
+                engine.platform->CreateWindow(
+                    {.title = "Application loop floating target",
+                     .width = 160,
+                     .height = 120,
+                     .surfaceIntent = expectedBackend == duct::rhi::Backend::D3D12
+                                          ? duct::platform::WindowSurfaceIntent::NativeHandleOnly
+                                          : duct::platform::WindowSurfaceIntent::VulkanSurface}));
+            DUCT_TRY_ASSIGN(auto target, engine.rhiDevice->CreatePresentationTarget(floating, {}));
+            return duct::app::RenderPathRuntimeContract::CreateLabOrTest(
+                std::make_unique<WindowLoopRenderPath>(observation, std::move(floating), target));
+        };
+        auto created = duct::app::Application::Create(desc);
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto application = std::move(created).Unwrap();
+        auto run = application.Run();
+        EXPECT_TRUE(run.IsOk()) << run.GetError().Message();
+    }
+    EXPECT_GE(observation.floatingPresentsWhilePrimaryMinimized, 8U);
+    EXPECT_GE(observation.inactiveFrames, 32U);
+    EXPECT_EQ(observation.shutdownCalls, 1U);
+    // Integration evidence only: OS events may wake a wait early. The generous lower bound
+    // detects a busy loop on this run without asserting a precise 16 ms scheduling cadence.
+    EXPECT_GE(observation.inactiveDuration, std::chrono::milliseconds(100));
+}
+
+TEST(ApplicationLoopGpu, VulkanKeepsFloatingTargetLiveThenWaitsWhenBothAreMinimized) {
+    VerifyMinimizedApplicationLoop("vulkan", duct::rhi::Backend::Vulkan);
+}
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+TEST(ApplicationLoopGpu, D3D12KeepsFloatingTargetLiveThenWaitsWhenBothAreMinimized) {
+    VerifyMinimizedApplicationLoop("d3d12", duct::rhi::Backend::D3D12);
+}
+#endif
 
 TEST(ApplicationStartupHandoffGpu, VulkanReachesReadyOnlyAfterVisiblePresent) {
     VerifyStartupHandoff("vulkan", duct::rhi::Backend::Vulkan, true);

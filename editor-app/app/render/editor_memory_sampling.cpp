@@ -32,17 +32,17 @@ void FillEditorMemorySample(const EditorMemorySampleSources& sources,
     }
     if (sources.frameDiagnostics != nullptr) {
         const auto& residency = sources.frameDiagnostics->residency;
-        sample.residency.residentMeshCount = residency.residentMeshCount;
-        sample.residency.residentTextureCount = residency.residentTextureCount;
-        sample.residency.residentMaterialCount = residency.residentMaterialCount;
-        sample.residency.residentEnvironmentCount = residency.residentEnvironmentCount;
-        sample.residency.residentBytes = residency.residentBytes;
-        sample.residency.uploadBytes = residency.uploadBytes;
-        sample.residency.failedRequests = residency.failedRequests;
-        sample.residency.evictionRequests = residency.evictionRequests;
-        sample.residency.deviceLostInvalidationCount = residency.deviceLostInvalidationCount;
-        sample.residency.evictionsPerformed = residency.evictionsPerformed;
-        sample.residency.evictedBytes = residency.evictedBytes;
+        sample.residency.residentMeshCount = residency.current.meshCount;
+        sample.residency.residentTextureCount = residency.current.textureCount;
+        sample.residency.residentMaterialCount = residency.current.materialCount;
+        sample.residency.residentEnvironmentCount = residency.current.environmentCount;
+        sample.residency.residentBytes = residency.current.residentBytes;
+        sample.residency.uploadBytes = residency.current.uploadBytes;
+        sample.residency.failedRequests = residency.cumulative.failedRequests;
+        sample.residency.deviceLostInvalidationCount =
+            residency.cumulative.deviceLostInvalidationCount;
+        sample.residency.evictionsPerformed = residency.cumulative.evictionsPerformed;
+        sample.residency.evictedBytes = residency.cumulative.evictedBytes;
     }
     if (sources.lifecycleDiagnostics != nullptr) {
         sample.diagnostics.entryCount =

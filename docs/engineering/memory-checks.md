@@ -9,10 +9,15 @@
   `<CWD>/build/verification/memory-observation`，可设 `DUCT_MEMORY_SAMPLING_DIR` 覆盖。
 - 产物：`samples.0.jsonl` / `samples.1.jsonl`（每段 ≤8 MiB 轮转）、`summary.json`
   （起止、PID、submitted/flushed/dropped、unavailable 字段列表）。
-- 频率与上限：GPU 组 1 Hz（帧收尾后采样）、编辑器组 1 Hz；内存缓冲 600 条，满 600 落盘一次；
-  写盘失败只丢样本并计数，不阻塞渲染。
+- 频率与上限：GPU 组 1 Hz（帧收尾后采样）、编辑器组 1 Hz；有界队列 600 条（含写出中的批次）。
+  启用时在 Sampler 内启动单一写线程；Submit 只复制值、盖时间戳和入队，不执行文件操作或等待写盘。
+  满队列丢新样本，写盘失败丢当前批次并计数；析构停止接收、排空、join，再写 summary。
+  静止时 submitted = flushed + dropped + buffered；线程只读采样副本，不借用被观测对象。
 - 读数口径：空字段 = 该 owner 本帧不可得（unavailable），不得当 0 读。
   `allocator.*` 当前产品无实例，保持 unavailable。
+- residency 的权威指标为 `render::ResidencyMetrics`，`current` 是当前占用，`cumulative` 是累计计数。
+  应用采样仍用 optional 读数表达不可得；已删除仅候选接口使用的 `residency.evictionRequests`，
+  不输出空壳兼容字段。GPU Runtime 自己的压力请求诊断是另一合同，继续保留。
 
 ## 外部进程采样
 
@@ -69,4 +74,4 @@ private 轨迹一致（266–269 MB 平台），末 2 分钟斜率 ±0.006 MB/mi
 ## 规则
 
 - 没跑堆分析不写“全仓零泄漏”；不通过清缓存、截 Undo、丢日志或 WaitIdle 伪造平线。
-- 撤销历史上限已由用户决定（默认 256 步，`0 = 无限`，见 `CommandStack`）；residency 缓存淘汰策略已在 `render_residency::Manager` 内实现（`ApplyMemoryPressure`），生产预算接线属 R15.4b。其余缓冲区/历史上限仍属用户保留策略：只报现状与选项，不自动限额。
+- 撤销历史上限已由用户决定（默认 256 步，`0 = 无限`，见 `CommandStack`）；residency 缓存淘汰策略已在 `render_residency::Manager` 内实现（`ApplyMemoryPressure`），生产路径每帧读取 GPU Runtime 的公共预算 snapshot 并应用压力；1 Hz 采样只观测。其余缓冲区/历史上限仍属用户保留策略：只报现状与选项，不自动限额。

@@ -2063,6 +2063,9 @@ TEST(Physicalization, RhiMergeRejectionSplitsAliasGroup) {
     }
     EXPECT_TRUE(sawRhiRejectionReason)
         << "A sole-occupant group split by an RHI merge rejection must carry the device's reason";
+    const auto dump = duct::frame_graph::BuildDebugDump(plan, {}, &physPlan);
+    EXPECT_NE(dump.text.find("rejected:"), std::string::npos);
+    EXPECT_NE(dump.text.find("memoryTypeBits"), std::string::npos);
 }
 
 TEST(Physicalization, BudgetExceededFailsWithDiagnostic) {

@@ -1,4 +1,5 @@
 #include "editor-app/app/render/editor_memory_sampling.h"
+#include "tests/shared/editor/scene_document_test_support.h"
 
 #include "engine/core/io/vfs.h"
 #include "engine/jobs/job_system.h"
@@ -15,13 +16,6 @@
 
 namespace duct::editor {
 namespace {
-
-class MockCommandContext final : public editor_framework::ICommandContext {
-  public:
-    auto DocumentType() const noexcept -> editor_framework::DocumentType override {
-        return editor_framework::DocumentType::Scene;
-    }
-};
 
 class ValueCommand final : public editor_framework::ICommand {
   public:
@@ -41,17 +35,16 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     io::VFS vfs;
     resource::Registry registry{vfs};
     render_runtime::FrameDiagnostics frameDiagnostics;
-    frameDiagnostics.residency.residentMeshCount = 4;
-    frameDiagnostics.residency.residentTextureCount = 3;
-    frameDiagnostics.residency.residentMaterialCount = 2;
-    frameDiagnostics.residency.residentEnvironmentCount = 1;
-    frameDiagnostics.residency.residentBytes = 4096;
-    frameDiagnostics.residency.uploadBytes = 512;
-    frameDiagnostics.residency.failedRequests = 6;
-    frameDiagnostics.residency.evictionRequests = 7;
-    frameDiagnostics.residency.deviceLostInvalidationCount = 8;
-    frameDiagnostics.residency.evictionsPerformed = 9;
-    frameDiagnostics.residency.evictedBytes = 1024;
+    frameDiagnostics.residency.current.meshCount = 4;
+    frameDiagnostics.residency.current.textureCount = 3;
+    frameDiagnostics.residency.current.materialCount = 2;
+    frameDiagnostics.residency.current.environmentCount = 1;
+    frameDiagnostics.residency.current.residentBytes = 4096;
+    frameDiagnostics.residency.current.uploadBytes = 512;
+    frameDiagnostics.residency.cumulative.failedRequests = 6;
+    frameDiagnostics.residency.cumulative.deviceLostInvalidationCount = 8;
+    frameDiagnostics.residency.cumulative.evictionsPerformed = 9;
+    frameDiagnostics.residency.cumulative.evictedBytes = 1024;
 
     render::Diagnostics lifecycleDiagnostics;
     lifecycleDiagnostics.Add(render::DiagnosticSeverity::Warning, "render.back_pressure",
@@ -106,8 +99,6 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
     EXPECT_EQ(*sample.residency.uploadBytes, 512U);
     ASSERT_TRUE(sample.residency.failedRequests.has_value());
     EXPECT_EQ(*sample.residency.failedRequests, 6U);
-    ASSERT_TRUE(sample.residency.evictionRequests.has_value());
-    EXPECT_EQ(*sample.residency.evictionRequests, 7U);
     ASSERT_TRUE(sample.residency.deviceLostInvalidationCount.has_value());
     EXPECT_EQ(*sample.residency.deviceLostInvalidationCount, 8U);
     ASSERT_TRUE(sample.residency.evictionsPerformed.has_value());
@@ -132,7 +123,7 @@ TEST(EditorMemorySampling, FillsEditorOwnedGroupsFromLiveOwners) {
 
 TEST(EditorMemorySampling, CommandStackCountsFollowHistoryUndoRedoAndMergeStaging) {
     editor_framework::CommandStack commandStack;
-    MockCommandContext context;
+    tests::StubSceneCommandContext context;
     for (int execute = 0; execute < 3; ++execute) {
         ASSERT_TRUE(commandStack.Execute(std::make_unique<ValueCommand>(), context).IsOk());
     }
@@ -186,7 +177,6 @@ TEST(EditorMemorySampling, AbsentSourcesStayUnavailable) {
     EXPECT_FALSE(sample.residency.residentBytes.has_value());
     EXPECT_FALSE(sample.residency.uploadBytes.has_value());
     EXPECT_FALSE(sample.residency.failedRequests.has_value());
-    EXPECT_FALSE(sample.residency.evictionRequests.has_value());
     EXPECT_FALSE(sample.residency.deviceLostInvalidationCount.has_value());
     EXPECT_FALSE(sample.residency.evictionsPerformed.has_value());
     EXPECT_FALSE(sample.residency.evictedBytes.has_value());

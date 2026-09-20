@@ -2,7 +2,7 @@
 
 修订日期：2026-09-10。适用仓库：`D:\project\Duct Engine`。
 
-**状态：已按实现同步。** M1 GPU 读数与 staging 修复随 `bcc6380f` 提交、待用户验收；M2b/M2c 收尾合同与实现 `af4c58e2` 已提交并验收，F1/F4 审查修正已进入 `20d20642`；M3 采样接线（`45c02807`/`148f67e9`）、R15.3 有界诊断与回归（`737c7318`/`03ddd701`）、R15.4a 撤销预算与淘汰策略（`d73fe125`/`c37698b5`，条件通过）、R15.4b 预算查询与淘汰采样（`5f634e73`/`f2370a68`）均已提交。M5 其余归因、M6 持续 CI 接线与真实 device-lost 注入仍未完成。本文是内存专题的唯一活跃计划。[翻新总计划](codebase-renovation-plan.md)只保留入口和总进度。
+**状态：已按实现同步。** M1 GPU 读数与 staging 修复随 `bcc6380f` 提交、待用户验收；M2b/M2c 收尾合同与实现 `af4c58e2` 已提交并验收，F1/F4 审查修正已进入 `20d20642`；M3 采样接线（`45c02807`/`148f67e9`）、R15.3 有界诊断与回归（`737c7318`/`03ddd701`）、R15.4a 撤销预算与淘汰策略（`d73fe125`/`c37698b5`，条件通过）、R15.4b 预算查询与淘汰采样（`5f634e73`/`f2370a68`）均已提交。M5 其余归因、M6 持续 CI 接线仍未完成。2026-09-21 已补后端级受控失效与 D3D12 原生移除证据；Vulkan 原生 GPU fault 和用户人工签收仍缺，详见翻新计划 B6/B9。本文是内存专题的唯一活跃计划。[翻新总计划](codebase-renovation-plan.md)只保留入口和总进度。
 
 本文替代初稿中的风险定级、批次顺序和“必须先提交才能测基线”等要求。不是全仓零泄漏证明，也不是所有批次均已具备施工条件的声明。
 
@@ -51,7 +51,7 @@
 
 ### 2.3 禁止沿用的推论
 
-- `GpuRuntime::CaptureLeakReport`、`GpuRuntime::CaptureLedgerSnapshot`、`RenderResidencyManager::CapturePressureSignal` 目前未找到直接产品调用点，结论限定到这些方法，不推广成“所有诊断 API 零调用”。`InvalidateForDeviceLost` 是改变资源状态的入口，不归只读采样。
+- 初次复核时，`GpuRuntime::CaptureLeakReport`、`GpuRuntime::CaptureLedgerSnapshot`、`RenderResidencyManager::CapturePressureSignal` 未找到直接产品调用点，不能据此推广成“所有诊断 API 零调用”。2026-09-20 修正：residency 的候选 pressure 接口及专属计数已删除；GPU runtime 的同名能力有不同合同，予以保留。`InvalidateForDeviceLost` 是改变资源状态的入口，不归只读采样。
 - 初稿“关闭时从不收集退休资源”已被间接调用链推翻，不据此先加析构兜底。健康 GPU 完成与 device lost 的终止依据必须区分；WaitIdle 返回也不能在设备失败时被当作完成证明。
 - [CI](../../.github/workflows/ci.yml) 的 ASan unit 步骤为 `-L unit -LE tools`；`-LE "gpu|window|vulkan"` 作用于 integration 步骤。不能说该目录所有代码进不了 ASan，也不能用计数测试代替 UAF 检测。Windows ASan preset 已接入（§9，R08.4），但 MSVC 无 LSan：UAF/越界可查，泄漏需 WSL ASan+LSan（已裁定走 headless 驱动，不加 SDL X11 suppression）。
 - 静态对象、COM/ComPtr/RAII 和没有 detach 都不能单独证明无泄漏或无悬空回调。suppression 仅针对实测、定位后确认的来源，精确限制范围，不屏蔽整个 Duct 模块。
@@ -64,7 +64,7 @@
 | M0 | 修订合同、总计划引用、共享夹具位置 | 本轮文档工作；完成状态见 §9 |
 | M1 | GPU 分项读数、staging 记录回收及回归 | 合同已固定；获得该批实现任务即可执行。先用新增读数观察旧错误，再修记录管理，集中验证 |
 | M2a | Editor 启动失败的 lifecycle 存活期 | 合同已固定；可独立于 M1 实施，实际共享构建树不得并发 Ninja |
-| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 合同已补并实施（§4.3，2026-09-16），已验收（`af4c58e2`）；Open-transaction lost 回滚与 Application WaitIdle 政策为 2026-09-16 审查修正（未提交）。真实后端 lost 注入仍缺（renovation B6） |
+| M2b / M2c | 健康退出证明 / device lost 全链收尾 | 合同已补并实施（§4.3，2026-09-16），已验收（`af4c58e2`）；Open-transaction lost 回滚与 Application WaitIdle 政策为 2026-09-16 审查修正（未提交）。后端级受控失效与 D3D12 原生移除已补证；Vulkan 原生 fault 仍缺（翻新计划 B6） |
 | M3 | owner 计数与日常采样接线 | 按 §4.4 的最小口径实施；采样的正式 GPU 读数依赖 M1，退出结论依赖对应 M2 子项 |
 | M4 | 现状测量与验收基线 | 现状测量在版本可对应、指标可解释时即可开始，不要求先修完；受影响场景修复后在同配置复测，才能标对应约束通过 |
 | M5 | 其余增长与保留策略归因 | 分 owner 推进 §2.2；已确认的引用/清理错误可交回把关者形成明确修复，不以“风格冻结”搁置，也不扩成任意淘汰策略 |
@@ -139,7 +139,7 @@
 
 **接线固定。** 在 owner 合法线程和生存期内取值，再将数值副本交给输出；不保存被观测对象强引用，不从后台线程遍历业务 vector。每秒一次只是低成本计数的初始采样频率；完整 ledger/堆报告在场景边界或按需读取。退出、暂停/无新帧和读取失败都要有明确样本状态；没有采到不能生成假零值。
 
-**有界输出。** 开发配置具备可关闭的轻量模式；发行配置不自动打开。首批内存环形缓冲最多 600 条紧凑样本，落盘最多保留两个各 8 MiB 的轮转文件；场景摘要另写小文件。若现有日志出口能提供同等上限则复用，不再造一套日志服务。队列满或写盘失败可丢采样并报告缺样计数，不能阻塞渲染或递归打印每次失败。
+**有界输出。** 开发配置具备可关闭的轻量模式；发行配置不自动打开。2026-09-20 已在现有 Sampler 内改为单写出线程：Submit 只复制、盖时间戳并入队，不等待写盘。队列最多 600 条紧凑样本（包括写出中的批次），落盘最多保留两个各 8 MiB 的轮转文件；析构排空并 join 后写场景摘要。若现有日志出口能提供同等上限则复用，不再造一套日志服务。队列满或写盘失败可丢采样并报告缺样计数，不能阻塞渲染或递归打印每次失败。
 
 **验证。** 采样启停、owner 销毁、错误退出、写盘失败、缓冲/磁盘上限；相同场景比较开关前后采样耗时、锁等待、附加分配和输出体积。发现采样扰动先改采样成本，不把扰动归因给引擎。完成后将真实命令和判读写入 memory-checks.md，并引用维护规则，不把批次进度复制成第二份规则。
 
@@ -230,9 +230,9 @@ ctest --test-dir build/debug-msvc-ninja/tests/unit/rendering -R '^duct_test_gpu_
 | M0 文档修订 | 已完成：内容、已有路径/链接、CMake 目标接线与差异检查；未执行构建、测试或采样，不代表实现授权 |
 | M1 GPU 读数与 staging 修复 | 已实现、已提交（`bcc6380f`）、待用户验收：`LedgerSnapshot` 增加 allocation live/retiring 与 staging 记录数/容器容量分项；staging 记录在同步完成或 retired GPU progress 证明后于完成/失败边界回收（证明后 erase，无 inactive 中间态）。回归红→绿证据（修复前 5 项失败：16 轮×4 并发后记录数 64、容器容量 94；修复后 36/36 通过）见 `build/verification/m1-staging-release/`。JobSystem slots/freeSlots 只读计数见 R15.3（`737c7318`） |
 | M2a 启动失败清理 | 成员序修复已完成并提交（R06.2，`8164e8f9`）；两条 bind 后失败路径已在 GPU 演练（A1：坏 defaultScene / 缺 engine 资源，走默认析构且 validation clean）；Application 侧丢弃窗口与 ASan 未覆盖 |
-| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已提交并验收（`af4c58e2`）；F1/F4 审查修正已进入 `20d20642`；真实后端 lost 注入仍缺（renovation B6） |
+| M2b / M2c | 合同已补并实施（2026-09-16，§4.3）；已提交并验收（`af4c58e2`）；F1/F4 审查修正已进入 `20d20642`；后端级受控失效与 D3D12 原生移除已补证；Vulkan 原生 fault 仍缺（翻新计划 B6） |
 | M3 计数与采样 | 已实现并提交：采样接线与 count 读数 `45c02807`/`148f67e9`（R15.2），有界诊断/失败槽/Job slots `737c7318`/`03ddd701`（R15.3），撤销预算与淘汰计数 `d73fe125`/`c37698b5`（R15.4a），预算查询与淘汰采样 `5f634e73`/`f2370a68`（R15.4b）；GPU 淘汰门并入 B9 统一收尾 |
-| M4 测量与基线 | 已运行：R08.4 首扫 Windows ASan 199/199 无地址错误、WSL ASan+UBSan+LSan 第一方无泄漏（证据 `build/wsl-verification/`）；R15.2 工作区测量与 R15.3/R15.4a 定向回归已记录；真实设备 lost 与统一 GPU/真机门（B6/B9）仍缺 |
+| M4 测量与基线 | 已运行：R08.4 首扫 Windows ASan 199/199 无地址错误、WSL ASan+UBSan+LSan 第一方无泄漏（证据 `build/wsl-verification/`）；R15.2 工作区测量与 R15.3/R15.4a 定向回归已记录；本轮 GPU 证据见翻新计划 B6/B9；Vulkan 原生 fault 及人工签收仍缺 |
 | M5 其他风险归因 | §2.2 范围待完成 |
 | M6 持续防护 | 部分接入：R15.3 有界诊断、job-slot 回归与 WSL LSan 门（`f8722a3c`/`44002d3e`）已提交；持续 CI 分类与周期回归仍待后续。R08.4 WSL 扫暴露：skip 正则掩盖 27 例泄漏、unit 失败中止 integration、`.cmd` stub 在 Linux 不可执行；第三方泄漏已裁定走 headless 驱动、不加 suppression |
 

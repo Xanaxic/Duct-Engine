@@ -5,11 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
 
 namespace duct::app::memory_sampling {
+
+class SamplerTestAccess;
 
 // Bounded, opt-in memory-observation output for the running product. The sampler is disabled by
 // default and only turns on when DUCT_MEMORY_SAMPLING is "1" or "true" at process start; the
@@ -84,7 +87,6 @@ struct ResidencyReadings {
     Reading<std::uint64_t> residentBytes;
     Reading<std::uint64_t> uploadBytes;
     Reading<std::uint32_t> failedRequests;
-    Reading<std::uint32_t> evictionRequests;
     Reading<std::uint32_t> deviceLostInvalidationCount;
     // Cumulative residency evictions and reclaimed bytes, same counters and units as the
     // residency owner's Metrics.
@@ -155,19 +157,23 @@ class Sampler {
 
     // Stores one sample. Process metadata (wall-clock UTC milliseconds, PID, enabled state) is
     // stamped by the sampler; callers fill the reading fields they own. Owner-thread only,
-    // noexcept and lock-free; no-op when disabled.
+    // noexcept, with no file I/O or wait for the writer; no-op when disabled.
     void Submit(const Sample& sample) noexcept;
 
-    // Bounded-output diagnostics. submitted = flushed + dropped + buffered.
+    // Owner-thread observations. Completion advances asynchronously; buffered includes a batch
+    // being written. At quiescence, submitted = flushed + dropped + buffered.
     [[nodiscard]] auto SubmittedSampleCount() const noexcept -> std::uint64_t;
     [[nodiscard]] auto FlushedSampleCount() const noexcept -> std::uint64_t;
     [[nodiscard]] auto DroppedSampleCount() const noexcept -> std::uint64_t;
     [[nodiscard]] auto BufferedSampleCount() const noexcept -> std::uint64_t;
 
   private:
+    friend class SamplerTestAccess;
     struct Impl;
 
     explicit Sampler(std::unique_ptr<Impl> impl) noexcept;
+    Sampler(const Config& config, std::function<void()> beforeWrite);
+    void WaitForWrites() const;
 
     std::unique_ptr<Impl> impl_;
 };

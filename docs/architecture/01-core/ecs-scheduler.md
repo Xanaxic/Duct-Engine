@@ -105,7 +105,7 @@ Bucket ordering is deterministic and does not depend on worker availability.
 
 > The parallel parts below (same-bucket concurrency, `JobCounter` waits) are the
 > **planned** Batch 5 behavior. In the current sequential subset, all systems in
-> a bucket run on the owner thread in `SystemId` order, and sync points play back
+> a bucket run sequentially on the calling thread in `SystemId` order, and sync points play back
 > the ECB between buckets.
 
 - Systems in the same bucket may run in parallel only when their access sets do
@@ -123,10 +123,12 @@ Bucket ordering is deterministic and does not depend on worker availability.
 - Registration errors, missing metadata, unknown dependencies, and DAG cycles
   fail scheduler build (`Build() -> Result<void>::Err` with a message; cycle
   errors include the cycle path).
-- Runtime system failure: `System::OnUpdate()` returns `void` today, so a system
-  that needs to surface a recoverable error does so by enqueuing into the ECB or
-  writing a result resource. A future revision may give `OnUpdate` a `Result`
-  return; this is not required by the sequential subset.
+- Runtime system failure: `System::OnUpdate()` returns `void`; systems expose an optional
+  `LastError()`. After execution and ECB playback succeed, `Scheduler::Execute()` returns the
+  first system error in registration order. System errors do not skip later systems; ECB failure
+  retains priority. `SimulationDomain::Step()` delegates this result instead of keeping a second
+  system list. `mainThreadOnly` is metadata for future parallel scheduling; the current sequential
+  executor does not implement a separate dispatch policy for that flag.
 - ECB playback failure at a sync point makes `Execute()` return `Err` and stops
   subsequent systems in the run (unless a stage is explicitly marked
   recoverable, which is not yet supported).

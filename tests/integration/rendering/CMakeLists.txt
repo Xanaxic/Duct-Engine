@@ -8,7 +8,7 @@ endif()
 
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_resource_contract
-        SOURCES test_rhi_resource_contract.cpp
+        SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp
         LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -146,7 +146,7 @@ target_compile_definitions(duct_test_vulkan_hidden_multi_target_presentation PRI
 )
 
 duct_add_gtest(duct_test_vulkan_resource_contract
-    SOURCES test_rhi_resource_contract.cpp
+    SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp
     LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}

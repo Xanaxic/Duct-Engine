@@ -9,7 +9,7 @@
 | 编制日期 | 2026-09-11 |
 | 预定落库位置 | `docs/plans/codebase-renovation-plan.md` |
 | 文档角色 | 仓库级唯一翻新总计划；整合替换旧同名总计划，不再建立另一份平行总计划 |
-| 交付边界 | 本次交付执行文件；未修改、提交或推送仓库，未运行仓库 C++ 构建、测试或 GPU 验证 |
+| 交付边界 | 初版为执行计划；实施与验证按 §7 记录。2026-09-20 续修基线 `19636cda`，用户已授权完成后提交并复查；推送与 hosted workflow 触发仍待单独授权。当前证据见 §7.6 前的收口记录 |
 | 施工节奏 | 一次一个任务包；完成相关验证和阅读验收，再推进下一包。编号不是一次性执行授权 |
 | 基本冻结 | 产品行为、UI 视觉与交互、持久格式、身份、资源与线程合同、平台支持均默认保持 |
 
@@ -1882,90 +1882,160 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 反复出现同一种摩擦时，修代码或合同；不要只追加一条禁止事项。每个阶段完成后删除已经被实际代码取代的临时清单/桥接入口，保留必要兼容合同和最少历史依据。
 
+### R15 / R17 与遗留项收口执行（2026-09-20～21）
+
+用户已批准整体修正：以维护完整行为所需的状态、入口和同步点为验收依据，不按行数或类型数量整改。基线 `19636cda`；保留人工签收、当前交付 SHA 的 hosted 结果及 Vulkan 原生 device-lost 认证的独立完成条件。
+
+执行顺序：Asset Browser Session 替换二次命令协议和跨帧编辑交接；residency 指标单一来源及 Sampler 有界异步写出；Scheduler / cube 校验 / FrameGraph 诊断 / replication 准入；UI 门禁校准与死入口清理；共享测试装配及集中平台验证。各项完成证据回写本节和下表，不另建平行登记。
+
+实现与本地验证已完成（用户已授权提交并复查；人工、hosted 与原生 fault 认证边界见 §7.6）：
+
+- Browser：`AssetBrowserSession` 直接消费 typed intents，统一 F2/菜单命令、改名、路径表单和回执等待。删除 dispatcher、name-edit helper 和 CompositionAction。Surface 负责绘制、窗口服务与整帧提交；ProjectAssets 继续负责实际事务。新建文件夹后再改名的用例发现并修正回执 kind 未切换导致的选中丢失；创建提交帧取消后，回执使用同一导航实现重新揭示父目录，让已提交操作仍能完成命名。
+- Residency：`render::ResidencyMetrics` 是 Manager/Forward/Runtime 的同一份值合同，当前占用与累计计数分开。删除候选专用 pressure API/counter；保留 GPU Runtime 的不同压力诊断。Sampler 内单一写线程和 600 槽队列替代 owner 线程写盘，屏障测试覆盖阻塞、溢出、顺序、计数和析构。
+- 基础合同：Scheduler 在 ECB 成功收尾后按注册顺序聚合 LastError；SimulationDomain 不再另存系统列表。resource 提供共用 cube 校验；BuildSchema 拒绝不可写 replicated property；FrameGraph 删除无出口诊断，失败 DebugDump 使用实际 physicalization 分组。
+- UI：逐项裁定基线 41 个命中（下方详表）；native-style 操作归位；删除无产品消费者的 DialogButtonRow/WidgetAction 家族；ToolRail 使用半开区间；CommandMenu 保留 popup 内输入查询。两个 checker 共用窄范围授权数据，UI checker 已作为手动 CI 的独立步骤。
+- 测试：ForwardGpuScene 统一两后端 Forward 场景装配、预算输入与清理；同合同的空 render path、scene document/context、TempDir 和 scoped 环境变量恢复合并。命令序列记录器与有失败行为的 PostprocessCommandList 保留不同合同。CMake 直接拒绝重复链接 duct_test_shared，负例 configure 已验证。
+- 补证：增加事务 move/借用/重复终结用例、三种真实产品 path 的共同 early-abort/bind 拒绝合同、真实 Application 最小化/浮窗循环，以及双后端 tracking failure 与 D3D12 原生 RemoveDevice。后两类已在 GPU 树通过，见下方证据。事务和后端测试仅授权精确测试文件/私有头配对，未开放 Application 内部或通用故障 API。
+
+本轮补证发现的生产缺口：主窗最小化事件未发布零尺寸，D3D12 在双窗最小化后继续出帧；修正在现有 WindowResizeCoalescer，保留浮窗独立呈现，覆盖最小化后的陈旧 resize/DPI 事件及同泵 restore。没有新增循环管理者。
+
+维护场景复核：改 rename 工作流进入 Session；加 residency 运行时指标只改 render_core 定义（应用 optional 输出仍需显式选择）；增加 Forward GPU 场景复用现有装配，不复制初始化和清理。
+
+集中验证记录：
+
+- Windows 日常：完整构建通过；CTest 4345 项中 4340 通过、5 skip，零失败。5 项均因当前进程缺创建符号链接权限而跳过；默认树另有 129 个 GPU 用例 Disabled，未计为执行通过。日志 `build/watchdog-logs/20260921-001903-with_msvc_env.out.log`（构建）、`20260921-010750-with_msvc_env.out.log`（CTest）。最后的窗口夹具能力判断已单独增量构建，Windows 四例 4/4 通过且无 skip，日志 `20260921-011545-with_msvc_env.out.log`。
+- Windows GPU：57 个不同用例已分批取得通过证据。`build/watchdog-logs/20260920-233357-with_msvc_env.out.log` 中有 38 个本轮后续修改未影响的通过项；修正回归失败并准备 manifest 指定、SHA-256 核对的模型资产后，`20260921-001521-with_msvc_env.out.log` 的其余 19/19 通过、无 skip。覆盖双后端 Forward/压力保护、真实模型、三产品 path、Application 最小化/浮窗、受控 device loss 和 D3D12 原生移除。不是单次全矩阵 57/57 的声明。
+- Linux GCC / Clang：两组七阶段均通过，各自 unit 4174 项中 4141 通过、33 skip；integration 26/26 通过。33 项都是当前窗口系统缺 Required multi-viewport 能力，不能记为已执行覆盖。日志 `build/watchdog-logs/20260921-002208-run_wsl_linux_verification.out.log`（GCC）、`20260921-003025-run_wsl_linux_verification.out.log`（Clang）。
+- Headless ASan / UBSan / LSan：七阶段通过，unit 3968/3968、integration 26/26，无 skip 或 sanitizer 错误。运行环境为 `SDL_VIDEODRIVER=dummy`，未关闭泄漏检测、未添加 suppression。`sdl3_event_converter`、`imgui_viewport_backend`、`application_resource_root`、`editor_product_ui_host` 四个目标按既有门禁排除，不计入 sanitizer 覆盖。日志 `build/watchdog-logs/20260921-004345-run_wsl_linux_verification.out.log`。
+- 工具：`pytest tools/archmap/tests tools/tests -q` 230/230；含 UI/include 正反例 79 项。CMake 重复链接负例按预期拒绝，记录在 `build/verification/r15-r17/cmake-duplicate-link/result.txt`。
+- 静态：clang-format 22.1.4 检查 1640 个文件；error-policy 1151 个生产文件；include checker 1646 个源文件；UI checker 和 `git diff --check` 通过。
+- 架构：`archmap check`、`generate` 已通过。提交前 `check --generated` 的三项失败均是生成文件尚未提交，无内容过期项；提交后复验该门禁。
+- 早期定向子集：Browser/metrics/Sampler/Forward/Runtime 402/402；Scheduler/schema/cube/FrameGraph 187/187；UI 408/408。后加用例以本轮集中结果为准，不由这些数字代验。
+
+验证期间的环境处置：多树同时链接导致内存与磁盘队列竞争，停止本任务的日常构建后按单并发恢复；未改构建 preset。GCC 发现旧测试中 `if` 包住 ASSERT 宏缺花括号，已修正。WSL X11 缺 Required multi-viewport 能力；输入夹具仅对该精确能力拒绝报告 skip，其余初始化错误仍失败。窗口 skip 与 headless 排除均不算已覆盖。
+
 ## 7.6 未决摩擦登记（集中处理入口）
 
-各包历史缺口见 §7.1 记录块；本表只登记跨包仍未决、需要动作或明确裁定的项。处理时从本表销项，完成情况写回对应包记录。
+状态以本节及上方本轮执行记录为准；旧批次的测试数字保留历史含义，不自动成为当前 diff 的证据。
 
-**A. 人工验收（需要用户或授权的人）**
+**A. 合并人工签收，仍待用户**
 
-| # | 事项 | 来源 | 现状 |
-|---|---|---|---|
-| A1 | 门 A：追一条 Asset Browser 文件夹重命名（正常与失败） | R01/R02.4、§5.5 门 A | 自动测试绿；人工检查 2026-09-19 发现改名交互问题（见 A6），修毕后复验 |
-| A2 | 人工视觉：PM 布局试点（spec 明确只由用户签） | R05.1 spec §7 | 自动测试 208/208；视觉未签 |
-| A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
-| A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
-| A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
-| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正、`93fb6aee` 入口呈现修正、`de67d045` 左栏层级树、2026-09-20 一份身份 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel。改名编辑器跟随触发呈现（侧栏 / 内容区），另一呈现只镜像。左栏源树显示完整层级（文件夹+资产+子资产；空闲时层级、搜索/过滤时在展开文件夹下摊平命中项）。`Model.assets` 是唯一 catalog 拷贝；内容区与源树都是查询。`HasAsset` 找到且（未 Trash，或父夹属于当前子树）；选择树中其它文件夹的资产会揭示其父文件夹。菜单呈现进 `UiState.contextMenu`。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名、跨文件夹树选择、Trash 点选、搜索后点树命中资产、树内改名呈现、Refresh 后滚动是否保留；以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为）。F2 呈现规则由 `RenamePresentationForAsset/Folder` 锁在 model 测试（C41 不建 ProductSurface 夹具） |
+| 登记项 | 一次真机验收中的动作与判断 |
+|---|---|
+| A1、A6、C41 人工部分 | 在侧栏、内容区网格和列表分别用 F2/右键开始文件夹和资产改名；Enter/Esc/点走、非法名/重名、同后缀大小写、跨文件夹树选择、Trash、搜索后命中及 Refresh 滚动。确认另一呈现镜像草稿；只导航时 F2 改当前夹的手感仍由用户签。 |
+| A2、A3、A5 | 从 PM 进入 workspace，检查 PM 布局、主题、工具条色彩与三包交互；历史自动结果不代替视觉签收。 |
+| A4、B7、B9 人工部分 | 真机跨 DPI 屏幕、拖出并释放浮窗、IME 组合、原生对话框成功/取消/关窗 pending、主窗最小化且浮窗可见、所有窗口最小化及退出，以及系统关机时的静默保存。检查节奏和保存行为；自动循环用例不签体验。aux 原生创建失败仍只有 budget/target 失败代理，无直接注入证明。 |
 
-**B. 测试覆盖欠账（已知边界，有环境/必要时补）**
+**B. 补证与独立限制**
 
-| # | 事项 | 来源 | 缺口内容 |
-|---|---|---|---|
-| B1 | M2a 剩余面 | R06.2 | Application 侧丢弃 `renderPathRuntime` 窗口（仅编程错误可触发，不可注入）；无 bind 断言；无 ASan；GPU 用例默认 CTest DISABLED |
-| B2 | 帧事务剩余面 | R06.4 | 双后端 GPU 真实 submit/present 语义；move 语义无直接用例；紧急析构 fail-fast 无测试（会 assert） |
-| B3 | 循环级集成 | R06.3 | 无 game_loop 级集成测试（最小化+浮窗、不忙循环仅间接覆盖） |
-| B4 | 编辑器级真实 FS 注入 | R07.3 | 锁/权限注入会连带阻塞 Commit 内联恢复；当前用既有 observe 接缝；WriteSession 四阶段已参数化覆盖 |
-| B5 | R10 波次 A 的 GPU 门禁 | R10.1/R10.4 | 已闭环：GPU 树按 C3 `--fresh` 恢复并全量建成（546/546）；`duct_test_editor_render_path_startup_failure_gpu` 真机 5/5（RTX 2060 / Vulkan validation，夹具补 `CrossWindowDrag` 路由 `7f71a27f`）；人工画面比较已做（2026-09-16 用户检查编辑器运行，未报告画面问题；唯一输出为已知无害 Platform WARN，见 D） |
-| B6 | device lost 真实后端注入接缝不存在（`DeviceLostObserverRegistry` 无生产订阅者；A1 仅手工失败演练） | M2c | Mock/可控 DeviceLost 现覆盖路径关闭、owner Shutdown，以及 Open-transaction Abort/析构/Submit 中途失败回滚。真实 lost GPU 矩阵在后端 fault injection 可用前明确阻塞认证；**待用户决定是否投入注入接缝** |
-| B7 | R12 真机/人工门 | R12.1/12.2/12.3 | 真实 DPI 跨屏（aux resize/字体/布局重建属既有未来项）、真实窗口拖出/跨窗释放、IME 组合、真实原生对话框成功/取消/关窗 pending/OS 退出、aux 原生创建失败不可注入（以预算/target 失败代理）；自动层不代替这些 |
-| B8 | CI hosted 执行证据不可得 | R16.3 | 仓库内无任何 workflow 运行日志/结论；CI 契约由 workflow 契约测试与本地等价命令验证，人工触发后的 run URL/结论需单独记录 |
+| 登记项 | 本轮裁定与证据边界 |
+|---|---|
+| B1、B2 | 已补 RuntimeContract 服务借用和 move、事务 move/赋值/单次 Run 与重复终结拒绝。紧急析构 fail-fast 仅编程错误可达，仍不声称有直接 death-test；既有 Editor 创建失败在真实 Application 中验证成员析构顺序。 |
+| B3 | 新增两后端 Application::Run 真窗口用例：主窗最小化仍有浮窗呈现，双窗最小化后继续循环并退出；OS 实测等待下限仅证明该次没有忙循环，不承诺精确帧率。回归发现并修正 WindowResizeCoalescer 在最小化时未发布零尺寸、D3D12 继续出帧的缺口；既有 coalescer 管理该状态，恢复时重新同步实际尺寸。结果见集中验证记录。 |
+| B4 | 现有 WriteSession 阶段观察接缝覆盖 JournalPrepared、DirectoryRelocated、FilePublished、CommitMarked 的中断后重开恢复；这是四阶段中断证明，不冒充每个文件系统调用返回失败的直接覆盖。OS 锁会同时破坏恢复，不能算单阶段故障证明；不新增完整文件系统接口。 |
+| B5、B9 GPU 部分 | 保留 2026-09-19 三目标 15/15 历史记录；本轮相关矩阵集中重跑，结果写上方执行记录。 |
+| B6 | 用户已批准“双后端受控 tracking failure + D3D12 原生 RemoveDevice”。测试进入真实后端排空/通知/拒绝后续资源请求路径；D3D12 由生产 WaitIdle 观察原生移除。Vulkan 原生 GPU fault 仍属专项认证缺口，普通返回值注入不等价。 |
+| B8 | 已知远端旧手动 CI 有失败记录，当前交付 SHA 尚无成功 run URL。用户已授权本地提交；尚未推送、未触发工作流。后续在获准推送/触发后记录实际 SHA、URL、结论及失败项。 |
+| C9 | 保留 registry/命令接缝，不加 RemoveSingleton/faults 注册表。`PlaceMeshFailureReleasesPreparedPlacementReferences` 破坏 sceneWorld 前置条件后验证引用释放；缺必要单例、无效 handle 等同样归前置条件破坏，不能算 OS 或资源运行时故障；SetTag 内部 AddComponent 极端失败的间接覆盖仍不是直接覆盖。 |
+| C18 | 三条产品 path 保留实际职责；同一 early-abort/bind 拒绝合同直接用于真实 scene、editor、PM；prepared abort 的失败聚合仍由 application 共享接缝覆盖。PM/Editor concrete lifecycle 内部损坏的直接注入未增加，不能宣称全分支直接覆盖。 |
+| C4、C5、C20、C26、C35–C37 | Windows daily、Linux GCC/Clang、shader、headless ASan/LSan 分项报告；WSL 脚本已独立汇总 unit/integration，不再因 unit 红项掩盖后续结果。CTest 经 with_msvc_env 使用匹配工具链。headless 排除四个窗口目标，真实窗口和 hosted 结果另记。 |
 
-**C. 工具/门禁**
+**C. 本轮修正（已实施，验证见本轮记录）**
 
-| # | 事项 | 来源 | 处置建议 |
-|---|---|---|---|
-| C1 | UI 边界 checker 不是 CI 独立步骤（随 `pytest tools/tests`）；全仓尚有 41 条既有其它规则命中（2026-09-18 实测，原记 83 条） | R00.3 | 归 R16；处理前不宣称全仓 UI 无违规；**待用户决定现在清理还是继续记欠账** |
-| C2 | Windows ASan 无 LSan；Linux/WSL LSan 已可用（R08.4 首扫验证）。首扫第一方无泄漏，44 项失败全部为第三方 SDL3 X11 全局泄漏（`SDL_VIDEODRIVER=dummy` 对照为 0） | R08.4 武器 | 已裁定（2026-09-14）：WSL 泄漏门禁走 headless（`SDL_VIDEODRIVER=dummy`），不给 SDL X11 加 suppression；接线随 M6。Windows ASan 无 LSan 保持登记 |
-| C4 | Linux 手动门禁自 09-13 起未跑，R03/R05 引入 2 处 clang/gcc-only 编译回归（nested NSDMI 默认实参、missing-field-initializers）直到 R08.4 WSL 才扫出 | R08.4 武器 | 已修（重载 / `= std::nullopt`）；已裁定：提交后把 Linux build 纳入例行门禁，不靠有人想起去跑，接线随 R16/M6 |
-| C5 | WSL unit 门禁接线：skip 正则掩盖 27 例泄漏；unit 失败即中止 integration（需手工补跑）；`tools/tests/test_migrate_result.py` 的 `.cmd` stub 在 Linux 4 例失败 | R08.4 武器 | 已关闭（R16.3）：删除 `tools/migrate_result.py` 与 46 例测试（迁移完成、无消费者），hosted preflight 红项消除；WSL unit/integration 分项汇报仍登记后续 |
-| C6 | 360 安全卫士在每次重链后约 30 秒内删除 `duct_test_world.exe`（复现 3 次），全量 CTest 出现 `duct_test_world_NOT_BUILT` 占位失败 | R08.2/R08.3 收尾 | 已解决：用户卸载 360 后 exe 不再被删；最终全量 CTest 4157/4157 通过（含 world 29 例） |
-| C7 | 新链接 exe 的 gtest 发现（`GoogleTestAddTests` 默认 5s）在本机可能超时，留下 `_NOT_BUILT` 占位 | R08.2/R08.3 收尾 | 已关闭（R16.1）：`duct_add_gtest` 显式 `DISCOVERY_TIMEOUT 30`，并记录 GoogleTestAddTests 需 CMake ≥4.2 |
-| C8 | 仓库根 `.pytest-managed`（`pytest.ini` 的 basetemp）被写成拒绝访问的 ACL，未提权无法删除/改名，导致 `duct_py_tools_tests` 全部 fixture setup 失败 | R08.2/R08.3 审查修正 | 已解决（2026-09-18）：`pytest.ini` basetemp 改为 `build/pytest-managed`，Windows/WSL 均可创建且被忽略；根目录旧目录已无消费者，可择机提权删除 |
-| C9 | 场景/registry 测试缺最小故障注入接缝：`SetTag` 的 `AddComponent` 失败、`scene::World` 无单例世界都只能整体替换 registry 模拟；`PlaceMesh` 失败借用可写测试字段 | R09.1/R09.5 | 随 R16/M6 评估加最小 `RemoveSingleton`/faults 接缝；此前失败分支回归只能间接 |
-| C10 | `SystemAccess::mainThreadOnly` 合同无执行语义消费者；render 路径直接 `Scheduler::Execute()` 不聚合 `System::LastError()`（仅 `SimulationDomain::Step` 聚合） | R09.3 | 并行度批次或 R10 接线时统一裁定；此前不据其声明做并发假设 |
-| C11 | `SerializedCodecWidth`（线格式跳过宽度）与 `DecodedValueStorageWidth`（解码值内存宽度）是刻意分离的相邻两张表，多数数值重合；未来新增 `PropertyType` 需两处同步 | R09.4 收尾 | 扩类型时同时核对两表并跑 `SkipAndReadAdvancesMatchForEveryCodec`；若再出现混用，评估合并为单一"线宽"表并让 schema 校验只走 property 元数据 |
-| C3 | VS 工具集更新（14.50→14.51）使既有构建树 `build.ninja` 指向已删编译器，需 `--fresh` + clean 全量重建 | 2026-09-14 本会话 | 主树已恢复；GPU 树 `build/debug-msvc-ninja-gpu` 已于 2026-09-16 `--fresh` 重配并全量建成（546/546），GPU 门已启用 |
-| C12 | MockDevice handle 从 1 开始（0 号从未创建），波次 A 新 helper/测试按 0-based 遍历造成 4 例假失败（已修；mock 注释记录约定） | R10 波次 A 验证 | 新测试按真实 handle 索引断言；若同形再现，评估 helper 直接返回 handle 集合，保留创建/销毁配对证据 |
-| C13 | 零尺寸/默认构造 `EnvironmentResource` 进入 `UploadCube` 命中 `render_residency_manager.cpp:216` 的 `subspan(0,8)` 断言而非明确参数错误；MockDevice 也不校验零尺寸纹理 | R10 波次 A 修复批 | 已解决（R10.3）：`CreateEnvironmentRecord` 边界校验（含 `maxPrefilterLod` 与字节溢出防护）+ `UploadCube` 第二道防线与准确文案；MockDevice 同步拒绝零尺寸纹理；residency 负例覆盖 |
-| C14 | `stagingRingRecordCapacity` 为 vector 高水位：并发峰值后容量保留、不随循环增长；严格归零需 idle 边界 shrink | R15.1/M1 | M3/M4 观测时判断是否需要 shrink 策略；不在无观测前加每帧整理 |
-| C15 | `AliasGroup::rejectionReason` 的唯一 DebugDump 路径结构上只看 compile-plan 的 groups（恒空）；`CompilePlan::validationErrors`、`budgetSnapshot`、`PhysicalizeResult::diagnostics`、`AliasHazard` pass 索引无 producer/consumer | R10.2 | 结构整理或下一波次评估让 DebugDump 读 physicalization 侧 groups，或登记为 advisory；不为接而造消费者 |
-| C16 | manifest 仍无 set 列；名称锁按 (stage,binding,name) 匹配，并新增同源「group↔set 一致」校验（从 GLSL `layout(set=...)` 声明推导，跨文件 group 语义与豁免行不锁定）；tonemap/outline 的 GLSL 与 HLSL 标识符拼写不同，manifest 取 GLSL 名 | R10.4 | 若未来多 set 或 HLSL 成为权威 source，扩展 manifest 列并升版本；README 已记录 |
-| C17 | DeviceLost 后 `EditorRenderPath::Shutdown` 经 `DrainUiFramesForTransition`（要求 Idle）会 `std::terminate`；本波新增两条 DeviceLost 入口使其更可达（既有模式，`FailedSubmittedTracking` 早已可达） | R10.1 审查 | 已关闭（`af4c58e2`，2026-09-16 验收）：lost 关闭经 `NotifyDeviceLost`+Abandon、跳过 drain 等待，不再 terminate；健康路径 Fatal 与真机 lost 认证（B6）保持未证明 |
-| C18 | 三条 `IFrameLifecyclePath` 实现（editor、scene adapter、PM）各自维护 Abort 失败合同，仅 scene adapter 可直测；PM 用 concrete lifecycle、构造需真实平台 fixture，无故障注入接缝 | R10.1 审查 | 若再出现同类路径分歧，在 application 层提供统一测试夹具/接缝，而不是每条 path 复制测试 |
-| C19 | cube blob/溢出校验在 `resource` 与 `residency` 双份镜像（`ValidateCubeBlob`/`ExpectedCubeByteSize` 对 `ValidateEnvironmentBlob`/`CheckedCubeByteSize`） | R10.3 | 第三次出现同类环境 blob 校验时下沉为可复用的纯校验设施；当前两处语义逐条对应，不合并 |
-| C22 | tab-strip/workspace 的共享边命中从闭区间归一化为 `dgui::ContainsPoint` 半开（R12.2 归一化，已补 max 边界用例锁定） | R12.2 审查 | 若产品确需共享边包含语义，显式命名 inclusive 变体，不恢复局部拷贝 |
-| C21 | 控件级 `QueryInputState` 残余（`duct_tool_rail`、`duct_command_menu`）与多份闭/半开局部矩形命中（pane tab strip 等） | R12.2 审查 | 超出本包点名范围保留；第三次触及时统一到 `dgui::ContainsPoint` 或命名区分，不做全仓扫描 |
-| C20 | `bcc6380f` `MergeAttempt` 无默认成员初始化（非 MSVC `-Wmissing-field-initializers`）；`3d92a1d9` 提交 lambda 捕获未用 `this`（Clang `-Wunused-lambda-capture`） | R10 审查修正 | 已修字段默认初始化与 `[&map, key]`。本会话未建 GCC/Clang 产品树；语法探针见 F1–F5 记录。不放宽 `DUCT_WARNINGS_AS_ERRORS` |
-| C23 | `ApplySnapshot` commit 阶段半提交边界：Transform pilot 经 staging 前置校验后不可失败；剩余理论边界为非 Transform 可失败 setter（`BuildSchema` 不拒 `Replicated\|ReadOnly`），已把 `27-replication.md` 与 `apply.h` 原子性限定为 packet-level | R13.2 审查 | 第三次触及提交阶段失败或引入可失败 setter 时，评估两阶段扩展（回滚材料/先验可失败判定）并在模块合同内收敛 |
-| C24 | `tools/run_with_watchdog.ps1` 以 `exit` 结束调用进程，`Tee-Object` 管道拿不到其输出；日志需从 `build/watchdog-logs/` 原始捕获取 | R13 验证 | 已关闭（R16.3）：输出改 `Write-Output` 后可被管道捕获，失败/总超时/空闲超时/管道捕获 4 用例覆盖；原始捕获仍是证据来源 |
-| C25 | labs 边界规则当前无成对 fixture（`test_check_include_boundaries.py` 无 labs 负例）；`audit_build_graph.py` 无通用“产品 target 不得 link lab”规则（靠 labs OFF 时 target 不存在兜底） | R14.1 审查 | 已关闭（R16.3）：include checker 补 labs 正反 fixture；`audit_build_graph` 新增 `labs-target-consumer-not-allowed` 规则与正负例 |
-| C26 | `duct_validate_shaders` label 为 `unit;tools`，Linux CI 的 `-LE tools` 使其不跑；GPU 工作流不设 `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS` | R14.2 审查 | 已关闭（R16.3 裁定）：shader 校验为本地/WSL 门（hosted runner 无钉版 glslang），CI 保留 `-LE tools`；`15-build-system.md` 已写明 |
-| C27 | 未使用 preset（`debug`/`development`/`release`/`ci`）与 `build/debug` 旧树（同时是共享 vcpkg 父目录）无活跃文档消费者 | R14.3 审查 | 部分关闭（R16.4）：删 `development`/`ci`；保留 `debug`/`release` 继承基与 `debug-no-benchmark`（`profile_build.ps1` 消费者）；`build/debug` 旧树按 local-setup 手动清理，本轮未动 |
-| C28 | 两 checker 严格度不一致：native ImGui 使用由 UI 架构 checker 白名单授权，include checker 只认拼写；editor 测试经 `dgui_test_frame.h` 间接引入 | R14 验证 | 仍开：规则组合口径自洽但严格度差保留；后续对齐时需同时改规则与测试 |
-| C29 | `IRenderPath` 等接口测试替身重复（9 个散在 5 文件），`RecordingCommandList` 等 mock 另有自建副本；`IFrameRetirementWaiter`/`ICommandContext`/`IDocument` 同族 | R16.2 审查 | 下次触及对应模块或第三次出现时并入 `tests/shared` 单一 support 头；本轮只收敛了 FontResolver |
-| C30 | `duct_add_gtest` 已无条件链 `duct_test_shared`，LIBS 重复项可被新目标再次引入且无自动检查（本轮清零 28 处） | R16 P3 | 后续可加轻量 CMake lint 或把该规则写进 `28-testing.md`；同时测试 CMake 缩进风格不统一制造编辑噪音 |
-| C31 | 旧项目显式 `shader_dir = "shaders"` 在 R14.3 后按项目 config 相对解析，缺失时错误只报 resolved 路径，未提示迁移动作（删键→引擎默认根） | R15.2c 实测（`D:\project\DuctTest`） | 已关闭（R15.3）：`ResolveShaderDirectory` 在 resolve 门检查 manifest 存在并附迁移提示；`12-application.md` 同步 |
-| C32 | GPU ledger 采样点原位于 `CollectRetired` 之前，`retiring` 恒显 2/4/8（transient backing 按 frameSlots 退休，非堆积）；本轮已改为帧收尾后采样 | R15.2c 判读 | 已收口（R15.3 判据改述）：持续出帧时基线与 `framesInFlight` 一致、峰值 ≤8、不累积，帧停/关闭归零；MockDevice 已锁 `CollectRetired→0` |
-| C33 | 引擎样本轮转文件在会话中段可见性未独立复核（关闭时一次落盘 4159 条；上限/轮转已有单测） | R15.2c 判读 | 已收口（R15.3）：`duct_test_memory_sampling` 补“采样器存活期读盘”断言；真机中段检查可选 |
-| C34 | shader package manifest 文件名在 `shader_library.cpp`（匿名常量）、`application.cpp` 与测试三处字面量重复 | R15.3 C31 批 | 后续由 `shader_library.h` 导出常量后 app 层复用；当前不扩 shader_system API |
-| C35 | PATH 上的 `ctest` 3.31.5 与构建树 CMake 4.3.2 不兼容（discovery 要求 ≥4.2），裸跑报错并误导 | R15/R16 验证多次 | 在 `local-windows-setup.md` 明确“CTest 经 `tools/with_msvc_env.ps1` 运行”；不改脚本入口 |
-| C36 | clang `-Wmissing-field-initializers` / 枚举条件家族在 Windows 构建不报警、只在 Linux 门才暴露（本轮 3 处）；新增结构体/枚举代码易复发 | R15.3 WSL 跑 | Linux 门已可例行运行；新增聚合类型按惯例补 NSDMI、避免跨枚举条件；下次改这些头时顺带核对 |
-| C37 | 无显示环境下 4 个窗口类 unit 目标（sdl3_event_converter、imgui_viewport_backend、application_resource_root、editor_product_ui_host）不能跑 headless LSan，脚本已排除，覆盖为空 | R15.3 WSL 跑 | 有 WSLg/真显示环境时可另跑非 headless 对照；当前以 GPU/真机门与 Windows 侧测试补足 |
-| C38 | 采样环形满 600 条时在 owner 线程同步 write+flush（约 5 分钟一次）；成功也可能卡一帧，失败丢样本 | R15.4a 审查 | R15.4b/后续评估异步写出或更小批次；当前 1 Hz 下影响有限，不改采样开关语义 |
-| C39 | forward GPU 集成测试已有约 4 处重复的 ~90 行 context/scene 装配，且无可参数化 deterministic pressure 的共享夹具，B9 新用例再次复制 | B9 用例编写 | 后续把 forward 场景 setup（含 pressure 注入）移入 `tests/shared/rendering/`；当前不阻塞门禁 |
-| C40 | `tools/asset_importer/project_asset_import.cpp` 在 `de38b85f` 基线即不满足 pinned clang-format（全仓 `check_clang_format` 会红；文件未被改名任务触碰） | A6 实现（格式检查暴露） | 待定：随某次相关改动顺带格式化，或记豁免；当前不宣称全仓格式门禁全绿 |
-| C41 | F2 呈现规则已由 `RenamePresentationForAsset/Folder` 与 surface/model 测试锁定；`ProductSurface::QueuePaneAction` 仍无直测夹具（本批明确不建） | A6 复核 / 一份身份 | 人工复验仍开放；不为此新建 ProductSurface 夹具 |
-| B9 | 统一收尾 GPU/真机门（用户决定 2026-09-18 挂到最后一起跑） | R15.4b/B5/B7 | **GPU 部分已完成（2026-09-19）**：GPU 树重建 557 步（5:39）；`duct_test_forward_transparency`+`duct_test_d3d12_forward_pipeline`+`duct_test_editor_render_path_startup_failure_gpu` 真机 **15/15**（含 `WarningPressureEvictsAgedResidencyAndKeepsPins`/`NormalPressureKeepsAgedResidencyResident` 与 B5 套件）；每日树全量 CTest **4328/4328**（C8 修复后）；WSL LSan 7/7 全绿。**B7 人工项仍待用户**：高 DPI 跨屏、真实对话框关窗、拖出松手、IME；B6 真机 lost 注入仍缺 |
+| 登记项 | 最终处置 |
+|---|---|
+| C1、C28 | 基线 41 条逐项裁定；现行 UI/include checker 共用 native 授权数据，正反例齐备；UI 独立 CI 步骤，workflow_dispatch 政策不变。 |
+| C10 | Scheduler 统一聚合 LastError，ECB 失败优先；删除 SimulationDomain 系统副本。mainThreadOnly 保留未来并行语义，当前所有系统顺序执行。 |
+| C15 | 删除无生产者或无出口的诊断字段；DebugDump 读取实际 physicalization 的 alias 拒绝信息。transient budget 0 表示未配置专属限额。 |
+| C19 | 环境 cube 校验归 resource；加载与 residency 两入口共用算法，保留各自必要准入。 |
+| C21 | ToolRail 共享边使用 ContainsPoint 半开区间；CommandMenu 的输入查询在 popup scope 内，有实际窗口边界，保留。 |
+| C23 | BuildSchema 提前拒绝不可写 replicated property；packet-level 原子性边界不扩成世界回滚。 |
+| C29 | 合并空 render path、scene document/context、TempDir、scoped 环境变量恢复。生命周期记录器、平台对象、专用失败行为保留；后处理替身命名为 PostprocessCommandList，区别于命令序列 recorder。 |
+| C30 | duct_add_gtest 在 CMake 配置时拒绝显式重复链接 duct_test_shared；真实仓库配置与专门负例均检查。 |
+| C38 | 现有 Sampler 内有界异步写出；600 槽满丢新样本，单写端保持次序与轮转，析构排空/join/summary。不新增日志框架。 |
+| C39 | tests/shared/rendering/ForwardGpuScene 复用 Forward 场景装配；CreateOptions 传入真实 pressure provider；两后端测试正文保留场景和断言。 |
+| C40 | 指定 asset importer 文件按 pinned clang-format 修正；无格式豁免。 |
+| C41 自动部分 | F2/Menu 走 Session::QueuePaneAction，再由 Apply 处理 typed intents；直接测试提交/取消/两处呈现，composition 既有测试核对接线。Surface 不另造大型夹具。 |
 
-**D. 已裁定保留（备查，无需动作）**
+**D. 保留的区别与限制**
 
-- `LoadQueue` v0 无生产消费者、接线属 planned（R07.4 裁定保留；MEM-07/IG-026 记缺口）。
-- `WriteSourceMeta` 生产零消费者（测试消费者真实，保留）。
-- R02.4 未拆 `WorkspaceIntentAccumulator` 合并队列（有意）。
-- labs 忽略 close origin（非产品入口）。
-- 启动闪屏等已退休窗口的迟到 SDL 事件被 Platform 按墓碑语义丢弃并打 `Discarded targeted SDL event ... status=retired` WARN（`platform_sdl3.cpp:967-976`，每 poll 限流）：设计内行为，保留 WARN 作为事件迟到路由的诊断信号，不降级。
-- 资源写入无 fsync/断电持久性未验证（文档已承认）。
-- R01.1 当时留下的 NewMaterial/NewPrefab 无 owner 及重复不可用文案；一份身份批次已删除这两个 Action 与 Capabilities 字段。产品功能仍未实现。
+- C11：线格式跳过宽度和解码内存宽度不同，保留两种语义及一致性测试，不合并成模糊 width。
+- C14：vector 高水位容量保留；无观测依据不加每帧 shrink。
+- C16：保留当前 shader manifest/GLSL 名称合同；真实多 set/权威源改变再按格式版本迁移。
+- C27：仍有消费者的 debug/release 继承基与 profiling preset 保留；旧 build/debug 目录清理不混入整改。
+- LoadQueue planned 接线、WriteSourceMeta 的真实测试消费者、WorkspaceIntentAccumulator 合并顺序、labs close origin、迟到 SDL 事件 WARN、无 fsync/断电保证，均保留原裁定。不得因收口重新引入 planned 产品能力。
+
+**E. 已完成登记（移出活动欠账）**
+
+| 登记项 | 当前核对及保留限制 |
+|---|---|
+| C2 | 保留 Windows 无 LSan；headless 泄漏门已由 run_wsl_linux_verification.ps1 接线，四个窗口目标明确排除。 |
+| C3 | 既有 MSVC/GPU 树已恢复；本轮沿 canonical preset 增量构建，不重建无关旧树。 |
+| C6 | 历史环境故障已由用户卸载软件解决；本轮不改系统软件。 |
+| C7 | duct_add_gtest 现有 DISCOVERY_TIMEOUT 30；沿用现有 CMake 工具链。 |
+| C8 | pytest.ini 已使用 build/pytest-managed；旧 ACL 目录无门禁消费者，不强删。 |
+| C12 | residency 释放断言使用实际返回的 texture/buffer handle.index；本轮累计计数回归继续复用真实 handle。 |
+| C13 | 环境零尺寸/溢出准入已实现；本轮 C19 收成两入口共用的 resource 校验。 |
+| C17 | EditorRenderPath lost 关闭分支已有 Abandon/跳过健康 drain；健康 GPU 回归不冒充原生 loss。 |
+| C22 | tab/workspace 已使用 dgui::ContainsPoint；本轮 C21 补 ToolRail。 |
+| C24 | watchdog 保留独立 stdout/stderr，输出可被管道接收；现有工具测试覆盖。 |
+| C25 | labs include/build-target 正反例已存在；不增加第二套规则。 |
+| C31 | ResolveShaderDirectory 已检查 manifest 并给出旧 shader_dir 配置迁移提示。 |
+| C32 | SampleGpuLedgerIfDue 已在 RenderOneFrame 收尾之后；持续出帧的 retiring 基线不能误读成泄漏。 |
+| C33 | 采样存活期读盘已有用例；异步版本通过 WaitForWrites 同步证据，不靠时间猜测。 |
+| C34 | shader_library.h 已导出 kPackageManifestName；旧“待导出”登记销项。 |
+
+已删除的 NewMaterial/NewPrefab、DialogButtonRow/WidgetAction 和候选压力接口只保留历史记录，不保留兼容胶水；NewMaterial/NewPrefab 产品功能仍未实现。
+
+**F. C1 基线逐项裁定（`19636cda`，41 条）**
+
+以下行号属于基线。复跑原 checker 的完整输出位于 `build/verification/r15-r17/ui-baseline.txt`；现行源码由校准后的 checker 检查。
+
+| # | 基线位置 | 裁定与动作 |
+|---|---|---|
+| 1 | `editor-app/app/workbench/editor_workbench.cpp:611` | 真实归属问题：消费 ProductUiHost 传入的 ScaleEnvironment，删除 Workbench 重建比例的算法。 |
+| 2 | `editor-app/app/workbench/document/editor_dirty_document_dialog.cpp:107` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 3 | `editor-app/app/workbench/document/editor_dirty_document_dialog.cpp:109` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 4 | `engine/ui/dgui/dgui_canvas.cpp:560` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 5 | `engine/ui/dgui/dgui_canvas.cpp:561` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 6 | `engine/ui/dgui/dgui_canvas.cpp:562` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 7 | `engine/ui/dgui/dgui_canvas.cpp:563` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 8 | `engine/ui/dgui/dgui_canvas.cpp:565` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 9 | `engine/ui/dgui/dgui_canvas.cpp:566` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 10 | `engine/ui/dgui/dgui_canvas.cpp:574` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 11 | `engine/ui/dgui/dgui_canvas.cpp:575` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 12 | `engine/ui/dgui/dgui_canvas.cpp:597` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 13 | `engine/ui/dgui/dgui_canvas.cpp:599` | 真实边界问题：对应 push/pop 迁入已有 dgui_native_style，Canvas 使用既有 style token。 |
+| 14 | `engine/ui/editor_surfaces/editor_workspace_empty_surface.cpp:164` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 15 | `engine/ui/editor_surfaces/project_manager_surface_runtime.cpp:37` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 16 | `engine/ui/editor_surfaces/project_manager_surface_runtime.cpp:38` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 17 | `engine/ui/editor_surfaces/project_manager_surface_runtime.cpp:39` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 18 | `engine/ui/editor_surfaces/project_manager_surface_runtime.cpp:40` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 19 | `engine/ui/editor_widgets/duct_button.cpp:243` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 20 | `engine/ui/editor_widgets/duct_command_menu.cpp:133` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 21 | `engine/ui/editor_widgets/duct_feedback.cpp:39` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 22 | `engine/ui/editor_widgets/duct_feedback.cpp:40` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 23 | `engine/ui/editor_widgets/duct_panel_shell.cpp:70` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 24 | `engine/ui/editor_widgets/duct_panel_shell.cpp:126` | 合法 primitive：FramebufferScale 只作现有 DGUI 像素吸附函数直接参数；调用方自行运算仍禁止。 |
+| 25 | `engine/ui/editor_widgets/duct_pane_tab_style.cpp:39` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 26 | `engine/ui/editor_widgets/duct_search_field.cpp:153` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 27 | `engine/ui/editor_widgets/duct_select.cpp:95` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 28 | `engine/ui/editor_widgets/duct_structured_modal.cpp:176` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 29 | `engine/ui/editor_widgets/duct_tab.cpp:191` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 30 | `engine/ui/editor_widgets/duct_toolbar.cpp:221` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 31 | `engine/ui/editor_widgets/duct_workspace_tab_strip.cpp:284` | 误报：调用 DGUI Context 按主题角色解析字体是合法入口；删除旧名称宽匹配，私有 resolver 仍禁止。 |
+| 32 | `tests/unit/editor_app/CMakeLists.txt:195` | 真实原生输入测试依赖：仅授权该测试 CMake 与对应测试文件，不开放产品 target。 |
+| 33 | `tests/unit/editor_app/CMakeLists.txt:205` | 真实原生输入测试依赖：仅授权该测试 CMake 与对应测试文件，不开放产品 target。 |
+| 34 | `tests/unit/editor_app/test_editor_dirty_document_dialog.cpp:165` | 测试输入注入：授权精确测试文件；与 include checker 共用数据，生产调用仍拒绝。 |
+| 35 | `tests/unit/editor_app/test_editor_dirty_document_dialog.cpp:171` | 测试输入注入：授权精确测试文件；与 include checker 共用数据，生产调用仍拒绝。 |
+| 36 | `tests/unit/editor_app/test_editor_dirty_document_dialog.cpp:172` | 测试输入注入：授权精确测试文件；与 include checker 共用数据，生产调用仍拒绝。 |
+| 37 | `tests/unit/editor_app/test_editor_dirty_document_dialog.cpp:193` | 测试输入注入：授权精确测试文件；与 include checker 共用数据，生产调用仍拒绝。 |
+| 38 | `tests/unit/editor_app/test_editor_workspace_composition.cpp:705` | 测试输入注入：授权精确测试文件；与 include checker 共用数据，生产调用仍拒绝。 |
+| 39 | `engine/ui/editor_surfaces/project_manager_surface.cpp:1` | 旧名误报：唯一 renderer 已为 DrawSurface，校正定义检查与 qualified 调用检查。 |
+| 40 | `engine/ui/editor_widgets/duct_widget_action.h:10` | 无生产消费者：删除 WidgetAction 与 DialogButtonRow 家族、helper、测试和接线。 |
+| 41 | `engine/ui/editor_widgets/duct_workspace_tab_strip.h:18` | 合法领域身份：WorkspaceTabId 表示 workspace 页签，不由整数底层类型判定为 widget id；授权精确类型/文件。 |
+
+摩擦/缺口：人工签收、当前交付 SHA 的 hosted run、Vulkan 原生 fault 认证独立保留；Windows 的 5 项符号链接 skip、Linux 的 33 项窗口 skip、headless 四个排除目标均不算已覆盖。archmap 生成内容已同步，提交后复验生成文件门禁。
 
 <a id="sources"></a>
 # 八、源码与合同索引

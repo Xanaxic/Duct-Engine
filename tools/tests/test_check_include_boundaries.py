@@ -276,3 +276,26 @@ def test_production_must_not_include_labs_headers(tmp_path: Path) -> None:
             and "production must not depend on the sandbox" in description
             for _file, _line, included, description in violations
         ), rel_path
+
+
+def test_lifecycle_fault_seams_authorize_only_exact_test_header_pairs(tmp_path: Path) -> None:
+    module = _load_module()
+    pairs = [
+        ("tests/unit/application/test_application_render_path_lifecycle.cpp",
+         '"engine/application/internal/render_frame_transaction.h"'),
+        ("tests/integration/rendering/test_rhi_device_loss.cpp",
+         '"engine/rendering/vulkan/vk_device_internal.h"'),
+    ]
+    for source, header in pairs:
+        allowed = _write_source_with_include(tmp_path, source, header)
+        assert module.check_file(allowed, tmp_path) == []
+        unrelated = _write_source_with_include(tmp_path, source.replace(".cpp", "_unrelated.cpp"), header)
+        assert module.check_file(unrelated, tmp_path)
+    source, _ = pairs[0]
+    other_header = _write_source_with_include(
+        tmp_path, source, '"engine/application/internal/application_internal.h"')
+    assert module.check_file(other_header, tmp_path)
+    source, _ = pairs[1]
+    other_header = _write_source_with_include(
+        tmp_path, source, '"engine/rendering/vulkan/vk_resource_manager.h"')
+    assert module.check_file(other_header, tmp_path)

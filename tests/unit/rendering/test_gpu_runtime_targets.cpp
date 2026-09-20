@@ -68,8 +68,8 @@ TEST(GpuRuntimeTargets, RuntimeSkeletonCompilesAgainstRhiOnlyCreateDesc) {
 }
 
 TEST(GpuRuntimeTargets, RenderResidencySkeletonExposesTypedRuntimeState) {
-    duct::render_residency::Metrics metrics;
-    EXPECT_EQ(metrics.residentMeshCount, 0u);
+    duct::render::ResidencyMetrics metrics;
+    EXPECT_EQ(metrics.current.meshCount, 0u);
     EXPECT_EQ(
         std::string_view(duct::render_residency::ToString(duct::render_residency::State::Missing)),
         std::string_view("Missing"));

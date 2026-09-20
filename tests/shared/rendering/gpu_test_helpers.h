@@ -187,6 +187,9 @@ struct GpuWindowTestContextDesc {
     duct::rhi::Backend preferredBackend = duct::rhi::Backend::Vulkan;
     duct::platform::WindowSurfaceIntent surfaceIntent =
         duct::platform::WindowSurfaceIntent::VulkanSurface;
+    duct::platform::VsyncMode vsync = duct::platform::VsyncMode::Mailbox;
+    duct::gpu_runtime::MemoryPressureLevel deterministicPressureLevel =
+        duct::gpu_runtime::MemoryPressureLevel::Normal;
 };
 
 struct GpuWindowTestContext {
@@ -297,6 +300,7 @@ struct GpuAdapterSelectionResult {
     windowDesc.height = desc.height;
     windowDesc.resizable = desc.resizable;
     windowDesc.surfaceIntent = desc.surfaceIntent;
+    windowDesc.vsync = desc.vsync;
     auto windowResult = result.context.platform->CreateWindow(windowDesc);
     if (windowResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Skip;
@@ -343,8 +347,10 @@ struct GpuAdapterSelectionResult {
         return result;
     }
 
-    auto runtimeResult = duct::gpu_runtime::Runtime::Create(
-        duct::gpu_runtime::CreateDesc{.device = result.context.device.get()});
+    auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
+        .device = result.context.device.get(),
+        .deterministicPressureLevel = desc.deterministicPressureLevel,
+    });
     if (runtimeResult.IsErr()) {
         result.status = GpuWindowSetupStatus::Fail;
         result.error = runtimeResult.GetError().Code();

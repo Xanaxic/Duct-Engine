@@ -3,6 +3,7 @@
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
 #include "editor-app/app/workbench/editor_workbench.h"
+#include "tests/shared/application/render_path_test_support.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
@@ -46,17 +47,11 @@ namespace {
     return event;
 }
 
-class WorkbenchKeyboardRenderPath final : public app::IRenderPath {
+class WorkbenchKeyboardRenderPath final : public duct::tests::StubRenderPath {
   public:
     explicit WorkbenchKeyboardRenderPath(Workbench& workbench) : workbench_(&workbench) {}
 
     auto Name() const noexcept -> std::string_view override { return "workbench-keyboard"; }
-    auto Tick(app::EngineContext&) -> Result<void> override { return Result<void>::Ok(); }
-    auto BuildFrameGraph(app::RenderPathFrameContext&) -> Result<void> override {
-        return Result<void>::Ok();
-    }
-    void OnFramebufferResized(app::EngineContext&, std::uint32_t, std::uint32_t) override {}
-    void Shutdown(app::RenderPathShutdownContext) override {}
 
     auto HandleEvent(app::EngineContext& engine, const platform::Event& event)
         -> Result<app::EventDisposition> override {

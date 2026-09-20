@@ -101,3 +101,9 @@ pool pending (or device-lost/poisoned) until the real GPU boundary is known.
 | Unsupported domains fail visibly | Acceleration-structure and scratch physicalization still require a native AS/scratch owner. Until that lands, planner/runtime paths return explicit errors instead of substituting buffers or dropping barriers. |
 | Capability is closed before the frame loop | Product render-path creation selects a typed runtime service profile. The frame transaction never probes `IRenderPath`; the compiled graph is checked against that profile before Execute. |
 | Outer cleanup is phase-driven | The Application transaction decides whether a never-submitted phase must abort RHI, transient resources, and early/prepared lifecycle state. This module remains the transient pool/ledger owner and implements the requested physicalized submit or abort operation. |
+
+`TransientBudgetInput::transientBudgetBytes == 0` means no dedicated ceiling has been configured;
+it does not derive a quota from spare VRAM. Real RHI allocation remains authoritative. Compile-only
+DebugDump remains available; when physicalization fails, Forward adds a dump using the actual
+PhysicalizationPlan, including device merge rejection reasons. Dead diagnostic containers and
+pass indices without producers/consumers have been removed.

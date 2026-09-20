@@ -1,5 +1,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/manager/project_manager_render_path.h"
 #include "editor-app/app/render/editor_render_path.h"
+#include "engine/core/io/path_codec.h"
 
 #include "engine/application/application.h"
 #include "engine/application/engine_context.h"
@@ -20,6 +22,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+#include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -36,6 +39,21 @@
 #include <vector>
 
 namespace {
+
+// Exercise the same public rollback contract on the three real product implementations.
+// Concrete lifecycle corruption is a separate programming-error case, not injected here.
+void VerifyEarlyAbortContract(duct::app::IFrameLifecyclePath& path,
+                              duct::app::EngineContext& engine) {
+    for (int frame = 0; frame < 3; ++frame) {
+        auto begun = path.BeginFrame(engine);
+        ASSERT_TRUE(begun.IsOk()) << duct::FormatError(begun.GetError());
+        EXPECT_TRUE(path.BindFrameResourceContext({}).IsErr());
+        auto aborted = path.AbortFrame(duct::render::FrameAbortReason::ValidationFailed);
+        ASSERT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
+        EXPECT_TRUE(path.CurrentFrameSlot().IsErr());
+        EXPECT_TRUE(path.AbortFrame(duct::render::FrameAbortReason::ValidationFailed).IsOk());
+    }
+}
 
 struct EditorRenderPathStartupFailureObservation final {
     bool factoryCalled = false;
@@ -65,7 +83,8 @@ struct EditorRenderPathStartupFailureScenario final {
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
         validationDiagnostics.Arm(observation.validationDiagnostics, duct::rhi::Backend::Vulkan);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
-            .AndThen([](auto renderPath) {
+            .AndThen([&context](auto renderPath) {
+                VerifyEarlyAbortContract(*renderPath, context.engine);
                 return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
                     std::move(renderPath));
             });
@@ -334,7 +353,8 @@ TEST(EditorRenderPathStartupFailureGpu,
 
         return duct::app::SceneRenderPathAdapter::Create(context.engine,
                                                          std::string(context.shaderDirectory))
-            .AndThen([](auto renderPath) {
+            .AndThen([&context](auto renderPath) {
+                VerifyEarlyAbortContract(*renderPath, context.engine);
                 return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
                     std::move(renderPath));
             });
@@ -386,6 +406,42 @@ TEST(EditorRenderPathStartupFailureGpu,
     desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
     desc.initialFramePolicy = duct::app::ApplicationInitialFramePolicy::Immediate;
     return duct::app::Application::Create(desc);
+}
+
+TEST(ProjectManagerPathGpu, AbortRejectsInvalidBindingAndLeavesTheNextFrameUsable) {
+    auto temporary = duct::tests::TempDir::Create("project_manager_lifecycle");
+    ASSERT_TRUE(temporary.IsOk());
+    auto tempDir = std::move(temporary).Unwrap();
+    auto written = WriteEngineConfig(tempDir);
+    ASSERT_TRUE(written.IsOk());
+    auto encoded = duct::io::PathToUtf8(written.Unwrap());
+    ASSERT_TRUE(encoded.IsOk());
+    const auto config = std::move(encoded).Unwrap();
+    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
+    userConfig.Set(tempDir.Path().string());
+    duct::editor::SettingsSession settings;
+    duct::editor::ProjectManagerLaunchRequestSink launchSink;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics;
+    duct::app::ApplicationDesc desc;
+    desc.configPath = config.c_str();
+    desc.renderPathRequiresEngineResources = true;
+    desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
+    desc.renderPathFactory = [&](duct::app::RenderPathCreateContext context)
+        -> duct::Result<duct::app::RenderPathRuntimeContract> {
+        diagnostics.Arm(*context.engine.rhiDevice, duct::rhi::Backend::Vulkan);
+        return duct::editor::project_manager::RenderPath::Create(
+                   context.engine, std::string(context.shaderDirectory),
+                   {.launchRequestSink = &launchSink, .settings = &settings})
+            .AndThen([&context](auto path) {
+                VerifyEarlyAbortContract(*path, context.engine);
+                return duct::app::RenderPathRuntimeContract::CreateManagedImported(std::move(path));
+            });
+    };
+    auto created = duct::app::Application::Create(desc);
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto application = std::move(created).Unwrap();
+    auto rendered = duct::app::product_render_runtime::RenderOneFrame(application);
+    EXPECT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
 }
 
 TEST(SceneProductPathGpu, BuiltInSceneAdapterRendersThroughProductDriverAndContinues) {

@@ -994,6 +994,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         });
 
         WorkbenchFrameDesc frameDesc;
+        frameDesc.scale = impl_->uiHost->ScaleEnvironment();
         auto dguiFrame = uiSession.ActiveDguiFrame();
         if (dguiFrame.IsErr()) {
             return Result<void>::Err(std::move(dguiFrame).TakeError());

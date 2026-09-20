@@ -1,4 +1,4 @@
-#include "editor-app/app/product/dispatch/editor_asset_browser_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_project_assets.h"
@@ -219,8 +219,9 @@ TEST_F(EditorProjectAssetsTest, RefreshIntentStartsQueryAndPublishesNewSource) {
     }
     const std::array<asset_browser::Intent, 1> intents{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh}};
-    auto dispatched = DispatchAssetBrowserIntents(state, projection.Unwrap(), intents,
-                                                  projection.Unwrap().Capabilities(), &assets);
+    auto dispatched =
+        AssetBrowserSession{}.Apply(state, projection.Unwrap(), intents,
+                                    projection.Unwrap().Capabilities(), {.assets = &assets});
     ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
     EXPECT_TRUE(assets.IsScanning());
     EXPECT_TRUE(assets.Snapshot()->catalog.assets.empty());
@@ -240,8 +241,9 @@ TEST_F(EditorProjectAssetsTest, InvalidIntentBatchDoesNotStartRefresh) {
     const std::array<asset_browser::Intent, 2> intents{
         asset_browser::RequestActionIntent{.action = asset_browser::Action::Refresh},
         asset_browser::NavigateFolderIntent{.stableId = "missing"}};
-    auto dispatched = DispatchAssetBrowserIntents(state, projection.Unwrap(), intents,
-                                                  projection.Unwrap().Capabilities(), &assets);
+    auto dispatched =
+        AssetBrowserSession{}.Apply(state, projection.Unwrap(), intents,
+                                    projection.Unwrap().Capabilities(), {.assets = &assets});
     EXPECT_TRUE(dispatched.IsErr());
     EXPECT_FALSE(assets.IsScanning());
     EXPECT_EQ(assets.Snapshot()->revision, 1U);

@@ -998,7 +998,8 @@ auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState
     return rhi::ResourceState::Undefined;
 }
 
-auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason) -> DebugDump {
+auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
+                    const PhysicalizationPlan* physicalization) -> DebugDump {
     std::ostringstream out;
     out << "DebugDump\n";
     if (!failureReason.empty()) {
@@ -1021,7 +1022,14 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason) -
             << " reason=" << barrier.reason << "\n";
     }
     const char* policyName = "no-reuse";
-    switch (plan.aliasPlan.policy) {
+    const auto policy = physicalization ? physicalization->policy : plan.aliasPlan.policy;
+    const auto& policyReason =
+        physicalization ? physicalization->policyReason : plan.aliasPlan.policyReason;
+    const auto& allocations =
+        physicalization ? physicalization->allocations : plan.aliasPlan.allocations;
+    const auto& groups =
+        physicalization ? physicalization->aliasGroups : plan.aliasPlan.aliasGroups;
+    switch (policy) {
     case AliasPolicy::ConservativeNoReuse:
         policyName = "conservative-no-reuse";
         break;
@@ -1033,11 +1041,11 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason) -
         break;
     }
     out << "alias-plan: " << policyName;
-    if (!plan.aliasPlan.policyReason.empty()) {
-        out << " (" << plan.aliasPlan.policyReason << ")";
+    if (!policyReason.empty()) {
+        out << " (" << policyReason << ")";
     }
     out << "\n";
-    for (const auto& allocation : plan.aliasPlan.allocations) {
+    for (const auto& allocation : allocations) {
         out << "  allocation=" << allocation.allocationIndex << " resource=" << allocation.resource
             << " aliases=" << (allocation.aliasesPhysicalMemory ? "true" : "false");
         if (allocation.aliasGroupIndex != kInvalidResourceIndex) {
@@ -1047,7 +1055,7 @@ auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason) -
         }
         out << "\n";
     }
-    for (const auto& group : plan.aliasPlan.aliasGroups) {
+    for (const auto& group : groups) {
         out << "  alias-group=" << group.groupIndex << " members=" << group.members.size()
             << " size=" << group.mergedBackingSize;
         if (!group.rejectionReason.empty()) {
