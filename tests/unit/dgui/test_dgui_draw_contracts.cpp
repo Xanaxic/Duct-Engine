@@ -494,6 +494,10 @@ TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleMode
         auto measured = canvas.MeasureText(font, empty);
         ASSERT_TRUE(measured.IsOk()) << measured.GetError().Message();
         EXPECT_FLOAT_EQ(measured.Unwrap().x, 0.0F);
+        auto standalone = duct::dgui::MeasureText(font, empty);
+        ASSERT_TRUE(standalone.IsOk()) << standalone.GetError().Message();
+        EXPECT_FLOAT_EQ(standalone.Unwrap().x, 0.0F);
+        EXPECT_FLOAT_EQ(standalone.Unwrap().y, measured.Unwrap().y);
         auto elided = canvas.ElideText(font, empty, 100.0F, duct::dgui::TextElideMode::Middle);
         ASSERT_TRUE(elided.IsOk()) << elided.GetError().Message();
         EXPECT_TRUE(elided.Unwrap().text.empty());

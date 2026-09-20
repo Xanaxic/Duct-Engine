@@ -36,6 +36,12 @@ namespace {
     return Vec2{.x = value.x, .y = value.y};
 }
 
+[[nodiscard]] auto MeasureNativeText(ImFont& font, float sizePx, std::string_view text) -> Vec2 {
+    // ImGui treats a null end as a C string; an empty string_view may have null data.
+    const char* begin = text.empty() ? "" : text.data();
+    return ToDguiVec2(font.CalcTextSizeA(sizePx, FLT_MAX, 0.0F, begin, begin + text.size()));
+}
+
 [[nodiscard]] auto ResolveFont(const ui_theme::FontBinding& binding, std::string_view owner)
     -> Result<ImFont*> {
     if (!binding.handle.IsValid() || !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F) {
@@ -390,9 +396,7 @@ auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view tex
     -> Result<Vec2> {
     DUCT_TRY(ValidateActive("DGUI canvas text measurement"));
     return ResolveFont(font, "DGUI canvas text measurement").Map([&](auto nativeFont) {
-        const char* begin = text.empty() ? "" : text.data();
-        return ToDguiVec2(
-            nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, begin, begin + text.size()));
+        return MeasureNativeText(*nativeFont, font.sizePx, text);
     });
 }
 
@@ -850,8 +854,7 @@ auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) -> Re
                                  duct::ErrorSubsystem::Editor);
     }
     return ResolveFont(font, "DGUI text measurement").Map([&](auto resolved) {
-        return ToDguiVec2(resolved->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
-                                                  text.data() + text.size()));
+        return MeasureNativeText(*resolved, font.sizePx, text);
     });
 }
 

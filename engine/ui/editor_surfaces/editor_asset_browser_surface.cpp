@@ -1538,8 +1538,9 @@ struct ContentItem {
                     context.canvas.BeginClipScope({.min = Min(content), .max = Max(content)}));
     // Blend over the already drawn items; the overlay does not reserve space or take input.
     DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.popup, 176), Scaled(context, 6.0F)));
-    DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, rect, label.text,
-                                desc.style.textSecondary, 10.0F, kFontBody));
+    DUCT_TRY(Text(context, desc.fonts.body,
+                  {.x = rect.x + padding, .y = rect.y + (height - measured.y) * 0.5F}, label.text,
+                  desc.style.textSecondary, kFontBody));
     return clip.End();
 }
 

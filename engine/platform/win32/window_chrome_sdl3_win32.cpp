@@ -108,7 +108,7 @@ void Window::Impl::RefreshChromeMetrics() noexcept {
 }
 
 auto Window::Impl::ApplyDwmCustomFrame() -> Result<void> {
-    return win32::ApplyDwmCustomFrame(hwnd_, hitTestProvider_, chromeCapabilities_);
+    return win32::ApplyDwmCustomFrame(hwnd_, chromeCapabilities_);
 }
 
 auto Window::Impl::ToggleWin32Maximize() -> Result<void> {

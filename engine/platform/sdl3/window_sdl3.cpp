@@ -957,12 +957,6 @@ auto Window::SetHitTestProvider(WindowHitTestProvider provider) -> Result<void> 
                                  duct::ErrorSubsystem::Platform);
     }
     impl_->hitTestProvider_ = std::move(provider);
-#if defined(_WIN32)
-    auto frame = impl_->ApplyDwmCustomFrame();
-    if (frame.IsErr()) {
-        return frame;
-    }
-#endif
     return Result<void>::Ok();
 }
 
@@ -976,14 +970,6 @@ auto Window::ClearHitTestProvider() -> Result<void> {
         return validation;
     }
     impl_->hitTestProvider_.reset();
-#if defined(_WIN32)
-    if (impl_->chromeMode_ == WindowChromeMode::CustomEditorChrome) {
-        auto frame = impl_->ApplyDwmCustomFrame();
-        if (frame.IsErr()) {
-            return frame;
-        }
-    }
-#endif
     return Result<void>::Ok();
 }
 

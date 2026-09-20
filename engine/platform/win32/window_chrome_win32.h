@@ -73,9 +73,8 @@ void RefreshChromeMetrics(HWND hwnd, WindowChromeCapabilities& capabilities) noe
 ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider>& provider,
                                   UINT message, WPARAM hitTest) noexcept -> MaximizeMessageDecision;
 
-[[nodiscard]] auto ApplyDwmCustomFrame(HWND hwnd,
-                                       const std::optional<WindowHitTestProvider>& provider,
-                                       WindowChromeCapabilities& capabilities) -> Result<void>;
+[[nodiscard]] auto ApplyDwmCustomFrame(HWND hwnd, WindowChromeCapabilities& capabilities)
+    -> Result<void>;
 
 [[nodiscard]] auto FallbackHitTest(const std::optional<WindowHitTestProvider>& provider,
                                    SIZE providerExtent, int xProvider, int yProvider) noexcept

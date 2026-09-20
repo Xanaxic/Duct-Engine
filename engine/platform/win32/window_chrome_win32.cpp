@@ -233,8 +233,7 @@ auto ResolveClientDrawnMaximizeMessage(const std::optional<WindowHitTestProvider
     }
 }
 
-auto ApplyDwmCustomFrame(HWND hwnd, const std::optional<WindowHitTestProvider>& /*provider*/,
-                         WindowChromeCapabilities& capabilities) -> Result<void> {
+auto ApplyDwmCustomFrame(HWND hwnd, WindowChromeCapabilities& capabilities) -> Result<void> {
     if (hwnd == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "Custom chrome has no HWND",
                                  duct::ErrorSubsystem::Platform);

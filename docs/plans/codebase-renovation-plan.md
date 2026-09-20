@@ -1952,7 +1952,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
   viewport 后端忽略 NoInputs 预览窗的移动回执；普通窗口移动、物理悬停身份、排队坐标、透明
   framebuffer 与呈现/退休协议保留。连续移动回归在修复前稳定失败（期望 x=100，实际仍为 80），
   修复后 backend/input 59/59（`build/watchdog-logs/20260921-025135-with_msvc_env.out.log`）。
-- **Browser 信息浮层：已替换底栏，视觉待用户复验。** 用户否定了双行装饰和随后仍近似实心栏
+- **Browser 信息浮层：已替换底栏，用户确认可用。** 用户否定了双行装饰和随后仍近似实心栏
   的呈现。当前在内容绘制后叠加按文字宽度收紧的 28px 圆角半透明浮层，不先垫不透明底色，
   不画描边/分隔线/图标，不预留底栏高度；操作反馈和诊断优先，平时显示所选资产路径。
   沿用现有内容区裁切和颜色/文字能力，没有新增 owner、状态或通用控件。前轮测试暴露空 `string_view`
@@ -1962,15 +1962,41 @@ R01.1 | 已验收 | actual HEAD / 对应diff
   `20260921-032749-with_msvc_env.out.log`），Browser 53/53（`20260921-032719-with_msvc_env.out.log`），
   包括选择不改变内容滚动范围、窄宽度反馈与路径。clang-format、UI architecture、error-policy 和
   diff 检查通过。新版已实际启动（`interactive/editor-info-overlay.log`），SHA-256 为
-  `0BD8B831575F446E3C5CA898A617A806264E7F0D8B38469E3FF056AEE12C694A`；浮层外观待用户验收。
+  `0BD8B831575F446E3C5CA898A617A806264E7F0D8B38469E3FF056AEE12C694A`；用户随后确认此版浮层可用，
+  不代表其余 DPI、主题及浮窗人工矩阵一并通过。
   先前直接运行测试 exe 缺少 DLL 搜索路径，已回到模块 CTest 的既有 runtime launcher。
 - **首次显示的圆角边框小角：未解决。** 原生窗口检查确认隐藏创建、首次 Show、最大化还原时
   region 都排除四角，边界与 client 尺寸一致（`20260921-024537-with_msvc_env.out.log`）。这只能排除
   简单的 region 缺失，不能证明 DWM / GPU 首次呈现无边框残影；本批没有加入猜测性的重刷补丁。
-  对照进程使用另建 UUID 的 `Chrome Probe` 临时项目。用户以物理 Esc 停止 Computer Use 后，
-  agent 停止桌面操作，继续代码检查；用户最新截图仍显示浮窗顶部直角边框，本项继续未解决。
+  本轮用实际 Vulkan Editor 对比：主窗最大化还原前后 region、client origin 和尺寸相同，小三角
+  却随 DWM non-client rendering 状态变化消失。删除命中数据提交时的无效 DWM 重配置后，新启动
+  主窗仍有小三角（`interactive/chrome-fixed-corners.png`），因此不记为修复。未强制关闭系统阴影、
+  重建窗口或增加首帧重刷机制；按用户的成本上限保留此项。当前 Computer Use 的拖拽终点被限制
+  在主窗内，未完成新版浮窗外拖复验；这不是产品拖拽失败证据。用户随后按 Esc 停止桌面接管，
+  此后只完成代码与文档工作。
 
-本次构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
+本轮维护性复查（2026-09-21）已修正两个实际问题并简化一处重复：
+
+- 空文本修复此前只覆盖 `Canvas::MeasureText`，菜单和 Project Manager 使用的独立测量入口仍会
+  崩溃。现在两入口共用文件内的原生测量实现，保留各自的帧/窗口/字体校验。补入既有空文本回归，
+  修复前稳定触发 `0xc0000005`（`20260921-034220-with_msvc_env.out.log`），修复后通过。
+- 命中数据提交/清除不再重配 DWM，删除 frame 函数未使用的 provider 参数；主窗和浮窗继续共用
+  平台边框能力，没有新增 owner 或同步状态。此项是职责修正，不冒充上述小三角的视觉修复。
+- 信息浮层直接复用已测量的宽高和既有裁切，移除重复测量及嵌套裁切；接受的外观、滚动范围、
+  反馈优先级和输入归属保持不变。
+
+六个受影响测试目标及 Editor 增量构建通过（`20260921-034438-with_msvc_env.out.log`、
+`20260921-034542-with_msvc_env.out.log`）。DGUI 134/134、Browser/PM 145/145、菜单/浮窗标题栏
+15/15、SDL platform 137/137、viewport/input 59/59，共 490/490；对应日志分别为
+`20260921-034607-with_msvc_env.out.log`、`20260921-034609-with_msvc_env.out.log`、
+`20260921-034611-with_msvc_env.out.log`、`20260921-034606-with_msvc_env.out.log`、
+`20260921-034644-with_msvc_env.out.log`，均在 `build/watchdog-logs/`。clang-format、UI architecture、
+error-policy 和 diff check 通过。
+新 Editor SHA-256 为 `BD11487C01A50704B256B18A7137F9610628E78291576B18B4F3D2A8E07D7489`，
+已实际启动核对主窗（`interactive/editor-maintainability-review.log`）。本轮未改渲染/退休合同，
+没有据此追加或宣称 GPU 全矩阵、Linux、hosted、完整人工验收完成。
+
+前轮历史证据保留：构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
 反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
 加上述后端 59、DGUI 138 与 region 1，共 250 项相关检查通过。clang-format 22.1.4、UI architecture、
 error-policy、diff check 通过。Editor 产物 SHA-256 为

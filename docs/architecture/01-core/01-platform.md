@@ -138,6 +138,8 @@ Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在 `
 `ClientDrawn` maximize button 消费 `WM_NCMOUSEMOVE`、`WM_NCLBUTTONDOWN/UP` 和
 `WM_NCMOUSELEAVE`，阻止原窗口过程叠加 native caption visual 或重复处理点击；窗口仍保持 DWM
 non-client rendering，以保留 custom frame 的系统边框、阴影和圆角能力。
+`SetHitTestProvider` / `ClearHitTestProvider` 只更新输入命中数据；DWM frame 配置由 chrome 初始化和
+DPI 变化负责，不随产品提交命中区域重复应用。
 
 Win32 和 SDL custom chrome 共用 platform-private `ResolveWindowHitTestRegion()`，显式 region 优先于
 titlebar/resize fallback，产品层不直接判断 X11、Wayland 或 Win32 native hit-test。Linux 在创建窗口时即
