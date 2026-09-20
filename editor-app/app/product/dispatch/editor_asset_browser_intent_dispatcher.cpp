@@ -183,12 +183,10 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::SetAssetExpandedIntent>) {
-                    if (!typed.stableId.empty() &&
-                        !projection.HasCurrentFolderAsset(typed.stableId)) {
-                        return Result<void>::Err(
-                            ErrorCode::AssetNotFound,
-                            "Asset Browser expand target is not in this folder",
-                            ErrorSubsystem::Editor);
+                    if (!typed.stableId.empty() && !projection.HasAsset(typed.stableId)) {
+                        return Result<void>::Err(ErrorCode::AssetNotFound,
+                                                 "Asset Browser expand target does not exist",
+                                                 ErrorSubsystem::Editor);
                     }
                     if (typed.expanded) {
                         next.expandedAssetIds.insert(typed.stableId);
@@ -197,10 +195,9 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::SelectAssetIntent>) {
-                    if (!typed.stableId.empty() &&
-                        !projection.HasCurrentFolderAsset(typed.stableId)) {
+                    if (!typed.stableId.empty() && !projection.HasAsset(typed.stableId)) {
                         return Result<void>::Err(ErrorCode::AssetNotFound,
-                                                 "Asset Browser selection is not in this folder",
+                                                 "Asset Browser selection does not exist",
                                                  ErrorSubsystem::Editor);
                     }
                     next.selectedAssetId = typed.stableId;
@@ -364,7 +361,7 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                                  ErrorSubsystem::Editor);
     if (reimportRequested) {
         DUCT_TRY_ASSIGN(const auto assetId, AssetIdFromBrowserKey(next.selectedAssetId));
-        if (!projection.HasCurrentFolderAsset(next.selectedAssetId))
+        if (!projection.HasAsset(next.selectedAssetId))
             return Result<void>::Err(ErrorCode::AssetNotFound, "Reimport selection is stale",
                                      ErrorSubsystem::Editor);
         DUCT_TRY(projectAssets->Reimport(assetId));

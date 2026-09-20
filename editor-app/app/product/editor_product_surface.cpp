@@ -2069,13 +2069,22 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
                 .stableId = std::string(selected->stableId),
                 .presentation = visibleInContent ? asset_browser::RenamePresentation::Content
                                                  : asset_browser::RenamePresentation::Sources});
-        } else if (const auto asset = std::ranges::find(model.assets, model.selectedAssetId,
-                                                        &asset_browser::AssetModel::stableId);
-                   asset != model.assets.end() && asset->sourceAvailable && !asset->trashed &&
-                   asset->parentStableId.empty() && capabilities.beginRename) {
-            intents.emplace_back(asset_browser::BeginRenameIntent{
-                .stableId = std::string(asset->stableId),
-                .presentation = asset_browser::RenamePresentation::Content});
+        } else {
+            const asset_browser::AssetModel* asset = nullptr;
+            for (const auto* items : {&model.assets, &model.treeAssets}) {
+                const auto found = std::ranges::find(*items, model.selectedAssetId,
+                                                     &asset_browser::AssetModel::stableId);
+                if (found != items->end()) {
+                    asset = &*found;
+                    break;
+                }
+            }
+            if (asset != nullptr && asset->sourceAvailable && !asset->trashed &&
+                asset->parentStableId.empty() && capabilities.beginRename) {
+                intents.emplace_back(asset_browser::BeginRenameIntent{
+                    .stableId = std::string(asset->stableId),
+                    .presentation = asset_browser::RenamePresentation::Content});
+            }
         }
     } else if (action == "duct.action.folder.create") {
         if (current != model.folders.end() && current->contentFolder && capabilities.createFolder)

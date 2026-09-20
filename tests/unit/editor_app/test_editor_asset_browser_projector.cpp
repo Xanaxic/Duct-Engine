@@ -566,6 +566,33 @@ TEST(EditorAssetBrowserProjector, ActiveRenameOpensCommitAndClosesNewFolder) {
     EXPECT_FALSE(busy.completeRename);
 }
 
+TEST(EditorAssetBrowserProjector, TreeAssetsCoverEveryFolderWhileContentStaysScoped) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState scenes;
+    scenes.currentFolderId = "content:/Scenes";
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
+    scenes.historyIndex = 1;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& model = projected.Unwrap().Model();
+    const auto treeLoose =
+        std::ranges::find(model.treeAssets, "loose", &asset_browser::AssetModel::label);
+    ASSERT_NE(treeLoose, model.treeAssets.end());
+    EXPECT_EQ(treeLoose->parentFolderId, kProjectContentRootId);
+    EXPECT_TRUE(projected.Unwrap().HasAsset(treeLoose->stableId));
+    EXPECT_EQ(std::ranges::find(model.assets, "loose", &asset_browser::AssetModel::label),
+              model.assets.end());
+
+    scenes.selectedAssetId = std::string(treeLoose->stableId);
+    ReconcileAssetBrowserState(catalog.Unwrap(), scenes);
+    EXPECT_EQ(scenes.currentFolderId, kProjectContentRootId);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    EXPECT_TRUE(selected.Unwrap().Capabilities().beginRename);
+    EXPECT_TRUE(selected.Unwrap().HasAsset(treeLoose->stableId));
+}
+
 TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyReadsMintedAssetRow) {
     const auto id = core::GenerateAssetIdV4();
     const auto key = std::string(kAssetBrowserAssetKeyPrefix) + core::FormatGuid(id);

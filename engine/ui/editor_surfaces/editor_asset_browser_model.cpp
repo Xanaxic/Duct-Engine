@@ -53,22 +53,6 @@ constexpr float kSourceRowHeight = 29.0F;
                        }) != value.end();
 }
 
-[[nodiscard]] auto MatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool {
-    switch (filter) {
-    case Filter::All:
-        return true;
-    case Filter::StaticMesh:
-        return asset.preview == PreviewKind::Mesh;
-    case Filter::Scene:
-        return asset.preview == PreviewKind::Scene;
-    case Filter::Material:
-        return asset.preview == PreviewKind::Material;
-    case Filter::Texture:
-        return asset.preview == PreviewKind::Texture;
-    }
-    return false;
-}
-
 [[nodiscard]] auto ComputeGridMetrics(float width, std::size_t itemCount,
                                       ThumbnailSize thumbnailSize, float uiScale) -> ContentLayout {
     ContentLayout layout{};
@@ -91,7 +75,54 @@ constexpr float kSourceRowHeight = 29.0F;
     return {.min = {.x = x, .y = y}, .max = {.x = x + width, .y = y + height}};
 }
 
+[[nodiscard]] auto ValidateAssetSpan(std::span<const AssetModel> assets, bool requireParentFolder,
+                                     const std::unordered_set<std::string_view>& folderIds,
+                                     std::unordered_set<std::string_view>& ids) -> Result<void> {
+    for (const auto& asset : assets) {
+        if (asset.stableId.empty() || asset.label.empty() || asset.type.empty() ||
+            asset.extension.empty()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Asset browser assets require identity, label, type, and extension",
+                ErrorSubsystem::Editor);
+        }
+        if (requireParentFolder &&
+            (asset.parentFolderId.empty() || !folderIds.contains(asset.parentFolderId))) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset browser tree assets require a present parent folder",
+                                     ErrorSubsystem::Editor);
+        }
+        if (!ids.emplace(asset.stableId).second) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset browser asset ids must be unique",
+                                     ErrorSubsystem::Editor);
+        }
+        if (!IsValidPreviewKind(asset.preview)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Asset browser preview kind is outside its supported domain",
+                                     ErrorSubsystem::Editor);
+        }
+    }
+    return Result<void>::Ok();
+}
+
 } // namespace
+
+auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool {
+    switch (filter) {
+    case Filter::All:
+        return true;
+    case Filter::StaticMesh:
+        return asset.preview == PreviewKind::Mesh;
+    case Filter::Scene:
+        return asset.preview == PreviewKind::Scene;
+    case Filter::Material:
+        return asset.preview == PreviewKind::Material;
+    case Filter::Texture:
+        return asset.preview == PreviewKind::Texture;
+    }
+    return false;
+}
 
 auto ValidateModel(const Model& model) -> Result<void> {
     if (model.folders.empty() || model.currentFolderId.empty()) {
@@ -161,27 +192,14 @@ auto ValidateModel(const Model& model) -> Result<void> {
 
     std::unordered_set<std::string_view> assetIds;
     assetIds.reserve(model.assets.size());
-    for (const auto& asset : model.assets) {
-        if (asset.stableId.empty() || asset.label.empty() || asset.type.empty() ||
-            asset.extension.empty()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Asset browser assets require identity, label, type, and extension",
-                ErrorSubsystem::Editor);
-        }
-        if (!assetIds.emplace(asset.stableId).second) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset browser asset ids must be unique",
-                                     ErrorSubsystem::Editor);
-        }
-        if (!IsValidPreviewKind(asset.preview)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset browser preview kind is outside its supported domain",
-                                     ErrorSubsystem::Editor);
-        }
-    }
+    DUCT_TRY(ValidateAssetSpan(model.assets, false, folderIds, assetIds));
+
+    std::unordered_set<std::string_view> treeAssetIds;
+    treeAssetIds.reserve(model.treeAssets.size());
+    DUCT_TRY(ValidateAssetSpan(model.treeAssets, true, folderIds, treeAssetIds));
+
     if (!model.editingItemId.empty() && !folderIds.contains(model.editingItemId) &&
-        !assetIds.contains(model.editingItemId)) {
+        !assetIds.contains(model.editingItemId) && !treeAssetIds.contains(model.editingItemId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset browser rename target is not present in the model",
                                  ErrorSubsystem::Editor);
@@ -226,7 +244,7 @@ auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
             }
             continue;
         }
-        if (MatchesFilter(asset, model.filter) &&
+        if (AssetMatchesFilter(asset, model.filter) &&
             (ContainsCaseInsensitive(asset.label, model.search) ||
              ContainsCaseInsensitive(asset.type, model.search))) {
             projected.push_back(index);

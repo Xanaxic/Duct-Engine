@@ -1232,6 +1232,45 @@ TEST(EditorAssetBrowserSurfaceInteraction, AssetRenameEscapeBelongsToTheActiveTe
               1);
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSelectsNestedAssets) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    dgui::Runtime runtime;
+    constexpr std::array treeAssets{
+        asset_browser::AssetModel{
+            .stableId = "asset:hub",
+            .parentFolderId = "content",
+            .label = "hub",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+            .sourceAvailable = true,
+            .icon = duct::ui_theme::EditorIconRole::EditorMesh,
+            .preview = asset_browser::PreviewKind::Mesh,
+        },
+    };
+    asset_browser::Model model{
+        .folders = kFolders, .treeAssets = treeAssets, .currentFolderId = "content"};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(60.0F, 105.0F);
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(60.0F, 105.0F);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk());
+    bool selected = false;
+    for (const auto& intent : clicked.Unwrap().intents) {
+        if (const auto* asset = std::get_if<asset_browser::SelectAssetIntent>(&intent)) {
+            EXPECT_EQ(asset->stableId, "asset:hub");
+            selected = true;
+        }
+    }
+    EXPECT_TRUE(selected);
+}
+
 TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;

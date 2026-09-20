@@ -130,6 +130,39 @@ TEST(EditorAssetBrowserModelContract, RenameEditorFollowsItsOriginPresentation) 
         model, asset_browser::RenamePresentation::Content, false));
 }
 
+TEST(EditorAssetBrowserModelContract, TreeAssetsRequireAPresentParentFolder) {
+    constexpr std::array treeAssets{
+        asset_browser::AssetModel{
+            .stableId = "asset:hub",
+            .parentFolderId = "content",
+            .label = "hub",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+        },
+    };
+    auto model = MakeModel();
+    model.treeAssets = treeAssets;
+    model.editingItemId = "asset:hub";
+    EXPECT_TRUE(asset_browser::ValidateModel(model).IsOk());
+
+    constexpr std::array orphaned{
+        asset_browser::AssetModel{
+            .stableId = "asset:lost",
+            .parentFolderId = "missing",
+            .label = "lost",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+        },
+    };
+    model.treeAssets = orphaned;
+    model.editingItemId = {};
+    EXPECT_TRUE(asset_browser::ValidateModel(model).IsErr());
+
+    model.treeAssets = treeAssets;
+    model.editingItemId = "asset:missing";
+    EXPECT_TRUE(asset_browser::ValidateModel(model).IsErr());
+}
+
 TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
     const auto projected = asset_browser::ProjectFolders(MakeModel());
 

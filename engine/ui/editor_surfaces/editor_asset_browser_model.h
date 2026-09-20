@@ -71,6 +71,7 @@ struct FolderModel {
 struct AssetModel {
     std::string_view stableId{};
     std::string_view parentStableId{};
+    std::string_view parentFolderId{};
     std::string_view folderRelativePath{};
     std::string_view label{};
     std::string_view type{};
@@ -94,6 +95,9 @@ struct AssetModel {
 struct Model {
     std::span<const FolderModel> folders{};
     std::span<const AssetModel> assets{};
+    /// Every content asset, for the source tree hierarchy. `assets` stays the content-area
+    /// candidates of the active folder owner.
+    std::span<const AssetModel> treeAssets{};
     std::string_view currentFolderId{};
     std::string_view selectedAssetId{};
     std::string_view selectedFolderId{};
@@ -145,6 +149,7 @@ struct SplitLayout {
 };
 
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
+[[nodiscard]] auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool;
 [[nodiscard]] auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>;

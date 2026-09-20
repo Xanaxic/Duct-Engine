@@ -100,7 +100,7 @@ class AssetBrowserProjection final {
     [[nodiscard]] auto Model() const noexcept -> const asset_browser::Model&;
     [[nodiscard]] auto Capabilities() const noexcept -> asset_browser::Capabilities;
     [[nodiscard]] auto HasFolder(std::string_view stableId) const noexcept -> bool;
-    [[nodiscard]] auto HasCurrentFolderAsset(std::string_view stableId) const noexcept -> bool;
+    [[nodiscard]] auto HasAsset(std::string_view stableId) const noexcept -> bool;
     [[nodiscard]] auto FolderExpandable(std::string_view stableId) const -> Result<bool>;
 
   private:
@@ -109,8 +109,10 @@ class AssetBrowserProjection final {
 
     std::vector<ProjectContentFolder> folderStorage_{};
     std::vector<ProjectContentAsset> assetStorage_{};
+    std::vector<ProjectContentAsset> treeAssetStorage_{};
     std::vector<asset_browser::FolderModel> folders_{};
     std::vector<asset_browser::AssetModel> assets_{};
+    std::vector<asset_browser::AssetModel> treeAssets_{};
     std::string currentFolderId_{};
     std::string selectedAssetId_{};
     std::string selectedFolderId_{};

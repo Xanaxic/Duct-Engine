@@ -105,21 +105,31 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     }
 }
 
+[[nodiscard]] auto FindAssetByName(const Model& model, std::string_view stableId)
+    -> const AssetModel* {
+    for (const auto* assets : {&model.assets, &model.treeAssets}) {
+        const auto found = std::ranges::find(*assets, stableId, &AssetModel::stableId);
+        if (found != assets->end()) {
+            return &*found;
+        }
+    }
+    return nullptr;
+}
+
 [[nodiscard]] auto ContextMenuAsset(const DrawContext& context) -> const AssetModel* {
-    const auto& assets = context.desc.model.assets;
-    const auto selected =
-        std::ranges::find(assets, context.desc.model.selectedAssetId, &AssetModel::stableId);
-    if (selected != assets.end()) {
-        return &*selected;
+    if (const auto* selected =
+            FindAssetByName(context.desc.model, context.desc.model.selectedAssetId);
+        selected != nullptr) {
+        return selected;
     }
     for (const auto& intent : context.result.intents) {
         const auto* selection = std::get_if<SelectAssetIntent>(&intent);
         if (selection == nullptr) {
             continue;
         }
-        const auto found = std::ranges::find(assets, selection->stableId, &AssetModel::stableId);
-        if (found != assets.end()) {
-            return &*found;
+        if (const auto* found = FindAssetByName(context.desc.model, selection->stableId);
+            found != nullptr) {
+            return found;
         }
     }
     return nullptr;
@@ -237,6 +247,8 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 [[nodiscard]] auto DrawRenameField(DrawContext& context, const Rect& rect, std::string_view itemId,
                                    const ui_theme::FontBinding& font, bool ownsEditor)
     -> Result<void>;
+
+[[nodiscard]] auto IsUnfiltered(const Model& model) noexcept -> bool;
 
 [[nodiscard]] auto IsRootFolder(const Model& model, std::string_view stableId) noexcept -> bool {
     const auto found =
@@ -624,8 +636,64 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return DrawThumbnailSlider(context, ToRect(controls.size));
 }
 
+struct SourceTreeRow {
+    bool folder = true;
+    std::size_t index = 0;
+    float depth = 0.0F;
+};
+
+[[nodiscard]] auto BuildSourceTreeRows(const Model& model,
+                                       std::span<const std::size_t> visibleFolders)
+    -> std::vector<SourceTreeRow> {
+    std::vector<SourceTreeRow> rows;
+    rows.reserve(visibleFolders.size() * 2);
+    const auto byLabel = [&](std::size_t left, std::size_t right) {
+        const auto& a = model.treeAssets[left];
+        const auto& b = model.treeAssets[right];
+        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+    };
+    const bool showAssets = model.search.empty();
+    for (const auto folderIndex : visibleFolders) {
+        const auto& folder = model.folders[folderIndex];
+        rows.push_back(
+            {.folder = true, .index = folderIndex, .depth = static_cast<float>(folder.depth)});
+        if (!showAssets || !folder.expanded) {
+            continue;
+        }
+        std::vector<std::size_t> children;
+        for (std::size_t index = 0; index < model.treeAssets.size(); ++index) {
+            const auto& asset = model.treeAssets[index];
+            if (asset.parentStableId.empty() && asset.parentFolderId == folder.stableId &&
+                AssetMatchesFilter(asset, model.filter)) {
+                children.push_back(index);
+            }
+        }
+        std::sort(children.begin(), children.end(), byLabel);
+        for (const auto child : children) {
+            const auto& asset = model.treeAssets[child];
+            rows.push_back({.folder = false, .index = child, .depth = folder.depth + 1.0F});
+            if (!asset.expanded || !IsUnfiltered(model)) {
+                continue;
+            }
+            std::vector<std::size_t> grandchildren;
+            for (std::size_t index = 0; index < model.treeAssets.size(); ++index) {
+                if (model.treeAssets[index].parentStableId == asset.stableId) {
+                    grandchildren.push_back(index);
+                }
+            }
+            std::sort(grandchildren.begin(), grandchildren.end(), byLabel);
+            for (const auto grandchild : grandchildren) {
+                rows.push_back(
+                    {.folder = false, .index = grandchild, .depth = folder.depth + 2.0F});
+            }
+        }
+    }
+    return rows;
+}
+
 [[nodiscard]] auto DrawSourceTree(DrawContext& context, const Rect& tree,
-                                  std::span<const std::size_t> visibleFolders) -> Result<void> {
+                                  std::span<const std::size_t> visibleFolders,
+                                  std::span<const std::size_t> visibleAssets) -> Result<void> {
     DUCT_TRY(Fill(context, tree, context.desc.style.browser));
     const Rect header{tree.x, tree.y, tree.width, Scaled(context, 25.0F)};
     DUCT_TRY_ASSIGN(auto headerInteraction,
@@ -646,8 +714,9 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto layout, ComputeSourceLayout(tree.width, viewport.height,
-                                                     visibleFolders.size(), context.scale));
+    const auto rows = BuildSourceTreeRows(context.desc.model, visibleFolders);
+    DUCT_TRY_ASSIGN(auto layout,
+                    ComputeSourceLayout(tree.width, viewport.height, rows.size(), context.scale));
     const float requestedScroll = context.desc.uiState.sourceScroll * context.scale.Value();
     float scroll = std::clamp(requestedScroll, 0.0F, layout.maxScroll);
     if (context.desc.interactionEnabled && scroll != requestedScroll) {
@@ -669,16 +738,88 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     DUCT_TRY_ASSIGN(auto clip,
                     context.canvas.BeginClipScope({.min = Min(viewport), .max = Max(viewport)}));
     const bool popupOpen = context.desc.uiState.openMenu != Menu::None;
-    for (std::size_t visibleIndex = 0; visibleIndex < visibleFolders.size(); ++visibleIndex) {
-        const std::size_t folderIndex = visibleFolders[visibleIndex];
-        const auto& folder = context.desc.model.folders[folderIndex];
+    for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex) {
+        const auto& treeRow = rows[rowIndex];
         const float rowY =
-            viewport.y + static_cast<float>(visibleIndex) * Scaled(context, 29.0F) - scroll;
+            viewport.y + static_cast<float>(rowIndex) * Scaled(context, 29.0F) - scroll;
         const Rect row{tree.x + Scaled(context, 3.0F), rowY,
                        layout.rowWidth - Scaled(context, 6.0F), Scaled(context, 28.0F)};
         if (row.y + row.height < viewport.y || row.y > viewport.y + viewport.height) {
             continue;
         }
+        if (!treeRow.folder) {
+            const auto& asset = context.desc.model.treeAssets[treeRow.index];
+            const bool editing = asset.stableId == context.desc.model.editingItemId;
+            const std::string rowId =
+                "editor.asset_browser.source_asset." + std::string(asset.stableId);
+            DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen || editing));
+            const bool selected = asset.stableId == context.desc.model.selectedAssetId;
+            if (selected) {
+                DUCT_TRY(
+                    Fill(context, row, context.desc.style.surfaceSelected, Scaled(context, 1.5F)));
+                DUCT_TRY(Fill(context,
+                              {row.x, row.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
+                               row.height - Scaled(context, 4.0F)},
+                              context.desc.style.accent, context.scale.Value()));
+            } else if (interaction.hovered) {
+                DUCT_TRY(Fill(context, row, context.desc.style.raisedHover, Scaled(context, 1.5F)));
+            }
+            const float indent = Scaled(context, 7.0F + treeRow.depth * 15.0F);
+            bool chevronClicked = false;
+            if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
+                const Rect chevron{row.x + indent, row.y + Scaled(context, 8.5F),
+                                   Scaled(context, 11.0F), Scaled(context, 11.0F)};
+                const std::string chevronId =
+                    "editor.asset_browser.source_asset.chevron." + std::string(asset.stableId);
+                DUCT_TRY_ASSIGN(auto chevronInteraction,
+                                Hit(context, chevronId, chevron, popupOpen));
+                chevronClicked = chevronInteraction.pressed;
+                if (chevronClicked) {
+                    context.result.intents.emplace_back(SetAssetExpandedIntent{
+                        .stableId = std::string(asset.stableId), .expanded = !asset.expanded});
+                }
+                DUCT_TRY(Icon(context,
+                              asset.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                                             : ui_theme::EditorIconRole::EditorChevronRight,
+                              chevron, context.desc.style.textMuted));
+            }
+            if (interaction.contextPressed && !chevronClicked) {
+                context.result.intents.emplace_back(
+                    SelectAssetIntent{.stableId = std::string(asset.stableId)});
+                context.openAssetContextMenu = true;
+            } else if (interaction.pressed && !chevronClicked) {
+                context.result.intents.emplace_back(
+                    SelectAssetIntent{.stableId = std::string(asset.stableId)});
+            }
+            DUCT_TRY(Icon(context, asset.icon,
+                          {row.x + indent + Scaled(context, 16.0F), row.y + Scaled(context, 6.0F),
+                           Scaled(context, 16.0F), Scaled(context, 16.0F)},
+                          selected ? context.desc.style.text : 0xFFFFFFFFU));
+            const float labelInset = 7.0F + treeRow.depth * 15.0F + 41.0F;
+            if (editing) {
+                const Rect nameRect{row.x + Scaled(context, labelInset),
+                                    row.y + Scaled(context, 2.0F),
+                                    std::max(0.0F, row.width - Scaled(context, labelInset + 6.0F)),
+                                    row.height - Scaled(context, 4.0F)};
+                const bool visibleInContent =
+                    std::ranges::any_of(visibleAssets, [&](std::size_t index) {
+                        return index < context.desc.model.assets.size() &&
+                               context.desc.model.assets[index].stableId == asset.stableId;
+                    });
+                const bool ownsEditor = RenameEditorStartsHere(
+                    context.desc.model, RenamePresentation::Sources, visibleInContent);
+                DUCT_TRY(DrawRenameField(context, nameRect, asset.stableId, context.desc.fonts.body,
+                                         ownsEditor));
+            } else {
+                DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, row, asset.label,
+                                            selected ? context.desc.style.text
+                                                     : context.desc.style.textSecondary,
+                                            labelInset, kFontBody));
+            }
+            continue;
+        }
+        const std::size_t folderIndex = treeRow.index;
+        const auto& folder = context.desc.model.folders[folderIndex];
         const std::string rowId = "editor.asset_browser.source." + std::string(folder.stableId);
         DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
         const bool selected = folder.stableId == context.desc.model.currentFolderId;
@@ -1792,10 +1933,9 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     context.visibleFolders = visibleFolders;
     context.contentFolders = contentFolders;
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
-    const auto selected =
-        std::ranges::find(desc.model.assets, desc.model.selectedAssetId, &AssetModel::stableId);
+    const auto* selected = FindAssetByName(desc.model, desc.model.selectedAssetId);
     std::string details;
-    if (selected != desc.model.assets.end()) {
+    if (selected != nullptr) {
         details = std::string(selected->sourcePath);
         if (!selected->diagnostic.empty()) {
             details += " · " + std::string(selected->diagnostic);
@@ -1812,8 +1952,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         DUCT_TRY(
             Text(context, desc.fonts.annotation,
                  {.x = footer.x + Scaled(context, 8.0F), .y = footer.y + Scaled(context, 3.0F)},
-                 desc.feedback.empty() && selected != desc.model.assets.end() ? selected->status
-                                                                              : desc.feedback,
+                 desc.feedback.empty() && selected != nullptr ? selected->status : desc.feedback,
                  desc.style.textSecondary, kFontAnnotation));
         DUCT_TRY(
             Text(context, desc.fonts.annotation,
@@ -1828,7 +1967,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                                        desc.uiState.sourcesOpen, context.scale));
     if (desc.uiState.sourcesOpen) {
         DUCT_TRY(DrawSourceTree(context, {body.x, body.y, split.sourcesWidth, body.height},
-                                visibleFolders));
+                                visibleFolders, visibleAssets));
     }
     DUCT_TRY(DrawContent(context,
                          {body.x + split.sourcesWidth, body.y, split.contentWidth, body.height},

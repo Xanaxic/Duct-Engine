@@ -564,6 +564,16 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
     const std::string_view currentRelative = currentFolder == projection.folderStorage_.end()
                                                  ? std::string_view{}
                                                  : currentFolder->relativePath;
+    projection.treeAssetStorage_.reserve(catalog.Assets().size());
+    for (const auto& asset : catalog.Assets()) {
+        if (asset.trashed) {
+            continue;
+        }
+        auto treeAsset = asset;
+        treeAsset.expanded =
+            asset.childCount > 0 && state.expandedAssetIds.contains(asset.stableId);
+        projection.treeAssetStorage_.push_back(std::move(treeAsset));
+    }
     for (const auto& asset : catalog.Assets()) {
         if (!FolderIsCurrentOrDescendant(asset.parentFolderId, state.currentFolderId)) {
             continue;
@@ -587,6 +597,7 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
 AssetBrowserProjection::AssetBrowserProjection(AssetBrowserProjection&& other) noexcept
     : folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)),
+      treeAssetStorage_(std::move(other.treeAssetStorage_)),
       currentFolderId_(std::move(other.currentFolderId_)),
       selectedAssetId_(std::move(other.selectedAssetId_)),
       selectedFolderId_(std::move(other.selectedFolderId_)), search_(std::move(other.search_)),
@@ -600,6 +611,7 @@ auto AssetBrowserProjection::operator=(AssetBrowserProjection&& other) noexcept
     if (this != &other) {
         folderStorage_ = std::move(other.folderStorage_);
         assetStorage_ = std::move(other.assetStorage_);
+        treeAssetStorage_ = std::move(other.treeAssetStorage_);
         currentFolderId_ = std::move(other.currentFolderId_);
         selectedAssetId_ = std::move(other.selectedAssetId_);
         selectedFolderId_ = std::move(other.selectedFolderId_);
@@ -615,6 +627,32 @@ auto AssetBrowserProjection::operator=(AssetBrowserProjection&& other) noexcept
     return *this;
 }
 
+namespace {
+
+[[nodiscard]] auto MakeAssetModel(const ProjectContentAsset& asset) -> asset_browser::AssetModel {
+    return {.stableId = asset.stableId,
+            .parentStableId = asset.parentStableId,
+            .parentFolderId = asset.parentFolderId,
+            .folderRelativePath = asset.folderRelativePath,
+            .label = asset.label,
+            .type = asset.type,
+            .extension = asset.extension,
+            .size = asset.size,
+            .modified = asset.modified,
+            .status = asset.status,
+            .sourcePath = asset.sourcePath,
+            .diagnostic = asset.diagnostic,
+            .childCount = asset.childCount,
+            .expanded = asset.expanded,
+            .sourceAvailable = asset.sourceAvailable,
+            .trashed = asset.trashed,
+            .dragPayload = asset.dragPayload,
+            .icon = asset.icon,
+            .preview = asset.preview};
+}
+
+} // namespace
+
 void AssetBrowserProjection::RebuildModel() {
     folders_.clear();
     folders_.reserve(folderStorage_.size());
@@ -629,28 +667,15 @@ void AssetBrowserProjection::RebuildModel() {
     }
     assets_.clear();
     assets_.reserve(assetStorage_.size());
-    for (const auto& asset : assetStorage_) {
-        assets_.push_back({.stableId = asset.stableId,
-                           .parentStableId = asset.parentStableId,
-                           .folderRelativePath = asset.folderRelativePath,
-                           .label = asset.label,
-                           .type = asset.type,
-                           .extension = asset.extension,
-                           .size = asset.size,
-                           .modified = asset.modified,
-                           .status = asset.status,
-                           .sourcePath = asset.sourcePath,
-                           .diagnostic = asset.diagnostic,
-                           .childCount = asset.childCount,
-                           .expanded = asset.expanded,
-                           .sourceAvailable = asset.sourceAvailable,
-                           .trashed = asset.trashed,
-                           .dragPayload = asset.dragPayload,
-                           .icon = asset.icon,
-                           .preview = asset.preview});
-    }
+    for (const auto& asset : assetStorage_)
+        assets_.push_back(MakeAssetModel(asset));
+    treeAssets_.clear();
+    treeAssets_.reserve(treeAssetStorage_.size());
+    for (const auto& asset : treeAssetStorage_)
+        treeAssets_.push_back(MakeAssetModel(asset));
     model_ = {.folders = folders_,
               .assets = assets_,
+              .treeAssets = treeAssets_,
               .currentFolderId = currentFolderId_,
               .selectedAssetId = selectedAssetId_,
               .selectedFolderId = selectedFolderId_,
@@ -670,9 +695,15 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
     const auto current =
         std::ranges::find(folders_, currentFolderId_, &asset_browser::FolderModel::stableId);
     const bool inContent = current != folders_.end() && current->contentFolder;
-    const auto selected =
+    const auto selectedInContent =
         std::ranges::find(assets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
-    const bool hasSelection = !selectedAssetId_.empty() && selected != assets_.end();
+    const auto selectedInTree =
+        std::ranges::find(treeAssets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
+    const asset_browser::AssetModel* selected =
+        selectedInContent != assets_.end() ? &*selectedInContent : nullptr;
+    if (selected == nullptr && selectedInTree != treeAssets_.end())
+        selected = &*selectedInTree;
+    const bool hasSelection = !selectedAssetId_.empty() && selected != nullptr;
     const bool registeredPresent = hasSelection && selected->sourceAvailable && !selected->trashed;
     const bool selectedTrashed = hasSelection && selected->trashed;
     const bool importableSource = hasSelection && IsImportableForeignSource(selected->extension);
@@ -710,10 +741,9 @@ auto AssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept
     return std::ranges::any_of(
         folders_, [stableId](const auto& folder) { return folder.stableId == stableId; });
 }
-auto AssetBrowserProjection::HasCurrentFolderAsset(std::string_view stableId) const noexcept
-    -> bool {
+auto AssetBrowserProjection::HasAsset(std::string_view stableId) const noexcept -> bool {
     return std::ranges::any_of(
-        assets_, [stableId](const auto& asset) { return asset.stableId == stableId; });
+        treeAssets_, [stableId](const auto& asset) { return asset.stableId == stableId; });
 }
 auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const -> Result<bool> {
     const auto folder =
