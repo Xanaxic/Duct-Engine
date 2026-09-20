@@ -1888,10 +1888,10 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 执行顺序：Asset Browser Session 替换二次命令协议和跨帧编辑交接；residency 指标单一来源及 Sampler 有界异步写出；Scheduler / cube 校验 / FrameGraph 诊断 / replication 准入；UI 门禁校准与死入口清理；共享测试装配及集中平台验证。各项完成证据回写本节和下表，不另建平行登记。
 
-实现与本地验证已完成（用户已授权提交并复查；人工、hosted 与原生 fault 认证边界见 §7.6）：
+实现已提交为 `fe33909c`，提交后自审与修正记录见下方；人工、hosted 与原生 fault 认证边界见 §7.6：
 
 - Browser：`AssetBrowserSession` 直接消费 typed intents，统一 F2/菜单命令、改名、路径表单和回执等待。删除 dispatcher、name-edit helper 和 CompositionAction。Surface 负责绘制、窗口服务与整帧提交；ProjectAssets 继续负责实际事务。新建文件夹后再改名的用例发现并修正回执 kind 未切换导致的选中丢失；创建提交帧取消后，回执使用同一导航实现重新揭示父目录，让已提交操作仍能完成命名。
-- Residency：`render::ResidencyMetrics` 是 Manager/Forward/Runtime 的同一份值合同，当前占用与累计计数分开。删除候选专用 pressure API/counter；保留 GPU Runtime 的不同压力诊断。Sampler 内单一写线程和 600 槽队列替代 owner 线程写盘，屏障测试覆盖阻塞、溢出、顺序、计数和析构。
+- Residency：`render::ResidencyMetrics` 是 Manager/Forward/Runtime 的同一份值合同，当前占用与累计计数分开。删除候选专用 pressure API/counter；保留 GPU Runtime 的不同压力诊断。Sampler 内单一写线程和 600 槽队列替代 owner 线程写盘，屏障测试覆盖阻塞、溢出、顺序和计数；析构排空由文件与 summary 用例覆盖。
 - 基础合同：Scheduler 在 ECB 成功收尾后按注册顺序聚合 LastError；SimulationDomain 不再另存系统列表。resource 提供共用 cube 校验；BuildSchema 拒绝不可写 replicated property；FrameGraph 删除无出口诊断，失败 DebugDump 使用实际 physicalization 分组。
 - UI：逐项裁定基线 41 个命中（下方详表）；native-style 操作归位；删除无产品消费者的 DialogButtonRow/WidgetAction 家族；ToolRail 使用半开区间；CommandMenu 保留 popup 内输入查询。两个 checker 共用窄范围授权数据，UI checker 已作为手动 CI 的独立步骤。
 - 测试：ForwardGpuScene 统一两后端 Forward 场景装配、预算输入与清理；同合同的空 render path、scene document/context、TempDir 和 scoped 环境变量恢复合并。命令序列记录器与有失败行为的 PostprocessCommandList 保留不同合同。CMake 直接拒绝重复链接 duct_test_shared，负例 configure 已验证。
@@ -1909,10 +1909,17 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 - Headless ASan / UBSan / LSan：七阶段通过，unit 3968/3968、integration 26/26，无 skip 或 sanitizer 错误。运行环境为 `SDL_VIDEODRIVER=dummy`，未关闭泄漏检测、未添加 suppression。`sdl3_event_converter`、`imgui_viewport_backend`、`application_resource_root`、`editor_product_ui_host` 四个目标按既有门禁排除，不计入 sanitizer 覆盖。日志 `build/watchdog-logs/20260921-004345-run_wsl_linux_verification.out.log`。
 - 工具：`pytest tools/archmap/tests tools/tests -q` 230/230；含 UI/include 正反例 79 项。CMake 重复链接负例按预期拒绝，记录在 `build/verification/r15-r17/cmake-duplicate-link/result.txt`。
 - 静态：clang-format 22.1.4 检查 1640 个文件；error-policy 1151 个生产文件；include checker 1646 个源文件；UI checker 和 `git diff --check` 通过。
-- 架构：`archmap check`、`generate` 已通过。提交前 `check --generated` 的三项失败均是生成文件尚未提交，无内容过期项；提交后复验该门禁。
+- 架构：`archmap check`、`generate` 已通过。提交前 `check --generated` 的三项失败均是生成文件尚未提交，无内容过期项；`fe33909c` 提交后该门禁已通过（`archmap: clean`）。
 - 早期定向子集：Browser/metrics/Sampler/Forward/Runtime 402/402；Scheduler/schema/cube/FrameGraph 187/187；UI 408/408。后加用例以本轮集中结果为准，不由这些数字代验。
 
 验证期间的环境处置：多树同时链接导致内存与磁盘队列竞争，停止本任务的日常构建后按单并发恢复；未改构建 preset。GCC 发现旧测试中 `if` 包住 ASSERT 宏缺花括号，已修正。WSL X11 缺 Required multi-viewport 能力；输入夹具仅对该精确能力拒绝报告 skip，其余初始化错误仍失败。窗口 skip 与 headless 排除均不算已覆盖。
+
+提交后自审（2026-09-21，相对实现提交 `fe33909c`，不是独立审查）：
+
+- **P2 / 中，已修：Sampler 退出竞态。** 写线程先读空队列，再观察停止标志时，可能漏掉两次读取之间提交的末批样本。改为先 acquire 读取停止标志，再读取已发布队列末尾，保留唤醒计数协议。此项由线程读写顺序审查发现，未声称用时序测试稳定复现。
+- **P2 / 中，已修：schema 缺失写入 accessor 仍获准入。** `CanWrite()` 只表达 Hidden/ReadOnly 限制，不能证明 accessor 存在。BuildSchema 现在同时要求 offset 写入或非空 callback setter；保留有效 callback，不扩反射公共合同或世界回滚。新增负例在修正前对 None、无 setter 的 Callback 均复现错误放行，日志 `build/watchdog-logs/20260921-013001-with_msvc_env.out.log`。
+- 修正验证：Sampler Windows 11/11，日志 `20260921-012706-with_msvc_env.out.log`；Linux ASan/UBSan/LSan 11/11，无 sanitizer 报告，日志 `20260921-012816-wsl.out.log`。Replication 的 schema、capture/apply、system 三个重建目标 26/26，包含有效 callback 正例及上述负例，日志 `20260921-013133-with_msvc_env.out.log`。变更 C++ 的 clang-format、error-policy、diff check 通过。此前全量矩阵为实现提交的证据，这两项修正使用受影响目标补验，不宣称又跑了一次全量矩阵。
+- 复查覆盖 Browser 的命令/帧候选/回执接线、指标消费者、Scheduler 错误优先级、cube 校验、physicalization 诊断、UI 门禁授权与共享 GPU 夹具清理。未发现其他可执行问题；不据此关闭人工、hosted 和 Vulkan 原生 fault 缺口。
 
 ## 7.6 未决摩擦登记（集中处理入口）
 
@@ -2035,7 +2042,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | 40 | `engine/ui/editor_widgets/duct_widget_action.h:10` | 无生产消费者：删除 WidgetAction 与 DialogButtonRow 家族、helper、测试和接线。 |
 | 41 | `engine/ui/editor_widgets/duct_workspace_tab_strip.h:18` | 合法领域身份：WorkspaceTabId 表示 workspace 页签，不由整数底层类型判定为 widget id；授权精确类型/文件。 |
 
-摩擦/缺口：人工签收、当前交付 SHA 的 hosted run、Vulkan 原生 fault 认证独立保留；Windows 的 5 项符号链接 skip、Linux 的 33 项窗口 skip、headless 四个排除目标均不算已覆盖。archmap 生成内容已同步，提交后复验生成文件门禁。
+摩擦/缺口：人工签收、当前交付 SHA 的 hosted run、Vulkan 原生 fault 认证独立保留；Windows 的 5 项符号链接 skip、Linux 的 33 项窗口 skip、headless 四个排除目标均不算已覆盖。archmap 生成内容已同步，提交后的生成文件门禁已通过。
 
 <a id="sources"></a>
 # 八、源码与合同索引

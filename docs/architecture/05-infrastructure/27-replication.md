@@ -135,7 +135,8 @@ returns `EntityNotFound`. Tests keep this negative case explicit so identity is 
 the e2e path.
 
 `BuildSchema` rejects replicated properties for which `CanWrite()` is false (including ReadOnly
-and hidden properties). Known non-committable schemas fail before any client data is modified.
+and hidden properties), as well as properties without offset write access or a registered setter.
+Known non-committable schemas fail before any client data is modified.
 This does not add rollback for future fallible setters.
 
 Snapshot apply is staged. `ApplySnapshot` first resolves every entity, matches schema hashes,

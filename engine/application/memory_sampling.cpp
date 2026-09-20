@@ -217,6 +217,9 @@ struct Sampler::Impl {
     void WriteLoop() noexcept {
         for (;;) {
             const auto wake = wake_.load(std::memory_order_acquire);
+            // Observing stop must happen before reading the queue end, so the final Submit
+            // published by the owner is visible before an empty queue can terminate the writer.
+            const bool stopping = stopping_.load(std::memory_order_acquire);
             const auto begin = consumed_.load(std::memory_order_relaxed);
             const auto end = published_.load(std::memory_order_acquire);
             if (begin != end) {
@@ -231,7 +234,7 @@ struct Sampler::Impl {
                 consumed_.notify_all();
                 continue;
             }
-            if (stopping_.load(std::memory_order_acquire))
+            if (stopping)
                 return;
             wake_.wait(wake, std::memory_order_acquire);
         }

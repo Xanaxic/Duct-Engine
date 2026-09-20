@@ -108,7 +108,11 @@ auto BuildSchema(const core::TypeRegistry& typeRegistry, const ComponentSet& com
                 continue;
             }
 
-            if (!property.CanWrite()) {
+            const bool hasWriteAccess =
+                property.access.kind == core::PropertyAccessKind::OffsetTrivialCopy ||
+                (property.access.kind == core::PropertyAccessKind::Callback &&
+                 property.access.setter != nullptr);
+            if (!property.CanWrite() || !hasWriteAccess) {
                 return Result<Schema>::Err(
                     ErrorCode::InvalidData,
                     "Replicated property must be writable: " + std::string(desc.typeName) + "." +

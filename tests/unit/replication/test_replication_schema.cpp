@@ -97,3 +97,35 @@ TEST(ReplicationSchema, RejectsReplicatedPropertiesThatCannotBeWritten) {
         EXPECT_NE(std::string(schema.GetError().Message()).find("position"), std::string::npos);
     }
 }
+
+TEST(ReplicationSchema, RejectsReplicatedPropertiesWithoutWriteAccess) {
+    TypeRegistry source;
+    RegisterTransform(source);
+    const auto original = source.GetComponentType(Transform::StaticTypeHash());
+    ASSERT_TRUE(original.IsOk());
+    ComponentSet set;
+    ASSERT_TRUE(set.RegisterComponent<Transform>().IsOk());
+
+    for (const auto kind :
+         {duct::core::PropertyAccessKind::None, duct::core::PropertyAccessKind::Callback}) {
+        auto desc = original.Unwrap().get();
+        auto& property = desc.properties.front();
+        property.access.kind = kind;
+        if (kind == duct::core::PropertyAccessKind::Callback) {
+            TypeRegistry writable;
+            ASSERT_TRUE(writable.RegisterComponent(desc).IsOk());
+            EXPECT_TRUE(BuildSchema(writable, set).IsOk());
+        }
+        property.access.setter = nullptr;
+        ASSERT_TRUE(property.CanWrite());
+        TypeRegistry registry;
+        ASSERT_TRUE(registry.RegisterComponent(std::move(desc)).IsOk());
+
+        const auto schema = BuildSchema(registry, set);
+        EXPECT_TRUE(schema.IsErr()) << "Missing write access was accepted: " << int(kind);
+        if (schema.IsErr()) {
+            EXPECT_EQ(schema.GetError().Code(), duct::ErrorCode::InvalidData);
+            EXPECT_NE(std::string(schema.GetError().Message()).find("position"), std::string::npos);
+        }
+    }
+}
