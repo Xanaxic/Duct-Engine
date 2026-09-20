@@ -647,6 +647,53 @@ TEST(SdlPlatformWindowRegistry, DeferredWindowUsesStrictVisibilityTransitions) {
 }
 
 #if defined(_WIN32)
+TEST(SdlPlatformWindowRegistry, CustomChromeRegionMatchesFirstShowAndRestore) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+    auto created = platform->CreateWindow(WindowDesc{
+        .title = "Custom chrome rounded region",
+        .width = 640,
+        .height = 480,
+        .surfaceIntent = WindowSurfaceIntent::NativeHandleOnly,
+        .chromeMode = WindowChromeMode::CustomEditorChrome,
+        .initialVisibility = WindowInitialVisibility::Deferred,
+        .taskbarMode = WindowTaskbarMode::Utility,
+    });
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+    auto native = window.GetNativeHandle();
+    ASSERT_TRUE(native.IsOk());
+    auto* sdlWindow = static_cast<SDL_Window*>(native.Unwrap());
+    auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(sdlWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(hwnd, nullptr);
+    auto checkRegion = [&]() {
+        RECT client{};
+        ASSERT_TRUE(GetClientRect(hwnd, &client));
+        HRGN region = CreateRectRgn(0, 0, 0, 0);
+        ASSERT_NE(region, nullptr);
+        EXPECT_EQ(GetWindowRgn(hwnd, region), COMPLEXREGION);
+        RECT bounds{};
+        GetRgnBox(region, &bounds);
+        EXPECT_EQ(bounds.right, client.right);
+        EXPECT_EQ(bounds.bottom, client.bottom);
+        EXPECT_FALSE(PtInRegion(region, 0, 0));
+        EXPECT_FALSE(PtInRegion(region, client.right - 1, 0));
+        EXPECT_FALSE(PtInRegion(region, 0, client.bottom - 1));
+        EXPECT_FALSE(PtInRegion(region, client.right - 1, client.bottom - 1));
+        EXPECT_TRUE(PtInRegion(region, client.right / 2, 0));
+        DeleteObject(region);
+    };
+    checkRegion();
+    ASSERT_TRUE(window.Show(WindowShowActivation::NoActivate).IsOk());
+    checkRegion();
+    SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+    SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+    checkRegion();
+}
+
 TEST(SdlPlatformWindowRegistry, DeferredCustomEditorChromeCoexistsWithChainedSubclass) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {

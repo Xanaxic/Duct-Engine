@@ -1592,6 +1592,11 @@ auto ImGuiViewportOwner::ProcessEvent(const platform::Event& event) -> Result<vo
         }
         break;
     case platform::EventType::WindowMoved:
+        // Pointer previews are positioned by this frame's UI. Their native move echo must not
+        // become an OS move request: ImGui would override SetNextWindowPos with the old position.
+        if ((viewport->Flags & ImGuiViewportFlags_NoInputs) != 0) {
+            break;
+        }
         record->lastPosition = event.data.windowMoved;
         viewport->PlatformRequestMove = true;
         break;

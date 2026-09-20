@@ -1943,7 +1943,37 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 此次补修验证：`duct_editor`、`duct_test_editor_app_services` 增量构建通过（`build/watchdog-logs/20260921-020201-with_msvc_env.out.log`）；经仓库 CTest runtime wrapper 执行 ProductLayout / MainMenu / ViewportController 10/10（`20260921-020511-with_msvc_env.out.log`），没有把直接运行 exe 的缺 DLL 或空过滤结果计为通过。clang-format 22.1.4、UI architecture、error-policy、diff check 通过。重建产物 SHA-256 为 `630C98CA2AC66B896BD210743A8239045FE9F1CE03B866C99B40308EE2B2FF35`；`editor-fixed.log` 无 Error/Critical/VUID，正常退出时 GPU 收尾计数归零。两次会话均已正常关闭；用户 editor settings 与 recent-project index 已恢复为测试前备份并核对 hash。只做本次局部修复的相关补验，不重述先前全量矩阵为新一轮通过。
 
-用户浮窗失败的后续修正：捕获事件把来源主窗写成 hovered viewport，而有序输入批次跳过实时坐标时也错误跳过了物理悬停身份。现由既有 backend 逐帧发布真实悬停身份，保留排队坐标；不在 Workspace 增加判断副本或 owner。新增完整 backend 用例在修复前确认窗外释放仍得到主窗 ID（`20260921-022108-with_msvc_env.out.log`）；同次另一用例因夹具漏调用 `UpdateAfterRender` 断言中止，补正后重跑，不作为产品失败证据。修复后 backend/input 58/58、Workspace 161/161（`20260921-022309-with_msvc_env.out.log` / `20260921-022332-with_msvc_env.out.log`），覆盖捕获源与实际悬停窗口不同、窗外释放、原坐标保留及既有拖拽提交/取消。四个相关目标增量构建、clang-format、UI architecture、error-policy 与 diff check 通过；新 Editor SHA-256 为 `5B9B370A0BDA3297A486B1D31F43CA1FD2DD430BAFB1E4DF4D9FCF9101BAC099`。用户真实拖出释放的修复后复验仍待完成；其余浮窗/DPI 人工矩阵没有因此标为通过。
+用户浮窗失败的后续修正：捕获事件把来源主窗写成 hovered viewport，而有序输入批次跳过实时坐标时也错误跳过了物理悬停身份。现由既有 backend 逐帧发布真实悬停身份，保留排队坐标；不在 Workspace 增加判断副本或 owner。新增完整 backend 用例在修复前确认窗外释放仍得到主窗 ID（`20260921-022108-with_msvc_env.out.log`）；同次另一用例因夹具漏调用 `UpdateAfterRender` 断言中止，补正后重跑，不作为产品失败证据。修复后 backend/input 58/58、Workspace 161/161（`20260921-022309-with_msvc_env.out.log` / `20260921-022332-with_msvc_env.out.log`），覆盖捕获源与实际悬停窗口不同、窗外释放、原坐标保留及既有拖拽提交/取消。四个相关目标增量构建、clang-format、UI architecture、error-policy 与 diff check 通过；新 Editor SHA-256 为 `5B9B370A0BDA3297A486B1D31F43CA1FD2DD430BAFB1E4DF4D9FCF9101BAC099`。用户随后明确确认拖出恢复（`45dc2c55`）；其余浮窗/DPI 人工矩阵没有因此标为通过。
+
+用户反馈的三个视觉问题继续在此登记（2026-09-21）：
+
+- **Tab / Tab group 拖影抖动：已修正可复现的移动回执冲突。** 同一预览窗由 UI 帧定位，随后
+  `WindowMoved` 又被解释成 OS 主动移动，ImGui 因而覆盖下一帧 `SetNextWindowPos`。在既有
+  viewport 后端忽略 NoInputs 预览窗的移动回执；普通窗口移动、物理悬停身份、排队坐标、透明
+  framebuffer 与呈现/退休协议保留。连续移动回归在修复前稳定失败（期望 x=100，实际仍为 80），
+  修复后 backend/input 59/59（`build/watchdog-logs/20260921-025135-with_msvc_env.out.log`）。
+- **Browser 底栏：已按本轮用户授权调整呈现。** 使用现有颜色与字体角色，名称/类型、路径和
+  操作消息分区，补底色、分隔线、留白与省略处理；仅有反馈时使用紧凑单行，高度不足时不创建
+  空的来源树 splitter 热区。没有新增 owner、状态或通用控件。测试暴露默认空 `string_view`
+  传给原生文字测量会崩溃；修正放在 `Canvas::MeasureText`，保留字体与帧校验，调用方不用各自
+  兜底。DGUI 与指针预览合同 138/138（`20260921-025615-with_msvc_env.out.log`）。底栏最终观感待验。
+- **首次显示的圆角边框小角：未解决。** 原生窗口检查确认隐藏创建、首次 Show、最大化还原时
+  region 都排除四角，边界与 client 尺寸一致（`20260921-024537-with_msvc_env.out.log`）。这只能排除
+  简单的 region 缺失，不能证明 DWM / GPU 首次呈现无边框残影；本批没有加入猜测性的重刷补丁。
+  对照进程使用另建 UUID 的 `Chrome Probe` 临时项目。用户以物理 Esc 停止 Computer Use 后，
+  agent 停止桌面操作，继续代码检查；未替换仍在运行的对照进程，未完成新版截图或拖动手感验收。
+
+本次构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
+反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
+加上述后端 59、DGUI 138 与 region 1，共 250 项相关检查通过。clang-format 22.1.4、UI architecture、
+error-policy、diff check 通过。Editor 产物 SHA-256 为
+`908F7B56C800CD68287143ABC6312130DD83DDE79812B6ABCBB5AE7702B84CAB`。
+构建沿用 Windows runtime dependency 扫描对 `HvsiFileTrust.dll` / `PdmUtilities.dll` 的未解析提示；
+新版实际启动尚未复验。没有因只改 UI 定位/文字测量而重跑 RHI GPU 矩阵。
+
+另保留一条待复现证据：旧交互日志 `interactive/editor-floating-fixed.log:193` 出现一次 pointer
+preview 非正矩形导致的 recoverable frame abort。尚未证明其触发条件，也未将它等同于连续抖动。
+人工签收、跨 DPI、当前 SHA hosted 结果及原生 Vulkan fault 认证继续独立保留。
 
 | 登记项 | 一次真机验收中的动作与判断 |
 |---|---|

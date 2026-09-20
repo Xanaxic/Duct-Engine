@@ -121,6 +121,8 @@ close request，不立即进入 retirement；产品必须先提交 workspace ret
 指针预览 viewport 使用 Borderless、NoInputs 和 NoFocusOnAppearing，按实际预览矩形创建，最小
 逻辑尺寸为 1×1；不受工具窗口的最小尺寸约束。它复用同一 first-present/show、supplemental
 rendering 与 retirement 路径，输入穿透保证 Workspace pointer host 仍由下面的窗口决定。
+NoInputs 预览窗的位置由当前 UI 帧提供；backend 不将其原生 WindowMoved 回执转为
+PlatformRequestMove，避免旧位置覆盖下一帧的预览坐标。普通主窗与工具窗仍接收 OS 移动请求。
 预览的 native framebuffer 开启逐像素透明，supplemental pass 每帧清为透明黑；Tab 的
 Alpha blend 输出由桌面合成。透明间隙与圆角不填充工具窗口背景。
 

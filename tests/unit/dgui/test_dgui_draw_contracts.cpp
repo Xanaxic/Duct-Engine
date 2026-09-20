@@ -490,6 +490,16 @@ TEST(DguiDrawContracts, TextElisionIsMeasuredUtf8SafeAndSupportsEndAndMiddleMode
     const auto& font =
         theme.Current()->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Ui)];
 
+    for (const std::string_view empty : {std::string_view{}, std::string_view{""}}) {
+        auto measured = canvas.MeasureText(font, empty);
+        ASSERT_TRUE(measured.IsOk()) << measured.GetError().Message();
+        EXPECT_FLOAT_EQ(measured.Unwrap().x, 0.0F);
+        auto elided = canvas.ElideText(font, empty, 100.0F, duct::dgui::TextElideMode::Middle);
+        ASSERT_TRUE(elided.IsOk()) << elided.GetError().Message();
+        EXPECT_TRUE(elided.Unwrap().text.empty());
+        EXPECT_FALSE(elided.Unwrap().elided);
+    }
+
     constexpr std::string_view kAscii = "Documents/VeryLongSceneName.ductscene";
     auto asciiWidth = canvas.MeasureText(font, kAscii);
     ASSERT_TRUE(asciiWidth.IsOk()) << asciiWidth.GetError().Message();

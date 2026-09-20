@@ -156,6 +156,46 @@ TEST(ImGuiViewportBackend, DisabledInstallsNoViewportCallbacksOrFlags) {
     context.Destroy();
 }
 
+TEST(ImGuiViewportBackend, PointerPreviewMoveNotificationsDoNotOverrideTheNextPointerPosition) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    ASSERT_TRUE(harness.InitializeViewports().IsOk());
+    PrepareMouseSnapshotFrame(ImGui::GetIO());
+    for (float x : {80.0F, 100.0F, 120.0F, 140.0F}) {
+        ImGui::NewFrame();
+        ImGuiWindowClass windowClass{};
+        windowClass.ViewportFlagsOverrideSet =
+            ImGuiViewportFlags_NoInputs | ImGuiViewportFlags_NoDecoration |
+            ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoTaskBarIcon;
+        ImGui::SetNextWindowClass(&windowClass);
+        ImGui::SetNextWindowPos({x, 90.0F});
+        ImGui::SetNextWindowSize({100.0F, 30.0F});
+        ImGui::Begin("Pointer preview", nullptr,
+                     ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoTitleBar |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
+        auto* viewport = ImGui::GetWindowViewport();
+        EXPECT_FLOAT_EQ(viewport->Pos.x, x);
+        EXPECT_FLOAT_EQ(ImGui::GetWindowPos().x, x);
+        ImGui::GetWindowDrawList()->AddRectFilled({x, 90.0F}, {x + 100.0F, 120.0F}, 0xFFFFFFFFU);
+        ImGui::End();
+        ImGui::Render();
+        ASSERT_TRUE(harness.viewports.UpdateAfterRender().IsOk());
+        auto* window = static_cast<Window*>(viewport->PlatformHandle);
+        ASSERT_NE(window, nullptr);
+        auto position = window->GetPosition();
+        ASSERT_TRUE(position.IsOk());
+        EXPECT_EQ(position.Unwrap().x, static_cast<int>(x));
+        duct::platform::Event moved{};
+        moved.type = duct::platform::EventType::WindowMoved;
+        moved.windowId = window->Id();
+        moved.data.windowMoved = position.Unwrap();
+        ASSERT_TRUE(harness.viewports.ProcessEvent(moved).IsOk());
+    }
+}
+
 TEST(ImGuiViewportBackend, RequiredRejectsSingleWindowPointerPolicyBeforeAdvertisingFlags) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::SingleWindowDefault);

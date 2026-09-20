@@ -115,7 +115,7 @@ struct AssetBrowserFixture {
     float uiScale = 1.0F, const duct::editor::asset_browser::UiState& uiState = {},
     const duct::editor::asset_browser::Capabilities& capabilities = {},
     const duct::editor::asset_browser::Model* modelOverride = nullptr,
-    std::optional<duct::dgui::DragDropPayload>* delivery = nullptr)
+    std::optional<duct::dgui::DragDropPayload>* delivery = nullptr, std::string_view feedback = {})
     -> duct::Result<duct::editor::asset_browser::DrawResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
     auto ui = fixture.ui;
@@ -180,6 +180,7 @@ struct AssetBrowserFixture {
                                                                .materialMid = 0xFF383838U,
                                                                .materialHighlight = 0xFF707070U,
                                                                .textureNeutral = 0xFF403830U},
+                                                     .feedback = feedback,
                                                      .capabilities = capabilities,
                                                      .input = input.Unwrap()});
     if (delivery) {
@@ -311,6 +312,26 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
             DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {}, &model);
         ASSERT_TRUE(drawn.IsOk()) << "preview=" << static_cast<int>(preview) << " "
                                   << drawn.GetError().Message();
+    }
+}
+
+TEST(EditorAssetBrowserSurfaceContract, FooterSupportsFeedbackWithAndWithoutAnAssetAtNarrowWidth) {
+    for (const bool selected : {false, true}) {
+        dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+        AssetBrowserFixture fixture;
+        dgui::Runtime runtime;
+        auto assets = kAssets;
+        assets[0].sourcePath = "Content/Scenes/Imported/LongAssetNameWithExtension.gltf";
+        assets[0].diagnostic = "Source changed; reimport to update the asset.";
+        asset_browser::Model model{.folders = kFolders,
+                                   .assets = assets,
+                                   .currentFolderId = "content",
+                                   .selectedAssetId = selected ? "mesh.pipe" : ""};
+        const auto drawn =
+            DrawAssetBrowser(runtime, fixture, {{10, 10}, {300, 160}}, 1.0F, {.sourcesOpen = false},
+                             {}, &model, nullptr, "Asset operation could not be completed.");
+        ASSERT_TRUE(drawn.IsOk()) << "selected=" << selected << " " << drawn.GetError().Message();
+        EXPECT_TRUE(drawn.Unwrap().intents.empty());
     }
 }
 

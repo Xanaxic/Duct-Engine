@@ -1921,6 +1921,65 @@ struct ContentItem {
     return style.End();
 }
 
+[[nodiscard]] auto DrawFooter(DrawContext& context, const Rect& rect, const AssetModel* selected)
+    -> Result<void> {
+    const auto& desc = context.desc;
+    DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
+    DUCT_TRY(Fill(context, rect, desc.style.toolbar));
+    DUCT_TRY(HorizontalLine(context, rect.x, rect.x + rect.width, rect.y, desc.style.border));
+    const float inset = Scaled(context, 12.0F);
+    const float lineHeight = Scaled(context, 16.0F);
+    auto line = [&](const Rect& bounds, const ui_theme::FontBinding& font, std::string_view text,
+                    dgui::Color color, float size,
+                    dgui::TextElideMode mode = dgui::TextElideMode::End) -> Result<void> {
+        DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(font, text, bounds.width, mode));
+        return TextVerticalCenter(context, font, bounds, label.text, color, 0.0F, size);
+    };
+    if (selected == nullptr) {
+        DUCT_TRY(
+            line({rect.x + inset, rect.y, std::max(0.0F, rect.width - inset * 2.0F), rect.height},
+                 desc.fonts.body, desc.feedback, desc.style.textSecondary, kFontBody));
+        return clip.End();
+    }
+
+    const std::string_view feedback = desc.feedback.empty() ? selected->status : desc.feedback;
+    const bool hasMessage = !feedback.empty() || !selected->diagnostic.empty();
+    const float messageWidth =
+        hasMessage ? std::min(Scaled(context, 400.0F), rect.width * 0.42F) : 0.0F;
+    const float dividerX = rect.x + rect.width - messageWidth;
+    const float iconSize = Scaled(context, 18.0F);
+    DUCT_TRY(Icon(context, selected->icon,
+                  {rect.x + inset, rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
+                  desc.style.textSecondary));
+    const float textX = rect.x + inset + iconSize + Scaled(context, 10.0F);
+    const float textWidth = std::max(0.0F, dividerX - inset - textX);
+    const float top = rect.y + Scaled(context, 6.0F);
+    // The asset identity and operation receipt remain separate, even when either is long.
+    std::string title{selected->label};
+    if (!selected->type.empty()) {
+        title += "  ·  ";
+        title += selected->type;
+    }
+    DUCT_TRY(line({textX, top, textWidth, lineHeight}, desc.fonts.body, title, desc.style.text,
+                  kFontBody));
+    DUCT_TRY(line({textX, top + lineHeight, textWidth, lineHeight}, desc.fonts.annotation,
+                  selected->sourcePath, desc.style.textSecondary, kFontAnnotation,
+                  dgui::TextElideMode::Middle));
+    if (hasMessage) {
+        DUCT_TRY(VerticalLine(context, dividerX, rect.y + Scaled(context, 10.0F),
+                              rect.y + rect.height - Scaled(context, 10.0F), desc.style.border));
+        const float width = std::max(0.0F, messageWidth - inset * 2.0F);
+        const float messageY = selected->diagnostic.empty() ? rect.y : top;
+        const float messageHeight = selected->diagnostic.empty() ? rect.height : lineHeight;
+        DUCT_TRY(line({dividerX + inset, messageY, width, messageHeight}, desc.fonts.body, feedback,
+                      desc.style.textSecondary, kFontBody));
+        DUCT_TRY(line({dividerX + inset, top + lineHeight, width, lineHeight},
+                      desc.fonts.annotation, selected->diagnostic, desc.style.textSecondary,
+                      kFontAnnotation));
+    }
+    return clip.End();
+}
+
 } // namespace
 
 auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
@@ -1973,31 +2032,15 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     context.contentFolders = contentFolders;
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const auto* selected = FindAsset(desc.model, desc.model.selectedAssetId);
-    std::string details;
-    if (selected != nullptr) {
-        details = std::string(selected->sourcePath);
-        if (!selected->diagnostic.empty()) {
-            details += " · " + std::string(selected->diagnostic);
-        }
-    }
-    const float footerHeight =
-        (!desc.feedback.empty() || !details.empty()) ? Scaled(context, 36.0F) : 0.0F;
+    const float requestedFooterHeight =
+        selected != nullptr ? 44.0F : (!desc.feedback.empty() ? 28.0F : 0.0F);
+    const float footerHeight = std::min(Scaled(context, requestedFooterHeight),
+                                        std::max(0.0F, surface.height - toolbar.height));
     const Rect body{surface.x, toolbar.y + toolbar.height, surface.width,
                     std::max(0.0F, surface.height - toolbar.height - footerHeight)};
     if (footerHeight > 0.0F) {
         const Rect footer{surface.x, body.y + body.height, surface.width, footerHeight};
-        DUCT_TRY_ASSIGN(auto footerClip,
-                        context.canvas.BeginClipScope({.min = Min(footer), .max = Max(footer)}));
-        DUCT_TRY(
-            Text(context, desc.fonts.annotation,
-                 {.x = footer.x + Scaled(context, 8.0F), .y = footer.y + Scaled(context, 3.0F)},
-                 desc.feedback.empty() && selected != nullptr ? selected->status : desc.feedback,
-                 desc.style.textSecondary, kFontAnnotation));
-        DUCT_TRY(
-            Text(context, desc.fonts.annotation,
-                 {.x = footer.x + Scaled(context, 8.0F), .y = footer.y + Scaled(context, 18.0F)},
-                 details, desc.style.textMuted, kFontAnnotation));
-        DUCT_TRY(footerClip.End());
+        DUCT_TRY(DrawFooter(context, footer, selected));
     }
     DUCT_TRY(DrawToolbar(context, toolbar));
     DUCT_TRY_ASSIGN(auto split,
@@ -2017,7 +2060,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY(DrawFolderContextMenu(context));
     DUCT_TRY(DrawAssetContextMenu(context));
     DUCT_TRY(DrawContentContextMenu(context));
-    if (desc.uiState.sourcesOpen) {
+    if (desc.uiState.sourcesOpen && body.height > 0.0F) {
         const float dividerX = body.x + split.sourcesWidth;
         const Rect splitter{dividerX - Scaled(context, 3.0F), body.y, Scaled(context, 6.0F),
                             body.height};

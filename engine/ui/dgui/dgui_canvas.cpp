@@ -390,8 +390,9 @@ auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view tex
     -> Result<Vec2> {
     DUCT_TRY(ValidateActive("DGUI canvas text measurement"));
     return ResolveFont(font, "DGUI canvas text measurement").Map([&](auto nativeFont) {
-        return ToDguiVec2(nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, text.data(),
-                                                    text.data() + text.size()));
+        const char* begin = text.empty() ? "" : text.data();
+        return ToDguiVec2(
+            nativeFont->CalcTextSizeA(font.sizePx, FLT_MAX, 0.0F, begin, begin + text.size()));
     });
 }
 
