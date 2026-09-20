@@ -1534,8 +1534,7 @@ struct ContentItem {
     DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, label.text, kFontBody));
     const Rect rect{content.x + margin, content.y + content.height - margin - height,
                     measured.x + padding * 2.0F, height};
-    DUCT_TRY_ASSIGN(auto clip,
-                    context.canvas.BeginClipScope({.min = Min(content), .max = Max(content)}));
+    DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
     // Blend over the already drawn items; the overlay does not reserve space or take input.
     DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.popup, 176), Scaled(context, 6.0F)));
     DUCT_TRY(Text(context, desc.fonts.body,

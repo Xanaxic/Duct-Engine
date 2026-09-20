@@ -1996,6 +1996,12 @@ error-policy 和 diff check 通过。
 已实际启动核对主窗（`interactive/editor-maintainability-review.log`）。本轮未改渲染/退休合同，
 没有据此追加或宣称 GPU 全矩阵、Linux、hosted、完整人工验收完成。
 
+提交 `a0c480a5` 后自查补正一处裁切边界：移除嵌套裁切时保留浮层自身的矩形，防止多行诊断
+越出固定高度底色；继续复用已测量的尺寸。surface 重建通过（`20260921-035238-with_msvc_env.out.log`），
+Browser 53/53（`20260921-035309-with_msvc_env.out.log`），格式、UI architecture 和 diff check 通过。
+用户退出 Editor 后，最终程序重链通过（`20260921-035440-with_msvc_env.out.log`）；未重新启动或
+恢复桌面接管，边角结论仍以上述实际复现为准。
+
 前轮历史证据保留：构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
 反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
 加上述后端 59、DGUI 138 与 region 1，共 250 项相关检查通过。clang-format 22.1.4、UI architecture、
