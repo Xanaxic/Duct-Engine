@@ -1925,7 +1925,23 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 
 状态以本节及上方本轮执行记录为准；旧批次的测试数字保留历史含义，不自动成为当前 diff 的证据。
 
-**A. 合并人工签收，仍待用户**
+**A. 真机交互与视觉签收**
+
+2026-09-21 按用户授权，由 agent 使用 Computer Use 操作正式 Editor，单独记录可观测交互，不代签用户的视觉与手感裁决。受测基点 `7c614016`，先增量重建 `duct_editor`；Windows 10 Pro 19045、RTX 2060、Vulkan validation、100% 应用缩放。只使用 `build/verification/r15-r17/interactive/My Project` 临时项目，未打开或修改原有 `DuctTest2`。原始截图与 `editor-run.log` 位于同一忽略目录。
+
+| 本次实测 | 结果与边界 |
+|---|---|
+| PM → Workspace | 原生目录选择器打开、Esc 取消、New Project 创建 Empty Project、切入正式 Workspace 成功。 |
+| Browser 文件夹 | Add → New Folder 自动揭示并选中；内容网格内 Enter 提交、F2 进入、编辑后 Esc 取消、右键 Rename；树与内容区镜像草稿。重名 `Scenes` 与非法名 `bad/name` 被拒绝，继续编辑与取消可用，原目录保留。复验时来源树 F2 → `AcceptanceFolder` → Enter 成功并揭示新目录。 |
+| Browser 资产 | 原生 Import 成功导入隔离的最小 glTF；列表 F2 改为 `RenamedTriangle` 后 `.gltf` 与 `.ductmeta` 同步保留；菜单 Delete → 产品确认 → Trash → Restore → 产品确认后回到原目录并选中。Trash 内仅有 Restore，Add/Import 禁用。 |
+| 导航与呈现 | 内容区网格/列表切换、双击进入 Scenes、Trash 与源目录间跳转可用。从 Content 搜索 `Renamed` 命中 Scenes 子目录资产；网格 F2 输入 `RenamedTriangleCase.GLTF` 后落盘为 `RenamedTriangleCase.gltf`，未重复扩展名；资产仍选中时把焦点移到搜索框，F2 不启动改名。滚动、点走与全部焦点组合未穷举。 |
+| Unicode | `Acceptance测试` 正确写入文件系统，原生对话框可读；产品 UI 显示 `Acceptance??`。现行 `imgui-backend.md` 明确默认 Latin coverage、lab 中文子集不等于产品 fallback，故保留产品中文显示缺口；Unicode 注入不算 IME 组合证明。 |
+| 主窗最小化/恢复/退出 | Sky 点击最小化，OS `IsIconic` 确认为 true，进程仍响应；恢复后 Browser 状态保留。正常关闭退出码 0；日志报告 GPU healthy、live/retiring allocations、staging、tickets、descriptors 均归零。未由此推断浮窗节奏、忙循环或系统关机行为。 |
+| 150% 应用缩放 | 发现顶部 `Main.ductscene` 与 Help 标签重叠。局部修正按实际菜单文字与 Project 区之间的空间限制标题位置并裁剪，保留有空间时的窗口居中；删除固定 360 宽的重叠区域，不增加 helper/owner。遵守控件目录 Command Menu 的现有字号、间距与 Window 芯片合同。重建后相同 1591×1020 窗口内 150% 标题不重叠，恢复 100% 后仍居中；截图 `title-fixed-150.png` / `title-fixed-100.png`。应用缩放不是跨显示器 DPI 证明。 |
+| 原生对话框关闭 | 工具条 Import 打开后，Alt+F4 关闭原生对话框，产品反馈 `Asset import cancelled.`；主窗继续可操作。没有据此宣称验证了 pending 时强制关闭主窗的生命周期。 |
+| Computer Use 限制 | Sky 截图在本机返回 `SetIsBorderRequired … 0x80004002`；使用只读截图观察，输入仍走 Sky。附属原生对话框点击校验失败后改用可观察的键盘操作完成。正式拖出要求在主窗外释放；Sky 拒绝窗外终点 `point (1680, 180) is outside window bounds …1591×1011`，因此拖出释放及依赖浮窗的交互保持未完成，不算产品失败。 |
+
+此次补修验证：`duct_editor`、`duct_test_editor_app_services` 增量构建通过（`build/watchdog-logs/20260921-020201-with_msvc_env.out.log`）；经仓库 CTest runtime wrapper 执行 ProductLayout / MainMenu / ViewportController 10/10（`20260921-020511-with_msvc_env.out.log`），没有把直接运行 exe 的缺 DLL 或空过滤结果计为通过。clang-format 22.1.4、UI architecture、error-policy、diff check 通过。重建产物 SHA-256 为 `630C98CA2AC66B896BD210743A8239045FE9F1CE03B866C99B40308EE2B2FF35`；`editor-fixed.log` 无 Error/Critical/VUID，正常退出时 GPU 收尾计数归零。两次会话均已正常关闭；用户 editor settings 与 recent-project index 已恢复为测试前备份并核对 hash。只做本次局部修复的相关补验，不重述先前全量矩阵为新一轮通过。
 
 | 登记项 | 一次真机验收中的动作与判断 |
 |---|---|

@@ -98,7 +98,6 @@ struct ProductChromeGeometry {
     float primaryContentX = 0.0F;
     dgui::Rect brand{};
     dgui::Rect menus{};
-    dgui::Rect document{};
     dgui::Rect project{};
     dgui::Rect minimize{};
     dgui::Rect maximize{};
@@ -284,8 +283,6 @@ struct PendingProductFrame {
     const float maximizeX = closeX - buttonWidth;
     const float minimizeX = maximizeX - buttonWidth;
     const float projectX = minimizeX - 168.0F * uiScale;
-    const float documentWidth = 360.0F * uiScale;
-    const float documentX = origin.x + (width - documentWidth) * 0.5F;
     return {
         .origin = origin,
         .primaryDividerX = primaryDividerX,
@@ -293,7 +290,6 @@ struct PendingProductFrame {
         .brand = {.min = origin, .max = {primaryDividerX, bottom}},
         .menus = {.min = {primaryDividerX, origin.y},
                   .max = {primaryDividerX + 324.0F * uiScale, bottom}},
-        .document = {.min = {documentX, origin.y}, .max = {documentX + documentWidth, bottom}},
         .project = {.min = {projectX, origin.y + 6.0F * uiScale},
                     .max = {projectX + 160.0F * uiScale, origin.y + 38.0F * uiScale}},
         .minimize = {.min = {minimizeX, origin.y}, .max = {maximizeX, bottom}},
@@ -480,8 +476,25 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
                                   0.0F));
         }
     }
-    DUCT_TRY(DrawCenteredText(canvas, typography.chromeTitle, geometry.document, documentLabel,
-                              palette.textSecondary));
+    const float documentLeft = menuLabels.back().second.max.x + 8.0F * uiScale;
+    const float documentRight = geometry.project.min.x - 8.0F * uiScale;
+    if (documentRight > documentLeft) {
+        const auto& font = typography.chromeTitle;
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, documentLabel));
+        const float centeredX = (geometry.origin.x + geometry.close.max.x - size.x) * 0.5F;
+        // Keep the window-centered title within the space left by the measured menu and project.
+        const float x =
+            std::clamp(centeredX, documentLeft, std::max(documentLeft, documentRight - size.x));
+        DUCT_TRY_ASSIGN(auto clip,
+                        canvas.BeginClipScope({.min = {documentLeft, geometry.origin.y},
+                                               .max = {documentRight, geometry.close.max.y},
+                                               .intersect = true}));
+        DUCT_TRY(canvas.AddText(
+            font, font.sizePx,
+            {.x = x, .y = (geometry.origin.y + geometry.close.max.y - size.y) * 0.5F},
+            palette.textSecondary, documentLabel));
+        DUCT_TRY(clip.End());
+    }
     DUCT_TRY(canvas.AddIcon(
         ui_theme::EditorIconRole::EditorProject,
         {geometry.project.min.x + 9.0F * uiScale, geometry.project.min.y + 8.0F * uiScale},
