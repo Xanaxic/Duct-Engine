@@ -1925,58 +1925,39 @@ struct ContentItem {
     -> Result<void> {
     const auto& desc = context.desc;
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
-    DUCT_TRY(Fill(context, rect, desc.style.toolbar));
-    DUCT_TRY(HorizontalLine(context, rect.x, rect.x + rect.width, rect.y, desc.style.border));
+    DUCT_TRY(Fill(context, rect, desc.style.canvas));
+    DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.toolbar, 96)));
     const float inset = Scaled(context, 12.0F);
-    const float lineHeight = Scaled(context, 16.0F);
-    auto line = [&](const Rect& bounds, const ui_theme::FontBinding& font, std::string_view text,
-                    dgui::Color color, float size,
+    auto line = [&](const Rect& bounds, std::string_view text, dgui::Color color,
                     dgui::TextElideMode mode = dgui::TextElideMode::End) -> Result<void> {
-        DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(font, text, bounds.width, mode));
-        return TextVerticalCenter(context, font, bounds, label.text, color, 0.0F, size);
+        DUCT_TRY_ASSIGN(auto label,
+                        context.canvas.ElideText(desc.fonts.body, text, bounds.width, mode));
+        return TextVerticalCenter(context, desc.fonts.body, bounds, label.text, color, 0.0F,
+                                  kFontBody);
     };
+    const Rect content{rect.x + inset, rect.y, std::max(0.0F, rect.width - inset * 2.0F),
+                       rect.height};
     if (selected == nullptr) {
-        DUCT_TRY(
-            line({rect.x + inset, rect.y, std::max(0.0F, rect.width - inset * 2.0F), rect.height},
-                 desc.fonts.body, desc.feedback, desc.style.textSecondary, kFontBody));
+        DUCT_TRY(line(content, desc.feedback, desc.style.textSecondary));
         return clip.End();
     }
 
-    const std::string_view feedback = desc.feedback.empty() ? selected->status : desc.feedback;
-    const bool hasMessage = !feedback.empty() || !selected->diagnostic.empty();
-    const float messageWidth =
-        hasMessage ? std::min(Scaled(context, 400.0F), rect.width * 0.42F) : 0.0F;
-    const float dividerX = rect.x + rect.width - messageWidth;
-    const float iconSize = Scaled(context, 18.0F);
-    DUCT_TRY(Icon(context, selected->icon,
-                  {rect.x + inset, rect.y + (rect.height - iconSize) * 0.5F, iconSize, iconSize},
-                  desc.style.textSecondary));
-    const float textX = rect.x + inset + iconSize + Scaled(context, 10.0F);
-    const float textWidth = std::max(0.0F, dividerX - inset - textX);
-    const float top = rect.y + Scaled(context, 6.0F);
-    // The asset identity and operation receipt remain separate, even when either is long.
-    std::string title{selected->label};
-    if (!selected->type.empty()) {
-        title += "  ·  ";
-        title += selected->type;
+    std::string message{desc.feedback.empty() ? selected->status : desc.feedback};
+    if (!selected->diagnostic.empty()) {
+        if (!message.empty())
+            message += " · ";
+        message += selected->diagnostic;
     }
-    DUCT_TRY(line({textX, top, textWidth, lineHeight}, desc.fonts.body, title, desc.style.text,
-                  kFontBody));
-    DUCT_TRY(line({textX, top + lineHeight, textWidth, lineHeight}, desc.fonts.annotation,
-                  selected->sourcePath, desc.style.textSecondary, kFontAnnotation,
-                  dgui::TextElideMode::Middle));
-    if (hasMessage) {
-        DUCT_TRY(VerticalLine(context, dividerX, rect.y + Scaled(context, 10.0F),
-                              rect.y + rect.height - Scaled(context, 10.0F), desc.style.border));
-        const float width = std::max(0.0F, messageWidth - inset * 2.0F);
-        const float messageY = selected->diagnostic.empty() ? rect.y : top;
-        const float messageHeight = selected->diagnostic.empty() ? rect.height : lineHeight;
-        DUCT_TRY(line({dividerX + inset, messageY, width, messageHeight}, desc.fonts.body, feedback,
-                      desc.style.textSecondary, kFontBody));
-        DUCT_TRY(line({dividerX + inset, top + lineHeight, width, lineHeight},
-                      desc.fonts.annotation, selected->diagnostic, desc.style.textSecondary,
-                      kFontAnnotation));
+    Rect pathRect = content;
+    if (!message.empty()) {
+        DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, message, kFontBody));
+        const float width = std::min(measured.x, content.width * 0.5F);
+        const float x = content.x + content.width - width;
+        pathRect.width = std::max(0.0F, x - inset - pathRect.x);
+        DUCT_TRY(line({x, content.y, width, content.height}, message, desc.style.textSecondary));
     }
+    DUCT_TRY(line(pathRect, selected->sourcePath.empty() ? selected->label : selected->sourcePath,
+                  desc.style.textMuted, dgui::TextElideMode::Middle));
     return clip.End();
 }
 
@@ -2033,7 +2014,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const auto* selected = FindAsset(desc.model, desc.model.selectedAssetId);
     const float requestedFooterHeight =
-        selected != nullptr ? 44.0F : (!desc.feedback.empty() ? 28.0F : 0.0F);
+        selected != nullptr || !desc.feedback.empty() ? 28.0F : 0.0F;
     const float footerHeight = std::min(Scaled(context, requestedFooterHeight),
                                         std::max(0.0F, surface.height - toolbar.height));
     const Rect body{surface.x, toolbar.y + toolbar.height, surface.width,
