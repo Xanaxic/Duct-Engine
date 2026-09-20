@@ -1733,8 +1733,9 @@ auto ImGuiViewportOwner::ApplySampledPointerState(
             hoveredViewportId = record->viewport->ID;
         }
     }
-    if (position)
-        ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
+    // Capture routes events to their source window even after the pointer has left it.
+    // Ordered coordinates may wait, but the physical hover must still replace that source ID.
+    ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
     return input.UpdateMouseCursor(*cursorWindow);
 }
 

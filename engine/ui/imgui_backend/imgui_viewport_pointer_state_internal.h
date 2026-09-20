@@ -26,7 +26,7 @@ struct ImGuiViewportPointerStateAccess final {
     [[nodiscard]] static auto
     ApplySampledPointerState(ImGuiViewportBackend& backend, ImGuiPlatformInput& input,
                              platform::Window& primaryWindow,
-                             platform::DesktopLogicalPosition position,
+                             std::optional<platform::DesktopLogicalPosition> position,
                              std::optional<platform::WindowId> hoveredWindow) -> Result<void>;
 };
 

@@ -101,8 +101,8 @@ auto detail::ImGuiViewportPointerStateAccess::HasPointerInput(const ImGuiViewpor
 
 auto detail::ImGuiViewportPointerStateAccess::ApplySampledPointerState(
     ImGuiViewportBackend& backend, ImGuiPlatformInput& input, platform::Window& primaryWindow,
-    platform::DesktopLogicalPosition position, std::optional<platform::WindowId> hoveredWindow)
-    -> Result<void> {
+    std::optional<platform::DesktopLogicalPosition> position,
+    std::optional<platform::WindowId> hoveredWindow) -> Result<void> {
     return backend.owner_->ApplySampledPointerState(input, primaryWindow, position, hoveredWindow);
 }
 

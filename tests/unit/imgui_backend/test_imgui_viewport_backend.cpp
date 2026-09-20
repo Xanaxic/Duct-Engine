@@ -1309,6 +1309,56 @@ TEST(ImGuiViewportBackend, SampledAuxiliaryPointerPositionAndWindowSelectAuxilia
     platformIo.Platform_DestroyWindow(&auxiliary);
 }
 
+TEST(ImGuiViewportBackend, PhysicalHoverUpdatesWithoutReplacingQueuedReleaseCoordinates) {
+    RequiredHarness harness;
+    auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
+    if (initialized.IsErr()) {
+        GTEST_SKIP() << "No display server: " << initialized.GetError().Message();
+    }
+    auto required = harness.InitializeViewports();
+    if (required.IsErr()) {
+        GTEST_SKIP() << "Window system lacks required multi-window capabilities: "
+                     << required.GetError().Message();
+    }
+
+    auto& platformIo = ImGui::GetPlatformIO();
+    ImGuiViewport auxiliary;
+    ConfigureAuxiliaryViewport(auxiliary, 0xEA02U);
+    platformIo.Platform_CreateWindow(&auxiliary);
+    ASSERT_NE(auxiliary.PlatformHandle, nullptr);
+    const auto* auxiliaryWindow = static_cast<const Window*>(auxiliary.PlatformHandle);
+    auto& io = ImGui::GetIO();
+    PrepareMouseSnapshotFrame(io);
+
+    for (const auto hoveredWindow :
+         {std::optional{auxiliaryWindow->Id()}, std::optional<duct::platform::WindowId>{}}) {
+        io.AddMouseButtonEvent(0, true);
+        ImGui::NewFrame();
+        ImGui::EndFrame();
+        ASSERT_TRUE(harness.viewports.UpdateAfterRender().IsOk());
+
+        duct::platform::Event release;
+        release.type = duct::platform::EventType::MouseButtonUp;
+        release.windowId = harness.window->Id();
+        release.data.mouseButton.button = 1;
+        release.data.mouseButton.position = {.desktop = {-77.0F, 1088.0F}, .hasDesktop = true};
+        ASSERT_TRUE(harness.viewports.ProcessEvent(release).IsOk());
+        ASSERT_TRUE(harness.input.ProcessEvent(release).IsOk());
+        ASSERT_TRUE(
+            ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+                harness.viewports, harness.input, *harness.window, std::nullopt, hoveredWindow)
+                .IsOk());
+        ImGui::NewFrame();
+        EXPECT_TRUE(ImGui::IsMouseReleased(0));
+        EXPECT_FLOAT_EQ(io.MousePos.x, -77.0F);
+        EXPECT_FLOAT_EQ(io.MousePos.y, 1088.0F);
+        EXPECT_EQ(io.MouseHoveredViewport, hoveredWindow ? auxiliary.ID : 0U);
+        ImGui::EndFrame();
+        ASSERT_TRUE(harness.viewports.UpdateAfterRender().IsOk());
+    }
+    platformIo.Platform_DestroyWindow(&auxiliary);
+}
+
 TEST(ImGuiViewportBackend, PhysicalPointerSnapshotOverridesCapturedAuxiliaryEventTarget) {
     RequiredHarness harness;
     auto initialized = harness.Initialize(PointerRoutingPolicy::CrossWindowDrag);
@@ -1663,6 +1713,24 @@ TEST_F(ImGuiBackendInputTest, BusyInputDoesNotDelayPointerOwnershipOrCursorMaint
     ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
     EXPECT_FALSE(ImGuiViewportPointerStateAccess::HasPointerInput(backend));
     ASSERT_TRUE(backend.CancelInput().IsOk());
+}
+
+TEST_F(ImGuiBackendInputTest, QueuedReleaseOutsideDoesNotReportItsCaptureSourceAsHovered) {
+    ASSERT_TRUE(window->Hide().IsOk());
+    const auto hover = platform->GetPointerFocusWindowId();
+    ASSERT_TRUE(hover.IsOk()) << hover.GetError().Message();
+    ASSERT_FALSE(hover.Unwrap().has_value());
+    ASSERT_TRUE(backend.ProcessEvent(Button(true)).IsOk());
+    ASSERT_TRUE(backend.ProcessEvent(Button(false)).IsOk());
+    Begin();
+    EXPECT_TRUE(ImGui::GetIO().MouseDown[0]);
+    Finish();
+    Begin();
+    EXPECT_TRUE(ImGui::IsMouseReleased(0));
+    EXPECT_EQ(ImGui::GetIO().MouseHoveredViewport, 0U);
+    EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.x, 120.0F);
+    EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.y, 130.0F);
+    Finish();
 }
 
 TEST_F(ImGuiBackendInputTest, OrdinaryClicksHaveNoUnconditionalIdleFrames) {

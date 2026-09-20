@@ -1939,9 +1939,11 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | 主窗最小化/恢复/退出 | Sky 点击最小化，OS `IsIconic` 确认为 true，进程仍响应；恢复后 Browser 状态保留。正常关闭退出码 0；日志报告 GPU healthy、live/retiring allocations、staging、tickets、descriptors 均归零。未由此推断浮窗节奏、忙循环或系统关机行为。 |
 | 150% 应用缩放 | 发现顶部 `Main.ductscene` 与 Help 标签重叠。局部修正按实际菜单文字与 Project 区之间的空间限制标题位置并裁剪，保留有空间时的窗口居中；删除固定 360 宽的重叠区域，不增加 helper/owner。遵守控件目录 Command Menu 的现有字号、间距与 Window 芯片合同。重建后相同 1591×1020 窗口内 150% 标题不重叠，恢复 100% 后仍居中；截图 `title-fixed-150.png` / `title-fixed-100.png`。应用缩放不是跨显示器 DPI 证明。 |
 | 原生对话框关闭 | 工具条 Import 打开后，Alt+F4 关闭原生对话框，产品反馈 `Asset import cancelled.`；主窗继续可操作。没有据此宣称验证了 pending 时强制关闭主窗的生命周期。 |
-| Computer Use 限制 | Sky 截图在本机返回 `SetIsBorderRequired … 0x80004002`；使用只读截图观察，输入仍走 Sky。附属原生对话框点击校验失败后改用可观察的键盘操作完成。正式拖出要求在主窗外释放；Sky 拒绝窗外终点 `point (1680, 180) is outside window bounds …1591×1011`，因此拖出释放及依赖浮窗的交互保持未完成，不算产品失败。 |
+| Computer Use 限制 | Sky 截图在本机返回 `SetIsBorderRequired … 0x80004002`；使用只读截图观察，输入仍走 Sky。附属原生对话框点击校验失败后改用可观察的键盘操作完成。正式拖出要求在主窗外释放；Sky 拒绝窗外终点 `point (1680, 180) is outside window bounds …1591×1011`，因此 agent 未完成拖出释放及依赖浮窗的交互。随后用户亲测 `afc016e4` 确认无法拖出浮窗，现记为实际产品失败，不能继续只记工具限制。 |
 
 此次补修验证：`duct_editor`、`duct_test_editor_app_services` 增量构建通过（`build/watchdog-logs/20260921-020201-with_msvc_env.out.log`）；经仓库 CTest runtime wrapper 执行 ProductLayout / MainMenu / ViewportController 10/10（`20260921-020511-with_msvc_env.out.log`），没有把直接运行 exe 的缺 DLL 或空过滤结果计为通过。clang-format 22.1.4、UI architecture、error-policy、diff check 通过。重建产物 SHA-256 为 `630C98CA2AC66B896BD210743A8239045FE9F1CE03B866C99B40308EE2B2FF35`；`editor-fixed.log` 无 Error/Critical/VUID，正常退出时 GPU 收尾计数归零。两次会话均已正常关闭；用户 editor settings 与 recent-project index 已恢复为测试前备份并核对 hash。只做本次局部修复的相关补验，不重述先前全量矩阵为新一轮通过。
+
+用户浮窗失败的后续修正：捕获事件把来源主窗写成 hovered viewport，而有序输入批次跳过实时坐标时也错误跳过了物理悬停身份。现由既有 backend 逐帧发布真实悬停身份，保留排队坐标；不在 Workspace 增加判断副本或 owner。新增完整 backend 用例在修复前确认窗外释放仍得到主窗 ID（`20260921-022108-with_msvc_env.out.log`）；同次另一用例因夹具漏调用 `UpdateAfterRender` 断言中止，补正后重跑，不作为产品失败证据。修复后 backend/input 58/58、Workspace 161/161（`20260921-022309-with_msvc_env.out.log` / `20260921-022332-with_msvc_env.out.log`），覆盖捕获源与实际悬停窗口不同、窗外释放、原坐标保留及既有拖拽提交/取消。四个相关目标增量构建、clang-format、UI architecture、error-policy 与 diff check 通过；新 Editor SHA-256 为 `5B9B370A0BDA3297A486B1D31F43CA1FD2DD430BAFB1E4DF4D9FCF9101BAC099`。用户真实拖出释放的修复后复验仍待完成；其余浮窗/DPI 人工矩阵没有因此标为通过。
 
 | 登记项 | 一次真机验收中的动作与判断 |
 |---|---|
