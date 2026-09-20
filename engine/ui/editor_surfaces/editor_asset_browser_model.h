@@ -51,6 +51,13 @@ enum class PreviewKind : std::uint8_t {
     Generic,
 };
 
+/// Presentation that started a rename; the native text field follows it while the other
+/// presentation mirrors the draft.
+enum class RenamePresentation : std::uint8_t {
+    Sources,
+    Content,
+};
+
 struct FolderModel {
     std::string_view stableId{};
     std::string_view label{};
@@ -93,6 +100,7 @@ struct Model {
     std::string_view editingItemId{};
     std::string_view editingItemName{};
     bool editingItemFocus = false;
+    RenamePresentation editingItemPresentation = RenamePresentation::Content;
     std::string_view search{};
     ViewMode viewMode = ViewMode::Grid;
     Filter filter = Filter::All;
@@ -140,6 +148,12 @@ struct SplitLayout {
 [[nodiscard]] auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>;
+
+/// The rename editor starts in the presentation that owns the edit. If that presentation is not
+/// showing the item this frame, the other presentation takes the editor instead of leaving a
+/// draft nobody can type into.
+[[nodiscard]] auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,
+                                          bool itemVisibleInOtherPresentation) noexcept -> bool;
 
 [[nodiscard]] auto ComputeContentLayout(float availableWidth, float availableHeight,
                                         std::size_t itemCount, ViewMode viewMode,

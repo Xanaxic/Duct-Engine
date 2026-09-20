@@ -235,6 +235,7 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     return takeComposition({
                         .kind = AssetBrowserCompositionKind::BeginRename,
                         .action = asset_browser::Action::Rename,
+                        .presentation = typed.presentation,
                         .stableId = typed.stableId,
                     });
                 } else if constexpr (std::is_same_v<T, asset_browser::SetRenameDraftIntent>) {

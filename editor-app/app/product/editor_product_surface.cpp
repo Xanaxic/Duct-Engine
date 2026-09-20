@@ -1327,6 +1327,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                 browserModel.editingItemId = impl_->nameEdit->itemId;
                 browserModel.editingItemName = impl_->nameEdit->draft;
                 browserModel.editingItemFocus = impl_->nameEdit->focusRequested;
+                browserModel.editingItemPresentation = impl_->nameEdit->presentation;
             }
             paneFrame.assetBrowser = AssetBrowserPaneFrame{
                 .availability = ready,
@@ -1688,6 +1689,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 std::optional<asset_browser::Action> pathAction;
                 std::optional<std::string> newFolderParent;
                 std::optional<std::string> beginRenameTarget;
+                std::optional<asset_browser::RenamePresentation> beginRenamePresentation;
                 std::optional<std::string> trashFolderId;
                 std::optional<std::string> renameDraft;
                 bool commitRename = false;
@@ -1699,6 +1701,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                         break;
                     case AssetBrowserCompositionKind::BeginRename:
                         beginRenameTarget = command.stableId;
+                        beginRenamePresentation = command.presentation;
                         break;
                     case AssetBrowserCompositionKind::SetRenameDraft:
                         renameDraft = command.name;
@@ -1761,6 +1764,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                         const bool folderTarget =
                             begun.edit->kind != AssetBrowserNameEditKind::Asset;
                         impl_->nameEdit = std::move(begun.edit);
+                        if (beginRenamePresentation)
+                            impl_->nameEdit->presentation = *beginRenamePresentation;
                         if (folderTarget) {
                             next.assetBrowser.selectedFolderId = impl_->nameEdit->itemId;
                             next.assetBrowser.selectedAssetId.clear();
@@ -2056,12 +2061,21 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
             intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
     } else if (action == "duct.action.edit.rename") {
         if (editable && capabilities.beginRename) {
-            intents.emplace_back(asset_browser::BeginRenameIntent{std::string(selected->stableId)});
+            const bool visibleInContent =
+                current != model.folders.end() &&
+                selected->parentIndex ==
+                    static_cast<std::size_t>(std::distance(model.folders.begin(), current));
+            intents.emplace_back(asset_browser::BeginRenameIntent{
+                .stableId = std::string(selected->stableId),
+                .presentation = visibleInContent ? asset_browser::RenamePresentation::Content
+                                                 : asset_browser::RenamePresentation::Sources});
         } else if (const auto asset = std::ranges::find(model.assets, model.selectedAssetId,
                                                         &asset_browser::AssetModel::stableId);
                    asset != model.assets.end() && asset->sourceAvailable && !asset->trashed &&
                    asset->parentStableId.empty() && capabilities.beginRename) {
-            intents.emplace_back(asset_browser::BeginRenameIntent{std::string(asset->stableId)});
+            intents.emplace_back(asset_browser::BeginRenameIntent{
+                .stableId = std::string(asset->stableId),
+                .presentation = asset_browser::RenamePresentation::Content});
         }
     } else if (action == "duct.action.folder.create") {
         if (current != model.folders.end() && current->contentFolder && capabilities.createFolder)

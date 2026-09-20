@@ -155,6 +155,7 @@ struct NewFolderIntent {
 
 struct BeginRenameIntent {
     std::string stableId;
+    RenamePresentation presentation = RenamePresentation::Content;
 };
 
 struct SetRenameDraftIntent {

@@ -265,6 +265,11 @@ auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>
     return Result<std::vector<std::size_t>>::Ok(std::move(projected));
 }
 
+auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,
+                            bool itemVisibleInOtherPresentation) noexcept -> bool {
+    return model.editingItemPresentation == presentation || !itemVisibleInOtherPresentation;
+}
+
 auto ComputeContentLayout(float availableWidth, float availableHeight, std::size_t itemCount,
                           ViewMode viewMode, ThumbnailSize thumbnailSize,
                           ui_runtime::LayoutScale uiScale) -> Result<ContentLayout> {

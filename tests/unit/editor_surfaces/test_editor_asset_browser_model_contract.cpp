@@ -109,6 +109,27 @@ TEST(EditorAssetBrowserModelContract, RejectsDuplicateStableAssetIds) {
     EXPECT_TRUE(asset_browser::ValidateModel(model).IsErr());
 }
 
+TEST(EditorAssetBrowserModelContract, RenameEditorFollowsItsOriginPresentation) {
+    asset_browser::Model model{};
+    model.editingItemPresentation = asset_browser::RenamePresentation::Content;
+
+    EXPECT_TRUE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Content, true));
+    EXPECT_FALSE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Sources, true));
+    EXPECT_TRUE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Sources, false));
+
+    model.editingItemPresentation = asset_browser::RenamePresentation::Sources;
+
+    EXPECT_TRUE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Sources, true));
+    EXPECT_FALSE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Content, true));
+    EXPECT_TRUE(asset_browser::RenameEditorStartsHere(
+        model, asset_browser::RenamePresentation::Content, false));
+}
+
 TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
     const auto projected = asset_browser::ProjectFolders(MakeModel());
 

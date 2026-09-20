@@ -32,6 +32,7 @@ struct AssetBrowserNameEdit {
     std::string previousName{};
     std::string draft{};
     AssetBrowserNameEditKind kind = AssetBrowserNameEditKind::Folder;
+    asset_browser::RenamePresentation presentation = asset_browser::RenamePresentation::Content;
     bool awaitingCatalog = false;
     bool focusRequested = false;
     std::uint64_t sessionEpoch = 0;
