@@ -150,6 +150,8 @@ struct SplitLayout {
 [[nodiscard]] auto AssetFolderNeedsReveal(std::string_view parentFolderId,
                                           std::string_view currentFolderId, bool idleQuery) noexcept
     -> bool;
+[[nodiscard]] auto AssetIsSelectable(bool trashed, std::string_view parentFolderId,
+                                     std::string_view currentFolderId) noexcept -> bool;
 [[nodiscard]] auto FindFolder(const Model& model, std::string_view stableId) noexcept
     -> const FolderModel*;
 [[nodiscard]] auto FindAsset(const Model& model, std::string_view stableId) noexcept

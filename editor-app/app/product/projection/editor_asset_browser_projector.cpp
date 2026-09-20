@@ -520,15 +520,17 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
                                      ErrorSubsystem::Editor);
         }
     }
-    if (!state.selectedAssetId.empty() &&
-        !std::ranges::any_of(catalog.Assets(), [&](const auto& asset) {
-            return asset.stableId == state.selectedAssetId &&
-                   asset_browser::FolderIsCurrentOrDescendant(asset.parentFolderId,
-                                                              state.currentFolderId);
-        })) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Asset Browser selection is outside the current folder",
-                                 ErrorSubsystem::Editor);
+    if (!state.selectedAssetId.empty()) {
+        const auto selected = std::ranges::find(catalog.Assets(), state.selectedAssetId,
+                                                &ProjectContentAsset::stableId);
+        if (selected == catalog.Assets().end() ||
+            !asset_browser::AssetIsSelectable(selected->trashed, selected->parentFolderId,
+                                              state.currentFolderId)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Asset Browser selection is not available in the current folder",
+                ErrorSubsystem::Editor);
+        }
     }
     if (!state.selectedFolderId.empty() && !hasFolder(state.selectedFolderId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -712,13 +714,8 @@ auto AssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept
 }
 auto AssetBrowserProjection::HasAsset(std::string_view stableId) const noexcept -> bool {
     const auto* asset = asset_browser::FindAsset(model_, stableId);
-    if (asset == nullptr) {
-        return false;
-    }
-    if (!asset->trashed) {
-        return true;
-    }
-    return asset_browser::FolderIsCurrentOrDescendant(asset->parentFolderId, currentFolderId_);
+    return asset != nullptr && asset_browser::AssetIsSelectable(
+                                   asset->trashed, asset->parentFolderId, currentFolderId_);
 }
 auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const -> Result<bool> {
     const auto folder =

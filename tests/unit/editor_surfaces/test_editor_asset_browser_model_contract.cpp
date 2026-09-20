@@ -437,6 +437,9 @@ TEST(EditorAssetBrowserModelContract, FolderIdPrefixDecidesRevealAndContentMembe
     EXPECT_TRUE(asset_browser::AssetFolderNeedsReveal("content:/Scenes", "content:/", true));
     EXPECT_FALSE(asset_browser::AssetFolderNeedsReveal("content:/Scenes", "content:/", false));
     EXPECT_FALSE(asset_browser::AssetFolderNeedsReveal("content:/", "content:/", true));
+    EXPECT_TRUE(asset_browser::AssetIsSelectable(false, "content:/Scenes", "trash:/"));
+    EXPECT_FALSE(asset_browser::AssetIsSelectable(true, "trash:/", "content:/"));
+    EXPECT_TRUE(asset_browser::AssetIsSelectable(true, "trash:/", "trash:/"));
 }
 
 TEST(EditorAssetBrowserModelContract, RenamePresentationFollowsContentVisibility) {

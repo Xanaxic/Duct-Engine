@@ -294,6 +294,8 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     EXPECT_FALSE(live.Unwrap().HasAsset(oldHelmet->stableId));
 
     scenes.selectedAssetId = std::string(oldHelmet->stableId);
+    auto rejected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    EXPECT_TRUE(rejected.IsErr());
     ReconcileAssetBrowserState(catalog.Unwrap(), scenes);
     EXPECT_EQ(scenes.currentFolderId, "content:/Scenes");
     EXPECT_TRUE(scenes.selectedAssetId.empty());
@@ -630,6 +632,29 @@ TEST(EditorAssetBrowserProjector, TrashViewWithoutSelectionCannotBeginRename) {
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     EXPECT_FALSE(projected.Unwrap().Capabilities().beginRename);
     EXPECT_FALSE(projected.Unwrap().Capabilities().createFolder);
+}
+
+TEST(EditorAssetBrowserProjector, TrashViewCanBeginRenameOnASelectedLiveAsset) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
+    trash.historyIndex = 1;
+    auto idle = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
+    const auto helmet = std::ranges::find(idle.Unwrap().Model().assets, "DamagedHelmet",
+                                          &asset_browser::AssetModel::label);
+    ASSERT_NE(helmet, idle.Unwrap().Model().assets.end());
+    EXPECT_TRUE(helmet->sourceAvailable);
+    EXPECT_FALSE(helmet->trashed);
+    EXPECT_TRUE(idle.Unwrap().HasAsset(helmet->stableId));
+
+    trash.selectedAssetId = std::string(helmet->stableId);
+    auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    EXPECT_EQ(selected.Unwrap().Model().currentFolderId, kProjectTrashRootId);
+    EXPECT_TRUE(selected.Unwrap().Capabilities().beginRename);
 }
 
 TEST(EditorAssetBrowserProjector, ReconcileClearsContentScrollWhenFolderSnaps) {

@@ -227,6 +227,11 @@ auto AssetFolderNeedsReveal(std::string_view parentFolderId, std::string_view cu
     return idleQuery || !FolderIsCurrentOrDescendant(parentFolderId, currentFolderId);
 }
 
+auto AssetIsSelectable(bool trashed, std::string_view parentFolderId,
+                       std::string_view currentFolderId) noexcept -> bool {
+    return !trashed || FolderIsCurrentOrDescendant(parentFolderId, currentFolderId);
+}
+
 auto FindFolder(const Model& model, std::string_view stableId) noexcept -> const FolderModel* {
     if (stableId.empty()) {
         return nullptr;
