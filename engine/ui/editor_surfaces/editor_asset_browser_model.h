@@ -90,14 +90,11 @@ struct AssetModel {
     PreviewKind preview = PreviewKind::Mesh;
 };
 
-// The caller owns all business state and borrowed strings. Assets are the candidates supplied by
-// the active folder owner; this model only projects editor presentation state over that span.
+// The caller owns all business state and borrowed strings. `assets` is the catalog copy for this
+// frame; content and source-tree rows are queries over that span.
 struct Model {
     std::span<const FolderModel> folders{};
     std::span<const AssetModel> assets{};
-    /// Every content asset, for the source tree hierarchy. `assets` stays the content-area
-    /// candidates of the active folder owner.
-    std::span<const AssetModel> treeAssets{};
     std::string_view currentFolderId{};
     std::string_view selectedAssetId{};
     std::string_view selectedFolderId{};
@@ -148,6 +145,28 @@ struct SplitLayout {
     float contentWidth = 0.0F;
 };
 
+[[nodiscard]] auto FolderIsCurrentOrDescendant(std::string_view folderId,
+                                               std::string_view currentFolderId) noexcept -> bool;
+[[nodiscard]] auto AssetFolderNeedsReveal(std::string_view parentFolderId,
+                                          std::string_view currentFolderId, bool idleQuery) noexcept
+    -> bool;
+[[nodiscard]] auto FindFolder(const Model& model, std::string_view stableId) noexcept
+    -> const FolderModel*;
+[[nodiscard]] auto FindAsset(const Model& model, std::string_view stableId) noexcept
+    -> const AssetModel*;
+[[nodiscard]] auto AssetVisibleInContent(const Model& model, const AssetModel& asset) noexcept
+    -> bool;
+[[nodiscard]] auto FolderShowsLocationChrome(const Model& model, std::string_view folderId) noexcept
+    -> bool;
+[[nodiscard]] auto FolderShowsSelectionChrome(const Model& model,
+                                              std::string_view folderId) noexcept -> bool;
+[[nodiscard]] auto RenamePresentationForAsset(const Model& model, std::string_view stableId)
+    -> RenamePresentation;
+[[nodiscard]] auto RenamePresentationForFolder(const Model& model, std::string_view stableId)
+    -> RenamePresentation;
+[[nodiscard]] auto AssetAllowsInlineRename(const AssetModel& asset) noexcept -> bool;
+[[nodiscard]] auto BeginRenameEnabled(const Model& model) noexcept -> bool;
+
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool;
 [[nodiscard]] auto AssetMatchesQuery(const AssetModel& asset, Filter filter,
@@ -157,6 +176,8 @@ struct SplitLayout {
 [[nodiscard]] auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     -> std::vector<std::size_t>;
+[[nodiscard]] auto ProjectChildAssets(const Model& model, std::string_view parentStableId,
+                                      bool skipTrashed = false) -> std::vector<std::size_t>;
 
 /// The rename editor starts in the presentation that owns the edit. If that presentation is not
 /// showing the item this frame, the other presentation takes the editor instead of leaving a

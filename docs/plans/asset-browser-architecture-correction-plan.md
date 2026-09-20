@@ -62,7 +62,7 @@ Cheap 事实只使用已有 `ProjectAssetRecord`：
 - Reimport / Rename / Move：登记行 `Valid` + `Present` + 有 source `AssetId`
 - Trash：同上，且非 Trash 中
 - Restore：`Trashed`
-- NewMaterial / NewPrefab：继续关
+- NewMaterial / NewPrefab：已从 Action 与 Capabilities 删除（产品功能未实现，不再保留撒谎开关）
 
 不要把 `ValidateProjectAssetRemoval` 提前到开菜单。被 Scene 引用的资产可以仍显示 Trash，确认后失败并给出原因。
 

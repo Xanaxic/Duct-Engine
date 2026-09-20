@@ -177,22 +177,13 @@ struct ClassifiedAsset {
     return {};
 }
 
-} // namespace
-
-auto FolderIsCurrentOrDescendant(std::string_view folderId, std::string_view currentFolderId)
-    -> bool {
-    if (folderId == currentFolderId) {
-        return true;
-    }
-    const auto prefix = currentFolderId.ends_with('/') ? std::string(currentFolderId)
-                                                       : std::string(currentFolderId) + "/";
-    return folderId.starts_with(prefix);
-}
-
-namespace {
-
 [[nodiscard]] auto IsFiniteNonNegative(float value) noexcept -> bool {
     return std::isfinite(value) && value >= 0.0F;
+}
+
+void CloseTransientChrome(AssetBrowserProductState& state) {
+    state.surface.openMenu = asset_browser::Menu::None;
+    state.surface.contextMenu = {};
 }
 
 } // namespace
@@ -428,6 +419,8 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
 
 void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
                                 AssetBrowserProductState& state) {
+    const auto previousFolderId = state.currentFolderId;
+    const auto previousSelectedAssetId = state.selectedAssetId;
     const auto hasFolder = [&](const std::string& id) {
         return std::ranges::any_of(catalog.Folders(),
                                    [&](const auto& folder) { return folder.stableId == id; });
@@ -445,11 +438,10 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
         state.selectedAssetId.clear();
     } else if (selected->trashed && state.currentFolderId != kProjectTrashRootId) {
         state.selectedAssetId.clear();
-    } else if (selected->parentFolderId != state.currentFolderId) {
-        const bool idle = state.filter == asset_browser::Filter::All && state.search.empty();
-        if (idle || !FolderIsCurrentOrDescendant(selected->parentFolderId, state.currentFolderId)) {
-            state.currentFolderId = selected->parentFolderId;
-        }
+    } else if (asset_browser::AssetFolderNeedsReveal(
+                   selected->parentFolderId, state.currentFolderId,
+                   state.filter == asset_browser::Filter::All && state.search.empty())) {
+        state.currentFolderId = selected->parentFolderId;
     }
     if (!state.selectedFolderId.empty() && !hasFolder(state.selectedFolderId)) {
         state.selectedFolderId.clear();
@@ -482,9 +474,12 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
             return asset.stableId == id && asset.childCount > 0;
         });
     });
-    state.surface.contentScroll = 0.0F;
-    state.surface.sourceScroll = 0.0F;
-    state.surface.openMenu = asset_browser::Menu::None;
+    if (state.currentFolderId != previousFolderId) {
+        state.surface.contentScroll = 0.0F;
+        CloseTransientChrome(state);
+    } else if (state.selectedAssetId != previousSelectedAssetId) {
+        CloseTransientChrome(state);
+    }
 }
 
 auto AssetBrowserCatalog::Folders() const noexcept -> const std::vector<ProjectContentFolder>& {
@@ -509,7 +504,9 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
         !IsFiniteNonNegative(state.surface.sourceScroll) ||
         !IsFiniteNonNegative(state.surface.contentScroll) ||
         static_cast<std::size_t>(state.surface.openMenu) >
-            static_cast<std::size_t>(asset_browser::Menu::Filter)) {
+            static_cast<std::size_t>(asset_browser::Menu::Filter) ||
+        static_cast<std::size_t>(state.surface.contextMenu.kind) >
+            static_cast<std::size_t>(asset_browser::ContextMenuKind::Content)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset Browser product state is inconsistent with its catalog",
                                  ErrorSubsystem::Editor);
@@ -526,7 +523,8 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
     if (!state.selectedAssetId.empty() &&
         !std::ranges::any_of(catalog.Assets(), [&](const auto& asset) {
             return asset.stableId == state.selectedAssetId &&
-                   FolderIsCurrentOrDescendant(asset.parentFolderId, state.currentFolderId);
+                   asset_browser::FolderIsCurrentOrDescendant(asset.parentFolderId,
+                                                              state.currentFolderId);
         })) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset Browser selection is outside the current folder",
@@ -565,20 +563,7 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
     const std::string_view currentRelative = currentFolder == projection.folderStorage_.end()
                                                  ? std::string_view{}
                                                  : currentFolder->relativePath;
-    projection.treeAssetStorage_.reserve(catalog.Assets().size());
     for (const auto& asset : catalog.Assets()) {
-        if (asset.trashed) {
-            continue;
-        }
-        auto treeAsset = asset;
-        treeAsset.expanded =
-            asset.childCount > 0 && state.expandedAssetIds.contains(asset.stableId);
-        projection.treeAssetStorage_.push_back(std::move(treeAsset));
-    }
-    for (const auto& asset : catalog.Assets()) {
-        if (!FolderIsCurrentOrDescendant(asset.parentFolderId, state.currentFolderId)) {
-            continue;
-        }
         auto projected = asset;
         const auto folder = std::ranges::find(projection.folderStorage_, asset.parentFolderId,
                                               &ProjectContentFolder::stableId);
@@ -598,7 +583,6 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
 AssetBrowserProjection::AssetBrowserProjection(AssetBrowserProjection&& other) noexcept
     : folderStorage_(std::move(other.folderStorage_)),
       assetStorage_(std::move(other.assetStorage_)),
-      treeAssetStorage_(std::move(other.treeAssetStorage_)),
       currentFolderId_(std::move(other.currentFolderId_)),
       selectedAssetId_(std::move(other.selectedAssetId_)),
       selectedFolderId_(std::move(other.selectedFolderId_)), search_(std::move(other.search_)),
@@ -612,7 +596,6 @@ auto AssetBrowserProjection::operator=(AssetBrowserProjection&& other) noexcept
     if (this != &other) {
         folderStorage_ = std::move(other.folderStorage_);
         assetStorage_ = std::move(other.assetStorage_);
-        treeAssetStorage_ = std::move(other.treeAssetStorage_);
         currentFolderId_ = std::move(other.currentFolderId_);
         selectedAssetId_ = std::move(other.selectedAssetId_);
         selectedFolderId_ = std::move(other.selectedFolderId_);
@@ -668,15 +651,11 @@ void AssetBrowserProjection::RebuildModel() {
     }
     assets_.clear();
     assets_.reserve(assetStorage_.size());
-    for (const auto& asset : assetStorage_)
+    for (const auto& asset : assetStorage_) {
         assets_.push_back(MakeAssetModel(asset));
-    treeAssets_.clear();
-    treeAssets_.reserve(treeAssetStorage_.size());
-    for (const auto& asset : treeAssetStorage_)
-        treeAssets_.push_back(MakeAssetModel(asset));
+    }
     model_ = {.folders = folders_,
               .assets = assets_,
-              .treeAssets = treeAssets_,
               .currentFolderId = currentFolderId_,
               .selectedAssetId = selectedAssetId_,
               .selectedFolderId = selectedFolderId_,
@@ -696,15 +675,8 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
     const auto current =
         std::ranges::find(folders_, currentFolderId_, &asset_browser::FolderModel::stableId);
     const bool inContent = current != folders_.end() && current->contentFolder;
-    const auto selectedInContent =
-        std::ranges::find(assets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
-    const auto selectedInTree =
-        std::ranges::find(treeAssets_, selectedAssetId_, &asset_browser::AssetModel::stableId);
-    const asset_browser::AssetModel* selected =
-        selectedInContent != assets_.end() ? &*selectedInContent : nullptr;
-    if (selected == nullptr && selectedInTree != treeAssets_.end())
-        selected = &*selectedInTree;
-    const bool hasSelection = !selectedAssetId_.empty() && selected != nullptr;
+    const auto* selected = asset_browser::FindAsset(model_, selectedAssetId_);
+    const bool hasSelection = selected != nullptr;
     const bool registeredPresent = hasSelection && selected->sourceAvailable && !selected->trashed;
     const bool selectedTrashed = hasSelection && selected->trashed;
     const bool importableSource = hasSelection && IsImportableForeignSource(selected->extension);
@@ -715,9 +687,7 @@ auto AssetBrowserProjection::Capabilities() const noexcept -> asset_browser::Cap
             .restoreAssets = selectedTrashed,
             .importAssets = inContent,
             .createFolder = inContent,
-            .createMaterial = false,
-            .createPrefab = false,
-            .beginRename = inContent,
+            .beginRename = asset_browser::BeginRenameEnabled(model_),
             .completeRename = false};
 }
 
@@ -734,8 +704,6 @@ auto OverlayAssetBrowserSessionCapabilities(asset_browser::Capabilities catalog,
     catalog.moveAssets = catalog.moveAssets && sessionIdle;
     catalog.trashAssets = catalog.trashAssets && sessionIdle;
     catalog.restoreAssets = catalog.restoreAssets && sessionIdle;
-    catalog.createMaterial = false;
-    catalog.createPrefab = false;
     return catalog;
 }
 auto AssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept -> bool {
@@ -743,8 +711,14 @@ auto AssetBrowserProjection::HasFolder(std::string_view stableId) const noexcept
         folders_, [stableId](const auto& folder) { return folder.stableId == stableId; });
 }
 auto AssetBrowserProjection::HasAsset(std::string_view stableId) const noexcept -> bool {
-    const auto matches = [stableId](const auto& asset) { return asset.stableId == stableId; };
-    return std::ranges::any_of(assets_, matches) || std::ranges::any_of(treeAssets_, matches);
+    const auto* asset = asset_browser::FindAsset(model_, stableId);
+    if (asset == nullptr) {
+        return false;
+    }
+    if (!asset->trashed) {
+        return true;
+    }
+    return asset_browser::FolderIsCurrentOrDescendant(asset->parentFolderId, currentFolderId_);
 }
 auto AssetBrowserProjection::FolderExpandable(std::string_view stableId) const -> Result<bool> {
     const auto folder =

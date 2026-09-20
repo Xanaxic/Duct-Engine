@@ -20,6 +20,19 @@ enum class Menu : std::uint8_t {
     Filter,
 };
 
+enum class ContextMenuKind : std::uint8_t {
+    None,
+    Asset,
+    Folder,
+    Content,
+};
+
+struct ContextMenuSession {
+    ContextMenuKind kind = ContextMenuKind::None;
+    RenamePresentation presentation = RenamePresentation::Content;
+    std::string targetId{};
+};
+
 enum class Action : std::uint8_t {
     Import,
     Refresh,
@@ -29,8 +42,6 @@ enum class Action : std::uint8_t {
     Trash,
     Restore,
     NewFolder,
-    NewMaterial,
-    NewPrefab,
 };
 
 struct UiState {
@@ -39,6 +50,7 @@ struct UiState {
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
     Menu openMenu = Menu::None;
+    ContextMenuSession contextMenu{};
 };
 
 struct Capabilities {
@@ -49,8 +61,6 @@ struct Capabilities {
     bool restoreAssets = false;
     bool importAssets = true;
     bool createFolder = true;
-    bool createMaterial = true;
-    bool createPrefab = true;
     bool beginRename = false;
     bool completeRename = false;
 };
@@ -186,6 +196,10 @@ struct SetOpenMenuIntent {
     Menu menu = Menu::None;
 };
 
+struct SetContextMenuIntent {
+    ContextMenuSession session{};
+};
+
 struct RequestActionIntent {
     Action action = Action::Import;
 };
@@ -197,7 +211,7 @@ using Intent =
                  SelectAssetIntent, SelectFolderIntent, NewFolderIntent, BeginRenameIntent,
                  SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent, TrashFolderIntent,
                  SetSourceScrollIntent, SetContentScrollIntent, SetSourcesWidthIntent,
-                 SetOpenMenuIntent, RequestActionIntent>;
+                 SetOpenMenuIntent, SetContextMenuIntent, RequestActionIntent>;
 
 // Visitors must static_assert this for any new alternative.
 template <typename> inline constexpr bool kUnhandledIntent = false;

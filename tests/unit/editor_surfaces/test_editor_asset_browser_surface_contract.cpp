@@ -43,6 +43,7 @@ constexpr std::array kFolders{
 constexpr std::array kAssets{
     duct::editor::asset_browser::AssetModel{
         .stableId = "mesh.pipe",
+        .parentFolderId = "content",
         .label = "SM_Pipe",
         .type = "Static Mesh",
         .extension = ".mesh",
@@ -213,6 +214,16 @@ struct AssetBrowserFixture {
     return nullptr;
 }
 
+void AbsorbAssetBrowserUiIntents(const duct::editor::asset_browser::DrawResult& result,
+                                 duct::editor::asset_browser::UiState& uiState) {
+    for (const auto& intent : result.intents) {
+        if (const auto* menu =
+                std::get_if<duct::editor::asset_browser::SetContextMenuIntent>(&intent)) {
+            uiState.contextMenu = menu->session;
+        }
+    }
+}
+
 [[nodiscard]] auto AddMenuPopupOpen() noexcept -> bool {
     return GImGui != nullptr && GImGui->OpenPopupStack.Size > 0;
 }
@@ -286,6 +297,7 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
         const std::array assets{
             asset_browser::AssetModel{
                 .stableId = "asset.preview",
+                .parentFolderId = "content",
                 .label = "Preview",
                 .type = "File",
                 .extension = ".bin",
@@ -309,6 +321,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIs
     const std::array assets{
         asset_browser::AssetModel{
             .stableId = "asset:main",
+            .parentFolderId = "content",
             .label = "Main",
             .type = "Scene",
             .extension = ".ductscene",
@@ -488,6 +501,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, ThumbDragReturnsOwningTypedIntents) {
         assetIds.push_back("overflow.asset." + std::to_string(index));
         assetLabels.push_back("Asset " + std::to_string(index));
         assets.push_back({.stableId = assetIds.back(),
+                          .parentFolderId = folderIds.front(),
                           .label = assetLabels.back(),
                           .type = "Static Mesh",
                           .extension = ".mesh",
@@ -762,6 +776,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, NativeDragDeliversOwnedAssetIdentityE
     auto rows = kAssets;
     const AssetDragPayload expected{core::GenerateProjectIdV4(), 17, core::GenerateAssetIdV4()};
     rows[0].dragPayload = expected;
+    rows[0].parentFolderId = "meshes";
     asset_browser::Model model{.folders = kFolders, .assets = rows, .currentFolderId = "meshes"};
     std::optional<dgui::DragDropPayload> delivered;
     auto draw = [&] {
@@ -877,11 +892,17 @@ TEST(EditorAssetBrowserSurfaceInteraction,
     rows[0].stableId = "asset:context-mesh";
     rows[0].sourcePath = "Content/context-mesh.gltf";
     rows[0].sourceAvailable = true;
+    rows[0].parentFolderId = "meshes";
     asset_browser::Model model{.folders = kFolders, .assets = rows, .currentFolderId = "meshes"};
     asset_browser::Capabilities capabilities{.trashAssets = true, .restoreAssets = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(300, 150);
@@ -928,9 +949,14 @@ TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuSelectsAndExposesDis
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "content"};
     asset_browser::Capabilities capabilities{.createFolder = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(300, 150);
@@ -974,9 +1000,14 @@ TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuEmitsDeleteWhenCapab
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "content"};
     asset_browser::Capabilities capabilities{.trashAssets = true, .createFolder = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(300, 150);
@@ -1030,6 +1061,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisa
     constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "asset:trashed-mesh",
+            .parentFolderId = "trash",
             .label = "OldHelmet",
             .type = "Static Mesh",
             .extension = ".glb",
@@ -1042,9 +1074,14 @@ TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisa
     };
     asset_browser::Model model{.folders = folders, .assets = assets, .currentFolderId = "trash"};
     asset_browser::Capabilities capabilities{.restoreAssets = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(300, 150);
@@ -1109,9 +1146,14 @@ TEST(EditorAssetBrowserSurfaceInteraction, EmptyContentPaneOpensCurrentFolderMen
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "meshes"};
     asset_browser::Capabilities capabilities{.importAssets = true, .createFolder = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(400, 180);
@@ -1200,6 +1242,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, AssetRenameEscapeBelongsToTheActiveTe
     constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "asset:hub",
+            .parentFolderId = "meshes",
             .label = "hub",
             .type = "Static Mesh",
             .extension = ".ductmesh",
@@ -1249,7 +1292,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSelectsNestedAssets) {
         },
     };
     asset_browser::Model model{
-        .folders = kFolders, .treeAssets = treeAssets, .currentFolderId = "content"};
+        .folders = kFolders, .assets = treeAssets, .currentFolderId = "content"};
     auto draw = [&] {
         return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
     };
@@ -1288,11 +1331,16 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentati
         },
     };
     asset_browser::Model model{
-        .folders = kFolders, .treeAssets = treeAssets, .currentFolderId = "content"};
+        .folders = kFolders, .assets = treeAssets, .currentFolderId = "content"};
     asset_browser::Capabilities capabilities{.beginRename = true};
+    asset_browser::UiState uiState;
     auto draw = [&] {
-        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, capabilities,
-                                &model);
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       capabilities, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+        }
+        return result;
     };
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueMousePosition(60.0F, 105.0F);
@@ -1341,6 +1389,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
     constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "mesh.helmet",
+            .parentFolderId = "meshes",
             .label = "DamagedHelmet",
             .type = "Static Mesh",
             .extension = ".glb",
@@ -1352,6 +1401,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
         asset_browser::AssetModel{
             .stableId = "material.helmet",
             .parentStableId = "mesh.helmet",
+            .parentFolderId = "meshes",
             .label = "DefaultMaterial",
             .type = "Material",
             .extension = ".ductmat",
@@ -1361,6 +1411,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
         asset_browser::AssetModel{
             .stableId = "texture.helmet",
             .parentStableId = "mesh.helmet",
+            .parentFolderId = "meshes",
             .label = "Albedo",
             .type = "Texture",
             .extension = ".png",

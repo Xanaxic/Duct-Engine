@@ -20,8 +20,6 @@ inline constexpr std::string_view kProjectTrashRootId = "trash:/";
 inline constexpr std::string_view kAssetBrowserAssetKeyPrefix = "asset:";
 
 [[nodiscard]] auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId>;
-[[nodiscard]] auto FolderIsCurrentOrDescendant(std::string_view folderId,
-                                               std::string_view currentFolderId) -> bool;
 
 struct ProjectContentFolder {
     std::string stableId{};
@@ -111,10 +109,8 @@ class AssetBrowserProjection final {
 
     std::vector<ProjectContentFolder> folderStorage_{};
     std::vector<ProjectContentAsset> assetStorage_{};
-    std::vector<ProjectContentAsset> treeAssetStorage_{};
     std::vector<asset_browser::FolderModel> folders_{};
     std::vector<asset_browser::AssetModel> assets_{};
-    std::vector<asset_browser::AssetModel> treeAssets_{};
     std::string currentFolderId_{};
     std::string selectedAssetId_{};
     std::string selectedFolderId_{};

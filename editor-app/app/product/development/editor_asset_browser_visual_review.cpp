@@ -156,8 +156,6 @@ auto AssetBrowserVisualReview::UiState() const noexcept -> const asset_browser::
 auto AssetBrowserVisualReview::Capabilities() const noexcept -> asset_browser::Capabilities {
     return {.importAssets = false,
             .createFolder = false,
-            .createMaterial = false,
-            .createPrefab = false,
             .beginRename = false,
             .completeRename = false};
 }
@@ -360,6 +358,14 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                                              ErrorSubsystem::Editor);
                 }
                 state_.surface.openMenu = value.menu;
+            } else if constexpr (std::is_same_v<Intent, asset_browser::SetContextMenuIntent>) {
+                if (static_cast<std::uint8_t>(value.session.kind) >
+                    static_cast<std::uint8_t>(asset_browser::ContextMenuKind::Content)) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset Browser visual review context menu is invalid",
+                                             ErrorSubsystem::Editor);
+                }
+                state_.surface.contextMenu = value.session;
             } else if constexpr (std::is_same_v<Intent, asset_browser::RequestActionIntent>) {
                 outcome = Result<void>::Err(ErrorCode::InvalidData,
                                             "Asset Browser visual review rejects IO actions",
@@ -391,27 +397,23 @@ void AssetBrowserVisualReview::RebuildModel() {
         state_.currentFolderId == kProjectContentRootId
             ? std::string{}
             : std::string(state_.currentFolderId.substr(kProjectContentRootId.size()));
-    const std::string descendantPrefix = state_.currentFolderId == kProjectContentRootId
-                                             ? std::string(kProjectContentRootId)
-                                             : state_.currentFolderId + "/";
     for (auto& asset : assetStorage_) {
-        const bool underCurrent = asset.parentFolderId == state_.currentFolderId ||
-                                  asset.parentFolderId.starts_with(descendantPrefix);
-        if (!underCurrent) {
-            continue;
-        }
         if (asset.parentFolderId == state_.currentFolderId) {
             asset.folderRelativePath.clear();
-        } else {
+        } else if (asset_browser::FolderIsCurrentOrDescendant(asset.parentFolderId,
+                                                              state_.currentFolderId)) {
             auto relative = asset.parentFolderId.substr(kProjectContentRootId.size());
             if (!currentRelative.empty() && relative.starts_with(currentRelative + "/")) {
                 relative = relative.substr(currentRelative.size() + 1);
             }
             asset.folderRelativePath = std::move(relative);
+        } else {
+            asset.folderRelativePath.clear();
         }
         asset.expanded = asset.childCount > 0 && state_.expandedAssetIds.contains(asset.stableId);
         assets_.push_back({.stableId = asset.stableId,
                            .parentStableId = asset.parentStableId,
+                           .parentFolderId = asset.parentFolderId,
                            .folderRelativePath = asset.folderRelativePath,
                            .label = asset.label,
                            .type = asset.type,

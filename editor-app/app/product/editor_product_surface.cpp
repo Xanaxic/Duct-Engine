@@ -2061,34 +2061,18 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
             intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
     } else if (action == "duct.action.edit.rename") {
         if (editable && capabilities.beginRename) {
-            const bool visibleInContent =
-                current != model.folders.end() &&
-                selected->parentIndex ==
-                    static_cast<std::size_t>(std::distance(model.folders.begin(), current));
             intents.emplace_back(asset_browser::BeginRenameIntent{
                 .stableId = std::string(selected->stableId),
-                .presentation = visibleInContent ? asset_browser::RenamePresentation::Content
-                                                 : asset_browser::RenamePresentation::Sources});
+                .presentation =
+                    asset_browser::RenamePresentationForFolder(model, selected->stableId)});
         } else {
-            const asset_browser::AssetModel* asset = nullptr;
-            for (const auto* items : {&model.assets, &model.treeAssets}) {
-                const auto found = std::ranges::find(*items, model.selectedAssetId,
-                                                     &asset_browser::AssetModel::stableId);
-                if (found != items->end()) {
-                    asset = &*found;
-                    break;
-                }
-            }
-            if (asset != nullptr && asset->sourceAvailable && !asset->trashed &&
-                asset->parentStableId.empty() && capabilities.beginRename) {
-                const bool visibleInContent =
-                    std::ranges::any_of(model.assets, [&](const auto& item) {
-                        return item.stableId == asset->stableId;
-                    });
+            const auto* asset = asset_browser::FindAsset(model, model.selectedAssetId);
+            if (asset != nullptr && asset_browser::AssetAllowsInlineRename(*asset) &&
+                capabilities.beginRename) {
                 intents.emplace_back(asset_browser::BeginRenameIntent{
                     .stableId = std::string(asset->stableId),
-                    .presentation = visibleInContent ? asset_browser::RenamePresentation::Content
-                                                     : asset_browser::RenamePresentation::Sources});
+                    .presentation =
+                        asset_browser::RenamePresentationForAsset(model, asset->stableId)});
             }
         }
     } else if (action == "duct.action.folder.create") {

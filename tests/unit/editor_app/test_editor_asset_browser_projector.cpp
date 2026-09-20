@@ -107,6 +107,9 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
         EXPECT_EQ(asset.label.find(" / "), std::string_view::npos);
         EXPECT_EQ(asset.label.find("material:"), std::string_view::npos);
         EXPECT_EQ(asset.status.find("Artifact recorded"), std::string_view::npos);
+        if (asset.parentFolderId != model.currentFolderId) {
+            continue;
+        }
         if (asset.parentStableId.empty()) {
             ++parentCount;
         } else {
@@ -262,11 +265,16 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
     scenes.historyIndex = 1;
     auto live = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
-    EXPECT_FALSE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
-        return asset.label == "OldHelmet" || asset.trashed;
+    EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
+        return asset.label == "OldHelmet" && asset.trashed;
     }));
     EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "DamagedHelmet" && !asset.trashed;
+    }));
+    auto liveContent = asset_browser::ProjectAssets(live.Unwrap().Model());
+    ASSERT_TRUE(liveContent.IsOk()) << liveContent.GetError().Message();
+    EXPECT_FALSE(std::ranges::any_of(liveContent.Unwrap(), [&](std::size_t index) {
+        return live.Unwrap().Model().assets[index].trashed;
     }));
 
     AssetBrowserProductState trash;
@@ -394,8 +402,13 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
     EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets, [](const auto& asset) {
         return asset.label == "box" && !asset.trashed;
     }));
-    EXPECT_FALSE(std::ranges::any_of(live.Unwrap().Model().assets,
-                                     [](const auto& asset) { return asset.trashed; }));
+    EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets,
+                                    [](const auto& asset) { return asset.trashed; }));
+    auto liveContent = asset_browser::ProjectAssets(live.Unwrap().Model());
+    ASSERT_TRUE(liveContent.IsOk()) << liveContent.GetError().Message();
+    EXPECT_FALSE(std::ranges::any_of(liveContent.Unwrap(), [&](std::size_t index) {
+        return live.Unwrap().Model().assets[index].trashed;
+    }));
 }
 
 [[nodiscard]] auto OverlayIdle(const AssetBrowserProjection& projection, bool canImport = true)
@@ -420,14 +433,12 @@ TEST(EditorAssetBrowserProjector, IdleUntrackedCannotReimportOrTrash) {
     EXPECT_TRUE(capabilities.refresh);
     EXPECT_TRUE(capabilities.importAssets);
     EXPECT_TRUE(capabilities.createFolder);
-    EXPECT_TRUE(capabilities.beginRename);
+    EXPECT_FALSE(capabilities.beginRename);
     EXPECT_FALSE(capabilities.completeRename);
     EXPECT_FALSE(capabilities.reimport);
     EXPECT_FALSE(capabilities.moveAssets);
     EXPECT_FALSE(capabilities.trashAssets);
     EXPECT_FALSE(capabilities.restoreAssets);
-    EXPECT_FALSE(capabilities.createMaterial);
-    EXPECT_FALSE(capabilities.createPrefab);
 }
 
 TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
@@ -467,8 +478,6 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
     EXPECT_FALSE(capabilities.moveAssets);
     EXPECT_FALSE(capabilities.trashAssets);
     EXPECT_TRUE(capabilities.restoreAssets);
-    EXPECT_FALSE(capabilities.createMaterial);
-    EXPECT_FALSE(capabilities.createPrefab);
 }
 
 TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
@@ -506,8 +515,6 @@ TEST(EditorAssetBrowserProjector, ScanningTurnsOffWriterActions) {
     EXPECT_FALSE(scanning.moveAssets);
     EXPECT_FALSE(scanning.trashAssets);
     EXPECT_FALSE(scanning.restoreAssets);
-    EXPECT_FALSE(scanning.createMaterial);
-    EXPECT_FALSE(scanning.createPrefab);
 }
 
 TEST(EditorAssetBrowserProjector, RegisteredNativeSceneCannotReimportWhileGltfCan) {
@@ -568,7 +575,7 @@ TEST(EditorAssetBrowserProjector, ActiveRenameOpensCommitAndClosesNewFolder) {
     EXPECT_FALSE(busy.completeRename);
 }
 
-TEST(EditorAssetBrowserProjector, TreeAssetsCoverEveryFolderWhileContentStaysScoped) {
+TEST(EditorAssetBrowserProjector, OneAssetStoreCoversEveryFolderWhileContentStaysScoped) {
     auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     AssetBrowserProductState scenes;
@@ -579,20 +586,71 @@ TEST(EditorAssetBrowserProjector, TreeAssetsCoverEveryFolderWhileContentStaysSco
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
     const auto treeLoose =
-        std::ranges::find(model.treeAssets, "loose", &asset_browser::AssetModel::label);
-    ASSERT_NE(treeLoose, model.treeAssets.end());
+        std::ranges::find(model.assets, "loose", &asset_browser::AssetModel::label);
+    ASSERT_NE(treeLoose, model.assets.end());
     EXPECT_EQ(treeLoose->parentFolderId, kProjectContentRootId);
     EXPECT_TRUE(projected.Unwrap().HasAsset(treeLoose->stableId));
-    EXPECT_EQ(std::ranges::find(model.assets, "loose", &asset_browser::AssetModel::label),
-              model.assets.end());
+    auto content = asset_browser::ProjectAssets(model);
+    ASSERT_TRUE(content.IsOk()) << content.GetError().Message();
+    EXPECT_FALSE(std::ranges::any_of(
+        content.Unwrap(), [&](std::size_t index) { return model.assets[index].label == "loose"; }));
 
     scenes.selectedAssetId = std::string(treeLoose->stableId);
     ReconcileAssetBrowserState(catalog.Unwrap(), scenes);
     EXPECT_EQ(scenes.currentFolderId, kProjectContentRootId);
     auto selected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
-    EXPECT_TRUE(selected.Unwrap().Capabilities().beginRename);
     EXPECT_TRUE(selected.Unwrap().HasAsset(treeLoose->stableId));
+}
+
+TEST(EditorAssetBrowserProjector, ReconcileKeepsScrollWhenFolderDoesNotMove) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    state.surface.contentScroll = 40.0F;
+    state.surface.sourceScroll = 12.0F;
+    state.surface.openMenu = asset_browser::Menu::Filter;
+    ReconcileAssetBrowserState(catalog.Unwrap(), state);
+    EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
+    EXPECT_FLOAT_EQ(state.surface.contentScroll, 40.0F);
+    EXPECT_FLOAT_EQ(state.surface.sourceScroll, 12.0F);
+    EXPECT_EQ(state.surface.openMenu, asset_browser::Menu::Filter);
+    EXPECT_EQ(state.history.size(), 1U);
+    EXPECT_EQ(state.historyIndex, 0U);
+}
+
+TEST(EditorAssetBrowserProjector, TrashViewWithoutSelectionCannotBeginRename) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState trash;
+    trash.currentFolderId = std::string(kProjectTrashRootId);
+    trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};
+    trash.historyIndex = 1;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), trash);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    EXPECT_FALSE(projected.Unwrap().Capabilities().beginRename);
+    EXPECT_FALSE(projected.Unwrap().Capabilities().createFolder);
+}
+
+TEST(EditorAssetBrowserProjector, ReconcileClearsContentScrollWhenFolderSnaps) {
+    auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState scenes;
+    scenes.currentFolderId = "content:/Scenes";
+    scenes.history = {std::string(kProjectContentRootId), "content:/Scenes"};
+    scenes.historyIndex = 1;
+    scenes.surface.contentScroll = 18.0F;
+    scenes.surface.sourceScroll = 9.0F;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto loose = std::ranges::find(projected.Unwrap().Model().assets, "loose",
+                                         &asset_browser::AssetModel::label);
+    ASSERT_NE(loose, projected.Unwrap().Model().assets.end());
+    scenes.selectedAssetId = std::string(loose->stableId);
+    ReconcileAssetBrowserState(catalog.Unwrap(), scenes);
+    EXPECT_EQ(scenes.currentFolderId, kProjectContentRootId);
+    EXPECT_FLOAT_EQ(scenes.surface.contentScroll, 0.0F);
+    EXPECT_FLOAT_EQ(scenes.surface.sourceScroll, 9.0F);
 }
 
 TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyReadsMintedAssetRow) {

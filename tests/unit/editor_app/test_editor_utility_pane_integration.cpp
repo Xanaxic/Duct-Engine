@@ -93,8 +93,6 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     EXPECT_TRUE(projection.Model().assets[idle.Unwrap().front()].status.empty());
     EXPECT_TRUE(projection.Capabilities().importAssets);
     EXPECT_TRUE(projection.Capabilities().createFolder);
-    EXPECT_FALSE(projection.Capabilities().createMaterial);
-    EXPECT_FALSE(projection.Capabilities().createPrefab);
     const auto idleCaps =
         OverlayAssetBrowserSessionCapabilities(projection.Capabilities(), true, false, false);
     EXPECT_FALSE(idleCaps.importAssets);
@@ -109,9 +107,11 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     auto meshes = AssetBrowserProjection::Project(catalog, state);
     ASSERT_TRUE(meshes.IsOk()) << meshes.GetError().Message();
     auto meshProjection = std::move(meshes).Unwrap();
-    ASSERT_EQ(meshProjection.Model().assets.size(), 1U);
-    EXPECT_EQ(meshProjection.Model().assets.front().type, "Static Mesh");
-    EXPECT_EQ(meshProjection.Model().assets.front().stableId,
+    auto meshContent = asset_browser::ProjectAssets(meshProjection.Model());
+    ASSERT_TRUE(meshContent.IsOk()) << meshContent.GetError().Message();
+    ASSERT_EQ(meshContent.Unwrap().size(), 1U);
+    EXPECT_EQ(meshProjection.Model().assets[meshContent.Unwrap().front()].type, "Static Mesh");
+    EXPECT_EQ(meshProjection.Model().assets[meshContent.Unwrap().front()].stableId,
               "source:28:Content/Meshes/wall.ductmesh::content:");
 
     const auto before = state.currentFolderId;
@@ -234,9 +234,8 @@ TEST(EditorUtilityPaneIntegration, DispatcherReturnsFolderAndFileCompositionWith
     EXPECT_EQ(dispatched.composition.front().kind, AssetBrowserCompositionKind::OpenAssetPathForm);
     EXPECT_EQ(dispatched.composition.front().action, asset_browser::Action::Move);
 
-    capabilities.createMaterial = true;
     const std::array<asset_browser::Intent, 1> illegal{
-        asset_browser::RequestActionIntent{.action = asset_browser::Action::NewMaterial}};
+        asset_browser::RequestActionIntent{.action = asset_browser::Action::Rename}};
     EXPECT_TRUE(DispatchAssetBrowserIntents(state, projection, illegal, capabilities, nullptr,
                                             nullptr, &dispatched)
                     .IsErr());
@@ -742,9 +741,9 @@ TEST(EditorUtilityPaneIntegration, SelectingATreeAssetRevealsItsParentFolder) {
     scenes.historyIndex = 1;
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), scenes);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
-    const auto loose = std::ranges::find(projected.Unwrap().Model().treeAssets, "loose",
+    const auto loose = std::ranges::find(projected.Unwrap().Model().assets, "loose",
                                          &asset_browser::AssetModel::label);
-    ASSERT_NE(loose, projected.Unwrap().Model().treeAssets.end());
+    ASSERT_NE(loose, projected.Unwrap().Model().assets.end());
     EXPECT_EQ(loose->parentFolderId, kProjectContentRootId);
 
     const std::array<asset_browser::Intent, 1> select{

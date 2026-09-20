@@ -8,6 +8,8 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <ranges>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -75,7 +77,7 @@ constexpr float kSourceRowHeight = 29.0F;
     return {.min = {.x = x, .y = y}, .max = {.x = x + width, .y = y + height}};
 }
 
-[[nodiscard]] auto ValidateAssetSpan(std::span<const AssetModel> assets, bool requireParentFolder,
+[[nodiscard]] auto ValidateAssetSpan(std::span<const AssetModel> assets,
                                      const std::unordered_set<std::string_view>& folderIds,
                                      std::unordered_set<std::string_view>& ids) -> Result<void> {
     for (const auto& asset : assets) {
@@ -86,10 +88,9 @@ constexpr float kSourceRowHeight = 29.0F;
                 "Asset browser assets require identity, label, type, and extension",
                 ErrorSubsystem::Editor);
         }
-        if (requireParentFolder &&
-            (asset.parentFolderId.empty() || !folderIds.contains(asset.parentFolderId))) {
+        if (asset.parentFolderId.empty() || !folderIds.contains(asset.parentFolderId)) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Asset browser tree assets require a present parent folder",
+                                     "Asset browser assets require a present parent folder",
                                      ErrorSubsystem::Editor);
         }
         if (!ids.emplace(asset.stableId).second) {
@@ -197,19 +198,100 @@ auto ValidateModel(const Model& model) -> Result<void> {
 
     std::unordered_set<std::string_view> assetIds;
     assetIds.reserve(model.assets.size());
-    DUCT_TRY(ValidateAssetSpan(model.assets, false, folderIds, assetIds));
-
-    std::unordered_set<std::string_view> treeAssetIds;
-    treeAssetIds.reserve(model.treeAssets.size());
-    DUCT_TRY(ValidateAssetSpan(model.treeAssets, true, folderIds, treeAssetIds));
+    DUCT_TRY(ValidateAssetSpan(model.assets, folderIds, assetIds));
 
     if (!model.editingItemId.empty() && !folderIds.contains(model.editingItemId) &&
-        !assetIds.contains(model.editingItemId) && !treeAssetIds.contains(model.editingItemId)) {
+        !assetIds.contains(model.editingItemId)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset browser rename target is not present in the model",
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+auto FolderIsCurrentOrDescendant(std::string_view folderId,
+                                 std::string_view currentFolderId) noexcept -> bool {
+    if (folderId == currentFolderId) {
+        return true;
+    }
+    const auto prefix = currentFolderId.ends_with('/') ? std::string(currentFolderId)
+                                                       : std::string(currentFolderId) + "/";
+    return folderId.starts_with(prefix);
+}
+
+auto AssetFolderNeedsReveal(std::string_view parentFolderId, std::string_view currentFolderId,
+                            bool idleQuery) noexcept -> bool {
+    if (parentFolderId == currentFolderId) {
+        return false;
+    }
+    return idleQuery || !FolderIsCurrentOrDescendant(parentFolderId, currentFolderId);
+}
+
+auto FindFolder(const Model& model, std::string_view stableId) noexcept -> const FolderModel* {
+    if (stableId.empty()) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find(model.folders, stableId, &FolderModel::stableId);
+    return found == model.folders.end() ? nullptr : &*found;
+}
+
+auto FindAsset(const Model& model, std::string_view stableId) noexcept -> const AssetModel* {
+    if (stableId.empty()) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find(model.assets, stableId, &AssetModel::stableId);
+    return found == model.assets.end() ? nullptr : &*found;
+}
+
+auto AssetVisibleInContent(const Model& model, const AssetModel& asset) noexcept -> bool {
+    const bool idle = model.filter == Filter::All && model.search.empty();
+    if (idle) {
+        return asset.parentStableId.empty() && asset.parentFolderId == model.currentFolderId;
+    }
+    return FolderIsCurrentOrDescendant(asset.parentFolderId, model.currentFolderId) &&
+           AssetMatchesQuery(asset, model.filter, model.search);
+}
+
+auto FolderShowsLocationChrome(const Model& model, std::string_view folderId) noexcept -> bool {
+    return folderId == model.currentFolderId;
+}
+
+auto FolderShowsSelectionChrome(const Model& model, std::string_view folderId) noexcept -> bool {
+    return folderId == model.selectedFolderId;
+}
+
+auto RenamePresentationForAsset(const Model& model, std::string_view stableId)
+    -> RenamePresentation {
+    const auto* asset = FindAsset(model, stableId);
+    if (asset == nullptr || !AssetVisibleInContent(model, *asset)) {
+        return RenamePresentation::Sources;
+    }
+    return RenamePresentation::Content;
+}
+
+auto RenamePresentationForFolder(const Model& model, std::string_view stableId)
+    -> RenamePresentation {
+    const auto* folder = FindFolder(model, stableId);
+    if (folder == nullptr || folder->parentIndex == kNoFolder) {
+        return RenamePresentation::Sources;
+    }
+    if (model.folders[folder->parentIndex].stableId == model.currentFolderId) {
+        return RenamePresentation::Content;
+    }
+    return RenamePresentation::Sources;
+}
+
+auto AssetAllowsInlineRename(const AssetModel& asset) noexcept -> bool {
+    return asset.sourceAvailable && !asset.trashed && asset.parentStableId.empty();
+}
+
+auto BeginRenameEnabled(const Model& model) noexcept -> bool {
+    const auto* selected = FindAsset(model, model.selectedAssetId);
+    if (selected != nullptr) {
+        return AssetAllowsInlineRename(*selected);
+    }
+    const auto* current = FindFolder(model, model.currentFolderId);
+    return current != nullptr && current->contentFolder;
 }
 
 auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>> {
@@ -239,17 +321,8 @@ auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
 
     std::vector<std::size_t> projected;
     projected.reserve(model.assets.size());
-    const bool idle = model.filter == Filter::All && model.search.empty();
     for (std::size_t index = 0; index < model.assets.size(); ++index) {
-        const auto& asset = model.assets[index];
-        const bool child = !asset.parentStableId.empty();
-        if (idle) {
-            if (!child && asset.folderRelativePath.empty()) {
-                projected.push_back(index);
-            }
-            continue;
-        }
-        if (AssetMatchesQuery(asset, model.filter, model.search)) {
+        if (AssetVisibleInContent(model, model.assets[index])) {
             projected.push_back(index);
         }
     }
@@ -290,9 +363,9 @@ auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     -> std::vector<std::size_t> {
     std::vector<std::size_t> projected;
     const bool idle = model.filter == Filter::All && model.search.empty();
-    for (std::size_t index = 0; index < model.treeAssets.size(); ++index) {
-        const auto& asset = model.treeAssets[index];
-        if (asset.parentFolderId != folderId) {
+    for (std::size_t index = 0; index < model.assets.size(); ++index) {
+        const auto& asset = model.assets[index];
+        if (asset.trashed || asset.parentFolderId != folderId) {
             continue;
         }
         if (idle) {
@@ -306,11 +379,32 @@ auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
         }
     }
     std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
-        const auto& a = model.treeAssets[left];
-        const auto& b = model.treeAssets[right];
+        const auto& a = model.assets[left];
+        const auto& b = model.assets[right];
         return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
     });
     return projected;
+}
+
+auto ProjectChildAssets(const Model& model, std::string_view parentStableId, bool skipTrashed)
+    -> std::vector<std::size_t> {
+    std::vector<std::size_t> children;
+    for (std::size_t index = 0; index < model.assets.size(); ++index) {
+        const auto& asset = model.assets[index];
+        if (asset.parentStableId != parentStableId) {
+            continue;
+        }
+        if (skipTrashed && asset.trashed) {
+            continue;
+        }
+        children.push_back(index);
+    }
+    std::sort(children.begin(), children.end(), [&](std::size_t left, std::size_t right) {
+        const auto& a = model.assets[left];
+        const auto& b = model.assets[right];
+        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+    });
+    return children;
 }
 
 auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,

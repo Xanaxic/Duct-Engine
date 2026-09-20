@@ -42,6 +42,7 @@ constexpr std::array kFolders{
 constexpr std::array kAssets{
     asset_browser::AssetModel{
         .stableId = "mesh.pipe",
+        .parentFolderId = "content",
         .label = "SM_Pipe",
         .type = "Static Mesh",
         .extension = ".mesh",
@@ -51,6 +52,7 @@ constexpr std::array kAssets{
     },
     asset_browser::AssetModel{
         .stableId = "material.pipe",
+        .parentFolderId = "content",
         .label = "M_Pipe",
         .type = "Material",
         .extension = ".material",
@@ -60,6 +62,7 @@ constexpr std::array kAssets{
     },
     asset_browser::AssetModel{
         .stableId = "mesh.column",
+        .parentFolderId = "content",
         .label = "SM_Column",
         .type = "Static Mesh",
         .extension = ".mesh",
@@ -130,8 +133,8 @@ TEST(EditorAssetBrowserModelContract, RenameEditorFollowsItsOriginPresentation) 
         model, asset_browser::RenamePresentation::Content, false));
 }
 
-TEST(EditorAssetBrowserModelContract, TreeAssetsRequireAPresentParentFolder) {
-    constexpr std::array treeAssets{
+TEST(EditorAssetBrowserModelContract, AssetsRequireAPresentParentFolder) {
+    constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "asset:hub",
             .parentFolderId = "content",
@@ -141,7 +144,7 @@ TEST(EditorAssetBrowserModelContract, TreeAssetsRequireAPresentParentFolder) {
         },
     };
     auto model = MakeModel();
-    model.treeAssets = treeAssets;
+    model.assets = assets;
     model.editingItemId = "asset:hub";
     EXPECT_TRUE(asset_browser::ValidateModel(model).IsOk());
 
@@ -154,11 +157,11 @@ TEST(EditorAssetBrowserModelContract, TreeAssetsRequireAPresentParentFolder) {
             .extension = ".ductmesh",
         },
     };
-    model.treeAssets = orphaned;
+    model.assets = orphaned;
     model.editingItemId = {};
     EXPECT_TRUE(asset_browser::ValidateModel(model).IsErr());
 
-    model.treeAssets = treeAssets;
+    model.assets = assets;
     model.editingItemId = "asset:missing";
     EXPECT_TRUE(asset_browser::ValidateModel(model).IsErr());
 }
@@ -176,11 +179,12 @@ TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlat
         asset_browser::FolderModel{
             .stableId = "content", .label = "Content", .expandable = true, .expanded = true},
         asset_browser::FolderModel{
-            .stableId = "scenes", .label = "Scenes", .parentIndex = 0, .depth = 1},
+            .stableId = "content/Scenes", .label = "Scenes", .parentIndex = 0, .depth = 1},
     };
     constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "mesh.helmet",
+            .parentFolderId = "content",
             .label = "DamagedHelmet",
             .type = "Static Mesh",
             .extension = ".glb",
@@ -190,6 +194,7 @@ TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlat
         asset_browser::AssetModel{
             .stableId = "material.helmet",
             .parentStableId = "mesh.helmet",
+            .parentFolderId = "content",
             .label = "DefaultMaterial",
             .type = "Material",
             .extension = ".ductmat",
@@ -197,6 +202,7 @@ TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlat
         },
         asset_browser::AssetModel{
             .stableId = "mesh.nested",
+            .parentFolderId = "content/Scenes",
             .folderRelativePath = "Scenes",
             .label = "Column",
             .type = "Static Mesh",
@@ -236,7 +242,7 @@ TEST(EditorAssetBrowserModelContract, SourceTreeFlattensQueryHitsAndHidesIdleChi
                                    .expandable = true,
                                    .expanded = true},
     };
-    constexpr std::array treeAssets{
+    constexpr std::array assets{
         asset_browser::AssetModel{
             .stableId = "mesh.helmet",
             .parentFolderId = "scenes",
@@ -266,7 +272,7 @@ TEST(EditorAssetBrowserModelContract, SourceTreeFlattensQueryHitsAndHidesIdleChi
     };
     asset_browser::Model model{
         .folders = folders,
-        .treeAssets = treeAssets,
+        .assets = assets,
         .currentFolderId = "content",
     };
 
@@ -411,6 +417,87 @@ TEST(EditorAssetBrowserLayoutContract, ScalesApprovedGeometryAtHighDpi) {
     EXPECT_FLOAT_EQ(toolbar.Unwrap().grid.Width(), 35.0F);
     EXPECT_FLOAT_EQ(sources.Unwrap().effectiveSourcesWidth, 290.0F);
     EXPECT_FLOAT_EQ(sources.Unwrap().maximumSourcesWidth, 450.0F);
+}
+
+TEST(EditorAssetBrowserModelContract, FindAssetAndFolderLookUpTheSingleStore) {
+    const auto model = MakeModel();
+    const auto* folder = asset_browser::FindFolder(model, "content");
+    ASSERT_NE(folder, nullptr);
+    EXPECT_EQ(folder->label, "Content");
+    EXPECT_EQ(asset_browser::FindFolder(model, "missing"), nullptr);
+    const auto* asset = asset_browser::FindAsset(model, "mesh.pipe");
+    ASSERT_NE(asset, nullptr);
+    EXPECT_EQ(asset->label, "SM_Pipe");
+    EXPECT_EQ(asset_browser::FindAsset(model, ""), nullptr);
+}
+
+TEST(EditorAssetBrowserModelContract, FolderIdPrefixDecidesRevealAndContentMembership) {
+    EXPECT_TRUE(asset_browser::FolderIsCurrentOrDescendant("content:/Scenes", "content:/"));
+    EXPECT_FALSE(asset_browser::FolderIsCurrentOrDescendant("content:/", "content:/Scenes"));
+    EXPECT_TRUE(asset_browser::AssetFolderNeedsReveal("content:/Scenes", "content:/", true));
+    EXPECT_FALSE(asset_browser::AssetFolderNeedsReveal("content:/Scenes", "content:/", false));
+    EXPECT_FALSE(asset_browser::AssetFolderNeedsReveal("content:/", "content:/", true));
+}
+
+TEST(EditorAssetBrowserModelContract, RenamePresentationFollowsContentVisibility) {
+    auto model = MakeModel();
+    EXPECT_EQ(asset_browser::RenamePresentationForAsset(model, "mesh.pipe"),
+              asset_browser::RenamePresentation::Content);
+    EXPECT_EQ(asset_browser::RenamePresentationForFolder(model, "environment"),
+              asset_browser::RenamePresentation::Content);
+    EXPECT_EQ(asset_browser::RenamePresentationForFolder(model, "content"),
+              asset_browser::RenamePresentation::Sources);
+    EXPECT_TRUE(asset_browser::FolderShowsLocationChrome(model, "content"));
+    EXPECT_FALSE(asset_browser::FolderShowsSelectionChrome(model, "content"));
+}
+
+TEST(EditorAssetBrowserModelContract, BeginRenameFollowsLiveSelectionEvenInTrashView) {
+    constexpr std::array folders{
+        asset_browser::FolderModel{
+            .stableId = "content",
+            .label = "Content",
+            .expandable = true,
+            .expanded = true,
+        },
+        asset_browser::FolderModel{
+            .stableId = "trash",
+            .label = "Trash",
+            .contentFolder = false,
+        },
+    };
+    constexpr std::array assets{
+        asset_browser::AssetModel{
+            .stableId = "asset:hub",
+            .parentFolderId = "content",
+            .label = "hub",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+            .sourceAvailable = true,
+        },
+        asset_browser::AssetModel{
+            .stableId = "asset:old",
+            .parentFolderId = "trash",
+            .label = "old",
+            .type = "Static Mesh",
+            .extension = ".glb",
+            .trashed = true,
+        },
+    };
+    asset_browser::Model model{
+        .folders = folders,
+        .assets = assets,
+        .currentFolderId = "trash",
+        .selectedAssetId = "asset:hub",
+    };
+    EXPECT_TRUE(asset_browser::ValidateModel(model).IsOk());
+    EXPECT_TRUE(asset_browser::BeginRenameEnabled(model));
+    EXPECT_TRUE(asset_browser::AssetAllowsInlineRename(assets[0]));
+    EXPECT_FALSE(asset_browser::AssetAllowsInlineRename(assets[1]));
+
+    model.selectedAssetId = {};
+    EXPECT_FALSE(asset_browser::BeginRenameEnabled(model));
+    model.currentFolderId = "content";
+    EXPECT_TRUE(asset_browser::BeginRenameEnabled(model));
 }
 
 } // namespace duct::editor::test

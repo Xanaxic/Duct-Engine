@@ -247,9 +247,12 @@ TEST(EditorAssetBrowserOperations, SuccessfulFolderDeleteHidesLiveCardsAndFillsT
     live.currentFolderId = std::string(kProjectContentRootId);
     auto liveProjected = AssetBrowserProjection::Project(catalog.Unwrap(), live);
     ASSERT_TRUE(liveProjected.IsOk()) << liveProjected.GetError().Message();
-    EXPECT_FALSE(std::ranges::any_of(liveProjected.Unwrap().Model().assets, [](const auto& asset) {
-        return asset.label == "Main" || asset.trashed;
-    }));
+    const auto main =
+        std::ranges::find_if(liveProjected.Unwrap().Model().assets, [](const auto& asset) {
+            return asset.label == "Main" && asset.trashed;
+        });
+    ASSERT_NE(main, liveProjected.Unwrap().Model().assets.end());
+    EXPECT_FALSE(liveProjected.Unwrap().HasAsset(main->stableId));
     AssetBrowserProductState trash;
     trash.currentFolderId = std::string(kProjectTrashRootId);
     trash.history = {std::string(kProjectContentRootId), std::string(kProjectTrashRootId)};

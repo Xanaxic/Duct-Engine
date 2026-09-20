@@ -43,26 +43,13 @@ void RevealFolder(AssetBrowserProductState& state, std::string folderId) {
     state.currentFolderId = state.history.back();
     state.surface.contentScroll = 0.0F;
     state.surface.openMenu = asset_browser::Menu::None;
+    state.surface.contextMenu = {};
 }
 
 void Navigate(AssetBrowserProductState& state, std::string stableId) {
     RevealFolder(state, std::move(stableId));
     state.selectedAssetId.clear();
     state.selectedFolderId = state.currentFolderId;
-}
-
-[[nodiscard]] auto FindProjectedAsset(const AssetBrowserProjection& projection,
-                                      std::string_view stableId)
-    -> const asset_browser::AssetModel* {
-    const auto& model = projection.Model();
-    for (const auto* items : {&model.assets, &model.treeAssets}) {
-        const auto found =
-            std::ranges::find(*items, stableId, &asset_browser::AssetModel::stableId);
-        if (found != items->end()) {
-            return &*found;
-        }
-    }
-    return nullptr;
 }
 
 [[nodiscard]] auto ActionEnabled(asset_browser::Action action,
@@ -84,10 +71,6 @@ void Navigate(AssetBrowserProductState& state, std::string stableId) {
         return capabilities.moveAssets;
     case asset_browser::Action::NewFolder:
         return capabilities.createFolder;
-    case asset_browser::Action::NewMaterial:
-        return capabilities.createMaterial;
-    case asset_browser::Action::NewPrefab:
-        return capabilities.createPrefab;
     }
     return false;
 }
@@ -128,6 +111,8 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     next.selectedAssetId.clear();
                     next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
+                    next.surface.openMenu = asset_browser::Menu::None;
+                    next.surface.contextMenu = {};
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::NavigateForwardIntent>) {
                     if (next.historyIndex + 1 >= next.history.size()) {
@@ -140,6 +125,8 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     next.selectedAssetId.clear();
                     next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
+                    next.surface.openMenu = asset_browser::Menu::None;
+                    next.surface.contextMenu = {};
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::NavigateFolderIntent>) {
                     if (!projection.HasFolder(typed.stableId)) {
@@ -223,14 +210,13 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                                                  ErrorSubsystem::Editor);
                     }
                     if (!typed.stableId.empty()) {
-                        if (const auto* asset = FindProjectedAsset(projection, typed.stableId);
-                            asset != nullptr && asset->parentFolderId != next.currentFolderId) {
-                            const bool idle =
-                                next.filter == asset_browser::Filter::All && next.search.empty();
-                            if (idle || !FolderIsCurrentOrDescendant(asset->parentFolderId,
-                                                                     next.currentFolderId)) {
-                                RevealFolder(next, std::string(asset->parentFolderId));
-                            }
+                        if (const auto* asset =
+                                asset_browser::FindAsset(projection.Model(), typed.stableId);
+                            asset != nullptr &&
+                            asset_browser::AssetFolderNeedsReveal(
+                                asset->parentFolderId, next.currentFolderId,
+                                next.filter == asset_browser::Filter::All && next.search.empty())) {
+                            RevealFolder(next, std::string(asset->parentFolderId));
                         }
                     }
                     next.selectedAssetId = typed.stableId;
@@ -336,6 +322,15 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     next.surface.openMenu = typed.menu;
                     return Result<void>::Ok();
+                } else if constexpr (std::is_same_v<T, asset_browser::SetContextMenuIntent>) {
+                    if (static_cast<std::uint8_t>(typed.session.kind) >
+                        static_cast<std::uint8_t>(asset_browser::ContextMenuKind::Content)) {
+                        return Result<void>::Err(ErrorCode::InvalidData,
+                                                 "Asset Browser context menu is invalid",
+                                                 ErrorSubsystem::Editor);
+                    }
+                    next.surface.contextMenu = typed.session;
+                    return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::RequestActionIntent>) {
                     if (!ActionEnabled(typed.action, capabilities)) {
                         return Result<void>::Err(ErrorCode::InvalidState,
@@ -373,7 +368,6 @@ auto DispatchAssetBrowserIntents(AssetBrowserProductState& state,
                     }
                     // Rename reaches the inline editor through BeginRenameIntent; the path form
                     // stays reserved for operations that need a destination or confirmation.
-                    // NewMaterial / NewPrefab stay in the Action enum but have no owner yet.
                     return Result<void>::Err(ErrorCode::InvalidState,
                                              "Asset Browser action has no operation owner",
                                              ErrorSubsystem::Editor);

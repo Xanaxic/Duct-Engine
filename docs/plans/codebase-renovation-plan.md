@@ -1317,6 +1317,7 @@ A6 改名交互 | 已提交 `72cb7a45`、待用户人工复验 | 文件夹与资
 人工测试反馈修正（`93fb6aee`，2026-09-20）：图一"只能在左侧改名"根因=原生输入框被先画的侧栏抢占；新增 `RenamePresentation`（Sources/Content）随 BeginRename 传递，模型 `RenameEditorStartsHere` 规定编辑器跟随触发呈现，另一呈现只镜像，触发呈现本帧不可见时另一侧兜底（避免草稿无人可输入）。验证：定向 281/281+282/282，全量 4333/4334（唯一失败为无关的 Jobs 关闭偶发用例，单跑 5/5 通过）。
 左栏层级树（`de67d045`，2026-09-20，用户选择"完整层级树"）：模型新增 `treeAssets`（全内容资产，带 `parentFolderId`；资产排除 Trash 行），投影 `AssetBrowserProjector` 新增 tree 存储；surface `BuildSourceTreeRows` 按 文件夹→其资产→展开资产的子资产 生成混合行（空闲时展开文件夹下列父资产，搜索/过滤时在展开文件夹下摊平命中资产含子资产）；树资产行可选中、可展开子资产、右键/F2 改名（树菜单 presentation=Sources）；dispatcher 的 select/expand/reimport 用 `HasAsset`（`assets` ∪ `treeAssets`，Trash 内容行可选）；`SelectAssetIntent` 在选择落在当前文件夹子树外时揭示父文件夹（与 Reconcile 活资产分支同一 descendant 规则，不调用会清选择的 `Navigate`）。内容区候选范围不变（仍当前文件夹）。新增模型/投影/表面回归。全量 CTest 4333 全绿（14:46 运行，无失败）。
 树查询与改名落点修复（2026-09-20）：`HasAsset` 并集；Trash 选择 + 跨文件夹树选择后 `Project` 可通过；内容区资产 `DrawRenameField` 走 `RenameEditorStartsHere`；F2 资产在内容区可见时 Content、否则 Sources。自动化验证见本批交付。人工 A6 仍待用户（含 Trash 点选、搜索后点树命中资产）。
+一份身份（2026-09-20）：删除 `treeAssets` 双份拷贝，catalog 只投影进 `Model.assets`；内容区 `ProjectAssets` 与源树 `ProjectSourceTreeAssets` 都是查询。Select/Reconcile 共用 `AssetFolderNeedsReveal`；对账不走 `RevealFolder`，仅在 `currentFolderId` 变化时清 `contentScroll`。菜单呈现进 `UiState.contextMenu`。`beginRename` 按选中可改名资产，否则当前 content 夹。删除未实现的 `createMaterial`/`createPrefab` 与 `Action::NewMaterial`/`NewPrefab`。F2 呈现由 `RenamePresentationForAsset/Folder` 锁在 model 测试（不建 ProductSurface 夹具）。验证见本批交付。人工 A1/A6 仍待用户。
 ```
 
 <a id="r15-4"></a>
@@ -1377,10 +1378,10 @@ R00.4 | 已验收 | HEAD 9a32ae2c / naming 工具删除与 .workbuddy 退跟踪
 ```text
 R01.1 | 已验收 | HEAD ecb9ffca / dispatcher 穷尽性
 删除的维护障碍：新增 `asset_browser::Intent` 成员不再在 dispatcher / visual review visitor 里默默 `Ok()`。
-保留合同：folder/file 仍显式交还 composition；非法动作仍 `Err`；原生 modal 不进 dispatcher；NewMaterial/NewPrefab 仍无 owner。未改 C-1 产品功能、未搬 rename 流程。
+保留合同：folder/file 仍显式交还 composition；非法动作仍 `Err`；原生 modal 不进 dispatcher；当时 NewMaterial/NewPrefab 仍无 owner（后续已从 enum 删除）。未改 C-1 产品功能、未搬 rename 流程。
 验证：临时 `UnhandledIntentProbe` 使两处 visitor 报 `C2338` `unhandled asset_browser::Intent alternative`（含 `UnhandledIntentProbe` 实例化），不是缺头文件。撤探针后 `duct_editor_app` 构建通过；`duct_test_editor_utility_pane_integration` 91 passed。未跑 GPU。
 阅读：visitor 按 variant 声明顺序一条 `if constexpr` 链，末尾 `kUnhandledIntent<T>`。
-缺口：`RequestActionIntent` 内 NewMaterial/NewPrefab 仍走 `CompositionOwnerMissing`；同一不可用错误文案仍重复。R01.2 再收 rename 流程。
+缺口：当时 `RequestActionIntent` 内 NewMaterial/NewPrefab 仍走 `CompositionOwnerMissing`；同一不可用错误文案仍重复。R01.2 再收 rename 流程。一份身份批次已删除这两个 Action 与 Capabilities 字段。
 ```
 
 ```text
@@ -1894,7 +1895,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | A3 | 人工视觉：主题/渲染层与工具条私有色目视 | R05.4 缺口 | 轴色已提交 `963999a8`；目视未做 |
 | A4 | 交互手感：主窗最小化+浮窗可见的帧率；系统关机静默保存的产品味道 | R06 收尾 B1/B2 | 逻辑已改并有模拟测试；真机手感未签 |
 | A5 | R03.2–R03.4 三包记录仍"待验收"（代码已提交且被后续包依赖） | §7.1 | 等统一人工验收后改状态 |
-| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正、`93fb6aee` 入口呈现修正、`de67d045` 左栏层级树 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel。改名编辑器跟随触发呈现（侧栏 / 内容区），另一呈现只镜像。左栏源树显示完整层级（文件夹+资产+子资产；空闲时层级、搜索/过滤时在展开文件夹下摊平命中项）。`HasAsset` 为 `assets` ∪ `treeAssets`；选择树中其它文件夹的资产会揭示其父文件夹。内容区候选范围不变。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名、跨文件夹树选择、Trash 点选、搜索后点树命中资产、树内改名呈现；以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为）。F2 产品入口 QueuePaneAction 无直测（C41） |
+| A6 | Asset Browser 改名交互 | 2026-09-19 用户人工检查（R01/§5.5 门 A 关联）；`72cb7a45` 实现、`646a84dc` 复核修正、`93fb6aee` 入口呈现修正、`de67d045` 左栏层级树、2026-09-20 一份身份 | 已实现：文件夹与资产统一内联改名（模型 `editingItemId/Name/Focus`，intent `BeginRename/SetRenameDraft/CommitRename/CancelRename`，owner `editor_asset_browser_name_edit.*`），弹窗路径表单只保留 Move/Trash/Restore；资产提交复用 `ProjectAssets::Move` 且自动保留原扩展名，键入与原名同后缀时不再双后缀（含回归），子资产拒绝改名；F2 改为选择敏感 `duct.action.edit.rename`，`ActionHandler` 相应改名 Panel。改名编辑器跟随触发呈现（侧栏 / 内容区），另一呈现只镜像。左栏源树显示完整层级（文件夹+资产+子资产；空闲时层级、搜索/过滤时在展开文件夹下摊平命中项）。`Model.assets` 是唯一 catalog 拷贝；内容区与源树都是查询。`HasAsset` 找到且（未 Trash，或父夹属于当前子树）；选择树中其它文件夹的资产会揭示其父文件夹。菜单呈现进 `UiState.contextMenu`。**待用户人工复验**：侧栏/内容区网格/列表的文件夹与资产、F2/右键、Enter/Esc/点走、重名与非法名、跨文件夹树选择、Trash 点选、搜索后点树命中资产、树内改名呈现、Refresh 后滚动是否保留；以及"只导航未选资产时 F2 改当前文件夹"的手感（保留现行为）。F2 呈现规则由 `RenamePresentationForAsset/Folder` 锁在 model 测试（C41 不建 ProductSurface 夹具） |
 
 **B. 测试覆盖欠账（已知边界，有环境/必要时补）**
 
@@ -1953,7 +1954,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 | C38 | 采样环形满 600 条时在 owner 线程同步 write+flush（约 5 分钟一次）；成功也可能卡一帧，失败丢样本 | R15.4a 审查 | R15.4b/后续评估异步写出或更小批次；当前 1 Hz 下影响有限，不改采样开关语义 |
 | C39 | forward GPU 集成测试已有约 4 处重复的 ~90 行 context/scene 装配，且无可参数化 deterministic pressure 的共享夹具，B9 新用例再次复制 | B9 用例编写 | 后续把 forward 场景 setup（含 pressure 注入）移入 `tests/shared/rendering/`；当前不阻塞门禁 |
 | C40 | `tools/asset_importer/project_asset_import.cpp` 在 `de38b85f` 基线即不满足 pinned clang-format（全仓 `check_clang_format` 会红；文件未被改名任务触碰） | A6 实现（格式检查暴露） | 待定：随某次相关改动顺带格式化，或记豁免；当前不宣称全仓格式门禁全绿 |
-| C41 | F2/产品入口 `ProductSurface::QueuePaneAction` 无直测（ProductSurface 尚无测试夹具）；改名链路由 dispatcher / BeginRename / 表面 Escape + 人工门覆盖 | A6 复核 | 后续若建 ProductSurface 夹具再补；当前靠人工复验与已有子层测试 |
+| C41 | F2 呈现规则已由 `RenamePresentationForAsset/Folder` 与 surface/model 测试锁定；`ProductSurface::QueuePaneAction` 仍无直测夹具（本批明确不建） | A6 复核 / 一份身份 | 人工复验仍开放；不为此新建 ProductSurface 夹具 |
 | B9 | 统一收尾 GPU/真机门（用户决定 2026-09-18 挂到最后一起跑） | R15.4b/B5/B7 | **GPU 部分已完成（2026-09-19）**：GPU 树重建 557 步（5:39）；`duct_test_forward_transparency`+`duct_test_d3d12_forward_pipeline`+`duct_test_editor_render_path_startup_failure_gpu` 真机 **15/15**（含 `WarningPressureEvictsAgedResidencyAndKeepsPins`/`NormalPressureKeepsAgedResidencyResident` 与 B5 套件）；每日树全量 CTest **4328/4328**（C8 修复后）；WSL LSan 7/7 全绿。**B7 人工项仍待用户**：高 DPI 跨屏、真实对话框关窗、拖出松手、IME；B6 真机 lost 注入仍缺 |
 
 **D. 已裁定保留（备查，无需动作）**
@@ -1964,7 +1965,7 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 - labs 忽略 close origin（非产品入口）。
 - 启动闪屏等已退休窗口的迟到 SDL 事件被 Platform 按墓碑语义丢弃并打 `Discarded targeted SDL event ... status=retired` WARN（`platform_sdl3.cpp:967-976`，每 poll 限流）：设计内行为，保留 WARN 作为事件迟到路由的诊断信号，不降级。
 - 资源写入无 fsync/断电持久性未验证（文档已承认）。
-- R01.1 的 NewMaterial/NewPrefab 无 owner 及重复不可用文案（产品功能未实现，非翻新范围）。
+- R01.1 当时留下的 NewMaterial/NewPrefab 无 owner 及重复不可用文案；一份身份批次已删除这两个 Action 与 Capabilities 字段。产品功能仍未实现。
 
 <a id="sources"></a>
 # 八、源码与合同索引
