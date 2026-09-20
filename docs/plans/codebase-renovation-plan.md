@@ -1952,21 +1952,23 @@ R01.1 | 已验收 | actual HEAD / 对应diff
   viewport 后端忽略 NoInputs 预览窗的移动回执；普通窗口移动、物理悬停身份、排队坐标、透明
   framebuffer 与呈现/退休协议保留。连续移动回归在修复前稳定失败（期望 x=100，实际仍为 80），
   修复后 backend/input 59/59（`build/watchdog-logs/20260921-025135-with_msvc_env.out.log`）。
-- **Browser 底栏：简化版本已实现，视觉待用户复验。** 用户否定了带图标、分隔线的双行呈现，
-  要求简单、半透明。当前改为 28px 单行和淡透明底色，去掉边框、图标与重复名称/类型；左侧
-  路径、右侧按实际宽度显示消息，保留省略与独立裁切。高度不足时不创建空的来源树 splitter
-  热区。没有新增 owner、状态或通用控件。前轮测试暴露默认空 `string_view`
+- **Browser 信息浮层：已替换底栏，视觉待用户复验。** 用户否定了双行装饰和随后仍近似实心栏
+  的呈现。当前在内容绘制后叠加按文字宽度收紧的 28px 圆角半透明浮层，不先垫不透明底色，
+  不画描边/分隔线/图标，不预留底栏高度；操作反馈和诊断优先，平时显示所选资产路径。
+  沿用现有内容区裁切和颜色/文字能力，没有新增 owner、状态或通用控件。前轮测试暴露空 `string_view`
   传给原生文字测量会崩溃；修正放在 `Canvas::MeasureText`，保留字体与帧校验，调用方不用各自
-  兜底。DGUI 与指针预览合同 138/138（`20260921-025615-with_msvc_env.out.log`）。本轮 Editor 与
-  surface 构建通过（`20260921-031252-with_msvc_env.out.log`），Browser 52/52
-  （`20260921-031422-with_msvc_env.out.log`），clang-format、UI architecture、error-policy 与 diff
-  检查通过。新版已实际启动，选中 Scene 后截取单行底栏；截图不等于用户签收。直接运行测试
-  exe 首次缺少 DLL 搜索路径，改用模块 CTest 的既有 runtime launcher 后通过。
+  兜底。DGUI 与指针预览合同 138/138（`20260921-025615-with_msvc_env.out.log`）。浮层版本的
+  surface / Editor 构建通过（`20260921-032616-with_msvc_env.out.log`、
+  `20260921-032749-with_msvc_env.out.log`），Browser 53/53（`20260921-032719-with_msvc_env.out.log`），
+  包括选择不改变内容滚动范围、窄宽度反馈与路径。clang-format、UI architecture、error-policy 和
+  diff 检查通过。新版已实际启动（`interactive/editor-info-overlay.log`），SHA-256 为
+  `0BD8B831575F446E3C5CA898A617A806264E7F0D8B38469E3FF056AEE12C694A`；浮层外观待用户验收。
+  先前直接运行测试 exe 缺少 DLL 搜索路径，已回到模块 CTest 的既有 runtime launcher。
 - **首次显示的圆角边框小角：未解决。** 原生窗口检查确认隐藏创建、首次 Show、最大化还原时
   region 都排除四角，边界与 client 尺寸一致（`20260921-024537-with_msvc_env.out.log`）。这只能排除
   简单的 region 缺失，不能证明 DWM / GPU 首次呈现无边框残影；本批没有加入猜测性的重刷补丁。
   对照进程使用另建 UUID 的 `Chrome Probe` 临时项目。用户以物理 Esc 停止 Computer Use 后，
-  agent 停止桌面操作，继续代码检查；未替换仍在运行的对照进程，未完成新版截图或拖动手感验收。
+  agent 停止桌面操作，继续代码检查；用户最新截图仍显示浮窗顶部直角边框，本项继续未解决。
 
 本次构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
 反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
@@ -1974,10 +1976,11 @@ R01.1 | 已验收 | actual HEAD / 对应diff
 error-policy、diff check 通过。Editor 产物 SHA-256 为
 `908F7B56C800CD68287143ABC6312130DD83DDE79812B6ABCBB5AE7702B84CAB`。
 构建沿用 Windows runtime dependency 扫描对 `HvsiFileTrust.dll` / `PdmUtilities.dll` 的未解析提示；
-该产物随后已实际启动；本轮单行底栏的构建与截图证据见上。没有因只改 UI 定位/文字测量而
+该产物随后已实际启动；当前信息浮层的构建证据见上。没有因只改 UI 定位/文字测量而
 重跑 RHI GPU 矩阵。圆角本轮另建 `Corner Capture` 临时项目复现首次显示；截图被其他窗口遮挡，
 不能作为圆角像素证据。Computer Use 再次收到物理 Esc 后停止桌面操作，未完成最大化还原对比，
-也未加入平台补丁。
+也未加入平台补丁。用户随后关闭两个测试 Editor，浮层新版重建后只打开 My Project，不再打开
+旧版圆角对照程序。
 
 另保留一条待复现证据：旧交互日志 `interactive/editor-floating-fixed.log:193` 出现一次 pointer
 preview 非正矩形导致的 recoverable frame abort。尚未证明其触发条件，也未将它等同于连续抖动。

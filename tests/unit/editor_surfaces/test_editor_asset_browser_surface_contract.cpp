@@ -315,7 +315,8 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
     }
 }
 
-TEST(EditorAssetBrowserSurfaceContract, FooterSupportsFeedbackWithAndWithoutAnAssetAtNarrowWidth) {
+TEST(EditorAssetBrowserSurfaceContract,
+     InfoOverlaySupportsFeedbackWithAndWithoutAnAssetAtNarrowWidth) {
     for (const bool selected : {false, true}) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
         AssetBrowserFixture fixture;
@@ -333,6 +334,30 @@ TEST(EditorAssetBrowserSurfaceContract, FooterSupportsFeedbackWithAndWithoutAnAs
         ASSERT_TRUE(drawn.IsOk()) << "selected=" << selected << " " << drawn.GetError().Message();
         EXPECT_TRUE(drawn.Unwrap().intents.empty());
     }
+}
+
+TEST(EditorAssetBrowserSurfaceContract, InfoOverlayDoesNotChangeContentScrollRange) {
+    std::array<float, 2> scrollLimits{};
+    for (std::size_t index = 0; index < scrollLimits.size(); ++index) {
+        dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
+        AssetBrowserFixture fixture;
+        dgui::Runtime runtime;
+        const asset_browser::Model model{.folders = kFolders,
+                                         .assets = kAssets,
+                                         .currentFolderId = "content",
+                                         .selectedAssetId = index == 0 ? "" : "mesh.pipe"};
+        auto drawn = DrawAssetBrowser(runtime, fixture, {{10, 10}, {300, 140}}, 1.0F,
+                                      {.contentScroll = 1000.0F, .sourcesOpen = false}, {}, &model);
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        const auto& intents = drawn.Unwrap().intents;
+        const auto found = std::ranges::find_if(intents, [](const auto& intent) {
+            return std::holds_alternative<asset_browser::SetContentScrollIntent>(intent);
+        });
+        ASSERT_NE(found, intents.end()) << "Requested scroll should be clamped to the content";
+        scrollLimits[index] = std::get<asset_browser::SetContentScrollIntent>(*found).offset;
+    }
+    EXPECT_GT(scrollLimits[0], 0.0F);
+    EXPECT_FLOAT_EQ(scrollLimits[0], scrollLimits[1]);
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIsVisible) {

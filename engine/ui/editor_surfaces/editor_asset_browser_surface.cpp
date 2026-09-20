@@ -1506,6 +1506,43 @@ struct ContentItem {
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto DrawInfoOverlay(DrawContext& context, const Rect& content,
+                                   const AssetModel* selected) -> Result<void> {
+    const auto& desc = context.desc;
+    std::string message{desc.feedback};
+    if (message.empty() && selected != nullptr)
+        message = selected->status;
+    if (selected != nullptr && !selected->diagnostic.empty()) {
+        if (!message.empty())
+            message += " · ";
+        message += selected->diagnostic;
+    }
+    const bool showingPath = message.empty();
+    if (showingPath && selected != nullptr)
+        message = selected->sourcePath.empty() ? selected->label : selected->sourcePath;
+
+    const float margin = Scaled(context, 10.0F);
+    const float padding = Scaled(context, 10.0F);
+    const float height = Scaled(context, 28.0F);
+    const float maximumTextWidth = content.width - (margin + padding) * 2.0F;
+    if (message.empty() || maximumTextWidth <= 0.0F || content.height < height + margin * 2.0F) {
+        return Result<void>::Ok();
+    }
+    DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(desc.fonts.body, message, maximumTextWidth,
+                                                         showingPath ? dgui::TextElideMode::Middle
+                                                                     : dgui::TextElideMode::End));
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, label.text, kFontBody));
+    const Rect rect{content.x + margin, content.y + content.height - margin - height,
+                    measured.x + padding * 2.0F, height};
+    DUCT_TRY_ASSIGN(auto clip,
+                    context.canvas.BeginClipScope({.min = Min(content), .max = Max(content)}));
+    // Blend over the already drawn items; the overlay does not reserve space or take input.
+    DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.popup, 176), Scaled(context, 6.0F)));
+    DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, rect, label.text,
+                                desc.style.textSecondary, 10.0F, kFontBody));
+    return clip.End();
+}
+
 [[nodiscard]] auto DrawContent(DrawContext& context, const Rect& content,
                                std::span<const std::size_t> assets) -> Result<void> {
     DUCT_TRY(Fill(context, content, context.desc.style.canvas));
@@ -1844,7 +1881,8 @@ struct ContentItem {
                 SetContentScrollIntent{.offset = scrollbar.offset / context.scale.Value()});
         }
     }
-    return Result<void>::Ok();
+    return DrawInfoOverlay(context, itemViewport,
+                           FindAsset(context.desc.model, context.desc.model.selectedAssetId));
 }
 
 [[nodiscard]] auto DrawFilterMenu(DrawContext& parent, const Rect& toolbar) -> Result<void> {
@@ -1921,46 +1959,6 @@ struct ContentItem {
     return style.End();
 }
 
-[[nodiscard]] auto DrawFooter(DrawContext& context, const Rect& rect, const AssetModel* selected)
-    -> Result<void> {
-    const auto& desc = context.desc;
-    DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
-    DUCT_TRY(Fill(context, rect, desc.style.canvas));
-    DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.toolbar, 96)));
-    const float inset = Scaled(context, 12.0F);
-    auto line = [&](const Rect& bounds, std::string_view text, dgui::Color color,
-                    dgui::TextElideMode mode = dgui::TextElideMode::End) -> Result<void> {
-        DUCT_TRY_ASSIGN(auto label,
-                        context.canvas.ElideText(desc.fonts.body, text, bounds.width, mode));
-        return TextVerticalCenter(context, desc.fonts.body, bounds, label.text, color, 0.0F,
-                                  kFontBody);
-    };
-    const Rect content{rect.x + inset, rect.y, std::max(0.0F, rect.width - inset * 2.0F),
-                       rect.height};
-    if (selected == nullptr) {
-        DUCT_TRY(line(content, desc.feedback, desc.style.textSecondary));
-        return clip.End();
-    }
-
-    std::string message{desc.feedback.empty() ? selected->status : desc.feedback};
-    if (!selected->diagnostic.empty()) {
-        if (!message.empty())
-            message += " · ";
-        message += selected->diagnostic;
-    }
-    Rect pathRect = content;
-    if (!message.empty()) {
-        DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, message, kFontBody));
-        const float width = std::min(measured.x, content.width * 0.5F);
-        const float x = content.x + content.width - width;
-        pathRect.width = std::max(0.0F, x - inset - pathRect.x);
-        DUCT_TRY(line({x, content.y, width, content.height}, message, desc.style.textSecondary));
-    }
-    DUCT_TRY(line(pathRect, selected->sourcePath.empty() ? selected->label : selected->sourcePath,
-                  desc.style.textMuted, dgui::TextElideMode::Middle));
-    return clip.End();
-}
-
 } // namespace
 
 auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
@@ -2012,17 +2010,8 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     context.visibleFolders = visibleFolders;
     context.contentFolders = contentFolders;
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
-    const auto* selected = FindAsset(desc.model, desc.model.selectedAssetId);
-    const float requestedFooterHeight =
-        selected != nullptr || !desc.feedback.empty() ? 28.0F : 0.0F;
-    const float footerHeight = std::min(Scaled(context, requestedFooterHeight),
-                                        std::max(0.0F, surface.height - toolbar.height));
     const Rect body{surface.x, toolbar.y + toolbar.height, surface.width,
-                    std::max(0.0F, surface.height - toolbar.height - footerHeight)};
-    if (footerHeight > 0.0F) {
-        const Rect footer{surface.x, body.y + body.height, surface.width, footerHeight};
-        DUCT_TRY(DrawFooter(context, footer, selected));
-    }
+                    std::max(0.0F, surface.height - toolbar.height)};
     DUCT_TRY(DrawToolbar(context, toolbar));
     DUCT_TRY_ASSIGN(auto split,
                     ComputeSplitLayout(body.width,
@@ -2032,9 +2021,8 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         DUCT_TRY(DrawSourceTree(context, {body.x, body.y, split.sourcesWidth, body.height},
                                 visibleFolders, visibleAssets));
     }
-    DUCT_TRY(DrawContent(context,
-                         {body.x + split.sourcesWidth, body.y, split.contentWidth, body.height},
-                         visibleAssets));
+    const Rect content{body.x + split.sourcesWidth, body.y, split.contentWidth, body.height};
+    DUCT_TRY(DrawContent(context, content, visibleAssets));
     if (context.openFolderContextMenu || context.openAssetContextMenu) {
         context.openContentContextMenu = false;
     }
