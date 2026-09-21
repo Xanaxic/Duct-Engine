@@ -112,6 +112,21 @@ struct PaneSpec {
     return std::move(added).Unwrap();
 }
 
+// A single floating host and a viewport-only primary shell for cross-host tests.
+[[nodiscard]] inline auto BuildFloatingWorkspace(workspace::PaneGroup group,
+                                                 workspace::LogicalRect rect)
+    -> workspace::AcceptedState {
+    workspace::AcceptedState state;
+    state.anchors.viewportLeaf = AddNode(state.layout.nodes, workspace::ViewportLeaf{});
+    state.anchors.mainWorkAreaRoot = state.anchors.viewportLeaf;
+    state.anchors.leftSideRememberedWidth = 300;
+    state.anchors.rightSideRememberedWidth = 360;
+    state.anchors.bottomStrip.rememberedHeight = 220;
+    const auto root = AddNode(state.layout.nodes, std::move(group));
+    state.layout.floatingRoots = {{.root = root, .logicalRect = rect}};
+    return state;
+}
+
 [[nodiscard]] inline auto FindPaneGroup(const workspace::Layout& layout, workspace::NodeId nodeId)
     -> const workspace::PaneGroup* {
     const auto* node = FindNode(layout, nodeId);

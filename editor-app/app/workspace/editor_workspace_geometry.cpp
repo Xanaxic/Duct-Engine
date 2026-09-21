@@ -280,8 +280,15 @@ ResolveNodeContract(const Layout& layout, NodeId id, const FrozenPaneRegistry& r
                                  "Workspace tree geometry contains a shared node",
                                  ErrorSubsystem::Editor);
     }
+    if (!collapsedContainer) {
+        DUCT_TRY_ASSIGN(auto contract, ContractAt(contracts, id));
+        if (rect.width + 0.01F < AxisMinimum(contract.get(), SplitAxis::LeftRight, tier) ||
+            rect.height + 0.01F < AxisMinimum(contract.get(), SplitAxis::TopBottom, tier)) {
+            return Result<bool>::Ok(false);
+        }
+    }
     visited[index] = true;
-    geometry.nodes.push_back({.nodeId = id, .rect = rect});
+    geometry.nodes.push_back({.nodeId = id, .rect = rect, .sizeTier = tier});
     const auto* node = FindNode(layout, id);
     const auto* split = node == nullptr ? nullptr : std::get_if<BinarySplit>(&node->content);
     if (split == nullptr) {
@@ -819,13 +826,48 @@ auto SolveCandidateGeometry(const GeometryRequest& request) -> Result<GeometryCa
         }
         AppendGeometry(tree, std::move(std::get<TreeGeometry>(stripCandidate)));
     }
+    std::vector<FloatingHostGeometry> floatingHosts;
     for (const auto& floating : request.layout.floatingRoots) {
+        auto rect = floating.logicalRect;
+        const auto observed = std::ranges::find(request.floatingHosts, floating.windowId,
+                                                &FloatingHostGeometry::window);
+        const auto workArea = observed == request.floatingHosts.end() ? std::optional<LogicalRect>{}
+                                                                      : observed->contentWorkArea;
+        DUCT_TRY_ASSIGN(auto contract, ContractAt(contracts, floating.root));
+        const auto minimum = contract.get().emergencyMinimum;
+        if (request.growFloatingWindow == floating.windowId &&
+            (rect.width < minimum.width || rect.height < minimum.height)) {
+            if (!workArea.has_value()) {
+                return Result<GeometryCandidate>::Ok(CandidateUnavailable{});
+            }
+            if (!RectIsValid(*workArea)) {
+                return Result<GeometryCandidate>::Err(
+                    ErrorCode::InvalidData, "Floating host requires a valid monitor work area",
+                    ErrorSubsystem::Editor);
+            }
+            rect.width = std::ceil(std::max(rect.width, minimum.width));
+            rect.height = std::ceil(std::max(rect.height, minimum.height));
+            if (rect.width > workArea->width || rect.height > workArea->height) {
+                return Result<GeometryCandidate>::Ok(CandidateUnavailable{});
+            }
+            rect.x = std::clamp(rect.x, workArea->x, RectRight(*workArea) - rect.width);
+            rect.y = std::clamp(rect.y, workArea->y, workArea->y + workArea->height - rect.height);
+        }
+        // Each native host chooses its own tier. A compact tool window cannot lower
+        // the primary workspace's constraints, or those of a different tool window.
         DUCT_TRY_ASSIGN(auto floatingCandidate,
-                        SolveTree(request.layout, floating.root, floating.logicalRect,
-                                  request.splitterThickness, request.sizeTier, contracts));
+                        SolveTree(request.layout, floating.root, rect, request.splitterThickness,
+                                  SizeTier::UsableMinimum, contracts));
+        if (std::holds_alternative<CandidateUnavailable>(floatingCandidate)) {
+            DUCT_TRY_ASSIGN(floatingCandidate, SolveTree(request.layout, floating.root, rect,
+                                                         request.splitterThickness,
+                                                         SizeTier::EmergencyMinimum, contracts));
+        }
         if (std::holds_alternative<CandidateUnavailable>(floatingCandidate)) {
             return Result<GeometryCandidate>::Ok(CandidateUnavailable{});
         }
+        floatingHosts.push_back(
+            {.window = floating.windowId, .contentRect = rect, .contentWorkArea = workArea});
         AppendGeometry(tree, std::move(std::get<TreeGeometry>(floatingCandidate)));
     }
 
@@ -848,6 +890,7 @@ auto SolveCandidateGeometry(const GeometryRequest& request) -> Result<GeometryCa
 
     Geometry geometry{
         .tree = std::move(tree),
+        .floatingHosts = std::move(floatingHosts),
         .shellSplitters = std::move(shell.splitters),
         .scopes = {.workspace = request.workspaceRect,
                    .mainWorkArea = shell.mainWorkArea,
@@ -1018,11 +1061,6 @@ auto ResolveBottomStripCoverageTargets(const Geometry& geometry,
 }
 
 auto ResolveSplitRatio(const SplitRatioRequest& request) -> Result<float> {
-    if (!IsSizeTier(request.sizeTier)) {
-        return Result<float>::Err(ErrorCode::InvalidData,
-                                  "Workspace split resize size tier is invalid",
-                                  ErrorSubsystem::Editor);
-    }
     const auto* node = FindNode(request.layout, request.splitNode);
     const auto* split = node == nullptr ? nullptr : std::get_if<BinarySplit>(&node->content);
     const auto* rootGeometry = FindNodeGeometry(request.geometry, request.splitNode);
@@ -1046,9 +1084,9 @@ auto ResolveSplitRatio(const SplitRatioRequest& request) -> Result<float> {
         AxisLength(rootGeometry->rect, split->axis) - request.geometry.splitterThickness;
     const float pointer = horizontal ? request.pointer.x - rootGeometry->rect.x
                                      : request.pointer.y - rootGeometry->rect.y;
-    const float minimum = AxisMinimum(firstContract->contract, split->axis, request.sizeTier);
+    const float minimum = AxisMinimum(firstContract->contract, split->axis, rootGeometry->sizeTier);
     const float maximum =
-        available - AxisMinimum(secondContract->contract, split->axis, request.sizeTier);
+        available - AxisMinimum(secondContract->contract, split->axis, rootGeometry->sizeTier);
     if (maximum < minimum) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "Workspace split cannot satisfy child minimums",
@@ -1108,6 +1146,8 @@ auto ResolveSidePreferredWidth(const SceneWorkspaceAnchors& anchors, const Geome
 
 namespace {
 
+using SplitCandidate = std::variant<SplitPlan, CandidateUnavailable>;
+
 [[nodiscard]] auto PlanSplit(const Geometry& geometry, NodeId targetNode,
                              const SizeContract& movingContract, SceneDockPlacement placement)
     -> Result<SplitCandidate> {
@@ -1138,17 +1178,17 @@ namespace {
 
 } // namespace
 
-auto ResolveEdgeSplit(const EdgeSplitRequest& request) -> Result<SplitCandidate> {
+auto ResolveEdgeSplit(const EdgeSplitRequest& request) -> Result<SplitPlan> {
     const SceneDockTarget target{request.target};
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
-        return Result<SplitCandidate>::Err(
-            ErrorCode::InvalidData, "Edge split placement is invalid", ErrorSubsystem::Editor);
+        return Result<SplitPlan>::Err(ErrorCode::InvalidData, "Edge split placement is invalid",
+                                      ErrorSubsystem::Editor);
     }
     NodeId targetNode;
     if (!IsDockScope(request.target.scope)) {
-        return Result<SplitCandidate>::Err(ErrorCode::InvalidData, "Edge split scope is invalid",
-                                           ErrorSubsystem::Editor);
+        return Result<SplitPlan>::Err(ErrorCode::InvalidData, "Edge split scope is invalid",
+                                      ErrorSubsystem::Editor);
     }
     if (request.target.scope == SceneDockScope::Local) {
         targetNode = request.anchors.viewportLeaf;
@@ -1156,34 +1196,16 @@ auto ResolveEdgeSplit(const EdgeSplitRequest& request) -> Result<SplitCandidate>
                outerRoot != nullptr && outerRoot->has_value()) {
         targetNode = **outerRoot;
     } else {
-        return Result<SplitCandidate>::Err(ErrorCode::InvalidData,
-                                           "Outer edge split requires an existing container",
-                                           ErrorSubsystem::Editor);
+        return Result<SplitPlan>::Err(ErrorCode::InvalidData,
+                                      "Outer edge split requires an existing container",
+                                      ErrorSubsystem::Editor);
     }
-    // Side capacity belongs to the complete Candidate because its shell and Main tree may reflow.
-    if (request.target.edge == SceneDockEdge::Left || request.target.edge == SceneDockEdge::Right) {
-        return Result<SplitCandidate>::Ok(SplitPlan{
-            .targetNode = targetNode,
-            .axis = SplitAxis::LeftRight,
-            .firstChildRatio = kInitialSideSplitRatio,
-        });
-    }
-    SizeContract movingContract;
-    if (request.moveEntireGroup) {
-        const auto found = std::ranges::find(request.geometry.nodeSizeContracts,
-                                             request.sourceGroup, &NodeSizeContract::nodeId);
-        if (found == request.geometry.nodeSizeContracts.end()) {
-            return Result<SplitCandidate>::Err(ErrorCode::InvalidData,
-                                               "Edge split source group is unsolved",
-                                               ErrorSubsystem::Editor);
-        }
-        movingContract = found->contract;
-    } else {
-        DUCT_TRY_ASSIGN(auto movingDescriptor, request.paneRegistry.Find(request.movingPane));
-        movingContract =
-            ScaleContract(movingDescriptor.get().sizeContract, request.geometry.uiScale.Value());
-    }
-    return PlanSplit(request.geometry, targetNode, movingContract, *placement);
+    DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(*placement));
+    return Result<SplitPlan>::Ok(SplitPlan{
+        .targetNode = targetNode,
+        .axis = axis,
+        .firstChildRatio = axis == SplitAxis::LeftRight ? kInitialSideSplitRatio : 0.5F,
+    });
 }
 
 auto ResolveDetachedSplit(const Geometry& geometry, const FrozenPaneRegistry& paneRegistry,
@@ -1199,89 +1221,6 @@ auto ResolveDetachedSplit(const Geometry& geometry, const FrozenPaneRegistry& pa
                                       ErrorSubsystem::Editor);
     }
     return Result<SplitPlan>::Ok(std::move(std::get<SplitPlan>(candidate)));
-}
-
-auto ResolveEqualPaneSplit(const Layout& layout, const Geometry& geometry,
-                           const FrozenPaneRegistry& paneRegistry, const PaneStableKey& movingPane,
-                           NodeId targetGroup, SceneDockPlacement placement,
-                           bool moveEntireSourceGroup) -> Result<EqualPaneSplitCandidate> {
-    DUCT_TRY_ASSIGN(auto axis, AxisForPlacement(placement));
-    const auto* target = FindNodeGeometry(geometry, targetGroup);
-    const auto targetContract =
-        std::ranges::find(geometry.nodeSizeContracts, targetGroup, &NodeSizeContract::nodeId);
-    if (target == nullptr || targetContract == geometry.nodeSizeContracts.end()) {
-        return Result<EqualPaneSplitCandidate>::Err(
-            ErrorCode::InvalidData, "Equal Pane split target is absent from solved geometry",
-            ErrorSubsystem::Editor);
-    }
-
-    DUCT_TRY_ASSIGN(auto movingDescriptor, paneRegistry.Find(movingPane));
-    const auto* sourceGroup = FindGroupContainingPane(layout, movingPane);
-    if (sourceGroup == nullptr) {
-        return Result<EqualPaneSplitCandidate>::Err(
-            ErrorCode::InvalidData,
-            "Equal Pane split requires the moving Pane to belong to a group",
-            ErrorSubsystem::Editor);
-    }
-
-    auto movingContract =
-        ScaleContract(movingDescriptor.get().sizeContract, geometry.uiScale.Value());
-    float movingMinimum = AxisMinimum(movingContract, axis, geometry.sizeTier);
-    float movingCrossMinimum = AxisCrossMinimum(movingContract, axis, geometry.sizeTier);
-    if (moveEntireSourceGroup) {
-        for (const auto& pane : sourceGroup->tabs) {
-            DUCT_TRY_ASSIGN(auto descriptor, paneRegistry.Find(pane));
-            const auto paneContract =
-                ScaleContract(descriptor.get().sizeContract, geometry.uiScale.Value());
-            movingMinimum =
-                std::max(movingMinimum, AxisMinimum(paneContract, axis, geometry.sizeTier));
-            movingCrossMinimum = std::max(movingCrossMinimum,
-                                          AxisCrossMinimum(paneContract, axis, geometry.sizeTier));
-        }
-    }
-
-    const float available = AxisLength(target->rect, axis) - geometry.splitterThickness;
-    const float targetMinimum = AxisMinimum(targetContract->contract, axis, geometry.sizeTier);
-    const float targetCrossMinimum =
-        AxisCrossMinimum(targetContract->contract, axis, geometry.sizeTier);
-    if (!std::isfinite(available) || available <= 0.0F ||
-        AxisCrossLength(target->rect, axis) < std::max(movingCrossMinimum, targetCrossMinimum)) {
-        return Result<EqualPaneSplitCandidate>::Ok(CandidateUnavailable{});
-    }
-
-    const float equalAvailable = 2.0F * std::max(movingMinimum, targetMinimum);
-    EqualPaneSplit plan{
-        .axis = axis,
-        .leafPlacement = IsBefore(placement) ? SplitPlacement::Before : SplitPlacement::After,
-        .leafTarget = targetGroup,
-        .firstChildRatio = 0.5F,
-        .requiredAxisLength = equalAvailable + geometry.splitterThickness,
-    };
-    if (available >= equalAvailable) {
-        return Result<EqualPaneSplitCandidate>::Ok(plan);
-    }
-
-    auto current = targetGroup;
-    while (const auto parentId = FindParentSplit(layout, current)) {
-        const auto* parentNode = FindNode(layout, *parentId);
-        const auto* parent =
-            parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
-        if (parent == nullptr) {
-            return Result<EqualPaneSplitCandidate>::Err(
-                ErrorCode::InvalidData, "Equal Pane split found an invalid ancestor",
-                ErrorSubsystem::Editor);
-        }
-        if (parent->axis == axis) {
-            plan.requiresAlignedAncestorReflow = true;
-            return Result<EqualPaneSplitCandidate>::Ok(plan);
-        }
-        current = *parentId;
-    }
-    if (axis == SplitAxis::LeftRight) {
-        plan.requiresAlignedAncestorReflow = true;
-        return Result<EqualPaneSplitCandidate>::Ok(plan);
-    }
-    return Result<EqualPaneSplitCandidate>::Ok(CandidateUnavailable{});
 }
 
 auto ResolveDockPreviewGeometry(const Layout& candidate, const Geometry& candidateGeometry,

@@ -2496,12 +2496,22 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     EXPECT_TRUE(input.Unwrap().primaryPointerDown);
     EXPECT_TRUE(input.Unwrap().primaryPointerPressed);
     EXPECT_FALSE(input.Unwrap().primaryPointerReleased);
+    EXPECT_TRUE(input.Unwrap().pointerPositionValid);
+    EXPECT_TRUE(input.Unwrap().applicationFocused);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.x, 143.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.y, 287.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.x, -4.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().pointerDelta.y, 9.0F);
     EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.x, -0.5F);
     EXPECT_FLOAT_EQ(input.Unwrap().scrollDelta.y, 1.25F);
+
+    io.ClearInputMouse();
+    io.AppFocusLost = true;
+    auto cancelled = duct::dgui::QueryInputState(frame.Context());
+    ASSERT_TRUE(cancelled.IsOk());
+    EXPECT_FALSE(cancelled.Unwrap().pointerPositionValid);
+    EXPECT_FALSE(cancelled.Unwrap().applicationFocused);
+    EXPECT_FALSE(cancelled.Unwrap().primaryPointerDown);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();

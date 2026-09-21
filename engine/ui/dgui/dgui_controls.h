@@ -133,7 +133,10 @@ struct InputState {
     bool primaryPointerDown = false;
     bool primaryPointerPressed = false;
     bool primaryPointerReleased = false;
-    // Pointer geometry is reported in framebuffer/screen coordinates. Scroll delta is a
+    bool pointerPositionValid = false;
+    bool applicationFocused = true;
+    // Pointer geometry is in the current UI's logical coordinate space (desktop logical for
+    // multi-window hosts), and is usable only while pointerPositionValid. Scroll delta is a
     // backend-neutral per-frame input amount and must not be multiplied by DPI scale.
     Vec2 pointerPosition{};
     Vec2 pointerDelta{};

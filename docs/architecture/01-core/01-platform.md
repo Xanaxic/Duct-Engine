@@ -282,7 +282,8 @@ false；`Input` 与当前单窗口 ImGui input adapter 只消费 local。
 `Platform::SetPointerCapture(Some(id))` 只在 active backend 支持 capture 且 Platform 创建时选择
 `CrossWindowDrag` 时可用。ID 必须 live、同时对应当前物理 hover window 与 `SDL_GetMouseFocus()` window，且至少
 一个 mouse button 真实处于 down 状态；只有全部 captured buttons release 前的短 drag burst 可以持有
-process-global capture。若物理 hover 或 SDL mouse focus 在 native capture 前变化，返回非致命
+process-global capture。SDL 还要求 keyboard focus 非空；在 capture 前或 native 调用失败后确认
+keyboard focus 已消失，或物理 hover / SDL mouse focus 已变化，均返回非致命
 `DeferredFocusChanged`，调用方只能从新快照重试，不得把正常的窗口切换升级成 Platform 失败。
 controller 记录 typed owner 与 native window，并在最后一个 button-up、window focus loss、event-pipeline fault、
 Window retirement/destruction 和 Platform shutdown 释放。native release 失败不会清除仍活跃的逻辑 owner，

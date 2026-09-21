@@ -29,6 +29,9 @@ struct FloatingToolWindowRuntime {
     dgui::PlatformViewportId viewport{};
     std::optional<platform::WindowId> platformWindow{};
     std::optional<workspace::LogicalRect> contentRect{};
+    std::optional<workspace::LogicalRect> contentWorkArea{};
+    std::optional<workspace::LogicalRect> placementRequest{};
+    bool placementSubmitted = false;
 };
 
 struct FloatingToolWindowFrame {
@@ -69,6 +72,9 @@ class FloatingToolWindows {
                                  ChromeController& chrome) -> Result<void>;
 
     void ApplyRuntimeGeometry(workspace::AcceptedState& state) const;
+    void ObserveHostBounds(workspace::Geometry& geometry) const;
+    void RequestPlacements(std::span<const workspace::FloatingRoot> before,
+                           std::span<const workspace::FloatingRoot> after);
 
     [[nodiscard]] auto ResolvePointerHost(dgui::PlatformViewportId pointerViewport) const
         -> workspace::HostId;
@@ -80,9 +86,9 @@ class FloatingToolWindows {
     [[nodiscard]] auto Compose(const workspace::FloatingRoot& acceptedRoot,
                                FloatingToolWindowFrame& frame) -> Result<void>;
 
-    [[nodiscard]] static auto
+    [[nodiscard]] auto
     FilterLivePlacements(std::span<const workspace::FloatingRoot> acceptedRoots,
-                         std::span<const workspace::FloatingWindowPlacement> pending)
+                         std::span<const workspace::FloatingWindowPlacement> pending) const
         -> std::vector<workspace::FloatingWindowPlacement>;
 
   private:

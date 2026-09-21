@@ -392,12 +392,13 @@ Dock Target 和 Dock Preview 使用 Editor Graphite 的克制工业风格。Targ
   rememberedHeight；
 - 现有 Pane 叶子的中心合并、方向 Split 和 splitter resize 保留其容器 root membership。只有明确选择
   另一 scope target，或命中另一个容器中的 Pane leaf，才改变容器身份；
-- Pane Target 的局部方向 Split 保留现有等分合同；Local Bottom 保留既有以 50/50 为起点、受 minimum
-  夹紧的行为。
+- Pane Target 的方向 Split 与 Local Bottom 以 50/50 为偏好，按移动后两边各自的 minimum 夹紧；
+  空间不足时在同一宿主重排，再使用紧凑下限。浮窗可在提交时扩到 monitor work area 内最小足够尺寸，
+  主窗不自动改变 OS 尺寸。Hover 只显示候选，不拉伸窗口；中心合并、方向拆分与 scope 语义不互换。
   Viewport Local Left / Right 不使用半屏规则，而以对应 Side remembered width 为首选；首选宽度放不下
   时使用 Column minimum 与首选值之间的最大可行宽度。只有 Column minimum 超过 Side 最大宽度，或
   完整 Workspace 的活动 minimum 仍放不下时 Target disabled；
-- target highlight 与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
+- target highlight、Tab 插入线与 Preview 必须表达同一个 PreparedProposal；离开目标立即清除两者；release 时
   没有 PreparedProposal 就取消，不能从邻近宿主猜测或补投；
 - 宿主判定、目标集合与 PreparedProposal 属于 `editor::workspace::Session` 的 Interaction 状态；Geometry
   只输出无状态矩形，Immediate Dock View 只绘制并回传 typed intent，不得各自保存第二份交互真值。

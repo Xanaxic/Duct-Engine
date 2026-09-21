@@ -346,57 +346,35 @@ TEST(EditorWorkspaceGeometry, ShellResizeProducesPersistentExtentNotInternalSpli
     EXPECT_FLOAT_EQ(bottomHeight.Unwrap(), 250.0F);
 }
 
-TEST(EditorWorkspaceGeometry, SideEdgePlansStartNeutralAndKeepBottomMinimumAware) {
+TEST(EditorWorkspaceGeometry, EdgePlansDeferMinimumConstraintsToCandidateGeometry) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto solved = SolveDefaultGeometry(state, registry);
     ASSERT_TRUE(solved.IsOk()) << solved.GetError().Message();
     ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
-    const auto source = *state.anchors.bottomStrip.root;
     const auto viewport = std::ranges::find(solved.Unwrap().tree.nodes, state.anchors.viewportLeaf,
                                             &::duct::editor::workspace::NodeGeometry::nodeId);
     ASSERT_NE(viewport, solved.Unwrap().tree.nodes.end());
-    const float verticalAvailable = viewport->rect.height - solved.Unwrap().splitterThickness;
 
     const auto left = ::duct::editor::workspace::ResolveEdgeSplit({
-        .paneRegistry = registry,
         .anchors = state.anchors,
-        .geometry = solved.Unwrap(),
-        .sourceGroup = source,
-        .movingPane = ScenePaneKeys().assetBrowser,
         .target = {.scope = SceneDockScope::Local, .edge = SceneDockEdge::Left},
     });
     const auto right = ::duct::editor::workspace::ResolveEdgeSplit({
-        .paneRegistry = registry,
         .anchors = state.anchors,
-        .geometry = solved.Unwrap(),
-        .sourceGroup = source,
-        .movingPane = ScenePaneKeys().assetBrowser,
         .target = {.scope = SceneDockScope::Local, .edge = SceneDockEdge::Right},
     });
     const auto bottom = ::duct::editor::workspace::ResolveEdgeSplit({
-        .paneRegistry = registry,
         .anchors = state.anchors,
-        .geometry = solved.Unwrap(),
-        .sourceGroup = source,
-        .movingPane = ScenePaneKeys().assetBrowser,
         .target = {.scope = SceneDockScope::Local, .edge = SceneDockEdge::Bottom},
     });
 
     ASSERT_TRUE(left.IsOk()) << left.GetError().Message();
     ASSERT_TRUE(right.IsOk()) << right.GetError().Message();
     ASSERT_TRUE(bottom.IsOk()) << bottom.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<::duct::editor::workspace::SplitPlan>(left.Unwrap()));
-    ASSERT_TRUE(std::holds_alternative<::duct::editor::workspace::SplitPlan>(right.Unwrap()));
-    ASSERT_TRUE(std::holds_alternative<::duct::editor::workspace::SplitPlan>(bottom.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<::duct::editor::workspace::SplitPlan>(left.Unwrap()).firstChildRatio,
-                    0.5F);
-    EXPECT_FLOAT_EQ(std::get<::duct::editor::workspace::SplitPlan>(right.Unwrap()).firstChildRatio,
-                    0.5F);
-    EXPECT_FLOAT_EQ(
-        std::get<::duct::editor::workspace::SplitPlan>(bottom.Unwrap()).firstChildRatio *
-            verticalAvailable,
-        360.0F);
+    EXPECT_FLOAT_EQ(left.Unwrap().firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(right.Unwrap().firstChildRatio, 0.5F);
+    EXPECT_FLOAT_EQ(bottom.Unwrap().firstChildRatio, 0.5F);
 }
 
 TEST(EditorWorkspaceGeometry, NarrowLocalSidePlanDefersFeasibilityToCandidateGeometry) {
@@ -408,18 +386,12 @@ TEST(EditorWorkspaceGeometry, NarrowLocalSidePlanDefersFeasibilityToCandidateGeo
     ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
 
     const auto plan = ::duct::editor::workspace::ResolveEdgeSplit({
-        .paneRegistry = registry,
         .anchors = state.anchors,
-        .geometry = solved.Unwrap(),
-        .sourceGroup = *state.anchors.bottomStrip.root,
-        .movingPane = ScenePaneKeys().assetBrowser,
         .target = {.scope = SceneDockScope::Local, .edge = SceneDockEdge::Left},
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<::duct::editor::workspace::SplitPlan>(plan.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<::duct::editor::workspace::SplitPlan>(plan.Unwrap()).firstChildRatio,
-                    0.5F);
+    EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
 }
 
 TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideColumn) {
@@ -432,18 +404,12 @@ TEST(EditorWorkspaceGeometry, ExistingOuterSideSplitRemainsEqualInsideTheSideCol
     ASSERT_TRUE(state.anchors.bottomStrip.root.has_value());
 
     const auto plan = ::duct::editor::workspace::ResolveEdgeSplit({
-        .paneRegistry = registry,
         .anchors = state.anchors,
-        .geometry = solved.Unwrap(),
-        .sourceGroup = *state.anchors.bottomStrip.root,
-        .movingPane = ScenePaneKeys().assetBrowser,
         .target = {.scope = SceneDockScope::Outer, .edge = SceneDockEdge::Right},
     });
 
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    ASSERT_TRUE(std::holds_alternative<::duct::editor::workspace::SplitPlan>(plan.Unwrap()));
-    EXPECT_FLOAT_EQ(std::get<::duct::editor::workspace::SplitPlan>(plan.Unwrap()).firstChildRatio,
-                    0.5F);
+    EXPECT_FLOAT_EQ(plan.Unwrap().firstChildRatio, 0.5F);
     ASSERT_TRUE(solved.Unwrap().scopes.rightSide.has_value());
     EXPECT_FLOAT_EQ(solved.Unwrap().scopes.rightSide->width,
                     state.anchors.rightSideRememberedWidth);
@@ -684,13 +650,6 @@ TEST(EditorWorkspaceGeometry, RejectsUnknownPublicGeometryIdentities) {
                     {.geometry = geometry,
                      .splitter = static_cast<::duct::editor::workspace::ShellSplitter>(255),
                      .pointer = {.x = 600.0F, .y = 450.0F}})
-                    .IsErr());
-    EXPECT_TRUE(::duct::editor::workspace::ResolveSplitRatio(
-                    {.layout = state.layout,
-                     .geometry = geometry,
-                     .splitNode = *state.anchors.rightSideRoot,
-                     .pointer = {.x = 1400.0F, .y = 450.0F},
-                     .sizeTier = static_cast<::duct::editor::workspace::SizeTier>(255)})
                     .IsErr());
     const std::array invalidCoverages{static_cast<BottomStripCoverage>(255)};
     EXPECT_TRUE(

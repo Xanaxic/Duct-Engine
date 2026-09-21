@@ -301,18 +301,28 @@ enabled/highlight，Release 直接接受同一份 Candidate，不得在松手时
   Candidate 中提升对应 remembered width；临时空间收紧只能缩小本次实际宽度，不能反向覆盖记忆值；
 - Side Candidate 先建立完整拓扑再求解 Geometry。求解器可以把现有左右 Side 和 Main 内相邻分支压到
   当前 size tier 的 minimum，为新列让出空间；Tool Station 与 Bottom Strip 不参与横向借空间；
-- Local Bottom 保留既有以 50/50 为起点、受 minimum 夹紧的行为；Pane 内方向 Split 保留现有等分合同；
-- Pane 内左右等分不按 Main / Left Side / Right Side 或 Local / Outer 身份分叉。它先向目标 Pane 的
-  aligned ancestors 借空间，再从完整 Workspace 的其他柔性列借用；只有完整 Workspace 的活动 minimum
-  确实放不下时才禁用，左右 placement 必须得到对称结论；
+- Pane 方向 Split 与 Local Bottom 都以 50/50 为偏好，按移出源 Pane 后两棵子树各自的 minimum
+  夹紧。先建立完整 Candidate 拓扑，再自底向上测量并自顶向下分配；不以旧目标组的尺寸或强制等分
+  提前拒绝。优先使用目标区域，其次由同一宿主的祖先和柔性 shell 让出空间；不改变用户指定的 scope；
+- Primary 和每个 Floating Host 分别选择 usable / emergency minimum，其他浮窗的紧凑状态不能降低
+  当前宿主的约束。usable 是首选，emergency 是紧凑下限；空间确实不足时才禁用目标；
+- Floating Candidate 在现有矩形仍放不下紧凑下限时，可扩到最小足够尺寸，并在观测到的 monitor work
+  area 内调整位置；work area 不进入持久布局。Primary 只内部重排，不改变 OS 尺寸或最大化状态；
+- Hover 不改变 native window。PreparedProposal 同时确定几何预览与最终布局，溢出原浮窗的预览借用
+  DGUI 的无输入桌面预览窗。提交后现有 FloatingToolWindows 发出一次 placement request，等待 backend
+  平台同步再接受位置回写；旧帧 placement 不能覆盖该请求，关闭窗口同时删除等待状态；
 - Side 没有脱离完整 Workspace 的固定硬上限；当前可拖动上限由 Geometry 在扣除 splitter、固定 Tool
   Station、Main 与另一侧活动 minimum 后动态给出。Candidate Column minimum 可以扩大 Side；只有完整
   Workspace 的活动 minimum 仍然放不下时 Target disabled；不得因为当前 ratio 或 remembered width
   暂时放不下就提前禁用，也不退回 50/50 或另一种 scope；
 - Split ratio、Side width、Bottom height 在提交前验证；
 - Candidate 无法满足 minimum 时 Target disabled；
-- Geometry 不通过夹紧、换 scope 或移动 Target 来伪装成功；
+- Geometry 可以在真实 minimum 内夹紧比例，不能换 scope、把方向拆分改成 Tab 合并或移动 Target 来伪装成功；
 - 无法生成完整 Geometry 时返回显式错误并取消 Candidate。
+
+Workspace 手势在应用真正失焦、指针位置无效或按键区间已经结束而没有 release 时取消；取消清除
+候选与拖影，不产生布局提交。内部 Editor 窗口之间的焦点转移保留有效拖动。原始窗口焦点事件与
+应用焦点由 backend 区分，ProductSurface 消费 DGUI 的有效性事实，不比较 ImGui 的无效坐标哨兵。
 
 ## 9. Persistence
 

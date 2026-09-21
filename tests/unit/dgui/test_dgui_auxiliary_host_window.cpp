@@ -235,6 +235,42 @@ TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSiz
     ImGui::Render();
 }
 
+TEST(DguiAuxiliaryHostWindow, ExplicitPlacementIsAppliedOnceAndAcknowledgedByThePlatform) {
+    duct::dgui::test::ImGuiContextGuard guard(1280, 720);
+    DummyViewportBackendGuard platformGuard;
+    DrawFixture fixture;
+    duct::dgui::Runtime runtime;
+    const duct::dgui::Rect requested{{1500, 100}, {1904, 574}};
+    for (int frameIndex = 0; frameIndex < 4; ++frameIndex) {
+        ImGui::NewFrame();
+        auto begun = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        auto frame = std::move(begun).Unwrap();
+        auto host = duct::dgui::AuxiliaryHostWindowScope::Begin(
+            frame.Context(),
+            {.stableId = "duct.test.placement",
+             .title = "Inspector",
+             .initialPosition = {1500, 100},
+             .initialSize = {340, 474},
+             .minimumSize = {220, 168},
+             .chromeInset = 28,
+             .requestedPlacement = frameIndex == 2 ? std::optional{requested} : std::nullopt});
+        ASSERT_TRUE(host.IsOk()) << host.GetError().Message();
+        const auto& result = host.Unwrap().FrameResult();
+        ASSERT_TRUE(result.monitorWorkArea.has_value());
+        EXPECT_FLOAT_EQ(result.monitorWorkArea->Width(), 3840);
+        if (frameIndex >= 2) {
+            EXPECT_FLOAT_EQ(result.windowRect.Width(), 404);
+            EXPECT_FLOAT_EQ(result.contentRect.Height(), 446);
+            EXPECT_EQ(result.platformPlacementSynchronized, frameIndex == 3);
+        }
+        ASSERT_TRUE(host.Unwrap().End().IsOk());
+        ASSERT_TRUE(frame.End().IsOk());
+        ImGui::Render();
+        ImGui::UpdatePlatformWindows();
+    }
+}
+
 TEST(DguiAuxiliaryHostWindow, RejectsInvalidGeometryBeforeOpeningNativeScope) {
     const auto result =
         duct::dgui::ValidateAuxiliaryHostWindowDesc(duct::dgui::AuxiliaryHostWindowDesc{

@@ -1487,6 +1487,8 @@ auto QueryInputState(const Context& context) -> Result<InputState> {
         .primaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
         .primaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
         .primaryPointerReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
+        .pointerPositionValid = ImGui::IsMousePosValid(),
+        .applicationFocused = !io.AppFocusLost,
         .pointerPosition = {.x = io.MousePos.x, .y = io.MousePos.y},
         .pointerDelta = {.x = io.MouseDelta.x, .y = io.MouseDelta.y},
         .scrollDelta = {.x = io.MouseWheelH, .y = io.MouseWheel},

@@ -4,6 +4,7 @@
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_platform_viewport.h"
 
+#include <optional>
 #include <string_view>
 
 namespace duct::dgui {
@@ -15,6 +16,8 @@ struct AuxiliaryHostWindowDesc {
     Vec2 initialSize{};
     Vec2 minimumSize{};
     float chromeInset = 0.0F;
+    // One explicit placement request. Initial geometry remains first-use-only.
+    std::optional<Rect> requestedPlacement{};
 };
 
 struct AuxiliaryHostWindowResult {
@@ -27,6 +30,8 @@ struct AuxiliaryHostWindowResult {
     Rect windowRect{};
     Rect chromeRect{};
     Rect contentRect{};
+    std::optional<Rect> monitorWorkArea{};
+    bool platformPlacementSynchronized = false;
 };
 
 [[nodiscard]] auto ValidateAuxiliaryHostWindowDesc(const AuxiliaryHostWindowDesc& desc)

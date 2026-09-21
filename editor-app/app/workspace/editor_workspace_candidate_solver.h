@@ -16,10 +16,10 @@ struct DockCandidate {
 
 using DockCandidateOutcome = std::variant<DockCandidate, CandidateUnavailable>;
 
-[[nodiscard]] auto
-SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
-                   const Geometry& currentGeometry, const PaneStableKey& anchorPane,
-                   bool alignSideColumn = false, const EqualPaneSplit* equalSplit = nullptr)
+[[nodiscard]] auto SolveDockCandidate(AcceptedState candidate,
+                                      const FrozenPaneRegistry& paneRegistry,
+                                      const Geometry& currentGeometry,
+                                      const PaneStableKey& anchorPane, bool alignSideColumn = false)
     -> Result<DockCandidateOutcome>;
 
 } // namespace duct::editor::workspace

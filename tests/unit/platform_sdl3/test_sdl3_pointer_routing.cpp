@@ -38,6 +38,8 @@ struct FakeCaptureState {
     bool failEnable = false;
     bool failDisable = false;
     bool exposeCaptureFlag = true;
+    bool keyboardFocusAvailable = true;
+    bool loseKeyboardFocusOnEnable = false;
     int enableCalls = 0;
     int disableCalls = 0;
     SDL_Window* target = nullptr;
@@ -50,6 +52,10 @@ auto SDLCALL FakeCaptureMouse(bool enabled) -> bool {
     }
     if (enabled) {
         ++gFakeCaptureState->enableCalls;
+        if (gFakeCaptureState->loseKeyboardFocusOnEnable) {
+            gFakeCaptureState->keyboardFocusAvailable = false;
+            return false;
+        }
         if (gFakeCaptureState->failEnable) {
             return false;
         }
@@ -80,11 +86,18 @@ auto SDLCALL FakeGetError() -> const char* {
     return "injected pointer capture failure";
 }
 
+auto SDLCALL FakeGetKeyboardFocus() -> SDL_Window* {
+    return gFakeCaptureState != nullptr && gFakeCaptureState->keyboardFocusAvailable
+               ? gFakeCaptureState->target
+               : nullptr;
+}
+
 [[nodiscard]] auto FakeOperations() -> SdlPointerCaptureOperations {
     return SdlPointerCaptureOperations{
         .captureMouse = &FakeCaptureMouse,
         .getWindowFlags = &FakeGetWindowFlags,
         .getMouseFocus = &FakeGetMouseFocus,
+        .getKeyboardFocus = &FakeGetKeyboardFocus,
         .getError = &FakeGetError,
     };
 }
@@ -314,6 +327,30 @@ TEST(SdlPointerCaptureController, NativeFailuresNeverInventSuccessfulState) {
     EXPECT_EQ(release.GetError().Code(), duct::ErrorCode::PlatformFailure);
     EXPECT_TRUE(controller.Target().has_value());
     EXPECT_TRUE(state.active);
+}
+
+TEST(SdlPointerCaptureController, KeyboardFocusLossDefersWhileMouseStillHoversTarget) {
+    FakeCaptureState state;
+    SdlPointerCaptureController controller(FakeOperations());
+    controller.Configure(true);
+    const WindowId targetId{21U, 22U};
+    auto* target = reinterpret_cast<SDL_Window*>(static_cast<std::uintptr_t>(11U));
+    state.target = state.mouseFocus = target;
+    state.keyboardFocusAvailable = false;
+
+    auto deferred = controller.Begin(targetId, target, target, SDL_BUTTON_LMASK);
+    ASSERT_TRUE(deferred.IsOk()) << deferred.GetError().Message();
+    EXPECT_EQ(deferred.Unwrap(), PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    EXPECT_EQ(state.enableCalls, 0);
+    EXPECT_FALSE(controller.Target().has_value());
+
+    state.keyboardFocusAvailable = true;
+    state.loseKeyboardFocusOnEnable = true;
+    auto raced = controller.Begin(targetId, target, target, SDL_BUTTON_LMASK);
+    ASSERT_TRUE(raced.IsOk()) << raced.GetError().Message();
+    EXPECT_EQ(raced.Unwrap(), PointerCaptureUpdateOutcome::DeferredFocusChanged);
+    EXPECT_EQ(state.enableCalls, 1);
+    EXPECT_FALSE(controller.Target().has_value());
 }
 
 TEST(SdlPointerCaptureController, FocusLossDuringNativeAcquireDefersRetry) {

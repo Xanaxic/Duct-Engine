@@ -122,95 +122,59 @@ struct SideColumn {
     return Result<std::optional<SideColumn>>::Ok(std::nullopt);
 }
 
-[[nodiscard]] auto TrySolveGeometry(const AcceptedState& candidate,
+[[nodiscard]] auto TrySolveGeometry(AcceptedState& candidate,
                                     const FrozenPaneRegistry& paneRegistry,
-                                    const Geometry& currentGeometry)
+                                    const Geometry& currentGeometry, NodeId incomingGroup)
     -> Result<std::optional<Geometry>> {
-    DUCT_TRY_ASSIGN(auto outcome, SolveCandidateGeometry({
-                                      .layout = candidate.layout,
-                                      .paneRegistry = paneRegistry,
-                                      .anchors = candidate.anchors,
-                                      .toolStation = candidate.toolStation,
-                                      .workspaceRect = currentGeometry.scopes.workspace,
-                                      .viewportSizeContract = currentGeometry.viewportSizeContract,
-                                      .splitterThickness = currentGeometry.splitterThickness,
-                                      .uiScale = currentGeometry.uiScale,
-                                      .sizeTier = currentGeometry.sizeTier,
-                                      .paneTabHeight = currentGeometry.paneTabHeight,
-                                  }));
-    if (std::holds_alternative<CandidateUnavailable>(outcome)) {
-        return Result<std::optional<Geometry>>::Ok(std::nullopt);
+    std::optional<FloatingWindowId> growWindow;
+    for (const auto& root : candidate.layout.floatingRoots) {
+        DUCT_TRY_ASSIGN(const bool contains,
+                        SubtreeContainsNode(candidate.layout, root.root, incomingGroup));
+        if (contains) {
+            growWindow = root.windowId;
+            break;
+        }
     }
-    return Result<std::optional<Geometry>>::Ok(std::move(std::get<Geometry>(outcome)));
-}
-
-[[nodiscard]] auto FitAlignedAncestors(AcceptedState& candidate, const Geometry& solvedGeometry,
-                                       NodeId localSplit, SplitAxis axis, float requiredAxisLength)
-    -> Result<void> {
-    if (!std::isfinite(requiredAxisLength) || requiredAxisLength <= 0.0F) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Dock candidate reflow requires a finite positive axis length",
-                                 ErrorSubsystem::Editor);
+    for (const auto tier : {SizeTier::UsableMinimum, SizeTier::EmergencyMinimum}) {
+        DUCT_TRY_ASSIGN(auto outcome,
+                        SolveCandidateGeometry({
+                            .layout = candidate.layout,
+                            .paneRegistry = paneRegistry,
+                            .anchors = candidate.anchors,
+                            .toolStation = candidate.toolStation,
+                            .workspaceRect = currentGeometry.scopes.workspace,
+                            .viewportSizeContract = currentGeometry.viewportSizeContract,
+                            .splitterThickness = currentGeometry.splitterThickness,
+                            .uiScale = currentGeometry.uiScale,
+                            .sizeTier = tier,
+                            .paneTabHeight = currentGeometry.paneTabHeight,
+                            .floatingHosts = currentGeometry.floatingHosts,
+                            .growFloatingWindow = growWindow,
+                        }));
+        if (auto* geometry = std::get_if<Geometry>(&outcome)) {
+            for (auto& root : candidate.layout.floatingRoots) {
+                const auto host = std::ranges::find(geometry->floatingHosts, root.windowId,
+                                                    &FloatingHostGeometry::window);
+                root.logicalRect = host->contentRect;
+            }
+            return Result<std::optional<Geometry>>::Ok(std::move(*geometry));
+        }
     }
-    float branchRequirement = requiredAxisLength;
-    auto current = localSplit;
-    while (const auto parentId = FindParentSplit(candidate.layout, current)) {
-        const auto* parentNode = FindNode(candidate.layout, *parentId);
-        const auto* parent =
-            parentNode == nullptr ? nullptr : std::get_if<BinarySplit>(&parentNode->content);
-        if (parent == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Dock candidate reflow found an invalid ancestor",
-                                     ErrorSubsystem::Editor);
-        }
-        if (parent->axis != axis) {
-            current = *parentId;
-            continue;
-        }
-
-        DUCT_TRY_ASSIGN(const auto parentRect, FindNodeRect(solvedGeometry, *parentId));
-        DUCT_TRY_ASSIGN(const auto branchRect, FindNodeRect(solvedGeometry, current));
-        const bool branchIsFirst = parent->first == current;
-        const auto sibling = branchIsFirst ? parent->second : parent->first;
-        DUCT_TRY_ASSIGN(const auto siblingContract, FindNodeContract(solvedGeometry, sibling));
-        const float currentAvailable =
-            AxisLength(parentRect, axis) - solvedGeometry.splitterThickness;
-        const float currentBranchLength = AxisLength(branchRect, axis);
-        const float siblingMinimum = AxisMinimum(siblingContract, axis, solvedGeometry.sizeTier);
-        const float desiredBranchLength = std::max(currentBranchLength, branchRequirement);
-        const float available = std::max(currentAvailable, desiredBranchLength + siblingMinimum);
-        if (!std::isfinite(available) || available <= 0.0F) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Dock candidate reflow produced invalid geometry",
-                                     ErrorSubsystem::Editor);
-        }
-        const float firstLength =
-            branchIsFirst ? desiredBranchLength : available - desiredBranchLength;
-        const float ratio = firstLength / available;
-        if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Dock candidate reflow produced an invalid ratio",
-                                     ErrorSubsystem::Editor);
-        }
-        DUCT_TRY(SetSplitRatio(candidate.layout, *parentId, ratio));
-        branchRequirement = available + solvedGeometry.splitterThickness;
-        current = *parentId;
-    }
-    return Result<void>::Ok();
+    return Result<std::optional<Geometry>>::Ok(std::nullopt);
 }
 
 } // namespace
 
 auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneRegistry,
                         const Geometry& currentGeometry, const PaneStableKey& anchorPane,
-                        bool alignSideColumn, const EqualPaneSplit* equalSplit)
-    -> Result<DockCandidateOutcome> {
-    DUCT_TRY_ASSIGN(auto geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
+                        bool alignSideColumn) -> Result<DockCandidateOutcome> {
+    DUCT_TRY_ASSIGN(const auto incomingGroup, FindPaneGroup(candidate.layout, anchorPane));
+    DUCT_TRY_ASSIGN(auto geometry,
+                    TrySolveGeometry(candidate, paneRegistry, currentGeometry, incomingGroup));
     if (!geometry.has_value()) {
         return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
     }
 
-    DUCT_TRY_ASSIGN(const auto incomingGroup, FindPaneGroup(candidate.layout, anchorPane));
     DUCT_TRY_ASSIGN(const auto sideColumn, FindSideColumn(candidate, incomingGroup));
     if (sideColumn.has_value()) {
         DUCT_TRY_ASSIGN(const auto columnContract, FindNodeContract(*geometry, sideColumn->root));
@@ -225,7 +189,8 @@ auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneR
                                      : candidate.anchors.rightSideRememberedWidth;
         rememberedWidth = std::max(rememberedWidth, columnMinimum / scale);
 
-        DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
+        DUCT_TRY_ASSIGN(geometry,
+                        TrySolveGeometry(candidate, paneRegistry, currentGeometry, incomingGroup));
         if (!geometry.has_value()) {
             return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
         }
@@ -268,29 +233,11 @@ auto SolveDockCandidate(AcceptedState candidate, const FrozenPaneRegistry& paneR
                 }
             }
 
-            DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
+            DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry,
+                                                       incomingGroup));
             if (!geometry.has_value()) {
                 return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
             }
-        }
-    }
-
-    if (equalSplit != nullptr && equalSplit->requiresAlignedAncestorReflow) {
-        const auto localSplit = FindParentSplit(candidate.layout, incomingGroup);
-        if (!localSplit.has_value()) {
-            return Result<DockCandidateOutcome>::Err(
-                ErrorCode::InvalidState, "Equal Pane candidate lost its committed split node",
-                ErrorSubsystem::Editor);
-        }
-        DUCT_TRY(FitAlignedAncestors(candidate, *geometry, *localSplit, equalSplit->axis,
-                                     equalSplit->requiredAxisLength));
-        DUCT_TRY_ASSIGN(geometry, TrySolveGeometry(candidate, paneRegistry, currentGeometry));
-        if (!geometry.has_value()) {
-            return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
-        }
-        DUCT_TRY_ASSIGN(const auto splitRect, FindNodeRect(*geometry, *localSplit));
-        if (AxisLength(splitRect, equalSplit->axis) + 0.01F < equalSplit->requiredAxisLength) {
-            return Result<DockCandidateOutcome>::Ok(CandidateUnavailable{});
         }
     }
 

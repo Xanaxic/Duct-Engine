@@ -75,6 +75,60 @@ TEST(ImGuiPlatformInput, MouseAndWheelReachIO) {
     owner.Destroy();
 }
 
+TEST(ImGuiPlatformInput, WindowFocusTransferPreservesDragAcrossOrderedBatches) {
+    ImGuiContextOwner owner;
+    ASSERT_TRUE(owner.Create().IsOk());
+    ImGui::SetCurrentContext(owner.Get());
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {200, 200};
+    io.Fonts->AddFontDefault();
+    unsigned char* pixels = nullptr;
+    int width = 0, height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+    ImGuiPlatformInput input;
+    ASSERT_TRUE(input.Initialize(owner.Get()).IsOk());
+    ASSERT_TRUE(input.ProcessEvent(MakeMouseMove(42, 24)).IsOk());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ImGui::NewFrame();
+    ASSERT_TRUE(io.MouseDown[0]);
+    ImGui::EndFrame();
+
+    duct::platform::Event lost;
+    lost.type = duct::platform::EventType::WindowFocus;
+    lost.windowId = duct::platform::WindowId{1, 1};
+    lost.data.windowFocus.gained = false;
+    auto gained = lost;
+    gained.windowId = duct::platform::WindowId{2, 1};
+    gained.data.windowFocus.gained = true;
+    input.QueueEvent(lost);
+    input.QueueEvent(gained);
+    for (const bool sourceGained : {false, true}) {
+        auto batch = input.TakeInputBatch();
+        ASSERT_EQ(batch.size(), 1U);
+        batch.front().applicationFocused = true;
+        ASSERT_TRUE(input.SubmitEvent(batch.front()).IsOk());
+        ImGui::NewFrame();
+        input.CollectProcessedEvents();
+        EXPECT_TRUE(io.MouseDown[0]);
+        EXPECT_TRUE(ImGui::IsMousePosValid());
+        ASSERT_EQ(input.ProcessedEvents().size(), 1U);
+        EXPECT_EQ(input.ProcessedEvents().front().event.data.windowFocus.gained, sourceGained);
+        ImGui::EndFrame();
+    }
+
+    input.QueueEvent(lost);
+    auto outside = input.TakeInputBatch();
+    ASSERT_EQ(outside.size(), 1U);
+    ASSERT_FALSE(outside.front().applicationFocused);
+    ASSERT_TRUE(input.SubmitEvent(outside.front()).IsOk());
+    ImGui::NewFrame();
+    input.CollectProcessedEvents();
+    EXPECT_FALSE(io.MouseDown[0]);
+    EXPECT_FALSE(ImGui::IsMousePosValid());
+    ImGui::EndFrame();
+}
+
 TEST(ImGuiPlatformInput, ReceiptsWaitForTrickledEventsAndRetainTheirSource) {
     ImGuiContextOwner owner;
     ASSERT_TRUE(owner.Create().IsOk());

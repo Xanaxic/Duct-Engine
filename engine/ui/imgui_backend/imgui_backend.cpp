@@ -288,8 +288,7 @@ auto ImGuiBackend::ProcessEvent(const platform::Event& event) -> Result<void> {
     DUCT_TRY(impl_->viewports_.ProcessPointerEvent(event));
     if (event.type == ET::Quit)
         DUCT_TRY(CancelInput());
-    else if (event.type == ET::WindowClose || event.type == ET::WindowMinimized ||
-             (event.type == ET::WindowFocus && !event.data.windowFocus.gained))
+    else if (event.type == ET::WindowClose || event.type == ET::WindowMinimized)
         DUCT_TRY(CancelInput(event.windowId));
     switch (event.type) {
     case ET::MouseMove:
@@ -352,6 +351,18 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
             auto source = inputBatch[i];
             source.popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
             source.primaryWindowFocused = primaryFocused;
+            if (source.event.type == platform::EventType::WindowFocus) {
+                source.applicationFocused = source.event.data.windowFocus.gained;
+                if (impl_->viewports_.IsRequired()) {
+                    DUCT_TRY_ASSIGN(source.applicationFocused,
+                                    impl_->viewports_.HasFocusedWindow());
+                }
+                // Resolve focus after the platform event pump, at the ordered focus
+                // boundary. A transient loss during an internal handoff is not app loss.
+                if (!source.applicationFocused) {
+                    DUCT_TRY(CancelInput());
+                }
+            }
             InputDelivery delivery = InputDelivery::Native;
             if (inputHandler) {
                 DUCT_TRY_ASSIGN(delivery, inputHandler(source));

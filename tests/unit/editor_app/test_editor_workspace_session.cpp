@@ -23,7 +23,8 @@ SolveGeometry(const ::duct::editor::workspace::AcceptedState& state,
                                                                       .y = 0.0F,
                                                                       .width = 1600.0F,
                                                                       .height = 900.0F},
-              duct::ui_runtime::LayoutScale uiScale = duct::test::MakeLayoutScale())
+              duct::ui_runtime::LayoutScale uiScale = duct::test::MakeLayoutScale(),
+              workspace::SizeTier sizeTier = workspace::SizeTier::UsableMinimum)
     -> Result<::duct::editor::workspace::Geometry> {
     return ::duct::editor::workspace::SolveGeometry({
         .layout = state.layout,
@@ -39,6 +40,7 @@ SolveGeometry(const ::duct::editor::workspace::AcceptedState& state,
             },
         .splitterThickness = 4.0F,
         .uiScale = uiScale,
+        .sizeTier = sizeTier,
         .paneTabHeight = 28.0F,
     });
 }
@@ -740,7 +742,7 @@ TEST(EditorWorkspaceSession, SideDockDisablesBothEdgesWhenMinimumsCannotFit) {
     constexpr ::duct::editor::workspace::LogicalRect kTooNarrowWorkspace{
         .x = 0.0F,
         .y = 0.0F,
-        .width = 950.0F,
+        .width = 750.0F,
         .height = 900.0F,
     };
     for (const auto scope : {SceneDockScope::Local, SceneDockScope::Outer}) {
@@ -1498,8 +1500,8 @@ TEST(EditorWorkspaceSession, PaneSplitBorrowsFromOuterSideWhenViewportIsAtMinimu
         FindPaneGroupContaining(session.AcceptedState().layout, ScenePaneKeys().assetBrowser);
     ASSERT_TRUE(output.has_value());
     ASSERT_TRUE(remaining.has_value());
-    EXPECT_NEAR(NodeRect(committed.Unwrap(), *output).width,
-                NodeRect(committed.Unwrap(), *remaining).width, 0.01F);
+    EXPECT_FLOAT_EQ(NodeRect(committed.Unwrap(), *output).width, 280.0F);
+    EXPECT_FLOAT_EQ(NodeRect(committed.Unwrap(), *remaining).width, 360.0F);
     ASSERT_TRUE(committed.Unwrap().scopes.rightSide.has_value());
     EXPECT_GE(committed.Unwrap().scopes.rightSide->width, 280.0F);
     EXPECT_LT(committed.Unwrap().scopes.rightSide->width,
@@ -1718,7 +1720,7 @@ TEST(EditorWorkspaceSession, PaneSplitDisablesBothDirectionsWhenWorkspaceMinimum
     constexpr ::duct::editor::workspace::LogicalRect kWorkspace{
         .x = 0.0F,
         .y = 0.0F,
-        .width = 1500.0F,
+        .width = 1200.0F,
         .height = 900.0F,
     };
     for (const auto placement : {SceneDockPlacement::Left, SceneDockPlacement::Right}) {
@@ -1741,7 +1743,9 @@ TEST(EditorWorkspaceSession, PaneSplitDisablesBothDirectionsWhenWorkspaceMinimum
         state.anchors.leftSideRememberedWidth = 360.0F;
         state.anchors.rightSideRememberedWidth = 360.0F;
         state.anchors.bottomStrip.rememberedHeight = 220.0F;
-        const auto geometry = SolveGeometry(state, registry, kWorkspace);
+        const auto geometry =
+            SolveGeometry(state, registry, kWorkspace, duct::test::MakeLayoutScale(),
+                          workspace::SizeTier::EmergencyMinimum);
         ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
         auto session =
             std::move(::duct::editor::workspace::Session::Create(std::move(state), registry))
@@ -2494,6 +2498,132 @@ TEST(EditorWorkspaceSession, FloatingGroupRedocksThroughThePrimaryViewportTarget
     EXPECT_FALSE(session.AcceptedState().anchors.bottomStrip.root.has_value());
     EXPECT_NE(session.AcceptedState().anchors.mainWorkAreaRoot,
               session.AcceptedState().anchors.viewportLeaf);
+}
+
+TEST(EditorWorkspaceSession, CompactFloatingGroupUsesPostMoveMinimumsAndGrowsOnlyOnCommit) {
+    namespace ws = duct::editor::workspace;
+    const auto staying = PaneKey("test.hierarchy");
+    const auto moving = PaneKey("test.inspector");
+    const auto capabilities = PaneCapabilities::Close | PaneCapabilities::Tab |
+                              PaneCapabilities::Split | PaneCapabilities::Float;
+    auto registry = MakePaneRegistry({
+        {.key = staying.value,
+         .capabilities = capabilities,
+         .sizeContract = {.ideal = {320, 320},
+                          .usableMinimum = {240, 180},
+                          .emergencyMinimum = {180, 100}}},
+        {.key = moving.value,
+         .capabilities = capabilities,
+         .sizeContract = {.ideal = {340, 480},
+                          .usableMinimum = {280, 260},
+                          .emergencyMinimum = {220, 140}}},
+    });
+    for (const auto placement : {SceneDockPlacement::Left, SceneDockPlacement::Right,
+                                 SceneDockPlacement::Top, SceneDockPlacement::Bottom}) {
+        for (const bool commit : {false, true}) {
+            SCOPED_TRACE(static_cast<int>(placement));
+            SCOPED_TRACE(commit);
+            const ws::LogicalRect original{.x = 1700, .y = 100, .width = 340, .height = 446};
+            auto state =
+                BuildFloatingWorkspace({.tabs = {staying, moving}, .activePane = moving}, original);
+            const auto group = state.layout.floatingRoots.front().root;
+            auto created = ws::Session::Create(std::move(state), registry);
+            ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+            auto session = std::move(created).Unwrap();
+            const auto window = session.AcceptedState().layout.floatingRoots.front().windowId;
+            auto geometry = SolveGeometry(session.AcceptedState(), registry);
+            ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+            geometry.Unwrap().floatingHosts.front().contentWorkArea =
+                ws::LogicalRect{.x = 0, .y = 28, .width = 2040, .height = 1052};
+            const auto pointer = PaneTargetPoint(geometry.Unwrap(), group, placement);
+            ASSERT_TRUE(session
+                            .PressPaneTab({.pane = moving,
+                                           .sourcePaneGroup = group,
+                                           .pointer = Center(original),
+                                           .dragThreshold = 1,
+                                           .baseRevision = 0})
+                            .IsOk());
+            ASSERT_TRUE(session
+                            .MovePaneTab({.pointer = pointer,
+                                          .pointerHost = ws::HostId::Floating(window),
+                                          .acceptedRevision = 0},
+                                         &geometry.Unwrap())
+                            .IsOk());
+            const auto* feedback = session.Feedback().PaneTabGesture();
+            ASSERT_NE(feedback, nullptr);
+            ASSERT_TRUE(feedback->highlightedTarget.has_value());
+            ASSERT_TRUE(feedback->preview.has_value());
+            const auto preview = *feedback->preview;
+            EXPECT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect, original);
+            if (!commit) {
+                session.CancelWorkspaceGesture();
+                EXPECT_EQ(session.Revision(), 0U);
+                EXPECT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect,
+                          original);
+                continue;
+            }
+            ASSERT_TRUE(session
+                            .ReleasePaneTab({.pointer = pointer,
+                                             .pointerHost = ws::HostId::Floating(window),
+                                             .baseRevision = 0},
+                                            &geometry.Unwrap())
+                            .IsOk());
+            const auto& accepted = session.AcceptedState();
+            const auto solved = SolveGeometry(accepted, registry);
+            ASSERT_TRUE(solved.IsOk()) << solved.GetError().Message();
+            const auto incoming = FindPaneGroupContaining(accepted.layout, moving);
+            ASSERT_TRUE(incoming.has_value());
+            EXPECT_EQ(NodeRect(solved.Unwrap(), *incoming), preview.incomingRect);
+            const bool horizontal =
+                placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Right;
+            const auto& rect = accepted.layout.floatingRoots.front().logicalRect;
+            EXPECT_FLOAT_EQ(rect.width, horizontal ? 404.0F : 340.0F);
+            EXPECT_FLOAT_EQ(rect.height, 446.0F);
+            EXPECT_LE(rect.x + rect.width, 2040.0F);
+            EXPECT_EQ(solved.Unwrap().sizeTier, ws::SizeTier::UsableMinimum);
+            const auto* node = ws::FindNodeGeometry(solved.Unwrap(), *incoming);
+            EXPECT_EQ(node->sizeTier,
+                      horizontal ? ws::SizeTier::EmergencyMinimum : ws::SizeTier::UsableMinimum);
+        }
+    }
+}
+
+TEST(EditorWorkspaceSession, FloatingSplitRequiresEnoughMonitorSpaceAndNeverGrowsOnHover) {
+    namespace ws = duct::editor::workspace;
+    const auto staying = PaneKey("test.staying");
+    const auto moving = PaneKey("test.moving");
+    const auto caps = PaneCapabilities::Tab | PaneCapabilities::Split | PaneCapabilities::Float;
+    auto registry = MakePaneRegistry({{.key = staying.value, .capabilities = caps},
+                                      {.key = moving.value, .capabilities = caps}});
+    const ws::LogicalRect original{.x = 0, .y = 28, .width = 300, .height = 260};
+    auto state =
+        BuildFloatingWorkspace({.tabs = {staying, moving}, .activePane = moving}, original);
+    const auto group = state.layout.floatingRoots.front().root;
+    auto created = ws::Session::Create(std::move(state), registry);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto session = std::move(created).Unwrap();
+    auto geometry = SolveGeometry(session.AcceptedState(), registry);
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    const auto window = session.AcceptedState().layout.floatingRoots.front().windowId;
+    geometry.Unwrap().floatingHosts.front().contentWorkArea = original;
+    const auto pointer = PaneTargetPoint(geometry.Unwrap(), group, SceneDockPlacement::Right);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = moving,
+                                   .sourcePaneGroup = group,
+                                   .pointer = Center(original),
+                                   .dragThreshold = 1,
+                                   .baseRevision = 0})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = pointer,
+                                  .pointerHost = ws::HostId::Floating(window),
+                                  .acceptedRevision = 0},
+                                 &geometry.Unwrap())
+                    .IsOk());
+    ASSERT_NE(session.Feedback().PaneTabGesture(), nullptr);
+    EXPECT_FALSE(session.Feedback().PaneTabGesture()->highlightedTarget.has_value());
+    EXPECT_FALSE(session.Feedback().PaneTabGesture()->preview.has_value());
+    EXPECT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect, original);
 }
 
 TEST(EditorWorkspaceSession, FloatingTabRedocksIntoAnotherFloatingWindow) {

@@ -301,7 +301,7 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     EXPECT_FALSE(lastUnchanged.Unwrap().layout.insertionLineRect.has_value());
 }
 
-TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
+TEST(DuctPaneTabStrip, MeasuresForeignInsertionButOnlyPaintsThePreparedDestination) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
     PaneTabStripFixture fixture;
     duct::dgui::Runtime runtime;
@@ -331,7 +331,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
     ASSERT_TRUE(beforeFirst.IsOk()) << beforeFirst.GetError().Message();
     ASSERT_TRUE(beforeFirst.Unwrap().layout.insertionIndex.has_value());
     EXPECT_EQ(*beforeFirst.Unwrap().layout.insertionIndex, 0U);
-    EXPECT_TRUE(beforeFirst.Unwrap().layout.insertionLineRect.has_value());
+    EXPECT_FALSE(beforeFirst.Unwrap().layout.insertionLineRect.has_value());
     EXPECT_FALSE(beforeFirst.Unwrap().layout.ghostRect.has_value());
 
     auto afterLast =
@@ -342,6 +342,7 @@ TEST(DuctPaneTabStrip, ResolvesForeignInsertionAlongTheDestinationStrip) {
                               duct::editor_widgets::PaneTabDropVisual{
                                   .pointer = {.x = lastTab.max.x + 2.0F,
                                               .y = (lastTab.min.y + lastTab.max.y) * 0.5F},
+                                  .insertionIndex = 3U,
                               },
                           .groupDragHandleId = kGroupDragHandleId,
                           .scale = duct::test::MakeLayoutScale()});

@@ -425,6 +425,7 @@ struct DockTargetSelection {
         .uiScale = currentGeometry.uiScale,
         .sizeTier = currentGeometry.sizeTier,
         .paneTabHeight = currentGeometry.paneTabHeight,
+        .floatingHosts = currentGeometry.floatingHosts,
     });
 }
 
@@ -598,29 +599,28 @@ struct PaneDragPayload {
     }
     const auto& anchorPane = payload.panes.front();
     const bool moveGroup = payload.kind == PaneDragKind::Group;
-    DUCT_TRY_ASSIGN(auto planCandidate,
-                    ResolveEqualPaneSplit(accepted.layout, geometry, paneRegistry, anchorPane,
-                                          paneTarget->paneGroup, paneTarget->placement, moveGroup));
-    if (std::holds_alternative<CandidateUnavailable>(planCandidate)) {
-        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
-    }
-    const auto plan = std::get<EqualPaneSplit>(planCandidate);
+    const bool horizontal = paneTarget->placement == SceneDockPlacement::Left ||
+                            paneTarget->placement == SceneDockPlacement::Right;
+    const auto axis = horizontal ? SplitAxis::LeftRight : SplitAxis::TopBottom;
+    const auto placement = paneTarget->placement == SceneDockPlacement::Left ||
+                                   paneTarget->placement == SceneDockPlacement::Top
+                               ? SplitPlacement::Before
+                               : SplitPlacement::After;
 
     AcceptedState candidate = accepted;
     if (moveGroup) {
-        DUCT_TRY_ASSIGN(auto applied,
-                        SplitPaneGroup(candidate.layout, payload.sourceGroup, plan.leafTarget,
-                                       plan.axis, plan.leafPlacement, plan.firstChildRatio));
+        DUCT_TRY_ASSIGN(auto applied, SplitPaneGroup(candidate.layout, payload.sourceGroup,
+                                                     paneTarget->paneGroup, axis, placement, 0.5F));
         DUCT_TRY(ApplyPaneSplitRootChanges(candidate.anchors, applied));
     } else {
-        DUCT_TRY_ASSIGN(auto applied, SplitPaneTab(candidate.layout, payload.sourceGroup,
-                                                   anchorPane, plan.leafTarget, plan.axis,
-                                                   plan.leafPlacement, plan.firstChildRatio));
+        DUCT_TRY_ASSIGN(auto applied,
+                        SplitPaneTab(candidate.layout, payload.sourceGroup, anchorPane,
+                                     paneTarget->paneGroup, axis, placement, 0.5F));
         ReplaceContainerRoot(candidate.anchors, paneTarget->paneGroup, applied.split);
     }
     DUCT_TRY(FinalizeCommand(candidate, paneRegistry));
-    DUCT_TRY_ASSIGN(auto outcome, SolveDockCandidate(std::move(candidate), paneRegistry, geometry,
-                                                     anchorPane, false, &plan));
+    DUCT_TRY_ASSIGN(auto outcome,
+                    SolveDockCandidate(std::move(candidate), paneRegistry, geometry, anchorPane));
     if (std::holds_alternative<CandidateUnavailable>(outcome)) {
         return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
     }
@@ -748,19 +748,8 @@ struct PreparedPaneInsertState {
         }
     }
 
-    DUCT_TRY_ASSIGN(auto splitCandidate, ResolveEdgeSplit({
-                                             .paneRegistry = paneRegistry,
-                                             .anchors = accepted.anchors,
-                                             .geometry = geometry,
-                                             .sourceGroup = payload.sourceGroup,
-                                             .movingPane = payload.panes.front(),
-                                             .target = edgeTarget,
-                                             .moveEntireGroup = payload.kind == PaneDragKind::Group,
-                                         }));
-    if (std::holds_alternative<CandidateUnavailable>(splitCandidate)) {
-        return Result<std::optional<PreparedPaneDockSplit>>::Ok(std::nullopt);
-    }
-    const auto split = std::get<SplitPlan>(splitCandidate);
+    DUCT_TRY_ASSIGN(auto split,
+                    ResolveEdgeSplit({.anchors = accepted.anchors, .target = edgeTarget}));
     const auto placement = DockPlacement(target);
     if (!placement.has_value()) {
         return Result<std::optional<PreparedPaneDockSplit>>::Err(
@@ -1348,7 +1337,6 @@ auto Session::MoveResize(const MoveResizeIntent& intent) -> Result<void> {
                                             .geometry = geometry,
                                             .splitNode = tree->splitNode,
                                             .pointer = intent.pointer,
-                                            .sizeTier = gesture->sizeTier,
                                         }));
             DUCT_TRY(SetSplitRatio(candidate.layout, tree->splitNode, ratio));
         } else {

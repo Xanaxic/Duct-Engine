@@ -43,6 +43,7 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto HasPointerInput() const noexcept -> bool;
+    [[nodiscard]] auto HasFocusedWindow() const -> Result<bool>;
     [[nodiscard]] auto ProcessPointerEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto CancelPointerInput(std::optional<platform::WindowId> window = std::nullopt)
         -> Result<void>;

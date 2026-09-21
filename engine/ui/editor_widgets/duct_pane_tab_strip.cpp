@@ -226,6 +226,10 @@ void ResolveDropLayout(PaneTabStripLayout& layout, const PaneTabStripDesc& desc)
     }
     insertion = std::min(*insertion, layout.tabs.size());
     layout.insertionIndex = insertion;
+    // Keep measuring proposals for the Session, but only paint its accepted destination.
+    if (drop.insertionIndex != insertion) {
+        return;
+    }
     const float lineX = InsertionLineX(layout, *insertion);
     const float thickness = 2.0F * desc.scale.Value();
     layout.insertionLineRect =

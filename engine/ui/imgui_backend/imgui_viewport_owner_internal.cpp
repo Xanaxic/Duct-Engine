@@ -1663,6 +1663,21 @@ auto ImGuiViewportOwner::HasPointerInput() const noexcept -> bool {
                                [](const auto& window) { return window.has_value(); });
 }
 
+auto ImGuiViewportOwner::HasFocusedWindow() const -> Result<bool> {
+    for (const auto& [id, record] : impl_->records) {
+        const auto* window = record->WindowRef();
+        if (window == nullptr ||
+            record->presentationState == AuxiliaryViewportPresentationState::Retiring) {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(const bool focused, window->IsFocused());
+        if (focused) {
+            return Result<bool>::Ok(true);
+        }
+    }
+    return Result<bool>::Ok(false);
+}
+
 auto ImGuiViewportOwner::CancelPointerInput(std::optional<platform::WindowId> window)
     -> Result<void> {
     if (!IsRequired())

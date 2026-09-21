@@ -55,14 +55,17 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `WindowScope` 负责 Normal/Modal/Child window 的 RAII 开始/结束，窗口 placement 和
   behavior（包括无导航的全屏 custom-chrome root）以 Duct-owned descriptor 表达；普通 Popup
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
+- `InputState::pointerPositionValid` 使用原生鼠标位置有效性判定，`applicationFocused` 表达应用焦点；
+  有限浮点值本身不代表有效位置。产品按这些事实结束失效手势，不直接读取 native sentinel。
 - `WindowScope::BeginPointerPreview` 在活动 frame 中借用一个固定 screen-space 矩形，显示
   不接收输入、不抢焦点、置顶且无持久化的指针预览。Required multi-viewport 路径为它保留独立
   viewport，跨 Primary、Floating Tool Window 与桌面时持续绘制；窗口与 target 生命周期由
   backend 的辅助窗口流程管理。结束 scope 恢复来源 canvas；停止逐帧提交后正常回收窗口。
 - `AuxiliaryHostWindowScope` 用 stable ID、初始 placement、minimum 与 chrome inset 表达受管
   Floating Tool Window；它强制独立且无系统装饰的 viewport，只返回 typed viewport identity、DPI、
-  active/focused/close 和逻辑 geometry。Window、native handle、chrome policy 与关闭事务仍由 backend/产品
-  Host owner 管理。
+  active/focused/close 和逻辑 geometry。Host 可接收一次显式 placement request，并报告 monitor work area
+  与 platform placement 是否已同步；初始位置仍只在首次使用时生效。Window、native handle、chrome policy
+  与关闭事务仍由 backend/产品 Host owner 管理。
 - `Context` 只能从活动 `Frame` 借用，提供 role/metric；`Canvas` 也只能从活动
   `Frame` 创建并绑定其 serial、native window 与 draw list。`ValidateActiveCanvas()` 在绘制前
   校验这三者仍然一致。进入 popup / modal / child 后 CurrentWindow 会变，必须在那个 native

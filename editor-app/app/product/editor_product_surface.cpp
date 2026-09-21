@@ -1076,6 +1076,12 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     auto next = std::move(frameData.first);
     auto controls = std::move(frameData.second);
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(desc.dguiFrame->Context()));
+    // Native cancellation produces no button-up to commit. End the product gesture before
+    // taking feedback for either the main window or any floating window.
+    if (!input.applicationFocused || !input.pointerPositionValid ||
+        (!input.primaryPointerDown && !input.primaryPointerReleased)) {
+        impl_->workspaceSession->CancelWorkspaceGesture();
+    }
     const auto clientChromeGeometry =
         BuildChromeGeometry(width, clientLayout.titleBar.height, uiScale, {});
     DUCT_TRY(SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, clientChromeGeometry,
@@ -1219,6 +1225,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         DUCT_TRY_ASSIGN(auto geometry,
                         SolvePresentationGeometry(presentation, *impl_->paneRegistry, layout,
                                                   layoutScale, paneTabHeight));
+        impl_->floatingToolWindows.ObserveHostBounds(geometry);
         next.workspaceGeometry.geometry.emplace(std::move(geometry));
         auto& workspaceGeometry = *next.workspaceGeometry.geometry;
         if (impl_->geometryGeneration == std::numeric_limits<std::uint64_t>::max()) {
@@ -1639,7 +1646,11 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         .paneKeys = &impl_->paneKeys,
         .metrics = &pending.productLayout.workspaceMetrics,
     };
+    const auto previousFloatingRoots =
+        impl_->workspaceSession->AcceptedState().layout.floatingRoots;
     DUCT_TRY(impl_->workspaceSession->Apply(pending.workspaceIntents, workspaceApply));
+    impl_->floatingToolWindows.RequestPlacements(
+        previousFloatingRoots, impl_->workspaceSession->AcceptedState().layout.floatingRoots);
 
     if (!pending.floatingWindowMaximizeRequests.empty() && desc.managedWindows == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -1653,8 +1664,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     if (!impl_->workspaceSession->Feedback().IsWorkspaceGestureActive()) {
         const auto& floatingRoots = impl_->workspaceSession->AcceptedState().layout.floatingRoots;
         DUCT_TRY(impl_->workspaceSession->UpdateFloatingWindowPlacements(
-            FloatingToolWindows::FilterLivePlacements(floatingRoots,
-                                                      pending.floatingWindowPlacements)));
+            impl_->floatingToolWindows.FilterLivePlacements(floatingRoots,
+                                                            pending.floatingWindowPlacements)));
     }
 
     if (pending.resetConfirmed) {

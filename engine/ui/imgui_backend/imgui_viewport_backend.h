@@ -57,6 +57,7 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
+    [[nodiscard]] auto HasFocusedWindow() const -> Result<bool>;
     // Capture follows raw arrival and release, independent of ordered UI delivery.
     [[nodiscard]] auto ProcessPointerEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto CancelPointerInput(std::optional<platform::WindowId> window = std::nullopt)

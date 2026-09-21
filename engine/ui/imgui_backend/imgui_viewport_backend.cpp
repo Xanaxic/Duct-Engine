@@ -79,6 +79,10 @@ auto ImGuiViewportBackend::ProcessEvent(const platform::Event& event) -> Result<
     return owner_->ProcessEvent(event);
 }
 
+auto ImGuiViewportBackend::HasFocusedWindow() const -> Result<bool> {
+    return owner_->HasFocusedWindow();
+}
+
 auto ImGuiViewportBackend::ProcessPointerEvent(const platform::Event& event) -> Result<void> {
     return owner_->ProcessPointerEvent(event);
 }

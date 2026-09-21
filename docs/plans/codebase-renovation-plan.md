@@ -2002,6 +2002,28 @@ Browser 53/53（`20260921-035309-with_msvc_env.out.log`），格式、UI archite
 用户退出 Editor 后，最终程序重链通过（`20260921-035440-with_msvc_env.out.log`）；未重新启动或
 恢复桌面接管，边角结论仍以上述实际复现为准。
 
+2026-09-21 用户报告 dock 容量限制和截图时退出后的修正（基点 `5c921cc1`）：
+
+- 退出日志在 `interactive/editor-user-floating-reopen.log:138` 明确记录
+  `SDL_CaptureMouse(true) failed: No window has focus`；这是未分类的正常失焦条件进入错误退出，
+  不是本轮已证实的 GPU crash。SDL capture 现在在调用前及失败后检查 keyboard focus；真实平台错误
+  仍返回。窗口焦点 receipt 保留来源，应用焦点在平台事件泵后的有序交付边界判断，内部窗口交接不
+  提前清空拖动。DGUI 显式报告指针有效性，产品在失焦或按键区间结束时取消手势、候选和拖影。
+- dock 先完成移出/移入后的拓扑，再测量与分配；删除 EqualPaneSplit 及专用祖先等分补偿协议。
+  50/50 仅为偏好，主窗和各浮窗独立采用 usable / emergency minimum；方向和 scope 不替换。
+  浮窗紧凑下限仍放不下时，可在 monitor work area 内扩至最小足够尺寸；hover 不改窗口，提交后由
+  既有 FloatingToolWindows 经 DGUI/backend 请求一次 placement，并防止旧帧回写覆盖请求。
+  超出原生窗口的候选使用现有无输入桌面预览；Tab 插入线只绘制已准备的落点。
+- 同合同的浮窗测试装配进入既有 workspace fixture，没有新增生产 owner、持久字段或窗口后端。
+  Windows 受影响目标验证：Workspace 164、product projection 26、widgets 107、DGUI 134、DGUI dock
+  contracts 52、SDL 138、ImGui input 20、viewport backend 40，共 681 项通过。覆盖 340×446 浮窗四向
+  拆分、404px 最小横向扩容、屏幕边界、取消不改尺寸、预览与提交一致、尺寸请求/平台同步、失焦取消
+  与恢复不重放。日志在 `build/verification/dock-*.log`，构建使用唯一 Windows 日常树。
+- 摩擦/缺口：标准 UI checker 递归扫描进忽略的 `.kilo/worktrees/checker-emmental`，产生 50 条该
+  checkout 的路径归属误报；仅排除这个外部 checkout 后，本工作树同一 checker 为零违规。未改其规则
+  或其他任务文件。clang-format、error-policy、archmap check/generate/check --generated、13 项 archmap
+  测试及 diff check 通过。Linux、hosted、GPU 全矩阵和本轮最终鼠标手感/跨 DPI 人工验收没有据此标绿。
+
 前轮历史证据保留：构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
 反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
 加上述后端 59、DGUI 138 与 region 1，共 250 项相关检查通过。clang-format 22.1.4、UI architecture、

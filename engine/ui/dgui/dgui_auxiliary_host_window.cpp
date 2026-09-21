@@ -52,6 +52,15 @@ auto ValidateAuxiliaryHostWindowDesc(const AuxiliaryHostWindowDesc& desc) -> Res
             "DGUI auxiliary host requires positive initial/minimum size and a fitting chrome inset",
             ErrorSubsystem::Editor);
     }
+    if (desc.requestedPlacement.has_value()) {
+        const auto& rect = *desc.requestedPlacement;
+        if (!IsFinite(rect.min) || !IsFinite(rect.max) || rect.Width() < desc.minimumSize.x ||
+            rect.Height() < desc.minimumSize.y) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Auxiliary host placement must satisfy its minimum size",
+                                     ErrorSubsystem::Editor);
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -139,6 +148,11 @@ auto AuxiliaryHostWindowScope::Begin(const Context& context, const AuxiliaryHost
     const ImVec2 initialSize{(std::max)(desc.initialSize.x, desc.minimumSize.x),
                              (std::max)(desc.initialSize.y, desc.minimumSize.y)};
     ImGui::SetNextWindowSize(initialSize, ImGuiCond_FirstUseEver);
+    if (desc.requestedPlacement.has_value()) {
+        const auto& rect = *desc.requestedPlacement;
+        ImGui::SetNextWindowPos({rect.min.x, rect.min.y}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize({rect.Width(), rect.Height()}, ImGuiCond_Always);
+    }
     const float maximum = (std::numeric_limits<float>::max)();
     ImGui::SetNextWindowSizeConstraints(ImVec2{desc.minimumSize.x, desc.minimumSize.y},
                                         ImVec2{maximum, maximum});
@@ -195,6 +209,20 @@ auto AuxiliaryHostWindowScope::Begin(const Context& context, const AuxiliaryHost
                         .max = windowRect.max},
     };
     scope.active_ = true;
+    const auto* nativeViewport = static_cast<const ImGuiViewportP*>(viewport);
+    scope.result_.platformPlacementSynchronized =
+        viewport->PlatformHandle != nullptr && nativeViewport->LastPlatformPos.x == window->Pos.x &&
+        nativeViewport->LastPlatformPos.y == window->Pos.y &&
+        nativeViewport->LastPlatformSize.x == window->Size.x &&
+        nativeViewport->LastPlatformSize.y == window->Size.y;
+    const auto& monitors = ImGui::GetPlatformIO().Monitors;
+    const int monitorIndex = nativeViewport->PlatformMonitor;
+    if (monitorIndex >= 0 && monitorIndex < monitors.Size) {
+        const auto& monitor = monitors[monitorIndex];
+        scope.result_.monitorWorkArea = Rect{.min = {monitor.WorkPos.x, monitor.WorkPos.y},
+                                             .max = {monitor.WorkPos.x + monitor.WorkSize.x,
+                                                     monitor.WorkPos.y + monitor.WorkSize.y}};
+    }
     return Result<AuxiliaryHostWindowScope>::Ok(std::move(scope));
 }
 

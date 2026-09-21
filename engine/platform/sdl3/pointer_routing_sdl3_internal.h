@@ -42,6 +42,7 @@ struct SdlPointerCaptureOperations {
     decltype(&SDL_CaptureMouse) captureMouse = &SDL_CaptureMouse;
     decltype(&SDL_GetWindowFlags) getWindowFlags = &SDL_GetWindowFlags;
     decltype(&SDL_GetMouseFocus) getMouseFocus = &SDL_GetMouseFocus;
+    decltype(&SDL_GetKeyboardFocus) getKeyboardFocus = &SDL_GetKeyboardFocus;
     decltype(&SDL_GetError) getError = &SDL_GetError;
 };
 

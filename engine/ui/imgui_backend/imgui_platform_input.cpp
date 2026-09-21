@@ -343,7 +343,12 @@ void ImGuiPlatformInput::Shutdown() noexcept {
 
 void ImGuiPlatformInput::QueueEvent(const platform::Event& event) {
     static std::atomic<std::uint64_t> nextSequence{1};
-    queuedEvents_.push_back({nextSequence.fetch_add(1, std::memory_order_relaxed), event});
+    queuedEvents_.push_back({
+        .sequence = nextSequence.fetch_add(1, std::memory_order_relaxed),
+        .event = event,
+        .applicationFocused =
+            event.type != platform::EventType::WindowFocus || event.data.windowFocus.gained,
+    });
 }
 
 auto ImGuiPlatformInput::TakeInputBatch() -> std::vector<InputEvent> {
@@ -400,8 +405,12 @@ auto ImGuiPlatformInput::SubmitEvent(const InputEvent& event, InputDelivery deli
                                  "Deferred input must return to the source queue",
                                  ErrorSubsystem::Editor);
     const auto firstNative = GImGui->InputEventsNextEventId;
+    auto nativeEvent = event.event;
+    if (nativeEvent.type == platform::EventType::WindowFocus) {
+        nativeEvent.data.windowFocus.gained = event.applicationFocused;
+    }
     auto processed =
-        delivery == InputDelivery::Native ? ProcessEvent(event.event) : Result<void>::Ok();
+        delivery == InputDelivery::Native ? ProcessEvent(nativeEvent) : Result<void>::Ok();
     if (processed.IsErr()) {
         return processed;
     }

@@ -1022,8 +1022,32 @@ struct BottomStripControlVisual {
                                  "Workspace dock preview affected rectangle is invalid",
                                  ErrorSubsystem::Editor);
     }
+    std::optional<dgui::WindowScope> overflowPreview;
+    std::optional<dgui::Canvas> overflowCanvas;
+    auto* canvas = &context.foregroundCanvas;
+    if (context.desc.host.kind == HostKind::Floating) {
+        const auto host =
+            std::ranges::find(context.desc.geometry.floatingHosts, context.desc.host.floatingWindow,
+                              &FloatingHostGeometry::window);
+        const auto& rect = preview->affectedRect;
+        if (host != context.desc.geometry.floatingHosts.end() &&
+            (rect.x < host->contentRect.x || rect.y < host->contentRect.y ||
+             rect.x + rect.width > host->contentRect.x + host->contentRect.width ||
+             rect.y + rect.height > host->contentRect.y + host->contentRect.height)) {
+            // The proposed host may grow beyond its current native framebuffer.
+            // Reuse the non-interactive desktop preview rather than clipping the result.
+            const auto id = "editor.workspace.dock-preview." +
+                            std::to_string(context.desc.host.floatingWindow.Value());
+            DUCT_TRY_ASSIGN(auto scope, dgui::WindowScope::BeginPointerPreview(
+                                            context.desc.frame, id, ToDguiRect(rect)));
+            overflowPreview.emplace(std::move(scope));
+            DUCT_TRY_ASSIGN(auto created, dgui::Canvas::Create(context.desc.frame));
+            overflowCanvas.emplace(std::move(created));
+            canvas = &*overflowCanvas;
+        }
+    }
     const auto incoming = ToDguiRect(preview->incomingRect);
-    DUCT_TRY(context.foregroundCanvas.AddRectFilled(incoming.min, incoming.max, fill));
+    DUCT_TRY(canvas->AddRectFilled(incoming.min, incoming.max, fill));
     if (preview->bottomStripRect.has_value()) {
         if (!IsFiniteNonEmptyRect(*preview->bottomStripRect)) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -1031,8 +1055,8 @@ struct BottomStripControlVisual {
                                      ErrorSubsystem::Editor);
         }
         const auto bottom = ToDguiRect(*preview->bottomStripRect);
-        DUCT_TRY(context.foregroundCanvas.AddRectFilled(bottom.min, bottom.max, fill));
-        DUCT_TRY(context.foregroundCanvas.AddRect(bottom.min, bottom.max, accent, 0.0F, border));
+        DUCT_TRY(canvas->AddRectFilled(bottom.min, bottom.max, fill));
+        DUCT_TRY(canvas->AddRect(bottom.min, bottom.max, accent, 0.0F, border));
     }
     for (const auto& neighbor : preview->neighborRects) {
         if (!IsFiniteNonEmptyRect(neighbor)) {
@@ -1042,7 +1066,7 @@ struct BottomStripControlVisual {
         }
     }
     const auto affected = ToDguiRect(preview->affectedRect);
-    DUCT_TRY(context.foregroundCanvas.AddRect(affected.min, affected.max, accent, 0.0F, border));
+    DUCT_TRY(canvas->AddRect(affected.min, affected.max, accent, 0.0F, border));
     if (!preview->splitterRects.empty() && !preview->splitterAxis.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Workspace dock preview splitter axis is missing",
@@ -1064,7 +1088,10 @@ struct BottomStripControlVisual {
             line.min.y = center - border * 0.5F;
             line.max.y = center + border * 0.5F;
         }
-        DUCT_TRY(context.foregroundCanvas.AddRectFilled(line.min, line.max, accent));
+        DUCT_TRY(canvas->AddRectFilled(line.min, line.max, accent));
+    }
+    if (overflowPreview.has_value()) {
+        DUCT_TRY(overflowPreview->End());
     }
     return Result<void>::Ok();
 }

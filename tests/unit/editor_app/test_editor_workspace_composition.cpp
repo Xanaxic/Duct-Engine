@@ -179,7 +179,8 @@ struct CompositionUiFixture {
 [[nodiscard]] auto
 DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneRegistry& registry,
                 const ::duct::editor::workspace::Geometry& geometry, dgui::Runtime& runtime,
-                CompositionUiFixture& fixture, std::optional<PaneStableKey> focusedPane = {})
+                CompositionUiFixture& fixture, std::optional<PaneStableKey> focusedPane = {},
+                workspace::HostId host = workspace::HostId::Primary())
     -> Result<::duct::editor::workspace::FrameResult> {
     auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
@@ -193,7 +194,14 @@ DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneReg
             std::move(inputResult).TakeError());
     }
     const dgui::InputState input = std::move(inputResult).Unwrap();
-    const auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
+    auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
+    if (host.kind == workspace::HostKind::Floating) {
+        roots.clear();
+        for (const auto& floating : session.AcceptedState().layout.floatingRoots) {
+            if (floating.windowId == host.floatingWindow)
+                roots.push_back(floating.root);
+        }
+    }
     auto composed = ::duct::editor::workspace::ComposeFrame({
         .paneRegistry = registry,
         .acceptedState = session.AcceptedState(),
@@ -202,11 +210,13 @@ DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneReg
         .frame = frame,
         .input = input,
         .feedback = session.Feedback(),
+        .host = host,
+        .pointerHost = host,
         .revision = session.Revision(),
         .geometryGeneration = 7U,
         .frameDeltaSeconds = 1.0F / 60.0F,
         .uiScale = duct::test::MakeLayoutScale(),
-        .productShell = true,
+        .productShell = host.kind == workspace::HostKind::Primary,
         .focusedPane = focusedPane,
     });
     auto ended = frame.End();
@@ -280,6 +290,52 @@ DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneReg
     });
     EXPECT_NE(found, resolved.Unwrap().end());
     return Center(found->hitRect);
+}
+
+TEST(EditorWorkspaceComposition, GrowingFloatingPreviewUsesDesktopScopeAndRestoresHostCanvas) {
+    namespace ws = duct::editor::workspace;
+    dgui::test::ImGuiContextGuard context(1200, 800);
+    CompositionUiFixture ui;
+    dgui::Runtime runtime;
+    const auto caps = PaneCapabilities::Tab | PaneCapabilities::Split | PaneCapabilities::Float;
+    const auto staying = PaneKey("test.staying");
+    const auto moving = PaneKey("test.moving");
+    auto registry = MakePaneRegistry({{.key = staying.value, .capabilities = caps},
+                                      {.key = moving.value, .capabilities = caps}});
+    auto state = BuildFloatingWorkspace({.tabs = {staying, moving}, .activePane = moving},
+                                        {.x = 600, .y = 100, .width = 300, .height = 280});
+    const auto group = state.layout.floatingRoots.front().root;
+    auto created = ws::Session::Create(std::move(state), registry);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto session = std::move(created).Unwrap();
+    auto geometry = SolveGeometry(session.AcceptedState(), registry);
+    geometry.floatingHosts.front().contentWorkArea = ws::LogicalRect{0, 28, 1200, 772};
+    const auto host =
+        ws::HostId::Floating(session.AcceptedState().layout.floatingRoots.front().windowId);
+    const std::array targets{SceneDockTarget{
+        SceneDockPaneTarget{.paneGroup = group, .placement = SceneDockPlacement::Right}}};
+    auto target = ws::ResolveDockTargets(geometry, targets);
+    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+    ASSERT_FALSE(target.Unwrap().empty());
+    const auto pointer = Center(target.Unwrap().front().hitRect);
+    ASSERT_TRUE(session
+                    .PressPaneTab({.pane = moving,
+                                   .sourcePaneGroup = group,
+                                   .pointer = {650, 110},
+                                   .dragThreshold = 1,
+                                   .baseRevision = 0})
+                    .IsOk());
+    ASSERT_TRUE(session
+                    .MovePaneTab({.pointer = pointer, .pointerHost = host, .acceptedRevision = 0},
+                                 &geometry)
+                    .IsOk());
+    ASSERT_TRUE(session.Feedback().PaneTabGesture()->preview.has_value());
+    ImGui::GetIO().AddMousePosEvent(pointer.x, pointer.y);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    dgui::test::ImGuiWindowScope window("floating host", 1100, 760);
+    const auto composed = DrawComposition(session, registry, geometry, runtime, ui, {}, host);
+    ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+    EXPECT_EQ(session.Revision(), 0U);
 }
 
 TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {

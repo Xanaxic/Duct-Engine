@@ -127,10 +127,16 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
             PointerCaptureUpdateOutcome::DeferredButtonReleased);
     }
     if (operations_.captureMouse == nullptr || operations_.getWindowFlags == nullptr ||
-        operations_.getMouseFocus == nullptr || operations_.getError == nullptr) {
+        operations_.getMouseFocus == nullptr || operations_.getKeyboardFocus == nullptr ||
+        operations_.getError == nullptr) {
         return Result<PointerCaptureUpdateOutcome>::Err(
             ErrorCode::InvalidState, "Pointer capture backend operations are incomplete",
             ErrorSubsystem::Platform);
+    }
+    // SDL requires keyboard focus even while the pointer still hovers the source window.
+    if (operations_.getKeyboardFocus() == nullptr) {
+        return Result<PointerCaptureUpdateOutcome>::Ok(
+            PointerCaptureUpdateOutcome::DeferredFocusChanged);
     }
     if (targetId_.has_value()) {
         if (*targetId_ != targetId || targetWindow_ != targetWindow) {
@@ -150,7 +156,8 @@ auto SdlPointerCaptureController::Begin(WindowId targetId, SDL_Window* targetWin
     }
     if (!operations_.captureMouse(true)) {
         Error captureError = NativeFailure("SDL_CaptureMouse(true)");
-        if (operations_.getMouseFocus() != targetWindow) {
+        if (operations_.getMouseFocus() != targetWindow ||
+            operations_.getKeyboardFocus() == nullptr) {
             return Result<PointerCaptureUpdateOutcome>::Ok(
                 PointerCaptureUpdateOutcome::DeferredFocusChanged);
         }

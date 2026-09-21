@@ -17,6 +17,8 @@ struct InputEvent {
     bool keyboardClaimed = false;
     bool popupOpen = false;
     bool primaryWindowFocused = false;
+    // Application focus at delivery, distinct from the source window's focus transition.
+    bool applicationFocused = true;
     bool productConsumed = false;
 };
 

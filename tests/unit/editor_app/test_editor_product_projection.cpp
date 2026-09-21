@@ -400,6 +400,57 @@ TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndF
     EXPECT_TRUE(workbench.UiScale().IsOk());
 }
 
+TEST_F(EditorWorkbenchProductPathTest, FocusLossCancelsTabGhostAndDoesNotReplayTheDrag) {
+    RunFrame(true);
+    dgui::Rect tab;
+    for (const auto& observation : dguiRuntime.InputObservations()) {
+        if (observation.scope == "scene.asset_browser" &&
+            (tab.Width() == 0 || observation.rect.Height() < tab.Height()))
+            tab = observation.rect;
+    }
+    ASSERT_GT(tab.Width(), 0);
+    platform::Event down;
+    down.type = platform::EventType::MouseButtonDown;
+    down.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Left);
+    down.data.mouseButton.position = {.local = {tab.min.x + 10, tab.min.y + 5},
+                                      .desktop = {tab.min.x + 10, tab.min.y + 5},
+                                      .hasLocal = true,
+                                      .hasDesktop = true};
+    Queue(down);
+    RunFrame(true);
+    platform::Event move;
+    move.type = platform::EventType::MouseMove;
+    move.data.mouseMove.position = {.local = {tab.min.x + 100, tab.min.y - 60},
+                                    .desktop = {tab.min.x + 100, tab.min.y - 60},
+                                    .hasLocal = true,
+                                    .hasDesktop = true};
+    Queue(move);
+    RunFrame(true);
+    RunFrame(true);
+    const auto ghostActive = [] {
+        for (const auto* nativeWindow : GImGui->Windows) {
+            if (nativeWindow->Active &&
+                std::string_view(nativeWindow->Name).starts_with("Pointer Preview"))
+                return true;
+        }
+        return false;
+    };
+    ASSERT_TRUE(ghostActive());
+    platform::Event focus;
+    focus.type = platform::EventType::WindowFocus;
+    focus.data.windowFocus.gained = false;
+    Queue(focus);
+    RunFrame(true);
+    EXPECT_FALSE(ghostActive());
+    EXPECT_FALSE(ImGui::IsMousePosValid());
+    focus.data.windowFocus.gained = true;
+    Queue(focus);
+    Queue(move);
+    RunFrame(true);
+    RunFrame(true);
+    EXPECT_FALSE(ghostActive());
+}
+
 TEST_F(EditorWorkbenchProductPathTest, PaneTabFocusBeforeDeleteRoutesToTheFolderSelection) {
     RunFrame(true);
     const auto browser = ContentRect("scene.asset_browser");

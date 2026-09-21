@@ -54,6 +54,30 @@ TEST(EditorProductFloatingToolWindows, ReconcileUnregistersChromeWhenRootDisappe
     EXPECT_TRUE(chrome.ManagedWindowState(native).IsErr());
 }
 
+TEST(EditorProductFloatingToolWindows, CommittedGrowthSurvivesOldFramePlacementWriteback) {
+    FloatingToolWindows windows;
+    ChromeController chrome;
+    const workspace::FloatingWindowId window{1};
+    const workspace::LogicalRect original{.x = 100, .y = 100, .width = 340, .height = 446};
+    const workspace::LogicalRect grown{.x = 100, .y = 100, .width = 404, .height = 446};
+    const std::array before{workspace::FloatingRoot{.windowId = window, .logicalRect = original}};
+    const std::array after{workspace::FloatingRoot{.windowId = window, .logicalRect = grown}};
+    ASSERT_TRUE(windows.Reconcile(before, chrome).IsOk());
+    windows.Find(window)->contentRect = original;
+    windows.RequestPlacements(before, after);
+    ASSERT_EQ(windows.Find(window)->placementRequest, grown);
+    EXPECT_FALSE(windows.Find(window)->placementSubmitted);
+    const std::array oldFrame{
+        workspace::FloatingWindowPlacement{.window = window, .logicalRect = original}};
+    EXPECT_TRUE(windows.FilterLivePlacements(after, oldFrame).empty());
+    workspace::AcceptedState presentation;
+    presentation.layout.floatingRoots.assign(after.begin(), after.end());
+    windows.ApplyRuntimeGeometry(presentation);
+    EXPECT_EQ(presentation.layout.floatingRoots.front().logicalRect, grown);
+    ASSERT_TRUE(windows.Reconcile({}, chrome).IsOk());
+    EXPECT_EQ(windows.Find(window), nullptr);
+}
+
 TEST(EditorProductFloatingToolWindows, FilterLivePlacementsOmitsClosedWindows) {
     const workspace::FloatingWindowId live{1};
     const workspace::FloatingWindowId closed{2};
@@ -67,7 +91,7 @@ TEST(EditorProductFloatingToolWindows, FilterLivePlacementsOmitsClosedWindows) {
         },
     };
 
-    const auto livePlacements = FloatingToolWindows::FilterLivePlacements(acceptedRoots, pending);
+    const auto livePlacements = FloatingToolWindows{}.FilterLivePlacements(acceptedRoots, pending);
     ASSERT_EQ(livePlacements.size(), 1U);
     EXPECT_EQ(livePlacements.front().window, live);
     EXPECT_EQ(livePlacements.front().logicalRect, liveRect);

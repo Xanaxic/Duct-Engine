@@ -58,8 +58,8 @@ namespace {
                                        ErrorSubsystem::Editor);
     }
     return Result<dgui::Vec2>::Ok({
-        .x = found->contract.emergencyMinimum.width,
-        .y = found->contract.emergencyMinimum.height + chromeHeight,
+        .x = std::ceil(found->contract.emergencyMinimum.width),
+        .y = std::ceil(found->contract.emergencyMinimum.height + chromeHeight),
     });
 }
 
@@ -171,7 +171,7 @@ auto SolvePresentationGeometry(const workspace::AcceptedState& state,
                                const ProductLayout& productLayout, ui_runtime::LayoutScale uiScale,
                                float paneTabHeight) -> Result<workspace::Geometry> {
     const auto solve = [&](workspace::SizeTier sizeTier) {
-        return workspace::SolveGeometry({
+        return workspace::SolveCandidateGeometry({
             .layout = state.layout,
             .paneRegistry = paneRegistry,
             .anchors = state.anchors,
@@ -184,11 +184,16 @@ auto SolvePresentationGeometry(const workspace::AcceptedState& state,
             .paneTabHeight = paneTabHeight,
         });
     };
-    auto geometry = solve(workspace::SizeTier::UsableMinimum);
-    if (geometry.IsErr()) {
-        geometry = solve(workspace::SizeTier::EmergencyMinimum);
+    for (const auto tier :
+         {workspace::SizeTier::UsableMinimum, workspace::SizeTier::EmergencyMinimum}) {
+        DUCT_TRY_ASSIGN(auto candidate, solve(tier));
+        if (auto* geometry = std::get_if<workspace::Geometry>(&candidate)) {
+            return Result<workspace::Geometry>::Ok(std::move(*geometry));
+        }
     }
-    return geometry;
+    return Result<workspace::Geometry>::Err(ErrorCode::InvalidData,
+                                            "Workspace cannot satisfy its compact minimum size",
+                                            ErrorSubsystem::Editor);
 }
 
 auto FloatingToolWindows::Find(workspace::FloatingWindowId window) -> FloatingToolWindowRuntime* {
@@ -217,7 +222,34 @@ void FloatingToolWindows::ApplyRuntimeGeometry(workspace::AcceptedState& state) 
     for (auto& floatingRoot : state.layout.floatingRoots) {
         const auto* runtime = Find(floatingRoot.windowId);
         if (runtime != nullptr && runtime->contentRect.has_value()) {
-            floatingRoot.logicalRect = *runtime->contentRect;
+            floatingRoot.logicalRect = runtime->placementRequest.value_or(*runtime->contentRect);
+        }
+    }
+}
+
+void FloatingToolWindows::ObserveHostBounds(workspace::Geometry& geometry) const {
+    for (auto& host : geometry.floatingHosts) {
+        if (const auto* runtime = Find(host.window)) {
+            host.contentWorkArea = runtime->contentWorkArea;
+        }
+    }
+}
+
+void FloatingToolWindows::RequestPlacements(std::span<const workspace::FloatingRoot> before,
+                                            std::span<const workspace::FloatingRoot> after) {
+    for (const auto& root : after) {
+        const auto previous =
+            std::ranges::find(before, root.windowId, &workspace::FloatingRoot::windowId);
+        auto* runtime = Find(root.windowId);
+        if (previous == before.end() || runtime == nullptr) {
+            continue;
+        }
+        const auto& oldRect = previous->logicalRect;
+        const auto& rect = root.logicalRect;
+        if (oldRect.x != rect.x || oldRect.y != rect.y || oldRect.width != rect.width ||
+            oldRect.height != rect.height) {
+            runtime->placementRequest = rect;
+            runtime->placementSubmitted = false;
         }
     }
 }
@@ -269,6 +301,12 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
     DUCT_TRY_ASSIGN(
         auto minimumHostSize,
         ResolveFloatingHostMinimumSize(frame.geometry, presentationRoot->root, chromeHeight));
+    std::optional<dgui::Rect> requestedPlacement;
+    if (runtime->placementRequest.has_value() && !runtime->placementSubmitted) {
+        const auto& rect = *runtime->placementRequest;
+        requestedPlacement = dgui::Rect{.min = {rect.x, rect.y - chromeHeight},
+                                        .max = {rect.x + rect.width, rect.y + rect.height}};
+    }
     DUCT_TRY_ASSIGN(auto host,
                     dgui::AuxiliaryHostWindowScope::Begin(
                         frame.frame.Context(),
@@ -279,8 +317,24 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
                          .initialSize = {.x = presentationRoot->logicalRect.width,
                                          .y = presentationRoot->logicalRect.height + chromeHeight},
                          .minimumSize = minimumHostSize,
-                         .chromeInset = chromeHeight}));
+                         .chromeInset = chromeHeight,
+                         .requestedPlacement = requestedPlacement}));
     const auto hostFrame = host.FrameResult();
+    if (runtime->placementSubmitted && hostFrame.platformPlacementSynchronized) {
+        runtime->placementRequest.reset();
+        runtime->placementSubmitted = false;
+    }
+    if (requestedPlacement.has_value()) {
+        runtime->placementSubmitted = true;
+    }
+    runtime->contentWorkArea.reset();
+    if (hostFrame.monitorWorkArea.has_value()) {
+        const auto& work = *hostFrame.monitorWorkArea;
+        runtime->contentWorkArea = workspace::LogicalRect{.x = work.min.x,
+                                                          .y = work.min.y + chromeHeight,
+                                                          .width = work.Width(),
+                                                          .height = work.Height() - chromeHeight};
+    }
     runtime->viewport = hostFrame.platformViewport;
     runtime->contentRect = workspace::LogicalRect{
         .x = hostFrame.contentRect.min.x,
@@ -298,6 +352,7 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
     DUCT_TRY_ASSIGN(frame.geometry, SolvePresentationGeometry(
                                         frame.presentation, frame.paneRegistry, frame.productLayout,
                                         frame.uiScale, frame.paneTabHeight));
+    ObserveHostBounds(frame.geometry);
     DUCT_TRY_ASSIGN(auto hostCanvas, dgui::Canvas::Create(frame.frame));
     DUCT_TRY(DrawFloatingToolWindowChrome({
         .chrome = frame.chrome,
@@ -338,11 +393,15 @@ auto FloatingToolWindows::Compose(const workspace::FloatingRoot& acceptedRoot,
 
 auto FloatingToolWindows::FilterLivePlacements(
     std::span<const workspace::FloatingRoot> acceptedRoots,
-    std::span<const workspace::FloatingWindowPlacement> pending)
+    std::span<const workspace::FloatingWindowPlacement> pending) const
     -> std::vector<workspace::FloatingWindowPlacement> {
     std::vector<workspace::FloatingWindowPlacement> livePlacements;
     livePlacements.reserve(pending.size());
     for (const auto& placement : pending) {
+        const auto* runtime = Find(placement.window);
+        if (runtime != nullptr && runtime->placementRequest.has_value()) {
+            continue;
+        }
         if (std::ranges::find(acceptedRoots, placement.window,
                               &workspace::FloatingRoot::windowId) != acceptedRoots.end()) {
             livePlacements.push_back(placement);

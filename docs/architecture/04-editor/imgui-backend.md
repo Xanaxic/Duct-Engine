@@ -148,6 +148,10 @@ Required 路径在 `ImGui::NewFrame()` 前逐帧发布物理 hovered Duct window
 Win32 hit-test 忽略 `NoInputs` dragged viewport，保证 restore 后和跨窗口拖拽期间 docking target 仍由鼠标
 实际下方 viewport 决定。一个 ImGui context 的 mixed-DPI 字体锐度仍是未来 UI owner 的产品策略；当前
 contract 保证坐标、framebuffer scale、candidate rect 和 target extent 事实真实，不冒充视觉 polish。
+WindowFocus 的 source receipt 保留原窗口及 gained 状态；送往 ImGui 的应用焦点由当前 live owned
+windows 在平台事件泵结束后的有序焦点边界判断，不在单个原始 loss 到达时提前取消。内部窗口
+loss/gain 交接不得清空仍有效的 drag；应用真正失焦才取消全局 capture 和
+排队输入。Close / Minimize 仍按所属窗口取消，不把这些事件改写成正常焦点转移。
 生产路径先从 Platform 获取 position 与 hovered `WindowId` snapshot，再调用同一个 private/internal
 pointer-state apply seam；该 seam 不扩大 public `ImGuiViewportBackend` API。primary 与已注册 auxiliary
 window 的固定 position/`WindowId` 映射由确定性测试直接断言 `io.MousePos` 与

@@ -22,6 +22,7 @@ namespace duct::editor::workspace {
 struct NodeGeometry {
     NodeId nodeId{};
     LogicalRect rect{};
+    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
 struct SplitterGeometry {
@@ -79,6 +80,13 @@ struct ShellExtentRanges {
     std::optional<ShellExtentRange> bottomStripHeight{};
 };
 
+// Runtime monitor bounds exclude the host chrome and are never persisted in a layout.
+struct FloatingHostGeometry {
+    FloatingWindowId window;
+    LogicalRect contentRect;
+    std::optional<LogicalRect> contentWorkArea;
+};
+
 struct GeometryRequest {
     const Layout& layout;
     const FrozenPaneRegistry& paneRegistry;
@@ -90,10 +98,13 @@ struct GeometryRequest {
     ui_runtime::LayoutScale uiScale;
     SizeTier sizeTier = SizeTier::UsableMinimum;
     float paneTabHeight = 0.0F;
+    std::span<const FloatingHostGeometry> floatingHosts{};
+    std::optional<FloatingWindowId> growFloatingWindow{};
 };
 
 struct Geometry {
     TreeGeometry tree{};
+    std::vector<FloatingHostGeometry> floatingHosts{};
     std::vector<ShellSplitterGeometry> shellSplitters{};
     std::vector<NodeSizeContract> nodeSizeContracts{};
     ScopeGeometry scopes{};
@@ -124,7 +135,6 @@ struct SplitRatioRequest {
     const Geometry& geometry;
     NodeId splitNode;
     LogicalPoint pointer;
-    SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
 struct ShellResizeRequest {
@@ -134,28 +144,14 @@ struct ShellResizeRequest {
 };
 
 struct EdgeSplitRequest {
-    const FrozenPaneRegistry& paneRegistry;
     const SceneWorkspaceAnchors& anchors;
-    const Geometry& geometry;
-    NodeId sourceGroup;
-    const PaneStableKey& movingPane;
     SceneDockEdgeTarget target;
-    bool moveEntireGroup = false;
 };
 
 struct SplitPlan {
     NodeId targetNode;
     SplitAxis axis = SplitAxis::LeftRight;
     float firstChildRatio = 0.5F;
-};
-
-struct EqualPaneSplit {
-    SplitAxis axis = SplitAxis::LeftRight;
-    bool requiresAlignedAncestorReflow = false;
-    SplitPlacement leafPlacement = SplitPlacement::After;
-    NodeId leafTarget;
-    float firstChildRatio = 0.5F;
-    float requiredAxisLength = 0.0F;
 };
 
 struct DockPreviewGeometry {
@@ -170,8 +166,6 @@ struct DockPreviewGeometry {
 struct CandidateUnavailable {};
 
 using GeometryCandidate = std::variant<Geometry, CandidateUnavailable>;
-using SplitCandidate = std::variant<SplitPlan, CandidateUnavailable>;
-using EqualPaneSplitCandidate = std::variant<EqualPaneSplit, CandidateUnavailable>;
 
 [[nodiscard]] auto FindNodeGeometry(const Geometry& geometry, NodeId nodeId) -> const NodeGeometry*;
 
@@ -203,19 +197,12 @@ ResolveBottomStripCoverageTargets(const Geometry& geometry,
                                              const Geometry& geometry, SceneDockEdge edge,
                                              const SizeContract& columnContract) -> Result<float>;
 
-[[nodiscard]] auto ResolveEdgeSplit(const EdgeSplitRequest& request) -> Result<SplitCandidate>;
+[[nodiscard]] auto ResolveEdgeSplit(const EdgeSplitRequest& request) -> Result<SplitPlan>;
 
 [[nodiscard]] auto ResolveDetachedSplit(const Geometry& geometry,
                                         const FrozenPaneRegistry& paneRegistry,
                                         const PaneStableKey& movingPane, NodeId targetGroup,
                                         SceneDockPlacement placement) -> Result<SplitPlan>;
-
-[[nodiscard]] auto ResolveEqualPaneSplit(const Layout& layout, const Geometry& geometry,
-                                         const FrozenPaneRegistry& paneRegistry,
-                                         const PaneStableKey& movingPane, NodeId targetGroup,
-                                         SceneDockPlacement placement,
-                                         bool moveEntireSourceGroup = false)
-    -> Result<EqualPaneSplitCandidate>;
 
 [[nodiscard]] auto ResolveDockPreviewGeometry(const Layout& candidate,
                                               const Geometry& candidateGeometry,
