@@ -2024,6 +2024,13 @@ Browser 53/53（`20260921-035309-with_msvc_env.out.log`），格式、UI archite
   或其他任务文件。clang-format、error-policy、archmap check/generate/check --generated、13 项 archmap
   测试及 diff check 通过。Linux、hosted、GPU 全矩阵和本轮最终鼠标手感/跨 DPI 人工验收没有据此标绿。
 
+提交 `0e65615b` 后自查补齐 Tab 合并的扩容预览：中心落点和 Tab 栏插入都复用已求解的 Candidate
+几何；仅尺寸发生变化时显示，正常 Tab 合并保持既有呈现。新增两入口验证并重跑 Workspace
+165/165、product projection 26/26；本轮受影响 C++ 回归合计 682 项。最终 Editor 重建通过
+（`build/watchdog-logs/20260921-234934-with_msvc_env.out.log`），SHA-256 为
+`FD6429FA0C68362A5D1B77EAE62D8A3DBB43DA864CA09DE691D7F0D65999B942`。
+这是提交后自查，未另行委派独立审查；未恢复用户此前停止的桌面接管。
+
 前轮历史证据保留：构建 `duct_editor`、Browser/DGUI/viewport/platform 相关目标通过；Browser 51/51 加新增窄栏
 反馈用例 1/1（`20260921-025844-with_msvc_env.out.log`、`20260921-030059-with_msvc_env.out.log`），
 加上述后端 59、DGUI 138 与 region 1，共 250 项相关检查通过。clang-format 22.1.4、UI architecture、

@@ -2626,6 +2626,71 @@ TEST(EditorWorkspaceSession, FloatingSplitRequiresEnoughMonitorSpaceAndNeverGrow
     EXPECT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect, original);
 }
 
+TEST(EditorWorkspaceSession, FloatingTabMergePreviewsTheSameGrowthAsItsCommit) {
+    namespace ws = duct::editor::workspace;
+    const auto targetPane = PaneKey("test.target");
+    const auto moving = PaneKey("test.moving");
+    const auto caps = PaneCapabilities::Tab | PaneCapabilities::Split | PaneCapabilities::Float;
+    auto registry = MakePaneRegistry({
+        {.key = targetPane.value, .capabilities = caps},
+        {.key = moving.value,
+         .capabilities = caps,
+         .sizeContract = {.ideal = {340, 480},
+                          .usableMinimum = {280, 260},
+                          .emergencyMinimum = {220, 140}}},
+    });
+    for (const bool tabStrip : {false, true}) {
+        SCOPED_TRACE(tabStrip);
+        auto state = BuildFloatingWorkspace({.tabs = {targetPane}, .activePane = targetPane},
+                                            {.x = 400, .y = 100, .width = 180, .height = 180});
+        const auto targetGroup = state.layout.floatingRoots.front().root;
+        const auto sourceGroup =
+            AddNode(state.layout.nodes, ws::PaneGroup{.tabs = {moving}, .activePane = moving});
+        state.layout.floatingRoots.push_back(
+            {.root = sourceGroup,
+             .logicalRect = {.x = 900, .y = 100, .width = 340, .height = 480}});
+        auto created = ws::Session::Create(std::move(state), registry);
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto session = std::move(created).Unwrap();
+        auto geometry = SolveGeometry(session.AcceptedState(), registry);
+        ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+        const auto window = session.AcceptedState().layout.floatingRoots.front().windowId;
+        geometry.Unwrap().floatingHosts.front().contentWorkArea = ws::LogicalRect{0, 28, 1600, 872};
+        const auto pointer =
+            tabStrip ? ws::LogicalPoint{440, 110}
+                     : PaneTargetPoint(geometry.Unwrap(), targetGroup, SceneDockPlacement::Tab);
+        ASSERT_TRUE(session
+                        .PressPaneTab({.pane = moving,
+                                       .sourcePaneGroup = sourceGroup,
+                                       .pointer = {910, 110},
+                                       .dragThreshold = 1,
+                                       .baseRevision = 0})
+                        .IsOk());
+        ws::MovePaneTabIntent move{
+            .pointer = pointer, .pointerHost = ws::HostId::Floating(window), .acceptedRevision = 0};
+        if (tabStrip) {
+            move.destinationPaneGroup = targetGroup;
+            move.destinationIndex = 1;
+        }
+        ASSERT_TRUE(session.MovePaneTab(move, &geometry.Unwrap()).IsOk());
+        const auto* feedback = session.Feedback().PaneTabGesture();
+        ASSERT_NE(feedback, nullptr);
+        ASSERT_TRUE(feedback->preview.has_value());
+        const auto preview = feedback->preview->incomingRect;
+        EXPECT_FLOAT_EQ(preview.width, 220);
+        EXPECT_FLOAT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect.width,
+                        180);
+        ASSERT_TRUE(session
+                        .ReleasePaneTab({.pointer = pointer,
+                                         .pointerHost = ws::HostId::Floating(window),
+                                         .baseRevision = 0},
+                                        &geometry.Unwrap())
+                        .IsOk());
+        ASSERT_EQ(session.AcceptedState().layout.floatingRoots.size(), 1U);
+        EXPECT_EQ(session.AcceptedState().layout.floatingRoots.front().logicalRect, preview);
+    }
+}
+
 TEST(EditorWorkspaceSession, FloatingTabRedocksIntoAnotherFloatingWindow) {
     const auto sourcePane = PaneKey("test.plugin.source");
     const auto destinationPane = PaneKey("test.plugin.destination");

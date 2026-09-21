@@ -655,6 +655,7 @@ struct PreparedPaneInsertState {
     AcceptedState candidate;
     NodeId destinationPaneGroup;
     std::size_t destinationIndex = 0;
+    std::optional<DockPreviewGeometry> preview;
 };
 
 [[nodiscard]] auto PreparePaneInsert(const AcceptedState& accepted,
@@ -690,10 +691,25 @@ struct PreparedPaneInsertState {
         return Result<std::optional<PreparedPaneInsertState>>::Ok(std::nullopt);
     }
     auto solved = std::move(std::get<DockCandidate>(outcome));
+    const auto* before = FindNodeGeometry(geometry, destinationGroup);
+    const auto* after = FindNodeGeometry(solved.geometry, solved.incomingGroup);
+    if (before == nullptr || after == nullptr) {
+        return Result<std::optional<PreparedPaneInsertState>>::Err(
+            ErrorCode::InvalidState, "Tab insertion is missing its destination geometry",
+            ErrorSubsystem::Editor);
+    }
+    std::optional<DockPreviewGeometry> preview;
+    if (before->rect != after->rect) {
+        DUCT_TRY_ASSIGN(auto resizedPreview,
+                        ResolveDockPreviewGeometry(solved.accepted.layout, solved.geometry,
+                                                   solved.incomingGroup));
+        preview = std::move(resizedPreview);
+    }
     return Result<std::optional<PreparedPaneInsertState>>::Ok(PreparedPaneInsertState{
         .candidate = std::move(solved.accepted),
         .destinationPaneGroup = destinationGroup,
         .destinationIndex = destinationIndex,
+        .preview = std::move(preview),
     });
 }
 
@@ -1653,6 +1669,7 @@ auto Session::ResolvePaneDock(const Geometry& geometry, NodeId sourceGroup,
         auto insert = std::move(*preparedInsert);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
+        proposal.preview = std::move(insert.preview);
         proposal.highlightedTarget = hitTarget.target;
         proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
@@ -1699,6 +1716,7 @@ auto Session::ResolvePaneTabProposal(const MovePaneTabIntent& intent, const Geom
         auto insert = std::move(*prepared);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
+        proposal.preview = std::move(insert.preview);
         proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
@@ -2129,6 +2147,7 @@ auto Session::ResolvePaneGroupProposal(const MovePaneGroupDragIntent& intent,
         auto insert = std::move(*prepared);
         proposal.destinationPaneGroup = insert.destinationPaneGroup;
         proposal.destinationIndex = insert.destinationIndex;
+        proposal.preview = std::move(insert.preview);
         proposal.preparedAction = PreparedPaneAction{PreparedPaneInsert{
             .candidate = std::move(insert.candidate),
             .destinationPaneGroup = insert.destinationPaneGroup,
