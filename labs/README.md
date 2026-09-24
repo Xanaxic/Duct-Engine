@@ -15,6 +15,7 @@
 | `native_chrome_lab` | 真实 OS/native window chrome 验证：NativeDecorated / CustomEditorChrome、client hit-test、maximize action owner、SDL video driver、窗口命令、dirty close guard 和 DPI diagnostics（`--mode native` / `--mode custom` / `--dirty` / `--dpi-warning`） | `engine/application` + `engine/platform` + `engine/ui/editor_framework` / `editor_widgets` | 最近验证日期未知（git 历史只记录代码改动，无运行/人工验证记录） |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 | 最近验证日期未知（git 历史只记录代码改动，无运行/人工验证记录） |
 | `geometry_lab` | 用户几何建模原型：倒角、网格整理/局部变形、交互与自动回归夹具；不依赖或构建引擎 | 非 CMake target；Node + Playwright + 本机 Edge，运行见 [`geometry_lab/README.md`](geometry_lab/README.md) | 2026-09-15 本机自动回归通过（34 项、未捕获页面异常 0），尚未用户人工视觉验收（`geometry-lab-research.md`） |
+| `modeling_workspace` | 独立建模工作台原型：场景对象、组件选区、几何操作与事务历史；不覆盖旧 Lab | 非 CMake target；本地 HTML + Three.js + Node；见 [`modeling_workspace/README.md`](modeling_workspace/README.md) | 2026-09-24：Node 12/12、浏览器脚本 16/16；用户视觉验收待定 |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的兄弟，但目的是实验和验证，不是发布。
 默认不参与构建。

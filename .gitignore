@@ -73,3 +73,8 @@ docs/plans/*.html
 
 # Agent private diaries. Not a project fact source.
 .workbuddy/
+
+# Local browser automation state and generated verification output.
+.playwright-cli/
+.playwright-mcp/
+output/
