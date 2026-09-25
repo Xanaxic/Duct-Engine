@@ -7,15 +7,14 @@
 
 `labs/` 装的是隔离的实验入口。CMake 注册的 lab 都是独立 `add_executable`，
 有自己的 `main()`、窗口和帧循环，只能向下链接它要验证的 engine 库；
-`geometry_lab` 是不构建引擎的用户原型（单文件 HTML + Node/Playwright）。
+`modeling_lab` 目前只是设计文档，不构建引擎。
 
 | Lab | 目的 | 依赖 / 运行 | 最近验证 |
 | --- | --- | --- | --- |
 | `multi_window_lab` | M1-E 真实 detach/redock 与多窗口生命周期认证宿主：一个 Application/device/submission timeline，主窗口 + synthetic tool 原生辅助窗口，双 backend lifecycle/fault/IME/DPI diagnostics | `engine/application` + `engine/platform` + `engine/rendering` + `engine/ui/imgui_backend`；不依赖 `editor-app` | H2 活跃人工认证宿主（scripted soak、故障注入与人工矩阵见 [`multi_window_lab/README.md`](multi_window_lab/README.md)） |
 | `native_chrome_lab` | 真实 OS/native window chrome 验证：NativeDecorated / CustomEditorChrome、client hit-test、maximize action owner、SDL video driver、窗口命令、dirty close guard 和 DPI diagnostics（`--mode native` / `--mode custom` / `--dirty` / `--dpi-warning`） | `engine/application` + `engine/platform` + `engine/ui/editor_framework` / `editor_widgets` | 最近验证日期未知（git 历史只记录代码改动，无运行/人工验证记录） |
 | `rendering_lab` | 隔离验证渲染管线地基；当前有 app shell + Clear/PBR/Grid screen registry，PBR/Grid 尚未毕业为真实 GPU 管线 | `engine/application` + `engine/rendering/rhi/frame_graph` 装配所需 | 最近验证日期未知（git 历史只记录代码改动，无运行/人工验证记录） |
-| `geometry_lab` | 用户几何建模原型：倒角、网格整理/局部变形、交互与自动回归夹具；不依赖或构建引擎 | 非 CMake target；Node + Playwright + 本机 Edge，运行见 [`geometry_lab/README.md`](geometry_lab/README.md) | 2026-09-15 本机自动回归通过（34 项、未捕获页面异常 0），尚未用户人工视觉验收（`geometry-lab-research.md`） |
-| `modeling_workspace` | 独立建模工作台原型：场景对象、组件选区、几何操作与事务历史；不覆盖旧 Lab | 非 CMake target；本地 HTML + Three.js + Node；见 [`modeling_workspace/README.md`](modeling_workspace/README.md) | 2026-09-24：Node 12/12、浏览器脚本 16/16；用户视觉验收待定 |
+| `modeling_lab` | 关卡建模工具设计（Hammer 空间观 + Blender 动词语法）；当前只有设计文档，无代码 | 非 CMake target；从 [`modeling_lab/README.md`](modeling_lab/README.md) 开始读 | 2026-09-26：设计文档首稿，待用户审阅 |
 
 labs 在概念上是 `editor-app` / `runtime-app` 的兄弟，但目的是实验和验证，不是发布。
 默认不参与构建。
@@ -56,7 +55,6 @@ checker 验证。
 `multi_window_lab` 的运行参数、脚本循环、故障注入和人工矩阵见
 [`multi_window_lab/README.md`](multi_window_lab/README.md)。
 
-`geometry_lab` 不是 CMake target，不受 `DUCT_BUILD_LABS` 影响；运行方式与证据目录见
-[`geometry_lab/README.md`](geometry_lab/README.md)。
+`modeling_lab` 不是 CMake target，不受 `DUCT_BUILD_LABS` 影响。
 
 `check_include_boundaries.py` 扫描全仓、与 `DUCT_BUILD_LABS` 开关无关。
