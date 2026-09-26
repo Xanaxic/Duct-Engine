@@ -13,6 +13,7 @@ import { renderMaterials } from './ui/materials.js';
 import { validateMesh } from './validate.js';
 import { openingOutline } from './verbs/opening.js';
 import { installIcons } from './icon-view.js';
+import { hollowHandle } from './hollow-handle.js';
 
 class ModelingApp {
   constructor() {
@@ -22,13 +23,19 @@ class ModelingApp {
     this.history = new History();
     this.level = 'object';
     this.snap = true;
+    this.snapSize = 0.16;
     this.tris = false;
     this.hover = null;
-    this.status = 'Ready · B Block · F frame · RMB fly';
+    this.idleStatus = 'Ready · B Block · H Hollow · O Opening · F frame selection · RMB fly';
+    this.status = this.idleStatus;
     this.lastOperation = null;
+    this.operationRecords = new Map();
+    this.statusTimer = null;
+    this.savedObjects = JSON.stringify(this.scene.objects);
     this.hierarchyFilter = '';
     this.view = new Viewport(document.querySelector('#view-body'));
     this.verb = new VerbController(this);
+    this.view.onDraw = () => this.updateHandle();
     for (const button of document.querySelectorAll(
       '[data-menu], [data-shell], [data-window], [data-workspace]:not([data-workspace="scene"]), ' +
       '[data-tray]:not([data-tray="assets"]), [data-rail]:not([data-rail="select"]), ' +
@@ -36,7 +43,7 @@ class ModelingApp {
       '#collapse-tools, #toolbox-toggle, #reset-view, #tray-toggle, #axis-widget, ' +
       '#perspective-menu, #lit-menu, #overlays-btn, #camera-menu, #focus-btn, #focus-menu, ' +
       '#xray-btn, #player-btn, #player-menu, .layout-single, .view-transport button, ' +
-      '.hierarchy-subtabs button:not(.active), #space-btn, #pivot-btn, #snap-size')) {
+      '.hierarchy-subtabs button:not(.active), #space-btn, #pivot-btn')) {
       if (button.tagName === 'SELECT' || button.tagName === 'INPUT') button.disabled = true;
       else button.setAttribute('aria-disabled', 'true');
       button.title = 'Not in R3';
@@ -55,7 +62,7 @@ class ModelingApp {
     this.refresh();
     window.__r3Read = () => clone({ scene: this.scene, historyPosition: this.history.position,
       historyLength: this.history.entries.length, level: this.level, status: this.status,
-      activeVerb: this.verb.active?.def.id || null, snap: this.snap, tris: this.tris,
+      activeVerb: this.verb.active?.def.id || null, snap: this.snap, snapSize: this.snapSize, tris: this.tris,
       camera: { view: this.view.camera.matrixWorldInverse.toArray(),
         projection: this.view.camera.projectionMatrix.toArray(),
         canvas: { width: this.view.canvas.clientWidth, height: this.view.canvas.clientHeight } },
@@ -64,13 +71,24 @@ class ModelingApp {
   }
 
   setStatus(message) {
+    clearTimeout(this.statusTimer);
     this.status = message;
     renderStatusbar(this);
   }
 
+  flashStatus(message) {
+    const previous = this.statusTimer ? this.flashPrevious : this.status;
+    this.flashPrevious = previous;
+    this.setStatus(message);
+    this.statusTimer = setTimeout(() => {
+      if (this.status === message) this.setStatus(previous);
+    }, 3000);
+  }
+
   verbReason(id) {
-    if (this.level !== verbs[id].level) return 'Not in R3';
-    return verbs[id].unavailable({ scene: this.scene });
+    if (this.level !== verbs[id].level) return `${verbs[id].name}: switch to ${verbs[id].level} mode`;
+    const reason = verbs[id].unavailable({ scene: this.scene });
+    return id === 'opening' && reason ? 'Opening: select an object with a wall' : reason;
   }
 
   freezeLastOperation() {
@@ -78,6 +96,13 @@ class ModelingApp {
   }
 
   refresh(preserveOperation = false) {
+    document.querySelector('#dirty-dot').classList.toggle('hidden',
+      JSON.stringify(this.scene.objects) === this.savedObjects);
+    const eye = this.view.camera.position;
+    const camera = document.querySelector('#camera-readout');
+    camera.innerHTML = `${this.view.canvas.clientWidth} × ${this.view.canvas.clientHeight}<br>` +
+      `Camera (${eye.x.toFixed(1)}, ${eye.y.toFixed(1)}, ${eye.z.toFixed(1)})<br>` +
+      `FOV ${this.view.camera.fov.toFixed(1)}°`;
     renderToolbox(this);
     if (!preserveOperation) renderLastOperation(this);
     renderTopbar(this);
@@ -85,8 +110,10 @@ class ModelingApp {
     renderHierarchy(this);
     renderInspector(this);
     this.view.show(this.preview || this.scene, { hover: this.hover, tris: this.tris,
-      innerLines: this.verb.active?.def.id === 'hollow' ||
-        this.lastOperation?.def.id === 'hollow' && !this.lastOperation.readOnly });
+      innerLines: this.verb.active?.def.id === 'hollow' ? this.scene.selectedObjectIds :
+        this.lastOperation?.def.id === 'hollow' && !this.lastOperation.readOnly
+          ? this.lastOperation.ctx.before.selectedObjectIds : [],
+      hollowPreview: this.verb.active?.def.id === 'hollow' ? this.scene.selectedObjectIds : [] });
     this.renderOverlay();
   }
 
@@ -123,7 +150,33 @@ class ModelingApp {
         top:${ctx.cursorScreen[1] - rect.top - 24}px">${ctx.params.width.toFixed(2)} ×
         ${ctx.params.height.toFixed(2)} m</span>`);
     }
+    if (ctx.def.id === 'hollow') {
+      marks.push('<span class="hollow-handle"></span><span class="dimension-label hollow-handle-label"></span>');
+    }
     host.innerHTML = marks.join('');
+    this.updateHandle();
+  }
+
+  updateHandle() {
+    const ctx = this.verb?.active;
+    const element = document.querySelector('.hollow-handle');
+    const label = document.querySelector('.hollow-handle-label');
+    if (ctx?.def.id !== 'hollow' || !element || !label) { this.handle = null; return; }
+    const handle = hollowHandle(ctx.before, this.view.camera, ctx.params.thickness);
+    if (!handle) { this.handle = null; return; }
+    const screen = this.view.project(handle.point);
+    element.style.left = `${screen.x}px`;
+    element.style.top = `${screen.y}px`;
+    label.style.left = `${screen.x + 14}px`;
+    label.style.top = `${screen.y}px`;
+    label.textContent = `${ctx.params.thickness.toFixed(2)} m`;
+    this.handle = { ...handle, screen };
+  }
+
+  handleHit(x, y) {
+    if (!this.handle) return false;
+    const rect = this.view.canvas.getBoundingClientRect();
+    return Math.hypot(x - rect.left - this.handle.screen.x, y - rect.top - this.handle.screen.y) <= 10;
   }
 
   changeSelection(update) {
@@ -197,7 +250,7 @@ class ModelingApp {
     const previous = this.history.undo();
     if (!previous) return;
     this.scene = previous;
-    this.freezeLastOperation();
+    this.restoreOperation();
     this.setStatus('Undo');
     this.refresh();
   }
@@ -206,9 +259,16 @@ class ModelingApp {
     const next = this.history.redo();
     if (!next) return;
     this.scene = next;
-    this.freezeLastOperation();
+    this.restoreOperation();
     this.setStatus('Redo');
     this.refresh();
+  }
+
+  restoreOperation() {
+    const position = this.history.position;
+    this.lastOperation = this.history.entries[position - 1]?.kind === 'verb'
+      ? this.operationRecords.get(position) || null : null;
+    if (this.lastOperation) this.lastOperation.readOnly = false;
   }
 
   toggleMode(level) {

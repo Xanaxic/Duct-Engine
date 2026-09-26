@@ -1,0 +1,8 @@
+# Review scratch (screenshots, audit scripts, logs) stays on disk but out of git.
+# Only each review's BRIEF.md and REPORT.md are tracked. Clean up the scratch when the lab is finished.
+r3*-review/*
+!r3*-review/BRIEF.md
+!r3*-review/REPORT.md
+r3-usability/*
+!r3-usability/BRIEF.md
+!r3-usability/REPORT.md

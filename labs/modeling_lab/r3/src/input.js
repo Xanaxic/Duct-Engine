@@ -1,10 +1,12 @@
 import * as THREE from '/vendor/three.module.js';
 import { openingCandidate } from './verbs/opening.js';
+import { projectedThickness } from './hollow-handle.js';
 
 export function installInput(app) {
   const canvas = app.view.canvas;
   const movement = new Set();
   let flying = false, panning = false, dragMaterial = null, confirmedOnDown = false, lastX = 0, lastY = 0;
+  let pointerX = -1, pointerY = -1, handleDrag = null, selectionDown = null;
 
   function candidateHit(x, y) {
     const hit = app.view.pick(x, y);
@@ -23,6 +25,7 @@ export function installInput(app) {
       ctx.candidate.front.normal, ctx.candidate.front.point);
     return { type, x: event.clientX, y: event.clientY, hit, wallPoint: wall,
       ground: app.view.ground(event.clientX, event.clientY), snap: app.snap !== event.ctrlKey,
+      grid: app.snapSize,
       ctrl: event.ctrlKey };
   }
 
@@ -30,12 +33,12 @@ export function installInput(app) {
     const view = app.view;
     const dx = event.clientX - lastX, dy = event.clientY - lastY;
     if (flying) {
-      const offset = view.camera.position.clone().sub(view.target);
-      const radius = offset.length();
-      let yaw = Math.atan2(offset.y, offset.x) - dx * 0.005;
-      let pitch = Math.asin(offset.z / radius) + dy * 0.005;
+      const forward = view.target.clone().sub(view.camera.position);
+      const radius = forward.length();
+      let yaw = Math.atan2(forward.y, forward.x) - dx * 0.005;
+      let pitch = Math.asin(forward.z / radius) - dy * 0.005;
       pitch = Math.max(-1.45, Math.min(1.45, pitch));
-      view.camera.position.copy(view.target).add(new THREE.Vector3(
+      view.target.copy(view.camera.position).add(new THREE.Vector3(
         radius * Math.cos(pitch) * Math.cos(yaw), radius * Math.cos(pitch) * Math.sin(yaw),
         radius * Math.sin(pitch)));
       view.camera.lookAt(view.target);
@@ -57,12 +60,27 @@ export function installInput(app) {
     if (event.button === 1) { panning = true; return; }
     if (event.button !== 0) return;
     if (app.verb.active) {
+      if (app.verb.active.def.id === 'hollow' && app.handleHit(event.clientX, event.clientY)) {
+        handleDrag = app.handle;
+        document.body.style.cursor = 'grabbing';
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
       if (app.verb.canConfirm()) { confirmedOnDown = app.verb.confirm(); }
       else app.verb.pointer(verbEvent('down', event));
-    }
+    } else selectionDown = [event.clientX, event.clientY];
   });
 
   document.addEventListener('mousedown', event => {
+    if (event.button === 0 && app.verb.active?.def.id === 'hollow' &&
+        app.handleHit(event.clientX, event.clientY)) {
+      handleDrag = app.handle;
+      document.body.style.cursor = 'grabbing';
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      event.target.closest('.hollow-handle')?.classList.add('dragging');
+      return;
+    }
     const material = event.target.closest('[data-material]');
     if (event.button === 0 && material && !app.verb.active) {
       dragMaterial = material.dataset.material;
@@ -71,10 +89,18 @@ export function installInput(app) {
   });
 
   window.addEventListener('mousemove', event => {
+    pointerX = event.clientX; pointerY = event.clientY;
     if (flying || panning) { cameraDrag(event); return; }
+    if (handleDrag && app.verb.active?.def.id === 'hollow') {
+      const thickness = projectedThickness(app.view.camera, canvas, event.clientX, event.clientY, handleDrag);
+      app.verb.pointer({ type: 'handle', thickness, snap: app.snap !== event.ctrlKey, grid: app.snapSize });
+      canvas.style.cursor = 'grabbing';
+      document.querySelector('.hollow-handle')?.classList.add('dragging');
+      return;
+    }
     if (app.verb.active) {
       const ev = verbEvent('move', event);
-      app.verb.pointer(ev);
+      if (app.verb.active.def.id !== 'hollow' || app.verb.active.source === 'hotkey') app.verb.pointer(ev);
       if (app.verb.active?.def.id === 'opening' && app.verb.active.phase === 'hover') {
         app.hover = ev.hit && { ...ev.hit, invalid: !ev.hit.candidate };
         app.view.show(app.preview || app.scene, { hover: app.hover, tris: app.tris });
@@ -90,9 +116,16 @@ export function installInput(app) {
   });
 
   window.addEventListener('mouseup', event => {
-    if (event.button === 2) { flying = false; return; }
+    if (event.button === 2) { flying = false; movement.clear(); return; }
     if (event.button === 1) { panning = false; return; }
     if (event.button !== 0) return;
+    if (handleDrag) {
+      handleDrag = null;
+      document.body.style.cursor = '';
+      canvas.style.cursor = 'default';
+      document.querySelector('.hollow-handle')?.classList.remove('dragging');
+      return;
+    }
     if (confirmedOnDown) { confirmedOnDown = false; return; }
     if (dragMaterial) {
       if (event.target === canvas) app.applyMaterial(dragMaterial, app.view.pick(event.clientX, event.clientY));
@@ -102,6 +135,11 @@ export function installInput(app) {
     if (app.verb.active) {
       app.verb.pointer(verbEvent('up', event));
       return;
+    }
+    if (selectionDown) {
+      const distance = Math.hypot(event.clientX - selectionDown[0], event.clientY - selectionDown[1]);
+      selectionDown = null;
+      if (distance > 4) return;
     }
     if (event.target === canvas) {
       const hit = app.view.pick(event.clientX, event.clientY);
@@ -120,7 +158,10 @@ export function installInput(app) {
     view.draw();
   }, { passive: false });
 
-  function flyStep() {
+  let previousFrame = null;
+  function flyStep(now) {
+    const elapsed = previousFrame === null ? 0 : Math.min((now - previousFrame) / 1000, 0.1);
+    previousFrame = now;
     if (flying && movement.size) {
       const view = app.view;
       const forward = new THREE.Vector3();
@@ -133,7 +174,8 @@ export function installInput(app) {
       if (movement.has('a')) delta.sub(right);
       if (movement.has('e')) delta.z += 1;
       if (movement.has('q')) delta.z -= 1;
-      if (delta.length()) delta.normalize().multiplyScalar(0.08 * view.speed * (movement.has('shift') ? 4 : 1));
+      if (delta.length()) delta.normalize().multiplyScalar(4.8 * elapsed * view.speed *
+        (movement.has('shift') ? 4 : 1));
       view.camera.position.add(delta); view.target.add(delta); view.draw();
     }
     requestAnimationFrame(flyStep);
@@ -142,8 +184,16 @@ export function installInput(app) {
 
   document.addEventListener('keydown', event => {
     const key = event.key.toLowerCase();
-    if (flying && ['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) movement.add(key);
+    if (flying) {
+      if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) movement.add(key);
+      if (key !== 'escape') { event.preventDefault(); return; }
+    }
     if (event.target.matches('[data-param]')) {
+      if (app.verb.active?.def.id === 'hollow') {
+        if (event.key === 'Escape') { event.preventDefault(); app.verb.cancel(); canvas.focus(); }
+        if (event.key === 'Enter') { event.preventDefault(); app.verb.confirm(); canvas.focus(); }
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         const original = Number(event.target.dataset.original);
@@ -164,15 +214,45 @@ export function installInput(app) {
     }
     if (event.ctrlKey && key === 'a') { event.preventDefault(); app.selectAll(); return; }
     if (event.key === 'Tab') { event.preventDefault(); app.toggleMode(app.level === 'object' ? 'modeling' : 'object'); return; }
-    if (key === 'b' && !event.ctrlKey) { event.preventDefault(); app.verb.begin('block'); return; }
-    if (key === 'f') { event.preventDefault(); app.view.frame(app.scene); return; }
+    if (key === 'b' && !event.ctrlKey) { event.preventDefault(); app.verb.begin('block', 'hotkey'); return; }
+    if (key === 'h' && !event.ctrlKey) {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const inside = pointerX >= rect.left && pointerX <= rect.right && pointerY >= rect.top && pointerY <= rect.bottom;
+      app.verb.begin('hollow', inside ? 'hotkey' : 'button', inside ? pointerX : null);
+      return;
+    }
+    if (key === 'f') {
+      event.preventDefault();
+      if (!app.scene.selectedObjectIds.length) app.setStatus('F · nothing selected');
+      else app.view.frame(app.scene);
+      return;
+    }
     if (key === '3' && app.level === 'modeling') app.setStatus('Face selection');
   });
   document.addEventListener('keyup', event => movement.delete(event.key.toLowerCase()));
+  window.addEventListener('blur', () => { flying = false; panning = false; movement.clear(); });
+
+  document.addEventListener('mouseup', event => {
+    if (event.button !== 0) return;
+    const verb = event.target.closest('[data-verb]');
+    if (verb) {
+      if (verb.getAttribute('aria-disabled') === 'true' || verb.dataset.unavailable === 'true') {
+        app.flashStatus(verb.title);
+        return;
+      }
+      if (app.verb.active) {
+        if (app.verb.active.def.id === verb.dataset.verb) app.verb.confirm();
+        else app.verb.cancel();
+        return;
+      }
+      app.verb.begin(verb.dataset.verb, 'button');
+      return;
+    }
+  });
 
   document.addEventListener('click', event => {
-    const verb = event.target.closest('[data-verb]');
-    if (verb && !verb.disabled) { app.verb.begin(verb.dataset.verb); return; }
+    if (event.target.closest('[data-verb]')) return;
     const mode = event.target.closest('[data-mode]');
     if (mode) { app.toggleMode(mode.dataset.mode); return; }
     const action = event.target.closest('[data-action]');
@@ -185,11 +265,14 @@ export function installInput(app) {
     if (event.target.closest('#redo-btn')) { app.redo(); return; }
     const object = event.target.closest('[data-object]');
     if (object && !app.verb.active) app.selectObject(object.dataset.object, event.shiftKey);
+    const unavailable = event.target.closest('[aria-disabled="true"], [data-unavailable="true"]');
+    if (unavailable?.title) app.flashStatus(unavailable.title);
   });
 
   document.addEventListener('focusin', event => {
     if (event.target.matches('[data-param]')) {
-      event.target.dataset.original = String(app.lastOperation.params[event.target.dataset.param]);
+      const operation = app.verb.active?.def.id === 'hollow' ? app.verb.active : app.lastOperation;
+      if (operation) event.target.dataset.original = String(operation.params[event.target.dataset.param]);
     }
   });
   document.addEventListener('input', event => {
@@ -202,6 +285,15 @@ export function installInput(app) {
     const raw = event.target.value.trim();
     if (!raw || !/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) return;
     const value = Number(raw);
-    if (Number.isFinite(value)) app.verb.editLast(event.target.dataset.param, value, true);
+    if (Number.isFinite(value)) {
+      if (app.verb.active?.def.id === 'hollow') app.verb.editPreview(event.target.dataset.param, value);
+      else app.verb.editLast(event.target.dataset.param, value, true);
+    }
+  });
+  document.querySelector('#snap-size').addEventListener('change', event => {
+    app.snapSize = Number(event.target.value);
+    app.freezeLastOperation();
+    app.view.drawGrid(app.snapSize);
+    app.refresh();
   });
 }

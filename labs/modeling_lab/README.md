@@ -12,7 +12,8 @@
 
 ## 当前阶段
 
-设计已基本锁定。R2 原型只作视觉参考；R3 只做故事 1，任务见 `tasks/R3-story-1.md`。
+设计已基本锁定。R3 原型在 `r3/`，按“一次一个动词、用户亲手试”推进；当前进度看 `STATUS.md`。
+复验目录（`r3*-review/`、`r3-usability/`）只有 BRIEF / REPORT 入库，截图和脚本留本地（见 `.gitignore`）。
 
 ## 为什么重做（必读，别重蹈覆辙）
 
@@ -38,7 +39,7 @@
 | [04-layout-language.md](04-layout-language.md) | 布局语言：区域职责、Toolbox、LAST OPERATION | Toolbox 已锁定，铁律与尺度参照提议中 |
 | [05-user-stories.md](05-user-stories.md) | 按键级操作脚本 + 发现的问题 F1–F10 | F1–F10 已全部采纳 |
 | [STATUS.md](STATUS.md) | 进度、下一步、未决问题、交接记录 | 活文档 |
-| [tasks/](tasks/) | 交给实现者的任务说明（R3：`R3-story-1.md` + `R3-prompt.md`；当前：`R3.1-shell-and-feel.md`） | — |
+| [tasks/](tasks/) | 交给实现者的任务说明（按轮次 R3 → R3.3，最新一轮见 `STATUS.md`） | — |
 | [prototype/](prototype/) | R2 原型（GPT），仅作视觉参考，不在其上继续开发 | 冻结 |
 | [reference/](reference/) | 从 R2 逐字抽取的图标、CSS、外壳、logo —— **唯一的视觉真相** | 冻结 |
 

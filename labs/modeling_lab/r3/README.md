@@ -19,6 +19,8 @@ Open `http://localhost:4390`. The server uses only local files and the installed
 node tests/geometry.mjs
 node tests/story1.cjs
 node tests/shell-parity.cjs
+node tests/viewport-look.cjs
+node tests/hollow-feel.cjs
 ```
 
 The browser check starts its own server, uses mouse and keyboard input, and writes screenshots to `test-output/`.
@@ -40,6 +42,15 @@ Run this checklist yourself; automated checks are separate from visual acceptanc
    middle mouse to pan, and the wheel alone to dolly. Repeat while a verb is active; `Esc` should cancel the preview.
 10. Compare the shell region by region with `../prototype/duct_modeling_r2_preview.png`: title, project, mode,
     rail, toolbox, viewport header, right panel, asset dock, and status bar.
+
+## Hollow 人工检查清单
+
+1. 打开页面，未选中物体时悬停 Hollow：tooltip 应是 `Hollow: select one or more boxes`；点击后状态栏显示同文案。
+2. 按 `B` 建一个盒体，选中它并点击 Hollow。把鼠标从按钮移到视口各处，厚度保持 `0.16 m`，外壳半透明，内壳白色虚线可见。
+3. 找到靠近盒体顶边的橙色圆形手柄，拖动并松开。厚度应随拖动改变，松开后仍是预览；点视口空白处才确认。
+4. 撤销 Hollow，把鼠标停在视口内按 `H`，向右移动 100 px。厚度应为 `0.64 m`；按 `Esc`，盒体恢复实心。
+5. 再点 Hollow，在 LAST OPERATION 的 Thickness 框输入 `0.32`。预览和手柄标签应立即变成 `0.32 m`；按 `Enter` 才确认。
+6. 确认后在视口空白处拖动，不应再生成盒体；撤销一次应显示可编辑的 Block 操作，再撤销一次，LAST OPERATION 应隐藏。
 
 ## Known limits
 

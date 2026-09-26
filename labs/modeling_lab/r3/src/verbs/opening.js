@@ -182,7 +182,7 @@ export default {
       const candidate = ctx.candidate;
       const startU = dot(ctx.start, candidate.front.u), endU = dot(ev.wallPoint, candidate.front.u);
       const startV = ctx.start[2], endV = ev.wallPoint[2];
-      const snapped = value => ev.snap ? Math.round(value / 0.16) * 0.16 : value;
+      const snapped = value => ev.snap ? Math.round(value / (ev.grid || 0.16)) * (ev.grid || 0.16) : value;
       const u0 = Math.max(candidate.uMin, Math.min(candidate.uMax, snapped(Math.min(startU, endU))));
       const u1 = Math.max(candidate.uMin, Math.min(candidate.uMax, snapped(Math.max(startU, endU))));
       let v0 = Math.max(candidate.vMin, Math.min(candidate.vMax, snapped(Math.min(startV, endV))));

@@ -37,13 +37,19 @@ export default {
     ctx.params = { thickness: 0.16 };
     ctx.field = 0;
     ctx.typed = {};
-    ctx.pointerX = null;
+    ctx.pointerX = ctx.startX ?? null;
   },
   pointer(ctx, ev) {
-    if (ev.type !== 'move') return;
-    if (ctx.pointerX === null) ctx.pointerX = ev.x;
-    if (!('thickness' in ctx.typed)) ctx.params.thickness = Math.max(0.01,
-      Math.round((0.16 + (ev.x - ctx.pointerX) * 0.005) * 100) / 100);
+    if (ev.type === 'handle') {
+      const value = ev.snap ? Math.round(ev.thickness / ev.grid) * ev.grid : ev.thickness;
+      ctx.params.thickness = Math.min(this.params[0].max(ctx), Math.max(0.01, value));
+      return;
+    }
+    if (ev.type !== 'move' || ctx.source !== 'hotkey' || ctx.pointerX === null) return;
+    if ('thickness' in ctx.typed) return;
+    const value = 0.16 + (ev.x - ctx.pointerX) * 0.005;
+    const snapped = ev.snap ? Math.round(value / ev.grid) * ev.grid : value;
+    ctx.params.thickness = Math.min(this.params[0].max(ctx), Math.max(0.01, snapped));
   },
   build(ctx, params) {
     const scene = clone(ctx.before);

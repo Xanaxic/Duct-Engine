@@ -2,9 +2,10 @@ import { icon } from '../icon-view.js';
 
 export function renderLastOperation(app) {
   const host = document.querySelector('#operation');
-  const last = app.lastOperation;
+  const ctx = app.verb.active;
+  const last = ctx?.def.id === 'hollow' ? { def: ctx.def, params: ctx.params, readOnly: false } : app.lastOperation;
   host.classList.toggle('hidden', !last);
-  if (!last) { host.replaceChildren(); return; }
+  if (!last) return;
   host.innerHTML = `<div class="operation-eyebrow">LAST OPERATION</div>
     <div class="operation-title">${icon(last.def.id)}
       <span>${last.def.name}${last.readOnly ? ' · Read only' : ''}</span></div>

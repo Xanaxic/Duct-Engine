@@ -1,7 +1,7 @@
 import { blockMesh, clone } from '../mesh.js';
 
-function snapped(value, enabled) {
-  return enabled ? Math.round(value / 0.16) * 0.16 : value;
+function snapped(value, enabled, grid) {
+  return enabled ? Math.round(value / grid) * grid : value;
 }
 
 export default {
@@ -19,27 +19,27 @@ export default {
     ctx.typed = {};
   },
   pointer(ctx, ev) {
-    if (ev.type === 'down' || ev.type === 'move') ctx.snap = ev.snap;
+    if (ev.type === 'down' || ev.type === 'move') { ctx.snap = ev.snap; ctx.grid = ev.grid || 0.16; }
     if (ev.type === 'move' && ctx.phase === 'ready' && ev.ground) {
-      ctx.cursor = ev.ground.map((value, axis) => axis === 2 ? 0 : snapped(value, ev.snap));
+      ctx.cursor = ev.ground.map((value, axis) => axis === 2 ? 0 : snapped(value, ev.snap, ctx.grid));
     } else if (ev.type === 'down' && ctx.phase === 'ready' && ev.ground) {
-      ctx.start = ev.ground.map((value, axis) => axis === 2 ? 0 : snapped(value, ev.snap));
+      ctx.start = ev.ground.map((value, axis) => axis === 2 ? 0 : snapped(value, ev.snap, ctx.grid));
       ctx.phase = 'base';
     } else if (ev.type === 'move' && ctx.phase === 'base' && ev.ground) {
       for (const [key, axis] of [['width', 0], ['depth', 1]]) {
-        if (!(key in ctx.typed)) ctx.params[key] = snapped(ev.ground[axis] - ctx.start[axis], ev.snap);
+        if (!(key in ctx.typed)) ctx.params[key] = snapped(ev.ground[axis] - ctx.start[axis], ev.snap, ctx.grid);
       }
     } else if (ev.type === 'up' && ctx.phase === 'base') {
       ctx.phase = 'height';
       ctx.field = 2;
       ctx.heightY = ev.y;
     } else if (ev.type === 'move' && ctx.phase === 'height' && !('height' in ctx.typed)) {
-      ctx.params.height = Math.max(0, snapped((ctx.heightY - ev.y) * 0.02, ev.snap));
+      ctx.params.height = Math.max(0, snapped((ctx.heightY - ev.y) * 0.02, ev.snap, ctx.grid));
     }
   },
   build(ctx, params) {
-    if (!ctx.start || Math.abs(params.width) < (ctx.snap ? 0.16 : 0.01) - 1e-7 ||
-        Math.abs(params.depth) < (ctx.snap ? 0.16 : 0.01) - 1e-7) return clone(ctx.before);
+    if (!ctx.start || Math.abs(params.width) < (ctx.snap ? ctx.grid || 0.16 : 0.01) - 1e-7 ||
+        Math.abs(params.depth) < (ctx.snap ? ctx.grid || 0.16 : 0.01) - 1e-7) return clone(ctx.before);
     const scene = clone(ctx.before);
     const number = scene.nextBlockId++;
     const id = `block-${number}`;

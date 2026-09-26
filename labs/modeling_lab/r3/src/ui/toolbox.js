@@ -3,7 +3,8 @@ import { icon } from '../icon-view.js';
 const objectGroups = [
   ['CREATE', [['Block', 'block', 'block', 'B'], ['Cylinder', 'cylinder'],
     ['Wedge', 'wedge'], ['Stairs', 'stairs'], ['Arch', 'arch']]],
-  ['SHAPE', [['Hollow', 'hollow', 'hollow'], ['Clip', 'clip'], ['Opening', 'opening', 'opening']]],
+  ['SHAPE', [['Hollow', 'hollow', 'hollow', 'H'], ['Clip', 'clip'],
+    ['Opening', 'opening', 'opening', 'O']]],
 ];
 const modelingGroups = [
   ['SELECT', [['Loop', 'loop'], ['Ring', 'ring'], ['Linked', 'linked'], ['Grow', 'grow'], ['Shrink', 'shrink']]],
@@ -21,8 +22,12 @@ export function renderToolbox(app) {
       <div class="tool-grid">${entries.map(([label, id, verb, key]) => {
         const reason = verb ? app.verbReason(verb) : 'Not in R3';
         const disabled = !verb || Boolean(reason);
-        return `<button class="tool" data-tool="${id}" data-verb="${verb || ''}"
-          aria-disabled="${disabled}" ${disabled ? 'disabled title="Not in R3"' : `title="${label}"`}>
-          <span class="key-tag">${key || ''}</span>${icon(id)}<span class="tool-name">${label}</span></button>`;
+        const dimmed = disabled && ['hollow', 'clip', 'opening'].includes(id);
+        const active = app.verb.active?.def.id === id;
+        const title = reason || `${label} (${key})`;
+        return `<button class="tool ${active ? 'active' : ''}" data-tool="${id}" data-verb="${verb || ''}"
+          ${dimmed ? 'aria-disabled="true"' : ''} ${disabled && !dimmed ? 'data-unavailable="true"' : ''}
+          title="${title}">${key ? `<span class="key-tag">${key}</span>` : ''}
+          ${icon(id)}<span class="tool-name">${label}</span></button>`;
       }).join('')}</div></section>`).join('');
 }
