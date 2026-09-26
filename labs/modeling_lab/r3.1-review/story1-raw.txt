@@ -1,0 +1,17 @@
+PASS 1920x1040 Block via world-projected drag and numeric fields
+PASS 1920x1040 Hollow via Toolbox and Enter
+PASS 1920x1040 Opening door snap and immediate Last Operation edit
+PASS 1920x1040 Concrete drag applies to one face
+PASS 1920x1040 Four undo and redo steps restore the scene
+PASS 1920x1040 Face selection, Shift toggle, Select All, selection undo
+PASS 1920x1040 Modal Tab, right mouse flight, Escape cancel
+PASS 1920x1040 Zero page errors and localhost-only requests
+PASS 1366x768 Block via world-projected drag and numeric fields
+PASS 1366x768 Hollow via Toolbox and Enter
+PASS 1366x768 Opening door snap and immediate Last Operation edit
+PASS 1366x768 Concrete drag applies to one face
+PASS 1366x768 Four undo and redo steps restore the scene
+PASS 1366x768 Face selection, Shift toggle, Select All, selection undo
+PASS 1366x768 Modal Tab, right mouse flight, Escape cancel
+PASS 1366x768 Zero page errors and localhost-only requests
+Story 1 passed at both resolutions

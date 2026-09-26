@@ -1,8 +1,8 @@
 # 04 — 布局语言
 
-> 状态：Toolbox 部分 LOCKED（D41, D43–D45）。铁律 D40 与尺度参照 D42 仍为 PROPOSED。
+> 状态：铁律 D40 与 Toolbox（D41, D43–D45）LOCKED。尺度参照 D42 仍为 PROPOSED。
 
-## 铁律（D40，PROPOSED）
+## 铁律（D40，LOCKED）
 
 1. **屏幕上每块区域只回答一个问题。**
 2. **一个信息只出现在一个地方。** 同一个参数不许既在 Toolbox 里又在 Inspector 里。
@@ -33,7 +33,7 @@
 │ ◯ Cylinder           │        │ Grow  Shrink         │
 │ ◺ Wedge / Ramp       │        ├──────────────────────┤
 │ ⌸ Stairs             │        │ EDIT                 │
-│ ∩ Arch               │        │ Extrude      E       │
+│ ∩ Arch               │        │ Extrude      Alt+E   │
 ├──────────────────────┤        │ Inset        I       │
 │ SHAPE                │        │ Bevel        Ctrl+B  │
 │ ⧉ Hollow             │        │ Loop Cut     Ctrl+R  │

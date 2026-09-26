@@ -1,0 +1,14 @@
+{
+  "name": "duct-modeling-r3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.cjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "playwright": "1.55.1"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "level": "object",
+  "activeVerb": null,
+  "historyPosition": 4,
+  "objects": [
+    {
+      "name": "Block_01",
+      "faces": 27
+    }
+  ],
+  "status": "Concrete applied"
+}

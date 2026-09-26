@@ -1,0 +1,139 @@
+.center{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-right:3px solid #151515}
+.view-head{height:29px;min-height:29px;display:flex;align-items:center;position:relative;gap:5px;padding:0 8px;background:#3c3f41;
+  border-bottom:1px solid #383b3d;z-index:3}
+.view-head-left,.view-head-right,.view-display{display:flex;align-items:center;gap:4px}
+.view-head-right{margin-left:auto}
+.view-menu{height:23px;display:flex;align-items:center;gap:4px;font-size:10px;color:#b3b8bb;padding:0 2px}
+.view-menu:hover{color:#e4e7e9}
+.view-menu .icon{width:13px;height:13px}
+.view-transport{position:absolute;left:47%;display:flex;align-items:center;gap:6px}
+.view-transport button{height:22px;width:17px;color:#9ca3a7}
+.view-transport .icon{width:11px;height:11px}
+.view-head .sep{height:13px;margin:0 3px;background:#525658}
+.view-head .context-btn{padding:0 3px}
+.view-head .split-btn button{font-size:9px}
+.view-head .icon{stroke-width:1.15}
+.view-body{position:relative;min-height:0;flex:1;background:#393c3e;overflow:hidden;outline:none}
+#viewport{display:block;width:100%;height:100%;outline:0;touch-action:none}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.view-corner{position:absolute;top:11px;left:13px;pointer-events:none}
+.focus-indicator{font-size:8px;letter-spacing:.5px;color:#c6d0d5;padding:4px 6px;background:#31383e;border:1px solid #535e66;
+  border-radius:1px}
+.selection-badge{position:absolute;top:12px;left:13px;font-size:9px;color:#a3aeb5;pointer-events:none}
+.view-corner:has(.focus-indicator:not(.hidden))+.selection-badge{top:36px}
+.axis-widget{position:absolute;top:9px;right:10px;width:58px;height:58px;opacity:.8}
+.axis-widget canvas{width:100%;height:100%;pointer-events:none}
+.view-help{position:absolute;bottom:12px;right:10px;text-align:right;white-space:pre-line;font:9px/1.6 var(--sans);color:#909b9f;
+  pointer-events:none}
+.view-bottom-left{position:absolute;left:10px;bottom:12px;display:flex;gap:18px;font-size:9px;color:#9ba3a8;pointer-events:none}
+.view-bottom-left>span:first-child{color:#c4cacf;font-size:9px}
+.view-op-tip{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:65%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;background:#2a3035dd;border:1px solid #58646c;color:#c4cfd6;font-size:9px;padding:5px 9px;pointer-events:none}
+.drag-marquee{position:absolute;border:1px solid #a5b8c7;background:#9eacbb14;pointer-events:none}
+.mesh-badge{position:absolute;bottom:39px;left:11px;display:flex;align-items:center;gap:7px;background:#30373ce6;padding:7px 9px;
+  border:1px solid #626563;font-size:10px;color:#c7c8bf}
+.mesh-badge .icon{width:14px;height:14px}
+.mesh-badge span{font-size:9px;color:#9dacae;margin-left:5px}
+.no-webgl{display:none}
+@media(max-width:1700px){:root{--rail:36px;--tools:242px;--inspector:296px;--dock-height:30vh}
+.workspace-tab{min-width:103px;padding:0 15px}
+.view-transport{left:43%}
+.asset-sources{width:215px}
+.tool{height:52px}
+.tool-group{padding-top:9px}
+.group-label{margin-bottom:4px}
+.operation{max-height:45%}
+}
+@media(max-width:1450px){:root{--tools:226px;--inspector:270px;--dock-height:27vh}
+.document-title{display:none}
+.workspace-tab{min-width:95px;padding:0 12px}
+.mode-context{display:none}
+.view-transport{display:none}
+.view-head-left #camera-menu{display:none}
+.view-head{padding:0 5px;gap:2px}
+.view-head-left,.view-head-right,.view-display{gap:2px}
+.view-display .optional-label,.player-label{display:none}
+.view-menu{font-size:9px}
+.asset-sources{width:190px}
+.status-meta:first-of-type{display:none}
+.tool{height:49px}
+.tool .icon{width:22px;height:22px}
+.palette-scroll{padding-left:9px;padding-right:9px}
+.operation{padding:9px;max-height:44%}
+.params-grid{gap:5px}
+.numeric input{font-size:9px;padding:0 3px}
+.params-grid .numeric button{padding:0 3px}
+}
+@media(max-height:820px){.tool{height:46px;gap:3px}
+.tool .icon{width:21px;height:21px}
+.tool-group{padding-top:7px}
+.group-label{height:13px;margin-bottom:3px}
+.pane-head{height:27px;min-height:27px}
+.operation{padding-top:8px;padding-bottom:8px}
+.operation-eyebrow{margin-bottom:6px}
+.operation-title{margin-bottom:9px}
+.check-row{margin-top:8px}
+.op-actions{margin-top:8px}
+.asset-items{padding-top:17px}
+.tool-name{font-size:9px}
+}
+@media(max-width:1150px){:root{--tools:204px;--inspector:230px;--rail:34px}
+.menus .menu-button{font-size:10px;padding:0 3px}
+.project-selector{width:123px}
+.window-controls button{width:31px}
+.workspace-tab{min-width:82px;padding:0 9px;font-size:10px}
+.workspace-tabs .icon{width:17px;height:17px}
+.projectbar{gap:2px}
+.quick-actions{gap:2px}
+.quick-actions .icon-button{min-width:23px}
+.brand{width:159px;min-width:159px}
+.view-head-left #lit-menu{display:none}
+.layout-single{display:none}
+.modebar{gap:3px}
+.modebar .sep{margin:0 4px}
+.segmented button{padding:0 7px;font-size:9px}
+.modebar .pivot-control{display:none}
+.asset-toolbar{gap:7px}
+.asset-sources{width:177px}
+.status-meta{display:none}
+.statusbar>.status-sep:nth-last-child(-n+3){display:none}
+}
+@media(max-width:850px){.workspace{grid-template-columns:var(--rail) var(--tools) minmax(230px,1fr) 0}
+.inspector{visibility:hidden}
+.title-right .project-selector{display:none}
+.menus [data-shell]{display:none}
+.workspace-tabs button:nth-child(n+3){display:none}
+.modebar .context-world{display:none}
+.modebar .components{margin-left:0}
+.view-head-left #show-menu{display:none}
+.asset-toolbar .asset-search{margin-left:auto}
+.asset-toolbar select,.asset-toolbar input[type=range]{display:none}
+.asset-sources{width:170px}
+.review-modal{max-width:100%}
+.review-nav{gap:12px}
+.review-nav button{font-size:9px}
+.build-config{width:88px}
+.modebar .modes .icon{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}
+}
+/* Keep tool buttons close to the reference's compact proportions. */
+@media(min-width:1451px) and (min-height:821px){.tool{height:46px;gap:3px}
+.tool .icon{width:22px;height:22px}
+.tool-group{padding-top:8px}
+.group-label{height:14px;margin-bottom:4px}
+.operation{padding-top:9px;padding-bottom:9px}
+.scope-row{padding:3px 6px;margin-bottom:8px}
+.operation-title{margin-bottom:10px}
+}
+/* Secondary documentation remains neutral; it is not a separate blue design system. */
+.review-modal,.popover{background:#252627;border-color:#55595c}
+.review-head,.review-nav,.review-foot{border-color:#3d4042}
+.review-head h1,.review-body h2,.review-body h3,.review-body strong{color:#d4d8da}
+.review-body{color:#afb7bb}
+.review-nav button,.review-head p,.review-foot,.review-body .source{color:#909bA2}
+.review-nav button.active{color:#d3dade;border-bottom-color:#a0a9ae}
+.review-body th{background:#202223;color:#9fa7ac;border-color:#44494d}
+.review-body td{border-color:#3a3e41}
+.icon-specimen{background:#272829;border-color:#3a3d3f;color:#c8cdd0}
+.icon-specimen:hover{background:#303234}

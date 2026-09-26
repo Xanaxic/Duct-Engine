@@ -1,0 +1,10 @@
+#view-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#view-overlay .dimension-label { position: absolute; transform: translate(-50%, -50%); z-index: 5;
+  color: #e8ecee; background: #25292ccc; border: 1px solid #596167; padding: 2px 5px;
+  border-radius: 2px; font: 10px monospace; white-space: nowrap; }
+#view-overlay .snap-crosshair { position: absolute; transform: translate(-50%, -50%); z-index: 5;
+  color: #f58020; font: 20px monospace; }
+#view-overlay .opening-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#view-overlay .opening-outline polygon { fill: #f5802033; stroke: #f58020; stroke-width: 2; }
+#tray-content .source-row.nested { margin-top: 26px; }
+#operation .params-grid.four-params { grid-template-columns: repeat(4, minmax(0, 1fr)); }

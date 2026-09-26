@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duct Editor · Modeling Lab R3</title>
+<link rel="stylesheet" href="style/shell.css">
+<link rel="stylesheet" href="style/toolbox.css">
+<link rel="stylesheet" href="style/panels.css">
+<link rel="stylesheet" href="style/viewport.css">
+<link rel="stylesheet" href="style/r3-additions.css">
+</head>
+<body>
+<svg aria-hidden="true" height="0" style="position:absolute" width="0">
+<defs id="icon-defs">
+</defs>
+</svg>
+<div id="app">
+<header class="titlebar" data-region="titlebar">
+<div class="brand">
+<img alt="DUCT EDITOR" height="25" src="assets/duct-logo.png" width="150"/>
+</div>
+<nav aria-label="Application menu" class="menus">
+<button class="menu-button" data-menu="file">File</button>
+<button class="menu-button" data-menu="edit">Edit</button>
+<button class="menu-button" data-menu="create">Create</button>
+<button class="menu-button" data-shell="Scene">Scene</button>
+<button class="menu-button" data-shell="Build">Build</button>
+<button class="menu-button" data-shell="Debug">Debug</button>
+<button class="menu-button" data-shell="Tools">Tools</button>
+<button class="menu-button" data-menu="view">Window</button>
+<button class="menu-button" id="help-menu">Help</button>
+</nav>
+<span class="document-title">Main.ductscene<span class="dirty-dot hidden" id="dirty-dot">
+</span>
+</span>
+<div class="title-right">
+<button class="project-selector" data-shell="Project">
+<span data-icon="project">
+</span>DuctTest<span data-icon="chevron">
+</span>
+</button>
+<div class="window-controls">
+<button aria-label="Minimize" title="Not in R3" data-window="minimize">
+<span data-icon="minus">
+</span>
+</button>
+<button aria-label="Toggle full screen" title="Not in R3" id="window-maximize">
+<span data-icon="window">
+</span>
+</button>
+<button aria-label="Close" title="Not in R3" data-window="close">
+<span data-icon="close">
+</span>
+</button>
+</div>
+</div>
+</header>
+<div class="projectbar" data-region="projectbar">
+<div class="quick-actions">
+<button class="icon-button" title="Not in R3" id="new-scene">
+<span data-icon="new">
+</span>
+</button>
+<button class="icon-button" title="Not in R3" id="open-snapshot">
+<span data-icon="folder-solid">
+</span>
+</button>
+<button class="icon-button" title="Not in R3" id="save-btn">
+<span data-icon="save-solid">
+</span>
+</button>
+<span class="sep">
+</span>
+<button class="icon-button" title="Not in R3" id="undo-btn">
+<span data-icon="undo">
+</span>
+</button>
+<button class="icon-button" title="Not in R3" id="redo-btn">
+<span data-icon="redo">
+</span>
+</button>
+<span class="sep">
+</span>
+</div>
+<nav class="workspace-tabs">
+<button class="workspace-tab active" data-workspace="scene">
+<span data-icon="scene-shaded">
+</span>Scene</button>
+<button class="workspace-tab" data-workspace="materials">
+<span data-icon="materials-shaded">
+</span>Materials</button>
+<button class="workspace-tab" data-workspace="animation">
+<span data-icon="animation">
+</span>Animation</button>
+<button class="workspace-tab" data-workspace="profiler">
+<span data-icon="profiler">
+</span>Profiler</button>
+</nav>
+<span class="sep">
+</span>
+<button class="icon-button run" title="Not in R3" id="play-btn">
+<span data-icon="run">
+</span>
+</button>
+<select aria-label="Build configuration" class="build-config" disabled="" title="Not in R3">
+<option>Debug</option>
+</select>
+<div class="spacer">
+</div>
+<span class="save-state" id="save-state">
+</span>
+<button class="icon-button" title="Not in R3" id="review-open">
+<span data-icon="gear">
+</span>
+</button>
+<input accept=".json,application/json" class="hidden" id="snapshot-file" type="file"/>
+</div>
+<div class="modebar" data-region="modebar" id="view-toolbar">
+<div aria-label="Editing level" class="segmented modes">
+<span class="visually-hidden">Editing level</span>
+<button data-mode="object">
+<span data-icon="object-solid">
+</span>OBJECT</button>
+<button class="selected" data-mode="modeling">
+<span data-icon="mesh">
+</span>MODELING</button>
+</div>
+<div aria-label="Selection domain" class="segmented components" id="components">
+<button data-component="vertex" title="Not in R3">
+<span data-icon="vertex">
+</span>
+</button>
+<button class="selected" data-component="edge" title="Not in R3">
+<span data-icon="edge">
+</span>
+</button>
+<button data-component="face" title="Not in R3">
+<span data-icon="face">
+</span>
+</button>
+</div>
+<span class="sep">
+</span>
+<button class="context-btn context-world" title="Not in R3" id="space-btn">
+<span id="space-label">World</span>
+<span class="chevron" data-icon="chevron">
+</span>
+</button>
+<button class="context-btn pivot-control" title="Not in R3" id="pivot-btn">
+<span data-icon="pivot">
+</span>
+</button>
+<div class="snap-control">
+<button aria-pressed="true" class="context-btn on" title="Not in R3" id="snap-btn">
+<span data-icon="magnet">
+</span>
+</button>
+<select aria-label="Grid step" id="snap-size">
+<option value="0.04">4 cm</option>
+<option value="0.08">8 cm</option>
+<option selected="" value="0.16">16 cm</option>
+<option value="0.32">32 cm</option>
+<option value="1">1 m</option>
+</select>
+</div>
+<button class="context-btn" data-action="tris" id="tris-btn">Tris</button>
+
+<div class="spacer">
+</div>
+<span class="mode-context">Geometry workspace</span>
+</div>
+<main class="workspace" id="workspace">
+<aside aria-label="Transform tools" class="rail" data-region="rail">
+<button class="rail-btn active" data-rail="select" title="Not in R3">
+<span data-icon="cursor">
+</span>
+</button>
+<button class="rail-btn" data-rail="move" title="Not in R3">
+<span data-icon="move">
+</span>
+</button>
+<button class="rail-btn" data-rail="rotate" title="Not in R3">
+<span data-icon="rotate">
+</span>
+</button>
+<button class="rail-btn" data-rail="scale" title="Not in R3">
+<span data-icon="scale">
+</span>
+</button>
+<button class="rail-btn native-unavailable" data-shell="Combined transform" title="Not in R3">
+<span data-icon="transform">
+</span>
+</button>
+<button class="rail-btn native-unavailable" data-shell="Pivot edit" title="Not in R3">
+<span data-icon="pivot-native">
+</span>
+</button>
+<div class="rail-sep">
+</div>
+<button class="rail-btn active" title="Not in R3" id="toolbox-toggle">
+<span data-icon="create-native">
+</span>
+</button>
+<div class="rail-bottom">
+<button class="rail-btn" title="Not in R3" id="reset-view">
+<span data-icon="homeview">
+</span>
+</button>
+</div>
+</aside>
+<aside aria-label="Geometry toolbox" class="toolbox" data-region="toolbox" id="toolbox">
+<div class="pane-head">
+<span id="toolbox-title">Modeling</span>
+<span class="spacer">
+</span>
+<button aria-label="Collapse toolbox" class="icon-button" id="collapse-tools">
+<span data-icon="collapse">
+</span>
+</button>
+</div>
+<div class="palette-scroll" id="palette">
+</div>
+<section aria-label="Operation parameters" class="operation hidden" id="operation">
+</section>
+</aside>
+<section class="center" data-region="viewport">
+<div class="view-head">
+<div class="view-head-left">
+<button class="view-menu" id="perspective-menu">
+<span data-icon="block">
+</span>Perspective</button>
+<button class="view-menu" id="lit-menu">
+<span data-icon="lit">
+</span>Lit</button>
+<button class="view-menu" id="overlays-btn">
+<span data-icon="eye">
+</span>Show</button>
+<button class="view-menu" id="camera-menu">
+<span data-icon="camera-small">
+</span>Camera</button>
+</div>
+<div class="view-transport">
+<button aria-label="Play" data-shell="Play">
+<span data-icon="play-small">
+</span>
+</button>
+<button aria-label="Pause" data-shell="Pause">
+<span data-icon="pause">
+</span>
+</button>
+<button aria-label="Stop" data-shell="Stop">
+<span data-icon="stop">
+</span>
+</button>
+</div>
+<div class="view-head-right">
+<div class="view-display">
+<div class="split-btn" id="focus-split">
+<button title="Not in R3" id="focus-btn">
+<span data-icon="focus">
+</span>
+<span class="optional-label">Focus</span>
+</button>
+<button aria-label="Focus effect" class="drop-arrow" id="focus-menu">
+<span data-icon="chevron">
+</span>
+</button>
+</div>
+<button aria-pressed="false" class="context-btn" title="Not in R3" id="xray-btn">
+<span data-icon="xray">
+</span>
+</button>
+
+<div class="split-btn on" id="player-split">
+<button aria-pressed="true" title="Not in R3" id="player-btn">
+<span data-icon="player">
+</span>
+<span class="player-label">Player</span>
+</button>
+<button aria-label="Player reference settings" class="drop-arrow" id="player-menu">
+<span data-icon="chevron">
+</span>
+</button>
+</div>
+</div>
+<span class="sep">
+</span>
+<button class="view-menu layout-single" title="Not in R3">
+<span data-icon="layout">
+</span>Single</button>
+</div>
+</div>
+
+<div aria-label="3D modeling viewport" class="view-body" id="view-body" tabindex="0">
+<canvas id="viewport" tabindex="0">
+</canvas>
+<div id="view-overlay"></div><canvas id="overlay">
+</canvas>
+<div class="view-corner">
+<span class="focus-indicator hidden" id="focus-label">GHOST</span>
+</div>
+<div class="selection-badge" id="selection-summary">
+</div>
+<div class="view-op-tip hidden" id="view-op-tip">
+</div>
+<button class="axis-widget" title="Not in R3" id="axis-widget">
+<canvas id="axis-canvas">
+</canvas>
+</button>
+<div class="mesh-badge hidden" id="health-badge">
+<span data-icon="health">
+</span>
+<div>Prototype geometry<span>not a cook validation</span>
+</div>
+</div>
+<div class="view-help" id="camera-readout">
+</div>
+<div class="drag-marquee hidden" id="marquee">
+</div>
+<div class="view-bottom-left">
+<span id="view-tool-name">Select</span>
+<span>CAMERA · PERSPECTIVE</span>
+</div>
+</div>
+
+</section>
+<aside class="inspector" data-region="right" id="inspector">
+<section class="hierarchy-pane">
+<div class="dock-caption">
+<span class="dock-tab">
+<span data-icon="panel">
+</span>Hierarchy</span>
+</div>
+<div class="hierarchy-subtabs">
+<button class="active">Scene</button>
+<button data-shell="Layers">Layers</button>
+<button data-shell="Sets">Sets</button>
+<span class="spacer">
+</span>
+<button data-shell="Hierarchy options">...</button>
+</div>
+<div class="hierarchy-search">
+<span data-icon="search">
+</span>
+<input aria-label="Filter scene" id="hierarchy-filter" placeholder="Filter scene…"/>
+<span data-icon="eye">
+</span>
+</div>
+<div class="hierarchy-root">
+<span data-icon="scene-root">
+</span>Main.ductscene</div>
+<div id="hierarchy-content">
+</div>
+</section>
+<div aria-label="Resize hierarchy" class="inspector-resizer" id="inspector-resizer" role="separator" tabindex="0">
+</div>
+<section class="properties-pane">
+<div class="dock-caption">
+<span class="dock-tab">
+<span data-icon="panel">
+</span>Inspector</span>
+</div>
+<div class="context-inspector">CONTEXT INSPECTOR<span class="spacer">
+</span>...</div>
+<div class="right-scroll" id="right-content">
+</div>
+</section>
+</aside>
+<section class="worktray" data-region="dock" id="worktray">
+<div aria-label="Resize asset dock" aria-orientation="horizontal" class="dock-resizer" id="dock-resizer" role="separator" tabindex="0">
+</div>
+<div class="tray-tabs">
+<span aria-hidden="true" class="dock-grip"></span>
+<button class="tray-tab selected" data-tray="assets">
+<span data-icon="folder">
+</span>Asset Browser</button>
+<button class="tray-tab" data-tray="log">
+<span data-icon="log">
+</span>Output Log</button>
+<button class="tray-tab" data-tray="console">
+<span data-icon="terminal">
+</span>Console</button>
+<span class="spacer">
+</span>
+<button aria-label="Expand utilities" class="icon-button" id="tray-toggle">
+<span data-icon="chevron">
+</span>
+</button>
+</div>
+<div class="tray-content" id="tray-content">
+</div>
+</section>
+</main>
+<footer class="statusbar" data-region="statusbar">
+<span id="selection-count">1 Object Selected</span>
+<span class="status-sep">
+</span>
+<div class="status-shortcuts" id="status-hints">
+</div>
+<div class="spacer">
+</div>
+<span class="status-meta">HTML prototype · R2</span>
+<span class="status-sep">
+</span>
+<span class="status-meta">Editor Ready</span>
+<span class="status-sep">
+</span>
+<span class="status-meta">Main.ductscene</span>
+<span class="status-sep">
+</span>
+<span class="status-meta">Workspace: Scene</span>
+</footer>
+</div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
