@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { clone } from '../geo/mesh.js';
 import { clean, dot, faceArea, faceNormal } from '../geo/mesh.js';
 import { selectedVertexGroups, selectionCenter, toLocal, toWorld } from '../doc.js';
+import { falloff } from '../geo/sculpt.js';
+import { setPivot } from './objectops.js';
 
 const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const NAME = { move: 'Move', rotate: 'Rotate', scale: 'Scale' };
@@ -15,7 +17,7 @@ export class Transform {
 
   begin(kind, x, y, handle = null) {
     const app = this.app, st = app.state;
-    const center = selectionCenter(st);
+    const center = selectionCenter(st, app.cursor);
     if (!center) { app.flash(`${NAME[kind]} · nothing selected`); return false; }
     const s = app.pick.screen(center);
     this.m = {
@@ -117,10 +119,21 @@ export class Transform {
       };
     }
     const next = clone(m.before);
+    if (next.level === 'object' && app.pivotEdit) {
+      // Pivot edit: move the origin, keep the geometry where it is in the world.
+      for (const o of next.objects.filter(o => next.sel.includes(o.id))) {
+        const src = m.before.objects.find(b => b.id === o.id);
+        if (m.kind === 'move') setPivot(o, apply(new THREE.Vector3(...src.pos)).toArray());
+      }
+      app.setPreview(next);
+      app.readout = this.readout() + ' · pivot';
+      return;
+    }
     if (next.level === 'object') {
       for (const o of next.objects.filter(o => next.sel.includes(o.id))) {
         const src = m.before.objects.find(b => b.id === o.id);
-        const pos = apply(new THREE.Vector3(...src.pos));
+        const individual = app.state.view.pivot === 'origin' && m.kind !== 'move';
+        const pos = individual ? new THREE.Vector3(...src.pos) : apply(new THREE.Vector3(...src.pos));
         o.pos = pos.toArray();
         if (m.kind === 'rotate') {
           const q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(...src.rot.map(d => d * Math.PI / 180), 'XYZ'));
@@ -138,11 +151,24 @@ export class Transform {
         }
       }
     } else {
+      const soft = app.state.view.soft;
+      const R = app.state.view.softRadius;
       for (const { o, ids } of selectedVertexGroups(m.before)) {
         const target = next.objects.find(x => x.id === o.id);
-        for (const i of ids) {
-          const w = apply(new THREE.Vector3(...toWorld(o, o.mesh.v[i])));
-          target.mesh.v[i] = toLocal(target, w.toArray());
+        const W = o.mesh.v.map(p => toWorld(o, p));
+        const sel = new Set(ids);
+        for (let i = 0; i < W.length; i++) {
+          let w = sel.has(i) ? 1 : 0;
+          if (!w && soft) {
+            // Soft selection (proportional editing): weight by distance to the nearest selected vertex.
+            let d = Infinity;
+            for (const j of ids) d = Math.min(d, Math.hypot(W[i][0] - W[j][0], W[i][1] - W[j][1], W[i][2] - W[j][2]));
+            w = falloff(d, 0, R);
+          }
+          if (!w) continue;
+          const p0 = new THREE.Vector3(...W[i]);
+          const p1 = apply(p0.clone());
+          target.mesh.v[i] = toLocal(target, p0.lerp(p1, w).toArray());
         }
       }
     }
@@ -152,6 +178,11 @@ export class Transform {
 
   readout() {
     const m = this.m;
+    const soft = this.app.state.level === 'edit' && this.app.state.view.soft ? ` · <span class="typed">Soft ${this.app.state.view.softRadius.toFixed(2)} m</span>` : '';
+    return this.readoutCore(m) + soft;
+  }
+
+  readoutCore(m) {
     const ax = m.axis ? `<span class="ax-${m.axis}">${m.plane ? '⊥' : ''}${m.axis.toUpperCase()}${m.local ? ' local' : ''}</span> ` : '';
     const typed = m.typed ? ` <span class="typed">[${m.typed}]</span>` : '';
     if (m.kind === 'move') {
@@ -161,6 +192,14 @@ export class Transform {
     }
     if (m.kind === 'rotate') return `Rotate ${ax}${(m.value || 0).toFixed(1)}°${typed}`;
     return `Scale ${ax}${(m.value || 1).toFixed(2)}×${typed}`;
+  }
+
+  wheel(dy) {
+    const v = this.app.state.view;
+    if (!this.m || !v.soft || this.app.state.level !== 'edit') return false;
+    v.softRadius = Math.max(0.1, Math.min(100, v.softRadius * (dy < 0 ? 1.15 : 1 / 1.15)));
+    this.update(this.m.last.x, this.m.last.y);
+    return true;
   }
 
   key(e) {
@@ -183,6 +222,8 @@ export class Transform {
       if (kind !== m.kind) { const before = m.before; this.m = null; this.app.setPreview(null); this.app.state = before; this.begin(kind, m.last.x, m.last.y); }
       return true;
     }
+    if (code === 'KeyO' && this.app.state.level === 'edit') { this.app.state.view.soft = !this.app.state.view.soft; this.update(m.last.x, m.last.y); this.app.changedOverlay(); return true; }
+    if ((code === 'PageUp' || code === 'PageDown') && this.app.state.view.soft) { this.wheel(code === 'PageUp' ? -1 : 1); return true; }
     if (code === 'Backspace') { m.typed = m.typed.slice(0, -1); this.update(m.last.x, m.last.y); return true; }
     const ch = e.key;
     if (/^[0-9.]$/.test(ch) || (ch === '-' && !m.typed)) { m.typed += ch; this.update(m.last.x, m.last.y); return true; }

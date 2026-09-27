@@ -4,7 +4,10 @@
 import { clone, edgeKey, edgeVerts, faceNormal, faceCenter, dot, sub, add, mul, norm, len } from '../geo/mesh.js';
 import { edgeRing, extrudeFaces, insetFaces, loopCut, mergeVerts } from '../geo/ops.js';
 import { bevelEdges, bridgeFaces, connectVerts, dissolveFaces, dissolveVerts, duplicateFaces, fillEdges, flipFaces, openEdges, subdivideFaces, triangulateFaces, weldVerts } from '../geo/ops2.js';
-import { csel, editObjects, toWorld, worldVerts } from '../doc.js';
+import { csel, editObjects, toLocal, toWorld, worldVerts } from '../doc.js';
+import { spin } from '../geo/ops3.js';
+import { sewBorders } from '../geo/ops4.js';
+import { applyUV, DEFAULT_UV } from '../geo/uv.js';
 
 const selSet = s => ({ verts: new Set(s.verts), edges: new Set(s.edges), faces: new Set(s.faces) });
 const selArr = s => ({ verts: [...s.verts], edges: [...s.edges], faces: [...s.faces] });
@@ -133,6 +136,60 @@ Object.assign(VERBS, {
     build: st => perObject(st, (o, s) => s.faces.length ? duplicateFaces(o.mesh, s.faces) : null),
   },
 });
+
+Object.assign(VERBS, {
+  spin: {
+    name: 'Spin', key: '', icon: 'spin', comp: 'edge',
+    params: [
+      { key: 'angle', label: 'Angle', unit: '°', step: 15, def: 360 },
+      { key: 'steps', label: 'Steps', step: 1, def: 12, min: 2, max: 128, int: true, wheel: true },
+      { key: 'axis', label: 'Axis', options: ['z', 'x', 'y'], def: 'z' },
+    ],
+    reason: st => editObjects(st).some(o => csel(st, o.id).edges.length) ? '' : 'Select the edges of a profile to spin (2)',
+    build: (st, p) => perObject(st, (o, s) => {
+      if (!s.edges.length) return null;
+      const axisWorld = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[p.axis];
+      const c0 = toLocal(o, o.pos), c1 = toLocal(o, o.pos.map((x, k) => x + axisWorld[k]));
+      return guard(spin(o.mesh, s.edges, c0, c1.map((x, k) => x - c0[k]), p.angle, p.steps));
+    }),
+  },
+  sew: {
+    name: 'Sew', key: '', icon: 'sew', comp: 'edge', instant: true, params: [],
+    reason: st => editObjects(st).length ? '' : 'Enter Edit mode first',
+    build: st => perObject(st, (o, s) => guard(sewBorders(o.mesh, s.edges))),
+  },
+  uvWorld: uvVerb('uvWorld', 'World UV', 'uvworld', { mode: 'world', scale: [1, 1], offset: [0, 0], rot: 0 }),
+  uvFit: uvVerb('uvFit', 'Fit UV', 'uvfit', { mode: 'fit', scale: [1, 1], offset: [0, 0], rot: 0 }),
+  uvAlign: uvVerb('uvAlign', 'Align UV', 'uvalign', { mode: 'align' }),
+  uvEdit: {
+    name: 'UV Transform', key: 'U', icon: 'uvedit', comp: 'face',
+    params: [
+      { key: 'su', label: 'Scale U', step: 0.05, def: 1, min: 0.01 }, { key: 'sv', label: 'Scale V', step: 0.05, def: 1, min: 0.01 },
+      { key: 'ou', label: 'Offset U', step: 0.05, def: 0 }, { key: 'ov', label: 'Offset V', step: 0.05, def: 0 },
+      { key: 'rot', label: 'Rotate', unit: '°', step: 15, def: 0 },
+    ],
+    reason: st => editObjects(st).some(o => csel(st, o.id).faces.length) ? '' : 'Select faces to adjust their texture (3)',
+    start(t) {
+      // Start from the active face's current settings so the panel shows real values.
+      const st = t.before, o = editObjects(st).find(x => csel(st, x.id).faces.length);
+      const f = o && o.mesh.f[csel(st, o.id).faces.at(-1)];
+      const u = { ...DEFAULT_UV, ...(f?.uv || {}) };
+      t.phase = 'adjust';
+      t.p = { su: u.scale[0], sv: u.scale[1], ou: u.offset[0], ov: u.offset[1], rot: u.rot };
+    },
+    build: (st, p) => perObject(st, (o, s) => s.faces.length
+      ? { mesh: applyUV(o.mesh, s.faces, { scale: [p.su, p.sv], offset: [p.ou, p.ov], rot: p.rot }), sel: { verts: new Set(), edges: new Set(), faces: new Set(s.faces) } } : null),
+  },
+});
+
+function uvVerb(id, name, icon, patch) {
+  return {
+    name, key: '', icon, comp: 'face', instant: true, params: [],
+    reason: st => editObjects(st).some(o => csel(st, o.id).faces.length) ? '' : 'Select faces first (3)',
+    build: st => perObject(st, (o, s) => s.faces.length
+      ? { mesh: applyUV(o.mesh, s.faces, patch), sel: { verts: new Set(), edges: new Set(), faces: new Set(s.faces) } } : null),
+  };
+}
 
 function guard(r) {
   if (r.error) { guard.last = r.error; return null; }

@@ -81,7 +81,7 @@ export class Gizmo {
     const app = this.app;
     const st = app.state;
     const tool = app.tools.activeTransformTool();
-    const center = selectionCenter(app.previewState || st);
+    const center = selectionCenter(app.previewState || st, app.cursor);
     const want = center && !app.tools.modal ? tool : null;
     if (want !== this.mode) this.build(want);
     this.root.visible = Boolean(want && want !== 'select');

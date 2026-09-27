@@ -46,3 +46,20 @@
 .help h5 { margin: 10px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
 .help .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid #262626; font-size: 11.5px; color: var(--text-2); }
 .help .line .kbd { white-space: nowrap; }
+.vp-hud.tl .stat { color: #b3b7bb; font-size: 11px; }
+.vp-hud.tl .stat b { color: #eee; font-weight: 600; }
+.vp-hud.tl .stat.mono { font: 10.5px var(--mono); }
+.vp-hud.tl .ax-x { color: var(--x); } .vp-hud.tl .ax-y { color: var(--y); } .vp-hud.tl .ax-z { color: var(--z); }
+.tool-line { position: absolute; inset: 0; pointer-events: none; }
+.tool-line line { stroke: #ffd24a; stroke-width: 2; stroke-dasharray: 7 5; }
+.tool-line line.keep { stroke: #ffd24a; stroke-dasharray: none; }
+.tool-line .keep-dot { fill: #ffd24a; }
+.origin { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #ffb35c; border: 1.5px solid #1a1a1a; box-shadow: 0 0 0 1px #ffb35c88; }
+.origin.edit { width: 16px; height: 16px; margin: -8px 0 0 -8px; background: transparent; border: 2px solid #ffd24a; box-shadow: 0 0 0 2px #0008, inset 0 0 0 3px #0006; }
+.origin.edit::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 2px; background: #ffd24a; }
+body.drop-target #viewport::after { content: 'Drop a .duct.json to open it'; position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 8px; display: grid; place-items: center;
+  font-size: 15px; color: #fff; background: rgba(245,128,32,.08); pointer-events: none; }
+.restore { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 6px;
+  background: rgba(24,24,24,.97); border: 1px solid #3a3a3a; box-shadow: var(--shadow); z-index: 6; font-size: 12px; }
+.restore button { height: 24px; padding: 0 10px; border-radius: 3px; background: #2a2a2a; border: 1px solid #3a3a3a; color: var(--text); }
+.restore button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }

@@ -17,7 +17,8 @@ export function installTooltip() {
     tip.style.top = `${Math.max(4, y)}px`;
   };
   document.addEventListener('mouseover', e => {
-    const el = e.target.closest('[data-tip]');
+    const inMenu = e.target.closest('.menu');
+    const el = inMenu && !e.target.closest('.item.disabled') ? null : e.target.closest('[data-tip]');
     if (el === current) return;
     current = el;
     clearTimeout(timer);
@@ -30,18 +31,31 @@ export function installTooltip() {
 }
 
 // Popup menu. Opens with the first item under the cursor; never covers `avoid` (a screen rect).
-export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor' }) {
+export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor', keepOpen = false }) {
   closeMenu();
   const layer = document.querySelector('#menu-layer');
   const el = document.createElement('div');
   el.className = 'menu';
-  el.innerHTML = (title ? `<div class="title">${title}</div>` : '') + items.map((it, i) => it === '-' ? '<div class="rule"></div>'
-    : `<div class="item ${it.disabled ? 'disabled' : ''} ${i === 0 && align === 'cursor' ? 'hot' : ''}" data-i="${i}">${it.icon ? icon(it.icon, 'sm') : '<span style="width:13px"></span>'}<span>${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}</div>`).join('');
+  const firstReal = items.findIndex(it => it !== '-' && !it.disabled && !it.slider);
+  el.innerHTML = (title ? `<div class="title">${title}</div>` : '') + items.map((it, i) => {
+    if (it === '-') return '<div class="rule"></div>';
+    if (it.slider) return `<div class="slider" data-i="${i}"><input type="range" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.value}"><span class="v">${Number(it.value).toFixed(2)}</span></div>`;
+    const lead = it.check ? '<span class="check"></span>' : it.icon ? icon(it.icon, 'sm') : '<span style="width:13px"></span>';
+    return `<div class="item ${it.disabled ? 'disabled' : ''} ${it.on ? 'on' : ''} ${i === firstReal && align === 'cursor' ? 'hot' : ''}" data-i="${i}"${it.why ? ` data-tip="${it.label}||${it.why}" data-warn="1"` : ''}>${lead}<span>${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}</div>`;
+  }).join('');
+  for (const sl of el.querySelectorAll('.slider')) {
+    const it = items[Number(sl.dataset.i)], input = sl.querySelector('input'), out = sl.querySelector('.v');
+    input.addEventListener('input', () => { out.textContent = Number(input.value).toFixed(2); it.set(Number(input.value)); });
+    input.addEventListener('mousedown', e => e.stopPropagation());
+  }
   layer.appendChild(el);
   const w = el.offsetWidth, h = el.offsetHeight;
-  const first = el.querySelector('.item');
+  const first = el.querySelector('.item.hot') || el.querySelector('.item');
   let left = x, top = y;
+  // 'cursor': the first item sits under the pointer (one click confirms). 'context': menu opens just below-right
+  // of the pointer like every desktop context menu, which keeps long menus readable.
   if (align === 'cursor' && first) { left = x - 26; top = y - first.offsetTop - first.offsetHeight / 2; }
+  if (align === 'context') { left = x + 2; top = y + 2; if (top + h > innerHeight - 4) top = Math.max(4, y - h - 2); }
   if (avoid) {
     const hitsAvoid = !(left + w < avoid.left || left > avoid.right || top + h < avoid.top || top > avoid.bottom);
     if (hitsAvoid) {
@@ -51,7 +65,12 @@ export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor' }
   }
   el.style.left = `${Math.max(4, Math.min(innerWidth - w - 4, left))}px`;
   el.style.top = `${Math.max(4, Math.min(innerHeight - h - 4, top))}px`;
-  const pick = i => { const it = items[i]; if (!it || it === '-' || it.disabled) return; closeMenu(); onPick(it); };
+  const pick = i => {
+    const it = items[i];
+    if (!it || it === '-' || it.disabled || it.slider) return;
+    closeMenu(); onPick(it);
+  };
+  void keepOpen;
   el.addEventListener('mousedown', e => { e.stopPropagation(); const item = e.target.closest('.item'); if (item) pick(Number(item.dataset.i)); });
   el.addEventListener('mousemove', e => { const item = e.target.closest('.item'); el.querySelectorAll('.item').forEach(n => n.classList.toggle('hot', n === item)); });
   const onKey = e => {

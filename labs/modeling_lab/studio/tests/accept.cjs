@@ -160,11 +160,16 @@ const { open } = require('./snap.cjs');
     const mats = await page.evaluate(() => window.__studio.state.objects[0].mesh.f.map(f => f.m));
     assert.ok(mats.includes('Brick'));
   });
-  await t('Every modebar / rail button changes something (no dead controls)', async () => {
-    const flags = () => page.evaluate(() => { const v = window.__studio.state.view; return JSON.stringify([v.snap, v.space, v.xray, v.wire, v.player]); });
-    for (const id of ['#snap-btn', '#space-btn', '#xray-btn', '#wire-btn', '#player-btn']) {
+  await t('Header controls all change something (no dead controls)', async () => {
+    const flags = () => page.evaluate(() => { const v = window.__studio.state.view; return JSON.stringify([v.snap, v.space, v.xray, v.shade, v.pivot, v.soft]); });
+    for (const id of ['#snap-btn', '#xray-btn', '[data-shade="wire"]', '[data-shade="solid"]']) {
       const f0 = await flags(); await page.locator(id).click(); assert.notEqual(await flags(), f0, id);
-      await page.locator(id).click();
+    }
+    // Dropdowns open a menu and a pick changes the setting.
+    for (const [drop, label] of [['space', 'Local'], ['pivot', 'Active Element'], ['space', 'Global'], ['pivot', 'Median Point']]) {
+      const f0 = await flags();
+      await page.locator(`[data-drop="${drop}"]`).click(); await page.locator('.menu .item', { hasText: label }).click();
+      assert.notEqual(await flags(), f0, `${drop} -> ${label}`);
     }
   });
   await t('Player capsule draws a 1.80 m label', async () => {
@@ -214,18 +219,21 @@ const { open } = require('./snap.cjs');
     const f0 = (await S()).objs[0].f;
     await page.locator('[data-act="subdivide"]').click();
     assert.ok((await S()).objs[0].f > f0);
-    await page.locator('[data-act="separate"]').click();
-    assert.equal((await S()).level, 'edit');
-    await page.keyboard.press('Tab');
+    await page.locator('[data-act="separate"]').click(); await frames(1);
+    await page.locator('.menu .item', { hasText: 'Selection' }).click();
+    const t0 = await page.evaluate(() => window.__studio.state.view.tris);
     await page.keyboard.press('Control+Shift+T');
-    assert.equal(await page.evaluate(() => window.__studio.state.view.tris), true);
+    assert.equal(await page.evaluate(() => window.__studio.state.view.tris), !t0);
     await page.keyboard.press('Control+Shift+T');
+    if ((await S()).level === 'edit') await page.keyboard.press('Tab');
   });
   await t('Hollow shows a section cut while adjusting', async () => {
     const b0 = await W(6, 10, 0), b1 = await W(8, 12, 0);
     await page.mouse.move(b0.x, b0.y); await page.keyboard.press('b'); await page.mouse.down(); await page.mouse.move(b1.x, b1.y, { steps: 5 }); await page.mouse.up();
-    await page.keyboard.type('2'); await page.keyboard.press('Enter');
+    await page.keyboard.type('2'); await page.keyboard.press('Enter'); await frames(1);
+    assert.equal((await S()).tool, null, 'block tool finished');
     await page.keyboard.press('h'); await page.mouse.move(800, 500, { steps: 3 }); await frames(2);
+    assert.equal((await S()).tool, 'hollow', await page.evaluate(() => window.__studio.msg));
     const clipped = await page.evaluate(() => window.__studio.draw.solids.some(m => (Array.isArray(m.material) ? m.material : [m.material]).some(x => x.clippingPlanes?.length)));
     assert.ok(clipped);
     await page.keyboard.press('Escape');

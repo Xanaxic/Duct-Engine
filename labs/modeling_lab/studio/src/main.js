@@ -5,6 +5,7 @@ import { installTooltip } from './ui/chrome.js';
 import { renderMaterials } from './ui/panels.js';
 import { icon } from './icons.js';
 import { boxMesh, clone } from './geo/mesh.js';
+import { terrainGrid } from './geo/sculpt.js';
 import { hollow, openWall, wallFrame } from './geo/level.js';
 import { newObject } from './doc.js';
 
@@ -33,14 +34,32 @@ app.loadExample = () => {
   newObject(st, 'Crate', boxMesh([-0.5, -0.5, 0], [1, 1, 1]), [4.6, -2.2, 0]);
   const slab = newObject(st, 'Platform', boxMesh([-1.6, -1.2, 0], [3.2, 2.4, 0.64]), [-6.4, 0.8, 0]);
   slab.mesh.f.forEach(f => { f.m = 'Floor Tile'; });
+  newObject(st, 'Terrain', terrainGrid(10, 8, 32), [0, 9, 0]);
   app.commit(before, st, 'Load Example');
-  app.rig.frame({ center: [0, 0, 1.2], size: [16, 10, 3] }, true);
+  app.rig.frame({ center: [0, 2.5, 1.2], size: [18, 16, 3] }, true);
 };
 
 const params = new URLSearchParams(location.search);
 if (!params.has('empty')) app.loadExample();
 app.history.stack = []; app.history.at = 0; // the starter scene is not an undo step
-app.savedJson = JSON.stringify(app.state.objects);
+app.markSaved();
 app.changed();
 window.__studio = app;
-import * as THREE from 'three'; app.THREE = THREE;
+
+// Offer to restore the last session if it was not saved (skipped for tests / ?empty / ?fresh).
+if (!params.has('empty') && !params.has('fresh')) {
+  const bar = document.createElement('div');
+  bar.className = 'restore hidden';
+  bar.innerHTML = '<span>Restore your last unsaved session?</span><button class="primary" data-r="yes">Restore</button><button data-r="no">Dismiss</button>';
+  document.querySelector('#viewport').appendChild(bar);
+  import('./io.js').then(io => {
+    const data = io.autosaved();
+    if (!data || !data.scene.objects.length || JSON.stringify(data.scene.objects) === JSON.stringify(app.state.objects)) return;
+    bar.classList.remove('hidden');
+    bar.addEventListener('click', e => {
+      const r = e.target.dataset.r;
+      if (r === 'yes') app.restoreAutosave();
+      if (r) bar.remove();
+    });
+  });
+}

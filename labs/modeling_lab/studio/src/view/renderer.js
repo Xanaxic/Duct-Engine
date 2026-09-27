@@ -13,6 +13,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { triangulate } from '../geo/triangulate.js';
 import { faceNormal } from '../geo/mesh.js';
 import { MATERIALS } from '../doc.js';
+import { uvFor } from '../geo/uv.js';
 import { gridMaterial } from './grid.js';
 
 const textures = new Map();
@@ -45,13 +46,18 @@ function materialTexture(name) {
 }
 
 const surface = new Map();
-function surfaceMaterial(name, ghost) {
-  const key = `${name}|${ghost}`;
+// shade: 'solid' = clay with a faint material tint (reads volume, Blender Solid); 'material' = textured;
+// 'wire' = invisible surface that still writes depth so edges occlude.
+function surfaceMaterial(name, ghost, shade = 'material') {
+  const key = `${name}|${ghost}|${shade}`;
   if (!surface.has(key)) {
+    const spec = MATERIALS[name] || MATERIALS.Blockout;
+    const clay = new THREE.Color('#a4a9ae').lerp(new THREE.Color(spec.base), 0.22);
     const m = new THREE.MeshStandardMaterial({
-      map: materialTexture(name), roughness: 0.92, metalness: 0,
+      map: shade === 'material' ? materialTexture(name) : null, color: shade === 'material' ? '#ffffff' : clay,
+      roughness: shade === 'material' ? 0.92 : 0.8, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-      transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost,
+      transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost, colorWrite: shade !== 'wire',
     });
     surface.set(key, m);
   }
@@ -156,7 +162,7 @@ export class Renderer {
   }
 
   // Build solid meshes (one THREE.Mesh per object, material groups per face material) + face index lookup.
-  buildObject(o, worldVerts, ghost) {
+  buildObject(o, worldVerts, ghost, shade = 'material') {
     const tris = triangulate(o.mesh);
     const byMat = new Map();
     for (const { t, fi } of tris) {
@@ -175,18 +181,14 @@ export class Renderer {
         // World-aligned UV (D50): project by the dominant axis of the world-space normal.
         const wf = { v: face.v };
         const n = faceNormal({ v: worldVerts }, wf);
-        const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
-        for (const vi of t) {
-          const p = worldVerts[vi];
-          pos.push(...p); nrm.push(...n);
-          if (az >= ax && az >= ay) uv.push(p[0] * scale, p[1] * scale);
-          else if (ax >= ay) uv.push(p[1] * scale, p[2] * scale);
-          else uv.push(p[0] * scale, p[2] * scale);
-        }
+        // Per-face UV settings (face.uv) override the world-aligned default (D50).
+        const uvs = uvFor(o.mesh, face, face.uv, worldVerts, scale);
+        const idx = t.map(vi => face.v.indexOf(vi));
+        t.forEach((vi, k) => { const p = worldVerts[vi]; pos.push(...p); nrm.push(...n); uv.push(...uvs[idx[k]]); });
         faceOf.push(fi);
       }
       groups.push({ start, count: list.length * 3, mi: mats.length });
-      mats.push(surfaceMaterial(m, ghost));
+      mats.push(surfaceMaterial(m, ghost, shade));
       start += list.length * 3;
     }
     const geo = new THREE.BufferGeometry();

@@ -1,7 +1,7 @@
 // App core: state, history, render loop, and the small API every other module uses.
 import * as THREE from 'three';
 import { clone, bounds } from './geo/mesh.js';
-import { History, emptyState, selectionCenter, selectionPoints, csel, editObjects } from './doc.js';
+import { History, emptyState, selectionCenter, selectionPoints, csel, editObjects, worldVerts } from './doc.js';
 import { Renderer } from './view/renderer.js';
 import { CameraRig } from './view/camera.js';
 import { Picker } from './view/pick.js';
@@ -9,14 +9,22 @@ import { Draw } from './view/draw.js';
 import { Gizmo } from './view/gizmo.js';
 import { Tools } from './tools/controller.js';
 import { renderInspector, renderOutliner, renderStats, renderToolbox } from './ui/panels.js';
-import { renderOpPanel, renderStatus, toast } from './ui/chrome.js';
-import { icon } from './icons.js';
+import { openMenu, renderOpPanel, renderStatus, toast } from './ui/chrome.js';
+import { commandReason } from './commands/registry.js';
+import { openCommandMenu } from './commands/menus.js';
 import { OBJECT_ACTIONS } from './tools/objectops.js';
+import { triangulate } from './geo/triangulate.js';
+
+export const DEFAULT_VIEW = {
+  snap: true, grid: 0.16, snapTo: 'grid', space: 'world', pivot: 'median', soft: false, softRadius: 1,
+  shade: 'solid', xray: false, tris: false, player: false, stats: true, gridOn: true, edges: true,
+  isolate: null, ghost: false,
+};
 
 export class App {
   constructor() {
     this.state = emptyState();
-    this.state.view = { snap: true, grid: 0.16, space: 'world', xray: false, wire: false, tris: false, isolate: null, ghost: false, player: false };
+    this.state.view = { ...DEFAULT_VIEW };
     this.previewState = null;
     this.history = new History();
     this.r = new Renderer(document.querySelector('#gl'));
@@ -28,10 +36,17 @@ export class App {
     this.hover = null;
     this.hoverExtra = null;
     this.toolPreview = null;
+    this.toolLine = null;
+    this.brushRing = null;
     this.readout = null;
+    this.pivotEdit = false;
+    this.cursor = [0, 0, 0]; // 3D cursor (Origin > to cursor, spawn point)
     this.mouse = { x: 0, y: 0, inView: false };
     this.filter = '';
     this.msg = null;
+    this.docName = 'Blockout_Level';
+    this.fileHandle = null;
+    this.onCommit = null;
     this.dirty = { scene: true, ui: true, overlay: true };
     this.savedJson = JSON.stringify(this.state.objects);
     this.resize();
@@ -54,8 +69,10 @@ export class App {
 
   // ----- state changes -----
   commit(before, after, name) {
+    if (!after.view) after.view = this.state.view;
     this.state = after;
     if (this.history.push(before, after, name)) this.msg = null;
+    this.onCommit?.();
     this.changed();
   }
 
@@ -73,6 +90,8 @@ export class App {
   changedOverlay() { this.dirty.overlay = true; this.dirty.ui = true; }
   renderOpPanel() { this.dirty.ui = true; }
   lockLast() { this.tools.last = null; document.querySelector('#op-panel').classList.add('hidden'); }
+  markSaved() { this.savedJson = JSON.stringify(this.state.objects); this.dirty.ui = true; }
+  isDirty() { return JSON.stringify(this.state.objects) !== this.savedJson; }
 
   undo() {
     if (this.tools.modal) return;
@@ -82,6 +101,7 @@ export class App {
     this.state = r.state; this.state.view = view;
     this.tools.last = null;
     toast(`<span class="k">Undo</span> ${r.name}`);
+    this.onCommit?.();
     this.changed();
   }
 
@@ -93,10 +113,42 @@ export class App {
     this.state = r.state; this.state.view = view;
     this.tools.last = null;
     toast(`<span class="k">Redo</span> ${r.name}`);
+    this.onCommit?.();
     this.changed();
   }
 
-  flash(text) { this.msg = text; this.warnMsg = true; clearTimeout(this.msgTimer); this.msgTimer = setTimeout(() => { this.msg = null; this.warnMsg = false; this.dirty.ui = true; }, 2600); this.dirty.ui = true; }
+  flash(text) {
+    this.msg = text; this.warnMsg = true;
+    clearTimeout(this.msgTimer);
+    this.msgTimer = setTimeout(() => { this.msg = null; this.warnMsg = false; this.dirty.ui = true; }, 2600);
+    this.dirty.ui = true;
+  }
+
+  togglePivotEdit(on = !this.pivotEdit) {
+    if (on && this.state.level !== 'object') { this.flash('Pivot editing works in Object mode'); return; }
+    this.pivotEdit = on;
+    if (on && this.tools.tool === 'select') this.tools.tool = 'move';
+    toast(on ? '<span class="k">Edit Pivot</span> drag the gizmo to move only the origin · D again to finish' : 'Pivot editing off');
+    this.changed();
+  }
+
+  // Object actions with options (Mirror, Origin): run once with defaults, then the op panel re-runs them.
+  runPanelAction(id) {
+    const act = OBJECT_ACTIONS[id], st = this.state;
+    const why = act.reason(st);
+    if (why) { this.flash(why); return false; }
+    const p = Object.fromEntries((act.params || []).map(q => [q.key, q.def]));
+    const ctx = { cursor: this.cursor };
+    const before = clone(st);
+    const next = act.run(st, p, ctx);
+    this.commit(before, next, act.name);
+    const d = { id, name: act.name, icon: act.icon, params: act.params, build: (_t, _st) => null };
+    this.tools.last = { id, d, before, p, at: this.history.at, panelAction: (pp) => act.run(before, pp, ctx) };
+    this.dirty.ui = true;
+    return true;
+  }
+
+  openCommandMenu(which, ctx) { openCommandMenu(this, which, ctx); }
 
   // ----- queries used by tools / UI -----
   selectionWorldCenter(st = this.state) { return selectionCenter(st); }
@@ -107,33 +159,25 @@ export class App {
     return { left: Math.min(...pts.map(p => p.x)) - 6, right: Math.max(...pts.map(p => p.x)) + 6, top: Math.min(...pts.map(p => p.y)) - 6, bottom: Math.max(...pts.map(p => p.y)) + 6 };
   }
 
-  actionReason(id) {
-    const st = this.state;
-    if (this.tools.def(id)) return this.tools.reason(id);
-    if (OBJECT_ACTIONS[id]) return st.level === 'object' ? OBJECT_ACTIONS[id].reason(st) : 'Works in Object mode (Tab)';
-    if (id === 'duplicate') return st.level === 'object' ? (st.sel.length ? '' : 'Select an object') : 'Works in Object mode (Tab)';
-    if (id === 'separate') return editObjects(st).some(o => csel(st, o.id).faces.length) ? '' : 'Select faces to separate';
-    const count = editObjects(st).reduce((n, o) => { const s = csel(st, o.id); return n + s.verts.length + s.edges.length + s.faces.length; }, 0);
-    if (id === 'all') return '';
-    if (id === 'ring' && st.comp !== 'edge') return 'Ring works on edges (2)';
-    if (id === 'loop' && st.comp === 'vert') return 'Loop works on edges or faces';
-    if (['loop', 'ring', 'linked', 'grow', 'shrink', 'delete', 'dissolve'].includes(id) && !count) return 'Select something first';
-    if (id === 'dissolve' && st.comp !== 'edge') return 'Dissolve works on edges (2)';
-    return '';
-  }
+  actionReason(id) { return commandReason(this, id); }
 
   statusHints() {
     const t = this.tools.t, m = this.tools.transform.m, st = this.state;
     if (this.msg) return [this.msg];
-    if (m) return [{ verb: { move: 'Move', rotate: 'Rotate', scale: 'Scale' }[m.kind] }, { k: 'X Y Z', t: 'axis' }, { k: '0-9', t: 'value' }, { k: 'Ctrl', t: 'snap' }, { k: 'Click', t: 'confirm' }, { k: 'Esc', t: 'cancel' }];
+    if (m) {
+      const soft = st.level === 'edit' ? [{ k: 'O', t: st.view.soft ? 'soft on · wheel radius' : 'soft selection' }] : [];
+      return [{ verb: { move: 'Move', rotate: 'Rotate', scale: 'Scale' }[m.kind] + (this.pivotEdit ? ' Pivot' : '') }, { k: 'X Y Z', t: 'axis' }, { k: '0-9', t: 'value' }, { k: 'Ctrl', t: 'snap' }, ...soft, { k: 'Click', t: 'confirm' }, { k: 'Esc', t: 'cancel' }];
+    }
     if (t) {
       const hint = t.d.hint ? t.d.hint(t.phase) : (t.id === 'loopcut' ? (t.locked ? 'Move to slide · click to finish' : 'Hover an edge · wheel for cuts · click') : 'Move to adjust · click to finish');
+      if (t.id === 'sculpt') return [{ verb: `Sculpt · ${t.p.mode}` }, { k: 'Drag', t: 'paint' }, { k: '1-5', t: 'brush' }, { k: '[ ]', t: 'radius' }, { k: 'Shift [ ]', t: 'strength' }, { k: 'Shift', t: 'smooth' }, { k: 'Ctrl', t: 'invert' }, { k: 'Enter', t: 'done' }];
       const extra = t.d.params?.some(p => p.wheel) ? [{ k: 'Wheel', t: t.d.params.find(p => p.wheel).label.toLowerCase() }] : [];
       return [{ verb: t.d.name }, this.hint || hint, ...extra, { k: 'Tab', t: 'next field' }, { k: 'Esc', t: 'cancel' }];
     }
-    if (st.level === 'edit') return [{ verb: 'Edit' }, { k: '1 2 3', t: 'vertex / edge / face' }, { k: 'Alt+Click', t: 'loop' }, { k: 'E', t: 'extrude' }, { k: 'Ctrl+R', t: 'loop cut' }, { k: 'G', t: 'move' }, { k: 'Tab', t: 'object mode' }];
-    if (!st.objects.length) return [{ verb: 'Ready' }, { k: 'B', t: 'block out a room' }, { k: 'MMB', t: 'orbit' }, { k: 'RMB+WASD', t: 'fly' }, { k: '?', t: 'all shortcuts' }];
-    return [{ verb: 'Object' }, { k: 'Click', t: 'select' }, { k: 'G R S', t: 'move / rotate / scale' }, { k: 'H', t: 'hollow' }, { k: 'O', t: 'opening' }, { k: 'Tab', t: 'edit mode' }];
+    if (this.pivotEdit) return [{ verb: 'Edit Pivot' }, { k: 'Drag gizmo', t: 'move the origin only' }, { k: 'D', t: 'finish' }];
+    if (st.level === 'edit') return [{ verb: 'Edit' }, { k: '1 2 3', t: 'vert / edge / face' }, { k: 'RMB', t: 'context menu' }, { k: 'Alt+Click', t: 'loop' }, { k: 'E', t: 'extrude' }, { k: 'K', t: 'knife' }, { k: 'G', t: 'move' }, { k: 'Tab', t: 'object' }];
+    if (!st.objects.length) return [{ verb: 'Ready' }, { k: 'B', t: 'block out' }, { k: 'RMB', t: 'menu' }, { k: 'MMB', t: 'orbit' }, { k: 'RMB drag', t: 'fly' }, { k: '?', t: 'shortcuts' }];
+    return [{ verb: 'Object' }, { k: 'Click', t: 'select' }, { k: 'RMB', t: 'context menu' }, { k: 'G R S', t: 'move / rotate / scale' }, { k: 'D', t: 'edit pivot' }, { k: 'Tab', t: 'edit mode' }];
   }
 
   // ----- per-frame -----
@@ -141,31 +185,33 @@ export class App {
     if (this.dirty.scene) { this.draw.rebuild(); this.dirty.scene = false; this.dirty.overlay = true; }
     if (this.dirty.ui) { this.renderUI(); this.dirty.ui = false; }
     this.draw.drawHover();
+    this.draw.drawBrush();
     this.gizmo.sync();
     this.renderOverlay();
-    this.r.render(true);
+    this.r.render(this.state.view.shade !== 'wire');
   }
 
   renderUI() {
-    const st = this.state;
+    const st = this.state, v = st.view;
     renderToolbox(this); renderOutliner(this); renderInspector(this); renderStats(this); renderStatus(this); renderOpPanel(this);
     document.querySelectorAll('#level-seg button').forEach(b => b.classList.toggle('on', b.dataset.level === st.level));
     document.querySelectorAll('#comp-seg button').forEach(b => b.classList.toggle('on', b.dataset.comp === st.comp));
     document.querySelector('#comp-seg').classList.toggle('disabled', st.level !== 'edit');
     document.querySelectorAll('#rail [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === this.tools.tool));
-    document.querySelector('#snap-btn').classList.toggle('on', st.view.snap);
-    document.querySelector('#grid-label').textContent = `${Math.round(st.view.grid * 100)} cm`;
-    document.querySelector('#space-label').textContent = st.view.space === 'world' ? 'World' : 'Local';
-    document.querySelector('#xray-btn').classList.toggle('on', st.view.xray);
-    document.querySelector('#player-btn').classList.toggle('on', st.view.player);
-    document.querySelector('#wire-btn').classList.toggle('on', st.view.wire);
-    document.querySelector('#tris-btn').classList.toggle('on', st.view.tris);
-    renderModebarInfo(this);
-    document.querySelector('#focus-btn').classList.toggle('on', Boolean(st.view.isolate));
-    document.querySelector('#dirty').classList.toggle('hidden', JSON.stringify(st.objects) === this.savedJson);
-    const iso = st.view.isolate ? ` · <span class="edit">Isolated</span>` : '';
-    document.querySelector('#hud-tl').innerHTML = `<div class="mode">${st.level === 'edit' ? '<span class="edit">EDIT</span>' : 'OBJECT'}${iso}</div>
-      <div class="sub">Perspective · ${st.view.xray ? 'X-Ray' : 'Solid'}${st.view.snap ? ` · Snap ${Math.round(st.view.grid * 100)} cm` : ''}</div>`;
+    document.querySelectorAll('#shade-seg button').forEach(b => b.classList.toggle('on', b.dataset.shade === v.shade));
+    document.querySelector('#snap-btn').classList.toggle('on', v.snap);
+    document.querySelector('#snap-label').textContent = `${v.snapTo === 'vertex' ? 'Vertex' : 'Grid'} · ${v.grid < 1 ? `${Math.round(v.grid * 100)} cm` : `${v.grid} m`}`;
+    document.querySelector('#soft-chip').classList.toggle('on', v.soft);
+    document.querySelector('#soft-chip').classList.toggle('disabled-look', st.level !== 'edit');
+    document.querySelector('#soft-label').textContent = `${v.softRadius.toFixed(2)} m`;
+    document.querySelector('#space-label').textContent = v.space === 'world' ? 'Global' : 'Local';
+    document.querySelector('#pivot-label').textContent = { median: 'Median', active: 'Active', origin: 'Origins', cursor: '3D Cursor' }[v.pivot];
+    document.querySelector('#xray-btn').classList.toggle('on', v.xray);
+    document.querySelector('#focus-btn').classList.toggle('on', Boolean(v.isolate));
+    document.querySelector('#rail [data-pivot-edit]')?.classList.toggle('on', this.pivotEdit);
+    document.querySelector('#dirty').classList.toggle('hidden', !this.isDirty());
+    document.querySelector('#doc-name').textContent = this.docName;
+    renderHud(this);
   }
 
   renderOverlay() {
@@ -182,12 +228,38 @@ export class App {
     }
     const pl = this.state.view.player && this.draw.playerLabel;
     if (pl) { const s = this.pick.screen(pl.at); if (s.front) parts.push(`<div class="dim" style="left:${s.x - rect.left}px;top:${s.y - rect.top}px;border-color:#3d8fd6;color:#cfe6ff">${pl.text}</div>`); }
+    // Line tools (clip / knife): the screen line being drawn, with an arrow for the kept side.
+    if (this.toolLine) {
+      const [a, b] = this.toolLine;
+      const keep = t?.id === 'clip' ? t.p.keep : 'both';
+      parts.push(`<svg class="tool-line" width="${rect.width}" height="${rect.height}"><line x1="${a.x - rect.left}" y1="${a.y - rect.top}" x2="${b.x - rect.left}" y2="${b.y - rect.top}"/>
+        ${keep !== 'both' ? arrow(a, b, rect, keep) : ''}</svg>`);
+    }
+    // Origins (pivot dots) of selected objects, always; bigger and ringed while editing the pivot.
+    if (this.state.level === 'object') {
+      for (const o of this.state.objects.filter(x => this.state.sel.includes(x.id))) {
+        const s = this.pick.screen(o.pos);
+        if (s.front) parts.push(`<div class="origin ${this.pivotEdit ? 'edit' : ''}" style="left:${s.x - rect.left}px;top:${s.y - rect.top}px"></div>`);
+      }
+    }
     const label = t?.d.label?.(t);
-    const readout = this.readout || label || (t && t.d.params?.length && !t.d.dims ? paramReadout(t) : null);
+    const readout = this.readout || label || (t && t.d.params?.length && !t.d.dims && t.id !== 'sculpt' ? paramReadout(t) : null);
     if (readout && this.mouse.inView) parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px">${readout}</div>`);
+    if (t?.id === 'sculpt' && this.mouse.inView) {
+      parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px"><b>${t.p.mode}</b> · r ${t.p.inner.toFixed(1)}–${t.p.outer.toFixed(1)} m · strength ${t.p.strength.toFixed(2)}</div>`);
+    }
     el.innerHTML = parts.join('');
     renderAxes(this);
   }
+}
+
+function arrow(a, b, rect, keep) {
+  const mx = (a.x + b.x) / 2 - rect.left, my = (a.y + b.y) / 2 - rect.top;
+  let nx = -(b.y - a.y), ny = b.x - a.x;
+  const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+  const s = keep === 'front' ? 1 : -1;
+  const tx = mx + nx * 26 * s, ty = my + ny * 26 * s;
+  return `<line x1="${mx}" y1="${my}" x2="${tx}" y2="${ty}" class="keep"/><circle cx="${tx}" cy="${ty}" r="4" class="keep-dot"/>`;
 }
 
 function paramReadout(t) {
@@ -202,8 +274,7 @@ function paramReadout(t) {
 // Axis widget: small orientation indicator, click an axis to look along it.
 function renderAxes(app) {
   const el = document.querySelector('#axes');
-  const cam = app.r.camera;
-  const q = cam.quaternion.clone().invert();
+  const q = app.r.camera.quaternion.clone().invert();
   const axes = [['x', '#e35b52', [1, 0, 0]], ['y', '#7cc244', [0, 1, 0]], ['z', '#4e8fe6', [0, 0, 1]]].map(([n, c, v]) => {
     const p = new THREE.Vector3(...v).applyQuaternion(q);
     return { n, c, x: 32 + p.x * 22, y: 32 - p.y * 22, z: p.z };
@@ -213,22 +284,29 @@ function renderAxes(app) {
     <text x="${a.x}" y="${a.y + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#111" pointer-events="none">${a.n.toUpperCase()}</text>`).join('')}</svg>`;
 }
 
-void clone; void bounds; void icon;
-
-// Mode bar readout: what is selected, where it is, how big — the numbers a level designer checks constantly.
-function renderModebarInfo(app) {
-  const st = app.state, el = document.querySelector('#mb-info');
-  const objs = st.objects.filter(o => st.sel.includes(o.id));
-  if (!objs.length) { el.innerHTML = `<span>${st.objects.length} objects in scene</span>`; return; }
-  const pts = selectionPoints(st);
-  const b = pts.length ? bounds(pts) : null;
-  const f = n => n.toFixed(2);
-  const size = b ? `<span>Size <span class="mono"><span class="ax-x">${f(b.size[0])}</span> × <span class="ax-y">${f(b.size[1])}</span> × <span class="ax-z">${f(b.size[2])}</span> m</span></span>` : '';
-  const at = b ? `<span>Center <span class="mono">${f(b.center[0])}, ${f(b.center[1])}, ${f(b.center[2])}</span></span>` : '';
-  let what;
-  if (st.level === 'edit') {
-    const c = editObjects(st).reduce((a, o) => { const s = csel(st, o.id); a.v += s.verts.length; a.e += s.edges.length; a.f += s.faces.length; return a; }, { v: 0, e: 0, f: 0 });
-    what = `<b>${{ vert: `${c.v} vert`, edge: `${c.e} edge`, face: `${c.f} face` }[st.comp]}${(st.comp === 'vert' ? c.v : st.comp === 'edge' ? c.e : c.f) === 1 ? '' : 's'}</b><span>on ${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</span>`;
-  } else what = `<b>${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</b>`;
-  el.innerHTML = `${what}${size}${at}`;
+// Viewport HUD (Blender "Statistics" overlay): mode, then what is selected and how big it is.
+function renderHud(app) {
+  const st = app.state, v = st.view;
+  const iso = v.isolate ? ' · <span class="edit">Isolated</span>' : '';
+  const pe = app.pivotEdit ? ' · <span class="edit">Edit Pivot</span>' : '';
+  const lines = [`<div class="mode">${st.level === 'edit' ? '<span class="edit">EDIT</span>' : 'OBJECT'}${iso}${pe}</div>`,
+    `<div class="sub">Perspective · ${v.shade === 'wire' ? 'Wireframe' : v.shade === 'material' ? 'Material' : 'Solid'}${v.xray ? ' · X-Ray' : ''}</div>`];
+  if (v.stats) {
+    const objs = st.objects.filter(o => st.sel.includes(o.id));
+    const f = n => n.toFixed(2);
+    if (objs.length) {
+      const pts = selectionPoints(st), b = pts.length ? bounds(pts) : null;
+      if (st.level === 'edit') {
+        const c = editObjects(st).reduce((a, o) => { const s = csel(st, o.id); a.v += s.verts.length; a.e += s.edges.length; a.f += s.faces.length; a.tv += o.mesh.v.length; a.tf += o.mesh.f.length; return a; }, { v: 0, e: 0, f: 0, tv: 0, tf: 0 });
+        lines.push(`<div class="stat">Vertices <b>${c.v}</b>/${c.tv} · Faces <b>${c.f}</b>/${c.tf}${c.e ? ` · Edges <b>${c.e}</b>` : ''}</div>`);
+      } else {
+        const tris = objs.reduce((n, o) => n + triangulate(o.mesh).length, 0);
+        lines.push(`<div class="stat"><b>${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</b> · ${tris} tris</div>`);
+      }
+      if (b) lines.push(`<div class="stat mono"><span class="ax-x">${f(b.size[0])}</span> × <span class="ax-y">${f(b.size[1])}</span> × <span class="ax-z">${f(b.size[2])}</span> m</div>`);
+    } else lines.push(`<div class="stat">${st.objects.length} objects · ${st.objects.reduce((n, o) => n + o.mesh.f.length, 0)} faces</div>`);
+  }
+  document.querySelector('#hud-tl').innerHTML = lines.join('');
 }
+
+void worldVerts; void openMenu;

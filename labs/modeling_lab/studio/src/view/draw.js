@@ -33,7 +33,8 @@ export class Draw {
       const ghost = Boolean(iso && !iso.includes(o.id)) && state.view.ghost;
       const cutaway = this.app.tools.t?.id === 'hollow' && doc.sel.includes(o.id);
       if (iso && !iso.includes(o.id) && !state.view.ghost) continue;
-      const mesh = r.buildObject(o, W, ghost);
+      const shade = state.view.shade;
+      const mesh = r.buildObject(o, W, ghost, shade);
       mesh.userData.ghost = ghost;
       if (cutaway) {
         // Section view: clip the room with a plane through its middle, facing the camera, so you look into it
@@ -97,8 +98,9 @@ export class Draw {
           if (back) r.overlay.add(back);
         }
       } else {
-        // Subtle object edges so blockouts read as volumes; Wireframe overlay makes them explicit.
-        const wire = state.view.wire;
+        // Subtle object edges so blockouts read as volumes; Wireframe shading makes them explicit.
+        const wire = state.view.shade === 'wire';
+        if (!state.view.edges && !wire) { if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh); continue; }
         const soft = r.segments(pairs, wire ? '#c9cdd1' : C.objEdge, wire ? 1.1 : 1, { opacity: wire ? 0.7 : 0.55 });
         if (soft) r.lines.add(soft);
         if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh);
@@ -110,6 +112,28 @@ export class Draw {
     this.drawPreview();
     this.drawHover(true);
     this.app.gizmo.sync();
+  }
+
+  // Sculpt brush rings: inner (full strength) and outer (falloff edge) on the surface under the cursor.
+  drawBrush() {
+    const { r } = this.app;
+    if (!this.brushGroup) { this.brushGroup = new THREE.Group(); r.overlayScene.add(this.brushGroup); }
+    const ring = this.app.tools.t?.id === 'sculpt' ? this.app.tools.t.d.ring(this.app.tools.t) : null;
+    const key = ring ? `${ring.center.map(x => x.toFixed(3))}|${ring.inner}|${ring.outer}` : '';
+    if (key === this.brushKey) return;
+    this.brushKey = key;
+    r.clear(this.brushGroup);
+    if (!ring) return;
+    const circle = (rad, color, width, opacity) => {
+      const pts = [];
+      for (let i = 0; i < 64; i++) {
+        const a0 = i / 64 * Math.PI * 2, a1 = (i + 1) / 64 * Math.PI * 2;
+        const z = ring.center[2] + 0.02;
+        pts.push([[ring.center[0] + Math.cos(a0) * rad, ring.center[1] + Math.sin(a0) * rad, z], [ring.center[0] + Math.cos(a1) * rad, ring.center[1] + Math.sin(a1) * rad, z]]);
+      }
+      return r.segments(pts, color, width, { depthTest: false, order: 9, opacity });
+    };
+    for (const l of [circle(ring.outer, '#ffffff', 1.4, 0.9), circle(Math.max(0.02, ring.inner), '#ffb35c', 2, 1)]) if (l) this.brushGroup.add(l);
   }
 
   // Player scale reference (D42): 1.80 m capsule, 0.60 m wide, standing next to the selection (or at the origin).

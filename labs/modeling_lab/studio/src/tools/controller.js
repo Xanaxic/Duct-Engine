@@ -2,10 +2,11 @@
 import { clone } from '../geo/mesh.js';
 import { Hollow, Opening } from './create.js';
 import { SHAPE_TOOLS } from './shapes.js';
+import { Clip, Knife, Sculpt, TerrainTool, brushState } from './draw-tools.js';
 import { VERBS, averageNormal, lastVerbError, loopCutPreview } from './verbs.js';
 import { Transform } from './transform.js';
 
-export const CREATE = { ...SHAPE_TOOLS, hollow: Hollow, opening: Opening };
+export const CREATE = { ...SHAPE_TOOLS, terrain: TerrainTool, hollow: Hollow, opening: Opening, clip: Clip, knife: Knife, sculpt: Sculpt };
 
 export class Tools {
   constructor(app) {
@@ -24,8 +25,8 @@ export class Tools {
   reason(id) {
     const d = this.def(id), st = this.app.state;
     if (!d) return 'Not available';
-    const level = d.level || 'edit';
-    if (level !== st.level) return level === 'edit' ? `${d.name} works in Edit mode (Tab)` : `${d.name} works in Object mode (Tab)`;
+    const level = d.level || (CREATE[id] ? null : 'edit');
+    if (level && !d.any && level !== st.level) return level === 'edit' ? `${d.name} works in Edit mode (Tab)` : `${d.name} works in Object mode (Tab)`;
     return d.reason ? d.reason(st) : '';
   }
 
@@ -40,6 +41,7 @@ export class Tools {
     const t = { id, d, app, before: clone(app.state), typed: {}, field: 0, p: {} };
     if (d.start) d.start(t);
     else { t.phase = 'adjust'; for (const p of d.params) t.p[p.key] = p.def; }
+    for (const p of d.params || []) if (t.p[p.key] === undefined && p.def !== undefined) t.p[p.key] = p.def;
     this.t = t;
     if (d.instant) return this.confirm();
     if (e) t.anchor = { x: e.clientX, y: e.clientY };
@@ -59,8 +61,11 @@ export class Tools {
     // Create tools use build(t, state); edit verbs use build(state, params).
     // Loop cut: hover shows only guide lines on the untouched mesh; the real cut appears once clicked.
     if (t.id === 'loopcut' && !t.locked) app.setPreview(null);
-    else app.setPreview(CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p }));
+    else if (t.id === 'sculpt') app.setPreview(t.cur);
+    else { t.preview = true; app.setPreview(CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p })); t.preview = false; }
     app.toolPreview = t.d.guides?.(t) || t.previewLines || null;
+    app.toolLine = t.d.line?.(t) || null;
+    app.brushRing = t.d.ring?.(t) || null;
     app.changedOverlay();
   }
 
@@ -134,6 +139,12 @@ export class Tools {
     if (!t) return false;
     const par = t.d.params.find(p => p.wheel);
     if (!par) return false;
+    if (t.id === 'sculpt') {
+      t.p.outer = Math.max(0.2, t.p.outer * (dir < 0 ? 1.12 : 1 / 1.12));
+      t.p.inner = Math.min(t.p.inner, t.p.outer * 0.95);
+      this.app.changedOverlay();
+      return true;
+    }
     t.p[par.key] = Math.max(par.min ?? 1, Math.min(par.max ?? 99, t.p[par.key] + (dir < 0 ? 1 : -1)));
     if (t.id === 'loopcut' && !t.locked) this.hoverLoop(this.app.mouse.x, this.app.mouse.y);
     this.preview();
@@ -143,6 +154,19 @@ export class Tools {
   key(e) {
     const t = this.t;
     if (!t) return false;
+    if (t.id === 'sculpt') {
+      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'NumpadEnter') { if (t.strokes) this.confirm(); else this.cancel(); return true; }
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+        const k = e.code === 'BracketRight' ? 1.12 : 1 / 1.12;
+        if (e.shiftKey) t.p.strength = Math.max(0.005, Math.min(1, t.p.strength * k));
+        else { t.p.outer = Math.max(0.2, t.p.outer * k); t.p.inner = Math.min(t.p.inner * k, t.p.outer * 0.95); }
+        this.app.changedOverlay(); return true;
+      }
+      const brush = { Digit1: 'raise', Digit2: 'lower', Digit3: 'smooth', Digit4: 'flatten', Digit5: 'noise' }[e.code];
+      if (brush) { t.p.mode = brush; this.app.changedOverlay(); return true; }
+      if (e.ctrlKey && e.code === 'KeyZ') { t.cur = clone(t.before); t.strokes = 0; this.preview(); return true; }
+      return true;
+    }
     if (e.code === 'Escape') { this.cancel(); return true; }
     if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { this.confirm(); return true; }
     const params = t.d.params.filter(p => !p.options);
@@ -169,8 +193,9 @@ export class Tools {
     if (!t) return false;
     if (!this.canConfirm()) return false;
     const next = CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p });
+    if (t.id === 'sculpt') Object.assign(brushState, t.p);
     this.t = null;
-    app.toolPreview = null;
+    app.toolPreview = null; app.toolLine = null; app.brushRing = null;
     app.setPreview(null);
     app.hover = null;
     if (!next) { app.state = t.before; app.changed(); app.flash(lastVerbError() || `${t.d.name} · nothing changed`); return false; }
@@ -184,8 +209,9 @@ export class Tools {
   cancel() {
     const t = this.t, app = this.app;
     if (!t) return false;
+    if (t.id === 'sculpt') Object.assign(brushState, t.p);
     this.t = null;
-    app.toolPreview = null;
+    app.toolPreview = null; app.toolLine = null; app.brushRing = null;
     app.hover = null;
     app.setPreview(null);
     app.state = t.before;
@@ -199,7 +225,8 @@ export class Tools {
     if (!L || app.history.at !== L.at) return false;
     const p = { ...L.p, [key]: value };
     let next;
-    if (CREATE[L.id]) { const t = { ...L.t, p, before: L.before }; next = L.d.build(t, L.before); }
+    if (L.panelAction) next = L.panelAction(p);
+    else if (CREATE[L.id]) { const t = { ...L.t, p, before: L.before }; next = L.d.build(t, L.before); }
     else next = L.d.build(L.before, p);
     if (!next) return false;
     L.p = p;

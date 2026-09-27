@@ -85,9 +85,23 @@ export function selectionPoints(state) {
   return state.objects.filter(o => state.sel.includes(o.id)).flatMap(worldVerts);
 }
 
-export function selectionCenter(state) {
+// Transform pivot. Object mode: Median = mean of object origins (what users expect from a gizmo), Active = active
+// object's origin, Cursor = the 3D cursor. Edit mode: centre of the selected components (or active element / cursor).
+export function selectionCenter(state, cursor = null) {
+  const pivot = state.view?.pivot || 'median';
+  if (pivot === 'cursor' && cursor) return [...cursor];
+  if (state.level === 'object') {
+    const objs = state.objects.filter(o => state.sel.includes(o.id));
+    if (!objs.length) return null;
+    if (pivot === 'active') return [...objs.find(o => o.id === state.sel[state.sel.length - 1]).pos];
+    return mul(objs.reduce((s, o) => add(s, o.pos), [0, 0, 0]), 1 / objs.length);
+  }
   const pts = selectionPoints(state);
   if (!pts.length) return null;
+  if (pivot === 'active') {
+    const groups = selectedVertexGroups(state), last = groups[groups.length - 1];
+    if (last) return toWorld(last.o, last.o.mesh.v[last.ids[last.ids.length - 1]]);
+  }
   return bounds(pts).center;
 }
 
