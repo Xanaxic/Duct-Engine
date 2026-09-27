@@ -19,5 +19,5 @@ User focus: UI, interaction, product feel. Algorithms only need to be good enoug
 15. [ ] Vertex snapping target
 16. [ ] Tests for all of the above, README, help overlay, screenshots reviewed
 
-All items landed 2026-09-28. Tests: kernel 19, kernel2 19, kernel3 9, kernel4 5, prims 14, sculpt 7, io 6, accept 28, accept3 18.
-Vertex snapping target is selectable in the Snap dropdown (grid snapping is fully wired; vertex snap target is a menu option only).
+All items landed 2026-09-28. Tests: kernel 19, kernel2 19, kernel3 9, kernel4 5, prims 14, sculpt 7, io 6, accept 28, accept3 19.
+Vertex snapping (Snap dropdown > Snap to Vertex): G snaps the grabbed point onto the nearest vertex of another object, with a blue target marker.

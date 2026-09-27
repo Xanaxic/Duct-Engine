@@ -63,3 +63,5 @@ body.drop-target #viewport::after { content: 'Drop a .duct.json to open it'; pos
   background: rgba(24,24,24,.97); border: 1px solid #3a3a3a; box-shadow: var(--shadow); z-index: 6; font-size: 12px; }
 .restore button { height: 24px; padding: 0 10px; border-radius: 3px; background: #2a2a2a; border: 1px solid #3a3a3a; color: var(--text); }
 .restore button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.snap-mark { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2px solid #4fd1ff; border-radius: 50%; box-shadow: 0 0 0 1px #0009; }
+.snap-mark::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 2px; background: #4fd1ff; }

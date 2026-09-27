@@ -245,6 +245,10 @@ export class App {
         if (s.front) parts.push(`<div class="origin ${this.pivotEdit ? 'edit' : ''}" style="left:${s.x - rect.left}px;top:${s.y - rect.top}px"></div>`);
       }
     }
+    if (this.snapTarget) {
+      const q = this.pick.screen(this.snapTarget);
+      if (q.front) parts.push(`<div class="snap-mark" style="left:${q.x - rect.left}px;top:${q.y - rect.top}px"></div>`);
+    }
     const label = t?.d.label?.(t);
     const readout = this.readout || label || (t && t.d.params?.length && !t.d.dims && t.id !== 'sculpt' ? paramReadout(t) : null);
     if (readout && this.mouse.inView) parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px">${readout}</div>`);

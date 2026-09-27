@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { clone } from '../geo/mesh.js';
 import { clean, dot, faceArea, faceNormal } from '../geo/mesh.js';
-import { selectedVertexGroups, selectionCenter, toLocal, toWorld } from '../doc.js';
+import { selectedVertexGroups, selectionCenter, selectionPoints, toLocal, toWorld, worldVerts } from '../doc.js';
 import { falloff } from '../geo/sculpt.js';
 import { setPivot } from './objectops.js';
 
@@ -29,6 +29,10 @@ export class Transform {
     if (handle?.kind === 'plane') { this.m.axis = handle.axis; this.m.plane = true; this.m.local = st.view.space === 'local'; }
     const sr = Math.hypot(x - s.x, y - s.y);
     this.m.r0 = sr;
+    // Vertex snap base: the selected point nearest the cursor when the move starts (Blender "Closest").
+    let best = null;
+    for (const p of selectionPoints(st)) { const q = app.pick.screen(p); const d = Math.hypot(q.x - x, q.y - y); if (!best || d < best.d) best = { d, p }; }
+    this.m.snapBase = best?.p || center;
     app.hover = null;
     this.update(x, y);
     return true;
@@ -85,6 +89,15 @@ export class Transform {
       } else if (snap) {
         if (axis && !m.plane) d = axis.clone().multiplyScalar(Math.round(d.dot(axis) / step) * step);
         else d.set(...d.toArray().map(v => Math.round(v / step) * step));
+      }
+      app.snapTarget = null;
+      if (snap && typed === null && app.state.view.snapTo === 'vertex') {
+        const target = this.vertexTarget(x, y);
+        if (target) {
+          d = new THREE.Vector3(...target).sub(new THREE.Vector3(...m.snapBase));
+          if (axis && !m.plane) d = axis.clone().multiplyScalar(d.dot(axis));
+          app.snapTarget = target;
+        }
       }
       m.value = d;
       apply = p => p.clone().add(d);
@@ -194,6 +207,27 @@ export class Transform {
     return `Scale ${ax}${(m.value || 1).toFixed(2)}×${typed}`;
   }
 
+  // Nearest non-moving vertex to the cursor within 18 px (other objects, or unselected vertices in Edit mode).
+  vertexTarget(x, y) {
+    const st = this.m.before, app = this.app;
+    const moving = new Map(selectedVertexGroups(st).map(g => [g.o.id, new Set(g.ids)]));
+    let best = null;
+    for (const o of st.objects) {
+      if (o.hidden || !app.draw.isVisible(o)) continue;
+      const skipAll = st.level === 'object' && st.sel.includes(o.id);
+      if (skipAll) continue;
+      const skip = st.level === 'edit' ? moving.get(o.id) : null;
+      worldVerts(o).forEach((p, i) => {
+        if (skip?.has(i)) return;
+        const q = app.pick.screen(p);
+        if (!q.front) return;
+        const dpx = Math.hypot(q.x - x, q.y - y);
+        if (dpx < 18 && (!best || dpx < best.d)) best = { d: dpx, p };
+      });
+    }
+    return best?.p || null;
+  }
+
   wheel(dy) {
     const v = this.app.state.view;
     if (!this.m || !v.soft || this.app.state.level !== 'edit') return false;
@@ -264,7 +298,7 @@ export class Transform {
       }
     }
     this.m = null;
-    app.readout = null;
+    app.readout = null; app.snapTarget = null;
     app.setPreview(null);
     app.commit(m.before, next, NAME[m.kind]);
   }
@@ -273,7 +307,7 @@ export class Transform {
     if (!this.m) return;
     const before = this.m.before;
     this.m = null;
-    this.app.readout = null;
+    this.app.readout = null; this.app.snapTarget = null;
     this.app.setPreview(null);
     this.app.state = before;
     this.app.changed();

@@ -76,7 +76,7 @@ Right-click anything for its context menu. Press `?` to see every shortcut.
 node tests/kernel.mjs; node tests/kernel2.mjs; node tests/kernel3.mjs; node tests/kernel4.mjs
 node tests/prims.mjs; node tests/sculpt.mjs; node tests/io.mjs
 node tests/accept.cjs    # 28 end-to-end checks with real mouse and keyboard (server must be running)
-node tests/accept3.cjs   # 18 end-to-end checks: menus, header, pivot, split, mirror, clip, knife, spin, UV, soft selection, sculpt, files
+node tests/accept3.cjs   # 19 end-to-end checks: menus, header, pivot, split, mirror, clip, knife, spin, UV, soft selection, sculpt, vertex snap, files
 ```
 
 ## Known limits

@@ -180,6 +180,23 @@ const { open } = require('./snap.cjs');
     assert.notEqual(await shade(), s0);
     await page.locator('[data-shade="solid"]').click(); assert.equal(await shade(), 'solid');
   });
+  await t('Vertex snap: moving the crate lands its corner exactly on the pillar corner', async () => {
+    if (await A(() => window.__studio.state.level) === 'edit') await page.keyboard.press('Tab');
+    await s.cam([4.9, -0.3, 0.8], 9, -1.95, 0.45); await frames(2);
+    await page.locator('[data-drop="snap"]').click(); await page.locator('.menu .item', { hasText: 'Snap to Vertex' }).click();
+    await clickObj([4.6, -2.2, 0.5]);
+    const corner = await A(() => { const a = window.__studio, o = a.state.objects.find(x => x.name.startsWith('Pillar')); return o.mesh.v.map(p => p.map((c, k) => c * o.scl[k] + o.pos[k])).find(p => p[2] < 1e-6 && p[1] < 1.4); });
+    const target = await W(...corner);
+    const start = await A(() => { const a = window.__studio, o = a.state.objects.find(x => x.id === a.state.sel.at(-1)); return o.mesh.v.map(p => p.map((c, k) => c + o.pos[k])).reduce((b, p) => (!b || p[2] + p[1] > b[2] + b[1] ? p : b), null); });
+    const from = await W(...start);
+    await page.mouse.move(from.x, from.y); await page.keyboard.press('g');
+    await page.mouse.move(target.x, target.y, { steps: 8 }); await frames(1);
+    assert.ok(await A(() => Boolean(window.__studio.snapTarget)), 'snap marker shown');
+    await page.mouse.click(target.x, target.y);
+    const hit = await page.evaluate(c => { const a = window.__studio, o = a.state.objects.find(x => x.id === a.state.sel.at(-1)); return o.mesh.v.some(p => p.every((q, k) => Math.abs(q + o.pos[k] - c[k]) < 1e-6)); }, corner);
+    assert.ok(hit, 'a crate vertex sits exactly on the pillar corner');
+    await page.locator('[data-drop="snap"]').click(); await page.locator('.menu .item', { hasText: 'Snap to Grid' }).click();
+  });
   await t('No page errors', async () => { assert.deepEqual(s.errors, []); });
 
   for (const [r, n] of results) console.log(r, n);
