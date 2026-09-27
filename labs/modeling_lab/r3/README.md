@@ -21,6 +21,7 @@ node tests/story1.cjs
 node tests/shell-parity.cjs
 node tests/viewport-look.cjs
 node tests/hollow-feel.cjs
+node tests/overlay-follow.cjs
 ```
 
 The browser check starts its own server, uses mouse and keyboard input, and writes screenshots to `test-output/`.
@@ -45,12 +46,14 @@ Run this checklist yourself; automated checks are separate from visual acceptanc
 
 ## Hollow 人工检查清单
 
-1. 打开页面，未选中物体时悬停 Hollow：tooltip 应是 `Hollow: select one or more boxes`；点击后状态栏显示同文案。
-2. 按 `B` 建一个盒体，选中它并点击 Hollow。把鼠标从按钮移到视口各处，厚度保持 `0.16 m`，外壳半透明，内壳白色虚线可见。
-3. 找到靠近盒体顶边的橙色圆形手柄，拖动并松开。厚度应随拖动改变，松开后仍是预览；点视口空白处才确认。
-4. 撤销 Hollow，把鼠标停在视口内按 `H`，向右移动 100 px。厚度应为 `0.64 m`；按 `Esc`，盒体恢复实心。
-5. 再点 Hollow，在 LAST OPERATION 的 Thickness 框输入 `0.32`。预览和手柄标签应立即变成 `0.32 m`；按 `Enter` 才确认。
-6. 确认后在视口空白处拖动，不应再生成盒体；撤销一次应显示可编辑的 Block 操作，再撤销一次，LAST OPERATION 应隐藏。
+1. 未选中物体时悬停 Hollow，检查 tooltip 为 `Hollow: select one or more boxes`；点按钮后状态栏显示同样原因。
+2. 按 `B` 建一个盒体并选中，点 Hollow。检查初始厚度 `0.16 m`、半透明外壳、白色虚线内壳、16 px 橙色跟随点、标签和按钮 `.active`。
+3. 首次移入视口应保持 `0.16 m`；沿测量线移动约 20 px 后厚度应缓慢变化，不应立刻撞到上限。按住 `Ctrl` 再移动，检查临时取消吸附；移出并重新进入视口不应跳变。
+4. 输入 `0.64`，再在视口移动鼠标，检查厚度不再跟随；按 `Esc` 应取消，盒体仍为实心。把鼠标放在 Toolbox 上按 `H`，再进视口，检查与点按钮相同。
+5. 再次进入 Hollow，视口内左键按下或按 `Enter` 确认。检查外壳不透明、内壳虚线保留、按钮不再 `.active`、12 px 橙色手柄与 `Hollow applied` 状态栏。
+6. 按住右键飞行并用中键平移，检查手柄和尺寸标签紧跟盒体。小幅拖动手柄时厚度应缓慢变化；松开后检查 LAST OPERATION 同步更新且没有新增历史步。
+7. 再拖动手柄时按 `Esc`，检查厚度回到本次拖动前；随后在视口别处左键按下，检查手柄和内壳虚线消失，结果保留。
+8. 撤销、重做或启动新动词，检查已完成态结束。悬停已 Hollow 盒子的 Hollow 按钮，检查 tooltip 指出 `Block_01 is not a solid box`。
 
 ## Known limits
 

@@ -40,12 +40,7 @@ export function projectedThickness(camera, canvas, x, y, handle) {
   const inward = new THREE.Vector3(...handle.inward);
   const offset = origin.clone().sub(ray.origin);
   const alignment = ray.direction.dot(inward);
+  if (Math.abs(alignment) >= Math.cos(2 * Math.PI / 180)) return null;
   const divisor = 1 - alignment * alignment;
-  if (divisor > 1e-5) {
-    const distance = (alignment * ray.direction.dot(offset) - inward.dot(offset)) / divisor;
-    return Math.abs(distance);
-  }
-  const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -origin.z);
-  const ground = ray.intersectPlane(plane, new THREE.Vector3());
-  return ground ? Math.abs(ground.sub(origin).dot(inward)) : 0.01;
+  return (alignment * ray.direction.dot(offset) - inward.dot(offset)) / divisor;
 }

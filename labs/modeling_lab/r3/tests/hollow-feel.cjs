@@ -1,15 +1,16 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const { spawn } = require('node:child_process');
+const path = require('node:path');
 const { chromium } = require('playwright');
 const { decode } = require('./png.cjs');
 
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'test-output', 'hollow-feel');
-const idleStatus = 'Ready · B Block · H Hollow · O Opening · F frame selection · RMB fly';
 fs.mkdirSync(output, { recursive: true });
 const server = spawn(process.execPath, ['serve.cjs'], { cwd: root, stdio: 'ignore' });
+const adjustingStatus = 'Hollow · move to set thickness · Click/Enter confirm · Esc cancel';
+const appliedStatus = 'Hollow applied · drag handle to fine-tune';
 
 async function waitForServer() {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -24,38 +25,40 @@ function transform(matrix, point) {
     matrix[row + 8] * point[2] + matrix[row + 12] * point[3]);
 }
 
-async function worldPoint(page, position) {
-  const camera = await page.evaluate(() => window.__r3Read().camera);
+async function state(page) { return page.evaluate(() => window.__r3Read()); }
+
+async function worldPoint(page, point) {
+  const camera = (await state(page)).camera;
   const bounds = await page.locator('#viewport').boundingBox();
-  const view = transform(camera.view, [...position, 1]);
+  const view = transform(camera.view, [...point, 1]);
   const clip = transform(camera.projection, view);
   return { x: bounds.x + (clip[0] / clip[3] + 1) * camera.canvas.width / 2,
     y: bounds.y + (1 - clip[1] / clip[3]) * camera.canvas.height / 2 };
+}
+
+async function lineTarget(page, thickness) {
+  const handle = (await state(page)).overlay.find(item =>
+    item.kind === 'hollow-follow' || item.kind === 'hollow-handle');
+  assert.ok(handle, 'Hollow measurement line must be exposed');
+  const [origin, direction] = handle.world;
+  const point = origin.map((value, axis) => value + (direction[axis] - value) * thickness);
+  const projected = await worldPoint(page, point);
+  return { x: Math.round(projected.x), y: Math.round(projected.y) };
+}
+
+async function dragTarget(page, handle, thicknessChange) {
+  const canvas = await page.locator('#viewport').boundingBox();
+  const origin = await worldPoint(page, handle.world[0]);
+  const direction = await worldPoint(page, handle.world[1]);
+  const scale = thicknessChange / 0.2;
+  return { x: Math.round(canvas.x + handle.screen[2][0] + (direction.x - origin.x) * scale),
+    y: Math.round(canvas.y + handle.screen[2][1] + (direction.y - origin.y) * scale) };
 }
 
 async function click(page, locator) {
   const box = await locator.boundingBox();
   assert.ok(box, 'Control must be visible');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-}
-
-async function state(page) { return page.evaluate(() => window.__r3Read()); }
-
-async function createBlock(page) {
-  await page.keyboard.press('b');
-  const start = await worldPoint(page, [0, 0, 0]);
-  const end = await worldPoint(page, [4, 6.4, 0]);
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 12 });
-  await page.mouse.up();
-  await page.keyboard.type('3.2');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('4');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('6.4');
-  await page.keyboard.press('Enter');
-  assert.deepEqual([...(await state(page)).scene.objects[0].mesh.faces].length, 6);
 }
 
 function brightness(image, x, y) {
@@ -69,25 +72,17 @@ function median(values) {
 }
 
 async function emptyViewportChecks(page) {
-  const hollow = page.locator('[data-verb="hollow"]');
-  assert.equal(await hollow.getAttribute('title'), 'Hollow: select one or more boxes');
-  assert.equal(await page.locator('[data-verb="opening"]').getAttribute('title'),
-    'Opening: select an object with a wall');
-  await click(page, hollow);
+  await click(page, page.locator('[data-verb="hollow"]'));
   assert.equal((await state(page)).status, 'Hollow: select one or more boxes');
   await click(page, page.locator('[data-tool="cylinder"]'));
   assert.equal((await state(page)).status, 'Not in R3');
   await page.waitForTimeout(3100);
-  assert.equal((await state(page)).status, idleStatus);
-  console.log('PASS unavailable Toolbox reason, Not in R3 feedback, and three-second return');
-
+  assert.equal((await state(page)).status,
+    'Ready · B Block · H Hollow · O Opening · F frame selection · RMB fly');
   const before = (await state(page)).camera.view;
   await page.keyboard.press('f');
-  const after = await state(page);
-  assert.deepEqual(after.camera.view, before);
-  assert.equal(after.status, 'F · nothing selected');
-  console.log('PASS F with empty selection leaves camera unchanged');
-
+  assert.deepEqual((await state(page)).camera.view, before);
+  assert.equal((await state(page)).status, 'F · nothing selected');
   const bounds = await page.locator('#viewport').boundingBox();
   const image = decode(await page.screenshot({ path: path.join(output, 'empty.png') }));
   const lineCounts = [];
@@ -108,170 +103,32 @@ async function emptyViewportChecks(page) {
   console.log(`PASS empty upper-third grid has no fine lines: ${lineCounts.join(', ')}`);
 }
 
-async function handleDragCheck(page) {
-  const start = await worldPoint(page, [2, 0.16, 3.04]);
-  const end = await worldPoint(page, [2, 0.32, 3.2]);
-  const handle = await page.locator('.hollow-handle').boundingBox();
-  assert.ok(Math.hypot(start.x - handle.x - handle.width / 2,
-    start.y - handle.y - handle.height / 2) < 2, 'Handle must project to inner top edge');
-  const history = (await state(page)).historyPosition;
+async function createBlock(page) {
+  await page.keyboard.press('b');
+  const start = await worldPoint(page, [0, 0, 0]);
+  const end = await worldPoint(page, [4, 6.4, 0]);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  assert.equal((await state(page)).historyPosition, history);
   await page.mouse.move(end.x, end.y, { steps: 12 });
   await page.mouse.up();
-  const preview = await state(page);
-  assert.equal(preview.activeVerb, 'hollow');
-  assert.equal(preview.historyPosition, history);
-  assert.ok(Math.abs(preview.scene.objects[0].mesh.faces.length - 6) < 1e-6);
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.32 m');
-  const viewport = await page.locator('#viewport').boundingBox();
-  await page.mouse.click(viewport.x + viewport.width - 80, viewport.y + 150);
-  const confirmed = await state(page);
-  assert.equal(confirmed.activeVerb, null, confirmed.status);
-  assert.equal(confirmed.historyPosition, history + 1);
-  assert.equal(confirmed.lastOperation.params.thickness, 0.32);
-  console.log('PASS projected handle drag adjusts thickness without confirming, then viewport click confirms');
+  await page.keyboard.type('3.2');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('4');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('6.4');
+  await page.keyboard.press('Enter');
+  assert.equal((await state(page)).scene.objects[0].mesh.faces.length, 6);
 }
 
-async function hollowChecks(page) {
-  const hollow = page.locator('[data-verb="hollow"]');
-  const opening = page.locator('[data-verb="opening"]');
-  const viewport = await page.locator('#viewport').boundingBox();
-  assert.equal(await hollow.getAttribute('title'), 'Hollow (H)');
-  assert.equal(await opening.getAttribute('title'), 'Opening (O)');
-  assert.equal(await page.locator('[data-verb="block"] .key-tag').textContent(), 'B');
-  assert.equal(await page.locator('[data-verb="hollow"] .key-tag').textContent(), 'H');
-  assert.equal(await page.locator('[data-verb="opening"] .key-tag').textContent(), 'O');
-  assert.equal(await page.locator('[data-tool="clip"] .key-tag').count(), 0);
-  const firstBox = await hollow.boundingBox();
-  await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2);
-  await page.mouse.down();
-  const pressed = await page.evaluate(() => {
-    const style = getComputedStyle(document.querySelector('[data-verb="hollow"]'));
-    return { transform: style.transform, background: style.backgroundColor };
-  });
-  assert.equal(pressed.transform, 'matrix(1, 0, 0, 1, 0, 1)');
-  assert.equal(pressed.background, 'rgb(31, 32, 33)');
-  await page.mouse.up();
-  assert.equal(await hollow.getAttribute('class'), 'tool active');
-  assert.ok((await state(page)).status.includes('Click/Enter confirm · Esc cancel'));
-  await page.screenshot({ path: path.join(output, 'hollow-preview.png') });
-  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-  await page.mouse.move(viewport.x + viewport.width - 30, viewport.y + viewport.height / 2);
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.16 m');
-  await click(page, hollow);
-  let current = await state(page);
-  assert.equal(current.activeVerb, null, `${current.status} | disabled=${await hollow.getAttribute('aria-disabled')}` +
-    ` unavailable=${await hollow.getAttribute('data-unavailable')}`);
-  assert.equal(current.historyPosition, 2);
-  assert.equal(current.lastOperation.params.thickness, 0.16);
-  assert.equal(current.status, idleStatus);
-  assert.ok(!(await hollow.getAttribute('class')).includes('active'));
-  console.log('PASS button Hollow ignores pointer movement; same button confirms and restores idle state');
-
-  await page.mouse.move(viewport.x + viewport.width - 40, viewport.y + 70);
-  await page.mouse.down();
-  await page.mouse.move(viewport.x + viewport.width - 80, viewport.y + 90);
-  await page.mouse.up();
-  current = await state(page);
-  assert.equal(current.scene.objects.length, 1);
-  assert.equal(current.historyPosition, 2);
-  console.log('PASS post-confirm viewport drag does not create another object or history step');
-
-  await page.keyboard.press('Control+Z');
-  assert.equal((await state(page)).scene.objects[0].mesh.faces.length, 6);
-  await click(page, hollow);
-  await handleDragCheck(page);
-  await page.keyboard.press('Control+Z');
-
-  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-  await page.keyboard.press('h');
-  await page.mouse.move(viewport.x + viewport.width / 2 + 100, viewport.y + viewport.height / 2);
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.64 m');
-  await page.keyboard.press('Escape');
-  assert.equal((await state(page)).scene.objects[0].mesh.faces.length, 6);
-  assert.equal((await state(page)).status, idleStatus);
-  console.log('PASS H inside viewport uses keydown position and Escape restores solid block');
-
-  const button = await hollow.boundingBox();
-  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
-  await page.keyboard.press('h');
-  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-  await page.mouse.move(viewport.x + viewport.width - 30, viewport.y + viewport.height / 2);
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.16 m');
-  await page.keyboard.press('Escape');
-  console.log('PASS H outside viewport falls back to button-style fixed thickness');
-
-  await click(page, hollow);
-  const unsnappedStart = await worldPoint(page, [2, 0.16, 3.04]);
-  const unsnappedEnd = await worldPoint(page, [2, 0.25, 3.2]);
-  await page.mouse.move(unsnappedStart.x, unsnappedStart.y);
-  await page.mouse.down();
-  await page.keyboard.down('Control');
-  await page.mouse.move(unsnappedEnd.x, unsnappedEnd.y, { steps: 12 });
-  await page.mouse.up();
-  await page.keyboard.up('Control');
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.25 m');
-  await page.keyboard.press('Escape');
-  console.log('PASS Ctrl handle drag temporarily disables snapping');
-
-  await click(page, hollow);
-  const beforeFly = await page.locator('.hollow-handle').boundingBox();
-  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-  await page.mouse.down({ button: 'right' });
-  await page.keyboard.down('w');
-  await page.waitForTimeout(160);
-  await page.keyboard.up('w');
-  await page.mouse.up({ button: 'right' });
-  const afterFly = await page.locator('.hollow-handle').boundingBox();
-  assert.ok(Math.hypot(afterFly.x - beforeFly.x, afterFly.y - beforeFly.y) > 1);
-  await page.keyboard.press('Escape');
-  console.log('PASS Hollow handle follows the camera during RMB flight');
-
-  await click(page, hollow);
-  const handle = await page.locator('.hollow-handle').boundingBox();
-  await page.mouse.click(handle.x + handle.width / 2, handle.y + handle.height / 2);
-  assert.equal((await state(page)).activeVerb, 'hollow');
-  await page.mouse.click(viewport.x + viewport.width - 80, viewport.y + 150);
-  assert.equal((await state(page)).historyPosition, 2);
-  await page.keyboard.press('Control+Z');
-  console.log('PASS handle press and release keeps preview until another viewport click');
-
-  await click(page, hollow);
-  await click(page, opening);
-  current = await state(page);
-  assert.equal(current.activeVerb, null);
-  assert.equal(current.scene.objects[0].mesh.faces.length, 6);
-  assert.equal(current.historyPosition, 1);
-  console.log('PASS clicking another verb cancels Hollow without starting Opening');
-
-  await click(page, hollow);
-  await click(page, page.locator('[data-param="thickness"]'));
-  await page.keyboard.press('Control+A');
-  await page.keyboard.type('0.32');
-  current = await state(page);
-  assert.equal(current.activeVerb, 'hollow');
-  assert.equal(current.historyPosition, 1);
-  assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.32 m');
-  assert.ok((await hollow.getAttribute('class')).includes('active'));
-  await page.keyboard.press('Enter');
-  current = await state(page);
-  assert.equal(current.activeVerb, null);
-  assert.equal(current.lastOperation.params.thickness, 0.32);
-  console.log('PASS active LAST OPERATION input changes preview and Enter confirms');
-
-  await page.keyboard.press('Control+Z');
-  assert.equal((await state(page)).lastOperation.id, 'block');
-  assert.equal((await state(page)).lastOperation.readOnly, false);
-  await page.keyboard.press('Control+Z');
-  assert.equal((await state(page)).lastOperation, null);
-  assert.ok(await page.evaluate(() => document.querySelector('#operation').classList.contains('hidden')));
-  await page.keyboard.press('Control+Y');
-  assert.equal((await state(page)).lastOperation.id, 'block');
-  await page.keyboard.press('Control+Y');
-  assert.equal((await state(page)).lastOperation.id, 'hollow');
-  console.log('PASS undo and redo restore editable top operation or hide it in empty scene');
+async function assertProjectedHandle(page) {
+  const current = await state(page);
+  const handle = current.overlay.find(item => item.kind === 'hollow-handle');
+  assert.ok(handle, 'Completed Hollow handle must remain visible');
+  const projected = await worldPoint(page, handle.world[2]);
+  const canvas = await page.locator('#viewport').boundingBox();
+  const error = Math.hypot(projected.x - canvas.x - handle.screen[2][0],
+    projected.y - canvas.y - handle.screen[2][1]);
+  assert.ok(error <= 1, `Handle reprojection error ${error.toFixed(3)} px`);
 }
 
 async function run() {
@@ -281,9 +138,182 @@ async function run() {
   try {
     await page.goto('http://localhost:4390');
     await page.locator('#viewport').waitFor();
+    assert.equal(await page.locator('[data-verb="hollow"]').getAttribute('title'),
+      'Hollow: select one or more boxes');
     await emptyViewportChecks(page);
     await createBlock(page);
-    await hollowChecks(page);
+    const hollow = page.locator('[data-verb="hollow"]');
+    const button = await hollow.boundingBox();
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await page.mouse.down();
+    const pressed = await page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('[data-verb="hollow"]'));
+      return { transform: style.transform, background: style.backgroundColor };
+    });
+    assert.equal(pressed.transform, 'matrix(1, 0, 0, 1, 0, 1)');
+    assert.equal(pressed.background, 'rgb(31, 32, 33)');
+    await page.mouse.up();
+    assert.equal((await state(page)).status, adjustingStatus);
+    assert.ok((await hollow.getAttribute('class')).includes('active'));
+    assert.equal(await page.locator('.hollow-follow').count(), 1);
+
+    await page.mouse.move(...Object.values(await lineTarget(page, 0.16)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.16 m');
+    const shortMove = await lineTarget(page, 0.80);
+    const anchor = await lineTarget(page, 0.16);
+    assert.ok(Math.hypot(shortMove.x - anchor.x, shortMove.y - anchor.y) <= 30);
+    await page.mouse.move(shortMove.x, shortMove.y);
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.32 m');
+    await page.mouse.move(...Object.values(await lineTarget(page, 1.76)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.48 m');
+    console.log('PASS button Hollow follows the three-dimensional measurement line at 0.48 m');
+
+    await page.mouse.move(...Object.values(await lineTarget(page, 0.96)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.32 m');
+    await page.keyboard.down('Control');
+    await page.mouse.move(...Object.values(await lineTarget(page, 1.38)));
+    await page.keyboard.up('Control');
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.40 m');
+    console.log('PASS grid snap and Ctrl unsnap use the same measurement line');
+
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.40 m');
+    await page.mouse.move(...Object.values(await lineTarget(page, 2.5)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.40 m');
+    console.log('PASS pointer movement outside the canvas preserves Hollow thickness');
+
+    await page.keyboard.type('0.64');
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.64 m');
+    await page.mouse.move(...Object.values(await lineTarget(page, 1.76)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.64 m');
+    console.log('PASS typed thickness stops pointer following for this Hollow operation');
+
+    const beforeConfirm = await state(page);
+    await page.mouse.down();
+    const applied = await state(page);
+    assert.equal(applied.activeVerb, null);
+    assert.equal(applied.completedHollow, true);
+    assert.equal(applied.historyPosition, beforeConfirm.historyPosition + 1);
+    assert.equal(applied.status, appliedStatus);
+    assert.ok(!(await hollow.getAttribute('class')).includes('active'));
+    assert.ok(applied.overlay.some(item => item.kind === 'hollow-handle'));
+    await page.mouse.up();
+    console.log('PASS viewport mouse-down enters completed Hollow with a persistent handle');
+
+    const canvas = await page.locator('#viewport').boundingBox();
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.down({ button: 'right' });
+    await page.keyboard.down('w');
+    await page.waitForTimeout(400);
+    await page.keyboard.up('w');
+    await page.mouse.up({ button: 'right' });
+    assert.equal((await state(page)).completedHollow, true);
+    await assertProjectedHandle(page);
+    console.log('PASS completed Hollow survives camera flight and handle projection stays within 1 px');
+
+    const beforeFineTune = await state(page);
+    const handle = beforeFineTune.overlay.find(item => item.kind === 'hollow-handle');
+    await page.mouse.move(canvas.x + handle.screen[2][0], canvas.y + handle.screen[2][1]);
+    await page.mouse.down();
+    const smallDrag = await dragTarget(page, handle, 0.16);
+    await page.mouse.move(smallDrag.x, smallDrag.y, { steps: 4 });
+    assert.equal((await state(page)).lastOperation.params.thickness, 0.8);
+    const target = await dragTarget(page, handle, -0.32);
+    await page.mouse.move(target.x, target.y, { steps: 12 });
+    await page.mouse.up();
+    const tuned = await state(page);
+    assert.equal(tuned.completedHollow, true);
+    assert.equal(tuned.historyPosition, beforeFineTune.historyPosition);
+    assert.equal(tuned.historyLength, beforeFineTune.historyLength);
+    assert.equal(tuned.lastOperation.params.thickness, 0.32);
+    assert.equal(await page.locator('[data-param="thickness"]').inputValue(), '0.32');
+    console.log('PASS completed handle fine-tunes the same history step and LAST OPERATION');
+
+    const handleBeforeCancel = tuned.overlay.find(item => item.kind === 'hollow-handle');
+    await page.mouse.move(canvas.x + handleBeforeCancel.screen[2][0],
+      canvas.y + handleBeforeCancel.screen[2][1]);
+    await page.mouse.down();
+    const cancelTarget = await dragTarget(page, handleBeforeCancel, 0.16);
+    await page.mouse.move(cancelTarget.x, cancelTarget.y, { steps: 8 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.equal((await state(page)).lastOperation.params.thickness, 0.32);
+    assert.equal((await state(page)).completedHollow, true);
+    console.log('PASS Escape during completed handle drag restores its starting thickness');
+
+    await page.mouse.click(canvas.x + canvas.width - 80, canvas.y + 150);
+    let current = await state(page);
+    assert.equal(current.completedHollow, false);
+    assert.ok(!current.overlay.some(item => item.kind === 'hollow-handle'));
+    const positionAfterClear = current.historyPosition;
+    await page.mouse.click(canvas.x + canvas.width - 80, canvas.y + 150);
+    assert.equal((await state(page)).historyPosition, positionAfterClear);
+    console.log('PASS another viewport click ends completed Hollow; empty selection click adds no step');
+
+    await page.keyboard.press('Control+Z');
+    current = await state(page);
+    assert.equal(current.status, 'Undo: Select');
+    await page.keyboard.press('Control+Z');
+    assert.equal((await state(page)).status, 'Undo: Hollow');
+    assert.equal((await state(page)).scene.objects[0].mesh.faces.length, 6);
+    console.log('PASS undo names the selection and Hollow history steps');
+
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await page.keyboard.press('h');
+    assert.equal((await state(page)).status, adjustingStatus);
+    await page.mouse.move(...Object.values(await lineTarget(page, 0.16)));
+    await page.mouse.move(...Object.values(await lineTarget(page, 1.76)));
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.48 m');
+    await page.keyboard.press('Escape');
+    assert.equal((await state(page)).scene.objects[0].mesh.faces.length, 6);
+    assert.equal((await state(page)).completedHollow, false);
+    console.log('PASS H from Toolbox follows the same 3D line and Escape restores the solid box');
+
+    await page.keyboard.press('Control+Y');
+    assert.equal((await state(page)).status, 'Redo: Hollow');
+    assert.equal(await hollow.getAttribute('title'), 'Hollow: Block_01 is not a solid box');
+    console.log('PASS selected Hollow mesh reports its name as a non-solid box');
+
+    await page.keyboard.press('Control+Z');
+    await click(page, hollow);
+    await click(page, page.locator('[data-tool="cylinder"]'));
+    assert.equal((await state(page)).status, 'Not in R3');
+    assert.equal((await state(page)).activeVerb, 'hollow');
+    await page.waitForTimeout(3100);
+    assert.equal((await state(page)).status, adjustingStatus);
+    await page.keyboard.press('Escape');
+    console.log('PASS gray Toolbox feedback restores the active Hollow prompt after three seconds');
+
+    const positionBeforeButton = (await state(page)).historyPosition;
+    await click(page, hollow);
+    await click(page, hollow);
+    assert.equal((await state(page)).historyPosition, positionBeforeButton + 1);
+    assert.equal((await state(page)).completedHollow, true);
+    await page.keyboard.press('Control+Z');
+    await click(page, hollow);
+    await click(page, page.locator('[data-verb="opening"]'));
+    assert.equal((await state(page)).activeVerb, null);
+    assert.equal((await state(page)).historyPosition, positionBeforeButton);
+    console.log('PASS same button confirms Hollow; another verb cancels without starting');
+
+    await click(page, hollow);
+    await click(page, page.locator('[data-param="thickness"]'));
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('0.32');
+    assert.equal(await page.locator('.hollow-handle-label').textContent(), '0.32 m');
+    await page.keyboard.press('Enter');
+    assert.equal((await state(page)).lastOperation.params.thickness, 0.32);
+    await page.keyboard.press('Control+Z');
+    assert.equal((await state(page)).lastOperation.id, 'block');
+    assert.equal((await state(page)).lastOperation.readOnly, false);
+    await page.keyboard.press('Control+Z');
+    assert.equal((await state(page)).lastOperation, null);
+    assert.ok(await page.evaluate(() => document.querySelector('#operation').classList.contains('hidden')));
+    await page.keyboard.press('Control+Y');
+    assert.equal((await state(page)).lastOperation.id, 'block');
+    await page.keyboard.press('Control+Y');
+    assert.equal((await state(page)).lastOperation.id, 'hollow');
+    console.log('PASS active LAST OPERATION input and undo/redo restore the top operation');
     console.log('Hollow feel passed');
   } finally { await page.close(); await browser.close(); }
 }

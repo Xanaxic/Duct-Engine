@@ -28,27 +28,22 @@ export default {
   params: [{ key: 'thickness', label: 'Thickness', unit: 'm', min: 0.01, step: 0.16,
     max: ctx => selectionThicknessLimit(ctx.before) }],
   unavailable(ctx) {
-    const selected = ctx.scene.objects.filter(object => ctx.scene.selectedObjectIds.includes(object.id));
-    return selected.length && selected.every(object => isAxisAlignedBox(object.mesh))
-      ? '' : 'Hollow: select one or more boxes';
+    const selected = ctx.scene.selectedObjectIds.map(id => ctx.scene.objects.find(object => object.id === id))
+      .filter(Boolean);
+    if (!selected.length) return 'Hollow: select one or more boxes';
+    const invalid = selected.find(object => !isAxisAlignedBox(object.mesh));
+    return invalid ? `Hollow: ${invalid.name} is not a solid box` : '';
   },
   begin(ctx) {
     ctx.phase = 'adjust';
     ctx.params = { thickness: 0.16 };
     ctx.field = 0;
     ctx.typed = {};
-    ctx.pointerX = ctx.startX ?? null;
   },
   pointer(ctx, ev) {
-    if (ev.type === 'handle') {
-      const value = ev.snap ? Math.round(ev.thickness / ev.grid) * ev.grid : ev.thickness;
-      ctx.params.thickness = Math.min(this.params[0].max(ctx), Math.max(0.01, value));
-      return;
-    }
-    if (ev.type !== 'move' || ctx.source !== 'hotkey' || ctx.pointerX === null) return;
+    if (ev.type !== 'move' || ev.thickness === null) return;
     if ('thickness' in ctx.typed) return;
-    const value = 0.16 + (ev.x - ctx.pointerX) * 0.005;
-    const snapped = ev.snap ? Math.round(value / ev.grid) * ev.grid : value;
+    const snapped = ev.snap ? Math.round(ev.thickness / ev.grid) * ev.grid : ev.thickness;
     ctx.params.thickness = Math.min(this.params[0].max(ctx), Math.max(0.01, snapped));
   },
   build(ctx, params) {

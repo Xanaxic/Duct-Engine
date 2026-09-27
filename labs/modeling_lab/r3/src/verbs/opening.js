@@ -171,7 +171,6 @@ export default {
   unavailable(ctx) { return ctx.scene.selectedObjectIds.length ? '' : 'Opening: select a box'; },
   begin(ctx) { ctx.phase = 'hover'; ctx.params = { width: 0.16, height: 0.16, sill: 0, offset: 0 }; ctx.field = 0; ctx.typed = {}; },
   pointer(ctx, ev) {
-    if (ev.type === 'move') ctx.cursorScreen = [ev.x, ev.y];
     if (ev.type === 'move' && ctx.phase === 'hover') ctx.hover = ev.hit;
     if (ev.type === 'down' && ctx.phase === 'hover' && ev.hit && ev.hit.candidate) {
       ctx.target = { objectId: ev.hit.objectId, faceIndex: ev.hit.faceIndex };

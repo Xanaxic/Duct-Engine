@@ -1,12 +1,26 @@
 import * as THREE from '/vendor/three.module.js';
 import { openingCandidate } from './verbs/opening.js';
-import { projectedThickness } from './hollow-handle.js';
+import { hollowHandle, projectedThickness } from './hollow-handle.js';
+
+const hollowPointerGain = 0.2;
 
 export function installInput(app) {
   const canvas = app.view.canvas;
   const movement = new Set();
   let flying = false, panning = false, dragMaterial = null, confirmedOnDown = false, lastX = 0, lastY = 0;
-  let pointerX = -1, pointerY = -1, handleDrag = null, selectionDown = null;
+  let handleDrag = null, selectionDown = null;
+  let followContext = null, followAnchor = null;
+
+  function insideCanvas(x, y) {
+    const rect = canvas.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  function clearDragCursor() {
+    document.body.style.cursor = '';
+    canvas.style.cursor = 'default';
+    document.querySelector('.hollow-handle')?.classList.remove('dragging');
+  }
 
   function candidateHit(x, y) {
     const hit = app.view.pick(x, y);
@@ -56,25 +70,22 @@ export function installInput(app) {
   canvas.addEventListener('mousedown', event => {
     event.preventDefault();
     lastX = event.clientX; lastY = event.clientY;
-    if (event.button === 2) { flying = true; return; }
-    if (event.button === 1) { panning = true; return; }
+    if (event.button === 2) { flying = true; followAnchor = null; return; }
+    if (event.button === 1) { panning = true; followAnchor = null; return; }
     if (event.button !== 0) return;
     if (app.verb.active) {
-      if (app.verb.active.def.id === 'hollow' && app.handleHit(event.clientX, event.clientY)) {
-        handleDrag = app.handle;
-        document.body.style.cursor = 'grabbing';
-        canvas.style.cursor = 'grabbing';
-        return;
-      }
       if (app.verb.canConfirm()) { confirmedOnDown = app.verb.confirm(); }
       else app.verb.pointer(verbEvent('down', event));
-    } else selectionDown = [event.clientX, event.clientY];
+    } else {
+      if (app.completedHollow) app.freezeLastOperation();
+      selectionDown = [event.clientX, event.clientY];
+    }
   });
 
   document.addEventListener('mousedown', event => {
-    if (event.button === 0 && app.verb.active?.def.id === 'hollow' &&
-        app.handleHit(event.clientX, event.clientY)) {
-      handleDrag = app.handle;
+    if (event.button === 0 && !confirmedOnDown && app.handleHit(event.clientX, event.clientY)) {
+      handleDrag = { geometry: app.handle, start: app.completedHollow.params.thickness,
+        rawStart: projectedThickness(app.view.camera, canvas, event.clientX, event.clientY, app.handle) };
       document.body.style.cursor = 'grabbing';
       canvas.style.cursor = 'grabbing';
       event.preventDefault();
@@ -89,18 +100,39 @@ export function installInput(app) {
   });
 
   window.addEventListener('mousemove', event => {
-    pointerX = event.clientX; pointerY = event.clientY;
-    if (flying || panning) { cameraDrag(event); return; }
-    if (handleDrag && app.verb.active?.def.id === 'hollow') {
-      const thickness = projectedThickness(app.view.camera, canvas, event.clientX, event.clientY, handleDrag);
-      app.verb.pointer({ type: 'handle', thickness, snap: app.snap !== event.ctrlKey, grid: app.snapSize });
+    if (flying || panning) { followAnchor = null; cameraDrag(event); return; }
+    if (handleDrag) {
+      if (!insideCanvas(event.clientX, event.clientY)) return;
+      const raw = projectedThickness(app.view.camera, canvas, event.clientX, event.clientY,
+        handleDrag.geometry);
+      if (raw === null) return;
+      if (handleDrag.rawStart === null) handleDrag.rawStart = raw;
+      const thickness = handleDrag.start + (raw - handleDrag.rawStart) * hollowPointerGain;
+      const snapped = app.snap !== event.ctrlKey ? Math.round(thickness / app.snapSize) * app.snapSize : thickness;
+      app.verb.editLast('thickness', Math.max(0.01, snapped), false, false);
       canvas.style.cursor = 'grabbing';
       document.querySelector('.hollow-handle')?.classList.add('dragging');
       return;
     }
+    if (app.verb.active?.def.id === 'hollow') {
+      if (followContext !== app.verb.active) { followContext = app.verb.active; followAnchor = null; }
+      if (event.target !== canvas) { followAnchor = null; return; }
+      const ctx = app.verb.active;
+      const geometry = hollowHandle(ctx.before, app.view.camera, ctx.params.thickness);
+      if (!geometry) return;
+      const raw = projectedThickness(app.view.camera, canvas, event.clientX, event.clientY, geometry);
+      if (raw === null) return;
+      if (!followAnchor) { followAnchor = { raw, thickness: ctx.params.thickness }; return; }
+      const thickness = followAnchor.thickness + (raw - followAnchor.raw) * hollowPointerGain;
+      app.verb.pointer({ type: 'move', thickness,
+        snap: app.snap !== event.ctrlKey, grid: app.snapSize });
+      return;
+    }
+    followContext = null;
+    followAnchor = null;
     if (app.verb.active) {
       const ev = verbEvent('move', event);
-      if (app.verb.active.def.id !== 'hollow' || app.verb.active.source === 'hotkey') app.verb.pointer(ev);
+      app.verb.pointer(ev);
       if (app.verb.active?.def.id === 'opening' && app.verb.active.phase === 'hover') {
         app.hover = ev.hit && { ...ev.hit, invalid: !ev.hit.candidate };
         app.view.show(app.preview || app.scene, { hover: app.hover, tris: app.tris });
@@ -108,10 +140,12 @@ export function installInput(app) {
       }
     } else if (dragMaterial) {
       app.hover = event.target === canvas ? app.view.pick(event.clientX, event.clientY) : null;
-      app.view.show(app.scene, { hover: app.hover, tris: app.tris });
+      app.view.show(app.scene, { hover: app.hover, tris: app.tris,
+        innerLines: app.completedHollow?.ctx.before.selectedObjectIds || [] });
     } else if (event.target === canvas) {
       app.hover = app.view.pick(event.clientX, event.clientY);
-      app.view.show(app.scene, { hover: app.hover, tris: app.tris });
+      app.view.show(app.scene, { hover: app.hover, tris: app.tris,
+        innerLines: app.completedHollow?.ctx.before.selectedObjectIds || [] });
     }
   });
 
@@ -120,10 +154,9 @@ export function installInput(app) {
     if (event.button === 1) { panning = false; return; }
     if (event.button !== 0) return;
     if (handleDrag) {
+      app.verb.editLast('thickness', app.completedHollow.params.thickness, false, true);
       handleDrag = null;
-      document.body.style.cursor = '';
-      canvas.style.cursor = 'default';
-      document.querySelector('.hollow-handle')?.classList.remove('dragging');
+      clearDragCursor();
       return;
     }
     if (confirmedOnDown) { confirmedOnDown = false; return; }
@@ -132,6 +165,7 @@ export function installInput(app) {
       dragMaterial = null; app.hover = null; app.refresh();
       return;
     }
+    if (app.verb.active?.def.id === 'hollow') return;
     if (app.verb.active) {
       app.verb.pointer(verbEvent('up', event));
       return;
@@ -151,6 +185,7 @@ export function installInput(app) {
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
+    followAnchor = null;
     const view = app.view;
     if (flying) { view.speed = Math.max(0.1, Math.min(10, view.speed * (event.deltaY > 0 ? 0.85 : 1.15))); return; }
     const offset = view.camera.position.clone().sub(view.target);
@@ -178,6 +213,7 @@ export function installInput(app) {
         (movement.has('shift') ? 4 : 1));
       view.camera.position.add(delta); view.target.add(delta); view.draw();
     }
+    app.updateOverlay();
     requestAnimationFrame(flyStep);
   }
   requestAnimationFrame(flyStep);
@@ -187,6 +223,21 @@ export function installInput(app) {
     if (flying) {
       if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) movement.add(key);
       if (key !== 'escape') { event.preventDefault(); return; }
+    }
+    if (event.key === 'Escape' && handleDrag) {
+      event.preventDefault();
+      app.verb.editLast('thickness', handleDrag.start);
+      handleDrag = null;
+      confirmedOnDown = true;
+      clearDragCursor();
+      return;
+    }
+    if (event.key === 'Escape' && app.completedHollow && !app.verb.active) {
+      event.preventDefault();
+      app.freezeLastOperation();
+      app.refresh();
+      canvas.focus();
+      return;
     }
     if (event.target.matches('[data-param]')) {
       if (app.verb.active?.def.id === 'hollow') {
@@ -214,12 +265,10 @@ export function installInput(app) {
     }
     if (event.ctrlKey && key === 'a') { event.preventDefault(); app.selectAll(); return; }
     if (event.key === 'Tab') { event.preventDefault(); app.toggleMode(app.level === 'object' ? 'modeling' : 'object'); return; }
-    if (key === 'b' && !event.ctrlKey) { event.preventDefault(); app.verb.begin('block', 'hotkey'); return; }
+    if (key === 'b' && !event.ctrlKey) { event.preventDefault(); app.verb.begin('block'); return; }
     if (key === 'h' && !event.ctrlKey) {
       event.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const inside = pointerX >= rect.left && pointerX <= rect.right && pointerY >= rect.top && pointerY <= rect.bottom;
-      app.verb.begin('hollow', inside ? 'hotkey' : 'button', inside ? pointerX : null);
+      app.verb.begin('hollow');
       return;
     }
     if (key === 'f') {
@@ -246,7 +295,7 @@ export function installInput(app) {
         else app.verb.cancel();
         return;
       }
-      app.verb.begin(verb.dataset.verb, 'button');
+      app.verb.begin(verb.dataset.verb);
       return;
     }
   });

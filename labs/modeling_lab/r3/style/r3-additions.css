@@ -18,3 +18,8 @@
 #view-overlay .hollow-handle.dragging{cursor:grabbing}
 #view-overlay .hollow-handle.dragging::after{width:16px;height:16px}
 #view-overlay .hollow-handle-label{transform:translate(0,-50%)}
+#view-overlay .hollow-follow{position:absolute;z-index:7;width:20px;height:20px;
+  transform:translate(-50%,-50%);pointer-events:none}
+#view-overlay .hollow-follow::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:16px;
+  transform:translate(-50%,-50%);background:#f58020;border:2px solid #ffffff;border-radius:50%}
+#view-overlay .opening-dimension{margin-top:-24px}
