@@ -1,13 +1,17 @@
 import * as THREE from '/vendor/three.module.js';
 import { openingCandidate } from './verbs/opening.js';
 import { hollowHandle, projectedThickness } from './hollow-handle.js';
+import { faceNormal } from './mesh.js';
+import { toLocal, toWorld, worldMesh } from './transform.js';
+import { installArrangeInput } from './arrange-input.js';
 
 const hollowPointerGain = 0.2;
 
 export function installInput(app) {
   const canvas = app.view.canvas;
+  const arrange = installArrangeInput(app, canvas);
   const movement = new Set();
-  let flying = false, panning = false, dragMaterial = null, confirmedOnDown = false, lastX = 0, lastY = 0;
+  let flying = false, panning = false, orbiting = false, dragMaterial = null, confirmedOnDown = false, lastX = 0, lastY = 0;
   let handleDrag = null, selectionDown = null;
   let followContext = null, followAnchor = null;
 
@@ -29,14 +33,18 @@ export function installInput(app) {
     if (!object) return null;
     const source = app.verb.active?.before.objects.find(item => item.id === hit.objectId) || object;
     hit.candidate = openingCandidate(source.mesh, hit.faceIndex);
+    hit.point = toLocal(source, hit.point);
     return hit;
   }
 
   function verbEvent(type, event) {
     const ctx = app.verb.active;
     const hit = candidateHit(event.clientX, event.clientY);
-    const wall = ctx?.candidate && app.view.wall(event.clientX, event.clientY,
-      ctx.candidate.front.normal, ctx.candidate.front.point);
+    const target = ctx?.target && ctx.before.objects.find(object => object.id === ctx.target.objectId);
+    const front = target && worldMesh(target);
+    const wallWorld = front && app.view.wall(event.clientX, event.clientY,
+      faceNormal(front, front.faces[ctx.target.faceIndex]), toWorld(target, ctx.candidate.front.point));
+    const wall = wallWorld && toLocal(target, wallWorld);
     return { type, x: event.clientX, y: event.clientY, hit, wallPoint: wall,
       ground: app.view.ground(event.clientX, event.clientY), snap: app.snap !== event.ctrlKey,
       grid: app.snapSize,
@@ -56,6 +64,17 @@ export function installInput(app) {
         radius * Math.cos(pitch) * Math.cos(yaw), radius * Math.cos(pitch) * Math.sin(yaw),
         radius * Math.sin(pitch)));
       view.camera.lookAt(view.target);
+    } else if (orbiting) {
+      // D82: middle drag orbits around the focus centre when focused, otherwise around the view target.
+      const pivot = app.arrange.focusCenter() || view.target;
+      const offset = view.camera.position.clone().sub(pivot);
+      const radius = offset.length();
+      const yaw = Math.atan2(offset.y, offset.x) - dx * 0.005;
+      const pitch = Math.max(-1.45, Math.min(1.45, Math.asin(offset.z / radius) + dy * 0.005));
+      view.target.copy(pivot);
+      view.camera.position.copy(pivot).add(new THREE.Vector3(
+        radius * Math.cos(pitch) * Math.cos(yaw), radius * Math.cos(pitch) * Math.sin(yaw), radius * Math.sin(pitch)));
+      view.camera.lookAt(view.target);
     } else if (panning) {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(view.camera.quaternion);
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(view.camera.quaternion);
@@ -69,16 +88,17 @@ export function installInput(app) {
 
   canvas.addEventListener('mousedown', event => {
     event.preventDefault();
+    canvas.focus({ preventScroll: true });
     lastX = event.clientX; lastY = event.clientY;
     if (event.button === 2) { flying = true; followAnchor = null; return; }
-    if (event.button === 1) { panning = true; followAnchor = null; return; }
+    if (event.button === 1) { if (event.shiftKey) panning = true; else orbiting = true; followAnchor = null; return; }
     if (event.button !== 0) return;
     if (app.verb.active) {
       if (app.verb.canConfirm()) { confirmedOnDown = app.verb.confirm(); }
       else app.verb.pointer(verbEvent('down', event));
     } else {
       if (app.completedHollow) app.freezeLastOperation();
-      selectionDown = [event.clientX, event.clientY];
+      if (!arrange.mouseDown(event)) selectionDown = [event.clientX, event.clientY];
     }
   });
 
@@ -100,7 +120,7 @@ export function installInput(app) {
   });
 
   window.addEventListener('mousemove', event => {
-    if (flying || panning) { followAnchor = null; cameraDrag(event); return; }
+    if (flying || panning || orbiting) { followAnchor = null; cameraDrag(event); return; }
     if (handleDrag) {
       if (!insideCanvas(event.clientX, event.clientY)) return;
       const raw = projectedThickness(app.view.camera, canvas, event.clientX, event.clientY,
@@ -128,6 +148,7 @@ export function installInput(app) {
         snap: app.snap !== event.ctrlKey, grid: app.snapSize });
       return;
     }
+    if (arrange.mouseMove(event)) return;
     followContext = null;
     followAnchor = null;
     if (app.verb.active) {
@@ -135,23 +156,23 @@ export function installInput(app) {
       app.verb.pointer(ev);
       if (app.verb.active?.def.id === 'opening' && app.verb.active.phase === 'hover') {
         app.hover = ev.hit && { ...ev.hit, invalid: !ev.hit.candidate };
-        app.view.show(app.preview || app.scene, { hover: app.hover, tris: app.tris });
+        app.view.show(app.preview || app.scene, { hover: app.hover, tris: app.tris, level: app.level });
         if (ev.hit && !ev.hit.candidate) app.setStatus('Opening: needs a vertical wall with a back face');
       }
     } else if (dragMaterial) {
       app.hover = event.target === canvas ? app.view.pick(event.clientX, event.clientY) : null;
-      app.view.show(app.scene, { hover: app.hover, tris: app.tris,
+      app.view.show(app.scene, { hover: app.hover, tris: app.tris, level: app.level,
         innerLines: app.completedHollow?.ctx.before.selectedObjectIds || [] });
     } else if (event.target === canvas) {
       app.hover = app.view.pick(event.clientX, event.clientY);
-      app.view.show(app.scene, { hover: app.hover, tris: app.tris,
+      app.view.show(app.scene, { hover: app.hover, tris: app.tris, level: app.level,
         innerLines: app.completedHollow?.ctx.before.selectedObjectIds || [] });
     }
   });
 
   window.addEventListener('mouseup', event => {
     if (event.button === 2) { flying = false; movement.clear(); return; }
-    if (event.button === 1) { panning = false; return; }
+    if (event.button === 1) { panning = false; orbiting = false; return; }
     if (event.button !== 0) return;
     if (handleDrag) {
       app.verb.editLast('thickness', app.completedHollow.params.thickness, false, true);
@@ -170,6 +191,7 @@ export function installInput(app) {
       app.verb.pointer(verbEvent('up', event));
       return;
     }
+    if (arrange.mouseUp(event)) return;
     if (selectionDown) {
       const distance = Math.hypot(event.clientX - selectionDown[0], event.clientY - selectionDown[1]);
       selectionDown = null;
@@ -188,6 +210,16 @@ export function installInput(app) {
     followAnchor = null;
     const view = app.view;
     if (flying) { view.speed = Math.max(0.1, Math.min(10, view.speed * (event.deltaY > 0 ? 0.85 : 1.15))); return; }
+    const focusCenter = app.arrange.focusCenter();
+    if (focusCenter) {
+      // D82: while focused the wheel dollies toward the focus centre, it does not rotate.
+      const offset = view.camera.position.clone().sub(focusCenter);
+      view.target.copy(focusCenter);
+      view.camera.position.copy(focusCenter).addScaledVector(offset, event.deltaY > 0 ? 1.1 : 0.9);
+      view.camera.lookAt(view.target);
+      view.draw();
+      return;
+    }
     const offset = view.camera.position.clone().sub(view.target);
     view.camera.position.addScaledVector(offset, event.deltaY > 0 ? 0.1 : -0.1);
     view.draw();
@@ -259,6 +291,7 @@ export function installInput(app) {
     }
     if (event.target.matches('input')) return;
     if (app.verb.active) { event.preventDefault(); app.verb.key(event); return; }
+    if (arrange.key(event)) { event.preventDefault(); return; }
     if (event.ctrlKey && key === 'z' && !event.shiftKey) { event.preventDefault(); app.undo(); return; }
     if (event.ctrlKey && (key === 'y' || key === 'z' && event.shiftKey)) {
       event.preventDefault(); app.redo(); return;
@@ -271,6 +304,7 @@ export function installInput(app) {
       app.verb.begin('hollow');
       return;
     }
+    if (key === 'o' && !event.ctrlKey) { event.preventDefault(); app.verb.begin('opening'); return; }
     if (key === 'f') {
       event.preventDefault();
       if (!app.scene.selectedObjectIds.length) app.setStatus('F · nothing selected');
@@ -280,7 +314,7 @@ export function installInput(app) {
     if (key === '3' && app.level === 'modeling') app.setStatus('Face selection');
   });
   document.addEventListener('keyup', event => movement.delete(event.key.toLowerCase()));
-  window.addEventListener('blur', () => { flying = false; panning = false; movement.clear(); });
+  window.addEventListener('blur', () => { flying = false; panning = false; orbiting = false; movement.clear(); });
 
   document.addEventListener('mouseup', event => {
     if (event.button !== 0) return;
@@ -302,6 +336,7 @@ export function installInput(app) {
 
   document.addEventListener('click', event => {
     if (event.target.closest('[data-verb]')) return;
+    if (arrange.click(event)) return;
     const mode = event.target.closest('[data-mode]');
     if (mode) { app.toggleMode(mode.dataset.mode); return; }
     const action = event.target.closest('[data-action]');

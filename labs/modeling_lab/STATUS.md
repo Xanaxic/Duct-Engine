@@ -62,7 +62,12 @@
     - 阶段 4 补齐：Primitive 四种、Clip、Opening 引导
     - 阶段 5 收尾：尺度参照、X-Ray、Mesh Health、Tris
     规矩：每轮必须带一个用户能亲手用上的新能力，bug 跟着新能力一起修；用户点头才进下一轮。
-16. **当前：`tasks/P1-arrange.md` + `tasks/P1-prompt.md`（阶段 1）**。
+16. ~~P1 交付~~（Codex）。ISSUES 9 条中「专注时滚轮绕转」源于 01 的笔误 → 用户选 A：锁定 D82，Claude 直接改 `src/input.js`
+    （中键绕转、Shift+中键平移、专注时滚轮推拉），`overlay-follow.cjs` 平移步骤改为 Shift+中键并新增绕转断言。
+17. ~~用户亲手试 P1~~ → Codex 按用户试用修了 Object 悬停与视口焦点；七条测试通过；已提交。
+    用户发现 Object / Modeling 状态串台风险 → Claude 定 D83–D86（输入按层级路由、选区分存、撤销带层级、只读当前层级）。
+    用户授权：交互细节由 Claude 按心流直接拍板。
+18. **当前：`tasks/P2-edit.md` + `tasks/P2-prompt.md`（层级隔离 + 能改）**。
 
 ## 未决问题
 
@@ -109,3 +114,6 @@
 | 2026-09-27 | Codex (实现者) | R3.3 公共手感、Hollow 手柄与预览、F/网格/状态栏小修；新增 Hollow 真实输入测试与人工检查清单，未提交；用户人工检查待执行。 |
 | 2026-09-27 | Claude (Opus) | 用户试 R3.3 → D78–D81，写 R3.4 |
 | 2026-09-27 | Codex (实现者) | R3.4 Hollow 调整中 / 已完成两态、叠加层每帧重投影及 M1–M3；六条本地测试通过，未提交；用户人工检查待执行。 |
+| 2026-09-27 | Codex (实现者) | P1 能摆：局部网格与物体变换、Object 多选/框选、变换手柄、Inspector、复制删除专注与快捷键；七条本地测试通过，未提交；用户人工检查待执行。 |
+| 2026-09-27 | Claude (Opus) | D82 相机键位；直接修 `input.js` 滚轮 / 中键；补 overlay-follow 断言 |
+| 2026-09-27 | Claude (Opus) | D83–D86 层级隔离；写 P2 |

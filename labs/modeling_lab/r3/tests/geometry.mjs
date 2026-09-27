@@ -5,6 +5,7 @@ import { hollowMesh } from '../src/verbs/hollow.js';
 import opening, { openMesh, openingCandidate } from '../src/verbs/opening.js';
 import { triangulateMesh } from '../src/triangulate.js';
 import { validateBlockNormals, validateMesh } from '../src/validate.js';
+import { worldMesh } from '../src/transform.js';
 
 let checks = 0;
 function check(name, run) { run(); checks++; console.log(`PASS ${name}`); }
@@ -13,10 +14,10 @@ check('Block is six closed faces', () => { assert.equal(box.faces.length, 6); as
 check('Zero-height Block is one face', () => assert.equal(blockMesh([0, 0, 0], 4, 6.4, 0).faces.length, 1));
 check('Negative Block drag normalizes corners and normals point outward', () => {
   const negative = block.build({ before: emptyScene(), start: [4, 6.4, 0], snap: true },
-    { width: -4, depth: -6.4, height: 3.2 }).objects[0].mesh;
-  assert.deepEqual(negative.vertices, box.vertices);
-  assert.deepEqual(negative.faces, box.faces);
-  assert.equal(validateBlockNormals(negative), '');
+    { width: -4, depth: -6.4, height: 3.2 }).objects[0];
+  assert.deepEqual(worldMesh(negative).vertices, box.vertices);
+  assert.deepEqual(negative.mesh.faces, box.faces);
+  assert.equal(validateBlockNormals(negative.mesh), '');
 });
 const hollow = hollowMesh(box, 0.16).mesh;
 check('Hollow is twelve closed faces', () => { assert.equal(hollow.faces.length, 12); assert.equal(validateMesh(hollow, true), ''); });

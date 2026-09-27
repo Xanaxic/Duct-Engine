@@ -194,8 +194,9 @@ async function run() {
     const framed = await page.evaluate(() => window.__r3Read().camera);
     const selected = snapState.scene.objects.find(object =>
       snapState.scene.selectedObjectIds.includes(object.id));
+    const { worldMesh } = await import('../src/transform.js');
     const centerPoint = [0, 1, 2].map(axis => {
-      const values = selected.mesh.vertices.map(vertex => vertex[axis]);
+      const values = worldMesh(selected).vertices.map(vertex => vertex[axis]);
       return (Math.min(...values) + Math.max(...values)) / 2;
     });
     const projectedCenter = await worldPoint(page, centerPoint);

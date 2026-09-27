@@ -23,3 +23,10 @@
 #view-overlay .hollow-follow::after{content:'';position:absolute;left:50%;top:50%;width:16px;height:16px;
   transform:translate(-50%,-50%);background:#f58020;border:2px solid #ffffff;border-radius:50%}
 #view-overlay .opening-dimension{margin-top:-24px}
+.hierarchy-row.primary{border-left-color:#f58020}
+#view-toolbar .context-world{display:flex}
+#focus-split{position:relative}
+.focus-options{position:absolute;right:0;top:100%;z-index:20;background:#31383e;
+  border:1px solid #535e66;width:100%;padding:4px 6px}
+.focus-options button{width:100%;color:#c6d0d5;text-align:left}
+.focus-options button.active{color:#f58020}

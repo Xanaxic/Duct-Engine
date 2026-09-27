@@ -14,4 +14,14 @@ export function renderTopbar(app) {
   document.querySelector('#tris-btn').classList.toggle('hidden', app.level === 'object');
   document.querySelector('#undo-btn').disabled = !app.history.position;
   document.querySelector('#redo-btn').disabled = app.history.position >= app.history.entries.length;
+  document.querySelector('#space-label').textContent = app.arrange.space === 'world' ? 'World' : 'Local';
+  document.querySelector('#space-btn').title = 'World / Local';
+  for (const button of document.querySelectorAll('[data-rail]')) {
+    button.classList.toggle('active', button.dataset.rail === app.arrange.tool);
+  }
+  document.querySelector('#focus-split').classList.toggle('on', Boolean(app.arrange.focusIds));
+  document.querySelector('#focus-btn').classList.toggle('active', Boolean(app.arrange.focusIds));
+  const focusLabel = document.querySelector('#focus-label');
+  focusLabel.classList.toggle('hidden', !app.arrange.focusIds);
+  focusLabel.textContent = app.arrange.focusMode === 'ghost' ? 'GHOST' : 'HIDE';
 }

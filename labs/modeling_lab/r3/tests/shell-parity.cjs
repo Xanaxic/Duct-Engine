@@ -203,7 +203,7 @@ async function run() {
           const right = comparePixels(crop(a, [rightX, 0, a.width - rightX, a.height]),
             crop(b, [rightX, 0, b.width - rightX, b.height]));
           const hint = await r3.evaluate(() => document.querySelector('#status-hints').textContent);
-          const expected = 'Ready · B Block · H Hollow · O Opening · F frame selection · RMB fly';
+          const expected = 'Ready · Q select · W move · E rotate · R scale · B H O verbs · / focus · F frame';
           pixelPass = left.ratio <= 0.03 && right.ratio <= 0.03 && hint === expected;
           ratio = Math.max(left.ratio, right.ratio);
         }

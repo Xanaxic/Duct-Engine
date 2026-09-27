@@ -78,7 +78,7 @@ async function emptyViewportChecks(page) {
   assert.equal((await state(page)).status, 'Not in R3');
   await page.waitForTimeout(3100);
   assert.equal((await state(page)).status,
-    'Ready · B Block · H Hollow · O Opening · F frame selection · RMB fly');
+    'Ready · Q select · W move · E rotate · R scale · B H O verbs · / focus · F frame');
   const before = (await state(page)).camera.view;
   await page.keyboard.press('f');
   assert.deepEqual((await state(page)).camera.view, before);

@@ -1,13 +1,13 @@
 import { triangulateMesh } from '../triangulate.js';
 import { validateMesh } from '../validate.js';
-import { bounds } from '../mesh.js';
 import { icon } from '../icon-view.js';
 
-function transformRow(name, values, unit) {
+function transformRow(name, key, values, unit) {
   return `<div class="transform-row"><div class="ins-field-label">${name}
     <span class="unit-label">${unit}</span></div><div class="axis-fields">
-    ${values.map((value, axis) => `<div class="axis-field"><label>${'XYZ'[axis]}</label>
-      <input readonly value="${value.toFixed(2)}"></div>`).join('')}</div></div>`;
+    ${values.map((value, axis) => `<div class="axis-field"><label data-inspector-axis="${axis}"
+      data-inspector-field="${key}">${'XYZ'[axis]}</label><input data-transform="${key}"
+      data-axis="${axis}" value="${value.toFixed(2)}"></div>`).join('')}</div></div>`;
 }
 
 export function renderInspector(app) {
@@ -21,14 +21,14 @@ export function renderInspector(app) {
   const faceObject = face && selected.find(object => object.id === face.objectId);
   const materials = faceObject ? [faceObject.mesh.faces[face.faceIndex].material]
     : [...new Set(selected.flatMap(object => object.mesh.faces.map(surface => surface.material)))];
-  const first = selected[0];
-  const center = bounds(first.mesh).map(([low, high]) => (low + high) / 2);
+  const first = selected.find(object => object.id === app.scene.primaryId) || selected[0];
   host.innerHTML = `<div class="object-head"><div class="object-glyph">${icon('block')}</div>
     <div><div class="object-name">${selected.length === 1 ? first.name : `${selected.length} objects`}</div>
     <div class="object-meta">EDITABLE MESH</div></div></div>
     <section class="ins-section"><div class="section-title">${icon('chevron')}Transform</div>
-      ${transformRow('Position', center, 'm')}${transformRow('Rotation', [0, 0, 0], '°')}
-      ${transformRow('Scale', [1, 1, 1], '')}</section>
+      ${transformRow('Position', 'position', first.transform.position, 'm')}
+      ${transformRow('Rotation', 'rotation', first.transform.rotation, '°')}
+      ${transformRow('Scale', 'scale', first.transform.scale, '')}</section>
     <section class="ins-section"><div class="section-title">${icon('chevron')}Surface</div>
       <div class="material-card"><div class="mat-thumb">${icon('materials-shaded')}</div>
       <div><div class="mat-name">${materials.join(', ')}</div><div class="mat-sub">Material</div></div></div></section>

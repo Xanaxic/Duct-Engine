@@ -46,8 +46,10 @@ export default {
     const end = [ctx.start[0] + params.width, ctx.start[1] + params.depth, ctx.start[2]];
     const min = [Math.min(ctx.start[0], end[0]), Math.min(ctx.start[1], end[1]), ctx.start[2]];
     const size = [Math.abs(params.width), Math.abs(params.depth)];
+    const position = [min[0] + size[0] / 2, min[1] + size[1] / 2, 0];
     scene.objects.push({ id, name: `Block_${String(number).padStart(2, '0')}`,
-      mesh: blockMesh(min, size[0], size[1], params.height) });
+      mesh: blockMesh(min.map((value, axis) => value - position[axis]), size[0], size[1], params.height),
+      transform: { position, rotation: [0, 0, 0], scale: [1, 1, 1] } });
     scene.selectedObjectIds = [id];
     scene.selectedFaces = [];
     scene.primaryId = id;

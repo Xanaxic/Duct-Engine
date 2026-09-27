@@ -107,11 +107,27 @@ async function run() {
     const bounds = await page.locator('#viewport').boundingBox();
     const centerX = bounds.x + bounds.width / 2, centerY = bounds.y + bounds.height / 2;
     await page.mouse.move(centerX, centerY);
+    await page.keyboard.down('Shift');
     await page.mouse.down({ button: 'middle' });
     await page.mouse.move(centerX + 200, centerY, { steps: 10 });
     await page.mouse.up({ button: 'middle' });
+    await page.keyboard.up('Shift');
     await verifyOpening(page);
-    console.log('PASS Opening outline follows 200 px middle-mouse pan within 1 px');
+    console.log('PASS Opening outline follows 200 px Shift+middle-mouse pan within 1 px');
+
+    // D82: plain middle drag orbits around the view target, keeping the camera-to-target distance.
+    const before = (await page.evaluate(() => window.__r3Read())).camera;
+    await page.mouse.move(centerX, centerY);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(centerX + 160, centerY - 60, { steps: 10 });
+    await page.mouse.up({ button: 'middle' });
+    const after = (await page.evaluate(() => window.__r3Read())).camera;
+    const dist = c => Math.hypot(...c.position.map((v, i) => v - c.target[i]));
+    if (Math.abs(dist(before) - dist(after)) > 1e-4) throw new Error('Middle drag changed orbit radius');
+    if (before.target.some((v, i) => Math.abs(v - after.target[i]) > 1e-6)) throw new Error('Middle drag moved the target');
+    if (Math.hypot(...before.position.map((v, i) => v - after.position[i])) < 0.1) throw new Error('Middle drag did not orbit');
+    await verifyOpening(page);
+    console.log('PASS Middle drag orbits around the target and the outline follows within 1 px');
     console.log('Overlay follow passed');
   } finally { await page.close(); await browser.close(); }
 }

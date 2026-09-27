@@ -1,5 +1,6 @@
 import { hollowHandle } from './hollow-handle.js';
 import { openingOutline } from './verbs/opening.js';
+import { toWorld } from './transform.js';
 
 function mark(kind, world, text = '') { return { kind, world, screen: [], text }; }
 
@@ -34,7 +35,8 @@ export function renderOverlay(app) {
     }
   }
   if (ctx?.def.id === 'opening' && ctx.candidate && ctx.phase !== 'hover') {
-    const corners = openingOutline(ctx);
+    const target = ctx.before.objects.find(object => object.id === ctx.target.objectId);
+    const corners = openingOutline(ctx).map(point => toWorld(target, point));
     if (corners.length === 4) {
       marks.push(mark('opening-outline', corners));
       const top = corners[2].map((coordinate, axis) => (coordinate + corners[3][axis]) / 2);
