@@ -19,6 +19,8 @@ export function renderOverlay(app) {
   const host = document.querySelector('#view-overlay');
   const ctx = app.verb.active;
   const marks = [];
+  const transform = app.input.active.transformFeedback?.();
+  if (transform) marks.push(mark('transform-label', [transform.world], transform.text));
   app.view.canvas.style.cursor = ctx?.def.id === 'block' ? 'crosshair' : 'default';
   if (ctx?.def.id === 'block') {
     if (ctx.phase === 'ready' && ctx.cursor) marks.push(mark('snap-crosshair', [ctx.cursor], '+'));
@@ -61,7 +63,8 @@ export function renderOverlay(app) {
         `${app.view.host.clientWidth} ${app.view.host.clientHeight}" preserveAspectRatio="none">` +
         '<polygon></polygon></svg>';
     }
-    const className = entry.kind === 'opening-label' ? 'dimension-label opening-dimension' :
+    const className = entry.kind === 'transform-label' ? 'dimension-label transform-dimension' :
+      entry.kind === 'opening-label' ? 'dimension-label opening-dimension' :
       entry.kind === 'hollow-label' ? 'dimension-label hollow-handle-label' : entry.kind;
     return `<span class="${className}" data-overlay-index="${index}">${entry.text}</span>`;
   }).join('');

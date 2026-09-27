@@ -166,6 +166,7 @@ export function editComponents(app, dissolve = false) {
 
 export function createDeleteMenu(app, pointer) {
   document.querySelector('.component-delete-menu')?.remove();
+  if (!app.input.active.selectionCount()) { app.setStatus('Delete · nothing selected'); return null; }
   const mode = app.scene.componentSelection.mode;
   const label = { vertex: 'Vertices', edge: 'Edges', face: 'Faces' }[mode];
   const menu = document.createElement('div');

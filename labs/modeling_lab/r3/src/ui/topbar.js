@@ -6,7 +6,9 @@ export function renderTopbar(app) {
   for (const button of document.querySelectorAll('[data-component]')) {
     button.disabled = !domain;
     button.classList.toggle('selected', button.dataset.component === domain);
-    button.title = domain ? `${button.dataset.component} selection` : 'Not in R3';
+    const name = button.dataset.component;
+    button.title = domain ? `${name[0].toUpperCase() + name.slice(1)} (${{ vertex: 1, edge: 2, face: 3 }[name]})` : 'Not in R3';
+    button.setAttribute('aria-pressed', String(name === domain));
   }
   document.querySelector('#components').classList.toggle('hidden', !domain);
   const snap = document.querySelector('#snap-btn');

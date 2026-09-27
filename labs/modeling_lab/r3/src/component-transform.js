@@ -50,13 +50,54 @@ export class ComponentTransform {
     const center = centerOf(points);
     const rect = this.app.view.canvas.getBoundingClientRect();
     const projected = this.app.view.project(center);
-    this.active = { kind, before: clone(this.app.scene), start: pointer,
+    const plane = handle?.kind === 'plane';
+    this.active = { kind, before: clone(this.app.scene), base: clone(this.app.scene), start: pointer,
       center, screen: { x: rect.left + projected.x, y: rect.top + projected.y },
-      axis: handle?.axis?.length === 1 ? handle.axis : null,
-      axisMode: handle?.axis?.length === 1 ? 'world' : null,
-      exclude: false, typed: '', handle };
+      axis: plane ? [...'xyz'].find(axis => !handle.axis.includes(axis)) : handle?.axis?.length === 1 ? handle.axis : null,
+      axisMode: handle ? this.app.arrange.space : null,
+      exclude: plane, typed: '', handle };
+    this.app.hover = null;
     this.app.setStatus(`${label[kind]} · move mouse or type · Enter/click confirm · Esc cancel`);
+    this.app.refresh();
     return true;
+  }
+
+  pauseNavigation() { if (this.active) this.active.navigating = true; }
+
+  resumeNavigation(pointer) {
+    const modal = this.active;
+    if (!modal?.navigating) return;
+    modal.navigating = false;
+    if (modal.typed) return;
+    modal.base = clone(this.app.scene);
+    modal.start = pointer;
+    modal.last = pointer;
+    modal.center = centerOf(selectedPoints(this.app.scene));
+    const rect = this.app.view.canvas.getBoundingClientRect();
+    const projected = this.app.view.project(modal.center);
+    modal.screen = { x: rect.left + projected.x, y: rect.top + projected.y };
+  }
+
+  pointerDelta(pointer, axis) {
+    const modal = this.active;
+    const view = this.app.view;
+    const normal = new THREE.Vector3();
+    view.camera.getWorldDirection(normal);
+    if (axis) {
+      if (modal.exclude) normal.copy(axis);
+      else normal.addScaledVector(axis, -normal.dot(axis));
+    }
+    if (normal.lengthSq() < 1e-8) return new THREE.Vector3();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal.normalize(), new THREE.Vector3(...modal.center));
+    const rect = view.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    const intersect = point => {
+      ray.setFromCamera(new THREE.Vector2((point.x - rect.left) / rect.width * 2 - 1,
+        -(point.y - rect.top) / rect.height * 2 + 1), view.camera);
+      return ray.ray.intersectPlane(plane, new THREE.Vector3());
+    };
+    const from = intersect(modal.start), to = intersect(pointer);
+    return from && to ? to.sub(from) : new THREE.Vector3();
   }
 
   axis(event) {
@@ -87,21 +128,21 @@ export class ComponentTransform {
 
   update(pointer) {
     const modal = this.active;
-    if (!modal) return false;
+    if (!modal || modal.navigating) return false;
     modal.last = pointer;
     const view = this.app.view;
     const camera = view.camera;
-    const dx = pointer.x - modal.start.x, dy = pointer.y - modal.start.y;
-    const distance = camera.position.distanceTo(new THREE.Vector3(...modal.center));
-    const units = 2 * distance * Math.tan(radians(camera.fov) / 2) / view.canvas.clientHeight;
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    const dx = pointer.x - modal.start.x;
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
     const typed = modal.typed && Number.isFinite(Number(modal.typed)) ? Number(modal.typed) : null;
     const snap = this.app.snap !== Boolean(pointer.ctrlKey);
     const axis = modal.axis && axisVector(modal.axis, modal.axisMode === 'local', modal.before);
-    let delta = right.multiplyScalar(dx * units).addScaledVector(up, -dy * units);
+    let delta = this.pointerDelta(pointer, axis);
     if (axis) {
-      if (modal.exclude) delta.addScaledVector(axis, -delta.dot(axis));
+      if (modal.exclude) {
+        delta.addScaledVector(axis, -delta.dot(axis));
+        if (typed !== null && delta.length()) delta.normalize().multiplyScalar(typed);
+      }
       else delta = axis.clone().multiplyScalar(typed === null ? delta.dot(axis) : typed);
     } else if (typed !== null) delta = delta.length() ? delta.normalize().multiplyScalar(typed) :
       up.clone().multiplyScalar(typed);
@@ -116,16 +157,18 @@ export class ComponentTransform {
     }
     const startAngle = Math.atan2(modal.start.y - modal.screen.y, modal.start.x - modal.screen.x);
     const endAngle = Math.atan2(pointer.y - modal.screen.y, pointer.x - modal.screen.x);
-    let angle = typed === null ? (endAngle - startAngle) * 180 / Math.PI : typed;
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+    const direction = axis && axis.dot(facing) < 0 ? -1 : 1;
+    let angle = typed === null ? (startAngle - endAngle) * 180 / Math.PI * direction : typed;
     if (modal.kind === 'rotate' && snap && typed === null) angle = Math.round(angle / 15) * 15;
     const rotateAxis = axis?.clone() || new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
     const turn = new THREE.Quaternion().setFromAxisAngle(rotateAxis.normalize(), radians(angle));
-    const startRadius = Math.hypot(modal.start.x - modal.screen.x, modal.start.y - modal.screen.y) || 1;
-    let factor = typed === null ? Math.hypot(pointer.x - modal.screen.x, pointer.y - modal.screen.y) /
-      startRadius : typed;
+    const startRadius = Math.hypot(modal.start.x - modal.screen.x, modal.start.y - modal.screen.y);
+    let factor = typed === null ? startRadius < 20 || modal.handle?.axis === 'uniform' ? 1 + dx / 80 :
+      Math.hypot(pointer.x - modal.screen.x, pointer.y - modal.screen.y) / startRadius : typed;
     factor = Math.max(0.01, snap && typed === null ? Math.round(factor * 10) / 10 : factor);
-    const scene = clone(modal.before);
-    for (const { object, indices } of vertexGroups(modal.before)) {
+    const scene = clone(modal.base);
+    for (const { object, indices } of vertexGroups(modal.base)) {
       const result = scene.objects.find(item => item.id === object.id);
       for (const index of indices) {
         const world = new THREE.Vector3(...toWorld(object, object.mesh.vertices[index]));
@@ -144,7 +187,14 @@ export class ComponentTransform {
       }
     }
     this.app.scene = scene;
+    const constraint = modal.axis ? `${modal.exclude ? 'Exclude ' : ''}${modal.axis.toUpperCase()} ${modal.axisMode}` : 'Free';
+    const value = modal.kind === 'move' ? `${delta.toArray().map(v => v.toFixed(2)).join(', ')} m` :
+      modal.kind === 'rotate' ? `${angle.toFixed(1)}°` : `${factor.toFixed(2)}×`;
+    const input = modal.typed ? `${modal.typed} ${modal.kind === 'move' ? 'm' : modal.kind === 'rotate' ? '°' : '×'}` : value;
+    modal.feedback = `${label[modal.kind]} · ${constraint} · ${input}`;
+    this.app.setStatus(`${modal.feedback} · Enter/click confirm · Esc cancel`);
     this.app.redrawScene();
+    this.app.renderOverlay();
     return true;
   }
 

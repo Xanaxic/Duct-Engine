@@ -16,12 +16,15 @@ export function installInput(app) {
     get active() { return handlers[app.level]; },
     otherLevel: () => app.level === 'object' ? 'modeling' : 'object',
     setLevel(level, force = false) {
-      if (app.verb.active || app.level === level) return false;
+      if (app.verb.active || !force && router.active.modalActive?.() || app.level === level) return false;
       if (!force && level === 'modeling' && !app.scene.objectSelection.ids.some(id =>
         app.scene.objects.some(object => object.id === id && object.mesh))) {
         app.setStatus('Modeling · select a mesh first'); return false;
       }
       app.freezeLastOperation();
+      router.active.leave?.();
+      app.hover = null;
+      document.querySelector('.component-delete-menu')?.remove();
       app.level = level;
       app.setStatus(handlers[level].idleStatus || (level === 'object' ? 'Object mode' : 'Modeling · Face selection'));
       app.refresh();
@@ -72,7 +75,7 @@ export function installInput(app) {
   canvas.addEventListener('mousedown', event => {
     event.preventDefault();
     canvas.focus({ preventScroll: true });
-    if (global.pointerDown(event)) { followAnchor = null; return; }
+    if (global.pointerDown(event)) { followAnchor = null; router.active.navigationStart?.(); return; }
     if (event.button !== 0) return;
     if (app.verb.active) {
       if (app.verb.canConfirm()) { confirmedOnDown = app.verb.confirm(); }
@@ -93,7 +96,7 @@ export function installInput(app) {
       event.target.closest('.hollow-handle')?.classList.add('dragging');
       return;
     }
-    if (event.target.closest('[data-material]')) global.pointerDown(event);
+    if (!router.active.modalActive?.() && event.target.closest('[data-material]')) global.pointerDown(event);
   });
 
   window.addEventListener('mousemove', event => {
@@ -125,8 +128,8 @@ export function installInput(app) {
         snap: app.snap !== event.ctrlKey, grid: app.snapSize });
       return;
     }
-    if (router.active.pointerMove(event)) return;
-    if (router.active.hover(event)) return;
+    if (!app.verb.active && router.active.pointerMove(event)) return;
+    if (!app.verb.active && router.active.hover(event)) return;
     followContext = null;
     followAnchor = null;
     if (app.verb.active) {
@@ -144,7 +147,7 @@ export function installInput(app) {
   });
 
   window.addEventListener('mouseup', event => {
-    if (global.pointerUp(event)) return;
+    if (global.pointerUp(event)) { router.active.navigationEnd?.(event); return; }
     if (event.button !== 0) return;
     if (handleDrag) {
       app.verb.editLast('thickness', app.completedHollow.params.thickness, false, true);
@@ -162,7 +165,12 @@ export function installInput(app) {
   });
 
   canvas.addEventListener('contextmenu', event => event.preventDefault());
-  canvas.addEventListener('wheel', event => { followAnchor = null; global.wheel(event); }, { passive: false });
+  canvas.addEventListener('wheel', event => {
+    followAnchor = null;
+    router.active.navigationStart?.();
+    global.wheel(event);
+    if (!global.flying()) router.active.navigationEnd?.(event);
+  }, { passive: false });
 
   function frame(now) { global.frame(now); app.updateOverlay(); requestAnimationFrame(frame); }
   requestAnimationFrame(frame);
@@ -202,16 +210,25 @@ export function installInput(app) {
       return;
     }
     if (event.target.matches('input')) return;
-    if (global.flying()) { event.preventDefault(); global.keyDown(event); return; }
+    if (global.flying()) {
+      event.preventDefault();
+      if (event.key === 'Escape') {
+        if (app.verb.active) app.verb.key(event);
+        else if (router.active.modalActive?.()) router.active.keyDown(event);
+      } else global.keyDown(event);
+      return;
+    }
     if (app.verb.active) { event.preventDefault(); app.verb.key(event); return; }
     if (router.active.modalActive?.()) { event.preventDefault(); router.active.keyDown(event); return; }
+    if (router.active.menuActive?.()) { event.preventDefault(); router.active.keyDown(event); return; }
     if (global.keyDown(event) || router.active.keyDown(event)) { event.preventDefault(); return; }
   });
   document.addEventListener('keyup', event => global.keyUp(event));
-  window.addEventListener('blur', () => global.stop());
+  window.addEventListener('blur', () => { global.stop(); router.active.cancelInteraction?.(); });
 
   document.addEventListener('mouseup', event => {
     if (event.button !== 0) return;
+    if (router.active.modalActive?.()) return;
     const verb = event.target.closest('[data-verb]');
     if (verb) {
       if (verb.getAttribute('aria-disabled') === 'true' || verb.dataset.unavailable === 'true') {
@@ -229,6 +246,8 @@ export function installInput(app) {
   });
 
   document.addEventListener('click', event => {
+    if (router.active.modalActive?.()) return;
+    if (router.active.menuActive?.()) { router.active.click(event); return; }
     if (event.target.closest('[data-verb]')) return;
     const unavailable = event.target.closest('[aria-disabled="true"], [data-unavailable="true"]');
     if (unavailable?.title) { app.flashStatus(unavailable.title); return; }

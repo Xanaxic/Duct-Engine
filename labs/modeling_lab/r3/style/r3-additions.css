@@ -33,3 +33,4 @@
 .component-delete-menu .popover-body{display:grid;gap:4px}
 .component-delete-menu button{height:27px;border:1px solid #43494e;background:#30353a;color:#c8d0d5;text-align:left;padding:0 10px}
 .component-delete-menu button:hover{background:#383c40;color:#ddd}
+#view-overlay .transform-dimension{margin-top:-28px}

@@ -3,6 +3,7 @@ import { triangulateFace } from './triangulate.js';
 import { faceNormal } from './mesh.js';
 import { worldMesh } from './transform.js';
 import { groundPoint, pickFace, wallPoint } from './pick.js';
+import { edges } from './selection.js';
 
 const palette = {
   'Blockout Grey': ['#999fa3', '#a2a8ac'],
@@ -220,17 +221,12 @@ export class Viewport {
           selectedFill.renderOrder = 2;
           selectedFill.userData.role = 'component-selection';
           this.content.add(selectedFill);
-          if (object.id === component.activeObjectId && faceIndex ===
-              component.byObject[object.id]?.faces.at(-1)) {
-            const activeOutline = faceEdges(mesh, face, 0xffb060);
-            activeOutline.userData.role = 'component-selection';
-            this.content.add(activeOutline);
-          }
         }
         if (faceHovered && options.selection?.componentSelection && !ghost) {
           const highlight = new THREE.Mesh(faceGeometry(mesh, face),
             new THREE.MeshBasicMaterial({ color: options.hover.invalid ? 0xe1645c : 0xf2c94c,
-              transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
+              transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide,
+              polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
           highlight.renderOrder = 2;
           highlight.userData.role = 'face-hover';
           this.content.add(highlight);
@@ -243,7 +239,9 @@ export class Viewport {
             drawnEdges.add(key);
             const edgeColor = selected ?
               object.id === sceneData.objectSelection.primaryId ? 0xf58020 : 0xb8661f :
-              hovered ? options.hover.invalid ? 0xe1645c : 0xf3bf73 : 0xf58020;
+              hovered ? options.hover.invalid ? 0xe1645c : 0xf3bf73 :
+              object.id === component?.activeObjectId && faceIndex === component.byObject[object.id]?.faces.at(-1)
+                ? 0xffb060 : 0xf58020;
             this.content.add(visibleEdge(mesh, a, b, edgeColor));
           }
         }
@@ -257,20 +255,34 @@ export class Viewport {
         }
       });
       const selection = options.selection?.componentSelection;
+      if (!ghost && selection) {
+        for (const key of edges(mesh)) {
+          const [a, b] = key.split(':').map(Number);
+          const line = componentEdge(mesh, a, b, 0x1d262a, 1, this.camera, this.canvas.clientHeight);
+          line.userData.role = 'component-topology';
+          this.content.add(line);
+        }
+      }
       if (!ghost && selection?.mode === 'vertex') {
         const chosen = selection.byObject[object.id]?.vertices || [];
         const hovered = options.hover?.kind === 'vertex' && options.hover.objectId === object.id;
-        const indices = new Set([...chosen, ...(hovered ? [options.hover.index] : [])]);
+        const indices = mesh.vertices.keys();
         for (const index of indices) {
           const point = mesh.vertices[index];
           if (!point) continue;
           const active = object.id === selection.activeObjectId && index === chosen.at(-1);
-          const color = hovered && options.hover.index === index ? 0xf3bf73 : active ? 0xffb060 : 0xf58020;
+          const isHover = hovered && options.hover.index === index;
+          const selected = chosen.includes(index);
+          const color = isHover ? 0xf2c94c : active ? 0xffb060 : selected ? 0xf58020 : 0x1d262a;
           const dot = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...point)]),
-            new THREE.PointsMaterial({ color, size: hovered && options.hover.index === index ? 8 : 6,
+            new THREE.PointsMaterial({ color, size: isHover ? 8 : 6,
               sizeAttenuation: false, depthTest: true, depthWrite: false }));
+          dot.material.onBeforeCompile = shader => {
+            shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+              '#include <project_vertex>\n gl_Position.z -= 0.00001 * gl_Position.w;');
+          };
           dot.renderOrder = 4;
-          dot.userData.role = hovered && options.hover.index === index ? 'component-hover' : 'component-selection';
+          dot.userData.role = isHover ? 'component-hover' : selected ? 'component-selection' : 'component-topology';
           this.content.add(dot);
         }
       }
@@ -282,7 +294,7 @@ export class Viewport {
           const [a, b] = key.split(':').map(Number);
           if (!mesh.vertices[a] || !mesh.vertices[b]) continue;
           const active = object.id === selection.activeObjectId && key === chosen.at(-1);
-          const color = hovered && options.hover.key === key ? 0xf3bf73 : active ? 0xffb060 : 0xf58020;
+          const color = hovered && options.hover.key === key ? 0xf2c94c : active ? 0xffb060 : 0xf58020;
           const line = componentEdge(mesh, a, b, color, hovered && options.hover.key === key ? 3 : 2,
             this.camera, this.canvas.clientHeight);
           line.userData.role = hovered && options.hover.key === key ? 'component-hover' : 'component-selection';

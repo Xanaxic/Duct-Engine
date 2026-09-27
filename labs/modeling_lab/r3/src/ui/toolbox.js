@@ -22,11 +22,11 @@ export function renderToolbox(app) {
     <section class="tool-group"><div class="group-label">${icon('chevron')}<span>${name}</span></div>
       <div class="tool-grid">${entries.map(([label, id, verb, key]) => {
         const action = app.input.active.toolbox === 'modeling' && modelingActions.has(id);
-        const reason = verb ? app.verbReason(verb) : action ? '' : 'Not in R3';
+        const reason = verb ? app.verbReason(verb) : action ? app.input.active.actionReason?.(id) || '' : 'Not in R3';
         const disabled = Boolean(reason);
         const dimmed = disabled && ['hollow', 'clip', 'opening'].includes(id);
         const active = app.verb.active?.def.id === id;
-        const title = reason || `${label} (${key})`;
+        const title = reason || (key ? `${label} (${key})` : label);
         return `<button class="tool ${active ? 'active' : ''}" data-tool="${id}"
           ${verb ? `data-verb="${verb}"` : ''} ${action ? `data-modeling-action="${id}"` : ''}
           ${dimmed ? 'aria-disabled="true"' : ''} ${disabled && !dimmed ? 'data-unavailable="true"' : ''}

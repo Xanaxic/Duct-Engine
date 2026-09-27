@@ -86,7 +86,7 @@ export class Gizmo {
     this.center = box.map(([low, high]) => (low + high) / 2);
     this.group.position.set(...this.center);
     const primary = scene.objects.find(object => object.id ===
-      (points ? scene.componentSelection.activeObjectId : scene.objectSelection.primaryId));
+      (points ? scene.componentSelection.activeObjectId || scene.objectSelection.primaryId : scene.objectSelection.primaryId));
     const rotation = space === 'local' && primary ? primary.transform.rotation : [0, 0, 0];
     this.group.rotation.set(...rotation.map(value => value * Math.PI / 180), 'XYZ');
     if (tool === 'move' || tool === 'scale') {

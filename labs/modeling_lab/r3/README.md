@@ -25,6 +25,7 @@ node tests/overlay-follow.cjs
 node tests/arrange.cjs
 node tests/isolation.cjs
 node tests/components.cjs
+node tests/usability.cjs
 ```
 
 The browser check starts its own server, uses mouse and keyboard input, and writes screenshots to `test-output/`.
@@ -87,3 +88,15 @@ This is a lab prototype; it does not integrate with the editor or engine. See `I
 7. 选顶面按 `X`，选 Faces，检查开口；撤销后选顶边按 `X`、Dissolve Edges，检查不共面时给出 skipped 提示。
 8. Object 下拖 Concrete 到单个面，检查只改悬停面；Modeling 下选多面后拖材质，检查只改所选面。
 9. 选中盒体按 `/`，在专注时用滚轮和中键导航，按 `Tab` 往返，按 `/` 退出后检查普通绕转中心恢复。
+
+## Modeling 可用性复查
+
+1. 建盒体后按 `Tab`、`2`：未选择时也应看到边；按 `1` 应看到顶点。悬停为黄色，选中为橙色。
+2. 点一条边，移开鼠标后点 Toolbox 的 Linked；选区应扩展到连通部分，不依赖鼠标留在模型上。
+3. 选一个面，按 `G Z 0.32`；在选区附近看到轴、数值和单位。点模式栏不能中途切换；`Esc` 恢复原形。
+4. 按 `W` 拖 XY 方块，观察移动只在 XY 平面；旋转物体后切 Local，检查箭头方向和实际位移一致。
+5. 点左侧 Scale，拖中心手柄一小段，模型应逐渐缩放；拖动中按 `Esc`，松鼠标后仍保持原状。
+6. 移动预览中用右键、中键或滚轮导航，结束导航后应保持预览；按住右键时 `Esc` 仍能取消。
+7. 按 `X` 打开删除菜单，点其他控件只关闭菜单；再点一次才操作该控件。
+
+`usability.cjs` 在 1920×1040 和 1366×768 用真实鼠标键盘检查这些路径，并保存视口截图。

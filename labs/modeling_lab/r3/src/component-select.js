@@ -65,6 +65,7 @@ export function switchComponentMode(app, mode) {
         face.verts.every(vertex => vertices.has(vertex)) ? [index] : []);
     }
     app.scene.componentSelection.mode = mode;
+    app.hover = null;
   });
 }
 

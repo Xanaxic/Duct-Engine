@@ -67,6 +67,7 @@ export function createObject(app) {
     if (event.key === 'Escape' && app.arrange.drag) {
       app.arrange.endDrag(true); cancelledDrag = true; return true;
     }
+    if (app.arrange.drag) return true;
     if (event.ctrlKey && name === 'd') { app.arrange.duplicate(); return true; }
     if (event.key === 'Delete' || !event.ctrlKey && name === 'x') {
       app.arrange.deleteSelected(); return true;
@@ -102,11 +103,17 @@ export function createObject(app) {
       .flatMap(object => worldMesh(object).vertices);
   }
 
+  function cancelInteraction() {
+    if (app.arrange.drag) app.arrange.endDrag(true);
+    down = null; marquee = false; cancelledDrag = false; box.classList.add('hidden');
+  }
+
   return { pointerDown, pointerMove, pointerUp, keyDown, hover: () => false,
     render: () => ({ objectSelection: app.scene.objectSelection }), click, framePoints,
     inspector: true, toolbox: 'object', componentMode: null, selectionNoun: 'Object',
     gizmoTool: () => app.arrange.tool,
     selectionCount: () => app.scene.objectSelection.ids.length,
     allowsVerb: def => ['block', 'hollow', 'opening'].includes(def.id),
-    materialTargets: hit => [hit] };
+    materialTargets: hit => [hit], modalActive: () => Boolean(app.arrange.drag),
+    cancelInteraction, leave: cancelInteraction };
 }
