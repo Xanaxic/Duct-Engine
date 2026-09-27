@@ -154,6 +154,7 @@ export class App {
     document.querySelector('#space-label').textContent = st.view.space === 'world' ? 'World' : 'Local';
     document.querySelector('#xray-btn').classList.toggle('on', st.view.xray);
     document.querySelector('#player-btn').classList.toggle('on', st.view.player);
+    document.querySelector('#wire-btn').classList.toggle('on', st.view.wire);
     document.querySelector('#focus-btn').classList.toggle('on', Boolean(st.view.isolate));
     document.querySelector('#dirty').classList.toggle('hidden', JSON.stringify(st.objects) === this.savedJson);
     const iso = st.view.isolate ? ` · <span class="edit">Isolated</span>` : '';
@@ -173,6 +174,8 @@ export class App {
       const s = this.pick.screen(d.at);
       if (s.front) parts.push(`<div class="dim" style="left:${s.x - rect.left}px;top:${s.y - rect.top}px;${d.hot ? 'border-color:#fff;color:#fff' : ''}">${d.text}${d.hot && t.typed[t.d.params[t.field]?.key] !== undefined ? '▍' : ''}</div>`);
     }
+    const pl = this.state.view.player && this.draw.playerLabel;
+    if (pl) { const s = this.pick.screen(pl.at); if (s.front) parts.push(`<div class="dim" style="left:${s.x - rect.left}px;top:${s.y - rect.top}px;border-color:#3d8fd6;color:#cfe6ff">${pl.text}</div>`); }
     const label = t?.d.label?.(t);
     const readout = this.readout || label || (t && t.d.params?.length && !t.d.dims ? paramReadout(t) : null);
     if (readout && this.mouse.inView) parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px">${readout}</div>`);

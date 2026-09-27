@@ -159,6 +159,18 @@ const { open } = require('./snap.cjs');
     const mats = await page.evaluate(() => window.__studio.state.objects[0].mesh.f.map(f => f.m));
     assert.ok(mats.includes('Brick'));
   });
+  await t('Every modebar / rail button changes something (no dead controls)', async () => {
+    const flags = () => page.evaluate(() => { const v = window.__studio.state.view; return JSON.stringify([v.snap, v.space, v.xray, v.wire, v.player]); });
+    for (const id of ['#snap-btn', '#space-btn', '#xray-btn', '#wire-btn', '#player-btn']) {
+      const f0 = await flags(); await page.locator(id).click(); assert.notEqual(await flags(), f0, id);
+      await page.locator(id).click();
+    }
+  });
+  await t('Player capsule draws a 1.80 m label', async () => {
+    await page.keyboard.press('p'); await frames(3);
+    assert.ok(await page.locator('.dim', { hasText: '1.80 m' }).count());
+    await page.keyboard.press('p');
+  });
   await t('No page errors', async () => { assert.deepEqual(s.errors, []); });
 
   for (const [r, n] of results) console.log(r, n);

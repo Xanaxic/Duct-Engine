@@ -26,7 +26,7 @@ Add `?empty` to the URL to start with an empty scene. Press `?` in the app for t
 |---|---|
 | Orbit / Pan / Zoom | Middle-drag / `Shift` + middle-drag / wheel. `Alt` + left-drag also orbits in Object mode |
 | Fly | Hold right mouse button, then `W A S D Q E` (`Shift` = faster, wheel = speed) |
-| Frame / Isolate / X-Ray | `F` / `/` / `Alt+Z` |
+| Frame / Isolate / X-Ray / Wire / Player | `F` / `/` / `Alt+Z` / `Shift+Z` / `P` (1.80 m capsule for scale) |
 | Object ↔ Edit | `Tab` |
 | Gizmo tools | `Q` select, `W` move, `E` rotate, `T` scale |
 | Free transform | `G` move, `R` rotate, `S` scale. Then `X Y Z` locks an axis (press twice for local), `Shift+X` locks a plane, and you can type a value. `Ctrl` toggles snapping. Click or `Enter` to confirm, `Esc` or right-click to cancel |
@@ -66,7 +66,7 @@ After an operation finishes, its panel stays open in the bottom-right corner of 
 
 ```powershell
 node tests/kernel.mjs    # 19 geometry checks (validity, closed shells, face counts)
-node tests/accept.cjs    # 21 end-to-end checks with real mouse + keyboard (server must be running)
+node tests/accept.cjs    # 23 end-to-end checks with real mouse + keyboard (server must be running)
 ```
 
 ## Known limits

@@ -23,6 +23,7 @@ export class Draw {
     const doc = this.app.previewState || state;
     r.clear(r.world); r.clear(r.lines); r.clear(r.overlay);
     this.solids = [];
+    this.playerLabel = null;
     const editing = new Set(editObjects(doc).map(o => o.id));
     const iso = state.view.isolate;
     const selected = [];
@@ -47,17 +48,41 @@ export class Draw {
           if (back) r.overlay.add(back);
         }
       } else {
-        // Subtle object edges so blockouts read as volumes.
-        const soft = r.segments(pairs, C.objEdge, 1, { opacity: 0.55 });
+        // Subtle object edges so blockouts read as volumes; Wireframe overlay makes them explicit.
+        const wire = state.view.wire;
+        const soft = r.segments(pairs, wire ? '#c9cdd1' : C.objEdge, wire ? 1.1 : 1, { opacity: wire ? 0.7 : 0.55 });
         if (soft) r.lines.add(soft);
         if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh);
       }
     }
     r.outline.selectedObjects = selected;
+    if (state.view.player) this.drawPlayer(doc);
     if (doc.level === 'edit') this.drawEditSelection(doc);
     this.drawPreview();
     this.drawHover(true);
     this.app.gizmo.sync();
+  }
+
+  // Player scale reference (D42): 1.80 m capsule, 0.60 m wide, standing next to the selection (or at the origin).
+  drawPlayer(doc) {
+    const { r } = this.app;
+    const sel = doc.objects.filter(o => doc.sel.includes(o.id));
+    let at = [0, 0, 0];
+    if (sel.length) {
+      const pts = sel.flatMap(worldVerts);
+      const lo = [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1]))];
+      at = [lo[0] - 0.7, lo[1] - 0.7, 0];
+    }
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.2, 6, 16),
+      new THREE.MeshStandardMaterial({ color: '#3d8fd6', roughness: 0.6, transparent: true, opacity: 0.85 }));
+    body.rotation.x = Math.PI / 2;
+    body.position.set(at[0], at[1], 0.9);
+    r.world.add(body);
+    const eye = [[at[0] - 0.35, at[1], 1.62], [at[0] + 0.35, at[1], 1.62]];
+    const top = [[at[0] - 0.45, at[1], 1.8], [at[0] + 0.45, at[1], 1.8]];
+    const lines = r.segments([eye, top, [[at[0], at[1], 0], [at[0], at[1], 1.8]]], '#9fd0ff', 1.2, { opacity: 0.9, order: 3 });
+    if (lines) r.overlay.add(lines);
+    this.playerLabel = { at: [at[0] + 0.5, at[1], 1.8], text: '1.80 m' };
   }
 
   drawEditSelection(doc) {

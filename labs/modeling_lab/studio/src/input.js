@@ -38,6 +38,7 @@ export function installInput(app) {
     if (code === 'KeyF' && !ctrl) { e.preventDefault(); frame(); return; }
     if (code === 'KeyZ' && alt) { e.preventDefault(); app.state.view.xray = !app.state.view.xray; app.changed(); toast(`X-Ray <span class="k">${app.state.view.xray ? 'on' : 'off'}</span>`); return; }
     if (code === 'KeyP' && !ctrl) { e.preventDefault(); app.state.view.player = !app.state.view.player; app.changed(); return; }
+    if (code === 'KeyZ' && shift && !ctrl) { e.preventDefault(); app.state.view.wire = !app.state.view.wire; app.changed(); return; }
     if (code === 'Home') { e.preventDefault(); frameAll(); return; }
     if (code === 'Escape') { e.preventDefault(); if (app.state.view.isolate) isolate(); return; }
     // Transform tools and free transforms (both levels)
@@ -489,6 +490,7 @@ export function installInput(app) {
     if (e.target.closest('#space-btn')) { app.state.view.space = app.state.view.space === 'world' ? 'local' : 'world'; app.changed(); return; }
     if (e.target.closest('#xray-btn')) { app.state.view.xray = !app.state.view.xray; app.changed(); return; }
     if (e.target.closest('#player-btn')) { app.state.view.player = !app.state.view.player; app.changed(); return; }
+    if (e.target.closest('#wire-btn')) { app.state.view.wire = !app.state.view.wire; app.changed(); return; }
     if (e.target.closest('#help-btn')) { helpOpen = !helpOpen; renderHelp(helpOpen); return; }
     const axis = e.target.closest('[data-axis]')?.dataset.axis;
     if (axis) { app.rig.viewAlong(axis); app.dirty.overlay = true; return; }
@@ -535,7 +537,10 @@ export function installInput(app) {
       edit: [{ label: 'Undo', icon: 'undo', key: 'Ctrl+Z', do: () => app.undo() }, { label: 'Redo', icon: 'redo', key: 'Ctrl+Y', do: () => app.redo() }, '-',
         { label: 'Duplicate', icon: 'copy', key: 'Ctrl+D', do: duplicate }],
       create: [{ label: 'Block', icon: 'block', key: 'B', do: () => tools.start('block') }, { label: 'Cylinder', icon: 'cylinder', do: () => tools.start('cylinder') }],
-      select: [{ label: 'All', icon: 'select', key: 'A', do: () => st.level === 'edit' ? selectAll() : null },
+      select: [{ label: 'All', icon: 'select', key: 'A', do: () => {
+        if (st.level === 'edit') return selectAll();
+        const before = clone(st), next = clone(st); next.sel = next.objects.filter(o => !o.hidden).map(o => o.id); app.commitSelection(before, next);
+      } },
         { label: 'Linked', icon: 'linked', key: 'Ctrl+L', do: linkedFromSelection }, { label: 'Grow', icon: 'grow', key: 'Ctrl +', do: () => growSel(false) }],
       mesh: [{ label: 'Extrude', icon: 'extrude', key: 'E', do: () => tools.start('extrude') }, { label: 'Inset', icon: 'inset', key: 'I', do: () => tools.start('inset') },
         { label: 'Bevel', icon: 'bevel', key: 'Ctrl+B', do: () => tools.start('bevel') }, { label: 'Loop Cut', icon: 'loopcut', key: 'Ctrl+R', do: () => tools.start('loopcut') }],
