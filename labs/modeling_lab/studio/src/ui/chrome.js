@@ -1,0 +1,124 @@
+// Tooltip, menus, toast, status bar, op panel, cursor readout, help overlay.
+import { icon } from '../icons.js';
+
+export function installTooltip() {
+  const tip = document.querySelector('#tooltip');
+  let timer = null, current = null;
+  const show = el => {
+    const [title, key, desc] = (el.dataset.tip || '').split('|');
+    tip.innerHTML = `<div class="t"><span>${title}</span>${key ? `<span class="kbd">${key}</span>` : ''}</div>${desc ? `<div class="d ${el.dataset.warn ? 'warn' : ''}">${desc}</div>` : ''}`;
+    const r = el.getBoundingClientRect();
+    tip.classList.add('on');
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = r.left + r.width / 2 - tw / 2, y = r.bottom + 6;
+    if (y + th > innerHeight - 4) y = r.top - th - 6;
+    if (r.left < 60 && r.height > 28) { x = r.right + 8; y = r.top + r.height / 2 - th / 2; }
+    tip.style.left = `${Math.max(4, Math.min(innerWidth - tw - 4, x))}px`;
+    tip.style.top = `${Math.max(4, y)}px`;
+  };
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest('[data-tip]');
+    if (el === current) return;
+    current = el;
+    clearTimeout(timer);
+    tip.classList.remove('on');
+    if (el) timer = setTimeout(() => show(el), tip.dataset.warm ? 80 : 420);
+  });
+  document.addEventListener('mousedown', () => { clearTimeout(timer); tip.classList.remove('on'); });
+  // Once one tooltip showed, neighbours show fast (like a real toolbar).
+  tip.addEventListener('transitionend', () => { tip.dataset.warm = tip.classList.contains('on') ? '1' : ''; });
+}
+
+// Popup menu. Opens with the first item under the cursor; never covers `avoid` (a screen rect).
+export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor' }) {
+  closeMenu();
+  const layer = document.querySelector('#menu-layer');
+  const el = document.createElement('div');
+  el.className = 'menu';
+  el.innerHTML = (title ? `<div class="title">${title}</div>` : '') + items.map((it, i) => it === '-' ? '<div class="rule"></div>'
+    : `<div class="item ${it.disabled ? 'disabled' : ''} ${i === 0 && align === 'cursor' ? 'hot' : ''}" data-i="${i}">${it.icon ? icon(it.icon, 'sm') : '<span style="width:13px"></span>'}<span>${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}</div>`).join('');
+  layer.appendChild(el);
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const first = el.querySelector('.item');
+  let left = x, top = y;
+  if (align === 'cursor' && first) { left = x - 26; top = y - first.offsetTop - first.offsetHeight / 2; }
+  if (avoid) {
+    const hitsAvoid = !(left + w < avoid.left || left > avoid.right || top + h < avoid.top || top > avoid.bottom);
+    if (hitsAvoid) {
+      // Place it beside the selection, on whichever side has room.
+      left = avoid.right + 14 + w < innerWidth ? avoid.right + 14 : avoid.left - w - 14;
+    }
+  }
+  el.style.left = `${Math.max(4, Math.min(innerWidth - w - 4, left))}px`;
+  el.style.top = `${Math.max(4, Math.min(innerHeight - h - 4, top))}px`;
+  const pick = i => { const it = items[i]; if (!it || it === '-' || it.disabled) return; closeMenu(); onPick(it); };
+  el.addEventListener('mousedown', e => { e.stopPropagation(); const item = e.target.closest('.item'); if (item) pick(Number(item.dataset.i)); });
+  el.addEventListener('mousemove', e => { const item = e.target.closest('.item'); el.querySelectorAll('.item').forEach(n => n.classList.toggle('hot', n === item)); });
+  const onKey = e => {
+    if (e.code === 'Escape') { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
+    const n = Number(e.key);
+    const real = items.map((it, i) => it !== '-' ? i : -1).filter(i => i >= 0);
+    if (n >= 1 && n <= real.length) { e.preventDefault(); e.stopPropagation(); pick(real[n - 1]); }
+    if (e.code === 'Enter') { const hot = el.querySelector('.item.hot'); if (hot) { e.preventDefault(); e.stopPropagation(); pick(Number(hot.dataset.i)); } }
+  };
+  const onDown = e => { if (!el.contains(e.target)) { closeMenu(); e.stopPropagation(); e.preventDefault(); } };
+  setTimeout(() => { window.addEventListener('keydown', onKey, true); window.addEventListener('mousedown', onDown, true); });
+  el._cleanup = () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onDown, true); };
+  return el;
+}
+
+export function closeMenu() {
+  for (const m of document.querySelectorAll('#menu-layer .menu')) { m._cleanup?.(); m.remove(); }
+}
+export const menuOpen = () => Boolean(document.querySelector('#menu-layer .menu'));
+
+let toastTimer = null;
+export function toast(html) {
+  const el = document.querySelector('#toast');
+  el.innerHTML = html;
+  el.classList.remove('hidden');
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 1600);
+}
+
+export function renderStatus(app) {
+  const el = document.querySelector('#status');
+  const hints = app.statusHints();
+  el.innerHTML = hints.map(h => typeof h === 'string'
+    ? `<span class="msg ${app.warnMsg ? 'warn' : ''}">${h}</span>`
+    : h.verb ? `<span class="verb">${h.verb}</span>` : `<span class="hint"><span class="kbd">${h.k}</span>${h.t}</span>`).join('');
+}
+
+export function renderOpPanel(app) {
+  const el = document.querySelector('#op-panel');
+  const L = app.tools.last;
+  const live = app.tools.t;
+  const src = live && live.d.params?.length ? { d: live.d, p: live.p, field: live.field, typed: live.typed, live: true } : L && app.history.at === L.at ? { d: L.d, p: L.p } : null;
+  if (!src) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const fields = src.d.params.filter(p => !p.hidden);
+  el.innerHTML = `<header>${icon(src.d.icon || 'transform', 'sm')}<span>${src.d.name}</span><span class="tag">${src.live ? 'LIVE' : 'ADJUST'}</span></header>
+    <div class="fields">${fields.map((p, i) => p.options
+      ? `<div class="f"><label>${p.label}</label><div class="toggle-row">${p.options.map(o => `<button data-opt="${p.key}:${o}" class="${src.p[p.key] === o ? 'on' : ''}">${o}</button>`).join('')}</div></div>`
+      : `<div class="f"><label>${p.label}</label><div class="num" ${src.live && src.field === i ? 'style="border-color:var(--accent)"' : ''}>
+          <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${fmt(src.p[p.key], p)}" ${src.live ? 'readonly' : ''} spellcheck="false"></div></div>`).join('')}</div>`;
+}
+
+const fmt = (v, p) => typeof v !== 'number' ? String(v ?? '') : p.int ? String(Math.round(v)) : `${v.toFixed(p.unit === 'm' ? 3 : 2)}`;
+
+export function renderHelp(show) {
+  let el = document.querySelector('.help');
+  if (!show) { el?.remove(); return; }
+  if (el) return;
+  el = document.createElement('div');
+  el.className = 'help';
+  const S = (title, rows) => `<div><h5>${title}</h5>${rows.map(([k, t]) => `<div class="line"><span>${t}</span><span class="kbd">${k}</span></div>`).join('')}</div>`;
+  el.innerHTML = `<h3>Keyboard</h3>
+    ${S('View', [['MMB drag', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel', 'Zoom'], ['RMB + WASD QE', 'Fly'], ['F', 'Frame selection'], ['/', 'Isolate'], ['Alt+Z', 'X-Ray']])}
+    ${S('Object', [['Tab', 'Edit mode'], ['B', 'Block'], ['H', 'Hollow'], ['O', 'Opening'], ['Q W E T', 'Select / Move / Rotate / Scale tool'], ['G R S', 'Free move / rotate / scale'], ['Ctrl+D', 'Duplicate'], ['X / Del', 'Delete']])}
+    ${S('Edit', [['1 2 3', 'Vertex / Edge / Face'], ['Alt+Click', 'Loop'], ['Ctrl+Alt+Click', 'Ring'], ['L', 'Linked under cursor'], ['Ctrl + / −', 'Grow / shrink'], ['A', 'Select all'], ['E', 'Extrude'], ['I', 'Inset'], ['Ctrl+B', 'Bevel'], ['Ctrl+R', 'Loop cut'], ['M', 'Merge'], ['X', 'Delete menu']])}
+    ${S('While transforming', [['X Y Z', 'Lock axis (twice = local)'], ['Shift+X', 'Lock plane'], ['0-9 . −', 'Type a value'], ['Ctrl', 'Toggle snap'], ['Click / Enter', 'Confirm'], ['Esc / RMB', 'Cancel']])}
+    ${S('Anywhere', [['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['?', 'This help']])}`;
+  document.querySelector('#viewport').appendChild(el);
+}

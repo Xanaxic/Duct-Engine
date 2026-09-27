@@ -1,0 +1,8 @@
+{
+  "name": "duct-modeling-studio",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node serve.cjs" },
+  "dependencies": { "three": "0.180.0" },
+  "devDependencies": { "playwright": "1.55.1" }
+}

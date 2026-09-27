@@ -1,0 +1,65 @@
+/* Duct Modeling Studio — base tokens. Colors are Duct's real editor tokens (engine/ui/ui_theme/ui_theme.cpp). */
+@font-face { font-family: Inter; src: url(../assets/fonts/Inter-Regular.ttf); font-weight: 400; }
+@font-face { font-family: Inter; src: url(../assets/fonts/Inter-Medium.ttf); font-weight: 500; }
+@font-face { font-family: Inter; src: url(../assets/fonts/Inter-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: 'JetBrains Mono'; src: url(../assets/fonts/JetBrainsMono-Regular.ttf); }
+
+:root {
+  --chrome: #121212;      /* SurfaceChrome */
+  --canvas: #141414;      /* SurfaceCanvas */
+  --panel: #1c1c1c;       /* between SurfaceToolbar and SurfacePanel */
+  --panel-2: #202020;     /* SurfacePanel */
+  --raised: #262626;      /* SurfaceRaised */
+  --raised-hi: #2e2e2e;
+  --hover: #343434;       /* SurfaceRaisedHover */
+  --inset: #171717;       /* SurfaceInset */
+  --field: #181818;       /* SurfaceSearch / fields */
+  --border: #2c2c2c;
+  --border-2: #383838;    /* Border */
+  --border-3: #505050;    /* BorderStrong */
+  --text: #d0d0d0;        /* TextPrimary */
+  --text-2: #a8a8a8;      /* TextSecondary */
+  --text-3: #787878;      /* TextDisabled */
+  --accent: #f58020;      /* Accent */
+  --accent-hi: #ff9a3d;
+  --accent-lo: #db640c;
+  --accent-soft: rgba(245, 128, 32, .14);
+  --selected: #33383f;    /* SurfaceSelected */
+  --x: #e35b52; --y: #7cc244; --z: #4e8fe6;
+  --ok: #73d28b; --warn: #f9c74f; --err: #f05b66;
+  --mono: 'JetBrains Mono', Consolas, monospace;
+  --sans: Inter, 'Segoe UI', sans-serif;
+  --r: 3px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .45);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--chrome); color: var(--text); font: 400 12px/1.35 var(--sans);
+  -webkit-font-smoothing: antialiased; user-select: none; cursor: default;
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+}
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: default; }
+input { user-select: text; }
+::selection { background: rgba(245, 128, 32, .35); }
+:focus { outline: none; }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+.icon { width: 16px; height: 16px; flex: none; display: block; }
+.icon.lg { width: 20px; height: 20px; }
+.icon.sm { width: 13px; height: 13px; }
+.mono { font-family: var(--mono); font-size: 11px; }
+.kbd {
+  font: 500 10px/1 var(--mono); color: var(--text-2); padding: 3px 5px 2px; border-radius: 3px;
+  background: #0e0e0e; border: 1px solid #2a2a2a; border-bottom-color: #1f1f1f; box-shadow: 0 1px 0 #2f2f2f;
+}
+.hidden { display: none !important; }
+
+/* Scrollbars that belong to a tool, not a web page. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3a3a3a; border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background-color: #4a4a4a; }

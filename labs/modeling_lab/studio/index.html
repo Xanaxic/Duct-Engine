@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duct Editor — Modeling</title>
+<link rel="stylesheet" href="style/base.css">
+<link rel="stylesheet" href="style/shell.css">
+<link rel="stylesheet" href="style/panels.css">
+<link rel="stylesheet" href="style/viewport.css">
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <header class="titlebar">
+    <div class="brand"><img src="assets/logo.png" alt="Duct Editor" height="15"></div>
+    <nav class="menus">
+      <button data-menu="file">File</button><button data-menu="edit">Edit</button><button data-menu="create">Create</button>
+      <button data-menu="select">Select</button><button data-menu="mesh">Mesh</button><button data-menu="view">View</button>
+      <button data-menu="help">Help</button>
+    </nav>
+    <div class="doc"><span class="doc-name">Blockout_Level</span><span class="doc-dirty hidden" id="dirty"></span><span class="doc-kind">.ductscene</span></div>
+    <div class="window-controls"><span data-icon="min"></span><span data-icon="max"></span><span data-icon="close"></span></div>
+  </header>
+
+  <div class="modebar">
+    <div class="seg level" id="level-seg">
+      <button data-level="object" class="on" data-tip="Object mode|Tab|Arrange whole objects"><span data-icon="object"></span>Object</button>
+      <button data-level="edit" data-tip="Edit mode|Tab|Edit vertices, edges and faces"><span data-icon="geometry"></span>Edit</button>
+    </div>
+    <div class="seg comp" id="comp-seg">
+      <button data-comp="vert" data-tip="Vertex|1"><span data-icon="vertex"></span></button>
+      <button data-comp="edge" data-tip="Edge|2"><span data-icon="edge"></span></button>
+      <button data-comp="face" class="on" data-tip="Face|3"><span data-icon="face"></span></button>
+    </div>
+    <span class="sep"></span>
+    <button class="chip" id="space-btn" data-tip="Transform space|;|World or local axes"><span data-icon="world"></span><span id="space-label">World</span></button>
+    <div class="chip snap" id="snap-chip">
+      <button id="snap-btn" class="on" data-tip="Snap|Hold Ctrl to invert"><span data-icon="snap"></span></button>
+      <button id="grid-btn" data-tip="Grid size"><span id="grid-label">16 cm</span><span data-icon="chevron" class="sm"></span></button>
+    </div>
+    <span class="grow"></span>
+    <button class="chip toggle" id="xray-btn" data-tip="X-Ray|Alt+Z|See and select through geometry"><span data-icon="xray"></span></button>
+    <button class="chip toggle" id="wire-btn" data-tip="Wireframe overlay|Shift+Z"><span data-icon="wire"></span></button>
+    <button class="chip toggle" id="player-btn" data-tip="Player scale|P|Show a 1.8 m player capsule"><span data-icon="entity"></span></button>
+    <button class="chip" id="help-btn" data-tip="Keyboard shortcuts|?"><span data-icon="keyboard"></span></button>
+  </div>
+
+  <main class="workspace">
+    <aside class="rail" id="rail">
+      <button data-tool="select" class="on" data-tip="Select|Q"><span data-icon="select" class="lg"></span></button>
+      <button data-tool="move" data-tip="Move|W|Drag the gizmo · G moves freely"><span data-icon="move" class="lg"></span></button>
+      <button data-tool="rotate" data-tip="Rotate|E|Drag the rings · R rotates freely"><span data-icon="rotate" class="lg"></span></button>
+      <button data-tool="scale" data-tip="Scale|T|Drag the handles · S scales freely"><span data-icon="scale" class="lg"></span></button>
+      <span class="rail-sep"></span>
+      <button id="frame-btn" data-tip="Frame selection|F"><span data-icon="frame" class="lg"></span></button>
+      <button id="focus-btn" data-tip="Isolate|/|Show only the selection"><span data-icon="focus" class="lg"></span></button>
+    </aside>
+
+    <aside class="toolbox" id="toolbox"></aside>
+
+    <section class="viewport" id="viewport">
+      <canvas id="gl"></canvas>
+      <div class="vp-overlay" id="overlay"></div>
+      <div class="vp-hud tl" id="hud-tl"></div>
+      <div class="vp-hud tr"><div class="axes" id="axes"></div></div>
+      <div class="vp-hud bl" id="hud-bl"></div>
+      <div class="marquee hidden" id="marquee"></div>
+      <div class="op-panel hidden" id="op-panel"></div>
+      <div class="toast hidden" id="toast"></div>
+    </section>
+
+    <aside class="side" id="side">
+      <section class="pane outliner">
+        <header><span>Outliner</span><span class="count" id="outliner-count"></span></header>
+        <div class="search"><span data-icon="search" class="sm"></span><input id="outliner-filter" placeholder="Filter" spellcheck="false"></div>
+        <div class="tree" id="outliner"></div>
+      </section>
+      <section class="pane inspector">
+        <header><span>Inspector</span></header>
+        <div class="inspect" id="inspector"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="dock" id="dock">
+    <div class="dock-tabs"><button class="on">Materials</button><span class="grow"></span><span class="dock-hint">Drag onto a face</span></div>
+    <div class="materials" id="materials"></div>
+  </footer>
+
+  <footer class="statusbar">
+    <div class="status" id="status"></div>
+    <span class="grow"></span>
+    <div class="stats" id="stats"></div>
+  </footer>
+</div>
+<div class="tooltip" id="tooltip"></div>
+<div class="menu-layer" id="menu-layer"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

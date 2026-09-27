@@ -1,0 +1,48 @@
+/* Viewport chrome: overlays drawn over the WebGL canvas. */
+.viewport { position: relative; min-width: 0; min-height: 0; background: #2b2d30; overflow: hidden; }
+.viewport canvas#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vp-overlay { position: absolute; inset: 0; pointer-events: none; }
+.vp-hud { position: absolute; pointer-events: none; }
+.vp-hud.tl { top: 8px; left: 10px; font-size: 11px; color: #b9bcbf; text-shadow: 0 1px 2px #000; display: flex; flex-direction: column; gap: 2px; }
+.vp-hud.tl .mode { font-weight: 600; letter-spacing: .04em; color: #e8e8e8; }
+.vp-hud.tl .mode .edit { color: var(--accent-hi); }
+.vp-hud.tl .sub { color: #8f9397; font-size: 10.5px; }
+.vp-hud.tr { top: 8px; right: 8px; }
+.vp-hud.bl { bottom: 8px; left: 10px; font: 10.5px var(--mono); color: #8f9397; text-shadow: 0 1px 2px #000; }
+.axes { width: 64px; height: 64px; }
+
+.marquee { position: absolute; border: 1px dashed rgba(255,255,255,.75); background: rgba(245,128,32,.07); pointer-events: none; }
+
+/* Floating readout next to the cursor while dragging / typing a value. */
+.readout { position: absolute; transform: translate(14px, 14px); padding: 3px 7px; border-radius: 3px; background: rgba(18,18,18,.92); border: 1px solid #3a3a3a;
+  font: 11px var(--mono); color: #eee; white-space: nowrap; box-shadow: 0 3px 10px #0008; }
+.readout .ax-x { color: var(--x); } .readout .ax-y { color: var(--y); } .readout .ax-z { color: var(--z); }
+.readout .typed { color: var(--accent-hi); }
+.dim { position: absolute; transform: translate(-50%, -50%); padding: 1px 5px; border-radius: 2px; background: rgba(15,15,15,.85); font: 10.5px var(--mono); color: #f0d6bf; border: 1px solid rgba(245,128,32,.45); white-space: nowrap; }
+.handle { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 0 1px #0009, 0 2px 6px #000a;
+  pointer-events: auto; cursor: grab; transition: transform .08s; }
+.handle:hover, .handle.drag { transform: scale(1.3); }
+.handle.drag { cursor: grabbing; }
+
+/* Operation panel: the "adjust last operation" card, bottom-left of the viewport (Blender redo panel). */
+.op-panel { position: absolute; right: 12px; bottom: 12px; width: 222px; background: rgba(28,28,28,.96); border: 1px solid #3a3a3a; border-radius: 5px; box-shadow: var(--shadow); }
+.op-panel header { height: 26px; display: flex; align-items: center; gap: 7px; padding: 0 8px; border-bottom: 1px solid #2c2c2c; font-weight: 600; font-size: 11.5px; color: #eee; }
+.op-panel header .icon { color: var(--accent-hi); }
+.op-panel header .tag { margin-left: auto; font: 500 9.5px var(--mono); color: var(--text-3); }
+.op-panel .fields { padding: 6px 8px 8px; display: grid; gap: 4px; }
+.op-panel .f { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; }
+.op-panel .f label { color: var(--text-2); font-size: 11px; }
+.op-panel .num input { text-align: left; }
+.op-panel .toggle-row { display: flex; gap: 3px; }
+.op-panel .toggle-row button { flex: 1; height: 20px; border-radius: 3px; background: var(--field); border: 1px solid #262626; color: var(--text-2); font-size: 10.5px; }
+.op-panel .toggle-row button.on { background: var(--accent-soft); border-color: rgba(245,128,32,.45); color: var(--accent-hi); }
+
+.toast { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 4px; background: rgba(20,20,20,.94); border: 1px solid #3a3a3a;
+  color: var(--text); font-size: 12px; box-shadow: var(--shadow); pointer-events: none; animation: pop .12s var(--ease); }
+.toast .k { color: var(--accent-hi); font-weight: 600; }
+.help { position: absolute; inset: 40px 60px; background: rgba(22,22,22,.97); border: 1px solid #3a3a3a; border-radius: 6px; box-shadow: var(--shadow); padding: 16px 20px; overflow: auto;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 28px; align-content: start; z-index: 5; }
+.help h3 { grid-column: 1 / -1; margin: 0 0 8px; font-size: 13px; }
+.help h5 { margin: 10px 0 4px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.help .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid #262626; font-size: 11.5px; color: var(--text-2); }
+.help .line .kbd { white-space: nowrap; }

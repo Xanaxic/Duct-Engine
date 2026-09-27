@@ -1,0 +1,76 @@
+/* Shell: title bar, mode bar, rail, statusbar, tooltip, menus. Dense, flat, 1 px dividers — a tool, not a page. */
+#app { height: 100%; display: grid; grid-template-rows: 32px 34px minmax(0, 1fr) 132px 22px; }
+
+.titlebar { display: flex; align-items: center; background: var(--chrome); border-bottom: 1px solid #1a1a1a; padding: 0 0 0 10px; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 7px; font: 600 11px var(--sans); letter-spacing: .12em; color: #e8e8e8; }
+.brand em { font-style: normal; font-weight: 400; color: var(--text-3); }
+.menus { display: flex; gap: 1px; }
+.menus button { height: 22px; padding: 0 8px; border-radius: var(--r); color: var(--text-2); font-size: 12px; }
+.menus button:hover, .menus button.open { background: var(--raised); color: var(--text); }
+.doc { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 1px; color: var(--text-2); font-size: 12px; }
+.doc-kind { color: var(--text-3); }
+.doc-dirty { width: 6px; height: 6px; border-radius: 3px; background: var(--accent); margin: 0 6px; }
+.window-controls { margin-left: auto; display: flex; height: 100%; }
+.window-controls .icon { width: 46px; height: 100%; padding: 8px 15px; color: var(--text-3); }
+.window-controls .icon:hover { background: var(--raised); color: var(--text); }
+.window-controls .icon:last-child:hover { background: #c42b1c; color: #fff; }
+
+.modebar { display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid #0d0d0d; box-shadow: 0 1px 0 #242424; z-index: 2; }
+.sep { width: 1px; height: 18px; background: var(--border-2); }
+.grow { flex: 1; }
+.seg { display: flex; background: var(--inset); border: 1px solid #0c0c0c; border-radius: 4px; padding: 1px; box-shadow: 0 1px 0 #262626; }
+.seg button { height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 3px; color: var(--text-2); font-weight: 500; transition: background .08s, color .08s; }
+.seg button:hover { color: var(--text); background: #1f1f1f; }
+.seg button.on { background: var(--raised-hi); color: #f0f0f0; box-shadow: 0 1px 0 rgba(255,255,255,.05) inset, 0 1px 2px rgba(0,0,0,.5); }
+.seg.level button.on .icon { color: var(--accent); }
+.seg.comp button { padding: 0 7px; }
+.seg.comp button.on { color: var(--accent-hi); }
+.seg.disabled { opacity: .35; pointer-events: none; }
+.chip { height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--r); color: var(--text-2); border: 1px solid transparent; transition: background .08s, color .08s; }
+.chip:hover { background: var(--raised); color: var(--text); }
+.chip:active, .seg button:active, .rail button:active, .tool:active { transform: translateY(1px); }
+.chip.on, .chip.toggle.on { background: var(--accent-soft); color: var(--accent-hi); border-color: rgba(245,128,32,.25); }
+.chip.snap { padding: 0; gap: 0; border-color: var(--border); }
+.chip.snap button { height: 22px; display: flex; align-items: center; gap: 5px; padding: 0 7px; color: var(--text-2); }
+.chip.snap button:hover { background: var(--raised); color: var(--text); }
+.chip.snap #snap-btn.on { color: var(--accent-hi); }
+.chip.snap #grid-btn { border-left: 1px solid var(--border); font: 11px var(--mono); }
+
+.workspace { display: grid; grid-template-columns: 40px 212px minmax(0, 1fr) 286px; min-height: 0; }
+.rail { background: var(--panel); border-right: 1px solid #0d0d0d; display: flex; flex-direction: column; align-items: center; padding: 6px 0; gap: 2px; }
+.rail button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 4px; color: var(--text-2); transition: background .08s, color .08s; }
+.rail button:hover { background: var(--raised); color: var(--text); }
+.rail button.on { background: var(--accent-soft); color: var(--accent-hi); box-shadow: inset 0 0 0 1px rgba(245,128,32,.35); }
+.rail-sep { width: 20px; height: 1px; background: var(--border-2); margin: 6px 0; }
+
+.statusbar { display: flex; align-items: center; gap: 12px; padding: 0 10px; background: var(--canvas); border-top: 1px solid #0b0b0b; color: var(--text-2); font-size: 11px; }
+.status { display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; }
+.status .verb { color: var(--accent-hi); font-weight: 600; }
+.status .hint { display: flex; align-items: center; gap: 4px; color: var(--text-3); }
+.status .hint .kbd { padding: 2px 4px 1px; }
+.status .msg { color: var(--text); }
+.status .msg.warn { color: var(--warn); }
+.stats { font: 10.5px var(--mono); color: var(--text-3); display: flex; gap: 14px; }
+.stats b { font-weight: 400; color: var(--text-2); }
+
+/* Tooltip: dark, quick, title + key + one line. */
+.tooltip { position: fixed; z-index: 100; pointer-events: none; max-width: 260px; padding: 7px 9px 8px; background: #1a1a1a; border: 1px solid #3a3a3a; border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0,0,0,.55); opacity: 0; transform: translateY(2px); transition: opacity .1s var(--ease), transform .1s var(--ease); }
+.tooltip.on { opacity: 1; transform: none; }
+.tooltip .t { display: flex; align-items: center; gap: 12px; justify-content: space-between; font-weight: 600; color: #ececec; }
+.tooltip .d { margin-top: 3px; color: var(--text-2); line-height: 1.4; }
+.tooltip .d.warn { color: var(--warn); }
+
+/* Menus (context, pie-less popup, dropdown). */
+.menu-layer { position: fixed; inset: 0; pointer-events: none; z-index: 90; }
+.menu { position: fixed; pointer-events: auto; min-width: 180px; padding: 4px; background: #1d1d1d; border: 1px solid #3a3a3a; border-radius: 5px; box-shadow: var(--shadow);
+  animation: pop .09s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(-3px) scale(.985); } }
+.menu .title { padding: 5px 8px 6px; color: var(--text-3); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.menu .item { height: 26px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-radius: 3px; color: var(--text); }
+.menu .item .icon { color: var(--text-2); }
+.menu .item .k { margin-left: auto; font: 10.5px var(--mono); color: var(--text-3); }
+.menu .item:hover, .menu .item.hot { background: var(--accent); color: #fff; }
+.menu .item:hover .icon, .menu .item.hot .icon, .menu .item:hover .k, .menu .item.hot .k { color: #fff; }
+.menu .item.disabled { color: var(--text-3); pointer-events: none; }
+.menu .rule { height: 1px; margin: 4px 2px; background: var(--border-2); }
