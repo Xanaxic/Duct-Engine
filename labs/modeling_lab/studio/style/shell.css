@@ -1,5 +1,5 @@
 /* Shell: title bar, mode bar, rail, statusbar, tooltip, menus. Dense, flat, 1 px dividers — a tool, not a page. */
-#app { height: 100%; display: grid; grid-template-rows: 32px 34px minmax(0, 1fr) 132px 22px; }
+#app { height: 100%; display: grid; grid-template-rows: 32px 34px minmax(0, 1fr) 112px 22px; }
 
 .titlebar { display: flex; align-items: center; background: var(--chrome); border-bottom: 1px solid #1a1a1a; padding: 0 0 0 10px; gap: 14px; }
 .brand { display: flex; align-items: center; gap: 7px; font: 600 11px var(--sans); letter-spacing: .12em; color: #e8e8e8; }

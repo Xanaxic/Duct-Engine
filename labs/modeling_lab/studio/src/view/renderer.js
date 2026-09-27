@@ -77,9 +77,9 @@ export class Renderer {
 
     // Studio lighting that follows the view (like Blender Solid): every face reads the same from any angle,
     // interiors never blow out. The hemisphere keeps a world up/down cue so floors and walls stay distinct.
-    this.scene.add(new THREE.HemisphereLight('#eef3f8', '#23201d', 1.25));
-    const key = new THREE.DirectionalLight('#fff4e8', 1.25);
-    const fill = new THREE.DirectionalLight('#c9d6ff', 0.3);
+    this.scene.add(new THREE.HemisphereLight('#eef3f8', '#3a3631', 1.35));
+    const key = new THREE.DirectionalLight('#fff4e8', 1.35);
+    const fill = new THREE.DirectionalLight('#c9d6ff', 0.55);
     this.scene.add(key, fill);
     this.key = key; this.fill = fill;
     this.keyView = new THREE.Vector3(-0.42, 0.58, 0.7).normalize();
@@ -217,7 +217,7 @@ export class Renderer {
   updateLights() {
     // Follow the view horizontally but always come from above, so tops read brightest from any angle.
     const k = this.keyView.clone().applyQuaternion(this.camera.quaternion);
-    k.z = Math.abs(k.z) + 0.9; this.key.position.copy(k.normalize());
+    k.z = Math.abs(k.z) + 0.55; this.key.position.copy(k.normalize());
     const f = this.fillView.clone().applyQuaternion(this.camera.quaternion);
     f.z = Math.abs(f.z) * 0.4 + 0.2; this.fill.position.copy(f.normalize());
   }

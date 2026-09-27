@@ -87,6 +87,13 @@
       6. P3 动词：Extrude、Inset、Bevel、Loop Cut，然后 Bridge、Sew、Merge、Spin
     - 每完成一项：跑全部测试 → 更新 `WHAT-WORKS.md` → 提交。
 
+22. **2026-09-27 交付 `studio/`**：用户授权后 Claude 从零重建，不沿用 R3 代码。
+    - 自研网格内核：extrude、inset、bevel、loop cut、merge、delete、dissolve，以及 hollow、opening（门会切掉门槛）。
+    - 视口：跟随相机的灯光、GTAO、选中轮廓、自适应网格、常驻编辑线框、按住 Alt 预览循环选。
+    - 按物理键匹配快捷键（中文输入法下可用）；工具键 Q W E T，自由变换 G R S。
+    - 使用 Duct 真实配色、字体和图标；操作面板可以重跑上一次操作。
+    - 测试：kernel 19 项、accept 21 项全部通过。已知限制见 `studio/README.md`。
+
 ## 未决问题
 
 | # | 问题 | 来源 |
@@ -139,3 +146,4 @@
 | 2026-09-27 | Claude (Opus) | P2 复核：D87 修循环 / 环选语义，D88 修退出专注相机，D89–D90 确认 |
 | 2026-09-27 | Codex | 按用户反馈修 Modeling 可见点边、拾取、手柄、变换反馈与输入归属；原九条回归及双分辨率 usability 检查通过，待用户重试；未提交。 |
 | 2026-09-27 | Claude (Opus) | 写 WHAT-WORKS.md 与 A1（交给 Astra） |
+| 2026-09-27 | Claude (Opus) | 重建 `studio/` 并交付 |
