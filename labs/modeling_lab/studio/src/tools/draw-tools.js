@@ -167,7 +167,7 @@ export const Sculpt = {
   hint: () => 'Drag to paint · Ctrl inverts · Shift smooths · [ ] radius · wheel = outer radius · Enter to finish',
   reason: st => st.objects.some(o => st.sel.includes(o.id)) ? '' : 'Select the mesh to sculpt (make a Terrain first)',
   start(t) { t.phase = 'adjust'; t.p = { ...brushState }; t.cur = clone(t.before); t.strokes = 0; },
-  down(t, e) { t.painting = true; t.lastDab = null; this.paint(t, e); return true; },
+  down(t, e) { t.painting = true; t.lastDab = null; t.strokeId = (t.strokeId || 0) + 1; this.paint(t, e); return true; },
   move(t, e) {
     const hit = t.app.pick.face(e.clientX, e.clientY, t.cur.sel);
     t.brushAt = hit && { point: hit.point, id: hit.id, normal: hit.normal };
@@ -185,9 +185,12 @@ export const Sculpt = {
     const center = toLocal(o, hit.point);
     const up = toLocal(o, [hit.point[0], hit.point[1], hit.point[2] + 1]).map((x, k) => x - center[k]);
     const s = o.scl, avg = (Math.abs(s[0]) + Math.abs(s[1])) / 2;
-    const r = dab(o.mesh, center, { mode, inner: t.p.inner / avg, outer: t.p.outer / avg, strength: t.p.strength / Math.abs(s[2] || 1), up },
-      { normals: vertexNormals(o.mesh), neighbours: neighbours(o.mesh) });
-    if (r.touched) { o.mesh = { ...o.mesh, v: r.v }; t.strokes++; t.app.setPreview(t.cur); }
+    // Topology never changes while sculpting: build adjacency once per object, normals once per stroke.
+    t.cache ||= {};
+    const cache = t.cache[o.id] ||= { neighbours: neighbours(o.mesh) };
+    if (!cache.normals || cache.stroke !== t.strokeId) { cache.normals = vertexNormals(o.mesh); cache.stroke = t.strokeId; }
+    const r = dab(o.mesh, center, { mode, inner: t.p.inner / avg, outer: t.p.outer / avg, strength: t.p.strength / Math.abs(s[2] || 1), up }, cache);
+    if (r.touched) { o.mesh = { ...o.mesh, v: r.v }; t.strokes++; t.app.sculptUpdate(t.cur, o.id); }
   },
   canConfirm: () => true,
   build: t => (t.strokes ? t.cur : null),

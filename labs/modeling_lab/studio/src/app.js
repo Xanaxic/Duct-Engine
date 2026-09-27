@@ -86,6 +86,8 @@ export class App {
   }
 
   setPreview(state) { this.previewState = state; this.dirty.scene = true; this.dirty.overlay = true; }
+  // Fast path while sculpting: rebuild only the painted object's buffers, not the whole scene.
+  sculptUpdate(state, id) { this.previewState = state; this.sculptDirty = id; this.dirty.overlay = true; }
   changed() { this.dirty.scene = this.dirty.ui = this.dirty.overlay = true; }
   changedOverlay() { this.dirty.overlay = true; this.dirty.ui = true; }
   renderOpPanel() { this.dirty.ui = true; }
@@ -182,7 +184,8 @@ export class App {
 
   // ----- per-frame -----
   frame() {
-    if (this.dirty.scene) { this.draw.rebuild(); this.dirty.scene = false; this.dirty.overlay = true; }
+    if (this.dirty.scene) { this.draw.rebuild(); this.dirty.scene = false; this.sculptDirty = null; this.dirty.overlay = true; }
+    else if (this.sculptDirty) { this.draw.refreshObject(this.sculptDirty); this.sculptDirty = null; }
     if (this.dirty.ui) { this.renderUI(); this.dirty.ui = false; }
     this.draw.drawHover();
     this.draw.drawBrush();

@@ -94,6 +94,12 @@
     - 使用 Duct 真实配色、字体和图标；操作面板可以重跑上一次操作。
     - 测试：kernel 19 项、accept 21 项全部通过。已知限制见 `studio/README.md`。
 
+23. **2026-09-28 studio v3**（用户全权授权、睡前需求）：命令注册表统一驱动 Toolbox / 右键菜单 / 主菜单 / 快捷键；
+    右键单击 = 上下文菜单、右键拖动 = 飞行；Blender 式 header（方向、轴心、吸附、软选择、着色、X-Ray、Overlays）；
+    统计信息移入视口 HUD；原点可见可编辑（D 编辑轴心、Set Origin）；Split（撤销 Join）、Mirror 复制 / 翻转、To Floor；
+    新增 Terrain + 雕刻笔刷（raise / lower / smooth / flatten / noise，内外圈、力度）、Clip、Knife、Spin、Sew、UV（world / face / fit / transform）；
+    保存 / 打开 .duct.json、自动保存恢复、OBJ 导出、拖放打开。全部测试通过（9 套，共 125 项）。详见 `studio/README.md`、`studio/PLAN-v3.md`。
+
 ## 未决问题
 
 | # | 问题 | 来源 |
@@ -147,3 +153,4 @@
 | 2026-09-27 | Codex | 按用户反馈修 Modeling 可见点边、拾取、手柄、变换反馈与输入归属；原九条回归及双分辨率 usability 检查通过，待用户重试；未提交。 |
 | 2026-09-27 | Claude (Opus) | 写 WHAT-WORKS.md 与 A1（交给 Astra） |
 | 2026-09-27 | Claude (Opus) | 重建 `studio/` 并交付 |
+| 2026-09-28 | Claude (Opus) | studio v3：命令注册表、右键菜单、header、雕刻、Clip / Knife / Spin / Sew、UV、保存读取 |

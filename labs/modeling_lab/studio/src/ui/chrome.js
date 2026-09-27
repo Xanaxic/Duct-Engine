@@ -111,6 +111,9 @@ export function renderStatus(app) {
 
 export function renderOpPanel(app) {
   const el = document.querySelector('#op-panel');
+  const active = document.activeElement;
+  const focused = active && el.contains(active) ? active.dataset.op : null;
+  const keepValue = focused ? active.value : '';
   const L = app.tools.last;
   const live = app.tools.t;
   const src = live && live.d.params?.length ? { d: live.d, p: live.p, field: live.field, typed: live.typed, live: true } : L && app.history.at === L.at ? { d: L.d, p: L.p } : null;
@@ -121,7 +124,9 @@ export function renderOpPanel(app) {
     <div class="fields">${fields.map((p, i) => p.options
       ? `<div class="f"><label>${p.label}</label><div class="toggle-row">${p.options.map(o => `<button data-opt="${p.key}:${o}" class="${src.p[p.key] === o ? 'on' : ''}">${o}</button>`).join('')}</div></div>`
       : `<div class="f"><label>${p.label}</label><div class="num" ${src.live && src.field === i ? 'style="border-color:var(--accent)"' : ''}>
-          <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${fmt(src.p[p.key], p)}" ${src.live ? 'readonly' : ''} spellcheck="false"></div></div>`).join('')}</div>`;
+          <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${fmt(src.p[p.key], p)}" spellcheck="false"></div></div>`).join('')}</div>`;
+  // Don't clobber a field the user is typing in.
+  if (focused) { const f = el.querySelector(`input[data-op="${focused}"]`); if (f) { f.focus(); f.value = keepValue; } }
 }
 
 const fmt = (v, p) => typeof v !== 'number' ? String(v ?? '') : p.int ? String(Math.round(v)) : `${v.toFixed(p.unit === 'm' ? 3 : 2)}`;
@@ -133,11 +138,12 @@ export function renderHelp(show) {
   el = document.createElement('div');
   el.className = 'help';
   const S = (title, rows) => `<div><h5>${title}</h5>${rows.map(([k, t]) => `<div class="line"><span>${t}</span><span class="kbd">${k}</span></div>`).join('')}</div>`;
-  el.innerHTML = `<h3>Keyboard</h3>
-    ${S('View', [['MMB drag', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel', 'Zoom'], ['RMB + WASD QE', 'Fly'], ['F', 'Frame selection'], ['/', 'Isolate'], ['Alt+Z', 'X-Ray']])}
-    ${S('Object', [['Tab', 'Edit mode'], ['B', 'Block'], ['H', 'Hollow'], ['O', 'Opening'], ['Q W E T', 'Select / Move / Rotate / Scale tool'], ['G R S', 'Free move / rotate / scale'], ['Ctrl+D', 'Duplicate'], ['X / Del', 'Delete']])}
-    ${S('Edit', [['1 2 3', 'Vertex / Edge / Face'], ['Alt+Click', 'Loop'], ['Ctrl+Alt+Click', 'Ring'], ['L', 'Linked under cursor'], ['Ctrl + / −', 'Grow / shrink'], ['A', 'Select all'], ['E', 'Extrude'], ['I', 'Inset'], ['Ctrl+B', 'Bevel'], ['Ctrl+R', 'Loop cut'], ['M', 'Merge'], ['X', 'Delete menu']])}
-    ${S('While transforming', [['X Y Z', 'Lock axis (twice = local)'], ['Shift+X', 'Lock plane'], ['0-9 . −', 'Type a value'], ['Ctrl', 'Toggle snap'], ['Click / Enter', 'Confirm'], ['Esc / RMB', 'Cancel']])}
-    ${S('Anywhere', [['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo'], ['?', 'This help']])}`;
+  el.innerHTML = `<h3>Keyboard &amp; mouse</h3>
+    ${S('View', [['MMB drag', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel', 'Zoom'], ['RMB drag + WASD QE', 'Fly'], ['F / Home', 'Frame selection / all'], ['/', 'Isolate'], ['Z', 'Cycle shading'], ['Alt+Z', 'X-Ray'], ['Ctrl+Shift+T', 'Triangles'], ['P', 'Player scale']])}
+    ${S('Anywhere', [['RMB click', 'Context menu'], ['Tab', 'Object / Edit'], ['G R S', 'Free move / rotate / scale'], ['Q W E T', 'Gizmo tools'], ['A / Alt+A', 'Select all / none'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+S / Ctrl+O', 'Save / Open'], ['Shift+S', 'Sculpt'], ['C', 'Clip'], ['?', 'This help']])}
+    ${S('Object mode', [['B', 'Block'], ['H', 'Hollow'], ['O', 'Opening'], ['D', 'Edit pivot'], ['Ctrl+D', 'Duplicate'], ['Ctrl+J / Ctrl+Shift+J', 'Join / Split'], ['Ctrl+M', 'Mirror'], ['Ctrl+A', 'Apply transform'], ['End', 'Drop to floor'], ['Shift+H / Alt+H', 'Hide / Unhide'], ['X', 'Delete']])}
+    ${S('Edit mode', [['1 2 3', 'Vertex / Edge / Face'], ['Alt+Click', 'Loop'], ['Ctrl+Alt+Click', 'Ring'], ['L', 'Linked'], ['Ctrl + / −', 'Grow / Shrink'], ['E', 'Extrude'], ['I', 'Inset'], ['Ctrl+B', 'Bevel'], ['Ctrl+R', 'Loop cut'], ['K', 'Knife'], ['M', 'Merge'], ['J', 'Connect'], ['Shift+F', 'Fill'], ['Shift+D', 'Duplicate faces'], ['P', 'Separate'], ['U', 'UV transform'], ['O', 'Soft selection'], ['X', 'Delete / Dissolve']])}
+    ${S('While transforming', [['X Y Z', 'Axis (twice = local)'], ['Shift+X', 'Plane'], ['0-9 . −', 'Type a value'], ['Ctrl', 'Toggle snap'], ['O / Wheel', 'Soft on / radius'], ['Click / Enter', 'Confirm'], ['Esc / RMB', 'Cancel']])}
+    ${S('Sculpt', [['Drag', 'Paint'], ['1-5', 'Raise / Lower / Smooth / Flatten / Noise'], ['[ ]', 'Radius'], ['Shift+[ ]', 'Strength'], ['Wheel', 'Outer radius'], ['Shift / Ctrl', 'Smooth / Invert'], ['Enter / Esc', 'Finish']])}`;
   document.querySelector('#viewport').appendChild(el);
 }

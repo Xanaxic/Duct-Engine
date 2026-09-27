@@ -164,6 +164,15 @@ export class Renderer {
   // Build solid meshes (one THREE.Mesh per object, material groups per face material) + face index lookup.
   buildObject(o, worldVerts, ghost, shade = 'material') {
     const tris = triangulate(o.mesh);
+    // Dense organic meshes (terrain, sculpted) shade with smooth vertex normals so hills read; hard-surface
+    // blockouts keep flat face normals so every face is crisp. Smooth when faces meet at shallow angles.
+    const smooth = o.mesh.f.length > 200 && /Terrain|Sphere/.test(o.name);
+    let vn = null;
+    if (smooth) {
+      vn = worldVerts.map(() => [0, 0, 0]);
+      for (const f of o.mesh.f) { const fn = faceNormal({ v: worldVerts }, f); for (const i of f.v) { vn[i][0] += fn[0]; vn[i][1] += fn[1]; vn[i][2] += fn[2]; } }
+      vn = vn.map(v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); });
+    }
     const byMat = new Map();
     for (const { t, fi } of tris) {
       const m = o.mesh.f[fi].m || 'Blockout';
@@ -184,7 +193,7 @@ export class Renderer {
         // Per-face UV settings (face.uv) override the world-aligned default (D50).
         const uvs = uvFor(o.mesh, face, face.uv, worldVerts, scale);
         const idx = t.map(vi => face.v.indexOf(vi));
-        t.forEach((vi, k) => { const p = worldVerts[vi]; pos.push(...p); nrm.push(...n); uv.push(...uvs[idx[k]]); });
+        t.forEach((vi, k) => { const p = worldVerts[vi]; pos.push(...p); nrm.push(...(vn ? vn[vi] : n)); uv.push(...uvs[idx[k]]); });
         faceOf.push(fi);
       }
       groups.push({ start, count: list.length * 3, mi: mats.length });

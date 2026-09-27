@@ -23,6 +23,7 @@ export class Draw {
     const doc = this.app.previewState || state;
     r.clear(r.world); r.clear(r.lines); r.clear(r.overlay);
     this.solids = [];
+    this.edgeLines = new Map();
     this.playerLabel = null;
     const editing = new Set(editObjects(doc).map(o => o.id));
     const iso = state.view.isolate;
@@ -100,8 +101,11 @@ export class Draw {
       } else {
         // Subtle object edges so blockouts read as volumes; Wireframe shading makes them explicit.
         const wire = state.view.shade === 'wire';
-        if (!state.view.edges && !wire) { if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh); continue; }
+        // Dense organic meshes (terrain) would turn into a wire carpet: skip their edges unless in Wireframe.
+        const dense = o.mesh.f.length > 200 && /Terrain|Sphere/.test(o.name);
+        if ((!state.view.edges || dense) && !wire) { if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh); continue; }
         const soft = r.segments(pairs, wire ? '#c9cdd1' : C.objEdge, wire ? 1.1 : 1, { opacity: wire ? 0.7 : 0.55 });
+        if (soft) this.edgeLines.set(o.id, soft);
         if (soft) r.lines.add(soft);
         if (doc.level === 'object' && doc.sel.includes(o.id)) selected.push(mesh);
       }
@@ -112,6 +116,30 @@ export class Draw {
     this.drawPreview();
     this.drawHover(true);
     this.app.gizmo.sync();
+  }
+
+  // Replace one object's solid + edge lines in place (sculpt fast path).
+  refreshObject(id) {
+    const { r } = this.app;
+    const doc = this.app.previewState || this.app.state;
+    const o = doc.objects.find(x => x.id === id);
+    const old = this.solids.find(m => m.userData.id === id);
+    if (!o || !old) { this.rebuild(); return; }
+    const W = worldVerts(o);
+    const mesh = r.buildObject(o, W, false, this.app.state.view.shade);
+    mesh.layers.enable(1);
+    r.world.remove(old); old.geometry.dispose();
+    r.world.add(mesh);
+    this.solids[this.solids.indexOf(old)] = mesh;
+    const line = this.edgeLines?.get(id);
+    if (line) { r.lines.remove(line); line.geometry.dispose(); }
+    const dense = o.mesh.f.length > 200 && /Terrain|Sphere/.test(o.name);
+    if (!dense || this.app.state.view.shade === 'wire') {
+      const pairs = allEdges(o.mesh).map(k => edgeVerts(k).map(i => W[i]));
+      const soft = r.segments(pairs, C.objEdge, 1, { opacity: 0.55 });
+      if (soft) { soft.userData.id = id; r.lines.add(soft); this.edgeLines.set(id, soft); }
+    }
+    r.outline.selectedObjects = r.outline.selectedObjects.map(m => (m === old ? mesh : m));
   }
 
   // Sculpt brush rings: inner (full strength) and outer (falloff edge) on the surface under the cursor.
