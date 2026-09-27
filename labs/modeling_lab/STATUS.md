@@ -75,6 +75,18 @@
 20. **当前：`tasks/A1-see-what-you-edit.md` + `tasks/A1-prompt.md`（Astra，一项一项交付、用户逐项确认）**。
     顺序：输入法 → 编辑框架 → 循环预览 → 删除菜单位置 → 去网页味 → 视口体积感。P3 等 A1 完成后再做。
 
+21. **2026-09-27 用户全权交给 Claude：直接写代码，交付最终成品**（不再转手给其他模型）。
+    - 已提交基线 `d7aabf94`：Astra 的编辑框架 / Toolbox 修复 / 变换反馈，10 条测试全过。
+    - **下一步（按顺序，Claude 自己做）**：
+      1. 快捷键改用 `event.code`（中文输入法下失效，X1）。需要改的位置：`handlers/global.js:89`、`handlers/modeling.js:77`、
+         `handlers/object.js:66`、`component-transform.js:105`；数字输入仍用 `event.key`
+      2. 循环 / 环选悬停预览 + 可循环拓扑的演示网格（X3）
+      3. 删除菜单放在鼠标右下方、不挡选区，数字键选项（X4）
+      4. 去网页味：R2 深色 tooltip 替换 `title`、自绘下拉框、去掉数字框箭头、按钮按下态（X5、X6）
+      5. 视口体积感：补光、描边、接触阴影（X7）
+      6. P3 动词：Extrude、Inset、Bevel、Loop Cut，然后 Bridge、Sew、Merge、Spin
+    - 每完成一项：跑全部测试 → 更新 `WHAT-WORKS.md` → 提交。
+
 ## 未决问题
 
 | # | 问题 | 来源 |
