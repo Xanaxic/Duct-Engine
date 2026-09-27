@@ -1,13 +1,9 @@
-import { worldMesh } from './transform.js';
+import { worldMesh } from '../transform.js';
 
-export function installArrangeInput(app, canvas) {
-  let down = null, marquee = false, hover = '', cancelledDrag = false;
+export function createObject(app) {
+  const canvas = app.view.canvas;
   const box = document.querySelector('#marquee');
-
-  function clearMarquee() {
-    box.classList.add('hidden');
-    marquee = false;
-  }
+  let down = null, marquee = false, hover = '', cancelledDrag = false;
 
   function rectangle(x, y) {
     const rect = canvas.getBoundingClientRect();
@@ -24,15 +20,13 @@ export function installArrangeInput(app, canvas) {
       Math.max(...vertices.map(point => point[axis]))]);
     for (const x of ranges[0]) for (const y of ranges[1]) for (const z of ranges[2]) {
       const point = app.view.project([x, y, z]);
-      if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) {
-        return true;
-      }
+      if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) return true;
     }
     return false;
   }
 
-  function mouseDown(event) {
-    if (app.level !== 'object' || app.verb.active || event.button !== 0) return false;
+  function pointerDown(event) {
+    if (event.button !== 0) return false;
     const handle = app.arrange.gizmo.hit(event.clientX, event.clientY);
     if (handle && app.arrange.startDrag(handle, event.clientX, event.clientY)) return true;
     down = { x: event.clientX, y: event.clientY, shift: event.shiftKey,
@@ -40,12 +34,11 @@ export function installArrangeInput(app, canvas) {
     return true;
   }
 
-  function mouseMove(event) {
+  function pointerMove(event) {
     if (app.arrange.drag) return app.arrange.updateDrag(event.clientX, event.clientY,
       event.ctrlKey, event.shiftKey);
-    if (down && !down.hit) {
-      const distance = Math.hypot(event.clientX - down.x, event.clientY - down.y);
-      if (distance >= 4) { marquee = true; box.classList.remove('hidden'); rectangle(event.clientX, event.clientY); }
+    if (down && !down.hit && Math.hypot(event.clientX - down.x, event.clientY - down.y) >= 4) {
+      marquee = true; box.classList.remove('hidden'); rectangle(event.clientX, event.clientY);
     }
     if (!down && app.arrange.tool !== 'select') {
       const hit = event.target === canvas ? app.arrange.gizmo.hit(event.clientX, event.clientY) : null;
@@ -55,7 +48,7 @@ export function installArrangeInput(app, canvas) {
     return Boolean(down);
   }
 
-  function mouseUp(event) {
+  function pointerUp(event) {
     if (cancelledDrag) { cancelledDrag = false; return true; }
     if (app.arrange.drag) return app.arrange.endDrag();
     if (!down) return false;
@@ -65,42 +58,29 @@ export function installArrangeInput(app, canvas) {
         insideSelection(object, rect)).map(object => object.id);
       app.arrange.selectMany(ids, down.shift);
     } else if (event.target === canvas) app.selectObject(down.hit?.objectId, down.shift);
-    down = null;
-    clearMarquee();
+    down = null; marquee = false; box.classList.add('hidden');
     return true;
   }
 
-  function key(event) {
-    if (app.level !== 'object' || app.verb.active) return false;
+  function keyDown(event) {
     const name = event.key.toLowerCase();
     if (event.key === 'Escape' && app.arrange.drag) {
-      app.arrange.endDrag(true);
-      cancelledDrag = true;
-      return true;
+      app.arrange.endDrag(true); cancelledDrag = true; return true;
     }
     if (event.ctrlKey && name === 'd') { app.arrange.duplicate(); return true; }
     if (event.key === 'Delete' || !event.ctrlKey && name === 'x') {
       app.arrange.deleteSelected(); return true;
     }
-    if (!event.ctrlKey && !event.altKey && !event.metaKey &&
-        (event.key === '/' || event.code === 'Slash' || event.code === 'NumpadDivide')) {
-      app.arrange.toggleFocus();
-      return true;
-    }
+    if (event.ctrlKey && name === 'a') { app.arrange.selectAll(); return true; }
     const tool = { q: 'select', w: 'move', e: 'rotate', r: 'scale' }[name];
     if (tool && !event.ctrlKey && !event.altKey) { app.arrange.setTool(tool); return true; }
+    if (name === 'b' && !event.ctrlKey) { app.verb.begin('block'); return true; }
+    if (name === 'h' && !event.ctrlKey) { app.verb.begin('hollow'); return true; }
+    if (name === 'o' && !event.ctrlKey) { app.verb.begin('opening'); return true; }
     return false;
   }
 
   function click(event) {
-    const menu = document.querySelector('.focus-options');
-    const mode = event.target.closest('[data-focus-mode]');
-    if (mode) {
-      app.arrange.setFocusMode(mode.dataset.focusMode);
-      menu?.remove();
-      return true;
-    }
-    if (menu && !event.target.closest('#focus-split')) menu.remove();
     const rail = event.target.closest('[data-rail]');
     if (rail && ['select', 'move', 'rotate', 'scale'].includes(rail.dataset.rail)) {
       app.arrange.setTool(rail.dataset.rail); return true;
@@ -108,17 +88,8 @@ export function installArrangeInput(app, canvas) {
     if (event.target.closest('#space-btn')) {
       app.arrange.setSpace(app.arrange.space === 'world' ? 'local' : 'world'); return true;
     }
-    if (event.target.closest('#focus-btn')) { app.arrange.toggleFocus(); return true; }
-    if (event.target.closest('#focus-menu')) {
-      if (menu) menu.remove();
-      else document.querySelector('#focus-split').insertAdjacentHTML('beforeend',
-        `<div class="focus-options"><button data-focus-mode="hide" class="${app.arrange.focusMode === 'hide'
-          ? 'active' : ''}">Hide</button><button data-focus-mode="ghost"
-          class="${app.arrange.focusMode === 'ghost' ? 'active' : ''}">Ghost</button></div>`);
-      return true;
-    }
     const row = event.target.closest('[data-object]');
-    if (row && !app.verb.active && app.level === 'object') {
+    if (row) {
       const object = app.scene.objects.find(item => item.id === row.dataset.object);
       if (object && app.arrange.pickable(object)) app.selectObject(object.id, event.shiftKey);
       return true;
@@ -126,5 +97,16 @@ export function installArrangeInput(app, canvas) {
     return false;
   }
 
-  return { mouseDown, mouseMove, mouseUp, key, click };
+  function framePoints() {
+    return app.scene.objects.filter(object => app.scene.objectSelection.ids.includes(object.id))
+      .flatMap(object => worldMesh(object).vertices);
+  }
+
+  return { pointerDown, pointerMove, pointerUp, keyDown, hover: () => false,
+    render: () => ({ objectSelection: app.scene.objectSelection }), click, framePoints,
+    inspector: true, toolbox: 'object', componentMode: null, selectionNoun: 'Object',
+    gizmoTool: () => app.arrange.tool,
+    selectionCount: () => app.scene.objectSelection.ids.length,
+    allowsVerb: def => ['block', 'hollow', 'opening'].includes(def.id),
+    materialTargets: hit => [hit] };
 }

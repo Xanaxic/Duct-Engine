@@ -5,10 +5,10 @@ const colors = { x: 0xe0524c, y: 0x6cbf3c, z: 0x4f8fe8, plane: 0xf2c94c };
 const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0),
   z: new THREE.Vector3(0, 0, 1) };
 
-export function selectionBounds(scene) {
-  const objects = scene.objects.filter(object => scene.selectedObjectIds.includes(object.id));
-  if (!objects.length) return null;
-  const vertices = objects.flatMap(object => worldMesh(object).vertices);
+export function selectionBounds(scene, points = null) {
+  const objects = scene.objects.filter(object => scene.objectSelection.ids.includes(object.id));
+  const vertices = points || objects.flatMap(object => worldMesh(object).vertices);
+  if (!vertices.length) return null;
   return [0, 1, 2].map(axis => [Math.min(...vertices.map(point => point[axis])),
     Math.max(...vertices.map(point => point[axis]))]);
 }
@@ -78,14 +78,15 @@ export class Gizmo {
     ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axes[axis]);
   }
 
-  update(scene, tool, space) {
+  update(scene, tool, space, points = null) {
     this.clear();
     if (tool === 'select') return;
-    const box = selectionBounds(scene);
+    const box = selectionBounds(scene, points);
     if (!box) return;
     this.center = box.map(([low, high]) => (low + high) / 2);
     this.group.position.set(...this.center);
-    const primary = scene.objects.find(object => object.id === scene.primaryId);
+    const primary = scene.objects.find(object => object.id ===
+      (points ? scene.componentSelection.activeObjectId : scene.objectSelection.primaryId));
     const rotation = space === 'local' && primary ? primary.transform.rotation : [0, 0, 0];
     this.group.rotation.set(...rotation.map(value => value * Math.PI / 180), 'XYZ');
     if (tool === 'move' || tool === 'scale') {

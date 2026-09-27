@@ -19,7 +19,7 @@ export function hollowMesh(source, requested) {
 }
 
 function selectionThicknessLimit(scene) {
-  return Math.min(...scene.objects.filter(object => scene.selectedObjectIds.includes(object.id))
+  return Math.min(...scene.objects.filter(object => scene.objectSelection.ids.includes(object.id))
     .flatMap(object => bounds(object.mesh).map(([low, high]) => high - low))) / 2 - 0.01;
 }
 
@@ -28,7 +28,7 @@ export default {
   params: [{ key: 'thickness', label: 'Thickness', unit: 'm', min: 0.01, step: 0.16,
     max: ctx => selectionThicknessLimit(ctx.before) }],
   unavailable(ctx) {
-    const selected = ctx.scene.selectedObjectIds.map(id => ctx.scene.objects.find(object => object.id === id))
+    const selected = ctx.scene.objectSelection.ids.map(id => ctx.scene.objects.find(object => object.id === id))
       .filter(Boolean);
     if (!selected.length) return 'Hollow: select one or more boxes';
     const invalid = selected.find(object => !isAxisAlignedBox(object.mesh));
@@ -49,7 +49,7 @@ export default {
   build(ctx, params) {
     const scene = clone(ctx.before);
     for (const object of scene.objects) {
-      if (scene.selectedObjectIds.includes(object.id)) {
+      if (scene.objectSelection.ids.includes(object.id)) {
         const result = hollowMesh(object.mesh, params.thickness);
         object.mesh = result.mesh;
       }

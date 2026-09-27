@@ -15,6 +15,7 @@ export class Arrange {
     this.space = 'world';
     this.focusMode = 'hide';
     this.focusIds = null;
+    this.savedView = null;
     this.drag = null;
     this.gizmo = new Gizmo(app.view);
   }
@@ -23,7 +24,7 @@ export class Arrange {
   visible(object) { return this.pickable(object) || this.focusMode === 'ghost'; }
 
   setTool(tool) {
-    if (this.app.verb.active || this.app.level !== 'object') return;
+    if (this.app.verb.active) return;
     this.app.freezeLastOperation();
     this.tool = tool;
     this.app.setStatus(this.app.idleStatus);
@@ -31,17 +32,16 @@ export class Arrange {
   }
 
   setSpace(space) {
-    if (this.app.verb.active || this.app.level !== 'object') return;
+    if (this.app.verb.active) return;
     this.space = space;
     this.app.refresh();
   }
 
   selectMany(ids, additive = false) {
     this.app.changeSelection(scene => {
-      scene.selectedObjectIds = additive
-        ? [...new Set([...scene.selectedObjectIds, ...ids])] : [...ids];
-      scene.primaryId = ids.at(-1) || (additive ? scene.primaryId : null);
-      scene.selectedFaces = [];
+      scene.objectSelection.ids = additive
+        ? [...new Set([...scene.objectSelection.ids, ...ids])] : [...ids];
+      scene.objectSelection.primaryId = ids.at(-1) || (additive ? scene.objectSelection.primaryId : null);
     });
   }
 
@@ -50,26 +50,29 @@ export class Arrange {
   }
 
   deleteSelected() {
-    const ids = this.app.scene.selectedObjectIds;
+    const ids = this.app.scene.objectSelection.ids;
     if (!ids.length) { this.app.setStatus('Delete · nothing selected'); return; }
     const before = clone(this.app.scene);
     this.app.scene.objects = this.app.scene.objects.filter(object => !ids.includes(object.id));
     if (this.focusIds) {
       this.focusIds = this.focusIds.filter(id => !ids.includes(id));
-      if (!this.focusIds.length) this.focusIds = null;
+      if (!this.focusIds.length) this.exitFocus();
     }
-    this.app.scene.selectedObjectIds = [];
-    this.app.scene.selectedFaces = [];
-    this.app.scene.primaryId = null;
+    this.app.scene.objectSelection.ids = [];
+    for (const id of ids) delete this.app.scene.componentSelection.byObject[id];
+    if (ids.includes(this.app.scene.componentSelection.activeObjectId)) {
+      this.app.scene.componentSelection.activeObjectId = null;
+    }
+    this.app.scene.objectSelection.primaryId = null;
     this.app.freezeLastOperation();
-    this.app.history.push(before, this.app.scene, 'object', 'Delete');
+    this.app.history.push(before, this.app.scene, 'object', 'Delete', this.app.level);
     this.app.setStatus('Delete');
     this.app.refresh();
   }
 
   duplicate() {
     const originals = this.app.scene.objects.filter(object =>
-      this.app.scene.selectedObjectIds.includes(object.id));
+      this.app.scene.objectSelection.ids.includes(object.id));
     if (!originals.length) return;
     const before = clone(this.app.scene);
     const copies = originals.map(original => {
@@ -81,21 +84,33 @@ export class Arrange {
       return copy;
     });
     this.app.scene.objects.push(...copies);
-    this.app.scene.selectedObjectIds = copies.map(copy => copy.id);
-    this.app.scene.primaryId = copies.at(-1).id;
-    this.app.scene.selectedFaces = [];
+    this.app.scene.objectSelection.ids = copies.map(copy => copy.id);
+    this.app.scene.objectSelection.primaryId = copies.at(-1).id;
     this.app.freezeLastOperation();
-    this.app.history.push(before, this.app.scene, 'object', 'Duplicate');
+    this.app.history.push(before, this.app.scene, 'object', 'Duplicate', this.app.level);
     this.app.setStatus('Duplicate');
     this.app.refresh();
   }
 
   toggleFocus() {
-    if (this.focusIds) this.focusIds = null;
-    else if (!this.app.scene.selectedObjectIds.length) {
+    if (this.focusIds) this.exitFocus();
+    else if (!this.app.scene.objectSelection.ids.length) {
       this.app.setStatus('Focus · nothing selected'); return;
-    } else this.focusIds = [...this.app.scene.selectedObjectIds];
+    } else {
+      // D88: entering focus remembers the whole view; leaving it puts the camera back exactly.
+      this.savedView = { position: this.app.view.camera.position.clone(), target: this.app.view.target.clone() };
+      this.focusIds = [...this.app.scene.objectSelection.ids];
+    }
     this.app.refresh();
+  }
+
+  exitFocus() {
+    this.focusIds = null;
+    if (!this.savedView) return;
+    this.app.view.camera.position.copy(this.savedView.position);
+    this.app.view.target.copy(this.savedView.target);
+    this.app.view.camera.lookAt(this.app.view.target);
+    this.savedView = null;
   }
 
   focusCenter() {
@@ -115,7 +130,7 @@ export class Arrange {
   reconcileFocus() {
     if (!this.focusIds) return;
     this.focusIds = this.focusIds.filter(id => this.app.scene.objects.some(object => object.id === id));
-    if (!this.focusIds.length) this.focusIds = null;
+    if (!this.focusIds.length) this.exitFocus();
   }
 
   basis(axis) {
@@ -170,7 +185,7 @@ export class Arrange {
     const fine = shift ? 0.1 : 1;
     const snap = (value, step) => ctrl || !this.app.snap ? value : Math.round(value / step) * step;
     const scene = clone(drag.before);
-    const selected = scene.objects.filter(object => scene.selectedObjectIds.includes(object.id));
+    const selected = scene.objects.filter(object => scene.objectSelection.ids.includes(object.id));
     const pivot = new THREE.Vector3(...drag.center);
     let description = '';
     if (hit.kind === 'move' || hit.kind === 'plane') {
@@ -228,7 +243,7 @@ export class Arrange {
       this.drag.hit.kind[0].toUpperCase() + this.drag.hit.kind.slice(1);
     this.drag = null;
     if (cancel) this.app.scene = before;
-    else this.app.history.push(before, this.app.scene, 'transform', name);
+    else this.app.history.push(before, this.app.scene, 'transform', name, this.app.level);
     this.app.setStatus(this.app.idleStatus);
     this.app.refresh();
     return true;

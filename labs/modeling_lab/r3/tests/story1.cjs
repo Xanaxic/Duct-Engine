@@ -166,7 +166,8 @@ async function runAt(browser, width, height) {
     await page.keyboard.up('Shift');
     state = await snapshot();
     assert.equal(state.level, 'modeling');
-    assert.equal(state.scene.selectedFaces.length, 2);
+    assert.equal(Object.values(state.scene.componentSelection.byObject)
+      .reduce((count, part) => count + part.faces.length, 0), 2);
     if (width === 1920) {
       const palette = await page.evaluate(() => {
         const element = document.querySelector('#palette');
@@ -176,10 +177,12 @@ async function runAt(browser, width, height) {
     }
     await page.keyboard.press('Control+A');
     state = await snapshot();
-    assert.equal(state.scene.selectedFaces.length, state.scene.objects[0].mesh.faces.length);
+    assert.equal(Object.values(state.scene.componentSelection.byObject)
+      .reduce((count, part) => count + part.faces.length, 0), state.scene.objects[0].mesh.faces.length);
     await page.keyboard.press('Control+Z');
     state = await snapshot();
-    assert.equal(state.scene.selectedFaces.length, 0);
+    assert.equal(Object.values(state.scene.componentSelection.byObject)
+      .reduce((count, part) => count + part.faces.length, 0), 0);
     assert.equal(state.historyPosition, 4);
     console.log(`PASS ${width}x${height} Face selection, Shift toggle, Select All, selection undo`);
 

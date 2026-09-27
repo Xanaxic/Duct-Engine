@@ -1,6 +1,6 @@
 # R3 issues and unspecified cases
 
-| R3 章节 | 问题 | 你的处理 |
+| 章节 | 问题 | 处理 |
 |---|---|---|
 | §3 | LAST OPERATION 未说明视角移动、顶栏开关、撤销后何时只读。 | 相机移动不冻结；模式、Snap、Tris、选择、新动词、材质使其只读；撤销/重做按 R3.3 U5 恢复或隐藏。 |
 | §4.2 | Hollow 未指定已有外表面材质如何传给新内表面。 | 新内表面使用默认 Blockout Grey；本故事先 Hollow 后贴材质。 |
@@ -46,3 +46,21 @@
 | P1 §5 | Focus 中清空选择后，已专注的集合是否应跟随当前选区未规定。 | Focus 集合保持进入时的快照，直到再次按 `/` 或成员被删除。 |
 | P1 §2 / 用户试用 | Object 悬停绘制仍按单个面着色，看起来在选面。 | Object 只画整物体悬停轮廓；保留 Modeling 原有面悬停。 |
 | P1 §5–6 / 用户试用 | Inspector 后点击视口，`mousedown.preventDefault()` 阻止画布取得键盘焦点，`/` 可能无响应。 | 视口按下时主动聚焦；文本框内仍禁用快捷键，并识别物理 Slash 键。 |
+| P2 §1.2 / `story1.cjs:169` | 旧 `selectedFaces.length === 2` 引用已删字段。 | 汇总 `componentSelection.byObject[*].faces`，仍断言 2。 |
+| P2 §1.2 / `story1.cjs:180` | 旧全选面数断言引用 `selectedFaces`。 | 汇总 `byObject[*].faces`，仍与原面数比较。 |
+| P2 §1.2 / `tests/story1.cjs:184` | 旧撤销后 `selectedFaces.length === 0` 引用已删除字段。 | 改为汇总 `byObject[*].faces`，仍断言 0；依据 P2 §1.2。 |
+| P2 §1.2 / `arrange.cjs:109,115,129,131,136,246,280,286,294` | 九处旧 `selectedObjectIds` 断言。 | 逐处改读 `objectSelection.ids`，原预期不变。 |
+| P2 §1.2 / `tests/arrange.cjs:110,116` | 两处旧 `primaryId` 断言引用已删除字段。 | 分别改读 `objectSelection.primaryId`，仍断言 `block-2`；依据 P2 §1.2。 |
+| P2 §1.2 / `viewport-look.cjs:196` | 旧 `selectedObjectIds` 断言。 | 改读 `objectSelection.ids`；几何与 1 px 阈值不变。 |
+| P2 §2 / `arrange.cjs:98–100` | 旧断言允许未参与物体 `block-1` 面高亮。 | 改为 `block-1` 无高亮、参与物体 `block-2` 有高亮。 |
+| P2 §3 | `componentSelection` 只规定 `activeObjectId`，未规定活动元素下标存放处。 | 同一物体里当前模式选区数组的末项作为活动元素，用 `#ffb060` 高亮，不添加第二份持久状态。 |
+| P2 §3 | “循环选”与“环选”的四边面延伸方向易混淆。 | Alt 沿四边面的对边穿行；Ctrl+Alt 沿共端点且平行的边延伸。三次环切盒体上两者各选 4 条不同边。 |
+| P2 §4 / D67 | §4 要 `R` 显示 Scale 手柄；D67 锁定 Modeling `R` 为模态 Rotate。 | 依 D67：`R` 模态 Rotate；Scale 手柄用左侧按钮，`S` 模态 Scale。 |
+| P2 §4 | 直接输入移动距离但未锁轴、鼠标也未离开起点时，距离方向未定义。 | 沿当前相机屏幕向上方向移动；已有鼠标位移时沿该位移方向。 |
+| P2 §4 / D52 | 旧 `validateMesh` 拒绝单点移动产生的非平面四边面，与 D52 冲突。 | 仍要求三角化成功；仅对共面面比较三角面积。 |
+| P2 §5 | Delete / Dissolve 的 Toolbox 按钮点击语义和菜单放置点未说明。 | 按钮打开与 `X` 相同的 `.popover` 菜单；菜单放在最后一次视口指针位置，Esc 或外部点击关闭。 |
+| P2 §5 | 删除或消融后，已选组件索引可能失效；结果选区未说明。 | 清空被编辑物体的点、边、面选区；其他物体保留。 |
+| P2 §6 | 三次环切不是 P2 操作，测试需预置网格。 | 用 `mesh.js` 建夹具，临时写入 r3/tests JSON；`?fixture=loop-box` 加载后真实按 `Tab`。 |
+| P2 §1 / D15–D82 | Focus 导航会覆写普通视图目标点，退出后两种绕转中心变成同一个；退出时相机朝向未规定。 | 进入 Focus 时保存普通目标点，退出时恢复并从当前位置对准它；Focus 中按 `F` 后改用新目标点，保留 `F` 的结果。 |
+| P2 §3 / D87（Claude 复核） | Alt 循环选与 Ctrl+Alt 环选做反，测试只断言两者不同。 | 按 Blender 语义交换算法；测试改为钉死：Alt = 角柱竖向 4 边，Ctrl+Alt = 同一高度绕盒一圈 4 条竖边。 |
+| P2 §1 / D88（Claude 复核） | 退出专注只恢复目标点，相机位置停在专注里。 | 进入专注保存位置与目标点，退出时两者都恢复；删除 `rebaseFocusTarget`；arrange.cjs 断言退出后相机与进入前一致。 |

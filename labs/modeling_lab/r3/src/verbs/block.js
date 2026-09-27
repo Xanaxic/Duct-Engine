@@ -50,9 +50,8 @@ export default {
     scene.objects.push({ id, name: `Block_${String(number).padStart(2, '0')}`,
       mesh: blockMesh(min.map((value, axis) => value - position[axis]), size[0], size[1], params.height),
       transform: { position, rotation: [0, 0, 0], scale: [1, 1, 1] } });
-    scene.selectedObjectIds = [id];
-    scene.selectedFaces = [];
-    scene.primaryId = id;
+    scene.objectSelection.ids = [id];
+    scene.objectSelection.primaryId = id;
     return scene;
   },
 };

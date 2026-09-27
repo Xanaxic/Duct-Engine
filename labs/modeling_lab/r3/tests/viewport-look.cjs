@@ -193,7 +193,7 @@ async function run() {
     await page.keyboard.press('f');
     const framed = await page.evaluate(() => window.__r3Read().camera);
     const selected = snapState.scene.objects.find(object =>
-      snapState.scene.selectedObjectIds.includes(object.id));
+      snapState.scene.objectSelection.ids.includes(object.id));
     const { worldMesh } = await import('../src/transform.js');
     const centerPoint = [0, 1, 2].map(axis => {
       const values = worldMesh(selected).vertices.map(vertex => vertex[axis]);

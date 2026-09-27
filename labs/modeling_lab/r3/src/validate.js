@@ -28,19 +28,20 @@ export function validateMesh(mesh, closed = false) {
     const normal = faceNormal(mesh, face);
     if (faceArea(mesh, face) < 1e-8) return 'Zero-area face';
     const origin = mesh.vertices[face.verts[0]];
-    for (const index of face.verts) {
-      if (Math.abs(dot(mesh.vertices[index].map((v, axis) => v - origin[axis]), normal)) >= 1e-5) {
-        return 'Non-planar face';
-      }
-    }
+    const planar = face.verts.every(index =>
+      Math.abs(dot(mesh.vertices[index].map((v, axis) => v - origin[axis]), normal)) < 1e-5);
     let triangleArea = 0;
-    for (const triangle of triangulateFace(mesh, face)) {
+    const triangles = triangulateFace(mesh, face);
+    if (!triangles.length) return 'Triangulation failed';
+    for (const triangle of triangles) {
       const [a, b, c] = triangle.map(index => mesh.vertices[index]);
       const u = b.map((v, axis) => v - a[axis]), v = c.map((value, axis) => value - a[axis]);
       const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       triangleArea += Math.hypot(...cross) / 2;
     }
-    if (Math.abs(triangleArea - faceArea(mesh, face)) >= 1e-6) return 'Triangulation area mismatch';
+    if (planar && Math.abs(triangleArea - faceArea(mesh, face)) >= 1e-6) {
+      return 'Triangulation area mismatch';
+    }
     for (let i = 0; i < face.verts.length; i++) {
       const a = face.verts[i], b = face.verts[(i + 1) % face.verts.length];
       if (distance(mesh.vertices[a], mesh.vertices[b]) < 1e-5) return 'Zero-length edge';

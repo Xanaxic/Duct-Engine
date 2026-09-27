@@ -2,7 +2,7 @@ import { clone, emptyScene } from './mesh.js';
 import { History } from './history.js';
 import { VerbController, verbs } from './verb.js';
 import { Viewport } from './render.js';
-import { installInput } from './input.js';
+import { installInput } from './input-router.js';
 import { renderToolbox } from './ui/toolbox.js';
 import { renderLastOperation } from './ui/last-operation.js';
 import { renderTopbar } from './ui/topbar.js';
@@ -66,7 +66,7 @@ class ModelingApp {
     document.querySelector('#focus-menu').title = 'Focus effect';
     document.querySelector('.status-meta').textContent = 'R3 prototype';
     renderMaterials();
-    installInput(this);
+    this.input = installInput(this);
     installInspectorInput(this);
     this.refresh();
     window.__r3Read = () => clone({ scene: this.scene, historyPosition: this.history.position,
@@ -76,6 +76,8 @@ class ModelingApp {
       tool: this.arrange.tool, space: this.arrange.space,
       dragging: this.arrange.drag?.hit || null,
       hoverFaceCount: this.view.content.children.filter(child => child.userData.role === 'face-hover').length,
+      componentHighlightCount: this.view.content.children.filter(child =>
+        child.userData.role === 'component-selection').length,
       focus: { active: Boolean(this.arrange.focusIds), mode: this.arrange.focusMode,
         ids: this.arrange.focusIds }, gizmo: this.arrange.gizmo.read(),
       historyNames: this.history.entries.map(entry => entry.name),
@@ -85,6 +87,13 @@ class ModelingApp {
         position: this.view.camera.position.toArray(), target: this.view.target.toArray() },
       lastOperation: this.lastOperation && { id: this.lastOperation.def.id,
         params: this.lastOperation.params, readOnly: this.lastOperation.readOnly } });
+    if (new URLSearchParams(location.search).get('fixture') === 'loop-box') {
+      fetch('/tests/.p2-loop-box.json').then(response => response.json()).then(scene => {
+        this.scene = scene;
+        this.savedObjects = JSON.stringify(scene.objects);
+        this.refresh();
+      });
+    }
   }
 
   setStatus(message) {
@@ -104,10 +113,12 @@ class ModelingApp {
   }
 
   verbReason(id) {
-    if (this.level !== verbs[id].level) return `${verbs[id].name}: switch to ${verbs[id].level} mode`;
+    if (!this.canBeginVerb(verbs[id])) return `${verbs[id].name}: switch to ${verbs[id].level} mode`;
     const reason = verbs[id].unavailable({ scene: this.scene });
     return id === 'opening' && reason ? 'Opening: select an object with a wall' : reason;
   }
+
+  canBeginVerb(def) { return this.input.active.allowsVerb(def); }
 
   freezeLastOperation() {
     this.finishCompletedHollow();
@@ -140,13 +151,15 @@ class ModelingApp {
   }
 
   redrawScene() {
-    this.view.show(this.preview || this.scene, { hover: this.hover, tris: this.tris, level: this.level,
+    this.view.show(this.preview || this.scene, { hover: this.hover, tris: this.tris,
+      selection: this.input.active.render(),
       focus: this.arrange.focusIds && { ids: this.arrange.focusIds, mode: this.arrange.focusMode },
-      innerLines: this.verb.active?.def.id === 'hollow' ? this.scene.selectedObjectIds :
-        this.completedHollow?.ctx.before.selectedObjectIds || [],
-      hollowPreview: this.verb.active?.def.id === 'hollow' ? this.scene.selectedObjectIds : [] });
+      innerLines: this.verb.active?.def.id === 'hollow' ? this.scene.objectSelection.ids :
+        this.completedHollow?.ctx.before.objectSelection.ids || [],
+      hollowPreview: this.verb.active?.def.id === 'hollow' ? this.scene.objectSelection.ids : [] });
     this.arrange.gizmo.update(this.preview || this.scene,
-      this.level === 'object' && !this.verb.active ? this.arrange.tool : 'select', this.arrange.space);
+      !this.verb.active ? this.input.active.gizmoTool?.() || 'select' : 'select', this.arrange.space,
+      this.input.active.gizmoPoints?.());
     this.view.draw();
   }
 
@@ -163,51 +176,26 @@ class ModelingApp {
     const before = clone(this.scene);
     update(this.scene);
     this.freezeLastOperation();
-    this.history.push(before, this.scene, 'selection', 'Select');
-    this.setStatus(`${this.scene.selectedObjectIds.length} objects selected`);
+    this.history.push(before, this.scene, 'selection', 'Select', this.level);
+    this.setStatus(`${this.scene.objectSelection.ids.length} objects selected`);
     this.refresh();
   }
 
   selectObject(id, shift = false) {
     this.changeSelection(scene => {
-      if (!id) scene.selectedObjectIds = [];
+      if (!id) scene.objectSelection.ids = [];
       else if (shift) {
-        scene.selectedObjectIds = scene.selectedObjectIds.includes(id)
-          ? scene.selectedObjectIds.filter(item => item !== id) : [...scene.selectedObjectIds, id];
-      } else scene.selectedObjectIds = [id];
-      scene.selectedFaces = [];
-      scene.primaryId = scene.selectedObjectIds.at(-1) || null;
-    });
-  }
-
-  selectFace(hit, shift = false) {
-    this.changeSelection(scene => {
-      const key = item => `${item.objectId}:${item.faceIndex}`;
-      const current = scene.selectedFaces;
-      const exists = hit && current.some(item => key(item) === key(hit));
-      scene.selectedFaces = !hit ? [] : shift
-        ? exists ? current.filter(item => key(item) !== key(hit))
-          : [...current, { objectId: hit.objectId, faceIndex: hit.faceIndex }]
-        : [{ objectId: hit.objectId, faceIndex: hit.faceIndex }];
-      if (hit && !scene.selectedObjectIds.includes(hit.objectId)) scene.selectedObjectIds.push(hit.objectId);
-      if (hit) scene.primaryId = hit.objectId;
-    });
-  }
-
-  selectAll() {
-    if (this.level === 'object') { this.arrange.selectAll(); return; }
-    this.changeSelection(scene => {
-      scene.selectedFaces = scene.objects.filter(object => scene.selectedObjectIds.includes(object.id))
-        .flatMap(object => object.mesh.faces.map((_, faceIndex) => ({ objectId: object.id, faceIndex })));
+        scene.objectSelection.ids = scene.objectSelection.ids.includes(id)
+          ? scene.objectSelection.ids.filter(item => item !== id) : [...scene.objectSelection.ids, id];
+      } else scene.objectSelection.ids = [id];
+      scene.objectSelection.primaryId = scene.objectSelection.ids.at(-1) || null;
     });
   }
 
   applyMaterial(name, hit) {
     if (!hit) return;
     const before = clone(this.scene);
-    const selectedHit = this.scene.selectedFaces.some(item => item.objectId === hit.objectId &&
-      item.faceIndex === hit.faceIndex);
-    const targets = selectedHit ? this.scene.selectedFaces : [hit];
+    const targets = this.input.active.materialTargets(hit);
     for (const target of targets) {
       const object = this.scene.objects.find(item => item.id === target.objectId);
       if (object) object.mesh.faces[target.faceIndex].material = name;
@@ -217,34 +205,38 @@ class ModelingApp {
       if (reason) { this.scene = before; this.setStatus(`Material: ${reason}`); this.refresh(); return; }
     }
     this.freezeLastOperation();
-    this.history.push(before, this.scene, 'material', 'Material');
+    this.history.push(before, this.scene, 'material', 'Material', this.level);
     this.setStatus(`${name} applied`);
     this.refresh();
   }
 
   undo() {
     this.finishCompletedHollow();
-    const name = this.history.entries[this.history.position - 1]?.name;
+    const step = this.history.entries[this.history.position - 1];
+    const name = step?.name;
     const previous = this.history.undo();
     if (!previous) return;
+    const switched = this.input.setLevel(step.level, true);
     this.scene = previous;
     this.arrange.reconcileFocus();
     this.restoreOperation();
     this.setStatus(this.idleStatus);
-    this.flashStatus(`Undo: ${name}`);
+    this.flashStatus(`Undo: ${name}${switched ? ` (${step.level[0].toUpperCase() + step.level.slice(1)})` : ''}`);
     this.refresh();
   }
 
   redo() {
     this.finishCompletedHollow();
-    const name = this.history.entries[this.history.position]?.name;
+    const step = this.history.entries[this.history.position];
+    const name = step?.name;
     const next = this.history.redo();
     if (!next) return;
+    const switched = this.input.setLevel(step.level, true);
     this.scene = next;
     this.arrange.reconcileFocus();
     this.restoreOperation();
     this.setStatus(this.idleStatus);
-    this.flashStatus(`Redo: ${name}`);
+    this.flashStatus(`Redo: ${name}${switched ? ` (${step.level[0].toUpperCase() + step.level.slice(1)})` : ''}`);
     this.refresh();
   }
 
@@ -256,12 +248,7 @@ class ModelingApp {
   }
 
   toggleMode(level) {
-    if (this.verb.active || this.level === level) return;
-    this.freezeLastOperation();
-    this.level = level;
-    if (level === 'object') this.scene.selectedFaces = [];
-    this.setStatus(level === 'object' ? 'Object mode' : 'Modeling · Face selection');
-    this.refresh();
+    this.input.setLevel(level);
   }
 }
 

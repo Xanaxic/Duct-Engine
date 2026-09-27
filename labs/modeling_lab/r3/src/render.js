@@ -69,6 +69,15 @@ function visibleEdge(mesh, a, b, color) {
   return line;
 }
 
+function componentEdge(mesh, a, b, color, pixels, camera, height) {
+  const line = visibleEdge(mesh, a, b, color);
+  line.userData.screenPixels = pixels;
+  const distance = camera.position.distanceTo(line.position);
+  const units = 2 * distance * Math.tan(camera.fov * Math.PI / 360) / height;
+  line.scale.set(pixels * units / 0.05, 1, pixels * units / 0.05);
+  return line;
+}
+
 export class Viewport {
   constructor(host) {
     this.host = host;
@@ -169,17 +178,19 @@ export class Viewport {
     if ('focus' in options) this.focus = options.focus;
     this.content.traverse(child => {
       child.geometry?.dispose();
-      if (child.isLine || child.isMesh && !Object.values(this.materials).includes(child.material)) {
+      if (child.isLine || child.isPoints || child.isMesh && !Object.values(this.materials).includes(child.material)) {
         child.material.dispose();
       }
     });
     this.content.clear();
     this.faceMeshes = [];
     for (const object of sceneData.objects) {
-      const ghost = this.focus && !this.focus.ids.includes(object.id);
-      if (ghost && this.focus.mode === 'hide') continue;
+      const focusGhost = this.focus && !this.focus.ids.includes(object.id);
+      const modelingGhost = options.selection?.participants && !options.selection.participants.includes(object.id);
+      const ghost = focusGhost || modelingGhost;
+      if (focusGhost && this.focus.mode === 'hide') continue;
       const mesh = worldMesh(object);
-      const selected = sceneData.selectedObjectIds.includes(object.id);
+      const selected = Boolean(options.selection?.objectSelection?.ids.includes(object.id));
       const objectHovered = options.hover?.objectId === object.id;
       const drawnEdges = new Set();
       mesh.faces.forEach((face, faceIndex) => {
@@ -197,14 +208,29 @@ export class Viewport {
         surface.userData = { objectId: object.id, faceIndex };
         this.content.add(surface);
         if (!ghost) this.faceMeshes.push(surface);
-        const selectedFace = options.level !== 'object' && sceneData.selectedFaces.some(item => item.objectId === object.id &&
-          item.faceIndex === faceIndex);
+        const component = options.selection?.componentSelection;
+        const selectedFace = component?.mode === 'face' &&
+          Boolean(component.byObject[object.id]?.faces.includes(faceIndex));
         const faceHovered = objectHovered && options.hover.faceIndex === faceIndex;
-        const hovered = options.level === 'object' ? objectHovered : faceHovered;
-        if (faceHovered && options.level !== 'object' && !ghost) {
+        const hovered = options.selection?.objectSelection ? objectHovered : faceHovered;
+        if (selectedFace && !ghost) {
+          const selectedFill = new THREE.Mesh(faceGeometry(mesh, face),
+            new THREE.MeshBasicMaterial({ color: 0xf58020, transparent: true, opacity: 0.3,
+              depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide }));
+          selectedFill.renderOrder = 2;
+          selectedFill.userData.role = 'component-selection';
+          this.content.add(selectedFill);
+          if (object.id === component.activeObjectId && faceIndex ===
+              component.byObject[object.id]?.faces.at(-1)) {
+            const activeOutline = faceEdges(mesh, face, 0xffb060);
+            activeOutline.userData.role = 'component-selection';
+            this.content.add(activeOutline);
+          }
+        }
+        if (faceHovered && options.selection?.componentSelection && !ghost) {
           const highlight = new THREE.Mesh(faceGeometry(mesh, face),
-            new THREE.MeshBasicMaterial({ color: options.hover.invalid ? 0xe1645c : 0xf6a64a,
-              transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+            new THREE.MeshBasicMaterial({ color: options.hover.invalid ? 0xe1645c : 0xf2c94c,
+              transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
           highlight.renderOrder = 2;
           highlight.userData.role = 'face-hover';
           this.content.add(highlight);
@@ -215,8 +241,8 @@ export class Viewport {
             const key = [a, b].sort((left, right) => left - right).join(':');
             if (drawnEdges.has(key)) continue;
             drawnEdges.add(key);
-            const edgeColor = selected && options.level === 'object' ?
-              object.id === sceneData.primaryId ? 0xf58020 : 0xb8661f :
+            const edgeColor = selected ?
+              object.id === sceneData.objectSelection.primaryId ? 0xf58020 : 0xb8661f :
               hovered ? options.hover.invalid ? 0xe1645c : 0xf3bf73 : 0xf58020;
             this.content.add(visibleEdge(mesh, a, b, edgeColor));
           }
@@ -230,11 +256,52 @@ export class Viewport {
           }
         }
       });
+      const selection = options.selection?.componentSelection;
+      if (!ghost && selection?.mode === 'vertex') {
+        const chosen = selection.byObject[object.id]?.vertices || [];
+        const hovered = options.hover?.kind === 'vertex' && options.hover.objectId === object.id;
+        const indices = new Set([...chosen, ...(hovered ? [options.hover.index] : [])]);
+        for (const index of indices) {
+          const point = mesh.vertices[index];
+          if (!point) continue;
+          const active = object.id === selection.activeObjectId && index === chosen.at(-1);
+          const color = hovered && options.hover.index === index ? 0xf3bf73 : active ? 0xffb060 : 0xf58020;
+          const dot = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...point)]),
+            new THREE.PointsMaterial({ color, size: hovered && options.hover.index === index ? 8 : 6,
+              sizeAttenuation: false, depthTest: true, depthWrite: false }));
+          dot.renderOrder = 4;
+          dot.userData.role = hovered && options.hover.index === index ? 'component-hover' : 'component-selection';
+          this.content.add(dot);
+        }
+      }
+      if (!ghost && selection?.mode === 'edge') {
+        const chosen = selection.byObject[object.id]?.edges || [];
+        const hovered = options.hover?.kind === 'edge' && options.hover.objectId === object.id;
+        const keys = new Set([...chosen, ...(hovered ? [options.hover.key] : [])]);
+        for (const key of keys) {
+          const [a, b] = key.split(':').map(Number);
+          if (!mesh.vertices[a] || !mesh.vertices[b]) continue;
+          const active = object.id === selection.activeObjectId && key === chosen.at(-1);
+          const color = hovered && options.hover.key === key ? 0xf3bf73 : active ? 0xffb060 : 0xf58020;
+          const line = componentEdge(mesh, a, b, color, hovered && options.hover.key === key ? 3 : 2,
+            this.camera, this.canvas.clientHeight);
+          line.userData.role = hovered && options.hover.key === key ? 'component-hover' : 'component-selection';
+          this.content.add(line);
+        }
+      }
     }
     this.draw();
   }
 
-  draw() { this.onBeforeDraw?.(); this.renderer.render(this.scene, this.camera); this.onDraw?.(); }
+  draw() {
+    for (const child of this.content.children) if (child.userData.screenPixels) {
+      const distance = this.camera.position.distanceTo(child.position);
+      const units = 2 * distance * Math.tan(this.camera.fov * Math.PI / 360) / this.canvas.clientHeight;
+      const scale = child.userData.screenPixels * units / 0.05;
+      child.scale.set(scale, 1, scale);
+    }
+    this.onBeforeDraw?.(); this.renderer.render(this.scene, this.camera); this.onDraw?.();
+  }
   project(point) {
     const projected = new THREE.Vector3(...point).project(this.camera);
     return { x: (projected.x + 1) * this.host.clientWidth / 2,
@@ -244,15 +311,8 @@ export class Viewport {
   ground(x, y) { return groundPoint(this.camera, this.canvas, x, y); }
   wall(x, y, normal, origin) { return wallPoint(this.camera, this.canvas, x, y, normal, origin); }
 
-  frame(sceneData) {
-    const selected = sceneData.objects.filter(object => sceneData.selectedObjectIds.includes(object.id));
-    if (!selected.length) return;
-    const facePoints = sceneData.selectedFaces.flatMap(selection => {
-      const object = selected.find(item => item.id === selection.objectId);
-      const face = object?.mesh.faces[selection.faceIndex];
-      return face ? face.verts.map(index => worldMesh(object).vertices[index]) : [];
-    });
-    const all = facePoints.length ? facePoints : selected.flatMap(object => worldMesh(object).vertices);
+  frame(all) {
+    if (!all.length) return;
     const center = new THREE.Vector3(...[0, 1, 2].map(axis =>
       (Math.min(...all.map(point => point[axis])) + Math.max(...all.map(point => point[axis]))) / 2));
     const size = Math.max(...[0, 1, 2].map(axis =>

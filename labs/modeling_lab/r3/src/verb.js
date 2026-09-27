@@ -53,7 +53,7 @@ export class VerbController {
   begin(id) {
     if (this.active) return false;
     const def = verbs[id];
-    if (!def || this.app.level !== def.level) return false;
+    if (!def || !this.app.canBeginVerb(def)) return false;
     const reason = def.unavailable({ scene: this.app.scene });
     if (reason) { this.app.setStatus(reason); return false; }
     this.app.freezeLastOperation();
@@ -97,7 +97,7 @@ export class VerbController {
     const result = ctx.def.build(ctx, params);
     const reason = validateResult(ctx.before, result, ctx.def.id);
     if (reason) { this.app.setStatus(reason); return false; }
-    if (!this.app.history.push(ctx.before, result, 'verb', ctx.def.name)) {
+    if (!this.app.history.push(ctx.before, result, 'verb', ctx.def.name, this.app.level)) {
       this.app.setStatus('No geometry change');
       return false;
     }

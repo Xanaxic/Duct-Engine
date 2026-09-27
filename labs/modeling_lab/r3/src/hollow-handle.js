@@ -15,7 +15,7 @@ const faces = [
 ];
 
 export function hollowHandle(scene, camera, thickness) {
-  const object = scene.objects.find(item => item.id === scene.primaryId);
+  const object = scene.objects.find(item => item.id === scene.objectSelection.primaryId);
   if (!object) return null;
   const box = bounds(object.mesh);
   const eye = camera.position.toArray();

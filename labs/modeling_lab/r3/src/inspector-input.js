@@ -6,7 +6,7 @@ const step = { position: 0.01, rotation: 0.5, scale: 0.01 };
 export function installInspectorInput(app) {
   let fieldEdit = null, labelDrag = null;
 
-  function primary() { return app.scene.objects.find(object => object.id === app.scene.primaryId); }
+  function primary() { return app.scene.objects.find(object => object.id === app.scene.objectSelection.primaryId); }
 
   function apply(field, axis, value) {
     const object = primary();
@@ -16,7 +16,7 @@ export function installInspectorInput(app) {
   }
 
   function commit(before) {
-    if (app.history.push(before, app.scene, 'transform', 'Transform')) app.setStatus('Transform');
+    if (app.history.push(before, app.scene, 'transform', 'Transform', app.level)) app.setStatus('Transform');
     renderTopbar(app);
   }
 
@@ -68,7 +68,7 @@ export function installInspectorInput(app) {
 
   document.addEventListener('mousedown', event => {
     const label = event.target.closest('[data-inspector-field]');
-    if (!label || app.level !== 'object' || !primary()) return;
+    if (!label || !app.input.active.inspector || !primary()) return;
     event.preventDefault();
     app.freezeLastOperation();
     const field = label.dataset.inspectorField, axis = Number(label.dataset.inspectorAxis);

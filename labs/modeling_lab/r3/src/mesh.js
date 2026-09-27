@@ -1,7 +1,8 @@
 export const clone = value => structuredClone(value);
 
 export function emptyScene() {
-  return { objects: [], selectedObjectIds: [], selectedFaces: [], primaryId: null, nextBlockId: 1 };
+  return { objects: [], objectSelection: { ids: [], primaryId: null },
+    componentSelection: { mode: 'face', byObject: {}, activeObjectId: null }, nextBlockId: 1 };
 }
 
 export function addVertex(mesh, point) {

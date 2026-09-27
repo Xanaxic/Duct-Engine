@@ -168,7 +168,7 @@ export default {
     { key: 'sill', label: 'Sill', unit: 'm', min: 0, step: 0.16 },
     { key: 'offset', label: 'Offset', unit: 'm', min: 0, step: 0.16 },
   ],
-  unavailable(ctx) { return ctx.scene.selectedObjectIds.length ? '' : 'Opening: select a box'; },
+  unavailable(ctx) { return ctx.scene.objectSelection.ids.length ? '' : 'Opening: select a box'; },
   begin(ctx) { ctx.phase = 'hover'; ctx.params = { width: 0.16, height: 0.16, sill: 0, offset: 0 }; ctx.field = 0; ctx.typed = {}; },
   pointer(ctx, ev) {
     if (ev.type === 'move' && ctx.phase === 'hover') ctx.hover = ev.hit;

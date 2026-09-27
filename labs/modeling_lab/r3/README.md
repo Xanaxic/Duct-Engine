@@ -23,6 +23,8 @@ node tests/viewport-look.cjs
 node tests/hollow-feel.cjs
 node tests/overlay-follow.cjs
 node tests/arrange.cjs
+node tests/isolation.cjs
+node tests/components.cjs
 ```
 
 The browser check starts its own server, uses mouse and keyboard input, and writes screenshots to `test-output/`.
@@ -41,7 +43,8 @@ Run this checklist yourself; automated checks are separate from visual acceptanc
 7. Press `Ctrl+Y` four times and check the door and material return. Also try `Ctrl+Shift+Z` for redo.
 8. Try `Tab` to enter Modeling, `3` for Face, `Shift+click` and `Ctrl+A` for selection, and `F` to frame it.
 9. Toggle `Tris`. Hold right mouse and use WASD/QE to fly; use Shift to accelerate, right mouse plus wheel to change speed,
-   middle mouse to pan, and the wheel alone to dolly. Repeat while a verb is active; `Esc` should cancel the preview.
+   middle mouse to orbit, Shift+middle to pan, and the wheel alone to dolly. Repeat while a verb is active;
+   `Esc` should cancel the preview.
 10. Compare the shell region by region with `../prototype/duct_modeling_r2_preview.png`: title, project, mode,
     rail, toolbox, viewport header, right panel, asset dock, and status bar.
 
@@ -70,5 +73,17 @@ Run this checklist yourself; automated checks are separate from visual acceptanc
 
 ## Known limits
 
-Only the abilities in R3 §1 are active. Other tools stay visible and disabled with the tooltip `Not in R3`.
+Only the abilities through P2 are active. Later tools stay visible and disabled with the tooltip `Not in R3`.
 This is a lab prototype; it does not integrate with the editor or engine. See `ISSUES.md` for unspecified cases and choices.
+
+## P2 人工检查清单
+
+1. 空场景按 `Tab`，检查仍在 Object，状态栏提示 `Modeling · select a mesh first`。
+2. 建两个盒体，只选一个。Object 下点它的面、按 `1/2/3`，检查没有组件高亮；按 `Tab`，另一盒体变灰且不可选。
+3. Modeling 下点顶面、`Shift` 点侧面；按 `2` 检查选中 7 条边，按 `1` 检查 6 个点。`Tab` 往返后选区仍在。
+4. 在空白处拖框，检查只选可见组件；悬停点、边、面时检查黄色预高亮。试 `Alt` 点边、`Ctrl+Alt` 点边、`L` 与 `Ctrl+A/I`。
+5. 选顶面，按 `G`、`Z`，输入 `0.32`、`Enter`。检查顶面升高，回 Object 后撤销应自动回 Modeling。
+6. 选一组组件，试 `W/E` 的三维手柄与左侧 Scale 竖条按钮；按 `R` 检查进入模态旋转，`Esc` 取消。
+7. 选顶面按 `X`，选 Faces，检查开口；撤销后选顶边按 `X`、Dissolve Edges，检查不共面时给出 skipped 提示。
+8. Object 下拖 Concrete 到单个面，检查只改悬停面；Modeling 下选多面后拖材质，检查只改所选面。
+9. 选中盒体按 `/`，在专注时用滚轮和中键导航，按 `Tab` 往返，按 `/` 退出后检查普通绕转中心恢复。

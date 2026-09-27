@@ -95,6 +95,8 @@ async function run() {
     assert.equal((await state(page)).hoverFaceCount, 0);
     await page.keyboard.press('Tab');
     await page.mouse.move(a.x + 2, a.y + 2);
+    assert.equal((await state(page)).hoverFaceCount, 0);
+    await page.mouse.move(b.x + 2, b.y + 2);
     assert.ok((await state(page)).hoverFaceCount > 0);
     await page.keyboard.press('Tab');
     assert.equal((await state(page)).hoverFaceCount, 0);
@@ -104,14 +106,14 @@ async function run() {
     await page.mouse.click(b.x, b.y);
     await page.keyboard.up('Shift');
     current = await state(page);
-    assert.deepEqual(current.scene.selectedObjectIds, ['block-1', 'block-2']);
-    assert.equal(current.scene.primaryId, 'block-2');
+    assert.deepEqual(current.scene.objectSelection.ids, ['block-1', 'block-2']);
+    assert.equal(current.scene.objectSelection.primaryId, 'block-2');
     await page.keyboard.down('Shift');
     await page.mouse.click(a.x, a.y);
     await page.keyboard.up('Shift');
     current = await state(page);
-    assert.deepEqual(current.scene.selectedObjectIds, ['block-2']);
-    assert.equal(current.scene.primaryId, 'block-2');
+    assert.deepEqual(current.scene.objectSelection.ids, ['block-2']);
+    assert.equal(current.scene.objectSelection.primaryId, 'block-2');
     console.log('PASS click and Shift-click toggle with last-click primary');
 
     const corners = [];
@@ -124,14 +126,14 @@ async function run() {
       bottom: Math.max(...corners.map(point => point.y)) + 12 };
     await drag(page, { x: area.left, y: area.top }, { x: area.right, y: area.bottom });
     current = await state(page);
-    assert.deepEqual(current.scene.selectedObjectIds, ['block-1', 'block-2']);
+    assert.deepEqual(current.scene.objectSelection.ids, ['block-1', 'block-2']);
     await page.mouse.click(area.left, area.top);
-    assert.deepEqual((await state(page)).scene.selectedObjectIds, []);
+    assert.deepEqual((await state(page)).scene.objectSelection.ids, []);
     const history = (await state(page)).historyPosition;
     await page.mouse.click(area.left, area.top);
     assert.equal((await state(page)).historyPosition, history);
     await page.keyboard.press('Control+A');
-    assert.equal((await state(page)).scene.selectedObjectIds.length, 2);
+    assert.equal((await state(page)).scene.objectSelection.ids.length, 2);
     console.log('PASS marquee, empty-click no-op history, and Ctrl+A');
 
     await page.keyboard.press('w');
@@ -241,7 +243,7 @@ async function run() {
     current = await state(page);
     assert.equal(current.scene.objects.length, count + 2);
     assert.deepEqual(current.scene.objects.slice(-2).map(object => object.name), ['Block_03', 'Block_04']);
-    assert.deepEqual(current.scene.selectedObjectIds, ['block-3', 'block-4']);
+    assert.deepEqual(current.scene.objectSelection.ids, ['block-3', 'block-4']);
     assert.equal(current.historyNames.at(-1), 'Duplicate');
     await page.keyboard.press('Delete');
     current = await state(page);
@@ -264,6 +266,7 @@ async function run() {
     assert.equal(await page.locator('#focus-btn.active').count(), 1);
     await page.keyboard.press('Slash');
     assert.equal((await state(page)).focus.active, false);
+    const enteredFrom = (await state(page)).camera;
     await page.keyboard.press('/');
     assert.equal((await state(page)).focus.active, true);
     const focusCamera = current.camera.view;
@@ -275,21 +278,27 @@ async function run() {
     const otherPoint = await worldPoint(page, [second.transform.position[0],
       second.transform.position[1], second.transform.position[2] + second.transform.scale[2]]);
     await page.mouse.click(otherPoint.x, otherPoint.y);
-    assert.ok(!(await state(page)).scene.selectedObjectIds.includes('block-2'));
+    assert.ok(!(await state(page)).scene.objectSelection.ids.includes('block-2'));
     await click(page, page.locator('#focus-menu'));
     await click(page, page.locator('[data-focus-mode="ghost"]'));
     current = await state(page);
     assert.equal(current.focus.mode, 'ghost');
     await page.mouse.click(otherPoint.x, otherPoint.y);
-    assert.ok(!(await state(page)).scene.selectedObjectIds.includes('block-2'));
+    assert.ok(!(await state(page)).scene.objectSelection.ids.includes('block-2'));
     await page.keyboard.press('/');
-    assert.equal((await state(page)).focus.active, false);
-    console.log('PASS Focus Hide and Ghost exclude other objects from picking');
+    const exited = await state(page);
+    assert.equal(exited.focus.active, false);
+    // D88: leaving focus returns the camera to exactly where it was before entering.
+    assert.ok(exited.camera.position.every((v, i) => Math.abs(v - enteredFrom.position[i]) < 1e-6),
+      'Exiting focus must restore the camera position from before focus');
+    assert.ok(exited.camera.target.every((v, i) => Math.abs(v - enteredFrom.target[i]) < 1e-6),
+      'Exiting focus must restore the camera target from before focus');
+    console.log('PASS Focus Hide and Ghost exclude other objects from picking; exit restores the camera (D88)');
 
     const empty = await page.locator('#viewport').boundingBox();
     await page.mouse.click(empty.x + 20, empty.y + 35);
     current = await state(page);
-    assert.deepEqual(current.scene.selectedObjectIds, []);
+    assert.deepEqual(current.scene.objectSelection.ids, []);
     const cameraBefore = current.camera.view;
     await page.keyboard.press('/');
     current = await state(page);
