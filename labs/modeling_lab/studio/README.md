@@ -30,8 +30,10 @@ Add `?empty` to the URL to start with an empty scene. Press `?` in the app for t
 | Object ↔ Edit | `Tab` |
 | Gizmo tools | `Q` select, `W` move, `E` rotate, `T` scale |
 | Free transform | `G` move, `R` rotate, `S` scale. Then `X Y Z` locks an axis (press twice for local), `Shift+X` locks a plane, and you can type a value. `Ctrl` toggles snapping. Click or `Enter` to confirm, `Esc` or right-click to cancel |
-| Object | `B` Block, `H` Hollow, `O` Opening, `Ctrl+D` duplicate (then moves), `X` / `Del` delete |
-| Edit | `1 2 3` vertex / edge / face, `Alt+Click` loop, `Ctrl+Alt+Click` ring, `L` linked, `Ctrl` `+` / `-` grow / shrink, `A` all, `E` extrude, `I` inset, `Ctrl+B` bevel, `Ctrl+R` loop cut, `M` merge, `X` delete menu |
+| Object | `B` Block, `H` Hollow, `O` Opening, `Ctrl+D` duplicate (then move), `Ctrl+J` join, `Ctrl+A` apply transform, `X` / `Del` delete. Toolbox: Ramp, Stairs, Arch, Cylinder, Pipe, Sphere, Mirror, To Floor, Origin |
+| Edit | `1 2 3` vertex / edge / face, `Alt+Click` loop, `Ctrl+Alt+Click` ring, `L` linked, `Ctrl` `+` / `-` grow / shrink, `A` all |
+| Edit tools | `E` extrude, `I` inset, `Ctrl+B` bevel, `Ctrl+R` loop cut, `M` merge, `J` connect, `Shift+F` fill, `Ctrl+T` triangulate, `Shift+D` duplicate faces, `P` separate, `X` delete / dissolve menu. Toolbox: Subdivide, Bridge, Weld, Flip |
+| View | `Ctrl+Shift+T` triangles, `Shift+Z` wireframe, `Alt+Z` X-Ray, `P` player capsule (Object mode) |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` |
 
 All shortcuts use physical keys, so they still work with a Chinese IME switched on.
@@ -66,11 +68,13 @@ After an operation finishes, its panel stays open in the bottom-right corner of 
 
 ```powershell
 node tests/kernel.mjs    # 19 geometry checks (validity, closed shells, face counts)
-node tests/accept.cjs    # 23 end-to-end checks with real mouse + keyboard (server must be running)
+node tests/kernel2.mjs   # 19 checks for bevel / subdivide / bridge / fill / connect / weld / dissolve
+node tests/prims.mjs     # 7 primitives: closed, and every face wound outward (ray parity)
+node tests/accept.cjs    # 28 end-to-end checks with real mouse + keyboard (server must be running)
 ```
 
 ## Known limits
 
-- Bevel handles edges that are shared by exactly two faces. Complex corner joins with three or more bevelled edges are approximate.
+- Bevel works on edges that are shared by exactly two faces. It supports n-gons, corners where several bevelled edges meet, and any number of segments. If a bevel would leave a hole, it refuses and says why.
 - Hollow works on axis-aligned blocks. Opening works on walls that have a back face (a hollowed block or a wall slab).
-- Primitives beyond Block and Cylinder (stairs, arch, wedge), Clip, Spin, Bridge and Sew are not built yet.
+- Not built yet: Clip, Spin, Sew, knife, UV tools and a real save/load.
