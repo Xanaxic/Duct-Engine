@@ -74,3 +74,8 @@
 .menu .item:hover .icon, .menu .item.hot .icon, .menu .item:hover .k, .menu .item.hot .k { color: #fff; }
 .menu .item.disabled { color: var(--text-3); pointer-events: none; }
 .menu .rule { height: 1px; margin: 4px 2px; background: var(--border-2); }
+
+.mb-info { display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
+.mb-info b { font-weight: 500; color: var(--text); }
+.mb-info .ax-x { color: var(--x); } .mb-info .ax-y { color: var(--y); } .mb-info .ax-z { color: var(--z); }
+.mb-info .mono { color: var(--text-2); }

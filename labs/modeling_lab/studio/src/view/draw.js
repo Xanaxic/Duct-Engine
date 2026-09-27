@@ -31,14 +31,63 @@ export class Draw {
       if (o.hidden) continue;
       const W = worldVerts(o);
       const ghost = Boolean(iso && !iso.includes(o.id)) && state.view.ghost;
+      const cutaway = this.app.tools.t?.id === 'hollow' && doc.sel.includes(o.id);
       if (iso && !iso.includes(o.id) && !state.view.ghost) continue;
       const mesh = r.buildObject(o, W, ghost);
       mesh.userData.ghost = ghost;
+      if (cutaway) {
+        // Section view: clip the room with a plane through its middle, facing the camera, so you look into it
+        // and read the wall thickness in the cut, like an architectural section.
+        const pts = W, lo = [0, 1, 2].map(k => Math.min(...pts.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(p => p[k])));
+        const c = new THREE.Vector3(...lo.map((x, k) => (x + hi[k]) / 2));
+        const toCam = r.camera.position.clone().sub(c); toCam.z = 0;
+        if (toCam.lengthSq() < 1e-6) toCam.set(0, -1, 0);
+        toCam.normalize();
+        const plane = new THREE.Plane(toCam.clone().negate(), toCam.dot(c));
+        const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(m0 => {
+          const m1 = m0.clone(); m1.clippingPlanes = [plane]; m1.side = THREE.DoubleSide; return m1;
+        });
+        mesh.material = mats;
+        r.gl.localClippingEnabled = true;
+        // Cap outline along the cut so the wall section reads as a band.
+        const cut = [];
+        for (const k of allEdges(o.mesh)) {
+          const [a, b2] = edgeVerts(k).map(i => new THREE.Vector3(...W[i]));
+          const da = plane.distanceToPoint(a), db = plane.distanceToPoint(b2);
+          if (da * db < 0) { const t = da / (da - db); cut.push(a.clone().lerp(b2, t).toArray()); }
+        }
+        this.cutSegments = cut;
+        const section = [];
+        for (const f of o.mesh.f) {
+          const hits = [];
+          f.v.forEach((a, i) => {
+            const b2 = f.v[(i + 1) % f.v.length];
+            const A = new THREE.Vector3(...W[a]), B = new THREE.Vector3(...W[b2]);
+            const da = plane.distanceToPoint(A), db = plane.distanceToPoint(B);
+            if (da * db < 0) hits.push(A.clone().lerp(B, da / (da - db)).toArray());
+          });
+          if (hits.length === 2) section.push(hits);
+        }
+        const line = r.segments(section, '#ffb35c', 2.4, { order: 6, depthTest: false });
+        if (line) r.overlay.add(line);
+      }
       if (!ghost) mesh.layers.enable(1); // occluder for overlay depth pre-pass
       r.world.add(mesh);
       this.solids.push(mesh);
       if (ghost) continue;
       const pairs = allEdges(o.mesh).map(k => edgeVerts(k).map(i => W[i]));
+      if (state.view.tris) {
+        const real = new Set(allEdges(o.mesh));
+        const diag = [];
+        for (const f of o.mesh.f) for (const t of triangulateFace(o.mesh, f)) {
+          for (let i = 0; i < 3; i++) {
+            const a = t[i], b = t[(i + 1) % 3], k = a < b ? `${a}:${b}` : `${b}:${a}`;
+            if (!real.has(k)) { diag.push([W[a], W[b]]); real.add(k); }
+          }
+        }
+        const tri = r.segments(diag, '#5fb3ff', 1, { opacity: 0.85, order: 3 });
+        if (tri) r.lines.add(tri);
+      }
       if (editing.has(o.id)) {
         // Edit cage: every edge, always, on top of the surface.
         const cage = r.segments(pairs, C.cage, 1.6, { opacity: 1 });

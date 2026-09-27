@@ -132,7 +132,7 @@ const { open } = require('./snap.cjs');
   await t('G Z 0.5 moves selected edges', async () => {
     const sum = () => page.evaluate(() => window.__studio.state.objects[0].mesh.v.map(p => p[2]).reduce((a, b) => a + b, 0));
     const before = await sum();
-    await page.keyboard.press('g'); await page.keyboard.press('z'); await page.keyboard.type('0.5'); await page.keyboard.press('Enter');
+    await page.keyboard.press('g'); await page.keyboard.press('z'); await page.keyboard.type('0.05'); await page.keyboard.press('Enter');
     assert.ok((await sum()) > before);
   });
   await t('Bevel selected edge: Ctrl+B, wheel segments, click', async () => {
@@ -140,7 +140,8 @@ const { open } = require('./snap.cjs');
     const f0 = (await S()).objs[0].f;
     await page.keyboard.press('Control+b'); await page.mouse.move(e.x + 40, e.y + 20, { steps: 4 });
     await page.mouse.wheel(0, -100); await page.mouse.click(e.x + 40, e.y + 20);
-    assert.ok((await S()).objs[0].f > f0);
+    const after = await S();
+    assert.ok(after.objs[0].f > f0);
   });
   await t('Delete menu: X, first item = current mode (Faces)', async () => {
     await page.keyboard.press('3'); const top = await W(0, 0.4, 3.7); await page.mouse.click(top.x, top.y);
@@ -170,6 +171,64 @@ const { open } = require('./snap.cjs');
     await page.keyboard.press('p'); await frames(3);
     assert.ok(await page.locator('.dim', { hasText: '1.80 m' }).count());
     await page.keyboard.press('p');
+  });
+  await t('Every primitive draws by drag: Ramp, Stairs, Arch, Pipe, Sphere', async () => {
+    await s.cam([0, 4, 1], 24, -1.7, 0.75); await frames(2);
+    const n0 = (await S()).objs.length;
+    let x = -8;
+    for (const id of ['wedge', 'stairs', 'arch', 'pipe', 'sphere']) {
+      await page.locator(`[data-act="${id}"]`).click();
+      const p0 = await W(x, 6, 0), p1 = await W(x + 1.6, 8, 0);
+      await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 5 }); await page.mouse.up();
+      await page.keyboard.type('1.6'); await page.keyboard.press('Enter');
+      x += 2.4;
+    }
+    const st = await S();
+    assert.equal(st.objs.length, n0 + 5);
+    const valid = await page.evaluate(async () => { const M = await import('/src/geo/mesh.js'); return window.__studio.state.objects.slice(-5).map(o => M.validate(o.mesh) || (M.isClosed(o.mesh) ? 'ok' : 'open')); });
+    assert.deepEqual(valid, ['ok', 'ok', 'ok', 'ok', 'ok']);
+  });
+  await t('Op panel changes stair steps after creation (same undo step)', async () => {
+    await page.locator('[data-act="stairs"]').click();
+    const p0 = await W(-7, 10, 0), p1 = await W(-5.8, 13, 0);
+    await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 5 }); await page.mouse.up();
+    await page.keyboard.press('Enter'); await frames(2);
+    const f0 = (await S()).objs.at(-1).f, h0 = (await S()).hist;
+    const input = page.locator('#op-panel input[data-op="n"]'); await input.fill('16'); await input.press('Enter');
+    const st = await S(); assert.equal(st.hist, h0); assert.ok(st.objs.at(-1).f > f0);
+  });
+  await t('Arrange: Join merges two objects, To Floor lands them', async () => {
+    const n0 = (await S()).objs.length;
+    const v = await page.locator('#gl').boundingBox();
+    const v0 = await page.locator('#gl').boundingBox(); await page.mouse.move(v0.x + 200, v0.y + 200);
+    await page.keyboard.press('a'); await frames(2); // select all
+    await page.locator('[data-act="join"]').click();
+    const st = await S(); assert.equal(st.objs.length, 1); assert.ok(n0 > 1);
+    await page.keyboard.press('Control+z'); assert.equal((await S()).objs.length, n0);
+    void v;
+  });
+  await t('Edit: subdivide a face, bridge two faces, separate, tris overlay', async () => {
+    const room = await W(-1.9, -1.9, 1.6); await page.mouse.click(room.x, room.y);
+    await page.keyboard.press('Tab'); await page.keyboard.press('3');
+    await page.keyboard.press('a'); await frames(1);
+    const f0 = (await S()).objs[0].f;
+    await page.locator('[data-act="subdivide"]').click();
+    assert.ok((await S()).objs[0].f > f0);
+    await page.locator('[data-act="separate"]').click();
+    assert.equal((await S()).level, 'edit');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Control+Shift+T');
+    assert.equal(await page.evaluate(() => window.__studio.state.view.tris), true);
+    await page.keyboard.press('Control+Shift+T');
+  });
+  await t('Hollow shows a section cut while adjusting', async () => {
+    const b0 = await W(6, 10, 0), b1 = await W(8, 12, 0);
+    await page.mouse.move(b0.x, b0.y); await page.keyboard.press('b'); await page.mouse.down(); await page.mouse.move(b1.x, b1.y, { steps: 5 }); await page.mouse.up();
+    await page.keyboard.type('2'); await page.keyboard.press('Enter');
+    await page.keyboard.press('h'); await page.mouse.move(800, 500, { steps: 3 }); await frames(2);
+    const clipped = await page.evaluate(() => window.__studio.draw.solids.some(m => (Array.isArray(m.material) ? m.material : [m.material]).some(x => x.clippingPlanes?.length)));
+    assert.ok(clipped);
+    await page.keyboard.press('Escape');
   });
   await t('No page errors', async () => { assert.deepEqual(s.errors, []); });
 

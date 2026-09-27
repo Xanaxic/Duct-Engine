@@ -2,7 +2,8 @@
 // -> confirm (click / Enter) or cancel (Esc / RMB-click). After confirm the op panel can re-run with new params
 // against the same "before" state and amend the same history step.
 import { clone, edgeKey, edgeVerts, faceNormal, faceCenter, dot, sub, add, mul, norm, len } from '../geo/mesh.js';
-import { bevelEdges, edgeRing, extrudeFaces, insetFaces, loopCut, mergeVerts } from '../geo/ops.js';
+import { edgeRing, extrudeFaces, insetFaces, loopCut, mergeVerts } from '../geo/ops.js';
+import { bevelEdges, bridgeFaces, connectVerts, dissolveFaces, dissolveVerts, duplicateFaces, fillEdges, flipFaces, openEdges, subdivideFaces, triangulateFaces, weldVerts } from '../geo/ops2.js';
 import { csel, editObjects, toWorld, worldVerts } from '../doc.js';
 
 const selSet = s => ({ verts: new Set(s.verts), edges: new Set(s.edges), faces: new Set(s.faces) });
@@ -46,7 +47,7 @@ export const VERBS = {
     ],
     reason: st => editObjects(st).some(o => csel(st, o.id).edges.length) ? '' : 'Select edges to bevel',
     drag: 'width', screen: true,
-    build: (st, p) => perObject(st, (o, s) => s.edges.length ? bevelEdges(o.mesh, s.edges, p.width, p.segments) : null),
+    build: (st, p) => perObject(st, (o, s) => s.edges.length ? guard(bevelEdges(o.mesh, s.edges, p.width, p.segments)) : null),
   },
   loopcut: {
     name: 'Loop Cut', key: 'Ctrl+R', icon: 'loopcut', comp: 'edge', hoverStart: true,
@@ -75,6 +76,72 @@ export const VERBS = {
     build: (st, p) => perObject(st, (o, s) => s.verts.length > 1 ? mergeVerts(o.mesh, s.verts, p.mode) : null),
   },
 };
+
+const count = (st, f) => editObjects(st).reduce((n, o) => n + csel(st, o.id)[f].length, 0);
+const need = (st, f, n, msg) => count(st, f) >= n ? '' : msg;
+
+Object.assign(VERBS, {
+  subdivide: {
+    name: 'Subdivide', key: '', icon: 'subdivide', comp: 'face', instant: true, params: [],
+    reason: st => need(st, 'faces', 1, 'Select faces to subdivide'),
+    build: st => perObject(st, (o, s) => s.faces.length ? subdivideFaces(o.mesh, s.faces) : null),
+  },
+  bridge: {
+    name: 'Bridge', key: '', icon: 'bridge', comp: 'face', instant: true, params: [],
+    reason: st => {
+      const objs = editObjects(st).filter(o => csel(st, o.id).faces.length);
+      if (count(st, 'faces') !== 2) return 'Select exactly 2 faces';
+      if (objs.length !== 1) return 'Both faces must be on the same object (Join first)';
+      return '';
+    },
+    build: st => perObject(st, (o, s) => s.faces.length === 2 ? guard(bridgeFaces(o.mesh, s.faces[0], s.faces[1])) : null),
+  },
+  fill: {
+    name: 'Fill', key: 'F', icon: 'fill', comp: 'edge', instant: true, params: [],
+    reason: st => editObjects(st).some(o => openEdges(o.mesh).length) ? '' : 'No open edges to fill',
+    build: st => perObject(st, (o, s) => {
+      const open = new Set(openEdges(o.mesh));
+      const pick = s.edges.filter(k => open.has(k));
+      return guard(fillEdges(o.mesh, pick.length >= 3 ? pick : [...open]));
+    }),
+  },
+  flip: {
+    name: 'Flip', key: '', icon: 'flip', comp: 'face', instant: true, params: [],
+    reason: st => need(st, 'faces', 1, 'Select faces to flip'),
+    build: st => perObject(st, (o, s) => s.faces.length ? flipFaces(o.mesh, s.faces) : null),
+  },
+  connect: {
+    name: 'Connect', key: 'J', icon: 'connect', comp: 'vert', instant: true, params: [],
+    reason: st => need(st, 'verts', 2, 'Select 2 vertices on one face'),
+    build: st => perObject(st, (o, s) => s.verts.length >= 2 ? guard(connectVerts(o.mesh, s.verts[s.verts.length - 2], s.verts[s.verts.length - 1])) : null),
+  },
+  triangulate: {
+    name: 'Triangulate', key: 'Ctrl+T', icon: 'triangulate', comp: 'face', instant: true, params: [],
+    reason: st => need(st, 'faces', 1, 'Select faces to triangulate'),
+    build: st => perObject(st, (o, s) => s.faces.length ? triangulateFaces(o.mesh, s.faces) : null),
+  },
+  weld: {
+    name: 'Weld', key: '', icon: 'weld', comp: 'vert',
+    params: [{ key: 'distance', label: 'Distance', unit: 'm', step: 0.001, def: 0.001, min: 0 }],
+    reason: st => editObjects(st).length ? '' : 'Enter Edit mode first',
+    drag: 'distance', screen: true,
+    build: (st, p) => perObject(st, (o, s) => weldVerts(o.mesh, s.verts.length > 1 ? s.verts : null, p.distance)),
+  },
+  dupfaces: {
+    name: 'Duplicate', key: 'Shift+D', icon: 'duplicate', comp: 'face', instant: true, params: [],
+    reason: st => need(st, 'faces', 1, 'Select faces to duplicate'),
+    build: st => perObject(st, (o, s) => s.faces.length ? duplicateFaces(o.mesh, s.faces) : null),
+  },
+});
+
+function guard(r) {
+  if (r.error) { guard.last = r.error; return null; }
+  return r;
+}
+
+export { dissolveFaces, dissolveVerts };
+
+export const lastVerbError = () => { const e = guard.last; guard.last = null; return e; };
 
 export function averageNormal(st) {
   let n = [0, 0, 0];

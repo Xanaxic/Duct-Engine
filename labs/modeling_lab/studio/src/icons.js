@@ -8,6 +8,23 @@ const f = 'fill="currentColor"';
 
 const VERBS = {
   block: `<path d="M3.5 7 10 3.5 16.5 7v6.5L10 17l-6.5-3.5Z" ${s}/><path d="M3.5 7 10 10.5 16.5 7M10 10.5V17" ${s}/>`,
+  wedge: `<path d="M2.5 15.5h15v-9Z" ${s}/><path d="M2.5 15.5 17.5 6.5" ${s}/>`,
+  stairs: `<path d="M2.5 16.5v-3h4v-3.5h4V6.5h4V3h3" ${s}/><path d="M2.5 16.5h15V3" ${s} opacity=".45"/>`,
+  arch: `<path d="M2.5 17V3h15v14h-4v-4a3.5 3.5 0 0 0-7 0v4Z" ${s}/>`,
+  pipe: `<ellipse cx="10" cy="5" rx="6" ry="2.5" ${s}/><ellipse cx="10" cy="5" rx="3" ry="1.2" ${s}/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5" ${s}/>`,
+  sphere: `<circle cx="10" cy="10" r="7" ${s}/><ellipse cx="10" cy="10" rx="7" ry="2.6" ${s} opacity=".5"/><ellipse cx="10" cy="10" rx="2.6" ry="7" ${s} opacity=".5"/>`,
+  subdivide: `<path d="M3 3h14v14H3Z" ${s}/><path d="M10 3v14M3 10h14" ${s} opacity=".6"/>`,
+  bridge2: `<path d="M3 5h4v10H3M17 5h-4v10h4" ${s}/><path d="M7 5h6M7 15h6" ${s}/><path d="M7 10h6" ${s} opacity=".45"/>`,
+  fill: `<path d="M4 15 7.5 4.5l8.5 3.4-3.4 8.2Z" ${s} stroke-dasharray="2 1.5"/><path d="M6.6 13.4 8.6 7l5 2-2 5Z" ${f} opacity=".7"/>`,
+  flip: `<path d="M4 7h10l-3-3M16 13H6l3 3" ${s}/>`,
+  connect: `<rect x="2.5" y="2.5" width="3" height="3" ${f}/><rect x="14.5" y="14.5" width="3" height="3" ${f}/><path d="M5 5l10 10" ${s} stroke-dasharray="2 1.6"/>`,
+  weld: `<circle cx="6.5" cy="10" r="2.5" ${s}/><circle cx="13.5" cy="10" r="2.5" ${s}/><path d="M9 10h2" ${s}/>`,
+  triangulate: `<path d="M3 17 10 3l7 14Z" ${s}/><path d="M10 3v14" ${s} opacity=".55"/>`,
+  duplicate: `<path d="M7 7h10v10H7Z" ${s}/><path d="M13 7V3H3v10h4" ${s} opacity=".6"/>`,
+  separate: `<path d="M3 3h6v6H3Z" ${s}/><path d="M11 11h6v6h-6Z" ${s}/><path d="M9 9l2 2" ${s} opacity=".5"/>`,
+  join: `<path d="M3 3h6v6H3ZM11 11h6v6h-6Z" ${s} opacity=".6"/><path d="M6 9v3h5" ${s}/>`,
+  mirror: `<path d="M10 2v16" ${s} stroke-dasharray="1.5 1.5"/><path d="M8 5 3 10l5 5ZM12 5l5 5-5 5Z" ${s}/>`,
+  align: `<path d="M3 17h14" ${s}/><path d="M5 17V8h3v9M12 17V4h3v13" ${s}/>`,
   hollow: `<path d="M3.5 7 10 3.5 16.5 7v6.5L10 17l-6.5-3.5Z" ${s}/><path d="M6.5 8.2 10 6.3l3.5 1.9v3.9L10 14l-3.5-1.9Z" ${s}/>`,
   opening: `<path d="M3 3.5h14v13H3Z" ${s}/><path d="M7.5 16.5V9h5v7.5" ${s}/>`,
   extrude: `<path d="M4 12.5 10 15.5l6-3" ${s}/><path d="M4 12.5 10 9.5l6 3" ${s} opacity=".45"/>` +

@@ -5,6 +5,8 @@ import { deleteComponents, dissolveEdges } from './geo/ops.js';
 import { csel, editObjects, newObject, objectBounds, selectionPoints, toWorld, worldVerts } from './doc.js';
 import { clearEdit, convert, edgeLoop, edgeRingKeys, faceLoop, fromVerts, grow, linked, nearestFaceEdge, selectHits } from './tools/select.js';
 import { closeMenu, menuOpen, openMenu, renderHelp, toast } from './ui/chrome.js';
+import { OBJECT_ACTIONS, separateFaces } from './tools/objectops.js';
+import { dissolveFaces, dissolveVerts } from './tools/verbs.js';
 import { bounds } from './geo/mesh.js';
 
 export function installInput(app) {
@@ -37,8 +39,9 @@ export function installInput(app) {
     if ((code === 'Slash' || code === 'NumpadDivide') && !ctrl) { e.preventDefault(); isolate(); return; }
     if (code === 'KeyF' && !ctrl) { e.preventDefault(); frame(); return; }
     if (code === 'KeyZ' && alt) { e.preventDefault(); app.state.view.xray = !app.state.view.xray; app.changed(); toast(`X-Ray <span class="k">${app.state.view.xray ? 'on' : 'off'}</span>`); return; }
-    if (code === 'KeyP' && !ctrl) { e.preventDefault(); app.state.view.player = !app.state.view.player; app.changed(); return; }
+    if (code === 'KeyP' && !ctrl && (app.state.level === 'object' || shift)) { e.preventDefault(); app.state.view.player = !app.state.view.player; app.changed(); return; }
     if (code === 'KeyZ' && shift && !ctrl) { e.preventDefault(); app.state.view.wire = !app.state.view.wire; app.changed(); return; }
+    if (code === 'KeyT' && ctrl && shift) { e.preventDefault(); app.state.view.tris = !app.state.view.tris; app.changed(); return; }
     if (code === 'Home') { e.preventDefault(); frameAll(); return; }
     if (code === 'Escape') { e.preventDefault(); if (app.state.view.isolate) isolate(); return; }
     // Transform tools and free transforms (both levels)
@@ -63,13 +66,15 @@ export function installInput(app) {
     if (code === 'KeyB' && !ctrl) { e.preventDefault(); tools.start('block'); return; }
     if (code === 'KeyH' && !ctrl) { e.preventDefault(); tools.start('hollow'); return; }
     if (code === 'KeyO' && !ctrl) { e.preventDefault(); tools.start('opening'); return; }
-    if (code === 'KeyA' && ctrl || code === 'KeyA' && !ctrl) {
+    if (code === 'KeyA' && !ctrl) {
       e.preventDefault();
       const before = clone(st), next = clone(st);
       next.sel = next.sel.length === next.objects.filter(o => !o.hidden).length ? [] : next.objects.filter(o => !o.hidden).map(o => o.id);
       app.commitSelection(before, next); return;
     }
     if (ctrl && code === 'KeyD') { e.preventDefault(); duplicate(); return; }
+    if (ctrl && code === 'KeyJ') { e.preventDefault(); objectAction('join'); return; }
+    if (ctrl && code === 'KeyA') { e.preventDefault(); objectAction('apply'); return; }
     if ((code === 'Delete' || code === 'KeyX') && !ctrl) {
       e.preventDefault();
       if (!st.sel.length) { app.flash('Nothing selected'); return; }
@@ -92,6 +97,11 @@ export function installInput(app) {
     if (code === 'KeyB' && ctrl) { e.preventDefault(); tools.start('bevel'); return; }
     if (code === 'KeyR' && ctrl) { e.preventDefault(); tools.start('loopcut'); return; }
     if (code === 'KeyM' && !ctrl) { e.preventDefault(); mergeMenu(); return; }
+    if (code === 'KeyJ' && !ctrl) { e.preventDefault(); tools.start('connect'); return; }
+    if (code === 'KeyF' && !ctrl && app.state.level === 'edit' && shift) { e.preventDefault(); tools.start('fill'); return; }
+    if (code === 'KeyT' && ctrl && !shift) { e.preventDefault(); tools.start('triangulate'); return; }
+    if (code === 'KeyD' && shift && !ctrl) { e.preventDefault(); dupFacesThenMove(); return; }
+    if (code === 'KeyP' && !ctrl) { e.preventDefault(); separate(); return; }
     if (code === 'KeyA' && !ctrl && !alt) { e.preventDefault(); selectAll(); return; }
     if (code === 'KeyA' && alt) { e.preventDefault(); selectNone(); return; }
     if (code === 'KeyI' && ctrl) { e.preventDefault(); invert(); return; }
@@ -232,6 +242,27 @@ export function installInput(app) {
     });
   }
 
+  function objectAction(id) {
+    const act = OBJECT_ACTIONS[id], st = app.state;
+    const why = st.level !== 'object' ? 'Works in Object mode (Tab)' : act.reason(st);
+    if (why) { app.flash(why); return; }
+    const before = clone(st);
+    app.commit(before, act.run(st), act.name);
+    toast(`<span class="k">${act.name}</span>`);
+  }
+
+  function separate() {
+    const next = separateFaces(app.state);
+    if (!next) { app.flash('Select faces to separate'); return; }
+    app.commit(clone(app.state), next, 'Separate');
+    toast('<span class="k">Separated</span> into a new object');
+  }
+
+  function dupFacesThenMove() {
+    if (!tools.start('dupfaces')) return;
+    if (app.mouse.inView) tf.begin('move', app.mouse.x, app.mouse.y);
+  }
+
   function componentMenuRect() { return app.selectionScreenRect(); }
 
   function deleteMenu() {
@@ -243,7 +274,9 @@ export function installInput(app) {
       { label: 'Edges', icon: 'edge', key: '2', act: 'edge' },
       { label: 'Faces', icon: 'face', key: '3', act: 'face' },
       '-',
-      { label: 'Dissolve Edges', icon: 'dissolve', key: '4', act: 'dissolve', disabled: st.comp !== 'edge' },
+      { label: 'Dissolve Edges', icon: 'dissolve', key: '4', act: 'dissolve', disabled: st.comp === 'vert' },
+      { label: 'Dissolve Faces', icon: 'dissolve', key: '5', act: 'dissolveF', disabled: st.comp !== 'face' },
+      { label: 'Dissolve Vertices', icon: 'dissolve', key: '6', act: 'dissolveV', disabled: st.comp !== 'vert' },
     ];
     // Put the current mode first so a single click confirms the obvious choice.
     const order = { vert: 0, edge: 1, face: 2 }[st.comp];
@@ -257,17 +290,20 @@ export function installInput(app) {
         const s = csel(next, o.id);
         const sets = { verts: new Set(s.verts), edges: new Set(s.edges), faces: new Set(s.faces) };
         // Delete uses the selection as it would be in the chosen mode.
-        const conv = convert(o.mesh, s, next.comp, it.act === 'dissolve' ? 'edge' : it.act);
+        const conv = convert(o.mesh, s, next.comp, ['dissolve', 'dissolveF', 'dissolveV'].includes(it.act) ? next.comp : it.act);
         const use = { verts: new Set(conv.verts), edges: new Set(conv.edges), faces: new Set(conv.faces) };
         void sets;
-        const r = it.act === 'dissolve' ? dissolveEdges(o.mesh, [...use.edges]) : deleteComponents(o.mesh, use, it.act);
+        const r = it.act === 'dissolve' ? dissolveEdges(o.mesh, [...convert(o.mesh, s, next.comp, 'edge').edges])
+          : it.act === 'dissolveF' ? dissolveFaces(o.mesh, s.faces)
+          : it.act === 'dissolveV' ? dissolveVerts(o.mesh, s.verts)
+          : deleteComponents(o.mesh, use, it.act);
         o.mesh = r.mesh;
         next.csel[o.id] = { verts: [], edges: [], faces: [] };
       }
       next.objects = next.objects.filter(o => o.mesh.f.length);
       next.sel = next.sel.filter(id => next.objects.some(o => o.id === id));
       if (!next.sel.length) next.level = 'object';
-      app.commit(before, next, it.act === 'dissolve' ? 'Dissolve' : 'Delete');
+      app.commit(before, next, it.act.startsWith('dissolve') ? 'Dissolve' : 'Delete');
     } });
   }
 
@@ -466,7 +502,11 @@ export function installInput(app) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act) {
       if (e.target.closest('.tool.off')) { app.flash(app.actionReason(act)); return; }
-      if (['block', 'cylinder', 'hollow', 'opening', 'extrude', 'inset', 'bevel', 'loopcut'].includes(act)) {
+      if (OBJECT_ACTIONS[act]) return objectAction(act);
+      if (act === 'duplicate') return duplicate();
+      if (act === 'separate') return separate();
+      if (act === 'dupfaces') return dupFacesThenMove();
+      if (tools.def(act) && act !== 'merge') {
         if (tools.t?.id === act) tools.confirm(); else tools.start(act);
         return;
       }
@@ -491,6 +531,7 @@ export function installInput(app) {
     if (e.target.closest('#xray-btn')) { app.state.view.xray = !app.state.view.xray; app.changed(); return; }
     if (e.target.closest('#player-btn')) { app.state.view.player = !app.state.view.player; app.changed(); return; }
     if (e.target.closest('#wire-btn')) { app.state.view.wire = !app.state.view.wire; app.changed(); return; }
+    if (e.target.closest('#tris-btn')) { app.state.view.tris = !app.state.view.tris; app.changed(); return; }
     if (e.target.closest('#help-btn')) { helpOpen = !helpOpen; renderHelp(helpOpen); return; }
     const axis = e.target.closest('[data-axis]')?.dataset.axis;
     if (axis) { app.rig.viewAlong(axis); app.dirty.overlay = true; return; }

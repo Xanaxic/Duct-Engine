@@ -1,10 +1,11 @@
 // Tool controller: runs create tools and edit verbs through one lifecycle, and owns the op panel.
 import { clone } from '../geo/mesh.js';
-import { Block, Cylinder, Hollow, Opening } from './create.js';
-import { VERBS, averageNormal, loopCutPreview } from './verbs.js';
+import { Hollow, Opening } from './create.js';
+import { SHAPE_TOOLS } from './shapes.js';
+import { VERBS, averageNormal, lastVerbError, loopCutPreview } from './verbs.js';
 import { Transform } from './transform.js';
 
-export const CREATE = { block: Block, cylinder: Cylinder, hollow: Hollow, opening: Opening };
+export const CREATE = { ...SHAPE_TOOLS, hollow: Hollow, opening: Opening };
 
 export class Tools {
   constructor(app) {
@@ -56,7 +57,9 @@ export class Tools {
     const t = this.t, app = this.app;
     if (!t) return;
     // Create tools use build(t, state); edit verbs use build(state, params).
-    app.setPreview(CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p }));
+    // Loop cut: hover shows only guide lines on the untouched mesh; the real cut appears once clicked.
+    if (t.id === 'loopcut' && !t.locked) app.setPreview(null);
+    else app.setPreview(CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p }));
     app.toolPreview = t.d.guides?.(t) || t.previewLines || null;
     app.changedOverlay();
   }
@@ -109,6 +112,7 @@ export class Tools {
       if (t.id === 'loopcut' && !t.locked) {
         if (!t.p.target) { app.flash('Hover an edge with a quad ring'); return true; }
         t.locked = { x: e.clientX, slide: t.p.slide };
+        t.previewLines = null; // the live mesh now shows the cut; a second guide would double every line
         this.preview();
         return true;
       }
@@ -169,8 +173,9 @@ export class Tools {
     app.toolPreview = null;
     app.setPreview(null);
     app.hover = null;
-    if (!next) { app.state = t.before; app.changed(); app.flash(`${t.d.name} · nothing changed`); return false; }
+    if (!next) { app.state = t.before; app.changed(); app.flash(lastVerbError() || `${t.d.name} · nothing changed`); return false; }
     app.commit(t.before, next, t.d.name);
+    lastVerbError();
     if (t.d.params?.length) this.last = { id: t.id, d: t.d, before: t.before, p: { ...t.p }, t, at: app.history.at };
     app.renderOpPanel();
     return true;

@@ -2,7 +2,7 @@
 // Object level transforms objects (pos/rot/scl); Edit level transforms selected vertices.
 import * as THREE from 'three';
 import { clone } from '../geo/mesh.js';
-import { clean } from '../geo/mesh.js';
+import { clean, dot, faceArea, faceNormal } from '../geo/mesh.js';
 import { selectedVertexGroups, selectionCenter, toLocal, toWorld } from '../doc.js';
 
 const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
@@ -196,6 +196,18 @@ export class Transform {
     const app = this.app;
     let next = app.previewState || m.before;
     if (next.level === 'edit') {
+      // A component transform must not turn faces inside out (moving a loop past its neighbour folds the strip).
+      for (const o of next.objects.filter(o => next.sel.includes(o.id))) {
+        const src = m.before.objects.find(b => b.id === o.id);
+        const flipped = o.mesh.f.findIndex((f, fi) => {
+          const a0 = faceNormal(src.mesh, src.mesh.f[fi]), a1 = faceNormal(o.mesh, f);
+          return faceArea(o.mesh, f) > 1e-6 && dot(a0, a1) < -0.2;
+        });
+        if (flipped >= 0) {
+          app.flash(`${NAME[m.kind]} would fold faces inside out — move less or merge first`);
+          return;
+        }
+      }
       // Weld collapsed points and drop degenerate faces (D55), keep selection meaningful.
       next = clone(next);
       for (const o of next.objects.filter(o => next.sel.includes(o.id))) {

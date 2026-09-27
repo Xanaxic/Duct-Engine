@@ -11,11 +11,12 @@ import { Tools } from './tools/controller.js';
 import { renderInspector, renderOutliner, renderStats, renderToolbox } from './ui/panels.js';
 import { renderOpPanel, renderStatus, toast } from './ui/chrome.js';
 import { icon } from './icons.js';
+import { OBJECT_ACTIONS } from './tools/objectops.js';
 
 export class App {
   constructor() {
     this.state = emptyState();
-    this.state.view = { snap: true, grid: 0.16, space: 'world', xray: false, wire: false, isolate: null, ghost: false, player: false };
+    this.state.view = { snap: true, grid: 0.16, space: 'world', xray: false, wire: false, tris: false, isolate: null, ghost: false, player: false };
     this.previewState = null;
     this.history = new History();
     this.r = new Renderer(document.querySelector('#gl'));
@@ -108,7 +109,10 @@ export class App {
 
   actionReason(id) {
     const st = this.state;
-    if (['block', 'cylinder', 'hollow', 'opening', 'extrude', 'inset', 'bevel', 'loopcut', 'merge'].includes(id)) return this.tools.reason(id);
+    if (this.tools.def(id)) return this.tools.reason(id);
+    if (OBJECT_ACTIONS[id]) return st.level === 'object' ? OBJECT_ACTIONS[id].reason(st) : 'Works in Object mode (Tab)';
+    if (id === 'duplicate') return st.level === 'object' ? (st.sel.length ? '' : 'Select an object') : 'Works in Object mode (Tab)';
+    if (id === 'separate') return editObjects(st).some(o => csel(st, o.id).faces.length) ? '' : 'Select faces to separate';
     const count = editObjects(st).reduce((n, o) => { const s = csel(st, o.id); return n + s.verts.length + s.edges.length + s.faces.length; }, 0);
     if (id === 'all') return '';
     if (id === 'ring' && st.comp !== 'edge') return 'Ring works on edges (2)';
@@ -155,6 +159,8 @@ export class App {
     document.querySelector('#xray-btn').classList.toggle('on', st.view.xray);
     document.querySelector('#player-btn').classList.toggle('on', st.view.player);
     document.querySelector('#wire-btn').classList.toggle('on', st.view.wire);
+    document.querySelector('#tris-btn').classList.toggle('on', st.view.tris);
+    renderModebarInfo(this);
     document.querySelector('#focus-btn').classList.toggle('on', Boolean(st.view.isolate));
     document.querySelector('#dirty').classList.toggle('hidden', JSON.stringify(st.objects) === this.savedJson);
     const iso = st.view.isolate ? ` · <span class="edit">Isolated</span>` : '';
@@ -208,3 +214,21 @@ function renderAxes(app) {
 }
 
 void clone; void bounds; void icon;
+
+// Mode bar readout: what is selected, where it is, how big — the numbers a level designer checks constantly.
+function renderModebarInfo(app) {
+  const st = app.state, el = document.querySelector('#mb-info');
+  const objs = st.objects.filter(o => st.sel.includes(o.id));
+  if (!objs.length) { el.innerHTML = `<span>${st.objects.length} objects in scene</span>`; return; }
+  const pts = selectionPoints(st);
+  const b = pts.length ? bounds(pts) : null;
+  const f = n => n.toFixed(2);
+  const size = b ? `<span>Size <span class="mono"><span class="ax-x">${f(b.size[0])}</span> × <span class="ax-y">${f(b.size[1])}</span> × <span class="ax-z">${f(b.size[2])}</span> m</span></span>` : '';
+  const at = b ? `<span>Center <span class="mono">${f(b.center[0])}, ${f(b.center[1])}, ${f(b.center[2])}</span></span>` : '';
+  let what;
+  if (st.level === 'edit') {
+    const c = editObjects(st).reduce((a, o) => { const s = csel(st, o.id); a.v += s.verts.length; a.e += s.edges.length; a.f += s.faces.length; return a; }, { v: 0, e: 0, f: 0 });
+    what = `<b>${{ vert: `${c.v} vert`, edge: `${c.e} edge`, face: `${c.f} face` }[st.comp]}${(st.comp === 'vert' ? c.v : st.comp === 'edge' ? c.e : c.f) === 1 ? '' : 's'}</b><span>on ${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</span>`;
+  } else what = `<b>${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</b>`;
+  el.innerHTML = `${what}${size}${at}`;
+}

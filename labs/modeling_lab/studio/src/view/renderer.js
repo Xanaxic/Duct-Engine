@@ -110,10 +110,15 @@ export class Renderer {
     this.scene.add(this.ground);
     // The grid is a screen quad; keep it out of the AO G-buffer.
     const hide = this.gtao._overrideVisibility.bind(this.gtao);
+    // Also hide the edge lines: LineSegments2 is a Mesh (not isLine), so GTAO would draw its raw template quad
+    // at the origin into the G-buffer and paint a black square of fake occlusion on the ground.
     this.gtao._overrideVisibility = () => {
       hide();
-      if (this.grid.visible) { this.grid.visible = false; this.gtao._visibilityCache.push(this.grid); }
+      for (const node of [this.grid, this.lines]) if (node.visible) { node.visible = false; this.gtao._visibilityCache.push(node); }
     };
+    // OutlinePass renders the scene too; keep the line layer out of its depth pass for the same reason.
+    this.lines.layers.disableAll();
+    this.lines.layers.enable(0);
     this.composer.addPass(this.gtao);
     // Selection silhouette (Object level): one clean outline around the whole object, like every editor,
     // instead of highlighting every internal edge.
