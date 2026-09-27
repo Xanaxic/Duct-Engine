@@ -32,6 +32,7 @@
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
+| [WHAT-WORKS.md](WHAT-WORKS.md) | **现在到底能用什么、怎么触发、哪里有问题**（给用户的一页纸，每轮更新） | 活文档 |
 | [DECISIONS.md](DECISIONS.md) | 已锁定的决策清单（带编号），**最高优先级** | 活文档 |
 | [01-mental-model.md](01-mental-model.md) | 心智模型：Object/Modeling、一组对象、Tab / F / `/` | 已锁定 |
 | [02-modeling-language.md](02-modeling-language.md) | 建模语言：名词 / 动词 / 副词，动词生命周期，网格合法性 | 已锁定 |
