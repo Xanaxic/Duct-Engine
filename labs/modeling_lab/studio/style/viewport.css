@@ -34,6 +34,9 @@
 .op-panel .f label { color: var(--text-2); font-size: 11px; }
 .op-panel .num input { text-align: left; }
 .op-panel .toggle-row { display: flex; gap: 3px; }
+.op-panel .rng { display: grid; grid-template-columns: 1fr 52px; gap: 6px; align-items: center; height: 22px; }
+.op-panel .rng input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+.op-panel .rng .v { font: 11px var(--mono); color: var(--text); text-align: right; }
 .op-panel .toggle-row button { flex: 1; height: 20px; border-radius: 3px; background: var(--field); border: 1px solid #262626; color: var(--text-2); font-size: 10.5px; }
 .op-panel .toggle-row button.on { background: var(--accent-soft); border-color: rgba(245,128,32,.45); color: var(--accent-hi); }
 

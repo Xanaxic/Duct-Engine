@@ -89,6 +89,6 @@
 .seg.shade button.on { color: var(--accent-hi); }
 .menu .item .check { width: 13px; display: grid; place-items: center; color: var(--accent-hi); }
 .menu .item.on .check::before { content: ''; width: 6px; height: 6px; border-radius: 3px; background: currentColor; }
-.menu .slider { padding: 6px 8px 8px; display: grid; grid-template-columns: 1fr 56px; gap: 8px; align-items: center; color: var(--text-2); font-size: 11px; }
+.menu .slider { padding: 4px 8px 5px 10px; display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center; color: var(--text-2); font-size: 11px; min-width: 230px; }
 .menu .slider input[type=range] { width: 100%; accent-color: var(--accent); }
 .menu .slider .v { font: 11px var(--mono); color: var(--text); text-align: right; }

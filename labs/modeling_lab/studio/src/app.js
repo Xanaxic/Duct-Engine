@@ -8,6 +8,7 @@ import { Picker } from './view/pick.js';
 import { Draw } from './view/draw.js';
 import { Gizmo } from './view/gizmo.js';
 import { Tools } from './tools/controller.js';
+import { BRUSH_LABEL, fmtBrush } from './tools/draw-tools.js';
 import { renderInspector, renderOutliner, renderStats, renderToolbox } from './ui/panels.js';
 import { openMenu, renderOpPanel, renderStatus, toast } from './ui/chrome.js';
 import { commandReason } from './commands/registry.js';
@@ -174,7 +175,8 @@ export class App {
     }
     if (t) {
       const hint = t.d.hint ? t.d.hint(t.phase) : (t.id === 'loopcut' ? (t.locked ? 'Move to slide · click to finish' : 'Hover an edge · wheel for cuts · click') : 'Move to adjust · click to finish');
-      if (t.id === 'sculpt') return [{ verb: `Sculpt · ${t.p.mode}` }, { k: 'Drag', t: 'paint' }, { k: '1-5', t: 'brush' }, { k: '[ ]', t: 'radius' }, { k: 'Shift [ ]', t: 'strength' }, { k: 'Shift', t: 'smooth' }, { k: 'Ctrl', t: 'invert' }, { k: 'Enter', t: 'done' }];
+      if (t.id === 'sculpt' && t.adjust) return [{ verb: `Brush ${BRUSH_LABEL[t.adjust.kind].toLowerCase()}` }, 'Move the mouse', { k: 'Click', t: 'set' }, { k: 'Esc', t: 'cancel' }];
+      if (t.id === 'sculpt') return [{ verb: `Sculpt · ${t.p.mode}` }, { k: 'Drag', t: 'paint' }, { k: 'F', t: 'radius' }, { k: 'Ctrl F', t: 'inner' }, { k: 'Shift F', t: 'strength' }, { k: '1-5', t: 'brush' }, { k: 'Shift', t: 'smooth' }, { k: 'Ctrl', t: 'invert' }, { k: 'Ctrl Z', t: 'stroke' }, { k: 'RMB', t: 'brush menu' }, { k: 'Enter', t: 'done' }];
       const extra = t.d.params?.some(p => p.wheel) ? [{ k: 'Wheel', t: t.d.params.find(p => p.wheel).label.toLowerCase() }] : [];
       return [{ verb: t.d.name }, this.hint || hint, ...extra, { k: 'Tab', t: 'next field' }, { k: 'Esc', t: 'cancel' }];
     }
@@ -255,7 +257,11 @@ export class App {
     const readout = this.readout || label || (t && t.d.params?.length && !t.d.dims && t.id !== 'sculpt' ? paramReadout(t) : null);
     if (readout && this.mouse.inView) parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px">${readout}</div>`);
     if (t?.id === 'sculpt' && this.mouse.inView) {
-      parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px"><b>${t.p.mode}</b> · r ${t.p.inner.toFixed(1)}–${t.p.outer.toFixed(1)} m · strength ${t.p.strength.toFixed(2)}</div>`);
+      // While sizing, only the value being changed (big and highlighted); otherwise a quiet summary.
+      const a = t.adjust;
+      const body = a ? `${BRUSH_LABEL[a.kind]} <span class="typed">${fmtBrush(a.kind, t.p[a.kind])}</span>`
+        : `<b>${t.p.mode}</b> · ${fmtBrush('radius', t.p.radius)} · inner ${fmtBrush('hardness', t.p.hardness)} · strength ${fmtBrush('strength', t.p.strength)}`;
+      parts.push(`<div class="readout" style="left:${this.mouse.x - rect.left}px;top:${this.mouse.y - rect.top}px">${body}</div>`);
     }
     el.innerHTML = parts.join('');
     renderAxes(this);

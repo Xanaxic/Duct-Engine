@@ -41,7 +41,7 @@ function contextCard(app) {
   if (t?.id === 'sculpt') {
     return `<div class="ctx-title">${icon('sculpt', 'sm')}Sculpt</div>
       <div class="brushes">${BRUSHES.map((b, i) => `<button data-popt="mode:${b}" class="${t.p.mode === b ? 'on' : ''}"><span class="kbd">${i + 1}</span>${b}</button>`).join('')}</div>
-      <div class="ctx-grid">${kbdGrid('[ ] radius · ⇧[ ] strength · Shift smooth · Ctrl invert')}</div>`;
+      <div class="ctx-grid">${kbdGrid('F radius · Ctrl+F inner · ⇧F strength · Shift smooth · Ctrl invert · RMB brush')}</div>`;
   }
   if (t) {
     const wheel = t.d.params?.some(p => p.wheel) ? ' <span class="kbd">Wheel</span> detail' : '';

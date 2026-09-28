@@ -31,7 +31,10 @@ Right-click anything for its context menu. Press `?` to see every shortcut.
 4. **Terrain**
    - Create one from Blockout › Terrain, then press `Shift+S` to sculpt.
    - `1` to `5` pick the brush: raise, lower, smooth, flatten, noise.
-   - `[` and `]` change the radius, `Shift+[` and `Shift+]` the strength.
+   - `F` sizes the brush in the viewport: move the mouse, click to set, `Esc` to cancel. `Ctrl+F` sizes the inner ring, `Shift+F` the strength.
+   - `Ctrl+wheel` changes the radius, `Shift+wheel` the inner ring. `[` and `]` still work.
+   - Right-click opens the brush menu (brushes and sliders). `Ctrl+Z` undoes the last stroke.
+   - The inner ring is a share of the radius, so resizing keeps the brush shape. Brush settings are remembered.
    - Hold `Shift` to smooth, `Ctrl` to invert.
 5. **Hotspot (Source 2)**
    - Select an object and press `Shift+U`, or in Edit face mode select faces and press `Shift+U`.

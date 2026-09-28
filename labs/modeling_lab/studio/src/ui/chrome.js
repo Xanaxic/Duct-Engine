@@ -30,6 +30,19 @@ export function installTooltip() {
   tip.addEventListener('transitionend', () => { tip.dataset.warm = tip.classList.contains('on') ? '1' : ''; });
 }
 
+// Range sliders run 0..1000. 'log' sliders map exponentially so small brushes and weak strengths get as much travel
+// as big ones; anything else is linear (snapped to `step` when given).
+export function sliderPos(p, v) {
+  const t = p.slider === 'log' ? Math.log(v / p.min) / Math.log(p.max / p.min) : (v - p.min) / (p.max - p.min);
+  return Math.round(Math.min(1, Math.max(0, t)) * 1000);
+}
+export function sliderVal(p, pos) {
+  const t = pos / 1000;
+  const v = p.slider === 'log' ? p.min * (p.max / p.min) ** t : p.min + (p.max - p.min) * t;
+  return p.step ? Math.round(v / p.step) * p.step : v;
+}
+const sliderText = (p, v) => (p.fmt ? p.fmt(v) : Number(v).toFixed(2));
+
 // Popup menu. Opens with the first item under the cursor; never covers `avoid` (a screen rect).
 export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor', keepOpen = false }) {
   closeMenu();
@@ -39,13 +52,17 @@ export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor', 
   const firstReal = items.findIndex(it => it !== '-' && !it.disabled && !it.slider);
   el.innerHTML = (title ? `<div class="title">${title}</div>` : '') + items.map((it, i) => {
     if (it === '-') return '<div class="rule"></div>';
-    if (it.slider) return `<div class="slider" data-i="${i}"><input type="range" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.value}"><span class="v">${Number(it.value).toFixed(2)}</span></div>`;
+    // slider: true = plain native range in real units; 'log' / 'lin' = mapped 0..1000 (see sliderPos).
+    if (it.slider) {
+      const range = it.slider === true ? `min="${it.min}" max="${it.max}" step="${it.step}" value="${it.value}"` : `min="0" max="1000" value="${sliderPos(it, it.value)}"`;
+      return `<div class="slider" data-i="${i}"><span class="l">${it.label || ''}</span><input type="range" ${range}><span class="v">${sliderText(it, it.value)}</span></div>`;
+    }
     const lead = it.check ? '<span class="check"></span>' : it.icon ? icon(it.icon, 'sm') : '<span style="width:13px"></span>';
     return `<div class="item ${it.disabled ? 'disabled' : ''} ${it.on ? 'on' : ''} ${i === firstReal && align === 'cursor' ? 'hot' : ''}" data-i="${i}"${it.why ? ` data-tip="${it.label}||${it.why}" data-warn="1"` : ''}>${lead}<span>${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}</div>`;
   }).join('');
   for (const sl of el.querySelectorAll('.slider')) {
     const it = items[Number(sl.dataset.i)], input = sl.querySelector('input'), out = sl.querySelector('.v');
-    input.addEventListener('input', () => { out.textContent = Number(input.value).toFixed(2); it.set(Number(input.value)); });
+    input.addEventListener('input', () => { const v = it.slider === true ? Number(input.value) : sliderVal(it, Number(input.value)); out.textContent = sliderText(it, v); it.set(v); });
     input.addEventListener('mousedown', e => e.stopPropagation());
   }
   layer.appendChild(el);
@@ -119,10 +136,14 @@ export function renderOpPanel(app) {
   const src = live && live.d.params?.length ? { d: live.d, p: live.p, field: live.field, typed: live.typed, live: true } : L && app.history.at === L.at ? { d: L.d, p: L.p } : null;
   if (!src) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
+  // Mid-drag on one of our sliders: the input handler updates it in place; a rebuild would drop the drag.
+  if (active?.type === 'range' && el.contains(active)) return;
   const fields = src.d.params.filter(p => !p.hidden);
   el.innerHTML = `<header>${icon(src.d.icon || 'transform', 'sm')}<span>${src.d.name}</span><span class="tag">${src.live ? 'LIVE' : 'ADJUST'}</span></header>
     <div class="fields">${fields.map((p, i) => p.options
       ? `<div class="f"><label>${p.label}</label><div class="toggle-row">${p.options.map(o => `<button data-opt="${p.key}:${o}" class="${src.p[p.key] === o ? 'on' : ''}">${o}</button>`).join('')}</div></div>`
+      : p.slider
+      ? `<div class="f"><label>${p.label}</label><div class="rng"><input type="range" data-oprange="${p.key}" min="0" max="1000" value="${sliderPos(p, src.p[p.key])}"><span class="v">${sliderText(p, src.p[p.key])}</span></div></div>`
       : `<div class="f"><label>${p.label}</label><div class="num" ${src.live && src.field === i ? 'style="border-color:var(--accent)"' : ''}>
           <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${fmt(src.p[p.key], p)}" spellcheck="false"></div></div>`).join('')}</div>`;
   // Don't clobber a field the user is typing in.
@@ -144,6 +165,6 @@ export function renderHelp(show) {
     ${S('Object mode', [['B', 'Block'], ['H', 'Hollow'], ['O', 'Opening'], ['D', 'Edit pivot'], ['Ctrl+D', 'Duplicate'], ['Ctrl+J / Ctrl+Shift+J', 'Join / Split'], ['Ctrl+M', 'Mirror'], ['Ctrl+A', 'Apply transform'], ['End', 'Drop to floor'], ['Shift+H / Alt+H', 'Hide / Unhide'], ['X', 'Delete']])}
     ${S('Edit mode', [['1 2 3', 'Vertex / Edge / Face'], ['Alt+Click', 'Loop'], ['Ctrl+Alt+Click', 'Ring'], ['L', 'Linked'], ['Ctrl + / −', 'Grow / Shrink'], ['E', 'Extrude'], ['I', 'Inset'], ['Ctrl+B', 'Bevel'], ['Ctrl+R', 'Loop cut'], ['K', 'Knife'], ['M', 'Merge'], ['J', 'Connect'], ['Shift+F', 'Fill'], ['Shift+D', 'Duplicate faces'], ['P', 'Separate'], ['U', 'UV transform'], ['O', 'Soft selection'], ['X', 'Delete / Dissolve']])}
     ${S('While transforming', [['X Y Z', 'Axis (twice = local)'], ['Shift+X', 'Plane'], ['0-9 . −', 'Type a value'], ['Ctrl', 'Toggle snap'], ['O / Wheel', 'Soft on / radius'], ['Click / Enter', 'Confirm'], ['Esc / RMB', 'Cancel']])}
-    ${S('Sculpt', [['Drag', 'Paint'], ['1-5', 'Raise / Lower / Smooth / Flatten / Noise'], ['[ ]', 'Radius'], ['Shift+[ ]', 'Strength'], ['Wheel', 'Outer radius'], ['Shift / Ctrl', 'Smooth / Invert'], ['Enter / Esc', 'Finish']])}`;
+    ${S('Sculpt', [['Drag', 'Paint'], ['1-5', 'Raise / Lower / Smooth / Flatten / Noise'], ['F', 'Size the brush (move, click)'], ['Ctrl+F', 'Inner ring'], ['Shift+F', 'Strength'], ['Ctrl / Shift+Wheel', 'Radius / Inner'], ['RMB', 'Brush menu'], ['Ctrl+Z', 'Undo stroke'], ['Shift / Ctrl', 'Smooth / Invert'], ['Enter / Esc', 'Finish']])}`;
   document.querySelector('#viewport').appendChild(el);
 }

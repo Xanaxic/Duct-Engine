@@ -3,7 +3,7 @@
 import { clone, edgeVerts, allEdges, faceCenter } from './geo/mesh.js';
 import { csel, newObject, toWorld } from './doc.js';
 import { clearEdit, edgeLoop, edgeRingKeys, faceLoop, nearestFaceEdge, selectHits } from './tools/select.js';
-import { closeMenu, menuOpen, renderHelp, toast } from './ui/chrome.js';
+import { closeMenu, menuOpen, openMenu, renderHelp, sliderVal, toast } from './ui/chrome.js';
 import { runCommand } from './commands/registry.js';
 import { openContextMenu } from './commands/menus.js';
 import * as A from './commands/actions.js';
@@ -155,7 +155,11 @@ export function installInput(app) {
     if (!d) return;
     if (d.kind === 'rmb') {
       if (tf.active) tf.cancel();
-      else if (tools.t) tools.cancel();
+      else if (tools.t?.d.menu && inView(e)) {
+        // Sticky tools (sculpt) keep running: right-click opens their settings instead of cancelling.
+        const { title, items } = tools.t.d.menu(tools.t);
+        openMenu({ x: e.clientX, y: e.clientY, title, items, align: 'context', onPick: it => it.run?.() });
+      } else if (tools.t) tools.cancel();
       else if (inView(e)) { maybeSelectUnder(e); openContextMenu(app, e.clientX, e.clientY); }
       return;
     }
@@ -178,7 +182,7 @@ export function installInput(app) {
     e.preventDefault();
     if (drag?.kind === 'look') { app.rig.speed = Math.max(0.5, Math.min(60, app.rig.speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); toast(`Fly speed <span class="k">${app.rig.speed.toFixed(1)}</span>`); return; }
     if (tf.active && tf.wheel(e.deltaY)) { app.dirty.ui = true; return; }
-    if (tools.t && tools.wheel(e.deltaY)) return;
+    if (tools.t && tools.wheel(e.deltaY || e.deltaX, e)) return; // Shift+wheel arrives as deltaX in Chrome
     app.rig.dolly(e.deltaY > 0 ? 1 : -1);
     app.dirty.overlay = true;
   }, { passive: false });
@@ -416,6 +420,17 @@ export function installInput(app) {
     else tools.redoLast(k, e.target.dataset.int ? Math.round(v) : v);
     app.dirty.ui = true;
   });
+  // Slider rows (sculpt brush): live while dragging, focus goes back to the viewport on release.
+  panel.addEventListener('input', e => {
+    const k = e.target.dataset.oprange;
+    if (!k || !tools.t) return;
+    const p = tools.t.d.params.find(x => x.key === k), v = sliderVal(p, Number(e.target.value));
+    tools.t.p[k] = v;
+    e.target.nextElementSibling.textContent = p.fmt ? p.fmt(v) : v.toFixed(2);
+    tools.t.d.changed?.(tools.t);
+    app.changedOverlay();
+  });
+  panel.addEventListener('change', e => { if (e.target.dataset.oprange) { e.target.blur(); canvas.focus(); app.dirty.ui = true; } });
   panel.addEventListener('keydown', e => { if (e.code === 'Enter') { e.target.blur(); canvas.focus(); } e.stopPropagation(); });
   panel.addEventListener('wheel', e => {
     const input = e.target.closest('[data-op]');

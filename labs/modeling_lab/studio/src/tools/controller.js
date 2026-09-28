@@ -2,7 +2,7 @@
 import { clone } from '../geo/mesh.js';
 import { Hollow, Opening } from './create.js';
 import { SHAPE_TOOLS } from './shapes.js';
-import { Clip, Knife, Sculpt, TerrainTool, brushState } from './draw-tools.js';
+import { Clip, Knife, Sculpt, TerrainTool, brushState, saveBrush } from './draw-tools.js';
 import { VERBS, averageNormal, lastVerbError, loopCutPreview } from './verbs.js';
 import { Transform } from './transform.js';
 
@@ -80,6 +80,8 @@ export class Tools {
         if (r === 'confirm') { this.confirm(); return true; }
       }
       if (type === 'up') d.up?.(t, e);
+      // Sticky tools (sculpt) update their own geometry; a full preview rebuild per mouse move would be wasted.
+      if (d.sticky) { app.dirty.overlay = true; if (type !== 'move' || t.adjust) app.dirty.ui = true; return true; }
       this.preview();
       return true;
     }
@@ -134,17 +136,20 @@ export class Tools {
     t.previewLines = r ? { lines: r.lines, color: '#ffd24a', width: 2 } : null;
   }
 
-  wheel(dir) {
+  wheel(dir, e = {}) {
     const t = this.t;
     if (!t) return false;
-    const par = t.d.params.find(p => p.wheel);
-    if (!par) return false;
     if (t.id === 'sculpt') {
-      t.p.outer = Math.max(0.2, t.p.outer * (dir < 0 ? 1.12 : 1 / 1.12));
-      t.p.inner = Math.min(t.p.inner, t.p.outer * 0.95);
+      // Plain wheel keeps zooming while you sculpt; Ctrl+wheel = radius, Shift+wheel = hardness.
+      if (!e.ctrlKey && !e.shiftKey) return false;
+      if (!dir) return true;
+      if (e.ctrlKey) t.p.radius = Math.min(40, Math.max(0.2, t.p.radius * (dir < 0 ? 1.12 : 1 / 1.12)));
+      else t.p.hardness = Math.min(0.95, Math.max(0, t.p.hardness + (dir < 0 ? 0.05 : -0.05)));
       this.app.changedOverlay();
       return true;
     }
+    const par = t.d.params.find(p => p.wheel);
+    if (!par) return false;
     t.p[par.key] = Math.max(par.min ?? 1, Math.min(par.max ?? 99, t.p[par.key] + (dir < 0 ? 1 : -1)));
     if (t.id === 'loopcut' && !t.locked) this.hoverLoop(this.app.mouse.x, this.app.mouse.y);
     this.preview();
@@ -155,16 +160,25 @@ export class Tools {
     const t = this.t;
     if (!t) return false;
     if (t.id === 'sculpt') {
-      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'NumpadEnter') { if (t.strokes) this.confirm(); else this.cancel(); return true; }
+      const d = t.d, ctrl = e.ctrlKey || e.metaKey;
+      if (t.adjust) {
+        if (e.code === 'Escape') d.endAdjust(t, false);
+        else if (['Enter', 'NumpadEnter', 'Space', 'KeyF'].includes(e.code)) d.endAdjust(t, true);
+        this.app.changedOverlay();
+        return true;
+      }
+      if (e.code === 'KeyF') { d.beginAdjust(t, e.shiftKey ? 'strength' : ctrl ? 'hardness' : 'radius'); this.app.changedOverlay(); return true; }
+      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'NumpadEnter' || (e.code === 'KeyS' && e.shiftKey)) { if (t.strokes) this.confirm(); else this.cancel(); return true; }
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
         const k = e.code === 'BracketRight' ? 1.12 : 1 / 1.12;
         if (e.shiftKey) t.p.strength = Math.max(0.005, Math.min(1, t.p.strength * k));
-        else { t.p.outer = Math.max(0.2, t.p.outer * k); t.p.inner = Math.min(t.p.inner * k, t.p.outer * 0.95); }
+        else t.p.radius = Math.max(0.2, Math.min(40, t.p.radius * k));
         this.app.changedOverlay(); return true;
       }
       const brush = { Digit1: 'raise', Digit2: 'lower', Digit3: 'smooth', Digit4: 'flatten', Digit5: 'noise' }[e.code];
       if (brush) { t.p.mode = brush; this.app.changedOverlay(); return true; }
-      if (e.ctrlKey && e.code === 'KeyZ') { t.cur = clone(t.before); t.strokes = 0; this.preview(); return true; }
+      if (ctrl && e.code === 'KeyZ' && !e.shiftKey) { d.undoStroke(t); this.preview(); return true; }
+      if (ctrl && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) { d.redoStroke(t); this.preview(); return true; }
       return true;
     }
     if (e.code === 'Escape') { this.cancel(); return true; }
@@ -192,8 +206,8 @@ export class Tools {
     const t = this.t, app = this.app;
     if (!t) return false;
     if (!this.canConfirm()) return false;
+    if (t.id === 'sculpt') { t.d.endAdjust(t, false); Object.assign(brushState, t.p); saveBrush(); }
     const next = CREATE[t.id] ? t.d.build(t, t.before) : t.d.build(t.before, { ...t.p });
-    if (t.id === 'sculpt') Object.assign(brushState, t.p);
     this.t = null;
     app.toolPreview = null; app.toolLine = null; app.brushRing = null;
     app.setPreview(null);
@@ -201,7 +215,8 @@ export class Tools {
     if (!next) { app.state = t.before; app.changed(); app.flash(lastVerbError() || `${t.d.name} · nothing changed`); return false; }
     app.commit(t.before, next, t.d.name);
     lastVerbError();
-    if (t.d.params?.length) this.last = { id: t.id, d: t.d, before: t.before, p: { ...t.p }, t, at: app.history.at };
+    // Sticky tools (sculpt) have nothing to re-run afterwards: no op panel, so no dead fields.
+    if (t.d.params?.length && !t.d.sticky) this.last = { id: t.id, d: t.d, before: t.before, p: { ...t.p }, t, at: app.history.at };
     app.renderOpPanel();
     return true;
   }
@@ -209,7 +224,7 @@ export class Tools {
   cancel() {
     const t = this.t, app = this.app;
     if (!t) return false;
-    if (t.id === 'sculpt') Object.assign(brushState, t.p);
+    if (t.id === 'sculpt') { t.d.endAdjust(t, false); Object.assign(brushState, t.p); saveBrush(); }
     this.t = null;
     app.toolPreview = null; app.toolLine = null; app.brushRing = null;
     app.hover = null;

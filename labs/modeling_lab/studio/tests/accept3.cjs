@@ -76,6 +76,47 @@ const { open } = require('./snap.cjs');
     assert.equal(await A(() => window.__studio.history.at), h0 + 1);
     assert.equal(await A(() => window.__studio.history.top.name), 'Sculpt');
   });
+  await t('Sculpt brush: F sizes radius, Ctrl+F inner, Ctrl+wheel, stroke undo, RMB brush menu', async () => {
+    await clickObj([0, 9, 0]);
+    await page.keyboard.press('Shift+s');
+    const c = await W(0, 9, 0);
+    await page.mouse.move(c.x, c.y); await frames(1);
+    const P = () => A(() => ({ ...window.__studio.tools.t.p }));
+    const p0 = await P();
+    // F: the ring edge pins under the cursor; moving outward grows it, a click sets it.
+    await page.keyboard.press('f'); await frames(1);
+    assert.ok(await A(() => Boolean(window.__studio.tools.t.adjust)), 'adjusting');
+    await page.mouse.move(c.x + 90, c.y, { steps: 4 }); await page.mouse.down(); await page.mouse.up(); await frames(1);
+    const p1 = await P();
+    assert.ok(p1.radius > p0.radius * 1.2, `radius ${p0.radius} -> ${p1.radius}`);
+    assert.equal(await A(() => window.__studio.tools.t.strokes), 0, 'setting a size does not paint');
+    // Ctrl+F: inner ring; Esc restores it.
+    await page.keyboard.press('Control+f'); await page.mouse.move(c.x + 30, c.y, { steps: 3 }); await frames(1);
+    assert.notEqual((await P()).hardness, p1.hardness);
+    await page.keyboard.press('Escape'); await frames(1);
+    assert.equal((await P()).hardness, p1.hardness, 'Esc restores the inner ring');
+    assert.ok(await A(() => window.__studio.tools.t?.id === 'sculpt'), 'Esc while sizing keeps sculpting');
+    // Ctrl+wheel resizes, plain wheel still zooms.
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await frames(1);
+    assert.ok((await P()).radius > p1.radius, 'Ctrl+wheel grows the radius');
+    // Stroke undo keeps the session.
+    const zBefore = await A(() => window.__studio.tools.t.cur.objects.find(o => o.name.startsWith('Terrain')).mesh.v.reduce((a, v) => a + v[2], 0));
+    await page.keyboard.press('1'); // brush settings persist: the previous test left Smooth on
+    await page.mouse.move(c.x, c.y); await page.mouse.down(); await page.mouse.move(c.x + 60, c.y, { steps: 6 }); await page.mouse.up();
+    const z1 = await A(() => window.__studio.tools.t.cur.objects.find(o => o.name.startsWith('Terrain')).mesh.v.reduce((a, v) => a + v[2], 0));
+    
+    await page.keyboard.press('Control+z'); await frames(1);
+    const z0 = await A(() => window.__studio.tools.t.cur.objects.find(o => o.name.startsWith('Terrain')).mesh.v.reduce((a, v) => a + v[2], 0));
+    assert.ok(z1 > zBefore + 1e-6, 'stroke raised the terrain'); assert.ok(Math.abs(z0 - zBefore) < 1e-6, `Ctrl+Z undid the stroke ${zBefore} ${z1} ${z0}`);
+    // Right-click: brush menu with sliders; the tool keeps running.
+    await page.mouse.click(c.x, c.y, { button: 'right' }); await frames(1);
+    assert.equal(await A(() => document.querySelectorAll('.menu .slider').length), 3);
+    assert.ok(await A(() => window.__studio.tools.t?.id === 'sculpt'));
+    await page.keyboard.press('Escape'); await frames(1);
+    // Op panel shows range sliders.
+    assert.equal(await A(() => document.querySelectorAll('#op-panel input[type=range]').length), 3);
+    await page.keyboard.press('Escape'); await frames(1);
+  });
   await t('Split breaks a joined object back into its parts', async () => {
     await s.cam([0, 0, 1.2], 18, -1.95, 0.42); await frames(2);
     await clickObj([5.2, 1.6, 1.6]);

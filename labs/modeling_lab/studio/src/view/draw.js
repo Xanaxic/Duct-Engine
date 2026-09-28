@@ -147,7 +147,7 @@ export class Draw {
     const { r } = this.app;
     if (!this.brushGroup) { this.brushGroup = new THREE.Group(); r.overlayScene.add(this.brushGroup); }
     const ring = this.app.tools.t?.id === 'sculpt' ? this.app.tools.t.d.ring(this.app.tools.t) : null;
-    const key = ring ? `${ring.center.map(x => x.toFixed(3))}|${ring.inner}|${ring.outer}` : '';
+    const key = ring ? `${ring.center.map(x => x.toFixed(3))}|${ring.inner}|${ring.outer}|${ring.hot}` : '';
     if (key === this.brushKey) return;
     this.brushKey = key;
     r.clear(this.brushGroup);
@@ -161,7 +161,12 @@ export class Draw {
       }
       return r.segments(pts, color, width, { depthTest: false, order: 9, opacity });
     };
-    for (const l of [circle(ring.outer, '#ffffff', 1.4, 0.9), circle(Math.max(0.02, ring.inner), '#ffb35c', 2, 1)]) if (l) this.brushGroup.add(l);
+    // The ring being sized (F / Ctrl+F) is drawn bright and thick, the other one dims back.
+    const hot = ring.hot;
+    const outer = circle(ring.outer, '#ffffff', hot === 'radius' ? 2.6 : 1.4, hot && hot !== 'radius' ? 0.45 : 0.9);
+    const inner = circle(Math.max(0.02, ring.inner), '#ffb35c', hot === 'hardness' ? 2.8 : 2, hot && hot !== 'hardness' ? 0.5 : 1);
+    const dot = circle(Math.min(0.06, ring.outer * 0.03), '#ffffff', 2, hot ? 1 : 0.7);
+    for (const l of [outer, inner, dot]) if (l) this.brushGroup.add(l);
   }
 
   // Player scale reference (D42): 1.80 m capsule, 0.60 m wide, standing next to the selection (or at the origin).
