@@ -106,8 +106,10 @@ struct ResourceBarrierDesc {
     AccelerationStructureHandle accelerationStructure{};
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
-    // Used when before or after is ShaderRead. Fragment keeps the previous Vulkan stage.
-    ShaderStageMask shaderReadStages = ShaderStageMask::Fragment;
+    // Used only when that side's Vulkan layout is shader-read. Fragment keeps the previous
+    // stage for callers that leave a mask unset.
+    ShaderStageMask shaderReadSrcStages = ShaderStageMask::Fragment;
+    ShaderStageMask shaderReadDstStages = ShaderStageMask::Fragment;
     // Valid only when kind == Aliasing. Texture/Buffer/AccelerationStructure/before/after fields
     // must be left at their defaults for aliasing barriers.
     ResourceAliasingBarrierDesc aliasing{};

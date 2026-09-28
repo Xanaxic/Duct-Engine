@@ -177,6 +177,9 @@ struct Device::Impl {
 
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory_;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter_;
+    // Device10 is stored so a later caller can use enhanced barriers. Current code only calls
+    // methods that existed on Device5. Do not call Device10 methods until a product path needs
+    // them.
     Microsoft::WRL::ComPtr<ID3D12Device10> device_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue_;
     DeviceLostTracker deviceLostTracker_;

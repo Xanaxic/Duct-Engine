@@ -13,6 +13,7 @@ add_library(duct_rhi STATIC
     rhi_gpu_diagnostics.h
     rhi_gpu_allocation_internal.h
     rhi_gpu_allocation_internal.cpp
+    rhi_barrier_batch.h
     rhi_validation_diagnostics_internal.h
     rhi_validation_diagnostics_internal.cpp
     rhi_handles.h
@@ -51,6 +52,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_gpu_diagnostics.h
     rhi_gpu_allocation_internal.h
     rhi_gpu_allocation_internal.cpp
+    rhi_barrier_batch.h
     rhi_validation_diagnostics_internal.h
     rhi_validation_diagnostics_internal.cpp
     rhi_handles.h

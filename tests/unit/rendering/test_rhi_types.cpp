@@ -1,3 +1,4 @@
+#include "engine/rendering/rhi/rhi_barrier_batch.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -9,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -332,6 +334,43 @@ TEST(RhiTypes, RenderingColorAttachmentCustomLoadStore) {
     EXPECT_TRUE(a.storeOp == duct::rhi::StoreOp::DontCare);
     // clearColor defaults should still hold
     EXPECT_TRUE(std::fabs(a.clearColor.r - 0.05f) < 0.001f);
+}
+
+TEST(RhiBarrierBatch, RepeatedHandleStartsANewSegment) {
+    using duct::rhi::BarrierBatchKey;
+    using duct::rhi::BarrierBatchKind;
+    using duct::rhi::BarrierBatchSegments;
+
+    const BarrierBatchKey imageA{BarrierBatchKind::Image, 1};
+    const BarrierBatchKey imageB{BarrierBatchKind::Image, 2};
+    const BarrierBatchKey bufferB{BarrierBatchKind::Buffer, 2};
+
+    const auto distinct = BarrierBatchSegments(std::vector{imageA, imageB});
+    ASSERT_EQ(distinct.size(), 1U);
+    EXPECT_EQ(distinct[0].first, 0U);
+    EXPECT_EQ(distinct[0].second, 2U);
+
+    const auto repeated = BarrierBatchSegments(std::vector{imageA, imageA});
+    ASSERT_EQ(repeated.size(), 2U);
+    EXPECT_EQ(repeated[0].first, 0U);
+    EXPECT_EQ(repeated[0].second, 1U);
+    EXPECT_EQ(repeated[1].first, 1U);
+    EXPECT_EQ(repeated[1].second, 2U);
+
+    const auto mixed = BarrierBatchSegments(std::vector{imageA, bufferB, imageA});
+    ASSERT_EQ(mixed.size(), 2U);
+    EXPECT_EQ(mixed[0].first, 0U);
+    EXPECT_EQ(mixed[0].second, 2U);
+    EXPECT_EQ(mixed[1].first, 2U);
+    EXPECT_EQ(mixed[1].second, 3U);
+
+    const auto sameAddressDifferentKind = BarrierBatchSegments(std::vector{imageB, bufferB});
+    ASSERT_EQ(sameAddressDifferentKind.size(), 1U);
+    EXPECT_EQ(sameAddressDifferentKind[0].first, 0U);
+    EXPECT_EQ(sameAddressDifferentKind[0].second, 2U);
+
+    const std::vector<duct::rhi::BarrierBatchKey> noKeys;
+    EXPECT_TRUE(BarrierBatchSegments(noKeys).empty());
 }
 
 } // namespace

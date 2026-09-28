@@ -99,6 +99,8 @@ class FrameExecutor {
     DeviceLostTracker* deviceLostTracker_ = nullptr;
 
     std::vector<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>> commandAllocators_;
+    // CommandList7 is stored because it covers CommandList6. Current recording only calls methods
+    // that existed on CommandList4. Do not call newer methods until a product path needs them.
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> commandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     FrameFenceTracker frameFences_;

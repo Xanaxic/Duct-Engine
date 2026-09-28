@@ -1,6 +1,7 @@
 #include "vk_command_list.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/rhi/rhi_barrier_batch.h"
 
 #include "vk_buffer.h"
 #include "vk_common.h"
@@ -22,6 +23,15 @@ CommandList::CommandList(Device& device, VkCommandBuffer commandBuffer)
     : device_(device), commandBuffer_(commandBuffer) {}
 
 namespace {
+
+template <typename Handle>
+[[nodiscard]] auto NativeHandleValue(Handle handle) noexcept -> std::uintptr_t {
+    if constexpr (std::is_pointer_v<Handle>) {
+        return reinterpret_cast<std::uintptr_t>(handle);
+    } else {
+        return static_cast<std::uintptr_t>(handle);
+    }
+}
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
     -> std::uint32_t {
@@ -510,9 +520,9 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             }
             prepared.emplace_back(MakeImageBarrier2(
                 binding.image, oldLayout, newLayout,
-                PipelineStageForLayout2(oldLayout, barrier.shaderReadStages),
+                PipelineStageForLayout2(oldLayout, barrier.shaderReadSrcStages),
                 AccessMaskForLayout2(oldLayout),
-                PipelineStageForLayout2(newLayout, barrier.shaderReadStages),
+                PipelineStageForLayout2(newLayout, barrier.shaderReadDstStages),
                 AccessMaskForLayout2(newLayout), ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT)));
             presentationLayouts.push_back({target, newLayout});
             continue;
@@ -551,9 +561,9 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
         prepared.emplace_back(
             MakeImageBarrier2(texture.GetVkImage(), oldLayout, newLayout,
-                              PipelineStageForLayout2(oldLayout, barrier.shaderReadStages),
+                              PipelineStageForLayout2(oldLayout, barrier.shaderReadSrcStages),
                               AccessMaskForLayout2(oldLayout),
-                              PipelineStageForLayout2(newLayout, barrier.shaderReadStages),
+                              PipelineStageForLayout2(newLayout, barrier.shaderReadDstStages),
                               AccessMaskForLayout2(newLayout),
                               ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
                                                     VK_REMAINING_ARRAY_LAYERS)));
@@ -575,15 +585,47 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     // One vkCmdPipelineBarrier2 is a single submission point, so barriers inside it are not
     // ordered against each other. Split when a VkImage or VkBuffer repeats so an alias barrier
     // still precedes that resource's later transition. Distinct handles share one call.
+    std::vector<BarrierBatchKey> batchKeys;
+    batchKeys.reserve(prepared.size());
+    for (const auto& native : prepared) {
+        std::visit(
+            [&](const auto& barrier) {
+                using Barrier = std::decay_t<decltype(barrier)>;
+                if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
+                    batchKeys.push_back(BarrierBatchKey{
+                        .kind = BarrierBatchKind::Image,
+                        .handle = NativeHandleValue(barrier.image),
+                    });
+                } else {
+                    batchKeys.push_back(BarrierBatchKey{
+                        .kind = BarrierBatchKind::Buffer,
+                        .handle = NativeHandleValue(barrier.buffer),
+                    });
+                }
+            },
+            native);
+    }
     std::vector<VkImageMemoryBarrier2> imageBarriers;
     std::vector<VkBufferMemoryBarrier2> bufferBarriers;
-    std::vector<VkImage> seenImages;
-    std::vector<VkBuffer> seenBuffers;
     imageBarriers.reserve(prepared.size());
     bufferBarriers.reserve(prepared.size());
-    auto submitSegment = [&]() {
+    for (const auto segment : BarrierBatchSegments(batchKeys)) {
+        imageBarriers.clear();
+        bufferBarriers.clear();
+        for (std::size_t index = segment.first; index < segment.second; ++index) {
+            std::visit(
+                [&](const auto& barrier) {
+                    using Barrier = std::decay_t<decltype(barrier)>;
+                    if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
+                        imageBarriers.push_back(barrier);
+                    } else {
+                        bufferBarriers.push_back(barrier);
+                    }
+                },
+                prepared[index]);
+        }
         if (imageBarriers.empty() && bufferBarriers.empty()) {
-            return;
+            continue;
         }
         VkDependencyInfo dependency{};
         dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -596,34 +638,7 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             dependency.pBufferMemoryBarriers = bufferBarriers.data();
         }
         vkCmdPipelineBarrier2(commandBuffer_, &dependency);
-        imageBarriers.clear();
-        bufferBarriers.clear();
-        seenImages.clear();
-        seenBuffers.clear();
-    };
-    for (const auto& native : prepared) {
-        std::visit(
-            [&](const auto& barrier) {
-                using Barrier = std::decay_t<decltype(barrier)>;
-                if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
-                    if (std::find(seenImages.begin(), seenImages.end(), barrier.image) !=
-                        seenImages.end()) {
-                        submitSegment();
-                    }
-                    seenImages.push_back(barrier.image);
-                    imageBarriers.push_back(barrier);
-                } else {
-                    if (std::find(seenBuffers.begin(), seenBuffers.end(), barrier.buffer) !=
-                        seenBuffers.end()) {
-                        submitSegment();
-                    }
-                    seenBuffers.push_back(barrier.buffer);
-                    bufferBarriers.push_back(barrier);
-                }
-            },
-            native);
     }
-    submitSegment();
     pendingTextureLayouts_.insert(pendingTextureLayouts_.end(), textureLayouts.begin(),
                                   textureLayouts.end());
     pendingPresentationLayouts_.insert(pendingPresentationLayouts_.end(),

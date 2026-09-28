@@ -159,7 +159,7 @@ D8 的四个测试实现是：`tests/shared/rendering/mock_rhi_device.h` 的 `Mo
 |---|---|---|
 | E1 | 已取证 | 2026-09-28。`duct_test_d3d12_clear::D3D12ClearIntegration.ClearsMultipleFramesAndHandlesResize`：DLL 在时 Passed。挪走整个 `D3D12/` 或只挪走 `D3D12Core.dll`（留下 `d3d12SDKLayers.dll`）都在 `D3D12CreateDevice` 之前失败：`D3D12GetDebugInterface(ID3D12Debug) failed (HRESULT=0x887E0003)`。必开验证的创建路径是失败，不是退回系统运行时。目录和 Core DLL 已改回 |
 | E2 | 已施工 | 存储改为 Device10 / CommandList7。feature level 仍是 11_0。未加 Agility 预检，因为 E1 已是失败。日常 `^duct_test_d3d12_` 109/109。GPU `-L d3d12` 65/65，含 golden 与 real model |
-| E3 | 已施工 | `ResourceBarrierDesc::shaderReadStages` 默认 Fragment。FrameGraph 按 `FrameAccessStage` 填入。Vulkan 只在 shader-read layout 上使用该 mask。单元 `ShaderReadStageFollowsMaskAndDefaultsToFragment` 通过。GPU `-L vulkan` 48/48，无新 `VUID-` |
+| E3 | 已施工 | 源掩码和目标掩码已经分开。`shaderReadSrcStages` 是资源停在 `ShaderRead` 期间的阶段并集，离开时用这份源掩码；`shaderReadDstStages` 只来自下一跳。默认仍是 Fragment。Vulkan 只在对应那一侧的 shader-read layout 上使用掩码。单元 `ShaderReadStageFollowsMaskAndDefaultsToFragment` 通过。GPU `-L vulkan` 48/48，无新 `VUID-` |
 | E4 | 已施工 | `Config::enableGpuBasedValidation` 与 `RenderingConfig::gpuBasedValidation` 默认 true。验证关闭时不开启 GBV。`config/engine.toml` 未改。GPU `-L d3d12` 默认配置 65/65 |
 | E5 | 停下 | `GraphicsPipelineDesc` 仍只有一个 `colorAttachmentFormat`。前向/离屏路径没有第二份 color attachment 或正在写入的采样数要这个字段。不预置 |
 | E6 | 停下 | 生产绑定只有 `UniformBuffer` 和 `CombinedImageSampler`。没有调用因为缺少 `StorageBuffer` 等类型而失败。不合并 `DescriptorKind` |

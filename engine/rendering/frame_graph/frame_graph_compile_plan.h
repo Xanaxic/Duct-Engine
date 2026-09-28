@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -58,6 +59,10 @@ enum class FrameAccessStage : std::uint8_t {
     DepthStencilAttachment,
     Transfer,
 };
+
+// Attachment, transfer, and unknown stages map to fragment. Only a real shader stage selects
+// vertex or compute.
+[[nodiscard]] auto ShaderReadStagesFor(FrameAccessStage stage) noexcept -> rhi::ShaderStageMask;
 
 enum class FrameQueueIntent : std::uint8_t {
     Unknown,
@@ -289,6 +294,9 @@ struct Barrier {
     std::uint32_t beforePassIndex = kInvalidPassIndex;
     rhi::ResourceState srcState = rhi::ResourceState::Undefined;
     rhi::ResourceState dstState = rhi::ResourceState::Undefined;
+    // Stages that read this resource while it stayed in ShaderRead, up to this barrier.
+    // Fragment when the source state is not a shader read.
+    rhi::ShaderStageMask srcShaderReadStages = rhi::ShaderStageMask::Fragment;
     FrameAccessStage dstStage = FrameAccessStage::Unknown;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;

@@ -19,6 +19,8 @@ class MockCommandList final : public duct::rhi::CommandList {
         std::string name;
         duct::rhi::ResourceState before = duct::rhi::ResourceState::Undefined;
         duct::rhi::ResourceState after = duct::rhi::ResourceState::Undefined;
+        duct::rhi::ShaderStageMask shaderReadSrcStages = duct::rhi::ShaderStageMask::Fragment;
+        duct::rhi::ShaderStageMask shaderReadDstStages = duct::rhi::ShaderStageMask::Fragment;
         duct::rhi::ResourceBarrierKind barrierKind = duct::rhi::ResourceBarrierKind::Texture;
         duct::rhi::RenderingAttachmentTarget target{};
         duct::rhi::BufferHandle buffer{};
@@ -38,6 +40,8 @@ class MockCommandList final : public duct::rhi::CommandList {
                 .name = "transition",
                 .before = barrier.before,
                 .after = barrier.after,
+                .shaderReadSrcStages = barrier.shaderReadSrcStages,
+                .shaderReadDstStages = barrier.shaderReadDstStages,
                 .barrierKind = barrier.kind,
                 .target = barrier.texture,
                 .buffer = barrier.buffer,
@@ -1379,6 +1383,146 @@ TEST(FrameGraph, ExecuteAppliesTextureBarriersBeforePassAndFinalState) {
     EXPECT_EQ(cmdList.events[2].target.texture, duct::rhi::TextureHandle(44, 1));
     EXPECT_EQ(cmdList.events[2].before, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(cmdList.events[2].after, duct::rhi::ResourceState::ShaderRead);
+}
+
+TEST(FrameGraph, ShaderReadExitKeepsTheStageThatEnteredTheRead) {
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto texture = builder.ImportTexture("SampledColor", duct::rhi::TextureHandle{50, 1},
+                                               MakeImportedTextureDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("write", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(texture, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("vertex_read", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(texture, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::VertexShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("write_again", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(texture, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    const auto& barriers = planResult.Unwrap().get().barriers;
+    const duct::frame_graph::Barrier* entered = nullptr;
+    const duct::frame_graph::Barrier* left = nullptr;
+    for (const auto& barrier : barriers) {
+        if (barrier.resource != texture) {
+            continue;
+        }
+        if (entered == nullptr && barrier.srcState == duct::rhi::ResourceState::ColorAttachment &&
+            barrier.dstState == duct::rhi::ResourceState::ShaderRead) {
+            entered = &barrier;
+        }
+        if (barrier.srcState == duct::rhi::ResourceState::ShaderRead &&
+            barrier.dstState == duct::rhi::ResourceState::ColorAttachment) {
+            left = &barrier;
+        }
+    }
+    ASSERT_NE(entered, nullptr);
+    ASSERT_NE(left, nullptr);
+    EXPECT_EQ(entered->dstStage, duct::frame_graph::FrameAccessStage::VertexShader);
+    EXPECT_EQ(left->srcShaderReadStages, duct::rhi::ShaderStageMask::Vertex);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
+    const MockCommandList::Event* enteredEvent = nullptr;
+    const MockCommandList::Event* leftEvent = nullptr;
+    for (const auto& event : cmdList.events) {
+        if (event.name != "transition" || event.target.texture != duct::rhi::TextureHandle{50, 1}) {
+            continue;
+        }
+        if (enteredEvent == nullptr && event.before == duct::rhi::ResourceState::ColorAttachment &&
+            event.after == duct::rhi::ResourceState::ShaderRead) {
+            enteredEvent = &event;
+        }
+        if (event.before == duct::rhi::ResourceState::ShaderRead &&
+            event.after == duct::rhi::ResourceState::ColorAttachment) {
+            leftEvent = &event;
+        }
+    }
+    ASSERT_NE(enteredEvent, nullptr);
+    ASSERT_NE(leftEvent, nullptr);
+    EXPECT_EQ(enteredEvent->shaderReadDstStages, duct::rhi::ShaderStageMask::Vertex);
+    EXPECT_EQ(leftEvent->shaderReadSrcStages, duct::rhi::ShaderStageMask::Vertex);
+}
+
+TEST(FrameGraph, ShaderReadExitUnionsStagesUsedWhileTheStateStays) {
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto texture = builder.ImportTexture("SampledColor", duct::rhi::TextureHandle{51, 1},
+                                               MakeImportedTextureDesc());
+    ASSERT_TRUE(
+        builder.BeginPass("write", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(texture, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("vertex_read", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(texture, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::VertexShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("fragment_read", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(texture, duct::rhi::ResourceState::ShaderRead,
+                          duct::frame_graph::FrameAccessStage::FragmentShader,
+                          duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(
+        builder.BeginPass("write_again", duct::frame_graph::PassType::Graphics, OkCallback())
+            .IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(texture, duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store)
+            .IsOk());
+
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto planResult = graph.GetCompilePlan();
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    const auto& plan = planResult.Unwrap().get();
+    for (const auto& barrier : plan.barriers) {
+        EXPECT_NE(barrier.beforePassIndex, 2U);
+    }
+    const duct::frame_graph::Barrier* left = nullptr;
+    for (const auto& barrier : plan.barriers) {
+        if (barrier.resource == texture &&
+            barrier.srcState == duct::rhi::ResourceState::ShaderRead &&
+            barrier.dstState == duct::rhi::ResourceState::ColorAttachment) {
+            left = &barrier;
+        }
+    }
+    ASSERT_NE(left, nullptr);
+    EXPECT_EQ(left->srcShaderReadStages,
+              duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment);
+
+    MockDevice device;
+    MockCommandList cmdList;
+    ASSERT_TRUE(graph.Execute(device, cmdList, {}).IsOk());
+    const MockCommandList::Event* leftEvent = nullptr;
+    for (const auto& event : cmdList.events) {
+        if (event.before == duct::rhi::ResourceState::ShaderRead &&
+            event.after == duct::rhi::ResourceState::ColorAttachment) {
+            leftEvent = &event;
+        }
+    }
+    ASSERT_NE(leftEvent, nullptr);
+    EXPECT_EQ(leftEvent->shaderReadSrcStages,
+              duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment);
 }
 
 TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTransitions) {

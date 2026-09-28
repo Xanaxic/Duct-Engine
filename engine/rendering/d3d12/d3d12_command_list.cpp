@@ -5,6 +5,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/rhi/rhi_barrier_batch.h"
 
 #include <algorithm>
 #include <limits>
@@ -635,6 +636,22 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
 
     std::vector<D3D12_RESOURCE_BARRIER> nativeBarriers;
     nativeBarriers.reserve(barriers.size());
+    std::vector<BarrierBatchKey> batchKeys;
+    batchKeys.reserve(barriers.size());
+    auto noteBarrier = [&](BarrierBatchKind kind, ID3D12Resource* resource) {
+        batchKeys.push_back(BarrierBatchKey{
+            .kind = kind,
+            .handle = reinterpret_cast<std::uintptr_t>(resource),
+        });
+    };
+    auto appendTransition = [&](ID3D12Resource* resource, BarrierBatchKind kind,
+                                D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+        const auto count = nativeBarriers.size();
+        AddTransitionBarrier(nativeBarriers, resource, before, after);
+        if (nativeBarriers.size() != count) {
+            noteBarrier(kind, resource);
+        }
+    };
     std::vector<TextureUpdate> textureUpdates;
     std::vector<BufferUpdate> bufferUpdates;
 
@@ -729,9 +746,10 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
                 uav.UAV.pResource = resource;
                 nativeBarriers.push_back(uav);
+                noteBarrier(BarrierBatchKind::Image, resource);
             } else {
-                AddTransitionBarrier(nativeBarriers, resource, beforeNative.Unwrap(),
-                                     afterNative.Unwrap());
+                appendTransition(resource, BarrierBatchKind::Image, beforeNative.Unwrap(),
+                                 afterNative.Unwrap());
             }
             break;
         }
@@ -768,9 +786,10 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
                 uav.UAV.pResource = buffer.resource.Get();
                 nativeBarriers.push_back(uav);
+                noteBarrier(BarrierBatchKind::Buffer, buffer.resource.Get());
             } else {
-                AddTransitionBarrier(nativeBarriers, buffer.resource.Get(), beforeNative.Unwrap(),
-                                     afterNative.Unwrap());
+                appendTransition(buffer.resource.Get(), BarrierBatchKind::Buffer,
+                                 beforeNative.Unwrap(), afterNative.Unwrap());
             }
             bufferUpdates.push_back(BufferUpdate{
                 .record = &buffer,
@@ -838,14 +857,22 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             aliasingBarrier.Aliasing.pResourceBefore = resourceBefore;
             aliasingBarrier.Aliasing.pResourceAfter = resourceAfter;
             nativeBarriers.push_back(aliasingBarrier);
+            const auto afterKind = a.after.kind == AliasedResourceKind::Buffer
+                                       ? BarrierBatchKind::Buffer
+                                       : BarrierBatchKind::Image;
+            noteBarrier(afterKind, resourceAfter);
             break;
         }
         }
     }
 
+    DUCT_ASSERT(batchKeys.size() == nativeBarriers.size(),
+                "D3D12 barrier batch keys must match native barriers");
     if (!nativeBarriers.empty()) {
-        commandList_.ResourceBarrier(static_cast<UINT>(nativeBarriers.size()),
-                                     nativeBarriers.data());
+        for (const auto segment : BarrierBatchSegments(batchKeys)) {
+            const auto count = static_cast<UINT>(segment.second - segment.first);
+            commandList_.ResourceBarrier(count, nativeBarriers.data() + segment.first);
+        }
     }
     for (const TextureUpdate& update : textureUpdates) {
         update.record->currentState = update.state;

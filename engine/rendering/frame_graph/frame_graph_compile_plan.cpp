@@ -723,9 +723,15 @@ void AssignOutputFinalStates(CompilePlan& plan) {
 void AnalyzeBarriers(CompilePlan& plan) {
     std::unordered_map<ResourceHandle, rhi::ResourceState> currentState;
     std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
+    std::unordered_map<ResourceHandle, rhi::ShaderStageMask> shaderReads;
     for (const auto& resource : plan.resources) {
         currentState[resource.handle] = resource.initialState;
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
+        // A resource that starts in ShaderRead has no recorded reader. Fragment matches the
+        // stage used before shader-read masks were tracked.
+        shaderReads[resource.handle] = resource.initialState == rhi::ResourceState::ShaderRead
+                                           ? rhi::ShaderStageMask::Fragment
+                                           : rhi::ShaderStageMask::None;
     }
 
     auto transitionResource = [&](ResourceHandle resource, rhi::ResourceState state,
@@ -735,11 +741,15 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const auto srcQueue = currentQueue[resource];
         const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
         if (srcState != state || queueTransfer) {
+            const auto srcShaderReads = srcState == rhi::ResourceState::ShaderRead
+                                            ? shaderReads[resource]
+                                            : rhi::ShaderStageMask::Fragment;
             plan.barriers.push_back(Barrier{
                 .resource = resource,
                 .beforePassIndex = passIndex,
                 .srcState = srcState,
                 .dstState = state,
+                .srcShaderReadStages = srcShaderReads,
                 .dstStage = stage,
                 .srcQueue = srcQueue,
                 .dstQueue = queue,
@@ -756,6 +766,11 @@ void AnalyzeBarriers(CompilePlan& plan) {
         }
         currentState[resource] = state;
         currentQueue[resource] = queue;
+        if (state == rhi::ResourceState::ShaderRead) {
+            shaderReads[resource] = shaderReads[resource] | ShaderReadStagesFor(stage);
+        } else {
+            shaderReads[resource] = rhi::ShaderStageMask::None;
+        }
     };
 
     for (const auto passIndex : plan.execution.passes) {
@@ -780,11 +795,15 @@ void AnalyzeBarriers(CompilePlan& plan) {
         }
         const auto current = currentState[resource.handle];
         if (current != resource.finalState) {
+            const auto srcShaderReads = current == rhi::ResourceState::ShaderRead
+                                            ? shaderReads[resource.handle]
+                                            : rhi::ShaderStageMask::Fragment;
             plan.barriers.push_back(Barrier{
                 .resource = resource.handle,
                 .beforePassIndex = kInvalidPassIndex,
                 .srcState = current,
                 .dstState = resource.finalState,
+                .srcShaderReadStages = srcShaderReads,
                 .srcQueue = currentQueue[resource.handle],
                 .dstQueue = currentQueue[resource.handle],
                 .reason = "resource final state policy",
