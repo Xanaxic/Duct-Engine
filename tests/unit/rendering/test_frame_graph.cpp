@@ -909,13 +909,13 @@ TEST(FrameGraph, ExecuteContextResolvesOnlyDeclaredBufferIntent) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     const auto bufferHandle = duct::rhi::BufferHandle{12, 4};
-    const auto resource = builder.ImportHistoryBuffer(
-        "FrameConstants", bufferHandle, MakeImportedBufferDesc(),
-        duct::frame_graph::HistoryResourceDesc{
-            .initialized = true,
-            .initialState = duct::frame_graph::FrameResourceState::UniformBuffer,
-            .lastProducedFrameSerial = 1,
-        });
+    const auto resource =
+        builder.ImportHistoryBuffer("FrameConstants", bufferHandle, MakeImportedBufferDesc(),
+                                    duct::frame_graph::HistoryResourceDesc{
+                                        .initialized = true,
+                                        .initialState = duct::rhi::ResourceState::UniformBuffer,
+                                        .lastProducedFrameSerial = 1,
+                                    });
     bool executed = false;
     ASSERT_TRUE(builder
                     .BeginPass("read_constants", duct::frame_graph::PassType::Graphics,
@@ -1016,7 +1016,7 @@ TEST(FrameGraph, DepthAttachmentAppearsInCompilePlan) {
     ASSERT_EQ(uses.size(), 1U);
     EXPECT_EQ(uses[0].kind, duct::frame_graph::UseKind::DepthAttachment);
     EXPECT_EQ(uses[0].resource, depth);
-    EXPECT_EQ(uses[0].state, duct::frame_graph::FrameResourceState::DepthWrite);
+    EXPECT_EQ(uses[0].state, duct::rhi::ResourceState::DepthWrite);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
 }
 
@@ -1052,17 +1052,14 @@ TEST(FrameGraph, DepthReadAttachmentAppearsAsReadUseAndTransitionsFromDepthWrite
     ASSERT_EQ(transparentUses.size(), 1U);
     EXPECT_EQ(transparentUses[0].kind, duct::frame_graph::UseKind::DepthReadAttachment);
     EXPECT_EQ(transparentUses[0].intent, duct::frame_graph::FrameAccessIntent::Read);
-    EXPECT_EQ(transparentUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
+    EXPECT_EQ(transparentUses[0].state, duct::rhi::ResourceState::DepthRead);
     EXPECT_EQ(plan.Unwrap().get().resources[0].firstWriterPassIndex, 0U);
     EXPECT_EQ(plan.Unwrap().get().resources[0].lastReaderPassIndex, 1U);
 
     ASSERT_EQ(plan.Unwrap().get().barriers.size(), 2U);
-    EXPECT_EQ(plan.Unwrap().get().barriers[0].dstState,
-              duct::frame_graph::FrameResourceState::DepthWrite);
-    EXPECT_EQ(plan.Unwrap().get().barriers[1].srcState,
-              duct::frame_graph::FrameResourceState::DepthWrite);
-    EXPECT_EQ(plan.Unwrap().get().barriers[1].dstState,
-              duct::frame_graph::FrameResourceState::DepthRead);
+    EXPECT_EQ(plan.Unwrap().get().barriers[0].dstState, duct::rhi::ResourceState::DepthWrite);
+    EXPECT_EQ(plan.Unwrap().get().barriers[1].srcState, duct::rhi::ResourceState::DepthWrite);
+    EXPECT_EQ(plan.Unwrap().get().barriers[1].dstState, duct::rhi::ResourceState::DepthRead);
 
     MockDevice device;
     MockCommandList commandList;
@@ -1325,17 +1322,17 @@ TEST(FrameGraph, CompilePlanSynthesizesResourceLifetimeBarriersAndFinalState) {
     ASSERT_EQ(plan.barriers.size(), 4U);
     EXPECT_EQ(plan.barriers[0].beforePassIndex, 0U);
     EXPECT_EQ(plan.barriers[0].resource, sceneColor);
-    EXPECT_EQ(plan.barriers[0].srcState, duct::frame_graph::FrameResourceState::Undefined);
-    EXPECT_EQ(plan.barriers[0].dstState, duct::frame_graph::FrameResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[0].srcState, duct::rhi::ResourceState::Undefined);
+    EXPECT_EQ(plan.barriers[0].dstState, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(plan.barriers[1].beforePassIndex, 1U);
-    EXPECT_EQ(plan.barriers[1].srcState, duct::frame_graph::FrameResourceState::ColorAttachment);
-    EXPECT_EQ(plan.barriers[1].dstState, duct::frame_graph::FrameResourceState::ShaderRead);
+    EXPECT_EQ(plan.barriers[1].srcState, duct::rhi::ResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[1].dstState, duct::rhi::ResourceState::ShaderRead);
     EXPECT_EQ(plan.barriers[2].resource, backbuffer);
     EXPECT_EQ(plan.barriers[2].beforePassIndex, 1U);
-    EXPECT_EQ(plan.barriers[2].dstState, duct::frame_graph::FrameResourceState::ColorAttachment);
+    EXPECT_EQ(plan.barriers[2].dstState, duct::rhi::ResourceState::ColorAttachment);
     EXPECT_EQ(plan.barriers[3].resource, backbuffer);
     EXPECT_EQ(plan.barriers[3].beforePassIndex, duct::frame_graph::kInvalidPassIndex);
-    EXPECT_EQ(plan.barriers[3].dstState, duct::frame_graph::FrameResourceState::Present);
+    EXPECT_EQ(plan.barriers[3].dstState, duct::rhi::ResourceState::Present);
     EXPECT_EQ(plan.resources[0].lifetimeInterval.firstUsePassIndex, 0U);
     EXPECT_EQ(plan.resources[0].lifetimeInterval.lastUsePassIndex, 1U);
 }
@@ -1656,7 +1653,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
         "taa_history", duct::rhi::TextureHandle{21, 1}, desc,
         duct::frame_graph::HistoryResourceDesc{
             .initialized = true,
-            .initialState = duct::frame_graph::FrameResourceState::ShaderRead,
+            .initialState = duct::rhi::ResourceState::ShaderRead,
             .lastProducedFrameSerial = 10,
             .lastProducedExtentSerial = 11,
         });
@@ -1665,7 +1662,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
             .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
             .IsOk());
     ASSERT_TRUE(graph.GetBuilder()
-                    .Read(history, duct::frame_graph::FrameResourceState::ShaderRead,
+                    .Read(history, duct::rhi::ResourceState::ShaderRead,
                           duct::frame_graph::FrameAccessStage::FragmentShader,
                           duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
@@ -1677,7 +1674,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     ASSERT_EQ(plan.resources.size(), 1U);
     EXPECT_EQ(plan.resources[0].kind, duct::frame_graph::ResourceKind::HistoryTexture);
     EXPECT_TRUE(plan.resources[0].historyInitialized);
-    EXPECT_EQ(plan.resources[0].initialState, duct::frame_graph::FrameResourceState::ShaderRead);
+    EXPECT_EQ(plan.resources[0].initialState, duct::rhi::ResourceState::ShaderRead);
 
     duct::frame_graph::Graph uninitializedGraph;
     const auto uninitialized = uninitializedGraph.GetBuilder().ImportHistoryTexture(
@@ -1688,7 +1685,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
             .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
             .IsOk());
     ASSERT_TRUE(uninitializedGraph.GetBuilder()
-                    .Read(uninitialized, duct::frame_graph::FrameResourceState::ShaderRead,
+                    .Read(uninitialized, duct::rhi::ResourceState::ShaderRead,
                           duct::frame_graph::FrameAccessStage::FragmentShader,
                           duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
@@ -1704,7 +1701,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
         "taa_history", duct::rhi::TextureHandle{23, 1}, desc,
         duct::frame_graph::HistoryResourceDesc{
             .initialized = true,
-            .initialState = duct::frame_graph::FrameResourceState::ShaderRead,
+            .initialState = duct::rhi::ResourceState::ShaderRead,
             .lastProducedFrameSerial = 10,
             .lastProducedExtentSerial = 10,
         });
@@ -1713,7 +1710,7 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
             .BeginPass("sample_history", duct::frame_graph::PassType::Graphics, OkCallback())
             .IsOk());
     ASSERT_TRUE(staleGraph.GetBuilder()
-                    .Read(stale, duct::frame_graph::FrameResourceState::ShaderRead,
+                    .Read(stale, duct::rhi::ResourceState::ShaderRead,
                           duct::frame_graph::FrameAccessStage::FragmentShader,
                           duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
@@ -1847,20 +1844,14 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
     EXPECT_EQ(plan.accelerationStructureBarriers[0].resource, accel);
     EXPECT_EQ(plan.accelerationStructureBarriers[0].scratch, scratch);
     ASSERT_EQ(plan.barriers.size(), 3U);
-    EXPECT_EQ(plan.barriers[0].dstState,
-              duct::frame_graph::FrameResourceState::AccelerationStructureBuild);
-    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[0].dstState),
-              duct::rhi::ResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(plan.barriers[0].dstState, duct::rhi::ResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(plan.barriers[0].dstState, duct::rhi::ResourceState::AccelerationStructureBuild);
     EXPECT_EQ(plan.barriers[1].resource, scratch);
-    EXPECT_EQ(plan.barriers[1].dstState, duct::frame_graph::FrameResourceState::Scratch);
-    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[1].dstState),
-              duct::rhi::ResourceState::AccelerationStructureScratch);
-    EXPECT_EQ(plan.barriers[2].srcState,
-              duct::frame_graph::FrameResourceState::AccelerationStructureBuild);
-    EXPECT_EQ(plan.barriers[2].dstState,
-              duct::frame_graph::FrameResourceState::AccelerationStructureRead);
-    EXPECT_EQ(duct::frame_graph::ToRhiResourceState(plan.barriers[2].dstState),
-              duct::rhi::ResourceState::AccelerationStructureRead);
+    EXPECT_EQ(plan.barriers[1].dstState, duct::rhi::ResourceState::AccelerationStructureScratch);
+    EXPECT_EQ(plan.barriers[1].dstState, duct::rhi::ResourceState::AccelerationStructureScratch);
+    EXPECT_EQ(plan.barriers[2].srcState, duct::rhi::ResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(plan.barriers[2].dstState, duct::rhi::ResourceState::AccelerationStructureRead);
+    EXPECT_EQ(plan.barriers[2].dstState, duct::rhi::ResourceState::AccelerationStructureRead);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.firstUsePassIndex, 0U);
     EXPECT_EQ(plan.resources[1].lifetimeInterval.lastUsePassIndex, 0U);
 

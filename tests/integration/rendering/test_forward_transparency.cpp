@@ -352,7 +352,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     const auto sceneColorDepth = duct::frame_graph::GetDepthAttachments(*sceneColor);
     if (sceneColorDepth.empty() ||
         sceneColorDepth[0].kind != duct::frame_graph::UseKind::DepthAttachment ||
-        sceneColorDepth[0].state != duct::frame_graph::FrameResourceState::DepthWrite) {
+        sceneColorDepth[0].state != duct::rhi::ResourceState::DepthWrite) {
         return duct::Result<void>::Err(
             ErrorCode::InvalidData,
             "scene_color must own the depth-writing opaque/alpha-test attachment",
@@ -362,7 +362,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     const auto transparentDepth = duct::frame_graph::GetDepthAttachments(*transparent);
     if (transparentDepth.empty() ||
         transparentDepth[0].kind != duct::frame_graph::UseKind::DepthReadAttachment ||
-        transparentDepth[0].state != duct::frame_graph::FrameResourceState::DepthRead ||
+        transparentDepth[0].state != duct::rhi::ResourceState::DepthRead ||
         transparentDepth[0].intent != duct::frame_graph::FrameAccessIntent::Read ||
         transparentDepth[0].loadOp != duct::rhi::LoadOp::Load ||
         transparentDepth[0].storeOp != duct::rhi::StoreOp::None) {

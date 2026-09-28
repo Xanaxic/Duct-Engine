@@ -343,15 +343,15 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 | 包 | 需用户确认 | 状态 | 记录 |
 |---|---|---|---|
-| P1 | 否 | 未开始 | |
-| P2 | 否 | 未开始 | |
-| P3 | 否 | 未开始 | |
-| P3b | 已确认 | 未开始 | 用户 2026-09-27 要求；依赖 P3 验收 |
-| P4 | 否 | 未开始 | |
-| P5 | 已确认 | 未开始 | 用户 2026-09-27 同意合一 |
-| P6 | 否 | 未开始 | |
+| P1 | 否 | 执行者已验证 | 2026-09-28。旧 barrier 函数零调用后删除；root signature major 改为常量 1。Vulkan 单元 105/105，D3D12 registry 8/8 |
+| P2 | 否 | 执行者已验证 | 2026-09-28。`NullCommandList` 换成 `MockCommandList`。改前改后都是 7 个用例，7/7 |
+| P3 | 否 | 执行者已验证 | 2026-09-28。`#include <d3d12.h>` 改为 `<directx/d3d12.h>`，并 PUBLIC/PRIVATE 链接 DirectX-Headers/Guids。改前 deps 不含 d3d12.h（Windows SDK 头被外部 include 过滤）；改后 `d3d12_device.cpp.obj` 与 `d3d12_gpu_allocator.cpp.obj` 只依赖 `../debug/vcpkg_installed/x64-windows/include/directx/d3d12.h`。日常 D3D12 单元 109/109；GPU `-L d3d12` 65/65，含 golden |
+| P3b | 已确认 | 执行者已验证 | 2026-09-28。存储类型改为 `ID3D12Device5` / `ID3D12GraphicsCommandList4`。适配器探测里的 `ComPtr<ID3D12Device> probeDevice` 按固定决定保留，所以验收 grep 仍有这一处。日常 D3D12 单元 109/109；GPU `-L d3d12` 65/65，含 golden 与 ray tracing smoke |
+| P4 | 否 | 执行者已验证 | 2026-09-28。两份域映射逐字相同后收进 `rhi_gpu_allocation_internal.*`。Vulkan allocator 11/11，D3D12 allocator 15/15，draw unit 4/4，resource desc 59/59。`check_include_boundaries.py` 对本次文件无命中；脚本还会扫 `.kilo/worktrees` 并因路径前缀报 119 条，未改那棵树 |
+| P5 | 已确认 | 执行者已验证 | 2026-09-28。`FrameResourceState` 并入 `rhi::ResourceState`。日常全量非 benchmark：4362 passed / 0 failed（4491 条里 GPU 集成测试在日常树为 Disabled，另有 5 个既有 symlink 用例 Skipped）。GPU `-L d3d12` 65/65，`-L vulkan` 48/48 |
+| P6 | 否 | 执行者已验证 | 2026-09-28。§14 失真代码块改为公共头链接和 `CommandList` 纯虚方法名 |
 | P7 | — | 暂缓 | 用户 2026-09-27 同意不在本计划做 |
-| P8 | 否 | 未开始 | |
+| P8 | 否 | 待用户验收 | 代码门禁已由 P5 覆盖（之后只有 P6 文档）。编辑器出图、相机和退出由用户看。判断者在人工验收后再把本文移入 `docs/archive/plans/` |
 
 ## 5. 给执行者的粘贴提示词
 

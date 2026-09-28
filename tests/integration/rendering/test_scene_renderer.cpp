@@ -313,9 +313,9 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::CompilePlan& plan,
     const auto sceneColorResource = sceneColorAttachments[0].resource;
     bool tonemapReadsSceneColor = false;
     for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
-        tonemapReadsSceneColor = tonemapReadsSceneColor ||
-                                 (read.resource == sceneColorResource &&
-                                  read.state == duct::frame_graph::FrameResourceState::ShaderRead);
+        tonemapReadsSceneColor =
+            tonemapReadsSceneColor || (read.resource == sceneColorResource &&
+                                       read.state == duct::rhi::ResourceState::ShaderRead);
     }
     if (!tonemapReadsSceneColor) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
@@ -337,7 +337,7 @@ auto ValidateScenePreviewCompilePlan(const duct::frame_graph::CompilePlan& plan,
             duct::frame_graph::ImportedResourceOwnership::PresentationTarget ||
         presentationOutput->outputKind != duct::frame_graph::FrameOutputKind::PresentationTarget ||
         presentationOutput->outputPolicy != duct::frame_graph::FrameOutputPolicy::DirectPresent ||
-        presentationOutput->finalState != duct::frame_graph::FrameResourceState::Present) {
+        presentationOutput->finalState != duct::rhi::ResourceState::Present) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
             "tonemap pass must target the acquired primary presentation output",

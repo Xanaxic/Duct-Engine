@@ -1163,7 +1163,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     const auto overlayDepthUses = duct::frame_graph::GetDepthAttachments(plan.passes[overlayPass]);
     ASSERT_EQ(overlayDepthUses.size(), 1U);
     EXPECT_EQ(overlayDepthUses[0].kind, duct::frame_graph::UseKind::DepthReadAttachment);
-    EXPECT_EQ(overlayDepthUses[0].state, duct::frame_graph::FrameResourceState::DepthRead);
+    EXPECT_EQ(overlayDepthUses[0].state, duct::rhi::ResourceState::DepthRead);
 
     duct::frame_graph::Graph foreignGraph;
     ASSERT_TRUE(foreignGraph.Compile().IsOk());

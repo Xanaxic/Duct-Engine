@@ -151,8 +151,8 @@ namespace {
             duct::ErrorSubsystem::Rendering);
     }
     const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
-    rhi::ResourceState physicalBefore = ToRhiResourceState(barrier.srcState);
-    if (barrier.srcState == FrameResourceState::Undefined) {
+    rhi::ResourceState physicalBefore = barrier.srcState;
+    if (barrier.srcState == rhi::ResourceState::Undefined) {
         const auto physicalInitial = physicalization.initialStates.find(barrier.resource);
         if (physicalInitial != physicalization.initialStates.end()) {
             physicalBefore = physicalInitial->second;
@@ -194,7 +194,7 @@ namespace {
             .kind = rhi::ResourceBarrierKind::Texture,
             .texture = target,
             .before = physicalBefore,
-            .after = ToRhiResourceState(barrier.dstState),
+            .after = barrier.dstState,
             .debugName = barrier.reason.c_str(),
         });
     }
@@ -223,7 +223,7 @@ namespace {
             .kind = rhi::ResourceBarrierKind::Buffer,
             .buffer = physicalBuffer,
             .before = physicalBefore,
-            .after = ToRhiResourceState(barrier.dstState),
+            .after = barrier.dstState,
             .debugName = barrier.reason.c_str(),
         });
     }
@@ -444,16 +444,16 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
         }
         if (barrier.beforePassIndex == kInvalidPassIndex ||
             barrier.beforePassIndex > pass.passIndex) {
-            return Result<rhi::ResourceState>::Ok(ToRhiResourceState(barrier.dstState));
+            return Result<rhi::ResourceState>::Ok(barrier.dstState);
         }
     }
 
     if (const auto* record = FindResourceRecord(plan, resource);
-        record != nullptr && record->finalState != FrameResourceState::Undefined) {
-        return Result<rhi::ResourceState>::Ok(ToRhiResourceState(record->finalState));
+        record != nullptr && record->finalState != rhi::ResourceState::Undefined) {
+        return Result<rhi::ResourceState>::Ok(record->finalState);
     }
 
-    return Result<rhi::ResourceState>::Ok(ToRhiResourceState(currentUse->state));
+    return Result<rhi::ResourceState>::Ok(currentUse->state);
 }
 
 // ── Builder ─────────────────────────────────────────────
@@ -673,11 +673,6 @@ auto Builder::ImportHistoryBuffer(const char* name, rhi::BufferHandle buffer,
 
 auto Builder::Read(ResourceHandle resource, rhi::ResourceState state, FrameAccessStage stage,
                    FrameQueueIntent queue) -> Result<void> {
-    return Read(resource, ToFrameResourceState(state), stage, queue);
-}
-
-auto Builder::Read(ResourceHandle resource, FrameResourceState state, FrameAccessStage stage,
-                   FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Read", stage, queue);
     if (validation.IsErr()) {
         return validation;
@@ -695,11 +690,6 @@ auto Builder::Read(ResourceHandle resource, FrameResourceState state, FrameAcces
 }
 
 auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAccessStage stage,
-                    FrameQueueIntent queue) -> Result<void> {
-    return Write(resource, ToFrameResourceState(state), stage, queue);
-}
-
-auto Builder::Write(ResourceHandle resource, FrameResourceState state, FrameAccessStage stage,
                     FrameQueueIntent queue) -> Result<void> {
     auto validation = ValidateAccess(resource, state, "Write", stage, queue);
     if (validation.IsErr()) {
@@ -720,7 +710,7 @@ auto Builder::Write(ResourceHandle resource, FrameResourceState state, FrameAcce
 auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
                                          ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
-        accelerationStructure, FrameResourceState::AccelerationStructureBuild,
+        accelerationStructure, rhi::ResourceState::AccelerationStructureBuild,
         "BuildAccelerationStructure", FrameAccessStage::ComputeShader, FrameQueueIntent::Compute);
     if (validation.IsErr()) {
         return validation;
@@ -731,7 +721,7 @@ auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
     }
     declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
-        .state = FrameResourceState::AccelerationStructureBuild,
+        .state = rhi::ResourceState::AccelerationStructureBuild,
         .kind = UseKind::AccelerationStructureBuild,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ComputeShader,
@@ -745,7 +735,7 @@ auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
 auto Builder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
                                           ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
-        accelerationStructure, FrameResourceState::AccelerationStructureBuild,
+        accelerationStructure, rhi::ResourceState::AccelerationStructureBuild,
         "UpdateAccelerationStructure", FrameAccessStage::ComputeShader, FrameQueueIntent::Compute);
     if (validation.IsErr()) {
         return validation;
@@ -756,7 +746,7 @@ auto Builder::UpdateAccelerationStructure(ResourceHandle accelerationStructure,
     }
     declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
-        .state = FrameResourceState::AccelerationStructureBuild,
+        .state = rhi::ResourceState::AccelerationStructureBuild,
         .kind = UseKind::AccelerationStructureUpdate,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ComputeShader,
@@ -771,14 +761,14 @@ auto Builder::ReadAccelerationStructure(ResourceHandle accelerationStructure,
                                         FrameAccessStage stage, FrameQueueIntent queue)
     -> Result<void> {
     auto validation =
-        ValidateAccess(accelerationStructure, FrameResourceState::AccelerationStructureRead,
+        ValidateAccess(accelerationStructure, rhi::ResourceState::AccelerationStructureRead,
                        "ReadAccelerationStructure", stage, queue);
     if (validation.IsErr()) {
         return validation;
     }
     declarations_.back().uses.push_back(ResourceUse{
         .resource = accelerationStructure,
-        .state = FrameResourceState::AccelerationStructureRead,
+        .state = rhi::ResourceState::AccelerationStructureRead,
         .kind = UseKind::AccelerationStructureRead,
         .intent = FrameAccessIntent::Read,
         .stage = stage,
@@ -813,7 +803,7 @@ auto Builder::SetColorAttachment(ResourceHandle resource, rhi::LoadOp loadOp, rh
     }
     pass.uses.push_back(ResourceUse{
         .resource = resource,
-        .state = FrameResourceState::ColorAttachment,
+        .state = rhi::ResourceState::ColorAttachment,
         .kind = UseKind::ColorAttachment,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::ColorAttachment,
@@ -850,7 +840,7 @@ auto Builder::SetDepthAttachment(ResourceHandle resource, rhi::LoadOp loadOp, rh
     }
     pass.uses.push_back(ResourceUse{
         .resource = resource,
-        .state = FrameResourceState::DepthWrite,
+        .state = rhi::ResourceState::DepthWrite,
         .kind = UseKind::DepthAttachment,
         .intent = FrameAccessIntent::Write,
         .stage = FrameAccessStage::DepthStencilAttachment,
@@ -899,7 +889,7 @@ auto Builder::SetDepthReadAttachment(ResourceHandle resource, rhi::LoadOp loadOp
     }
     pass.uses.push_back(ResourceUse{
         .resource = resource,
-        .state = FrameResourceState::DepthRead,
+        .state = rhi::ResourceState::DepthRead,
         .kind = UseKind::DepthReadAttachment,
         .intent = FrameAccessIntent::Read,
         .stage = FrameAccessStage::DepthStencilAttachment,
@@ -994,7 +984,7 @@ auto Builder::ValidateResourceHandle(ResourceHandle resource, const char* access
     return Result<void>::Ok();
 }
 
-auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
+auto Builder::ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
                              const char* accessKind, FrameAccessStage stage,
                              FrameQueueIntent queue) const -> Result<void> {
     if (declarations_.empty()) {
@@ -1003,7 +993,7 @@ auto Builder::ValidateAccess(ResourceHandle resource, FrameResourceState state,
                                      ": no active pass for resource " + std::to_string(resource),
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (state == FrameResourceState::Undefined) {
+    if (state == rhi::ResourceState::Undefined) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Builder::" + std::string(accessKind) + ": pass '" + declarations_.back().name +

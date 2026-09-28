@@ -48,7 +48,7 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
 [[nodiscard]] auto FindFinalStateForResource(const frame_graph::CompilePlan& compilePlan,
                                              ResourceHandle resource)
     -> Result<rhi::ResourceState> {
-    auto state = frame_graph::FrameResourceState::Undefined;
+    auto state = rhi::ResourceState::Undefined;
     for (const auto& record : compilePlan.resources) {
         if (record.handle == resource) {
             state = record.initialState;
@@ -60,14 +60,14 @@ FindRequirementForResource(const std::vector<PlacedResourceRequirement>& require
             state = barrier.dstState;
         }
     }
-    if (state == frame_graph::FrameResourceState::Undefined) {
+    if (state == rhi::ResourceState::Undefined) {
         return Result<rhi::ResourceState>::Err(ErrorCode::InvalidData,
                                                "Physicalize: transient resource " +
                                                    std::to_string(resource) +
                                                    " has no concrete final state",
                                                duct::ErrorSubsystem::Rendering);
     }
-    return Result<rhi::ResourceState>::Ok(frame_graph::ToRhiResourceState(state));
+    return Result<rhi::ResourceState>::Ok(state);
 }
 
 [[nodiscard]] auto BuildPlanKey(const AliasGroup& group, const PhysicalizationPlan& plan)

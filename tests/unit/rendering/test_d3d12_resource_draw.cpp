@@ -8,7 +8,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d12.h>
+#include <directx/d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
@@ -30,6 +30,8 @@ using duct::rhi::BackingBlockDesc;
 using duct::rhi::BufferDesc;
 using duct::rhi::BufferUsage;
 using duct::rhi::Format;
+using duct::rhi::GpuAllocationDomain;
+using duct::rhi::GpuAllocationResourceKind;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
@@ -38,8 +40,6 @@ using duct::rhi::PlacedResourceKind;
 using duct::rhi::TextureDesc;
 using duct::rhi::TextureDimension;
 using duct::rhi::TextureUsage;
-using duct::rhi::d3d12::GpuAllocationDomain;
-using duct::rhi::d3d12::GpuAllocationResourceKind;
 using duct::rhi::d3d12::GpuAllocator;
 using duct::rhi::d3d12::GpuAllocatorInitInfo;
 using duct::rhi::d3d12::GpuResourceAllocation;

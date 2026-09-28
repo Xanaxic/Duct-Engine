@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/rhi/rhi_gpu_allocation_internal.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
@@ -10,7 +11,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d12.h>
+#include <directx/d3d12.h>
 #include <dxgi.h>
 #include <wrl/client.h>
 
@@ -32,28 +33,6 @@ class Allocator;
 
 namespace duct::rhi::d3d12 {
 
-enum class GpuAllocationDomain : std::uint8_t {
-    DeviceLocal,
-    DeviceLocalHostVisible,
-    Upload,
-    Readback,
-    TransientFrame,
-    BackendPrivate,
-    Count,
-};
-
-enum class GpuAllocationResourceKind : std::uint8_t {
-    Buffer,
-    Texture,
-    BackendPrivate,
-};
-
-constexpr auto kGpuAllocationDomainCount = static_cast<std::size_t>(GpuAllocationDomain::Count);
-
-[[nodiscard]] auto ToString(GpuAllocationDomain domain) noexcept -> const char*;
-[[nodiscard]] auto ToString(GpuAllocationResourceKind kind) noexcept -> const char*;
-[[nodiscard]] auto DomainForMemoryUsage(MemoryUsage usage) noexcept -> GpuAllocationDomain;
-[[nodiscard]] auto DomainForGpuMemoryDomain(GpuMemoryDomain domain) noexcept -> GpuAllocationDomain;
 [[nodiscard]] auto RequiresGpuVirtualAddress(const BufferDesc& desc) noexcept -> bool;
 
 struct GpuAllocationPolicy {

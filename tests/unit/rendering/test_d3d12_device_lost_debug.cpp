@@ -11,7 +11,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d12.h>
+#include <directx/d3d12.h>
 
 #ifdef GetMessage
 #undef GetMessage

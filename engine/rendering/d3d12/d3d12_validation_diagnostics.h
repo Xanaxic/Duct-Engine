@@ -14,7 +14,7 @@
 #ifdef GetMessage
 #undef GetMessage
 #endif
-#include <d3d12.h>
+#include <directx/d3d12.h>
 #include <dxgi1_6.h>
 #include <dxgidebug.h>
 #include <wrl/client.h>

@@ -50,6 +50,7 @@ add_library(duct_rhi_d3d12 STATIC
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(D3D12MemoryAllocator CONFIG REQUIRED)
+find_package(directx-headers CONFIG REQUIRED)
 find_package(directx12-agility CONFIG REQUIRED)
 set_property(TARGET Microsoft::DirectX12-Core PROPERTY IMPORTED_GLOBAL TRUE)
 set_property(TARGET Microsoft::DirectX12-Layers PROPERTY IMPORTED_GLOBAL TRUE)
@@ -72,11 +73,13 @@ endif()
 target_link_libraries(duct_rhi_d3d12 PUBLIC
     duct_rhi
     duct_platform
+    Microsoft::DirectX-Headers
 )
 
 target_link_libraries(duct_rhi_d3d12 PRIVATE
     SDL3::SDL3
     GPUOpen::D3D12MemoryAllocator
+    Microsoft::DirectX-Guids
     d3d12.lib
     dwmapi.lib
     dcomp.lib

@@ -8,7 +8,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d12.h>
+#include <directx/d3d12.h>
 
 #ifdef GetMessage
 #undef GetMessage
@@ -17,17 +17,6 @@
 namespace duct::rhi::d3d12 {
 
 namespace {
-
-[[nodiscard]] auto RootSignatureVersionMajor(D3D_ROOT_SIGNATURE_VERSION version) noexcept
-    -> std::uint32_t {
-    switch (version) {
-    case D3D_ROOT_SIGNATURE_VERSION_1_1:
-        return 1;
-    case D3D_ROOT_SIGNATURE_VERSION_1_0:
-    default:
-        return 1;
-    }
-}
 
 [[nodiscard]] auto RootSignatureVersionMinor(D3D_ROOT_SIGNATURE_VERSION version) noexcept
     -> std::uint32_t {
@@ -71,7 +60,8 @@ auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAlloc
                                           sizeof(rootSignature)))) {
         rootSignature.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
     }
-    snapshot.rootSignatureVersionMajor = RootSignatureVersionMajor(rootSignature.HighestVersion);
+    // D3D12 root signature versions queried here are 1.0 and 1.1; both have major version 1.
+    snapshot.rootSignatureVersionMajor = 1;
     snapshot.rootSignatureVersionMinor = RootSignatureVersionMinor(rootSignature.HighestVersion);
 
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5{};

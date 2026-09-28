@@ -192,37 +192,16 @@ enum class UseKind : std::uint8_t {
     AccelerationStructureRead,
 };
 
-enum class FrameResourceState : std::uint16_t {
-    Undefined,
-    Common,
-    Present,
-    CopySrc,
-    CopyDst,
-    VertexBuffer,
-    IndexBuffer,
-    UniformBuffer,
-    ShaderRead,
-    ShaderWrite,
-    ColorAttachment,
-    DepthWrite,
-    DepthRead,
-    ResolveSrc,
-    ResolveDst,
-    AccelerationStructureBuild,
-    AccelerationStructureRead,
-    Scratch,
-};
-
 struct HistoryResourceDesc {
     bool initialized = false;
-    FrameResourceState initialState = FrameResourceState::Common;
+    rhi::ResourceState initialState = rhi::ResourceState::Common;
     std::uint64_t lastProducedFrameSerial = 0;
     std::uint64_t lastProducedExtentSerial = 0;
 };
 
 struct ResourceUse {
     ResourceHandle resource = kInvalidResourceHandle;
-    FrameResourceState state = FrameResourceState::Undefined;
+    rhi::ResourceState state = rhi::ResourceState::Undefined;
     UseKind kind = UseKind::Read;
     FrameAccessIntent intent = FrameAccessIntent::Read;
     FrameAccessStage stage = FrameAccessStage::Unknown;
@@ -296,8 +275,8 @@ struct ResourceRecord {
     std::uint64_t lastProducedExtentSerial = 0;
     std::uint32_t firstWriterPassIndex = kInvalidPassIndex;
     std::uint32_t lastReaderPassIndex = kInvalidPassIndex;
-    FrameResourceState initialState = FrameResourceState::Undefined;
-    FrameResourceState finalState = FrameResourceState::Undefined;
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
+    rhi::ResourceState finalState = rhi::ResourceState::Undefined;
     ResourceLifetimeInterval lifetimeInterval{};
     ResourceHandle scratchFor = kInvalidResourceHandle;
     bool historyInitialized = false;
@@ -308,8 +287,8 @@ struct ResourceRecord {
 struct Barrier {
     ResourceHandle resource = kInvalidResourceHandle;
     std::uint32_t beforePassIndex = kInvalidPassIndex;
-    FrameResourceState srcState = FrameResourceState::Undefined;
-    FrameResourceState dstState = FrameResourceState::Undefined;
+    rhi::ResourceState srcState = rhi::ResourceState::Undefined;
+    rhi::ResourceState dstState = rhi::ResourceState::Undefined;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
     std::string reason;
@@ -422,8 +401,6 @@ struct CompilePlan {
     DebugDump debugDump;
 };
 
-[[nodiscard]] auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState;
-[[nodiscard]] auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState;
 struct PhysicalizationPlan;
 // Supply the actual device plan when available; the compile plan only describes conservative
 // allocations and cannot contain device merge rejections.

@@ -11,6 +11,8 @@ add_library(duct_rhi STATIC
     rhi_types.h
     rhi_depth_format.h
     rhi_gpu_diagnostics.h
+    rhi_gpu_allocation_internal.h
+    rhi_gpu_allocation_internal.cpp
     rhi_validation_diagnostics_internal.h
     rhi_validation_diagnostics_internal.cpp
     rhi_handles.h
@@ -47,6 +49,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_types.h
     rhi_depth_format.h
     rhi_gpu_diagnostics.h
+    rhi_gpu_allocation_internal.h
+    rhi_gpu_allocation_internal.cpp
     rhi_validation_diagnostics_internal.h
     rhi_validation_diagnostics_internal.cpp
     rhi_handles.h

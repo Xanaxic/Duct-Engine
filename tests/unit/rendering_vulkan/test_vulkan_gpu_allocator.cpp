@@ -5,6 +5,9 @@
 namespace {
 
 using duct::ErrorCode;
+using duct::rhi::DomainForMemoryUsage;
+using duct::rhi::GpuAllocationDomain;
+using duct::rhi::GpuAllocationResourceKind;
 using duct::rhi::GpuMappingCoherency;
 using duct::rhi::GpuMemoryBudgetClass;
 using duct::rhi::GpuMemoryDomain;
@@ -12,10 +15,7 @@ using duct::rhi::GpuMemoryPressureLevel;
 using duct::rhi::MemoryUsage;
 using duct::rhi::vulkan::BuildGpuAllocationPolicy;
 using duct::rhi::vulkan::BuildMemoryBudgetSnapshot;
-using duct::rhi::vulkan::DomainForMemoryUsage;
 using duct::rhi::vulkan::GpuAllocationCreateInfo;
-using duct::rhi::vulkan::GpuAllocationDomain;
-using duct::rhi::vulkan::GpuAllocationResourceKind;
 using duct::rhi::vulkan::GpuAllocatorStats;
 using duct::rhi::vulkan::GpuBudgetSnapshot;
 using duct::rhi::vulkan::IsMappableDomain;

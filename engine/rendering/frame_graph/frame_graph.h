@@ -139,13 +139,9 @@ class Builder {
     // Declare that a pass reads from a resource in the given state.
     [[nodiscard]] auto Read(ResourceHandle resource, rhi::ResourceState state,
                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
-    [[nodiscard]] auto Read(ResourceHandle resource, FrameResourceState state,
-                            FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     // Declare that a pass writes to a resource in the given state.
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
-                             FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
-    [[nodiscard]] auto Write(ResourceHandle resource, FrameResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
     [[nodiscard]] auto BuildAccelerationStructure(ResourceHandle accelerationStructure,
@@ -215,7 +211,7 @@ class Builder {
         -> const ResourceDeclaration*;
     [[nodiscard]] auto ValidateResourceHandle(ResourceHandle resource, const char* accessKind) const
         -> Result<void>;
-    [[nodiscard]] auto ValidateAccess(ResourceHandle resource, FrameResourceState state,
+    [[nodiscard]] auto ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
                                       const char* accessKind, FrameAccessStage stage,
                                       FrameQueueIntent queue) const -> Result<void>;
     [[nodiscard]] auto ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle resource,

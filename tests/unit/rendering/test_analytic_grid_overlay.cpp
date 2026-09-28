@@ -19,12 +19,12 @@
 
 namespace {
 
-using duct::frame_graph::FrameResourceState;
 using duct::frame_graph::Graph;
 using duct::frame_graph::ResourceHandle;
 using duct::frame_graph::UseKind;
 using duct::render_overlays::AnalyticGridConfig;
 using duct::render_overlays::AnalyticGridPass;
+using duct::rhi::ResourceState;
 using duct::tests::rendering::MockDevice;
 
 [[nodiscard]] auto MakeSceneColorDesc() -> duct::frame_graph::TextureDesc {
@@ -209,7 +209,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     const auto colorAttachments = duct::frame_graph::GetColorAttachments(overlay);
     ASSERT_EQ(colorAttachments.size(), 1U);
     EXPECT_EQ(colorAttachments[0].resource, color.Unwrap());
-    EXPECT_EQ(colorAttachments[0].state, FrameResourceState::ColorAttachment);
+    EXPECT_EQ(colorAttachments[0].state, ResourceState::ColorAttachment);
     EXPECT_EQ(colorAttachments[0].loadOp, duct::rhi::LoadOp::Load);
     EXPECT_EQ(colorAttachments[0].storeOp, duct::rhi::StoreOp::Store);
 
@@ -217,7 +217,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     ASSERT_EQ(depthAttachments.size(), 1U);
     EXPECT_EQ(depthAttachments[0].resource, depth.Unwrap());
     EXPECT_EQ(depthAttachments[0].kind, UseKind::DepthReadAttachment);
-    EXPECT_EQ(depthAttachments[0].state, FrameResourceState::DepthRead);
+    EXPECT_EQ(depthAttachments[0].state, ResourceState::DepthRead);
     EXPECT_EQ(depthAttachments[0].loadOp, duct::rhi::LoadOp::Load);
     EXPECT_EQ(depthAttachments[0].storeOp, duct::rhi::StoreOp::None);
 

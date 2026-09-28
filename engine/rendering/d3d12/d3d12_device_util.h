@@ -2,7 +2,7 @@
 
 #include "d3d12_device.h"
 
-#include <d3d12.h>
+#include <directx/d3d12.h>
 
 #include <algorithm>
 #include <cstdint>

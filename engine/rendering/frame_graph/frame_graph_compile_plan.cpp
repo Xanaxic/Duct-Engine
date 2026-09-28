@@ -296,7 +296,7 @@ namespace {
                                      " must declare external-owner ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (history.initialized && history.initialState == FrameResourceState::Undefined) {
+    if (history.initialized && history.initialState == rhi::ResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: initialized history resource " +
                                      std::to_string(handle) +
@@ -480,7 +480,7 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex)
 
 [[nodiscard]] auto ValidateUseIntent(const ResourceUse& use, const std::string& passName)
     -> Result<void> {
-    if (use.state == FrameResourceState::Undefined) {
+    if (use.state == rhi::ResourceState::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: pass '" + passName + "' resource " +
                                      std::to_string(use.resource) +
@@ -693,24 +693,24 @@ void RecomputeLifetimesAfterCull(CompilePlan& plan) {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto FinalStateForOutput(const ResourceRecord& resource) -> FrameResourceState {
+[[nodiscard]] auto FinalStateForOutput(const ResourceRecord& resource) -> rhi::ResourceState {
     if (resource.outputPolicy == FrameOutputPolicy::DirectPresent ||
         resource.outputKind == FrameOutputKind::PresentationTarget) {
-        return FrameResourceState::Present;
+        return rhi::ResourceState::Present;
     }
     if (resource.outputKind == FrameOutputKind::Viewport ||
         resource.outputKind == FrameOutputKind::Capture ||
         (resource.outputKind == FrameOutputKind::Offscreen &&
          !rhi::IsDepthFormat(resource.format))) {
-        return FrameResourceState::ShaderRead;
+        return rhi::ResourceState::ShaderRead;
     }
-    return FrameResourceState::Undefined;
+    return rhi::ResourceState::Undefined;
 }
 
 void AssignOutputFinalStates(CompilePlan& plan) {
     for (auto& resource : plan.resources) {
         const auto requiredFinalState = FinalStateForOutput(resource);
-        if (requiredFinalState == FrameResourceState::Undefined) {
+        if (requiredFinalState == rhi::ResourceState::Undefined) {
             continue;
         }
         if (resource.firstWriterPassIndex == kInvalidPassIndex) {
@@ -721,14 +721,14 @@ void AssignOutputFinalStates(CompilePlan& plan) {
 }
 
 void AnalyzeBarriers(CompilePlan& plan) {
-    std::unordered_map<ResourceHandle, FrameResourceState> currentState;
+    std::unordered_map<ResourceHandle, rhi::ResourceState> currentState;
     std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
     for (const auto& resource : plan.resources) {
         currentState[resource.handle] = resource.initialState;
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
     }
 
-    auto transitionResource = [&](ResourceHandle resource, FrameResourceState state,
+    auto transitionResource = [&](ResourceHandle resource, rhi::ResourceState state,
                                   FrameQueueIntent queue, std::uint32_t passIndex,
                                   const char* reason) {
         const auto srcState = currentState[resource];
@@ -765,14 +765,15 @@ void AnalyzeBarriers(CompilePlan& plan) {
             if ((use.kind == UseKind::AccelerationStructureBuild ||
                  use.kind == UseKind::AccelerationStructureUpdate) &&
                 use.scratch != kInvalidResourceHandle) {
-                transitionResource(use.scratch, FrameResourceState::Scratch, use.queue,
-                                   pass.passIndex, "acceleration structure scratch transition");
+                transitionResource(use.scratch, rhi::ResourceState::AccelerationStructureScratch,
+                                   use.queue, pass.passIndex,
+                                   "acceleration structure scratch transition");
             }
         }
     }
 
     for (const auto& resource : plan.resources) {
-        if (resource.finalState == FrameResourceState::Undefined) {
+        if (resource.finalState == rhi::ResourceState::Undefined) {
             continue;
         }
         const auto current = currentState[resource.handle];
@@ -912,90 +913,6 @@ auto FindResourceRecord(const CompilePlan& plan, ResourceHandle resource) -> con
         return nullptr;
     }
     return &plan.resources[static_cast<std::size_t>(index)];
-}
-
-auto ToFrameResourceState(rhi::ResourceState state) noexcept -> FrameResourceState {
-    switch (state) {
-    case rhi::ResourceState::Undefined:
-        return FrameResourceState::Undefined;
-    case rhi::ResourceState::Common:
-        return FrameResourceState::Common;
-    case rhi::ResourceState::Present:
-        return FrameResourceState::Present;
-    case rhi::ResourceState::CopySrc:
-        return FrameResourceState::CopySrc;
-    case rhi::ResourceState::CopyDst:
-        return FrameResourceState::CopyDst;
-    case rhi::ResourceState::VertexBuffer:
-        return FrameResourceState::VertexBuffer;
-    case rhi::ResourceState::IndexBuffer:
-        return FrameResourceState::IndexBuffer;
-    case rhi::ResourceState::UniformBuffer:
-        return FrameResourceState::UniformBuffer;
-    case rhi::ResourceState::ShaderRead:
-        return FrameResourceState::ShaderRead;
-    case rhi::ResourceState::ShaderWrite:
-        return FrameResourceState::ShaderWrite;
-    case rhi::ResourceState::ColorAttachment:
-        return FrameResourceState::ColorAttachment;
-    case rhi::ResourceState::DepthWrite:
-        return FrameResourceState::DepthWrite;
-    case rhi::ResourceState::DepthRead:
-        return FrameResourceState::DepthRead;
-    case rhi::ResourceState::ResolveSrc:
-        return FrameResourceState::ResolveSrc;
-    case rhi::ResourceState::ResolveDst:
-        return FrameResourceState::ResolveDst;
-    case rhi::ResourceState::AccelerationStructureBuild:
-        return FrameResourceState::AccelerationStructureBuild;
-    case rhi::ResourceState::AccelerationStructureRead:
-        return FrameResourceState::AccelerationStructureRead;
-    case rhi::ResourceState::AccelerationStructureScratch:
-        return FrameResourceState::Scratch;
-    }
-    return FrameResourceState::Undefined;
-}
-
-auto ToRhiResourceState(FrameResourceState state) noexcept -> rhi::ResourceState {
-    switch (state) {
-    case FrameResourceState::Undefined:
-        return rhi::ResourceState::Undefined;
-    case FrameResourceState::Common:
-        return rhi::ResourceState::Common;
-    case FrameResourceState::Present:
-        return rhi::ResourceState::Present;
-    case FrameResourceState::CopySrc:
-        return rhi::ResourceState::CopySrc;
-    case FrameResourceState::CopyDst:
-        return rhi::ResourceState::CopyDst;
-    case FrameResourceState::VertexBuffer:
-        return rhi::ResourceState::VertexBuffer;
-    case FrameResourceState::IndexBuffer:
-        return rhi::ResourceState::IndexBuffer;
-    case FrameResourceState::UniformBuffer:
-        return rhi::ResourceState::UniformBuffer;
-    case FrameResourceState::ShaderRead:
-        return rhi::ResourceState::ShaderRead;
-    case FrameResourceState::ShaderWrite:
-        return rhi::ResourceState::ShaderWrite;
-    case FrameResourceState::ColorAttachment:
-        return rhi::ResourceState::ColorAttachment;
-    case FrameResourceState::DepthWrite:
-        return rhi::ResourceState::DepthWrite;
-    case FrameResourceState::DepthRead:
-        return rhi::ResourceState::DepthRead;
-    case FrameResourceState::ResolveSrc:
-        return rhi::ResourceState::ResolveSrc;
-    case FrameResourceState::ResolveDst:
-        return rhi::ResourceState::ResolveDst;
-    case FrameResourceState::AccelerationStructureBuild:
-        return rhi::ResourceState::AccelerationStructureBuild;
-    case FrameResourceState::AccelerationStructureRead:
-        return rhi::ResourceState::AccelerationStructureRead;
-    case FrameResourceState::Scratch:
-        return rhi::ResourceState::AccelerationStructureScratch;
-    }
-    return rhi::ResourceState::Undefined;
 }
 
 auto BuildDebugDump(const CompilePlan& plan, const std::string& failureReason,
@@ -1151,7 +1068,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
         rhi::MemoryUsage memoryUsage = resource.bufferDesc.memoryUsage;
         FrameResourceLifetime lifetime =
             IsBufferKind(resource.kind) ? resource.bufferDesc.lifetime : resource.desc.lifetime;
-        FrameResourceState initialState = FrameResourceState::Undefined;
+        rhi::ResourceState initialState = rhi::ResourceState::Undefined;
         if (resource.kind == ResourceKind::AccelerationStructure) {
             name = !resource.name.empty() ? resource.name
                                           : (resource.accelerationStructureDesc.debugName
@@ -1169,9 +1086,9 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             lifetime = FrameResourceLifetime::Scratch;
         } else if (resource.kind == ResourceKind::ImportedTexture ||
                    resource.kind == ResourceKind::ImportedPresentationTarget) {
-            initialState = ToFrameResourceState(resource.desc.initialState);
+            initialState = resource.desc.initialState;
         } else if (resource.kind == ResourceKind::ImportedBuffer) {
-            initialState = ToFrameResourceState(resource.bufferDesc.initialState);
+            initialState = resource.bufferDesc.initialState;
         } else if (IsHistoryKind(resource.kind) && resource.historyDesc.initialized) {
             initialState = resource.historyDesc.initialState;
         }
@@ -1284,7 +1201,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             }
         }
         if (firstUse == nullptr || !IsWriteUse(firstUse->kind) ||
-            firstUse->state != FrameResourceState::CopyDst) {
+            firstUse->state != rhi::ResourceState::CopyDst) {
             return Result<CompilePlan>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph::Compile: discard-before-first-write texture " +

@@ -9,60 +9,8 @@
 namespace {
 
 using duct::rhi::FrameResourceContext;
+using duct::tests::rendering::MockCommandList;
 using duct::tests::rendering::MockDevice;
-
-// Minimal stub so we can pass an CommandList& to SubmitAndPresent.
-// The mock never dereferences the argument, but a reference must be bindable.
-class NullCommandList final : public duct::rhi::CommandList {
-  public:
-    auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
-    auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc>)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
-                           duct::rhi::TextureHandle destination,
-                           const duct::rhi::TextureCopyRegion& region)
-        -> duct::Result<void> override {
-        return duct::rhi::ValidateTextureCopyRegion(source, destination, region);
-    }
-    auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto SetViewport(const duct::rhi::Viewport&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto SetIndexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto Draw(std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto DrawIndexed(std::uint32_t, std::uint32_t, std::uint32_t, std::int32_t, std::uint32_t)
-        -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-    auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
-                       std::span<const std::byte>) -> duct::Result<void> override {
-        return duct::Result<void>::Ok();
-    }
-};
 
 // ── FrameResourceContext validity contract ──────────────────────────
 
@@ -150,7 +98,7 @@ TEST(RhiFrameResource, InvalidAfterSubmitAndPresent) {
     ASSERT_TRUE(beginResult.IsOk());
     auto active = std::move(beginResult).Unwrap();
 
-    NullCommandList cmdList;
+    MockCommandList cmdList;
     (void)device.SubmitAndPresent(std::move(active.batch), cmdList);
 
     const auto ctxResult = device.GetFrameResourceContext();

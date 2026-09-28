@@ -1,4 +1,5 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_gpu_allocation_internal.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 
@@ -714,6 +715,47 @@ TEST(RhiResourceDesc, MergedBackingRequirementSkipsValidationForIncompatible) {
     merged.rejectionReason = "test rejection";
     // Incompatible merges carry only a reason; field validation is skipped.
     EXPECT_TRUE(duct::rhi::Validate(merged).IsOk());
+}
+
+TEST(RhiGpuAllocation, DomainMappingsAndNamesAreStable) {
+    using duct::rhi::DomainForGpuMemoryDomain;
+    using duct::rhi::DomainForMemoryUsage;
+    using duct::rhi::GpuAllocationDomain;
+    using duct::rhi::GpuAllocationResourceKind;
+    using duct::rhi::GpuMemoryDomain;
+    using duct::rhi::MemoryUsage;
+    using duct::rhi::ToString;
+
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::DeviceLocal),
+              GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::DeviceLocalHostVisible),
+              GpuAllocationDomain::DeviceLocalHostVisible);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::Upload), GpuAllocationDomain::Upload);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::Readback), GpuAllocationDomain::Readback);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::TransientFrame),
+              GpuAllocationDomain::TransientFrame);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::BackendPrivate),
+              GpuAllocationDomain::BackendPrivate);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::AccelerationStructure),
+              GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForGpuMemoryDomain(GpuMemoryDomain::AccelerationStructureScratch),
+              GpuAllocationDomain::DeviceLocal);
+
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuOnly), GpuAllocationDomain::DeviceLocal);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::CpuToGpu), GpuAllocationDomain::Upload);
+    EXPECT_EQ(DomainForMemoryUsage(MemoryUsage::GpuToCpu), GpuAllocationDomain::Readback);
+
+    EXPECT_STREQ(ToString(GpuAllocationDomain::DeviceLocal), "DeviceLocal");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::DeviceLocalHostVisible), "DeviceLocalHostVisible");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::Upload), "Upload");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::Readback), "Readback");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::TransientFrame), "TransientFrame");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::BackendPrivate), "BackendPrivate");
+    EXPECT_STREQ(ToString(GpuAllocationDomain::Count), "Unknown");
+
+    EXPECT_STREQ(ToString(GpuAllocationResourceKind::Buffer), "Buffer");
+    EXPECT_STREQ(ToString(GpuAllocationResourceKind::Texture), "Texture");
+    EXPECT_STREQ(ToString(GpuAllocationResourceKind::BackendPrivate), "BackendPrivate");
 }
 
 } // namespace

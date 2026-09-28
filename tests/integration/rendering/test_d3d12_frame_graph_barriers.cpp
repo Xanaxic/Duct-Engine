@@ -130,7 +130,7 @@ struct LiveD3D12Device {
 [[nodiscard]] auto InitializedCommonHistory() -> duct::frame_graph::HistoryResourceDesc {
     return duct::frame_graph::HistoryResourceDesc{
         .initialized = true,
-        .initialState = duct::frame_graph::FrameResourceState::Common,
+        .initialState = duct::rhi::ResourceState::Common,
         .lastProducedFrameSerial = 1,
         .lastProducedExtentSerial = 1,
     };
@@ -198,14 +198,13 @@ TEST(D3D12FrameGraphBarriers, ExecutesTextureAndBufferBarriersThroughFrameGraph)
     bool hasBufferBarrier = false;
     for (const duct::frame_graph::Barrier& barrier : plan.Unwrap().get().barriers) {
         hasTextureBarrier =
-            hasTextureBarrier ||
-            (barrier.resource == importedTexture &&
-             barrier.srcState == duct::frame_graph::FrameResourceState::Common &&
-             barrier.dstState == duct::frame_graph::FrameResourceState::ColorAttachment);
-        hasBufferBarrier = hasBufferBarrier ||
-                           (barrier.resource == importedBuffer &&
-                            barrier.srcState == duct::frame_graph::FrameResourceState::Common &&
-                            barrier.dstState == duct::frame_graph::FrameResourceState::ShaderWrite);
+            hasTextureBarrier || (barrier.resource == importedTexture &&
+                                  barrier.srcState == duct::rhi::ResourceState::Common &&
+                                  barrier.dstState == duct::rhi::ResourceState::ColorAttachment);
+        hasBufferBarrier =
+            hasBufferBarrier || (barrier.resource == importedBuffer &&
+                                 barrier.srcState == duct::rhi::ResourceState::Common &&
+                                 barrier.dstState == duct::rhi::ResourceState::ShaderWrite);
     }
     EXPECT_TRUE(hasTextureBarrier);
     EXPECT_TRUE(hasBufferBarrier);

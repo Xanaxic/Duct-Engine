@@ -517,7 +517,7 @@ struct ColorBlendState {
 
 **Frame Graph 是渲染的编排核心** , 声明每个 Pass 的输入/输出资源，目标能力是自动处理资源生命周期、Barrier 插入和内存别名。RF-00 锁定后，FrameGraph 是 frame resource state、pass scheduling、barrier、lifetime、aliasing 和 queue scheduling 的最终 owner；局部 pass 只能声明资源需求和执行体，不能私自拥有跨 pass 状态转换、临时资源生命周期或 aliasing 策略。
 
-> 当前实现状态（RF-09/RF-11.2/RHI v5 foundation）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported/history resource 声明、显式 presentation-target 导入、backend-neutral `FrameResourceState`、显式 `CompilePlan`、resource lifetime intervals、barrier synthesis、queue sync plan、conservative compile alias plan、RF-11.2 physicalization plan、pass culling diagnostics、debug dump、imported output final-state policy，以及 acceleration-structure build/update/read + scratch lifetime contract。`AddPass(PassDesc)` legacy path 已删除。当前产品路径在 Compile 后、Execute 前通过 selected render pipeline 执行 `BuildPhysicalizationPlan` + `Physicalize`，把 transient texture/buffer 绑定到真实 RHI placed resources；transient texture 的 creation-time optimized clear metadata 会经过 compile plan、physicalization plan 与 pool reuse key 完整透传；Execute 会消费可解析的 texture/presentation-target/history/imported/transient barriers、aliasing barriers，并在图末尾消费 final-state barriers。AS native backing/barrier execution 和 async queue execution 仍归后续批次。
+> 当前实现状态（RF-09/RF-11.2/RHI v5 foundation）：代码中的 `FrameGraph` 已提供 builder-only Pass 注册、transient/imported/history resource 声明、显式 presentation-target 导入、使用 RHI 公共 `rhi::ResourceState` 的 compile plan、显式 `CompilePlan`、resource lifetime intervals、barrier synthesis、queue sync plan、conservative compile alias plan、RF-11.2 physicalization plan、pass culling diagnostics、debug dump、imported output final-state policy，以及 acceleration-structure build/update/read + scratch lifetime contract。`AddPass(PassDesc)` legacy path 已删除。当前产品路径在 Compile 后、Execute 前通过 selected render pipeline 执行 `BuildPhysicalizationPlan` + `Physicalize`，把 transient texture/buffer 绑定到真实 RHI placed resources；transient texture 的 creation-time optimized clear metadata 会经过 compile plan、physicalization plan 与 pool reuse key 完整透传；Execute 会消费可解析的 texture/presentation-target/history/imported/transient barriers、aliasing barriers，并在图末尾消费 final-state barriers。AS native backing/barrier execution 和 async queue execution 仍归后续批次。
 >
 > 合同边界：FrameGraph handle 是帧图编译期/执行期的虚拟资源引用，不是 RHI persistent resource handle，也不是可落盘 ID。`ImportTexture()` / `ImportBuffer()` / `ImportPresentationTarget()` 只把已有 RHI resource/target 的访问关系纳入 compile plan；imported texture 必须携带 backend-neutral ownership、extent、output kind/policy、concrete initial RHI state，以及 current-frame viewport 需要的 frame serial/slot；imported buffer 必须携带 ownership、size、usage、concrete initial RHI state 和 current-frame identity（如适用）；presentation target 必须携带 explicit `PresentationTargetHandle`、imported current-frame lifetime、`Present` initial state 和 current frame identity。history resource 必须通过 `ImportHistoryTexture()` / `ImportHistoryBuffer()` 显式导入并声明初始化状态。FrameGraph Compile 保持 device-free；真实 transient texture/buffer allocation、pool reuse、GPU Runtime ledger binding 和 retirement 由 `duct_render_transient_runtime` 与 concrete pipeline owner 驱动。没有物理 backing 的 transient barrier、AS/scratch physicalization、AS barrier 和 queue sync point 都是显式错误，不会 silently ignored。
 
@@ -756,80 +756,27 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > resource allocation、blocking copy/readback/batch、command recording/draw 和当前 RHI presentation batch path。
 > 下方片段只概括当前合同形状；完整签名以 self-contained public headers 为准。
 
-```cpp
-namespace duct::rhi {
+当前合同以公共头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)（`kApiVersion = 5`）。
 
-inline constexpr std::uint32_t kApiVersion = 3;
+`CommandList` 的纯虚方法：
 
-enum class RenderingTransitionPolicy : std::uint8_t {
-    Automatic,
-    External,
-};
+- `Begin`
+- `End`
+- `BeginRendering`
+- `EndRendering`
+- `TransitionResources`
+- `CopyTextureRegion`
+- `SetPipeline`
+- `SetViewport`
+- `SetScissor`
+- `SetVertexBuffer`
+- `SetIndexBuffer`
+- `SetBindGroup`
+- `Draw`
+- `DrawIndexed`
+- `PushConstants`
 
-enum class ResourceBarrierKind : std::uint8_t {
-    Texture,
-    Buffer,
-    AccelerationStructure,
-};
-
-struct ResourceBarrierDesc {
-    ResourceBarrierKind kind = ResourceBarrierKind::Texture;
-    RenderingAttachmentTarget texture{};
-    TextureSubresourceRange textureRange{};
-    BufferHandle buffer{};
-    AccelerationStructureHandle accelerationStructure{};
-    ResourceState before = ResourceState::Undefined;
-    ResourceState after = ResourceState::Undefined;
-    const char* debugName = nullptr;
-};
-
-class CommandList {
-public:
-    virtual void Begin() = 0;
-    virtual void End() = 0;
-    
-    // 状态设置
-    virtual void SetPipeline(RHIPipeline& pipeline) = 0;
-    virtual void SetBindGroup(uint32_t groupIndex, RHIPipeline& pipeline, RHIBindGroup& group) = 0;
-    virtual void SetViewport(const Viewport& viewport) = 0;
-    virtual void SetScissor(const Rect& scissor) = 0;
-    
-    // 绘制操作
-    virtual void Draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) = 0;
-    virtual void DrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) = 0;
-    virtual void DrawIndirect(RHIBuffer& buffer, uint64_t offset, uint32_t drawCount, uint32_t stride) = 0;
-    virtual void DrawMeshTasks(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) = 0;
-    
-    // 计算操作
-    virtual void Dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) = 0;
-    
-    // 资源转换
-    virtual Result<void> TransitionResources(std::span<const ResourceBarrierDesc> barriers) = 0;
-    
-    // 动态渲染
-    virtual void BeginRendering(const RenderingInfo& info) = 0;
-    virtual void EndRendering() = 0;
-};
-
-class Device {
-public:
-    virtual Result<RHIBuffer> CreateBuffer(const BufferDesc& desc) = 0;
-    virtual Result<RHITexture> CreateTexture(const TextureDesc& desc) = 0;
-    virtual Result<RHIPipeline> CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
-    virtual Result<RHIPipeline> CreateComputePipeline(const ComputePipelineDesc& desc) = 0;
-    virtual Result<RHIBindGroup> AllocateBindGroup(RHIBindGroupLayout& layout) = 0;
-    
-    virtual auto BeginPresentationBatch(std::span<const PresentationTargetRequest> requests)
-        -> Result<BeginPresentationBatchOutcome> = 0;
-    virtual auto AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> = 0;
-    virtual auto SubmitAndPresent(PresentationBatch&& batch, CommandList& commandList)
-        -> Result<SubmitPresentationBatchOutcome> = 0;
-    virtual auto ReleasePresentationTarget(PresentationTargetHandle target)
-        -> Result<PresentationTargetRetirementTicket> = 0;
-};
-
-} // namespace duct::rhi
-```
+公共 RHI 当前没有 indirect draw、mesh shader、compute dispatch 和 compute pipeline；它们属于未开始的渲染扩展，不在本合同内。
 
 ---
 
