@@ -568,24 +568,58 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             std::max(pendingPresentationLayouts_.capacity() * 2,
                      pendingPresentationLayouts_.size() + presentationLayouts.size()));
     }
-    // Preserve ordering: an alias barrier must precede the after-resource's transition.
+    // One vkCmdPipelineBarrier2 is a single submission point, so barriers inside it are not
+    // ordered against each other. Split when a VkImage or VkBuffer repeats so an alias barrier
+    // still precedes that resource's later transition. Distinct handles share one call.
+    std::vector<VkImageMemoryBarrier2> imageBarriers;
+    std::vector<VkBufferMemoryBarrier2> bufferBarriers;
+    std::vector<VkImage> seenImages;
+    std::vector<VkBuffer> seenBuffers;
+    imageBarriers.reserve(prepared.size());
+    bufferBarriers.reserve(prepared.size());
+    auto submitSegment = [&]() {
+        if (imageBarriers.empty() && bufferBarriers.empty()) {
+            return;
+        }
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        if (!imageBarriers.empty()) {
+            dependency.imageMemoryBarrierCount = static_cast<std::uint32_t>(imageBarriers.size());
+            dependency.pImageMemoryBarriers = imageBarriers.data();
+        }
+        if (!bufferBarriers.empty()) {
+            dependency.bufferMemoryBarrierCount = static_cast<std::uint32_t>(bufferBarriers.size());
+            dependency.pBufferMemoryBarriers = bufferBarriers.data();
+        }
+        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+        imageBarriers.clear();
+        bufferBarriers.clear();
+        seenImages.clear();
+        seenBuffers.clear();
+    };
     for (const auto& native : prepared) {
         std::visit(
             [&](const auto& barrier) {
-                VkDependencyInfo dependency{};
-                dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
                 using Barrier = std::decay_t<decltype(barrier)>;
                 if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
-                    dependency.imageMemoryBarrierCount = 1;
-                    dependency.pImageMemoryBarriers = &barrier;
+                    if (std::find(seenImages.begin(), seenImages.end(), barrier.image) !=
+                        seenImages.end()) {
+                        submitSegment();
+                    }
+                    seenImages.push_back(barrier.image);
+                    imageBarriers.push_back(barrier);
                 } else {
-                    dependency.bufferMemoryBarrierCount = 1;
-                    dependency.pBufferMemoryBarriers = &barrier;
+                    if (std::find(seenBuffers.begin(), seenBuffers.end(), barrier.buffer) !=
+                        seenBuffers.end()) {
+                        submitSegment();
+                    }
+                    seenBuffers.push_back(barrier.buffer);
+                    bufferBarriers.push_back(barrier);
                 }
-                vkCmdPipelineBarrier2(commandBuffer_, &dependency);
             },
             native);
     }
+    submitSegment();
     pendingTextureLayouts_.insert(pendingTextureLayouts_.end(), textureLayouts.begin(),
                                   textureLayouts.end());
     pendingPresentationLayouts_.insert(pendingPresentationLayouts_.end(),

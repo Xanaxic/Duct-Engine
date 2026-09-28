@@ -350,7 +350,7 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 | P4 | 否 | 执行者已验证 | 2026-09-28。两份域映射逐字相同后收进 `rhi_gpu_allocation_internal.*`。Vulkan allocator 11/11，D3D12 allocator 15/15，draw unit 4/4，resource desc 59/59。`check_include_boundaries.py` 对本次文件无命中；脚本还会扫 `.kilo/worktrees` 并因路径前缀报 119 条，未改那棵树 |
 | P5 | 已确认 | 执行者已验证 | 2026-09-28。`FrameResourceState` 并入 `rhi::ResourceState`。日常全量非 benchmark：4362 passed / 0 failed（4491 条里 GPU 集成测试在日常树为 Disabled，另有 5 个既有 symlink 用例 Skipped）。GPU `-L d3d12` 65/65，`-L vulkan` 48/48 |
 | P6 | 否 | 执行者已验证 | 2026-09-28。§14 失真代码块改为公共头链接和 `CommandList` 纯虚方法名 |
-| P7 | — | 暂缓 | 用户 2026-09-27 同意不在本计划做 |
+| P7 | — | 执行者已验证 | 2026-09-28 按句柄切段录制。改前改后 GPU `-L vulkan` 都是 48/48，输出都没有 `VUID-`。单元 `tests/unit/rendering_vulkan` 117/117。未归档 |
 | P8 | 否 | 待用户验收 | 代码门禁已由 P5 覆盖（之后只有 P6 文档）。编辑器出图、相机和退出由用户看。判断者在人工验收后再把本文移入 `docs/archive/plans/` |
 
 ## 5. 给执行者的粘贴提示词
