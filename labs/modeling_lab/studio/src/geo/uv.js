@@ -2,6 +2,7 @@
 // Modes: 'world' (planar by dominant world axis, the default, Hammer-like), 'align' (face plane, keeps density),
 // 'fit' (stretch once over the face bounds). UVs are computed from world positions at draw time.
 import { cross, dot, faceNormal, norm, sub } from './mesh.js';
+import { hotspotUV } from './hotspot.js';
 
 export const DEFAULT_UV = { mode: 'world', scale: [1, 1], offset: [0, 0], rot: 0 };
 
@@ -21,6 +22,7 @@ function basis(n, mode) {
 // UVs for the face's vertices (world points `W` optional; defaults to mesh local points).
 export function uvFor(mesh, face, spec = DEFAULT_UV, W = mesh.v, baseScale = 1) {
   const s = { ...DEFAULT_UV, ...spec };
+  if (s.mode === 'hotspot') return hotspotUV(W, face).uv;
   const n = faceNormal({ v: W }, face);
   const [bu, bv] = basis(n, s.mode);
   let uv = face.v.map(i => [dot(W[i], bu), dot(W[i], bv)]);

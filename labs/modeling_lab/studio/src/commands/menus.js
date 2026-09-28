@@ -19,7 +19,7 @@ export function contextItems(app) {
     const one = st.sel.length === 1 ? st.objects.find(o => o.id === st.sel[0])?.name : `${st.sel.length} objects`;
     return { title: one, items: [
       cmd(app, 'toggleLevel', { label: 'Edit Mesh' }), cmd(app, 'duplicate'), '-',
-      cmd(app, 'hollow'), cmd(app, 'opening'), cmd(app, 'clip'), cmd(app, 'sculpt'), '-',
+      cmd(app, 'hollow'), cmd(app, 'opening'), cmd(app, 'clip'), cmd(app, 'sculpt'), cmd(app, 'hotspotObject'), '-',
       cmd(app, 'join'), cmd(app, 'split'), cmd(app, 'mirror'), cmd(app, 'drop'), '-',
       cmd(app, 'origin', { label: 'Set Origin…' }), cmd(app, 'pivotEdit'), cmd(app, 'apply'), '-',
       cmd(app, 'isolate'), cmd(app, 'hide'), cmd(app, 'delete'),
@@ -28,7 +28,7 @@ export function contextItems(app) {
   const byComp = {
     vert: ['Vertex', ['merge', 'connect', 'weld', 'sew', 'spin', '-', 'knife', 'loopcut', '-', 'separate', 'delete']],
     edge: ['Edge', ['bevel', 'loopcut', 'knife', '-', 'bridge', 'sew', 'fill', 'spin', '-', 'ring', 'loop', '-', 'dissolve', 'delete']],
-    face: ['Face', ['extrude', 'inset', 'bevel', 'subdivide', '-', 'bridge', 'fill', 'flip', 'triangulate', '-', 'uvWorld', 'uvFit', 'uvEdit', '-', 'dupfaces', 'separate', 'delete']],
+    face: ['Face', ['extrude', 'inset', 'bevel', 'subdivide', '-', 'bridge', 'fill', 'flip', 'triangulate', '-', 'hotspot', 'uvWorld', 'uvFit', 'uvEdit', '-', 'dupfaces', 'separate', 'delete']],
   }[st.comp];
   return { title: `${byComp[0]} menu`, items: [...byComp[1].map(id => id === '-' ? '-' : cmd(app, id)), '-', cmd(app, 'toggleLevel', { label: 'Object Mode' })] };
 }

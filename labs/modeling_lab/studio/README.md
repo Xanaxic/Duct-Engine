@@ -33,10 +33,15 @@ Right-click anything for its context menu. Press `?` to see every shortcut.
    - `1` to `5` pick the brush: raise, lower, smooth, flatten, noise.
    - `[` and `]` change the radius, `Shift+[` and `Shift+]` the strength.
    - Hold `Shift` to smooth, `Ctrl` to invert.
-5. **Textures**
+5. **Hotspot (Source 2)**
+   - Select an object and press `Shift+U`, or in Edit face mode select faces and press `Shift+U`.
+   - Every face gets the trim-sheet rectangle that fits its size: large panels on walls, the door panel on door-shaped faces, trim strips on jambs and ledges.
+   - Strips repeat along their length at a constant texel density, so nothing stretches.
+   - The inspector's Texture section shows which rectangle each face picked.
+6. **Textures**
    - Drag a material from the bottom bar onto a face.
    - In Edit face mode, the inspector's **Texture** section offers World, Face and Fit mapping, plus Adjust (`U`) for scale, offset and rotation.
-6. **Save**
+7. **Save**
    - `Ctrl+S` saves a `.duct.json` file to disk. `Ctrl+O` opens one, or drop the file onto the window.
    - Work is also autosaved in the browser, and the app offers to restore it on the next start.
    - File › Export OBJ exports the scene as OBJ.
@@ -63,7 +68,7 @@ Right-click anything for its context menu. Press `?` to see every shortcut.
 
 | Folder / file | Contents |
 |---|---|
-| `src/geo/` | Mesh kernel: `mesh.js` (data, clean, validate); `ops.js`, `ops2.js`, `ops3.js`, `ops4.js` (edit operations, bevel, plane cut, spin, sew); `level.js` (hollow, opening); `prims.js`; `sculpt.js`; `uv.js`; `triangulate.js` |
+| `src/geo/` | Mesh kernel: `mesh.js` (data, clean, validate); `ops.js`, `ops2.js`, `ops3.js`, `ops4.js` (edit operations, bevel, plane cut, spin, sew); `level.js` (hollow, opening); `prims.js`; `sculpt.js`; `uv.js`; `hotspot.js` (trim sheet + rect matching); `triangulate.js` |
 | `src/commands/` | `registry.js` (every command), `actions.js` (what they do), `menus.js` (context menus) |
 | `src/tools/` | Tool lifecycle (`controller.js`), shapes, line tools and sculpt (`draw-tools.js`), edit verbs, object actions, selection, the modal transform with soft selection |
 | `src/view/` | Renderer (lights, GTAO, outline, grid), camera, picking, drawing, gizmo |
@@ -74,9 +79,9 @@ Right-click anything for its context menu. Press `?` to see every shortcut.
 
 ```powershell
 node tests/kernel.mjs; node tests/kernel2.mjs; node tests/kernel3.mjs; node tests/kernel4.mjs
-node tests/prims.mjs; node tests/sculpt.mjs; node tests/io.mjs
+node tests/prims.mjs; node tests/sculpt.mjs; node tests/io.mjs; node tests/hotspot.mjs
 node tests/accept.cjs    # 28 end-to-end checks with real mouse and keyboard (server must be running)
-node tests/accept3.cjs   # 19 end-to-end checks: menus, header, pivot, split, mirror, clip, knife, spin, UV, soft selection, sculpt, vertex snap, files
+node tests/accept3.cjs   # 20 end-to-end checks: menus, header, pivot, split, mirror, clip, knife, spin, UV, soft selection, sculpt, vertex snap, hotspot, files
 ```
 
 ## Known limits

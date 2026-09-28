@@ -20,12 +20,12 @@ const KEYS = {
   object: [
     ['KeyB', 'block'], ['KeyH', 'hollow'], ['KeyO', 'opening'], ['Ctrl+KeyD', 'duplicate'], ['Ctrl+KeyJ', 'join'],
     ['Ctrl+Shift+KeyJ', 'split'], ['Ctrl+KeyM', 'mirror'], ['Ctrl+KeyA', 'apply'], ['End', 'drop'], ['Shift+KeyH', 'hide'],
-    ['Alt+KeyH', 'unhide'], ['KeyX', 'delete'], ['Delete', 'delete'],
+    ['Alt+KeyH', 'unhide'], ['KeyX', 'delete'], ['Delete', 'delete'], ['Shift+KeyU', 'hotspotObject'],
   ],
   edit: [
     ['KeyE', 'extrude'], ['KeyI', 'inset'], ['Ctrl+KeyB', 'bevel'], ['Ctrl+KeyR', 'loopcut'], ['KeyK', 'knife'],
     ['KeyM', 'merge'], ['KeyJ', 'connect'], ['Shift+KeyF', 'fill'], ['Ctrl+KeyT', 'triangulate'], ['Shift+KeyD', 'dupfaces'],
-    ['KeyP', 'separate'], ['KeyX', 'delete'], ['Delete', 'delete'], ['KeyU', 'uvEdit'],
+    ['KeyP', 'separate'], ['KeyX', 'delete'], ['Delete', 'delete'], ['KeyU', 'uvEdit'], ['Shift+KeyU', 'hotspot'],
   ],
 };
 

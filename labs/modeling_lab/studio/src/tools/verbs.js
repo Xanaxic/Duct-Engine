@@ -160,6 +160,16 @@ Object.assign(VERBS, {
   },
   uvWorld: uvVerb('uvWorld', 'World UV', 'uvworld', { mode: 'world', scale: [1, 1], offset: [0, 0], rot: 0 }),
   uvFit: uvVerb('uvFit', 'Fit UV', 'uvfit', { mode: 'fit', scale: [1, 1], offset: [0, 0], rot: 0 }),
+  hotspot: {
+    name: 'Hotspot', key: 'Shift+U', icon: 'hotspot', comp: 'face', instant: true, params: [],
+    reason: st => editObjects(st).some(o => csel(st, o.id).faces.length) ? '' : 'Select faces first (3)',
+    build: st => perObject(st, (o, s) => {
+      if (!s.faces.length) return null;
+      const mesh = applyUV(o.mesh, s.faces, { mode: 'hotspot' });
+      for (const fi of s.faces) mesh.f[fi].m = 'Trim Sheet';
+      return { mesh, sel: { verts: new Set(), edges: new Set(), faces: new Set(s.faces) } };
+    }),
+  },
   uvAlign: uvVerb('uvAlign', 'Align UV', 'uvalign', { mode: 'align' }),
   uvEdit: {
     name: 'UV Transform', key: 'U', icon: 'uvedit', comp: 'face',

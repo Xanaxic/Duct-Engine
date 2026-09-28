@@ -90,7 +90,7 @@
 .sect h4 .h4-btn + .h4-btn { margin-left: 4px; }
 .sect h4 .h4-btn:hover { color: var(--text); background: #2b2b2b; }
 .uv-row { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; }
-.uv-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 8px; }
+.uv-buttons { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-top: 8px; }
 .uv-buttons button { height: 22px; border-radius: 3px; background: #232323; border: 1px solid #2e2e2e; color: var(--text-2); font-size: 11px; }
 .uv-buttons button:hover { background: #2c2c2c; color: var(--text); }
 .brushes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }

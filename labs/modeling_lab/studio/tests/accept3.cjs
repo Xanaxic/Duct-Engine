@@ -197,6 +197,21 @@ const { open } = require('./snap.cjs');
     assert.ok(hit, 'a crate vertex sits exactly on the pillar corner');
     await page.locator('[data-drop="snap"]').click(); await page.locator('.menu .item', { hasText: 'Snap to Grid' }).click();
   });
+  await t('Hotspot (Shift+U): whole object gets the trim sheet, each face a fitting rect', async () => {
+    if (await A(() => window.__studio.state.level) === 'edit') await page.keyboard.press('Tab');
+    await s.cam([0, 0, 1.2], 18, -1.95, 0.42); await frames(2);
+    await clickObj([0, -2.4, 2.6]);
+    await page.keyboard.press('Shift+u'); await frames(2);
+    const r = await A(async () => {
+      const a = window.__studio, H = await import('/src/geo/hotspot.js'), D = await import('/src/doc.js');
+      const o = a.state.objects.find(x => x.id === a.state.sel.at(-1)), W = D.worldVerts(o);
+      return { mats: [...new Set(o.mesh.f.map(f => f.m))], modes: [...new Set(o.mesh.f.map(f => f.uv?.mode))], rects: [...new Set(o.mesh.f.map(f => H.hotspotUV(W, f).rect.name))], shade: a.state.view.shade };
+    });
+    assert.deepEqual(r.mats, ['Trim Sheet']); assert.deepEqual(r.modes, ['hotspot']);
+    assert.ok(r.rects.length >= 2, `faces use several hotspot rects: ${r.rects}`);
+    assert.equal(r.shade, 'material');
+    await page.keyboard.press('Control+z'); await page.locator('[data-shade="solid"]').click();
+  });
   await t('No page errors', async () => { assert.deepEqual(s.errors, []); });
 
   for (const [r, n] of results) console.log(r, n);

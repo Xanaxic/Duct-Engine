@@ -70,6 +70,8 @@ export class App {
   // ----- state changes -----
   commit(before, after, name) {
     if (!after.view) after.view = this.state.view;
+    // Hotspot is invisible in clay shading: show the textures so the result is visible right away.
+    if (name === 'Hotspot' && after.view.shade === 'solid') { after.view.shade = 'material'; setTimeout(() => toast('Switched to <span class="k">Material</span> view to show the trim sheet'), 900); }
     this.state = after;
     if (this.history.push(before, after, name)) this.msg = null;
     this.onCommit?.();

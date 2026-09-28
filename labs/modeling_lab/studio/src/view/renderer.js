@@ -14,12 +14,14 @@ import { triangulate } from '../geo/triangulate.js';
 import { faceNormal } from '../geo/mesh.js';
 import { MATERIALS } from '../doc.js';
 import { uvFor } from '../geo/uv.js';
+import { trimSheetTexture } from './trimsheet.js';
 import { gridMaterial } from './grid.js';
 
 const textures = new Map();
 function materialTexture(name) {
   if (textures.has(name)) return textures.get(name);
   const spec = MATERIALS[name] || MATERIALS.Blockout;
+  if (spec.hotspot) { const t = trimSheetTexture(); textures.set(name, t); return t; }
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -191,7 +193,8 @@ export class Renderer {
         const wf = { v: face.v };
         const n = faceNormal({ v: worldVerts }, wf);
         // Per-face UV settings (face.uv) override the world-aligned default (D50).
-        const uvs = uvFor(o.mesh, face, face.uv, worldVerts, scale);
+        const spec2 = MATERIALS[face.m] || MATERIALS.Blockout;
+        const uvs = uvFor(o.mesh, face, face.uv || (spec2.hotspot ? { mode: 'hotspot' } : undefined), worldVerts, scale);
         const idx = t.map(vi => face.v.indexOf(vi));
         t.forEach((vi, k) => { const p = worldVerts[vi]; pos.push(...p); nrm.push(...(vn ? vn[vi] : n)); uv.push(...uvs[idx[k]]); });
         faceOf.push(fi);

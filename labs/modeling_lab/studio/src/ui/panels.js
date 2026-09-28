@@ -5,6 +5,8 @@ import { MATERIALS, csel, editObjects } from '../doc.js';
 import { isClosed, validate } from '../geo/mesh.js';
 import { triangulate } from '../geo/triangulate.js';
 import { DEFAULT_UV } from '../geo/uv.js';
+import { hotspotUV } from '../geo/hotspot.js';
+import { worldVerts } from '../doc.js';
 import { GROUPS, commandReason, commandsIn } from '../commands/registry.js';
 import { BRUSHES } from '../tools/draw-tools.js';
 
@@ -100,11 +102,11 @@ export function renderInspector(app) {
       const u = { ...DEFAULT_UV, ...(f?.uv || {}) };
       uvSect = `<div class="sect"><h4>Texture <span class="h4-note">${s.faces.length} face${s.faces.length > 1 ? 's' : ''}</span></h4>
         <div class="uv-row"><div class="uv-preview">${uvPreview(u)}</div><div class="kv">
-          <span>Mapping</span><span>${{ world: 'World', fit: 'Fit', align: 'Face' }[u.mode]}</span>
+          <span>Mapping</span><span>${{ world: 'World', fit: 'Fit', align: 'Face', hotspot: 'Hotspot' }[u.mode] || u.mode}</span>${u.mode === 'hotspot' || (MATERIALS[f.m] || {}).hotspot ? `<span>Hotspot</span><span>${hotspotUV(worldVerts(o), f).rect.name}</span>` : ''}
           <span>Scale</span><span>${u.scale[0].toFixed(2)} × ${u.scale[1].toFixed(2)}</span>
           <span>Offset</span><span>${u.offset[0].toFixed(2)}, ${u.offset[1].toFixed(2)}</span>
           <span>Rotation</span><span>${u.rot.toFixed(0)}°</span></div></div>
-        <div class="uv-buttons"><button data-act="uvWorld">World</button><button data-act="uvAlign">Face</button><button data-act="uvFit">Fit</button><button data-act="uvEdit">Adjust…</button></div></div>`;
+        <div class="uv-buttons"><button data-act="hotspot">Hotspot</button><button data-act="uvWorld">World</button><button data-act="uvAlign">Face</button><button data-act="uvFit">Fit</button><button data-act="uvEdit">Adjust…</button></div></div>`;
     }
   }
   const mats = [...new Set(o.mesh.f.map(f => f.m))];

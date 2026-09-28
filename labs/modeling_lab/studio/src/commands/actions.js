@@ -271,3 +271,13 @@ export function separateItems(app) {
     { label: 'By Material', icon: 'materials', key: '3', run: () => separate(app, 'material') },
   ];
 }
+
+export function hotspotObjects(app) {
+  const st = app.state, before = clone(st), next = clone(st);
+  let faces = 0;
+  for (const o of next.objects.filter(x => next.sel.includes(x.id))) {
+    for (const f of o.mesh.f) { f.m = 'Trim Sheet'; f.uv = { mode: 'hotspot', scale: [1, 1], offset: [0, 0], rot: 0 }; faces++; }
+  }
+  app.commit(before, next, 'Hotspot');
+  toast(`<span class="k">Hotspot</span> ${faces} faces matched to the trim sheet`);
+}

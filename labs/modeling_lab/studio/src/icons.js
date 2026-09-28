@@ -39,6 +39,7 @@ const VERBS = {
   uvedit: `<path d="M3 3h14v14H3Z" ${s} opacity=".45"/><path d="M6 14 14 6M10.5 6H14v3.5" ${s}/>`,
   open: `<path d="M2.5 5.5V16h13l2-7.5H6L4 16" ${s}/><path d="M2.5 5.5h5l1.5 1.5h6v1.5" ${s}/>`,
   export: `<path d="M10 3v9M6.5 6.5 10 3l3.5 3.5" ${s}/><path d="M3.5 11v5.5h13V11" ${s}/>`,
+  hotspot: `<path d="M2.5 2.5h15v15h-15Z" ${s}/><path d="M2.5 9h8V2.5M10.5 9v8.5M10.5 13h7M14 9V2.5" ${s} opacity=".55"/><rect x="4" y="4" width="5" height="3.5" ${f}/>`,
   hollow: `<path d="M3.5 7 10 3.5 16.5 7v6.5L10 17l-6.5-3.5Z" ${s}/><path d="M6.5 8.2 10 6.3l3.5 1.9v3.9L10 14l-3.5-1.9Z" ${s}/>`,
   opening: `<path d="M3 3.5h14v13H3Z" ${s}/><path d="M7.5 16.5V9h5v7.5" ${s}/>`,
   extrude: `<path d="M4 12.5 10 15.5l6-3" ${s}/><path d="M4 12.5 10 9.5l6 3" ${s} opacity=".45"/>` +

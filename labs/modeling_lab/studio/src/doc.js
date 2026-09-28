@@ -10,6 +10,7 @@ export const MATERIALS = {
   Metal: { base: '#5d646b', line: '#737b83', scale: 1 },
   Trim: { base: '#b8702d', line: '#d08842', scale: 1 },
   Dev: { base: '#d58a2b', line: '#e9a24b', scale: 1 },
+  'Trim Sheet': { base: '#5c646a', line: '#7c848a', scale: 1, hotspot: true },
 };
 
 export function emptyState() {

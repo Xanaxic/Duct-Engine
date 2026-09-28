@@ -80,6 +80,10 @@ export const COMMANDS = {
   dissolve: { id: 'dissolve', label: 'Dissolve', icon: 'dissolve', key: '', level: 'edit', group: 'clean', tip: 'Remove edges or vertices and join the faces around them.',
     reason: st => compCount(st) ? '' : 'Select something first', menu: 'delete' },
   // ---------- UV (edit level, faces)
+  hotspot: tool('hotspot', 'Hotspot', 'hotspot', 'Shift+U', { level: 'edit', group: 'uv', tip: 'Source 2 hotspot texturing: each face gets the trim-sheet rectangle that fits its size — panels, doors and trims, no UV work.' }),
+  hotspotObject: { id: 'hotspotObject', label: 'Hotspot', icon: 'hotspot', key: 'Shift+U', level: 'object', group: 'shape',
+    tip: 'Hotspot the whole object with the trim sheet: every face picks its best panel or trim.', reason: st => st.sel.length ? '' : 'Select objects to texture',
+    run: app => A.hotspotObjects(app) },
   uvWorld: tool('uvWorld', 'World', 'uvworld', '', { level: 'edit', group: 'uv', tip: 'World-aligned mapping: textures stay put when faces move (Hammer style).' }),
   uvFit: tool('uvFit', 'Fit', 'uvfit', '', { level: 'edit', group: 'uv', tip: 'Stretch the texture to fit each face once.' }),
   uvAlign: tool('uvAlign', 'Align', 'uvalign', '', { level: 'edit', group: 'uv', tip: 'Face-aligned mapping on the face plane, keeps texel density.' }),
