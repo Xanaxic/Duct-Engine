@@ -253,6 +253,13 @@ const { open } = require('./snap.cjs');
     assert.equal(r.shade, 'material');
     await page.keyboard.press('Control+z'); await page.locator('[data-shade="solid"]').click();
   });
+  await t('Toolbox: nothing is highlighted while no tool runs; the running tool is', async () => {
+    await page.keyboard.press('Escape'); await frames(1);
+    assert.equal(await A(() => document.querySelectorAll('#toolbox .tool.on').length), 0);
+    await page.keyboard.press('b'); await frames(1);
+    assert.deepEqual(await A(() => [...document.querySelectorAll('#toolbox .tool.on')].map(b => b.dataset.act)), ['block']);
+    await page.keyboard.press('Escape'); await frames(1);
+  });
   await t('No page errors', async () => { assert.deepEqual(s.errors, []); });
 
   for (const [r, n] of results) console.log(r, n);

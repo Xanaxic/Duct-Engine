@@ -23,7 +23,7 @@ export function renderToolbox(app) {
     <div class="tb-body">${groups.map(([name, cs]) => `<div class="group"><div class="group-label">${name}</div><div class="tools">
       ${cs.map(c => {
         const why = commandReason(app, c.id);
-        const on = active === c.tool || (c.id === 'pivotEdit' && app.pivotEdit);
+        const on = (active && active === c.tool) || (c.id === 'pivotEdit' && app.pivotEdit); // one-shot commands have no tool id
         return `<button class="tool ${on ? 'on' : ''} ${why ? 'off' : ''}" data-act="${c.id}"
           data-tip="${c.label}|${c.key || ''}|${why || c.tip || ''}"${why ? ' data-warn="1"' : ''}>
           ${c.key ? `<span class="key">${chip(c.key)}</span>` : ''}${icon(c.icon)}<span>${c.label}</span></button>`;
