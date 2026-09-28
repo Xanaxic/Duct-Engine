@@ -32,6 +32,11 @@ namespace duct::rhi::d3d12 {
 // D3D12 debug-layer, DRED, and DXGI diagnostics are process-global and must be fixed before the
 // first native adapter/device probe. Repeating the same policy is idempotent; changing it after
 // bootstrap fails closed.
+[[nodiscard]] constexpr auto RequestsGpuBasedValidation(ValidationPolicy policy,
+                                                        bool requested) noexcept -> bool {
+    return policy != ValidationPolicy::Disabled && requested;
+}
+
 [[nodiscard]] auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void>;
 [[nodiscard]] auto CreateDxgiFactory() -> Result<Microsoft::WRL::ComPtr<IDXGIFactory6>>;
 

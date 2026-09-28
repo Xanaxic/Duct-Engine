@@ -2,6 +2,7 @@
 #include "engine/rendering/vulkan/vk_common.h"
 #include "engine/rendering/vulkan/vk_descriptor_binder.h"
 #include "engine/rendering/vulkan/vk_device.h"
+#include "engine/rendering/vulkan/vk_resource_state.h"
 
 #include <array>
 #include <cmath>
@@ -333,4 +334,22 @@ TEST(VulkanCommandList, ReadOnlyDepthRejectsDiscardAndMapsNoStore) {
     info.depthAttachment.loadOp = LoadOp::DontCare;
     EXPECT_TRUE(ValidateDepthAttachment(info, ti).IsErr());
     EXPECT_EQ(duct::rhi::vulkan::ToVkStoreOp(StoreOp::None), VK_ATTACHMENT_STORE_OP_NONE);
+}
+
+TEST(VulkanResourceState, ShaderReadStageFollowsMaskAndDefaultsToFragment) {
+    using duct::rhi::ShaderStageMask;
+    using duct::rhi::vulkan::PipelineStageForLayout2;
+    const auto layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    EXPECT_EQ(PipelineStageForLayout2(layout), VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(PipelineStageForLayout2(layout, ShaderStageMask::Fragment),
+              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(PipelineStageForLayout2(layout, ShaderStageMask::None),
+              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(PipelineStageForLayout2(layout, ShaderStageMask::Vertex),
+              VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    EXPECT_EQ(PipelineStageForLayout2(layout, ShaderStageMask::Compute),
+              VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    EXPECT_EQ(
+        PipelineStageForLayout2(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ShaderStageMask::Vertex),
+        VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
 }

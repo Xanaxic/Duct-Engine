@@ -85,11 +85,11 @@ using Microsoft::WRL::ComPtr;
     }
 
     const bool softwareAdapter = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-    ComPtr<ID3D12Device> probeDevice;
+    ComPtr<ID3D12Device10> probeDevice;
     HRESULT probeResult = E_FAIL;
     if (softwareAdapter) {
         probeResult =
-            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr);
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device10), nullptr);
     } else {
         probeResult = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0,
                                         IID_PPV_ARGS(probeDevice.GetAddressOf()));

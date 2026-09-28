@@ -289,6 +289,7 @@ struct Barrier {
     std::uint32_t beforePassIndex = kInvalidPassIndex;
     rhi::ResourceState srcState = rhi::ResourceState::Undefined;
     rhi::ResourceState dstState = rhi::ResourceState::Undefined;
+    FrameAccessStage dstStage = FrameAccessStage::Unknown;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
     std::string reason;

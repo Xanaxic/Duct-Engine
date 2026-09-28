@@ -207,6 +207,14 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
                                                      duct::ErrorSubsystem::Core);
                 }
                 config.rendering.validationPolicy = parsed.Unwrap();
+            } else if (key == "gpu_based_validation") {
+                auto parsed = parse::ParseBool(value);
+                if (parsed.IsErr()) {
+                    return Result<EngineConfig>::Err(std::move(parsed).TakeError().Code(),
+                                                     parse::MakeParseError(lineNumber, key, value),
+                                                     duct::ErrorSubsystem::Core);
+                }
+                config.rendering.gpuBasedValidation = parsed.Unwrap();
             } else if (key == "vsync") {
                 auto parsed = ParseVsync(value);
                 if (parsed.IsErr()) {

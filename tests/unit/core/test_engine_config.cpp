@@ -29,6 +29,7 @@ TEST(EngineConfig, DefaultConfig) {
     EXPECT_TRUE(config.window.highDpi == true);
     EXPECT_EQ(config.rendering.backend, RenderingBackend::Vulkan);
     EXPECT_EQ(config.rendering.validationPolicy, RenderingValidationPolicy::Optional);
+    EXPECT_TRUE(config.rendering.gpuBasedValidation);
     EXPECT_TRUE(config.rendering.vsync == "mailbox");
     EXPECT_TRUE(config.rendering.mode == "scene");
     EXPECT_TRUE(config.rendering.shaderDir.empty());

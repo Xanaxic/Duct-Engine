@@ -47,6 +47,7 @@ struct DebugActivation {
 struct PreDeviceDiagnostics {
     std::mutex mutex{};
     std::optional<ValidationPolicy> validationPolicy{};
+    bool gpuBasedValidationRequested = false;
     bool bootstrapComplete = false;
     std::string bootstrapFailure{};
     bool debugLayerActive = false;
@@ -73,7 +74,8 @@ struct PreDeviceDiagnostics {
     return policy == ValidationPolicy::Required;
 }
 
-[[nodiscard]] auto ConfigureDebugLayer(ValidationPolicy policy) -> Result<DebugActivation> {
+[[nodiscard]] auto ConfigureDebugLayer(ValidationPolicy policy, bool gpuBasedValidation)
+    -> Result<DebugActivation> {
     if (!ValidationEnabled(policy)) {
         return Result<DebugActivation>::Ok({});
     }
@@ -95,6 +97,11 @@ struct PreDeviceDiagnostics {
 
     debug->EnableDebugLayer();
     DebugActivation activation{.debugLayer = true};
+
+    if (!RequestsGpuBasedValidation(policy, gpuBasedValidation)) {
+        DUCT_LOG_INFO(log::Category{"D3D12"}, "D3D12 debug layer enabled");
+        return Result<DebugActivation>::Ok(activation);
+    }
 
     ComPtr<ID3D12Debug1> debug1;
     result = debug.As(&debug1);
@@ -246,7 +253,10 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     auto& state = GetPreDeviceDiagnostics();
     std::scoped_lock lock(state.mutex);
     if (state.validationPolicy.has_value()) {
-        if (*state.validationPolicy != config.validationPolicy) {
+        if (*state.validationPolicy != config.validationPolicy ||
+            state.gpuBasedValidationRequested !=
+                RequestsGpuBasedValidation(config.validationPolicy,
+                                           config.enableGpuBasedValidation)) {
             return Result<void>::Err(
                 ErrorCode::InvalidState,
                 "D3D12 process diagnostics policy cannot change after the first device probe",
@@ -269,8 +279,10 @@ auto ConfigurePreDeviceDiagnostics(const Config& config) -> Result<void> {
     // A partial activation failure poisons this process instead of allowing a later caller to
     // relabel the already-mutated process as a different policy.
     state.validationPolicy = config.validationPolicy;
+    state.gpuBasedValidationRequested =
+        RequestsGpuBasedValidation(config.validationPolicy, config.enableGpuBasedValidation);
     const bool dredActive = ConfigureDred(config.validationPolicy);
-    auto debug = ConfigureDebugLayer(config.validationPolicy);
+    auto debug = ConfigureDebugLayer(config.validationPolicy, config.enableGpuBasedValidation);
     if (debug.IsErr()) {
         Error error = std::move(debug).TakeError();
         state.bootstrapFailure = std::string(error.Message());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rhi_bind_group.h"
 #include "rhi_handles.h"
 #include "rhi_resource_desc.h"
 #include "rhi_types.h"
@@ -105,6 +106,8 @@ struct ResourceBarrierDesc {
     AccelerationStructureHandle accelerationStructure{};
     ResourceState before = ResourceState::Undefined;
     ResourceState after = ResourceState::Undefined;
+    // Used when before or after is ShaderRead. Fragment keeps the previous Vulkan stage.
+    ShaderStageMask shaderReadStages = ShaderStageMask::Fragment;
     // Valid only when kind == Aliasing. Texture/Buffer/AccelerationStructure/before/after fields
     // must be left at their defaults for aliasing barriers.
     ResourceAliasingBarrierDesc aliasing{};

@@ -300,6 +300,17 @@ TEST(D3D12DeviceLost, SubmittedFrameFenceSignalFailureDrainsBeforeNotifying) {
     EXPECT_EQ(notification, tracker.LostInfo().message);
 }
 
+TEST(D3D12Debug, GpuBasedValidationFollowsDebugLayerAndRequest) {
+    using duct::rhi::ValidationPolicy;
+    using duct::rhi::d3d12::RequestsGpuBasedValidation;
+    EXPECT_FALSE(RequestsGpuBasedValidation(ValidationPolicy::Disabled, true));
+    EXPECT_FALSE(RequestsGpuBasedValidation(ValidationPolicy::Disabled, false));
+    EXPECT_FALSE(RequestsGpuBasedValidation(ValidationPolicy::Optional, false));
+    EXPECT_FALSE(RequestsGpuBasedValidation(ValidationPolicy::Required, false));
+    EXPECT_TRUE(RequestsGpuBasedValidation(ValidationPolicy::Optional, true));
+    EXPECT_TRUE(RequestsGpuBasedValidation(ValidationPolicy::Required, true));
+}
+
 TEST(D3D12Debug, MapsOnlyActionableD3D12AndDxgiSeverities) {
     EXPECT_EQ(ToRhiValidationSeverity(D3D12_MESSAGE_SEVERITY_WARNING),
               duct::rhi::ValidationMessageSeverity::Warning);

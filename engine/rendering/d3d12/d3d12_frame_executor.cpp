@@ -213,21 +213,21 @@ void FrameExecutor::CompleteSubmittedFrame() noexcept {
     currentFrameSlot_ = (currentFrameSlot_ + 1) % framesInFlight_;
 }
 
-auto FrameExecutor::NativeCommandList() const noexcept -> ID3D12GraphicsCommandList4* {
+auto FrameExecutor::NativeCommandList() const noexcept -> ID3D12GraphicsCommandList7* {
     return commandList_.Get();
 }
 
-auto FrameExecutor::ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList4*> {
+auto FrameExecutor::ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList7*> {
     DUCT_TRY(RequireInitialized("D3D12 ResetCurrentCommandListForRecording"));
     if (!frameInProgress_) {
-        return Result<ID3D12GraphicsCommandList4*>::Err(
+        return Result<ID3D12GraphicsCommandList7*>::Err(
             ErrorCode::InvalidState,
             "D3D12 ResetCurrentCommandListForRecording requires an active frame",
             duct::ErrorSubsystem::Rendering);
     }
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
-        return Result<ID3D12GraphicsCommandList4*>::Err(ErrorCode::InvalidState,
+        return Result<ID3D12GraphicsCommandList7*>::Err(ErrorCode::InvalidState,
                                                        "D3D12 frame command resources are missing",
                                                        duct::ErrorSubsystem::Rendering);
     }
@@ -236,18 +236,18 @@ auto FrameExecutor::ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandLis
     HRESULT result = commandAllocator->Reset();
     if (FAILED(result)) {
         frameInProgress_ = false;
-        return Result<ID3D12GraphicsCommandList4*>::Err(
+        return Result<ID3D12GraphicsCommandList7*>::Err(
             MakeError(*deviceLostTracker_, "ID3D12CommandAllocator::Reset", result, device_));
     }
 
     result = commandList_->Reset(commandAllocator, nullptr);
     if (FAILED(result)) {
         frameInProgress_ = false;
-        return Result<ID3D12GraphicsCommandList4*>::Err(
+        return Result<ID3D12GraphicsCommandList7*>::Err(
             MakeError(*deviceLostTracker_, "ID3D12GraphicsCommandList::Reset", result, device_));
     }
 
-    return Result<ID3D12GraphicsCommandList4*>::Ok(commandList_.Get());
+    return Result<ID3D12GraphicsCommandList7*>::Ok(commandList_.Get());
 }
 
 auto FrameExecutor::CloseCurrentCommandList() -> Result<void> {

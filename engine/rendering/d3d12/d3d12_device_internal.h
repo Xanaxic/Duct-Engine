@@ -35,7 +35,7 @@ namespace duct::rhi::d3d12 {
 struct Device::Impl {
     class CommandList final : public rhi::CommandList {
       public:
-        CommandList(Impl& owner, ID3D12GraphicsCommandList4& commandList,
+        CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList,
                     std::uint64_t frameSerial) noexcept
             : owner_(owner), commandList_(commandList), frameSerial_(frameSerial) {}
 
@@ -109,7 +109,7 @@ struct Device::Impl {
         void TrackGraphicsPipelineUse(PipelineHandle pipeline);
 
         Impl& owner_;
-        ID3D12GraphicsCommandList4& commandList_;
+        ID3D12GraphicsCommandList7& commandList_;
         std::uint64_t frameSerial_ = 0;
         State state_ = State::Initial;
         Format activeColorAttachmentFormat_ = Format::Undefined;
@@ -177,7 +177,7 @@ struct Device::Impl {
 
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory_;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter_;
-    Microsoft::WRL::ComPtr<ID3D12Device5> device_;
+    Microsoft::WRL::ComPtr<ID3D12Device10> device_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> commandQueue_;
     DeviceLostTracker deviceLostTracker_;
     std::unique_ptr<PresentationOwner> presentationOwner_;

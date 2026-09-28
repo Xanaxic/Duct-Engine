@@ -1,5 +1,7 @@
 #include "vk_resource_state.h"
 
+#include "engine/rendering/rhi/rhi_bind_group.h"
+
 namespace duct::rhi::vulkan {
 
 auto ToVkImageLayout(ResourceState state) noexcept -> VkImageLayout {
@@ -58,6 +60,30 @@ auto PipelineStageForLayout2(VkImageLayout layout) noexcept -> VkPipelineStageFl
     default:
         return VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     }
+}
+
+auto PipelineStageForLayout2(VkImageLayout layout, ShaderStageMask shaderReadStages) noexcept
+    -> VkPipelineStageFlags2 {
+    if (layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        return PipelineStageForLayout2(layout);
+    }
+    if (shaderReadStages == ShaderStageMask::None) {
+        return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    }
+    VkPipelineStageFlags2 stage = 0;
+    if (HasAnyFlag(shaderReadStages, ShaderStageMask::Vertex)) {
+        stage |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+    }
+    if (HasAnyFlag(shaderReadStages, ShaderStageMask::Fragment)) {
+        stage |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    }
+    if (HasAnyFlag(shaderReadStages, ShaderStageMask::Compute)) {
+        stage |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    }
+    if (stage == 0) {
+        return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    }
+    return stage;
 }
 
 auto AccessMaskForLayout2(VkImageLayout layout) noexcept -> VkAccessFlags2 {

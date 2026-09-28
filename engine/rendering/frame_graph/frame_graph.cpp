@@ -13,6 +13,22 @@ namespace duct::frame_graph {
 
 namespace {
 
+[[nodiscard]] auto ShaderReadStagesFor(FrameAccessStage stage) noexcept -> rhi::ShaderStageMask {
+    switch (stage) {
+    case FrameAccessStage::VertexShader:
+        return rhi::ShaderStageMask::Vertex;
+    case FrameAccessStage::ComputeShader:
+        return rhi::ShaderStageMask::Compute;
+    case FrameAccessStage::FragmentShader:
+    case FrameAccessStage::Unknown:
+    case FrameAccessStage::ColorAttachment:
+    case FrameAccessStage::DepthStencilAttachment:
+    case FrameAccessStage::Transfer:
+        break;
+    }
+    return rhi::ShaderStageMask::Fragment;
+}
+
 [[nodiscard]] bool PassHasUseKind(const Builder::PassDeclaration& pass, UseKind kind) noexcept {
     for (const auto& use : pass.uses) {
         if (use.kind == kind) {
@@ -195,6 +211,7 @@ namespace {
             .texture = target,
             .before = physicalBefore,
             .after = barrier.dstState,
+            .shaderReadStages = ShaderReadStagesFor(barrier.dstStage),
             .debugName = barrier.reason.c_str(),
         });
     }
@@ -224,6 +241,7 @@ namespace {
             .buffer = physicalBuffer,
             .before = physicalBefore,
             .after = barrier.dstState,
+            .shaderReadStages = ShaderReadStagesFor(barrier.dstStage),
             .debugName = barrier.reason.c_str(),
         });
     }

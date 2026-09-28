@@ -34,7 +34,7 @@ struct FrameExecutorInitInfo {
 
 struct InternalCopyCommandList {
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> commandList;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> commandList;
 };
 
 class FrameExecutor {
@@ -61,8 +61,8 @@ class FrameExecutor {
     void AbortFrame() noexcept;
     void CompleteSubmittedFrame() noexcept;
 
-    [[nodiscard]] auto NativeCommandList() const noexcept -> ID3D12GraphicsCommandList4*;
-    [[nodiscard]] auto ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList4*>;
+    [[nodiscard]] auto NativeCommandList() const noexcept -> ID3D12GraphicsCommandList7*;
+    [[nodiscard]] auto ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList7*>;
     [[nodiscard]] auto CloseCurrentCommandList() -> Result<void>;
     [[nodiscard]] auto ExecuteCurrentCommandList() -> Result<void>;
 
@@ -99,7 +99,7 @@ class FrameExecutor {
     DeviceLostTracker* deviceLostTracker_ = nullptr;
 
     std::vector<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>> commandAllocators_;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> commandList_;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> commandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     FrameFenceTracker frameFences_;
     HANDLE fenceEvent_ = nullptr;

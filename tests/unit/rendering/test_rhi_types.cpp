@@ -31,6 +31,7 @@ TEST(RhiTypes, ClearColorCustom) {
 TEST(RhiTypes, RHIConfigDefaults) {
     const duct::rhi::Config cfg;
     EXPECT_EQ(cfg.validationPolicy, duct::rhi::ValidationPolicy::Optional);
+    EXPECT_TRUE(cfg.enableGpuBasedValidation);
     EXPECT_TRUE(cfg.enableDebugLabels);
     EXPECT_TRUE(cfg.maxFramesInFlight == 2);
     EXPECT_TRUE(cfg.preferredPresentMode == duct::rhi::PresentMode::Mailbox);

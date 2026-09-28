@@ -509,8 +509,10 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                 oldLayout = *pending;
             }
             prepared.emplace_back(MakeImageBarrier2(
-                binding.image, oldLayout, newLayout, PipelineStageForLayout2(oldLayout),
-                AccessMaskForLayout2(oldLayout), PipelineStageForLayout2(newLayout),
+                binding.image, oldLayout, newLayout,
+                PipelineStageForLayout2(oldLayout, barrier.shaderReadStages),
+                AccessMaskForLayout2(oldLayout),
+                PipelineStageForLayout2(newLayout, barrier.shaderReadStages),
                 AccessMaskForLayout2(newLayout), ImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT)));
             presentationLayouts.push_back({target, newLayout});
             continue;
@@ -549,8 +551,10 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
         prepared.emplace_back(
             MakeImageBarrier2(texture.GetVkImage(), oldLayout, newLayout,
-                              PipelineStageForLayout2(oldLayout), AccessMaskForLayout2(oldLayout),
-                              PipelineStageForLayout2(newLayout), AccessMaskForLayout2(newLayout),
+                              PipelineStageForLayout2(oldLayout, barrier.shaderReadStages),
+                              AccessMaskForLayout2(oldLayout),
+                              PipelineStageForLayout2(newLayout, barrier.shaderReadStages),
+                              AccessMaskForLayout2(newLayout),
                               ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
                                                     VK_REMAINING_ARRAY_LAYERS)));
         textureLayouts.push_back({textureHandle, newLayout});

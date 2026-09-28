@@ -36,6 +36,9 @@ struct Config {
     // D3D12 validation is process-global and must remain identical across adapter enumeration and
     // device creation because both paths can perform native device probes.
     ValidationPolicy validationPolicy = ValidationPolicy::Optional;
+    // Applies only while validation is Optional or Required. Disabled validation never enables
+    // GPU-based validation. Default matches the previous behavior: validation turns it on.
+    bool enableGpuBasedValidation = true;
     bool enableDebugLabels = true;
     std::uint32_t maxFramesInFlight = 2;
     PresentMode preferredPresentMode = PresentMode::Mailbox;

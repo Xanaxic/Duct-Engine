@@ -730,7 +730,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
 
     auto transitionResource = [&](ResourceHandle resource, rhi::ResourceState state,
                                   FrameQueueIntent queue, std::uint32_t passIndex,
-                                  const char* reason) {
+                                  const char* reason, FrameAccessStage stage) {
         const auto srcState = currentState[resource];
         const auto srcQueue = currentQueue[resource];
         const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
@@ -740,6 +740,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
                 .beforePassIndex = passIndex,
                 .srcState = srcState,
                 .dstState = state,
+                .dstStage = stage,
                 .srcQueue = srcQueue,
                 .dstQueue = queue,
                 .reason = reason,
@@ -761,13 +762,14 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const auto& pass = plan.passes[passIndex];
         for (const auto& use : pass.uses) {
             transitionResource(use.resource, use.state, use.queue, pass.passIndex,
-                               "pass access transition");
+                               "pass access transition", use.stage);
             if ((use.kind == UseKind::AccelerationStructureBuild ||
                  use.kind == UseKind::AccelerationStructureUpdate) &&
                 use.scratch != kInvalidResourceHandle) {
                 transitionResource(use.scratch, rhi::ResourceState::AccelerationStructureScratch,
                                    use.queue, pass.passIndex,
-                                   "acceleration structure scratch transition");
+                                   "acceleration structure scratch transition",
+                                   FrameAccessStage::Unknown);
             }
         }
     }

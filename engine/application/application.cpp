@@ -555,6 +555,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     if (desc.enableRendering) {
         rhi::Config rhiConfig{
             .validationPolicy = ToRhiValidationPolicy(config.rendering.validationPolicy),
+            .enableGpuBasedValidation = config.rendering.gpuBasedValidation,
             .enableDebugLabels = config.rendering.validationPolicy !=
                                  ::duct::config::RenderingValidationPolicy::Disabled,
             .maxFramesInFlight = 2,

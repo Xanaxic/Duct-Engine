@@ -45,6 +45,9 @@ struct RenderingConfig {
     duct::math::float4 clearColor = {0.05F, 0.08F, 0.12F, 1.0F};
     RenderingBackend backend = RenderingBackend::Vulkan;
     RenderingValidationPolicy validationPolicy = RenderingValidationPolicy::Optional;
+    // Independent of validationPolicy's Disabled/Optional/Required choice, except that
+    // Disabled validation never enables GPU-based validation. Absent config keeps this true.
+    bool gpuBasedValidation = true;
     std::string vsync = "mailbox"; // "off", "on", "mailbox", "adaptive"
     std::string mode = "scene";    // production built-in render path
     // Empty selects the compile-time DUCT_SHADER_DIR root. A non-empty value is resolved

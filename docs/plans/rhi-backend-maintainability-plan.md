@@ -326,12 +326,12 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 ## 3. 登记但不在本计划施工
 
-这些是真实缺口，但修复会改变公共合同或新增能力，超出维护性范围。用户启动渲染扩展时，它们作为前置设计输入。**执行者不得触碰。**
+这些是真实缺口，但修复会改变公共合同或新增能力，超出维护性范围。实施顺序和已定结论在 [rhi-backend-extension-plan](rhi-backend-extension-plan.md)。本维护计划的执行者仍不得提前施工。
 
 | 编号 | 事实 | 为什么不在这里做 |
 |---|---|---|
 | D1 | Vulkan barrier 的 stage/access 只由 image layout 推导，`SHADER_READ_ONLY` 固定为 `FRAGMENT_SHADER`（已核实，`vk_resource_state.cpp` 的 `PipelineStageForLayout2`）。当前只有片元着色器读取，行为正确；一旦顶点或计算着色器读取，同步就会出错 | 修法是把 FrameGraph 的 `FrameAccessStage` 传到 RHI barrier，属于公共 barrier 合同变更 |
-| D2 | P3b 把接口提到 `ID3D12Device5` / `ID3D12GraphicsCommandList4` 后仍然留下的部分：feature level 仍为 `D3D_FEATURE_LEVEL_11_0`；更高接口（mesh shader 需要 `CommandList6`，enhanced barriers 需要 `Device10` / `CommandList7`）依赖 Agility 运行时加载成功和驱动能力查询。当前没有核实 Agility 加载失败时是否 fail-loud。DXGI 已是 `IDXGIFactory6` / `IDXGISwapChain3`，不需要动 | feature level 关系到最低硬件，属于用户保留的平台决定；更高接口只有用到新功能时才有意义，属于渲染扩展。届时连同 Agility 加载校验一起做 |
+| D2 | P3b 把接口提到 `ID3D12Device5` / `ID3D12GraphicsCommandList4` 后仍然留下的部分：feature level 仍为 `D3D_FEATURE_LEVEL_11_0`；更高接口（mesh shader 需要 `CommandList6`，enhanced barriers 需要 `Device10` / `CommandList7`）依赖 Agility 运行时加载成功和驱动能力查询。当前没有核实 Agility 加载失败时是否 fail-loud。DXGI 已是 `IDXGIFactory6` / `IDXGISwapChain3`，不需要动 | 实施见扩展计划 E1、E2。feature level 已定保持 11_0。存储接口目标是 Device10 / CommandList7，且先取证 Agility |
 | D3 | 公共 API 没有 Queue 对象，只有单 command list 加 `SubmitAndPresent`；每个后端只有一个图形队列；上传同步等待；没有 timeline semaphore | 属于提交模型重设计，影响 presentation、retirement、device-lost 合同 |
 | D4 | `BindingType` 只有两种且禁止数组；gpu_runtime 的 `DescriptorKind` / `BindlessResourceKind` 词汇更多，且有真实消费者 | 两层词汇是否合一要随绑定模型扩展一起裁定；不能当死代码删 |
 | D5 | `GraphicsPipelineDesc` 只有单个 color attachment，没有采样数；pipeline 和 layout 共用 `PipelineHandle` | 属于 pipeline 模型重设计 |
