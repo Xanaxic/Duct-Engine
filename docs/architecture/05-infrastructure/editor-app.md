@@ -95,7 +95,7 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   引用，检查期间阻止 Scene 修改；文件夹删除把同一子树内的引用视为内部，外部引用或未知引用格式明确失败。
   Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
   和材质槽，经现有 `SceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。
-  放置支持单子网格及明确材料关系，多子网格明确拒绝；Undo/Redo 和保存重开使用持久身份。
+  放置按材质槽支持多子网格，每个槽必须有导入的材质身份；Undo/Redo 和保存重开使用持久身份。
   自动化闭环已接通；人工视觉与交互验收待维护者执行，真实缩略图属于后续 Preview 工作。
 - 正式 Editor 的 `ProductUiHost` 实现 typed managed-window platform bridge；
   `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
