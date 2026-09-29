@@ -5,7 +5,7 @@
 > 事实基线：`codex/editor-ui-preview@b226d3af`（原基线 `88873129` 的后代；行号以本提交为准）
 > Batch 前缀：`XB`（eXtension Boundary）
 > 语言：中文
-> 相关：[`batch-rf-17-plugin-runtime-render-extensions-spec.md`](batch-rf-17-plugin-runtime-render-extensions-spec.md)（direction anchor，实现已推迟）
+> 相关：[`batch-rf-17-plugin-runtime-render-extensions-spec.md`](../../plans/batch-rf-17-plugin-runtime-render-extensions-spec.md)（direction anchor，实现已推迟）
 > 已完成前置：XB-1 Scene Component Persistence（`2ff45cfb`；已归档，活跃计划不反向链接 archive）
 > 后续产品路径 CV-6 Hierarchy Delete（**不是** XB-2）已完成并归档；活跃计划不反向链接 archive。
 > 约束：`AGENTS.md` Non-Negotiable Rules；`docs/engineering/project-coding-overrides.md` OVR-002 / OVR-005 / OVR-009 / OVR-010
@@ -365,7 +365,7 @@ fallback。"读到未知组件就打不开项目"会让任何版本回退、任�
 
 ### 7.2 "冻结加宽"→ **已批准，落为 OVR-009**
 
-已写入 [`docs/engineering/project-coding-overrides.md`](../engineering/project-coding-overrides.md)
+已写入 [`docs/engineering/project-coding-overrides.md`](../../engineering/project-coding-overrides.md)
 `OVR-009: 中央扩展清单冻结加宽`。§4 表格是该条的事实依据与触发点清单。
 
 ### 7.3 §5.1 与 §5.2 → **两条均批准**

@@ -58,7 +58,7 @@ Manager IO、document dirty state 或 native context。
 旧 `editor_ui`、旧 gallery、旧 direct native control path 已移除，
 不得通过兼容 wrapper 重新暴露。
 
-## 设计决策
+## Widget 边界
 
 Widget 只提供“怎么呈现”和“本帧发生了什么”，不提供“发生后业务怎么办”。Project Manager
 surface/app 负责 state transition 与 IO；DGUI 负责 native boundary；theme 负责 palette/metric。

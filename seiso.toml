@@ -1,0 +1,86 @@
+# Document responsibility map for seiso.
+# Install: uv tool install seiso   (binary: ~/.local/bin/seiso)
+# Stable:  seiso check
+# Preview: seiso check --preview
+# Preview rules are experimental and are not a CI gate.
+
+include = [
+  "docs/**/*.md",
+  "README.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "labs/README.md",
+]
+
+# Last matching entry wins. Broad mappings come first.
+[[kinds]]
+path = "docs/**"
+kind = "reference"
+
+[[kinds]]
+path = "docs/adr/**"
+kind = "adr"
+
+[[kinds]]
+path = "docs/plans/**"
+kind = "plan"
+
+[[kinds]]
+path = "docs/plans/evidence/**"
+kind = "changelog"
+
+[[kinds]]
+path = "docs/archive/**"
+kind = "plan"
+
+[[kinds]]
+path = "docs/engineering/local-windows-setup.md"
+kind = "howto"
+
+[[kinds]]
+path = "docs/engineering/new-project-agent-setup-checklist.md"
+kind = "howto"
+
+[[kinds]]
+path = "docs/engineering/memory-checks.md"
+kind = "howto"
+
+[[kinds]]
+path = "docs/engineering/editor-startup-multi-window-manual-test-runbook.md"
+kind = "runbook"
+
+[[kinds]]
+path = "docs/architecture/MAP.md"
+kind = "generated"
+
+[[kinds]]
+path = "docs/architecture/05-infrastructure/module-registry.md"
+kind = "generated"
+
+[[kinds]]
+path = "README.md"
+kind = "readme"
+
+[[kinds]]
+path = "CLAUDE.md"
+kind = "readme"
+
+[[kinds]]
+path = "labs/README.md"
+kind = "readme"
+
+[[kinds]]
+path = "AGENTS.md"
+kind = "reference"
+
+# Archived plans are historical records. They are not fact owners for live contracts.
+[[domains]]
+path = "docs/archive/**"
+name = "archive"
+
+# OWN002 among archived plans is historical overlap, not a live ownership tie.
+[lint.per-file-ignores]
+"docs/archive/**" = ["OWN002"]
+
+[lint.ptr]
+catalog-dirs = ["docs/plans/", "docs/archive/phase-2/"]

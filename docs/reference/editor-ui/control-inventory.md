@@ -343,7 +343,7 @@ Project Manager palette 映射见
 |---|---|---|
 | 产品/平台层 | 窗口、frame、产品状态、intent dispatch | [EditorProductSurface::Draw](../../../editor-app/app/product/editor_product_surface.cpp#L1645)、[ProjectManagerSurfaceRoute](../../../editor-app/app/manager/project_manager_surface_route.cpp#L430) |
 | editor_surfaces | 产品页面/pane 组合；同时存在大量局部控件绘制与命中 | [DrawEditorAssetBrowser](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L1111)、[DrawProjectManagerSurface](../../../engine/ui/editor_surfaces/project_manager_surface.cpp#L92) |
-| editor_widgets | 跨 surface 复合控件；普通 select、动作按钮、dialog action row 与结构化 modal shell 已有统一入口，通用菜单行与通用表单组仍未覆盖 | [editor_widgets 公开头](../../../engine/ui/editor_widgets/)（聚合头 `editor_widgets.h` 已删除，历史条目） / [duct_button.h](../../../engine/ui/editor_widgets/duct_button.h#L13) / [duct_structured_modal.h](../../../engine/ui/editor_widgets/duct_structured_modal.h#L11) |
+| editor_widgets | 跨 surface 复合控件；普通 select、动作按钮、dialog action row 与结构化 modal shell 已有统一入口，通用菜单行与通用表单组仍未覆盖 | [editor-widgets 模块](../../architecture/04-editor/editor-widgets.md) / [duct_button.h](../../../engine/ui/editor_widgets/duct_button.h#L13) / [duct_structured_modal.h](../../../engine/ui/editor_widgets/duct_structured_modal.h#L11) |
 | dgui | ImGui 封装、role-based style、基础交互与 dock runtime | [dgui_widgets.h](../../../engine/ui/dgui/dgui_widgets.h#L102)、[dgui_controls.h](../../../engine/ui/dgui/dgui_controls.h#L374) |
 
 ### 4.2 状态矩阵
@@ -564,8 +564,7 @@ V2 开工时曾把 Primary、Secondary、Danger、Ghost 误当成全局视觉变
 这种做法，并明确裁定“统一语义，不抹平视觉语言”。当前唯一有效规则是：动作角色为 Primary、
 Secondary、Utility；操作后果独立为 Normal、Destructive Entry、Destructive Commit；disabled、
 selected、default focus、hover、pressed 正交。具体画法必须来自 catalog 登记的区域视觉族。V1 的
-Select 语义与该二维动作模型没有冲突；V1 人工门已经用户确认关闭；本次纠偏不授权提前处理
-V3/V4 范围。
+Select 语义与该二维动作模型没有冲突。V1 人工门已关闭。V3/V4 不在本裁定范围内。
 
 ## 12. 批 V2 后状态
 

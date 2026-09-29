@@ -64,7 +64,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
   或 ACL；失败时只删除本调用的已知文件和空目录。预存在非空目录仍返回 Err，不写入。
 - 返回的 config::Project 可被 `LoadProject` 读回（round-trip 等价）。
 
-## 设计决策
+## 项目身份与提交规则
 
 - **ProjectId 铸造在此模块**：调 `GenerateProjectIdV4()`，不下沉到 core config（core 只校验非空）。
 - **ProjectIndex identity 是 ProjectId**：路径只是位置字段；不使用 path hash 作为项目身份。

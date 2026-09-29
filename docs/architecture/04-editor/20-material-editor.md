@@ -22,10 +22,11 @@ standards:
 
 提供可视化材质编辑器和 Shader 编辑器。美术/TA 可以拖拽节点创建材质，无需手写代码。生成材质资产，最终编译为 GPU Shader。
 
-当前状态仍是 planned UI。RF-06 后，已落地的 source of truth 是 runtime/tooling 共享的
-`MaterialResource` / material schema contract：当前 schema 只支持 StandardPBR，旧 DMAT v0/v1
-必须通过 migration/cook 工具升级，runtime 不做 legacy 双读。未来 Material Editor 必须编辑并
-cook 到这个 schema；它不能发明另一套 material model、texture slot、color-space 或 fallback 规则。
+Material Editor 的界面尚未实现。source of truth 是 runtime/tooling 共享的
+`MaterialResource` / material schema：只接受 StandardPBR。旧 DMAT 文件必须通过 migration/cook
+工具升级，runtime 不做旧格式双读。Material Editor 必须编辑并 cook 到这个 schema；它不能发明
+另一套 material model、texture slot、color-space 或 fallback 规则。实现进度见
+[IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。
 
 ## 依赖
 
@@ -1273,7 +1274,7 @@ struct MaterialAttributes {
 
 材质以 JSON 格式（可读性好）序列化，包含完整节点图：
 
-> RF-06 note: 本节 JSON 是未来 editor-source 草图，不是当前 runtime `.ductmat` 格式。
+> 本节 JSON 是 editor-source 草图，不是 runtime `.ductmat` 格式。完成度见 [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。
 > 当前 runtime `.ductmat` 是 versioned DMAT v3，承载 `MaterialSchemaVersion::Current`、
 > `MaterialModelId::StandardPBR`、参数块、texture set schema 和 graph provenance seam。
 > Generated shader provenance 必须包含 graph hash，使 RF-08 shader/package cache 不能在图编辑后复用
@@ -1532,7 +1533,7 @@ Material Instance 的 Inspector 只显示参数的当前值和状态：
 
 | 决策 | 理由 |
 |------|------|
-| 独立轻量 Preview Renderer | 避免加载完整场景管线开销，预览响应更快；解耦材质编辑与场景状态 |
+| 独立轻量 Preview Renderer | 不加载完整场景管线；材质编辑与场景状态分开 |
 | 异步编译 + 缓存 | 复杂材质编译不阻塞 UI；避免重复编译相同图 |
 | MaterialAttributes 打包类型 | 减少层混合节点连线数量；层间传递一个结构体而非 8 条独立连线 |
 | GUID 引用纹理 | 支持资源重命名/移动；引用完整性可自动验证 |

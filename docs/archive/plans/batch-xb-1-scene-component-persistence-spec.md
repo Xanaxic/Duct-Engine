@@ -9,7 +9,7 @@
 > 事实基线：`codex/editor-ui-preview@b226d3af`
 > 语言：中文
 > 约束：`AGENTS.md`；`docs/engineering/project-coding-overrides.md` OVR-005 / OVR-007 / OVR-009 / OVR-010
-> 相关方向锚：[batch-rf-17-plugin-runtime-render-extensions-spec.md](batch-rf-17-plugin-runtime-render-extensions-spec.md)（实现已推迟；本批次不建 plugin）
+> 相关方向锚：[batch-rf-17-plugin-runtime-render-extensions-spec.md](../../plans/batch-rf-17-plugin-runtime-render-extensions-spec.md)（实现已推迟；本批次不建 plugin）
 >
 > **本批次只收口 scene 组件持久化。** 不做 pane 注册表、不做 `ITransport`、不新建 engine
 > 静态库、不实现 `DeleteEntityCommand`、不发明 Inspector 控件。

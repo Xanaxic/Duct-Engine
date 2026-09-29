@@ -1,6 +1,6 @@
 # AGENTS.md — Duct Engine Workspace AI Entry
 
-本文件是仓库 AI 行为的唯一入口；`CLAUDE.md`、`.cursor/rules/*` 等只做转发。默认用中文，先说结论，按问题复杂度解释。C++20、Windows/Linux；当前实现以 [CODEBASE_REALITY](docs/architecture/CODEBASE_REALITY.md) 和源码为准，计划不证明功能已实现。
+本文件是仓库 AI 行为的唯一入口；`CLAUDE.md`、`.cursor/rules/*` 等只做转发。默认用中文，先说结论，按问题复杂度解释。语言和平台要求是 C++20、Windows/Linux。实现事实以 [CODEBASE_REALITY](docs/architecture/CODEBASE_REALITY.md) 和源码为准，计划不证明功能已实现。
 
 ## Task Authority and Scope
 

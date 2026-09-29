@@ -159,7 +159,7 @@ return ParseIntCVarValue(text, name).AndThen([this](int value) { return Set(valu
 ```
 
 接口参考 [Rust Result](https://doc.rust-lang.org/std/result/enum.Result.html) 的消费与短路语义，
-以及 [tl::expected](https://github.com/TartanLlama/expected) 的 C++ 组合接口。
+以及 [tl::expected](https://github.com/TartanLlama/expected/blob/master/include/tl/expected.hpp) 的 C++ 组合接口。
 当前保留 Duct 的固定 `Error`、Fatal 和消费态合同，自行实现上述小范围能力，未引入第三方依赖或复制其源码。
 
 当前实现未提供以下 API/存储形态：

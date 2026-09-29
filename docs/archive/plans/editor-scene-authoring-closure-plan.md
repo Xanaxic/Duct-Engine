@@ -4,7 +4,7 @@
 > **基线**：`main @ e9e456b54e23b2591e46ccc0b9d244237db498e4`
 > **建议落点**：直接替换 `docs/plans/editor-scene-authoring-closure-plan.md` 的现有内容，不新增第二份并行活跃计划。
 > **状态**：可执行设计；本轮只闭合 Scene 编辑主链，不扩展 UI、不扩大编辑器功能面。
-> **目标架构图**：[`docs/reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg`](../reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg)（目标态，不是当前实现）。
+> **目标架构图**：[`docs/reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg`](../../reference/editor-scene-authoring/duct-scene-editing-main-chain-architecture.svg)（目标态，不是当前实现）。
 
 ---
 

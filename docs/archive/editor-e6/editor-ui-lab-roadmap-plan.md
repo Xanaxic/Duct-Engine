@@ -139,7 +139,7 @@ Graduation target: shared editor feedback primitives and project-entry UI flows.
 - Missing theme, missing icon, missing font, or missing asset diagnostics must be
   visible as explicit errors or lab diagnostics. No silent fallback.
 - Runtime icon assets must follow
-  [docs/engineering/ui-icon-asset-standards.md](../engineering/ui-icon-asset-standards.md)
+  [docs/engineering/ui-icon-asset-standards.md](../../engineering/ui-icon-asset-standards.md)
   before they enter the UI Lab atlas or product editor paths.
 - Product surfaces such as Project Launcher, Content Browser, Console, and Profiler
   should return only after their required primitives are certified in UI Lab.

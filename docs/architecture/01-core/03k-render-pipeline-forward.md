@@ -126,7 +126,7 @@ before Extract, submitted EndFrame before BuildGraph, repeated Extract/Build aft
 call after Shutdown all return `Err`. `EndFrame(submitted=false)` is the abort closure and returns the
 instance to Ready for the next frame.
 
-## 设计决策
+## Forward 组合规则
 
 | 决策 | 理由 |
 |---|---|
@@ -144,8 +144,7 @@ instance to Ready for the next frame.
 | Keep tonemap descriptors runtime-owned and physicalization-aware | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. `PostChain` owns Tonemap prepare/build/retire. Forward refreshes the runtime-owned tonemap bind group with the physical SceneColor handle after each successful physicalization and before FrameGraph execution; bind failure aborts the physicalized frame without a persistent-texture fallback. |
 | No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
 
-Forward 的可写 uniform/descriptor 当前由同一实例复用；绑定的生命周期必须使用
-`cpuSubmitLead = 1`，更高值在绑定时返回 `InvalidData`。生命周期先退休旧提交再允许
+Forward 的可写 uniform/descriptor 由同一实例复用。绑定生命周期的 `cpuSubmitLead` 必须为 `1`，更高值在绑定时返回 `InvalidData`。生命周期先退休旧提交再允许
 下一帧覆盖这些资源。提高并发度需要先改变资源分槽合同。
 正常 EndFrame 清除图绑定和 prepared 数据；直接 pipeline 的帧诊断保留为上一帧事实，
 失败输入失效会清除 prepared/object-mask 诊断，避免报告可用发布。

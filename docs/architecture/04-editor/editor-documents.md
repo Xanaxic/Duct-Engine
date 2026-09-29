@@ -69,7 +69,7 @@ standards:
 白名单，也不复制 `Serializer` 文件格式。`Serializer` 仍只负责 scene 文件的
 load/save；`DeleteEntityCommand` 的 undo/redo 不经过 serializer。
 
-## 设计决策
+## 命令与文档边界
 
 - **命令上下文而非 SceneWorld 直传**：`CommandStack::Execute/Undo/Redo` 接收
   `ICommandContext&` 而非 `SceneWorld&`，使同一命令栈机制可服务于 Scene / Material /

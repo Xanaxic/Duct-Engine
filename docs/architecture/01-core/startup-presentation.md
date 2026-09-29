@@ -145,7 +145,7 @@ Windows `StartupWindow` 额外固定：
     production 仅 `duct_editor_app` 可 PRIVATE 消费，unit tests 可直链；`duct_platform` 不得链接 startup target
     或 `d2d1`/`dwrite`/`windowscodecs`。
 
-## 设计决策
+## 呈现规则
 
 - layout 在 Create 前验证和冻结；运行期不能注册任意 element/callback；
 - 普通文字不复用 filesystem path codec；模块先做 platform-neutral UTF-8 validation，未来 Win32 backend

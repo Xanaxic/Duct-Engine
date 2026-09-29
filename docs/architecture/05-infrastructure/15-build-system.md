@@ -1048,10 +1048,10 @@ Key deviations from pure LLVM style:
 - 100-column limit (LLVM default is 80)
 - Left-aligned pointers (`int* p` not `int *p`)
 
-The formatter version is pinned in `tools/clang-format-version.txt` (`22.1.4`). Hosted CI
-installs that exact PyPI `clang-format` wheel and fails if `clang-format --version` does not
-match. Do not use apt/`PATH` LLVM 18/19/23; those rewrite trailing-return `auto` and other
-constructs differently and will fight the pin.
+The formatter version is pinned in `tools/clang-format-version.txt`. Hosted CI
+installs that PyPI `clang-format` wheel and fails if `clang-format --version` does not
+match the pin. Do not use apt or a `PATH` LLVM package; those rewrite trailing-return `auto`
+and other constructs differently and will fight the pin.
 
 ```bash
 python -m pip install "clang-format==$(tr -d '[:space:]' < tools/clang-format-version.txt)"

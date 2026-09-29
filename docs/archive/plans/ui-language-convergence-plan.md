@@ -6,8 +6,8 @@
 > 事实基线：`codex/editor-ui-preview@cdbd655b`
 > Batch 前缀：`UL`（UI Language）
 > 语言：中文
-> 合同：[`docs/engineering/ui-language-contract.md`](../engineering/ui-language-contract.md)
-> 视觉裁决：[`docs/reference/editor-ui/control-catalog.md`](../reference/editor-ui/control-catalog.md)
+> 合同：[`docs/engineering/ui-language-contract.md`](../../engineering/ui-language-contract.md)
+> 视觉裁决：[`docs/reference/editor-ui/control-catalog.md`](../../reference/editor-ui/control-catalog.md)
 > 行数口径：原始行数（`@(Get-Content).Count`）。不要用 `Measure-Object -Line`。
 >
 > **生产代码禁止出现 `V3` / `Legacy` / `Compat` / `NewXxx`。**
@@ -272,7 +272,7 @@ Row、Split、Overlay、Grid、Wrap、Flex 等其他候选 API 没有当期消�
 交付：
 
 - 本文
-- [`docs/engineering/ui-language-contract.md`](../engineering/ui-language-contract.md)
+- [`docs/engineering/ui-language-contract.md`](../../engineering/ui-language-contract.md)
   （必须含 §2.1 家族 API 形状、§7.1 lookalike 分类、§7.2 家族卡）
 - 用户把合同 Status 改成 `approved` 并填写批准栏
 

@@ -5,7 +5,7 @@
 > Closure evidence: the dockable Diagnostics layout and restore path are implemented in
 > `labs/multi_window_lab/multi_window_lab_render_path.cpp`; the Vulkan/D3D12 manual acceptance and
 > resource-return evidence are recorded in
-> `docs/engineering/editor-startup-multi-window-manual-test-runbook.md` §10.
+> `docs/archive/editor-e6/editor-startup-multi-window-session-log.md` §10.
 
 ## 目标
 

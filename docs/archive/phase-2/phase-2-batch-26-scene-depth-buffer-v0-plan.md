@@ -16,9 +16,9 @@ scene pipeline**, and nothing more. It must not start shadow maps, depth pre-pas
 or stencil.
 
 This is a **correctness** batch, not a visual-feature batch. Today the scene pass has a single color
-attachment and no depth ([rhi_rendering.h:52](../../engine/rendering/rhi/rhi_rendering.h)),
+attachment and no depth ([rhi_rendering.h:52](../../../engine/rendering/rhi/rhi_rendering.h)),
 and the scene pipeline is created with `pDepthStencilState = nullptr`
-([vk_pipeline.cpp:251](../../engine/rendering/vulkan/vk_pipeline.cpp)). With no depth test, any two
+([vk_pipeline.cpp:251](../../../engine/rendering/vulkan/vk_pipeline.cpp)). With no depth test, any two
 overlapping opaque triangles are resolved purely by the order they are drawn. The current preview
 scene is a single triangle, so the visible result will not change in this batch — the value is that
 the RHI render-target contract and the scene pipeline become correct **before** scenes gain

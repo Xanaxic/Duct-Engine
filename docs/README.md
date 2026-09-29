@@ -83,8 +83,16 @@
 - 其余五个目录(`adr/` `engineering/` `plans/` `archive/` `reference/`)不触发 archmap,但移动文件会打断硬编码路径引用,
   迁移时须全仓 grep 重接。
 
-## 未来挂点(暂不实现)
+## 文档检查
 
-本规范当前为文字约束,靠 agent 阅读 + review 遵守。若未来再次出现漂移,可仿 `tools/archmap/` 加一个轻量
-`tools/docscheck`:校验 (a) 顶层只含白名单目录、(b) 文件命名合规、(c) `archive/` 不被活跃文档引用。
-**现在不写脚本**,仅在此预留设计意图。
+本规范仍靠 review 管住目录和命名。正文职责用 [seiso](https://github.com/scarletkc/seiso) 检查，配置在仓库根 [`seiso.toml`](../seiso.toml)。
+
+```powershell
+uv tool install seiso
+seiso check
+seiso check --preview
+```
+
+`seiso check` 只跑稳定规则。`--preview` 是实验规则，会误报，不能当提交门禁。种类按目录映射：架构、标准和工程合同是 reference，ADR 是 adr，活跃计划是 plan，`docs/archive/` 单独成域。`MAP.md` 与 `module-registry.md` 由 archmap 生成，不检查正文。
+
+`CODEBASE_REALITY.md` 和 `IMPLEMENTATION_STATUS.md` 是现状账本，其他页面链接到它们，不另抄一份计数或完成度。

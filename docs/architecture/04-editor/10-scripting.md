@@ -516,7 +516,7 @@ World.Unsubscribe(handle)
 | `World.Query():Limit(n)` | 限制返回数量 |
 | `World.Query():First()` | 返回第一个匹配 Entity |
 | `World.Query():Count()` | 返回匹配数量 |
-| `World.ForEach(...components, callback)` | 高效遍历（比 Query + loop 更快） |
+| `World.ForEach(...components, callback)` | 按组件集合直接回调匹配 Entity |
 
 #### 单例操作
 

@@ -2,7 +2,7 @@
 
 状态：2026-09-09 Codex 已裁定。仅在 193 项批准映射执行完并通过静态等价检查后使用。
 
-唯一目标表：[render-platform-verification.tsv](render-platform-verification.tsv)。表含 **45 个构建目标，其中 41 个目标运行测试，4 个只构建**。它们已在当前 `build/debug-msvc-ninja/build.ninja` 中核实存在；核实不等于已经构建或运行。
+唯一目标表：`render-platform-verification.tsv`（未纳入仓库）。表含 **45 个构建目标，其中 41 个目标运行测试，4 个只构建**。它们已在当前 `build/debug-msvc-ninja/build.ninja` 中核实存在；核实不等于已经构建或运行。
 
 ## 范围与选择依据
 

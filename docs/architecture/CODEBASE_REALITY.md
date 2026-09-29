@@ -1,3 +1,5 @@
+<!-- seiso: allow-file STL001 -- This file is the designated current-facts ledger. Counts and status here are the values other pages link to instead of copying. -->
+
 # Duct Engine — 代码库现状全景（CODEBASE_REALITY）
 
 > 数据口径与日期：本文件全部 LOC 采用 **LF / `wc -l`** 口径（每个 U+000A 计一行，文件末尾无换行的

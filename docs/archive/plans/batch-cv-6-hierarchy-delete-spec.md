@@ -47,7 +47,7 @@
 - ❌ Prefab / override / save-delta / 跨文件 sibling order。
 - ❌ 给 `Name` / `Tag` / `Parent` 补 `DUCT_REFLECT`。
 - ❌ 新 Hierarchy 行按钮、右键菜单、Edit 菜单项、工具栏 Delete 图标（OVR-007：
-  [`control-catalog.md`](../reference/editor-ui/control-catalog.md) 没有 Scene Delete 控件；
+  [`control-catalog.md`](../../reference/editor-ui/control-catalog.md) 没有 Scene Delete 控件；
   当前 chrome 的 `File   Edit   ...` 是画出来的字，不是可点菜单）。
 - ❌ 确认对话框、软删除、回收站。
 - ❌ 一次命令删除多个不相交根（产品 Hierarchy 仍是 `SelectSingle`）。

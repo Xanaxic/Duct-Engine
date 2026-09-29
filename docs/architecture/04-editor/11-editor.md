@@ -196,8 +196,8 @@ pane-local surface -> finalized intent commit`。
 ## 验证
 
 - `tools/check_ui_architecture_boundaries.py` 锁定 editor widgets、surfaces、framework、panels 和 tools
-  的 native UI 边界；当前 Preview graduation 路径报告 0 项违规，`editor-app` 不再直接 include、
-  调用或链接 native Dear ImGui 绘制 API，历史 preview exact-file allowlist 已删除。
+  的 native UI 边界。`editor-app` 不得直接 include、调用或链接 native Dear ImGui 绘制 API。
+  历史 preview exact-file allowlist 已删除。
 - backend/DGUI native tests 位于显式 allowlist；其余高层测试只验证纯模型、intent、document
   和 workflow contract。
 - `unit/ui_theme`、DGUI/widget/surface contract tests 锁定主题语义、几何和交互；dev fixture 只用于

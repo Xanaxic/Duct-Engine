@@ -46,7 +46,7 @@ standards:
 
 ## 模块划分
 
-### 当前 v0 实现边界（2026-06-29）
+### PostChain
 
 `duct_postprocess` 当前落地了 texture-backed tonemap pass，并由内部 `PostChain` 拥有
 prepare/build/retire：
@@ -358,7 +358,7 @@ Motion Blur 在 TAA 之前执行（在 MotionBlurredColor 上做 TAA 累积）�
 | **正常方向依赖** | 强（正确遮蔽不朝向法线的方向）| 中 | 弱 |
 | **时域稳定性** | 空间滤波即可 | 有时域闪烁 | 内置时域累积 |
 
-#### 为什么选择 GTAO
+#### GTAO 可见性积分
 
 GTAO 的核心优点是它解算了一个简化的渲染方程——将可见性函数（visibility）在半球上积分，同时考虑距离衰减和余弦项（Lambert's cosine law）。这使得 GTAO 的结果与离线路径追踪的 AO Pass 高度一致（PSNR > 35dB 通常）。
 
@@ -1284,7 +1284,7 @@ VkImageMemoryBarrier:
   newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
 ```
 
-最终所有 barrier 由 FrameGraph 自动推导，后处理 Pass 只需声明输入/输出、access stage/queue intent 和 output policy，不需要手动管理 barrier。当前 v0 仍受 `03a-rendering-rhi.md` 中 FrameGraph builder-only/顺序执行边界约束：tonemap 已通过 FrameGraph 声明 HDR read 与 LDR/write attachment，但自动 barrier、aliasing、pass culling 仍属于后续 RF-09 能力。
+最终所有 barrier 由 FrameGraph 自动推导，后处理 Pass 只需声明输入/输出、access stage/queue intent 和 output policy，不需要手动管理 barrier。自动 barrier、aliasing、pass culling 的完成度见 [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。post pass 不拥有该策略。tonemap 通过 FrameGraph 声明 HDR read 与 LDR/write attachment。
 
 ---
 
@@ -1461,7 +1461,7 @@ GPUProfilerOverlay:
 | Checkerboard 作为低端备选 | Steam Deck / 集成 GPU 无法运行 DLSS/FSR2，Checkerboard 是唯一上采样方案 |
 | Post-Process Volume 优先级+混合 | Box/Sphere 形状 + BlendRadius + 优先级，灵活的关卡布局 |
 | 动态质量缩放 | 保证帧率稳定性；先降最大开销的 Pass；滞后恢复避免质量振荡 |
-| FrameGraph 内存别名化 | 目标能力：由 FrameGraph 自动分析资源生命周期节省 30-50% GPU 内存；当前 v0 未完成，post pass 不拥有该策略 |
+| FrameGraph 内存别名化 | FrameGraph 的目标能力；post pass 不拥有 aliasing 策略 |
 | 调试视图集成到 CVar | 运行时切换，编辑器/游戏内可随时诊断；分割屏比较直观 |
 | Halton 8帧周期（非 16 帧） | 8 帧循环足以填满 sub-pixel 采样，16 帧的改善人眼难以察觉但 history buffer 占用翻倍 |
 
