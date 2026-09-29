@@ -966,10 +966,9 @@ struct ProductSurface::Impl {
             assetSnapshot = assets.Snapshot();
             assetCatalog.reset();
             if (assetSnapshot) {
-                DUCT_TRY_ASSIGN(auto catalog,
-                                AssetBrowserCatalog::FromCatalog(
-                                    assetSnapshot->catalog, assetSnapshot->reloadRequired,
-                                    assetSnapshot->projectId, assetSnapshot->sessionEpoch));
+                DUCT_TRY_ASSIGN(auto catalog, AssetBrowserCatalog::FromCatalog(
+                                                  assetSnapshot->catalog, assetSnapshot->projectId,
+                                                  assetSnapshot->sessionEpoch));
                 assetCatalog.emplace(std::move(catalog));
                 ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
             }

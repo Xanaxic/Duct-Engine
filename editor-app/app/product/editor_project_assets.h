@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor-app/app/product/editor_placement_resource_lease.h"
+#include "editor-app/app/product/editor_resource_lease.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/jobs/job_system.h"
@@ -41,9 +41,9 @@ namespace duct::editor {
 
 struct MeshPlacementAssets {
     core::AssetId meshId;
-    core::AssetId materialId;
+    std::vector<core::AssetId> materialIds;
     std::string name;
-    PlacementResourceLease lease;
+    ResourceLease lease;
 };
 
 struct ProjectAssetSnapshot {
@@ -51,7 +51,7 @@ struct ProjectAssetSnapshot {
     std::uint64_t sessionEpoch = 0;
     std::uint64_t revision = 0;
     asset_database::Catalog catalog{};
-    std::vector<core::AssetId> reloadRequired;
+    std::vector<core::AssetId> reboundAssets;
 };
 
 struct FolderTrashPreviewEntry {

@@ -15,7 +15,7 @@ TEST(MeshRendererComponent, MeshRendererDefault) {
     duct::scene::MeshRenderer renderer;
 
     ASSERT_TRUE(renderer.meshRef.IsNull());
-    ASSERT_TRUE(renderer.materialRef.IsNull());
+    ASSERT_TRUE(renderer.materials.empty());
     ASSERT_TRUE(renderer.visible == true);
 }
 
@@ -29,25 +29,25 @@ TEST(MeshRendererComponent, MeshRendererRefAssignment) {
     matRef.assetId = duct::core::AssetId{7, 3};
 
     renderer.meshRef = meshRef;
-    renderer.materialRef = matRef;
+    renderer.materials = {matRef};
 
     ASSERT_TRUE(!renderer.meshRef.IsNull());
     ASSERT_TRUE(renderer.meshRef.assetId.hi == 42);
     ASSERT_TRUE(renderer.meshRef.assetId.lo == 1);
-    ASSERT_TRUE(!renderer.materialRef.IsNull());
-    ASSERT_TRUE(renderer.materialRef.assetId.hi == 7);
-    ASSERT_TRUE(renderer.materialRef.assetId.lo == 3);
+    ASSERT_EQ(renderer.materials.size(), 1U);
+    ASSERT_TRUE(renderer.materials[0].assetId.hi == 7);
+    ASSERT_TRUE(renderer.materials[0].assetId.lo == 3);
 }
 
 TEST(MeshRendererComponent, MeshRendererRefTypeSafety) {
     using MeshRef = duct::resource::Ref<duct::resource::MeshResource>;
-    using MaterialRef = duct::resource::Ref<duct::resource::MaterialResource>;
+    using MaterialAsset = duct::resource::Ref<duct::resource::MaterialResource>;
 
-    static_assert(!std::is_assignable_v<MaterialRef&, MeshRef>);
-    static_assert(!std::is_assignable_v<MeshRef&, MaterialRef>);
+    static_assert(!std::is_assignable_v<MaterialAsset&, MeshRef>);
+    static_assert(!std::is_assignable_v<MeshRef&, MaterialAsset>);
 
     MeshRef meshRef = MeshRef::Null();
-    MaterialRef matRef = MaterialRef::Null();
+    MaterialAsset matRef = MaterialAsset::Null();
 
     ASSERT_TRUE(meshRef.IsNull());
     ASSERT_TRUE(matRef.IsNull());

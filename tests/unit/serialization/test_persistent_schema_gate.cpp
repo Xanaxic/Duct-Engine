@@ -305,6 +305,22 @@ TEST(PersistentSchemaGate, MeshRendererResourceRefsValidateAsAssetIdOnly) {
     EXPECT_TRUE(meshRef->access.kind == duct::core::PropertyAccessKind::Callback);
 }
 
+TEST(PersistentSchemaGate, MeshRendererSchemaVersionIsTwo) {
+    duct::core::TypeRegistry typeRegistry;
+    duct::serial::ReflectionRegistry reflection(typeRegistry);
+    ASSERT_TRUE(duct::scene::MeshRenderer::RegisterReflection(reflection).IsOk());
+    auto typeResult = typeRegistry.GetComponentType(duct::scene::MeshRenderer::StaticTypeHash());
+    ASSERT_TRUE(typeResult.IsOk());
+    const auto& desc = typeResult.Unwrap().get();
+    EXPECT_EQ(desc.schemaVersion, 2U);
+    const auto materials = std::find_if(
+        desc.properties.begin(), desc.properties.end(),
+        [](const duct::core::PropertyInfo& property) { return property.name == "materials"; });
+    ASSERT_NE(materials, desc.properties.end());
+    EXPECT_EQ(materials->type, duct::core::PropertyType::Array);
+    EXPECT_EQ(materials->elementType, duct::core::PropertyType::AssetId);
+}
+
 TEST(PersistentSchemaGate, StoredTypeNameMismatchStillRejected) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry reflection(typeRegistry);
@@ -352,6 +368,72 @@ TEST(PersistentSchemaGate, UnsupportedPersistentSchemaReturnsErr) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
     EXPECT_TRUE(std::string(result.GetError().Message()).find("no binary serialization codec") !=
                 std::string::npos);
+}
+
+TEST(SerializationSchema, SerializedCodecWidthMatchesWireLayout) {
+    using duct::core::PropertyType;
+    const std::pair<PropertyType, std::size_t> expected[] = {
+        {PropertyType::Unknown, 0},
+        {PropertyType::Bool, 1},
+        {PropertyType::Int8, 1},
+        {PropertyType::Int16, 2},
+        {PropertyType::Int32, 4},
+        {PropertyType::Int64, 8},
+        {PropertyType::Uint8, 1},
+        {PropertyType::Uint16, 2},
+        {PropertyType::Uint32, 4},
+        {PropertyType::Uint64, 8},
+        {PropertyType::Float32, 4},
+        {PropertyType::Float64, 8},
+        {PropertyType::String, 0},
+        {PropertyType::Float2, sizeof(float) * 2U},
+        {PropertyType::Float3, sizeof(float) * 3U},
+        {PropertyType::Float4, sizeof(float) * 4U},
+        {PropertyType::Double2, 0},
+        {PropertyType::Double3, 0},
+        {PropertyType::Double4, 0},
+        {PropertyType::Quat, sizeof(float) * 4U},
+        {PropertyType::EntityHandle, 8},
+        {PropertyType::ResourceHandle, 0},
+        {PropertyType::AssetId, sizeof(duct::core::AssetId)},
+        {PropertyType::SceneEntityId, sizeof(duct::core::SceneEntityId)},
+        {PropertyType::Enum, 0},
+        {PropertyType::Array, 0},
+    };
+    for (const auto& [type, width] : expected) {
+        EXPECT_EQ(duct::serial::SerializedCodecWidth(type), width);
+    }
+}
+
+TEST(PersistentSchemaGate, ArrayRejectsUnsupportedElementType) {
+    auto getter = [](const void*, void*) -> duct::Result<void> { return duct::Result<void>::Ok(); };
+    auto setter = [](void*, const void*) -> duct::Result<void> { return duct::Result<void>::Ok(); };
+    duct::core::ComponentTypeDesc desc;
+    desc.typeHash = duct::core::StableTypeHash("duct::test::UnsupportedArrayElement");
+    desc.typeName = "duct::test::UnsupportedArrayElement";
+    desc.hasStableTypeName = true;
+    desc.size = sizeof(std::vector<duct::core::AssetId>);
+    desc.alignment = alignof(std::vector<duct::core::AssetId>);
+    desc.properties.push_back({
+        .name = "values",
+        .offset = 0,
+        .size = sizeof(std::vector<duct::core::AssetId>),
+        .type = duct::core::PropertyType::Array,
+        .elementType = duct::core::PropertyType::Float32,
+        .hints = duct::core::PropertyHints::None,
+        .version = 1,
+        .access =
+            duct::core::PropertyAccessor{
+                .kind = duct::core::PropertyAccessKind::Callback,
+                .getter = +getter,
+                .setter = +setter,
+            },
+    });
+
+    const auto result = duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(std::string(result.GetError().Message()).find("is not supported"), std::string::npos);
 }
 
 TEST(PersistentSchemaGate, EnumPropertyRequiresRegisteredEnumMetadata) {

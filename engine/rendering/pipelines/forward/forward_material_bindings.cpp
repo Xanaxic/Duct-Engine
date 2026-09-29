@@ -12,7 +12,7 @@
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
-#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"

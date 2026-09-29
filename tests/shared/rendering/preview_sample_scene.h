@@ -84,7 +84,8 @@ inline auto BootstrapPreviewSampleScene(ecs::World& world, scene::World& sceneWo
         math::float3{0.0F, 0.0F, 0.0F};
     auto& meshRenderer = world.AddComponent<scene::MeshRenderer>(meshEntity).Unwrap().get();
     meshRenderer.meshRef.assetId = scene_renderer::kPreviewMeshAssetId;
-    meshRenderer.materialRef.assetId = scene_renderer::kPreviewMaterialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = scene_renderer::kPreviewMaterialAssetId;
     meshRenderer.visible = true;
 
     auto cameraEntityResult = sceneWorld.CreateEntity();

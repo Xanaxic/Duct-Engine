@@ -39,7 +39,6 @@ struct RenderSceneCandidate {
     duct::math::AABB worldBounds{};
     bool hasWorldBounds = false;
     duct::resource::Ref<duct::resource::MeshResource> meshRef{};
-    duct::resource::Ref<duct::resource::MaterialResource> materialRef{};
     bool authoringVisible = true;
 };
 

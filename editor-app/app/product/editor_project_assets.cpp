@@ -801,23 +801,22 @@ auto ProjectAssets::AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void>
         }
         if (!ready)
             continue;
-        auto mounted = resource::MountAssetManifest(manifest, *registry_, {virtualRoot_, true});
+        auto mounted =
+            resource::MountAssetManifest(manifest, *registry_, {virtualRoot_, true, true});
         if (mounted.IsErr()) {
-            const bool bound = std::ranges::any_of(records, [&](const auto* record) {
-                return registry_->IsRegistered(*record->assetId);
-            });
             for (auto* record : records) {
                 record->diagnostic =
-                    (bound ? "ReloadRequired: " : "Runtime registration failed: ") +
-                    std::string(mounted.GetError().Message());
-                if (bound)
-                    snapshot.reloadRequired.push_back(*record->assetId);
+                    "Runtime registration failed: " + std::string(mounted.GetError().Message());
             }
             continue;
         }
-        for (const auto& asset : mounted.Unwrap().assets)
-            if (asset.newlyRegistered)
+        for (const auto& asset : mounted.Unwrap().assets) {
+            if (asset.action == resource::ManifestMountAction::Registered) {
                 registeredAssets_.push_back(asset.assetId);
+            } else if (asset.action == resource::ManifestMountAction::Rebound) {
+                snapshot.reboundAssets.push_back(asset.assetId);
+            }
+        }
     }
     return Result<void>::Ok();
 }

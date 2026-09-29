@@ -6,9 +6,9 @@
 #include "engine/core/math/intersections.h"
 #include "engine/core/math/picking.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
-#include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -70,38 +70,23 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
         return std::nullopt;
     }
 
-    auto typeHash = assets.GetRegisteredTypeHash(meshRenderer.meshRef.assetId);
-    if (typeHash.IsErr()) {
-        RecordUnresolved(unresolvedMesh, std::move(typeHash).TakeError().WithContext(
+    const auto recordMissingOrError = [&](Error error) {
+        if (scene_renderer::IsOptionalResourceMissing(error.Code())) {
+            return;
+        }
+        RecordUnresolved(unresolvedMesh, std::move(error).WithContext(
                                              "Viewport pick skipped an unresolved mesh asset"));
-        return std::nullopt;
-    }
-    if (typeHash.Unwrap() != resource::Traits<resource::MeshResource>::GetTypeHash()) {
-        RecordUnresolved(unresolvedMesh,
-                         Error(ErrorCode::ResourceTypeMismatch,
-                               "Viewport pick skipped a mesh renderer whose asset is not a mesh",
-                               ErrorSubsystem::Editor));
+    };
+
+    auto handle = scene_renderer::FindLoadedResourceRef(meshRenderer.meshRef, assets, resources);
+    if (handle.IsErr()) {
+        recordMissingOrError(std::move(handle).TakeError());
         return std::nullopt;
     }
 
-    auto path = assets.GetPath(meshRenderer.meshRef.assetId);
-    if (path.IsErr()) {
-        RecordUnresolved(unresolvedMesh, std::move(path).TakeError().WithContext(
-                                             "Viewport pick skipped an unresolved mesh asset"));
-        return std::nullopt;
-    }
-
-    auto found = resources.FindLoaded<resource::MeshResource>(path.Unwrap());
-    if (found.IsErr()) {
-        RecordUnresolved(unresolvedMesh, std::move(found).TakeError().WithContext(
-                                             "Viewport pick skipped an unresolved mesh asset"));
-        return std::nullopt;
-    }
-
-    auto mesh = resources.Get<resource::MeshResource>(found.Unwrap());
+    auto mesh = resources.Get<resource::MeshResource>(handle.Unwrap());
     if (mesh.IsErr()) {
-        RecordUnresolved(unresolvedMesh, std::move(mesh).TakeError().WithContext(
-                                             "Viewport pick skipped an unresolved mesh asset"));
+        recordMissingOrError(std::move(mesh).TakeError());
         return std::nullopt;
     }
     return std::cref(mesh.Unwrap().get());

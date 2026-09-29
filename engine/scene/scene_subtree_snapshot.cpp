@@ -50,7 +50,7 @@ class SceneSnapshotOperations final {
 
     struct MeshRendererSnapshot {
         duct::core::AssetId meshAssetId{};
-        duct::core::AssetId materialAssetId{};
+        std::vector<duct::core::AssetId> materialAssetIds;
         bool visible = true;
     };
 
@@ -220,19 +220,27 @@ auto SceneSnapshotOperations::RegisterMeshRendererSnapshotCodec(
     return codecs.Register<MeshRenderer, MeshRendererSnapshot>(
         "duct::scene::MeshRenderer",
         [](const MeshRenderer& value) -> duct::Result<MeshRendererSnapshot> {
-            return duct::Result<MeshRendererSnapshot>::Ok(MeshRendererSnapshot{
-                .meshAssetId = value.meshRef.assetId,
-                .materialAssetId = value.materialRef.assetId,
-                .visible = value.visible,
-            });
+            MeshRendererSnapshot snapshot;
+            snapshot.meshAssetId = value.meshRef.assetId;
+            snapshot.visible = value.visible;
+            snapshot.materialAssetIds.reserve(value.materials.size());
+            for (const auto& material : value.materials) {
+                snapshot.materialAssetIds.push_back(material.assetId);
+            }
+            return duct::Result<MeshRendererSnapshot>::Ok(std::move(snapshot));
         },
         [](duct::ecs::World& world, Entity entity,
            const MeshRendererSnapshot& snapshot) -> duct::Result<void> {
             MeshRenderer value{};
             value.meshRef.assetId = snapshot.meshAssetId;
-            value.materialRef.assetId = snapshot.materialAssetId;
             value.meshRef.InvalidateCache();
-            value.materialRef.InvalidateCache();
+            value.materials.reserve(snapshot.materialAssetIds.size());
+            for (const auto& materialAssetId : snapshot.materialAssetIds) {
+                duct::resource::Ref<duct::resource::MaterialResource> material;
+                material.assetId = materialAssetId;
+                material.InvalidateCache();
+                value.materials.push_back(material);
+            }
             value.visible = snapshot.visible;
 
             if (auto* existing = world.TryGetComponent<MeshRenderer>(entity); existing != nullptr) {

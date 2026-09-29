@@ -64,6 +64,9 @@ class TransformPreviewMutation final : public editor_framework::IPreviewMutation
     case InteractionCancelReason::DocumentChanging:
         return "SceneInteractionSession cancelled the interaction because the document is "
                "changing";
+    case InteractionCancelReason::DocumentSaving:
+        return "SceneInteractionSession cancelled the interaction because the document is "
+               "saving";
     case InteractionCancelReason::ModalOpening:
         return "SceneInteractionSession cancelled the interaction because a modal is opening";
     case InteractionCancelReason::FrameAborted:

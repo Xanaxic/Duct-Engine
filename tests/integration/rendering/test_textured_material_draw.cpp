@@ -210,13 +210,13 @@ void QueueTransformDirty(duct::ecs::World& world, duct::ecs::EntityHandle entity
     }
 }
 
-// ── Test T4: Null materialRef is a hard renderer error ──────────────
+// ── Test T4: A mesh renderer with no materials is a hard renderer error ──────────────
 
-void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
-                                     duct::gpu_runtime::Runtime& gpuRuntime,
-                                     duct::resource::Registry& registry,
-                                     duct::resource::AssetRegistry& assetRegistry) {
-    std::printf("[TEST] T4: NullMaterialRefReturnsError\n");
+void TestEmptyMaterialsReturnsError(duct::rhi::Device& device,
+                                    duct::gpu_runtime::Runtime& gpuRuntime,
+                                    duct::resource::Registry& registry,
+                                    duct::resource::AssetRegistry& assetRegistry) {
+    std::printf("[TEST] T4: EmptyMaterialsReturnsError\n");
 
     // Create a mesh.
     std::vector<duct::resource::StaticMeshVertex> verts = {
@@ -255,7 +255,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
-    // materialRef left null — product renderer must surface this as a hard error.
+    // materials left empty — product renderer must surface this as a hard error.
     mr.visible = true;
     auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
     EXPECT_TRUE(meshRendererResult.IsOk());
@@ -303,7 +303,7 @@ void TestNullMaterialRefReturnsError(duct::rhi::Device& device,
     const auto& renderItems = renderer.GetRenderItemBatch().GetItems();
     EXPECT_TRUE(renderItems.empty());
 
-    std::printf("[PASS] T4: NullMaterialRefReturnsError\n");
+    std::printf("[PASS] T4: EmptyMaterialsReturnsError\n");
 }
 
 // ── Test T5: Registered material + albedo texture reaches material cache ───
@@ -385,7 +385,8 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
 
     duct::scene::MeshRenderer mr;
     mr.meshRef.assetId = meshAssetId;
-    mr.materialRef.assetId = materialAssetId;
+    mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    mr.materials.back().assetId = materialAssetId;
     mr.visible = true;
     auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
     EXPECT_TRUE(meshRendererResult.IsOk());
@@ -507,7 +508,8 @@ void TestMultiMaterialDraw(duct::rhi::Device& device, duct::gpu_runtime::Runtime
 
         duct::scene::MeshRenderer mr;
         mr.meshRef.assetId = meshAssetId;
-        mr.materialRef.assetId = materialAssetId;
+        mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        mr.materials.back().assetId = materialAssetId;
         mr.visible = true;
         auto meshRendererResult = world.AddComponent<duct::scene::MeshRenderer>(entity, mr);
         EXPECT_TRUE(meshRendererResult.IsOk());
@@ -665,7 +667,7 @@ auto RunTexturedMaterialDrawIntegration() -> duct::tests::rendering::GpuTestOutc
     duct::resource::Registry registry(vfs);
 
     // ── Run Test ────────────────────────────────────────────────────
-    TestNullMaterialRefReturnsError(*device, gpuRuntime, registry, assetRegistry);
+    TestEmptyMaterialsReturnsError(*device, gpuRuntime, registry, assetRegistry);
     TestAlbedoTextureInMaterialCache(*device, gpuRuntime, registry, assetRegistry);
     TestMultiMaterialDraw(*device, gpuRuntime, registry, assetRegistry);
 

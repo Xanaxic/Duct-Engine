@@ -48,6 +48,7 @@ enum class InteractionCancelReason : std::uint8_t {
     SelectionChanging,
     ToolChanging,
     DocumentChanging,
+    DocumentSaving,
     ModalOpening,
     FrameAborted,
     OwnerNotObserved,

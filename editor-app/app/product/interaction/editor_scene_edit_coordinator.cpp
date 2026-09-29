@@ -248,8 +248,10 @@ auto SceneEditCoordinator::RequestTool(ToolId tool) -> Result<void> {
 }
 
 auto SceneEditCoordinator::PlaceBox(const BoxPlacementRequest& request) -> Result<void> {
-    return PlaceMesh({request.worldPosition, scene_renderer::kEditorBoxMeshAssetId,
-                      scene_renderer::kEditorBoxMaterialAssetId, "Box"});
+    return PlaceMesh({request.worldPosition,
+                      scene_renderer::kEditorBoxMeshAssetId,
+                      {scene_renderer::kEditorBoxMaterialAssetId},
+                      "Box"});
 }
 
 auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Result<void> {
@@ -280,7 +282,7 @@ auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Res
                                       .name = request.name,
                                       .transform = transform,
                                       .meshAssetId = request.meshId,
-                                      .materialAssetId = request.materialId,
+                                      .materialAssetIds = request.materialIds,
                                   }));
     const auto entityId = command->EntityId();
     DUCT_TRY(activeDocument_->CommandStack().Execute(std::move(command),

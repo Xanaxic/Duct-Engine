@@ -437,7 +437,8 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
     ASSERT_TRUE(addResult.IsOk());
     auto& mr = addResult.Unwrap().get();
     mr.meshRef.assetId = core::AssetId{100, 200};
-    mr.materialRef.assetId = core::AssetId{300, 400};
+    mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    mr.materials.back().assetId = core::AssetId{300, 400};
     mr.visible = false;
 
     auto saveResult = serializer.Save(sceneWorld);
@@ -453,7 +454,8 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
         [&](ecs::EntityHandle, const scene::MeshRenderer& loaded) {
             ++found;
             ASSERT_TRUE((loaded.meshRef.assetId == core::AssetId{100, 200}));
-            ASSERT_TRUE((loaded.materialRef.assetId == core::AssetId{300, 400}));
+            ASSERT_EQ(loaded.materials.size(), 1U);
+            ASSERT_TRUE((loaded.materials[0].assetId == core::AssetId{300, 400}));
             ASSERT_TRUE(loaded.visible == false);
             ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
         });

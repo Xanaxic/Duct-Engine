@@ -1,7 +1,6 @@
 #include "scene_renderer.h"
 
-#include "loaded_mesh_resolver.h"
-#include "loaded_resource_policy.h"
+#include "loaded_resource_resolver.h"
 
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
@@ -15,6 +14,7 @@
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -57,7 +57,7 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
 
     auto requireLoadedTexture =
         [&](const duct::resource::Ref<duct::resource::TextureResource>& textureRef,
-            const char* role) -> bool {
+            duct::resource::MaterialTextureSlot slot) -> bool {
         if (textureRef.IsNull()) {
             return true;
         }
@@ -67,8 +67,9 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
         if (texResolve.IsErr()) {
             ++metrics_.hardResourceErrorCount;
             auto error = texResolve.GetError();
-            extractError = duct::Result<void>::Err(
-                std::move(error).WithContext(std::string(role) + " texture resolve failed"));
+            extractError = duct::Result<void>::Err(std::move(error).WithContext(
+                std::string(duct::resource::MaterialTextureSlotName(slot)) +
+                " texture resolve failed"));
             return false;
         }
 
@@ -77,194 +78,207 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
         if (texGetResult.IsErr()) {
             ++metrics_.hardResourceErrorCount;
             auto error = texGetResult.GetError();
-            extractError = duct::Result<void>::Err(
-                std::move(error).WithContext(std::string(role) + " texture lookup failed"));
+            extractError = duct::Result<void>::Err(std::move(error).WithContext(
+                std::string(duct::resource::MaterialTextureSlotName(slot)) +
+                " texture lookup failed"));
             return false;
         }
         return true;
     };
 
-    world_->ForEachEntityWith<duct::scene::MeshRenderer, duct::scene::LocalToWorld>(
-        [&](duct::ecs::EntityHandle entity, const duct::scene::MeshRenderer& meshRenderer,
-            const duct::scene::LocalToWorld& ltw) {
-            if (extractError.IsErr())
+    world_->ForEachEntityWith<duct::scene::MeshRenderer,
+                              duct::scene::LocalToWorld>([&](duct::ecs::EntityHandle entity,
+                                                             const duct::scene::MeshRenderer&
+                                                                 meshRenderer,
+                                                             const duct::scene::LocalToWorld& ltw) {
+        if (extractError.IsErr())
+            return;
+
+        ++metrics_.matchedEntityCount;
+        ++renderItemBatch_.GetDiagnostics().matchedEntityCount;
+
+        const auto* sceneId = world_->TryGetComponent<duct::scene::SceneId>(entity);
+        const duct::core::SceneEntityId sourceSceneEntity =
+            sceneId != nullptr ? sceneId->value : duct::core::SceneEntityId{};
+
+        auto addVisibility = [&](VisibilityClassification classification, VisibilityReason reason) {
+            renderItemBatch_.GetVisibilitySet().Add(VisibilityEntry{
+                .sourceSceneEntity = sourceSceneEntity,
+                .sourceRuntimeEntity = entity,
+                .classification = classification,
+                .reason = reason,
+                .cullingGeneration = currentCullingGen,
+            });
+        };
+
+        if (!meshRenderer.visible) {
+            ++metrics_.hiddenEntityCount;
+            addVisibility(VisibilityClassification::HiddenByAuthoring,
+                          VisibilityReason::HiddenByAuthoring);
+            return;
+        }
+
+        if (culling.IsCulled(entity)) {
+            ++metrics_.culledEntityCount;
+            addVisibility(VisibilityClassification::Culled, VisibilityReason::CulledByFrustum);
+            return;
+        }
+        ++metrics_.visibleEntityCount;
+        const VisibilityReason visibilityReason = VisibilityReason::Visible;
+
+        if (meshRenderer.meshRef.IsNull()) {
+            ++metrics_.skippedNullMeshCount;
+            addVisibility(VisibilityClassification::SkippedNullResource,
+                          VisibilityReason::NullMeshReference);
+            return;
+        }
+
+        auto meshResolve = FindLoadedResourceRef<duct::resource::MeshResource>(
+            meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
+        if (meshResolve.IsErr()) {
+            if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
+                DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
+                              std::string(meshResolve.GetError().Message()).c_str());
+                ++metrics_.skippedMissingMeshCount;
+                ++metrics_.skippedMissingResourceCount;
+                ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
+                addVisibility(VisibilityClassification::SkippedMissingResource,
+                              VisibilityReason::MissingMeshResource);
                 return;
+            }
 
-            ++metrics_.matchedEntityCount;
-            ++renderItemBatch_.GetDiagnostics().matchedEntityCount;
+            ++metrics_.hardResourceErrorCount;
+            extractError = duct::Result<void>::Err(std::move(meshResolve).TakeError());
+            return;
+        }
+        auto meshHandle = std::move(meshResolve).Unwrap();
 
-            const auto* sceneId = world_->TryGetComponent<duct::scene::SceneId>(entity);
-            const duct::core::SceneEntityId sourceSceneEntity =
-                sceneId != nullptr ? sceneId->value : duct::core::SceneEntityId{};
-
-            auto addVisibility = [&](VisibilityClassification classification,
-                                     VisibilityReason reason) {
-                renderItemBatch_.GetVisibilitySet().Add(VisibilityEntry{
-                    .sourceSceneEntity = sourceSceneEntity,
-                    .sourceRuntimeEntity = entity,
-                    .classification = classification,
-                    .reason = reason,
-                    .cullingGeneration = currentCullingGen,
-                });
-            };
-
-            if (!meshRenderer.visible) {
-                ++metrics_.hiddenEntityCount;
-                addVisibility(VisibilityClassification::HiddenByAuthoring,
-                              VisibilityReason::HiddenByAuthoring);
+        auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
+        if (meshGetResult.IsErr()) {
+            if (IsOptionalResourceMissing(meshGetResult.GetError().Code())) {
+                DUCT_LOG_WARN(kLogCategory, "Mesh not loaded, skipping: %s",
+                              std::string(meshGetResult.GetError().Message()).c_str());
+                ++metrics_.skippedMissingMeshCount;
+                ++metrics_.skippedMissingResourceCount;
+                ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
+                addVisibility(VisibilityClassification::SkippedMissingResource,
+                              VisibilityReason::MissingMeshResource);
                 return;
             }
 
-            if (culling.IsCulled(entity)) {
-                ++metrics_.culledEntityCount;
-                addVisibility(VisibilityClassification::Culled, VisibilityReason::CulledByFrustum);
-                return;
-            }
-            ++metrics_.visibleEntityCount;
-            const VisibilityReason visibilityReason = VisibilityReason::Visible;
+            ++metrics_.hardResourceErrorCount;
+            extractError = duct::Result<void>::Err(std::move(meshGetResult).TakeError());
+            return;
+        }
+        auto& mesh = meshGetResult.Unwrap().get();
 
-            if (meshRenderer.meshRef.IsNull()) {
-                ++metrics_.skippedNullMeshCount;
-                addVisibility(VisibilityClassification::SkippedNullResource,
-                              VisibilityReason::NullMeshReference);
-                return;
-            }
+        if (meshRenderer.materials.empty()) {
+            ++metrics_.hardResourceErrorCount;
+            extractError = duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "MeshRenderer has no materials; renderer requires one material per submesh slot",
+                duct::ErrorSubsystem::Rendering);
+            addVisibility(VisibilityClassification::SkippedInvalidResource,
+                          VisibilityReason::InvalidResource);
+            return;
+        }
 
-            auto meshResolve = FindLoadedMeshResource<duct::resource::MeshResource>(
-                meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
-            if (meshResolve.IsErr()) {
-                if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
-                    DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
-                                  std::string(meshResolve.GetError().Message()).c_str());
-                    ++metrics_.skippedMissingMeshCount;
-                    ++metrics_.skippedMissingResourceCount;
-                    ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
-                    addVisibility(VisibilityClassification::SkippedMissingResource,
-                                  VisibilityReason::MissingMeshResource);
-                    return;
-                }
-
-                ++metrics_.hardResourceErrorCount;
-                extractError = duct::Result<void>::Err(std::move(meshResolve).TakeError());
-                return;
-            }
-            auto meshHandle = std::move(meshResolve).Unwrap();
-
-            auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
-            if (meshGetResult.IsErr()) {
-                if (IsOptionalResourceMissing(meshGetResult.GetError().Code())) {
-                    DUCT_LOG_WARN(kLogCategory, "Mesh not loaded, skipping: %s",
-                                  std::string(meshGetResult.GetError().Message()).c_str());
-                    ++metrics_.skippedMissingMeshCount;
-                    ++metrics_.skippedMissingResourceCount;
-                    ++renderItemBatch_.GetDiagnostics().skippedMissingResourceCount;
-                    addVisibility(VisibilityClassification::SkippedMissingResource,
-                                  VisibilityReason::MissingMeshResource);
-                    return;
-                }
-
-                ++metrics_.hardResourceErrorCount;
-                extractError = duct::Result<void>::Err(std::move(meshGetResult).TakeError());
-                return;
-            }
-            auto& mesh = meshGetResult.Unwrap().get();
-
+        struct ResolvedMaterialSlot {
             const duct::resource::MaterialResource* material = nullptr;
-            duct::resource::Handle<duct::resource::MaterialResource> materialHandle{};
+            duct::resource::Handle<duct::resource::MaterialResource> handle{};
+            RenderQueue queue = RenderQueue::Opaque;
+        };
+        auto failSlot = [&](duct::Error error) -> std::optional<ResolvedMaterialSlot> {
+            ++metrics_.hardResourceErrorCount;
+            extractError = duct::Result<void>::Err(std::move(error));
+            addVisibility(VisibilityClassification::SkippedInvalidResource,
+                          VisibilityReason::InvalidResource);
+            return std::nullopt;
+        };
+        auto resolveSlot = [&](std::uint32_t slot) -> std::optional<ResolvedMaterialSlot> {
+            if (slot >= meshRenderer.materials.size() || meshRenderer.materials[slot].IsNull()) {
+                return failSlot(
+                    duct::Error(duct::ErrorCode::InvalidData,
+                                "MeshRenderer has no material for submesh material slot",
+                                duct::ErrorSubsystem::Rendering));
+            }
+            auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
+                meshRenderer.materials[slot], *assetRegistry_, *resourceRegistry_);
+            if (matResolve.IsErr()) {
+                return failSlot(std::move(matResolve).TakeError());
+            }
+            auto handle = std::move(matResolve).Unwrap();
+            auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(handle);
+            if (matGetResult.IsErr()) {
+                return failSlot(std::move(matGetResult).TakeError());
+            }
+            const auto* material = &matGetResult.Unwrap().get();
+            for (const auto& texture : material->TextureRefs()) {
+                if (!requireLoadedTexture(*texture.ref, texture.slot)) {
+                    return std::nullopt;
+                }
+            }
+            auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
+            if (renderQueueResult.IsErr()) {
+                return failSlot(std::move(renderQueueResult).TakeError());
+            }
+            return ResolvedMaterialSlot{
+                .material = material,
+                .handle = handle,
+                .queue = renderQueueResult.Unwrap(),
+            };
+        };
 
-            if (meshRenderer.materialRef.IsNull()) {
+        const auto modelMatrix = ltw.matrix;
+        std::uint32_t submeshIndex = 0;
+        bool emittedVisibility = false;
+
+        for (const auto& subMesh : mesh.GetSubMeshes()) {
+            if (subMesh.indexCount == 0) {
                 ++metrics_.hardResourceErrorCount;
                 extractError = duct::Result<void>::Err(
                     duct::ErrorCode::InvalidData,
-                    "MeshRenderer materialRef is null; renderer requires an explicit material",
+                    "Mesh submesh indexCount must be non-zero for rendering",
                     duct::ErrorSubsystem::Rendering);
                 addVisibility(VisibilityClassification::SkippedInvalidResource,
                               VisibilityReason::InvalidResource);
                 return;
             }
 
-            auto matResolve = FindLoadedResourceRef<duct::resource::MaterialResource>(
-                meshRenderer.materialRef, *assetRegistry_, *resourceRegistry_);
-            if (matResolve.IsErr()) {
-                ++metrics_.hardResourceErrorCount;
-                extractError = duct::Result<void>::Err(std::move(matResolve).TakeError());
-                addVisibility(VisibilityClassification::SkippedInvalidResource,
-                              VisibilityReason::InvalidResource);
-                return;
-            }
-            auto matHandle = std::move(matResolve).Unwrap();
-            materialHandle = matHandle;
-            auto matGetResult = resourceRegistry_->Get<duct::resource::MaterialResource>(matHandle);
-            if (matGetResult.IsErr()) {
-                ++metrics_.hardResourceErrorCount;
-                extractError = duct::Result<void>::Err(std::move(matGetResult).TakeError());
-                addVisibility(VisibilityClassification::SkippedInvalidResource,
-                              VisibilityReason::InvalidResource);
-                return;
-            }
-            material = &matGetResult.Unwrap().get();
-
-            if (!requireLoadedTexture(material->GetBaseColorMap(), "Albedo") ||
-                !requireLoadedTexture(material->GetNormalMap(), "Normal") ||
-                !requireLoadedTexture(material->GetMetallicRoughnessMap(), "Metallic-roughness") ||
-                !requireLoadedTexture(material->GetEmissiveMap(), "Emissive")) {
+            auto resolved = resolveSlot(subMesh.materialSlot);
+            if (!resolved.has_value()) {
                 return;
             }
 
-            const auto modelMatrix = ltw.matrix;
-            auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());
-            if (renderQueueResult.IsErr()) {
-                ++metrics_.hardResourceErrorCount;
-                extractError = duct::Result<void>::Err(std::move(renderQueueResult).TakeError());
-                addVisibility(VisibilityClassification::SkippedInvalidResource,
-                              VisibilityReason::InvalidResource);
-                return;
-            }
-            const auto renderQueue = renderQueueResult.Unwrap();
-            std::uint32_t submeshIndex = 0;
-            bool emittedVisibility = false;
+            RenderItem item;
+            item.kind = RenderItemKind::StaticMesh;
+            item.queue = resolved->queue;
+            item.visibility = VisibilityClassification::Visible;
+            item.sourceSceneEntity = sourceSceneEntity;
+            item.sourceRuntimeEntity = entity;
+            item.meshAssetId = meshRenderer.meshRef.assetId;
+            item.materialAssetId = meshRenderer.materials[subMesh.materialSlot].assetId;
+            item.resolvedMesh = meshHandle;
+            item.resolvedMaterial = resolved->handle;
+            item.worldFromLocal = modelMatrix;
+            item.previousWorldFromLocal = modelMatrix;
+            item.submeshIndex = submeshIndex;
+            item.firstIndex = subMesh.indexOffset;
+            item.indexCount = subMesh.indexCount;
+            item.materialSlot = subMesh.materialSlot;
+            item.motion.hasPreviousTransform = false;
+            item.motion.writesMotionVector = false;
 
-            for (const auto& subMesh : mesh.GetSubMeshes()) {
-                if (subMesh.indexCount == 0) {
-                    ++metrics_.hardResourceErrorCount;
-                    extractError = duct::Result<void>::Err(
-                        duct::ErrorCode::InvalidData,
-                        "Mesh submesh indexCount must be non-zero for rendering",
-                        duct::ErrorSubsystem::Rendering);
-                    addVisibility(VisibilityClassification::SkippedInvalidResource,
-                                  VisibilityReason::InvalidResource);
-                    return;
-                }
+            renderItemBatch_.AddStaticMeshItem(item);
+            ++metrics_.generatedRenderItemCount;
+            emittedVisibility = true;
+            ++submeshIndex;
+        }
 
-                RenderItem item;
-                item.kind = RenderItemKind::StaticMesh;
-                item.queue = renderQueue;
-                item.visibility = VisibilityClassification::Visible;
-                item.sourceSceneEntity = sourceSceneEntity;
-                item.sourceRuntimeEntity = entity;
-                item.meshAssetId = meshRenderer.meshRef.assetId;
-                item.materialAssetId = meshRenderer.materialRef.assetId;
-                item.resolvedMesh = meshHandle;
-                item.resolvedMaterial = materialHandle;
-                item.worldFromLocal = modelMatrix;
-                item.previousWorldFromLocal = modelMatrix;
-                item.submeshIndex = submeshIndex;
-                item.firstIndex = subMesh.indexOffset;
-                item.indexCount = subMesh.indexCount;
-                item.materialSlot = subMesh.materialSlot;
-                item.motion.hasPreviousTransform = false;
-                item.motion.writesMotionVector = false;
-
-                renderItemBatch_.AddStaticMeshItem(item);
-                ++metrics_.generatedRenderItemCount;
-                emittedVisibility = true;
-                ++submeshIndex;
-            }
-
-            if (emittedVisibility) {
-                addVisibility(VisibilityClassification::Visible, visibilityReason);
-            }
-        });
+        if (emittedVisibility) {
+            addVisibility(VisibilityClassification::Visible, visibilityReason);
+        }
+    });
 
     if (extractError.IsErr()) {
         return extractError;

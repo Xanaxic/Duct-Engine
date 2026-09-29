@@ -292,7 +292,8 @@ void TestAssetToFrameCpuE2E() {
         duct::math::float3{0.0f, 0.0f, 0.0f};
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(meshEntity).Unwrap().get();
     meshRenderer.meshRef.assetId = meshId;
-    meshRenderer.materialRef.assetId = materialId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialId;
     meshRenderer.visible = true;
 
     auto cameraEntity = sceneWorld.CreateEntity().Unwrap();

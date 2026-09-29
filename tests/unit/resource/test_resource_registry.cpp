@@ -285,6 +285,27 @@ TEST(ResourceRegistry, RegistryUnloadDecRefThenDestroy) {
     RemoveTempDir(tempDir);
 }
 
+TEST(ResourceRegistry, UnloadedCountAdvancesOnlyOnLastRelease) {
+    duct::io::VFS vfs;
+    duct::resource::Registry registry(vfs);
+    auto registered = registry.RegisterLoaded<duct::resource::MeshResource>(
+        "/test/mesh.mesh", duct::resource::MeshResource{});
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    const auto handle = registered.Unwrap();
+    auto loaded = registry.Load<duct::resource::MeshResource>("/test/mesh.mesh");
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(registry.GetUnloadedCount(), 0U);
+
+    ASSERT_TRUE(registry.Unload(handle).IsOk());
+    EXPECT_EQ(registry.GetUnloadedCount(), 0U);
+    ASSERT_TRUE(registry.Unload(handle).IsOk());
+    EXPECT_EQ(registry.GetUnloadedCount(), 1U);
+
+    duct::resource::Registry moved(std::move(registry));
+    EXPECT_EQ(moved.GetUnloadedCount(), 1U);
+    EXPECT_EQ(registry.GetUnloadedCount(), 0U);
+}
+
 TEST(ResourceRegistry, RegistryGetLoadedCount) {
     auto tempDir = CreateTempDir();
     WriteTestFile(tempDir, "count1.bin", "a");

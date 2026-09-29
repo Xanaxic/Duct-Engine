@@ -141,6 +141,7 @@ auto SceneDocumentController::SaveActiveScene() -> Result<SaveSceneDocumentStatu
     }
 
     auto* document = active.Unwrap().document;
+    DUCT_TRY(desc_.sceneEdit->CancelActive(InteractionCancelReason::DocumentSaving));
     DUCT_TRY_ASSIGN(const auto result, document->SaveScene());
     if (result.status == SaveSceneDocumentStatus::Saved) {
         UpdateBindingFromSource(document->Source(), true, false);
@@ -172,6 +173,7 @@ auto SceneDocumentController::SaveActiveSceneAs(
 
     auto activeValue = active.Unwrap();
     const auto previousId = activeValue.document->Id();
+    DUCT_TRY(desc_.sceneEdit->CancelActive(InteractionCancelReason::DocumentSaving));
     DUCT_TRY_ASSIGN(const auto result, activeValue.document->SaveAs(selectedPath));
     if (result.status == SaveSceneDocumentStatus::Cancelled) {
         return Result<SaveSceneDocumentStatus>::Ok(SaveSceneDocumentStatus::Cancelled);

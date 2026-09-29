@@ -348,7 +348,7 @@ TEST(ResourceLoadRequest, FromMountedAssetFactoryPreserves) {
     mountedAsset.slot = 0;
     mountedAsset.typeHash = duct::resource::Traits<MeshType>::GetTypeHash();
     mountedAsset.vfsPath = "/models/model.ductmesh";
-    mountedAsset.newlyRegistered = true;
+    mountedAsset.action = duct::resource::ManifestMountAction::Registered;
 
     auto req = LoadRequest::FromMountedAsset(mountedAsset);
     EXPECT_TRUE(req.assetId == assetId);

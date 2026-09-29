@@ -29,6 +29,7 @@ hot reload 和 tool/runtime 边界。
   `AssetId`。
 - `AssetRegistry` 保存 `AssetId -> VFS path/typeHash`，拒绝不同 `AssetId` 复用同一 VFS path。
 - `MountAssetManifest()` 消费已解析 `AssetManifest`，预检冲突后注册 manifest assets；
+  `rebindChangedPaths` 允许同 id 同类型换路径。
   不读取 JSON，不加载资源。
 - `LoadResourceNow<T>()` 验证 request typeHash、registry typeHash，再通过 `resource::Registry::Load<T>()`
   同步加载。

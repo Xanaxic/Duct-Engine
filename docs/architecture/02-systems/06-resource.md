@@ -48,7 +48,7 @@ standards:
 | Runtime handles | `resource::Handle<T>` 是进程内 generation/index handle，不可序列化。 |
 | Persistent refs | `resource::Ref<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
 | Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`、`Unload<T>()`。 |
-| Resolve | `ResolveRef<T>()`（engine/resource）顺序为 cache validation -> type/path lookup -> weak loaded lookup（`FindLoaded` 借用）-> load fallback（`Load` AddRef）并写 cache；渲染层 `scene_renderer/loaded_mesh_resolver.h` 的 `FindLoadedResourceRef<T>()`/`FindLoadedMeshResource<T>()` 是 borrow-only（`FindLoaded`，无 load fallback），scene-renderer/Forward 生产使用。两者所有权语义不同，保留并存，不为接口一致合并。 |
+| Resolve | `ResolveRef<T>()`（engine/resource）顺序为 cache validation -> type/path lookup -> weak loaded lookup（`FindLoaded` 借用）-> load fallback（`Load` AddRef）并写 cache；渲染层 `scene_renderer/loaded_resource_resolver.h` 的 `FindLoadedResourceRef<T>()` 是 borrow-only（`FindLoaded`，无 load fallback），scene-renderer/Forward 生产使用。两者所有权语义不同，保留并存，不为接口一致合并。 |
 | Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
@@ -71,14 +71,19 @@ standards:
 industrialization-gap IG-026 的已知缺口，不接进产品、不删除。
 
 放置引用合同（R09.5）：`PrepareMeshPlacement` 与 `DomainSession::PlaceAsset` 通过
-`editor-app/app/product/editor_placement_resource_lease.h` 的 move-only `PlacementResourceLease`
+`editor-app/app/product/editor_resource_lease.h` 的 move-only `ResourceLease`
 持有加载引用。会话内同一 runtime handle 只保留一条引用；重复 `Load` 命中已持有 handle 时立刻
-`Unload` 多余引用。lease 由 `DomainSession::Impl` 持有，随会话/工作台关闭（`Impl` 析构，与
-editorBox 释放并列）和进程退出成对释放；`PrepareMeshPlacement` 早退与 `PlaceMesh` 失败会释放
-本次已 AddRef 的引用。
-场景替换暂不释放：编辑器当前没有"打开场景时加载资源"的路径（`OpenScene`/`SceneBinding` 只解码
-ECS 组件），重开场景依赖常驻资源，Forward 继续走 `FindLoadedResourceRef` 借用，因此不存在场景级
-配对释放；"打开时加载 + 场景级释放"登记为后续缺口（见 Planned Work，指向 R15.3）。
+`Unload` 多余引用。放置引用由 `DomainSession::Impl::placementLease` 持有，随会话/工作台关闭
+（`Impl` 析构，与 editorBox 释放并列）和进程退出成对释放；`PrepareMeshPlacement` 早退与
+`PlaceMesh` 失败会释放本次已 AddRef 的引用。
+场景引用合同：`DocumentController` 另持一份 `ResourceLease`。调用方把场景世界传给
+`AcquireSceneResources`：启动时传会话持有的 world，打开场景时传与 `OpenScene` 相同的
+`engine.sceneWorld`。它加载该场景 `MeshRenderer` 引用的 mesh、material 和材质贴图。单个资源加载失败记诊断并继续，不让打开场景失败。新引用先持有，再替换上一份场景
+lease，因此场景之间共享的资源不会掉到 0。`DocumentController` 析构（会话结束）释放场景引用。
+编辑中新增的放置和撤销引用仍由 `placementLease` 持有。`ResourceLease` 记下每个引用的 AssetId；
+`ReloadAssets` 先加载当前路径上的新 handle，再卸载旧 handle。`DomainSession::BeginFrame` 在 snapshot
+revision 含有换绑 id 时刷新放置 lease 和场景 lease。`Registry::GetUnloadedCount()` 是 Unload 销毁资源的
+累计次数，GPU 常驻层用它跳过没有卸载的帧。渲染继续只借用 `FindLoadedResourceRef`。
 `GetLoadedCount()` 是活槽数而不是引用总数，只能用于相对基线的槽位回落观察（例如会话关闭后），
 不能当引用计数或泄漏判据。`ResolveRef` 的 load-fallback 仍 AddRef 且 engine 内没有产品 release
 owner，其合同是调用方负责配对 `Unload`；单元测试已为每条 fallback 引用补上对称 `Unload`。
@@ -166,9 +171,6 @@ prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，
 - Promote source asset identity from tool-side artifact database to project-owned asset database.
 - Replace dev manifest mounting with cook/pack bundle mounting for shipping runtime.
 - Add async load ownership, cancellation, dependency plan execution, and residency policy.
-- Add scene-open resource resolution with scene-scoped release: `OpenScene`/`SceneBinding` currently
-  decode ECS components only, so reopened scenes rely on session-resident placement references
-  (R15.3).
 - Add hot reload transactions: failed reload keeps old resource alive and reports the failure.
 - Add resource memory/residency stats after GPU memory and descriptor ownership are implemented.
 

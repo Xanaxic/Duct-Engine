@@ -56,6 +56,9 @@ class Registry {
     template <typename T> auto Unload(Handle<T> handle) -> Result<void>;
 
     [[nodiscard]] auto GetLoadedCount() const noexcept -> std::size_t;
+    // Lifetime count of resources destroyed by Unload; consumers compare it to skip work when
+    // nothing was unloaded.
+    [[nodiscard]] auto GetUnloadedCount() const noexcept -> std::uint64_t;
     [[nodiscard]] auto GetSlotCount() const noexcept -> std::size_t;
 
     /// Sum of reference counts held by loaded slots, for load/unload pairing
@@ -91,6 +94,7 @@ class Registry {
     std::vector<std::uint32_t> freeList_;
     std::unordered_map<std::string, std::uint32_t> pathIndex_;
     std::size_t loadedCount_ = 0;
+    std::uint64_t unloadedCount_ = 0;
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     std::thread::id ownerThread_;
 #endif
@@ -480,6 +484,7 @@ template <typename T> auto Registry::Unload(Handle<T> handle) -> Result<void> {
         }
         freeList_.push_back(slotIdx);
         --loadedCount_;
+        ++unloadedCount_;
     }
 
     return Result<void>::Ok();

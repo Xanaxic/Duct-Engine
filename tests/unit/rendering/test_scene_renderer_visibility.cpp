@@ -73,7 +73,8 @@ struct SceneRendererVisFixture {
         auto& mr = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
         mr.visible = true;
         mr.meshRef.assetId = id;
-        mr.materialRef.assetId = materialId;
+        mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        mr.materials.back().assetId = materialId;
 
         duct::scene::ComputeWorldTransforms cwt(world);
         cwt.OnUpdate();

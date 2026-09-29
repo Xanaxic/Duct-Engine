@@ -89,6 +89,8 @@ namespace {
         return "Scene Entity";
     case PT::Enum:
         return "Enum";
+    case PT::Array:
+        return "Asset List";
     case PT::Unknown:
         return "Unsupported";
     }

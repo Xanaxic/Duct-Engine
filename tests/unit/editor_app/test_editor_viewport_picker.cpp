@@ -21,6 +21,7 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -296,7 +297,7 @@ TEST(EditorViewportPicker, InvisibleMeshIsNotAHit) {
     EXPECT_FALSE(picked.Unwrap().hit.has_value());
 }
 
-TEST(EditorViewportPicker, UnresolvedMeshIsNotAHitAndReportsOneError) {
+TEST(EditorViewportPicker, UnloadedMeshIsSkippedWithoutError) {
     PickerScene scene;
     const core::AssetId missing{9, 0};
     auto registered =
@@ -312,8 +313,37 @@ TEST(EditorViewportPicker, UnresolvedMeshIsNotAHitAndReportsOneError) {
                                     scene.assets, scene.resources);
     ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
     EXPECT_FALSE(picked.Unwrap().hit.has_value());
+    EXPECT_FALSE(picked.Unwrap().unresolvedMesh.has_value());
+}
+
+TEST(EditorViewportPicker, TypeMismatchedMeshReportsOneError) {
+    PickerScene scene;
+    ASSERT_TRUE(scene.assets.Unregister(scene.cubeAsset).IsOk());
+    auto registered = scene.assets.RegisterAsset(scene.cubeAsset, "/meshes/cube",
+                                                 Traits<resource::MaterialResource>::GetTypeHash());
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    scene.SpawnCube({});
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_FALSE(picked.Unwrap().hit.has_value());
     ASSERT_TRUE(picked.Unwrap().unresolvedMesh.has_value());
-    EXPECT_EQ(picked.Unwrap().unresolvedMesh->Code(), ErrorCode::ResourceNotFound);
+    EXPECT_EQ(picked.Unwrap().unresolvedMesh->Code(), ErrorCode::ResourceTypeMismatch);
+}
+
+TEST(EditorViewportPicker, PickCachesResolvedMeshHandle) {
+    PickerScene scene;
+    const auto entity = scene.SpawnCube({});
+    auto* renderer = scene.world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_NE(renderer, nullptr);
+    EXPECT_TRUE(renderer->meshRef.GetCachedHandle().IsNull());
+
+    auto picked = scene.picker.Pick(scene.MakeRequest(scene.PointerForWorld({})), scene.sceneWorld,
+                                    scene.assets, scene.resources);
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    EXPECT_TRUE(picked.Unwrap().hit.has_value());
+    EXPECT_FALSE(renderer->meshRef.GetCachedHandle().IsNull());
 }
 
 TEST(EditorViewportPicker, RespectsImageRectOffset) {

@@ -33,6 +33,46 @@ static auto NoopPropertySetter(void*, const void*) -> duct::Result<void> {
 }
 
 // Test 1: Register a component type and retrieve by hash
+TEST(TypeRegistry, ArrayPropertyRequiresElementType) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9201, "ArrayRequiresElement", 64, 8);
+    desc.properties.push_back(PropertyInfo{
+        .name = "items",
+        .offset = 0,
+        .size = 32,
+        .type = PropertyType::Array,
+        .elementType = PropertyType::Unknown,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::Callback,
+                .getter = &NoopPropertyGetter,
+                .setter = &NoopPropertySetter,
+            },
+    });
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(TypeRegistry, NonArrayPropertyRejectsElementType) {
+    TypeRegistry reg;
+    auto desc = MakeValidDesc(9202, "NonArrayRejectsElement", 64, 8);
+    desc.properties.push_back(PropertyInfo{
+        .name = "value",
+        .offset = 0,
+        .size = sizeof(std::int32_t),
+        .type = PropertyType::Int32,
+        .elementType = PropertyType::AssetId,
+        .access =
+            PropertyAccessor{
+                .kind = PropertyAccessKind::OffsetTrivialCopy,
+            },
+    });
+    auto result = reg.RegisterComponent(std::move(desc));
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(TypeRegistry, RegisterAndRetrieveByHash) {
     TypeRegistry reg;
     auto desc = MakeValidDesc(1001, "TestComponent");

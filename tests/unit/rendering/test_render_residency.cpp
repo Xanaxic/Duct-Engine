@@ -1,9 +1,11 @@
 #include "engine/rendering/render_residency/render_residency_manager.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/io/vfs.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -1241,6 +1243,98 @@ TEST(RenderResidencyManager, DeviceLostShutdownAbandonsRecordsWithoutDestroyingO
     EXPECT_FALSE(harness.device.GetTextureDestroyed(textureHandle.index));
     EXPECT_FALSE(harness.device.GetSamplerDestroyed(samplerHandle.index));
     EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0U);
+}
+
+TEST(RenderResidencyManager, ReleaseUnloadedResourcesDropsRecordsOfUnloadedHandles) {
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    auto firstRegistered =
+        resources.RegisterLoaded<MeshResource>("/residency/first.mesh", MakeTriangleMesh());
+    auto secondRegistered =
+        resources.RegisterLoaded<MeshResource>("/residency/second.mesh", MakeTriangleMesh());
+    ASSERT_TRUE(firstRegistered.IsOk()) << firstRegistered.GetError().Message();
+    ASSERT_TRUE(secondRegistered.IsOk()) << secondRegistered.GetError().Message();
+    const auto first = firstRegistered.Unwrap();
+    const auto second = secondRegistered.Unwrap();
+    auto firstMesh = resources.Get(first);
+    auto secondMesh = resources.Get(second);
+    ASSERT_TRUE(firstMesh.IsOk());
+    ASSERT_TRUE(secondMesh.IsOk());
+
+    ResidencyHarness harness;
+    auto uploadedFirst = harness.manager->GetOrUploadMesh(first, firstMesh.Unwrap().get());
+    auto uploadedSecond = harness.manager->GetOrUploadMesh(second, secondMesh.Unwrap().get());
+    ASSERT_TRUE(uploadedFirst.IsOk()) << uploadedFirst.GetError().Message();
+    ASSERT_TRUE(uploadedSecond.IsOk()) << uploadedSecond.GetError().Message();
+    const auto vertexBuffer = uploadedFirst.Unwrap().get().vertexBuffer;
+    const auto indexBuffer = uploadedFirst.Unwrap().get().indexBuffer;
+    ASSERT_TRUE(resources.Unload(first).IsOk());
+
+    EXPECT_EQ(harness.manager->ReleaseUnloadedResources(resources), 1U);
+    EXPECT_EQ(harness.manager->GetMesh(first), nullptr);
+    EXPECT_NE(harness.manager->GetMesh(second), nullptr);
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(vertexBuffer.index));
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(indexBuffer.index));
+    EXPECT_EQ(harness.manager->Metrics().cumulative.unloadedResourceReleases, 1U);
+
+    harness.manager->Shutdown();
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(vertexBuffer.index));
+    EXPECT_TRUE(harness.device.GetBufferDestroyed(indexBuffer.index));
+}
+
+TEST(RenderResidencyManager, ReleaseUnloadedResourcesSkipsWhenNothingWasUnloaded) {
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    ResidencyHarness harness;
+    auto mesh = MakeTriangleMesh();
+    const auto handle = Handle<MeshResource>{1, 1};
+    ASSERT_TRUE(harness.manager->GetOrUploadMesh(handle, mesh).IsOk());
+    EXPECT_EQ(harness.manager->ReleaseUnloadedResources(resources), 0U);
+    EXPECT_EQ(harness.manager->ReleaseUnloadedResources(resources), 0U);
+    EXPECT_NE(harness.manager->GetMesh(handle), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().current.meshCount, 1U);
+}
+
+TEST(RenderResidencyManager, ReleaseUnloadedResourcesDropsMaterialsUsingUnloadedTexture) {
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    auto texture = MakeTexture(1, 1);
+    auto textureRegistered =
+        resources.RegisterLoaded<TextureResource>("/residency/albedo.tex", std::move(texture));
+    auto materialRegistered = resources.RegisterLoaded<MaterialResource>(
+        "/residency/surface.mat", MaterialResource({0.2F, 0.3F, 0.4F, 1.0F}, 0.0F, 0.5F));
+    ASSERT_TRUE(textureRegistered.IsOk()) << textureRegistered.GetError().Message();
+    ASSERT_TRUE(materialRegistered.IsOk()) << materialRegistered.GetError().Message();
+    const auto textureHandle = textureRegistered.Unwrap();
+    const auto materialHandle = materialRegistered.Unwrap();
+    auto textureResource = resources.Get(textureHandle);
+    auto materialResource = resources.Get(materialHandle);
+    ASSERT_TRUE(textureResource.IsOk());
+    ASSERT_TRUE(materialResource.IsOk());
+
+    ResidencyHarness harness;
+    const duct::render_residency::TexturePolicy policy{
+        .slot = duct::resource::MaterialTextureSlot::BaseColor,
+        .colorSpace = duct::resource::MaterialColorSpace::SRGB,
+    };
+    auto uploadedTexture =
+        harness.manager->GetOrUploadTexture(textureHandle, textureResource.Unwrap().get(), policy);
+    ASSERT_TRUE(uploadedTexture.IsOk()) << uploadedTexture.GetError().Message();
+    const auto uploaded = uploadedTexture.Unwrap().get();
+    const auto fallbacks = MakeSlottedFallbackTextures(harness, "unloaded_texture");
+    auto uploadedMaterial = harness.manager->GetOrUploadMaterial(
+        materialHandle, materialResource.Unwrap().get(), uploaded, fallbacks.normal,
+        fallbacks.metallicRoughness, fallbacks.emissive);
+    ASSERT_TRUE(uploadedMaterial.IsOk()) << uploadedMaterial.GetError().Message();
+    const auto before = harness.manager->Metrics().current;
+    ASSERT_TRUE(resources.Unload(textureHandle).IsOk());
+
+    EXPECT_EQ(harness.manager->ReleaseUnloadedResources(resources), 2U);
+    EXPECT_EQ(harness.manager->GetTexture(textureHandle, policy), nullptr);
+    EXPECT_EQ(harness.manager->Metrics().current.materialCount, before.materialCount - 1U);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, before.textureCount - 1U);
+    EXPECT_FALSE(harness.device.GetTextureDestroyed(fallbacks.albedo.texture.index));
+    EXPECT_EQ(harness.manager->Metrics().cumulative.unloadedResourceReleases, 2U);
 }
 
 TEST(RenderResidencyManager, NonCopyableNonMovable) {

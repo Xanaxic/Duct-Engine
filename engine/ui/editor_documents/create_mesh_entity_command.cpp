@@ -8,9 +8,11 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace duct::editor_documents {
 
@@ -18,7 +20,7 @@ CreateMeshEntityCommand::CreateMeshEntityCommand(CreateMeshEntityDesc desc)
     : entityId_(desc.entityId), name_(std::move(desc.name)),
       label_(name_.empty() ? std::string{"Create Mesh Entity"} : "Create " + name_),
       transform_(desc.transform), parentId_(desc.parentId), meshAssetId_(desc.meshAssetId),
-      materialAssetId_(desc.materialAssetId) {}
+      materialAssetIds_(std::move(desc.materialAssetIds)) {}
 
 auto CreateMeshEntityCommand::Create(CreateMeshEntityDesc desc)
     -> Result<std::unique_ptr<CreateMeshEntityCommand>> {
@@ -27,10 +29,12 @@ auto CreateMeshEntityCommand::Create(CreateMeshEntityDesc desc)
             ErrorCode::InvalidData, "CreateMeshEntityCommand: entityId must be a stable identity",
             duct::ErrorSubsystem::Editor);
     }
-    if (desc.meshAssetId.IsNull() || desc.materialAssetId.IsNull()) {
+    if (desc.meshAssetId.IsNull() || desc.materialAssetIds.empty() ||
+        std::any_of(desc.materialAssetIds.begin(), desc.materialAssetIds.end(),
+                    [](core::AssetId id) { return id.IsNull(); })) {
         return Result<std::unique_ptr<CreateMeshEntityCommand>>::Err(
             ErrorCode::InvalidData,
-            "CreateMeshEntityCommand: mesh and material AssetId are required",
+            "CreateMeshEntityCommand: mesh and material AssetIds are required",
             duct::ErrorSubsystem::Editor);
     }
     return Result<std::unique_ptr<CreateMeshEntityCommand>>::Ok(
@@ -88,7 +92,12 @@ auto CreateMeshEntityCommand::Apply(editor_framework::ICommandContext& ctx) -> R
 
     scene::MeshRenderer renderer{};
     renderer.meshRef.assetId = meshAssetId_;
-    renderer.materialRef.assetId = materialAssetId_;
+    renderer.materials.reserve(materialAssetIds_.size());
+    for (const auto& materialAssetId : materialAssetIds_) {
+        duct::resource::Ref<duct::resource::MaterialResource> material;
+        material.assetId = materialAssetId;
+        renderer.materials.push_back(material);
+    }
     auto added = world.GetWorld().AddComponent<scene::MeshRenderer>(entity, renderer);
     if (added.IsErr()) {
         return detail::RollbackCreatedEntity(

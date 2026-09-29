@@ -3,19 +3,12 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/resource/resource_handle.h"
 
-#include <cstddef>
-#include <type_traits>
-
 namespace duct::resource {
 
 // ResourceRef<T> — a serializable reference to a resource asset.
 //
-// Layout contract (enforced by kResourceRefSerializableLayout below):
-//   - assetId is at offset 0 and is the ONLY field persisted to disk.
-//   - cachedHandle is a transient runtime cache populated by ResolveRef().
-//     It is NOT serialized: the binary reader zeroes the entire ResourceRef
-//     buffer (memset) before writing back the AssetId, so cachedHandle is
-//     always null after deserialization.
+// cachedHandle is not persisted. The reflection bridge reads and writes assetId
+// only, and InvalidateCache() runs on every write.
 //
 // Thread-safety contract:
 //   - cachedHandle is mutable and is written by CacheHandle() / InvalidateCache()
@@ -46,11 +39,5 @@ template <typename T> struct Ref {
     void CacheHandle(Handle<T> h) const noexcept { cachedHandle = h; }
     void InvalidateCache() const noexcept { cachedHandle = Handle<T>::Null(); }
 };
-
-// Layout guard: AssetId must be first member for serialization compatibility.
-template <typename T>
-inline constexpr bool kResourceRefSerializableLayout =
-    std::is_standard_layout_v<Ref<T>> && std::is_trivially_copyable_v<Ref<T>> &&
-    offsetof(Ref<T>, assetId) == 0;
 
 } // namespace duct::resource

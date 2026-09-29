@@ -185,7 +185,8 @@ struct DomainSession::Impl {
     resource::Registry* resources = nullptr;
     resource::Handle<resource::MeshResource> editorBoxMesh{};
     resource::Handle<resource::MaterialResource> editorBoxMaterial{};
-    PlacementResourceLease placementLease{};
+    ResourceLease placementLease{};
+    std::uint64_t adoptedAssetRevision = 0;
     bool navigationCaptured = false;
 };
 
@@ -320,7 +321,10 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
         .projectSession = &next->projectSession,
         .sceneEdit = &*next->sceneEdit,
         .projectAssets = &next->projectAssets,
+        .resources = next->resources,
+        .assets = next->assets,
     }));
+    next->documentController.AcquireSceneResources(*next->sceneWorld);
 
     next->bindingRegistry.emplace(next->actionRegistry);
     DUCT_TRY(editor_framework::RegisterBuiltinActionsAndBindings(next->actionRegistry,
@@ -431,6 +435,17 @@ auto DomainSession::BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t
     auto assets = impl_->projectAssets.Poll();
     if (assets.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, assets.GetError());
+    }
+    if (const auto snapshot = impl_->projectAssets.Snapshot();
+        snapshot && snapshot->revision != impl_->adoptedAssetRevision) {
+        impl_->adoptedAssetRevision = snapshot->revision;
+        if (!snapshot->reboundAssets.empty()) {
+            impl_->placementLease.ReloadAssets(snapshot->reboundAssets, *impl_->assets);
+            impl_->documentController.AcquireSceneResources(sceneWorld);
+            DUCT_LOG_INFO(kLogCategory, "Rebound %zu asset(s) at revision %llu",
+                          snapshot->reboundAssets.size(),
+                          static_cast<unsigned long long>(snapshot->revision));
+        }
     }
     DUCT_TRY(impl_->documentController.SyncBindingFromActiveDocument(&sceneWorld));
     ++impl_->frameSerial;
@@ -661,7 +676,7 @@ auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 wor
     DUCT_TRY_ASSIGN(auto assets,
                     impl_->projectAssets.PrepareMeshPlacement(payload, *impl_->resources));
     auto placed = impl_->sceneEdit->PlaceMesh(
-        {worldPosition, assets.meshId, assets.materialId, std::move(assets.name)});
+        {worldPosition, assets.meshId, assets.materialIds, std::move(assets.name)});
     if (placed.IsErr()) {
         return Result<void>::Err(std::move(placed).TakeError());
     }

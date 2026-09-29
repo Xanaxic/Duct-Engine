@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/product/editor_resource_lease.h"
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 
@@ -26,6 +27,11 @@ class Window;
 struct NativeFileDialogDesc;
 } // namespace duct::platform
 
+namespace duct::resource {
+class AssetRegistry;
+class Registry;
+} // namespace duct::resource
+
 namespace duct::scene {
 class Serializer;
 class World;
@@ -47,6 +53,8 @@ struct DocumentControllerDesc {
     const ProjectSession* projectSession = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;
     ProjectAssets* projectAssets = nullptr;
+    resource::Registry* resources = nullptr;
+    const resource::AssetRegistry* assets = nullptr;
 };
 
 class DocumentController {
@@ -97,6 +105,12 @@ class DocumentController {
     [[nodiscard]] auto SyncBindingFromActiveDocument(scene::World* sceneWorldOverride = nullptr)
         -> Result<void>;
 
+    // Load mesh, material, and material-texture references used by `world`.
+    // A single missing asset is logged and skipped. Replaces the previous scene lease only
+    // after the new references are held. The caller passes the scene world; registries must
+    // already be bound.
+    void AcquireSceneResources(scene::World& world);
+
   private:
     enum class PendingNativeDialogKind : std::uint8_t {
         SaveSceneAs,
@@ -145,6 +159,7 @@ class DocumentController {
     std::optional<PendingDocumentActionState> pendingDocumentAction_;
     std::optional<PendingNativeDialogState> pendingNativeDialog_;
     std::optional<CloseRequestSource> closeDeferredByNativeDialog_;
+    ResourceLease sceneResources_;
 };
 
 } // namespace duct::editor

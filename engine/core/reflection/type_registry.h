@@ -40,6 +40,7 @@ enum class PropertyType : std::uint8_t {
     AssetId,
     SceneEntityId,
     Enum,
+    Array,
 };
 
 enum class PropertyHints : std::uint32_t {
@@ -103,6 +104,8 @@ struct PropertyInfo {
     std::size_t size = 0;
     std::uint64_t typeHash = 0;
     PropertyType type = PropertyType::Unknown;
+    // Meaningful for PropertyType::Array. Unknown for every other property type.
+    PropertyType elementType = PropertyType::Unknown;
     PropertyHints hints = PropertyHints::None;
     std::uint32_t version = 1;
     PropertyAccessor access{};

@@ -1706,6 +1706,66 @@ auto Manager::Metrics() const noexcept -> const render::ResidencyMetrics& {
     return metrics_;
 }
 
+auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> std::uint32_t {
+    AbandonGenerationIfDeviceLost();
+    if (!DeviceAvailable() || activeUploadTransactionIdentity_ != nullptr) {
+        return 0;
+    }
+    if (resources.GetUnloadedCount() == observedUnloadedCount_) {
+        return 0;
+    }
+    observedUnloadedCount_ = resources.GetUnloadedCount();
+
+    std::vector<TextureHandle> unloadedTextures;
+    for (const auto& [key, record] : textures_) {
+        (void)key;
+        if (!resources.IsValid(record.resourceHandle)) {
+            unloadedTextures.push_back(record.handle);
+        }
+    }
+    const auto usesUnloadedTexture = [&](TextureHandle handle) {
+        return std::find(unloadedTextures.begin(), unloadedTextures.end(), handle) !=
+               unloadedTextures.end();
+    };
+
+    std::uint32_t released = 0;
+    const auto eraseMatching = [&](auto& map, auto&& shouldRelease, auto destroy) {
+        for (auto it = map.begin(); it != map.end();) {
+            if (!shouldRelease(it->second)) {
+                ++it;
+                continue;
+            }
+            (this->*destroy)(it->second);
+            it = map.erase(it);
+            ++metrics_.cumulative.unloadedResourceReleases;
+            ++released;
+        }
+    };
+    eraseMatching(
+        materials_,
+        [&](const MaterialRecord& record) {
+            return !resources.IsValid(record.resourceHandle) ||
+                   usesUnloadedTexture(record.albedoTexture) ||
+                   usesUnloadedTexture(record.normalTexture) ||
+                   usesUnloadedTexture(record.metallicRoughnessTexture) ||
+                   usesUnloadedTexture(record.emissiveTexture);
+        },
+        &Manager::DestroyMaterialRecord);
+    eraseMatching(
+        meshes_,
+        [&](const MeshRecord& record) { return !resources.IsValid(record.resourceHandle); },
+        &Manager::DestroyMeshRecord);
+    eraseMatching(
+        textures_, [&](const TextureRecord& record) { return usesUnloadedTexture(record.handle); },
+        &Manager::DestroyTextureRecord);
+    if (released > 0) {
+        RecomputeMetrics();
+        DUCT_LOG_INFO(kLogCategory, "Released %u residency record(s) for unloaded CPU resources",
+                      released);
+    }
+    return released;
+}
+
 auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
                                   std::uint64_t frameIndex) -> EvictionOutcome {
     EvictionOutcome outcome;

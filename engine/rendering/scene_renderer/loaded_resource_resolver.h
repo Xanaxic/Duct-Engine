@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_handle.h"
@@ -62,12 +63,14 @@ template <typename T>
     return duct::Result<duct::resource::Handle<T>>::Ok(handle);
 }
 
-template <typename T>
-[[nodiscard]] inline auto FindLoadedMeshResource(const duct::resource::Ref<T>& ref,
-                                                 const duct::resource::AssetRegistry& assets,
-                                                 duct::resource::Registry& resources)
-    -> duct::Result<duct::resource::Handle<T>> {
-    return FindLoadedResourceRef<T>(ref, assets, resources);
+// Classify resource-resolution failures: ResourceNotFound / ResourceNotLoaded means
+// the resource is registered but not yet ready — skip the entity, not an error.
+// All other codes (unregistered asset, ResourceTypeMismatch, data corruption, etc.)
+// are hard failures that must be surfaced.
+// Mirrors the private helper that was in scene_renderer.cpp; shared here so
+// CullingSystem and SceneRenderer stay in sync on the classification rules.
+[[nodiscard]] inline auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
+    return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
 }
 
 } // namespace duct::scene_renderer

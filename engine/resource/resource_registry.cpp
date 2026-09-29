@@ -17,7 +17,8 @@ Registry::~Registry() = default;
 
 Registry::Registry(Registry&& other) noexcept
     : vfs_(other.vfs_), slots_(std::move(other.slots_)), freeList_(std::move(other.freeList_)),
-      pathIndex_(std::move(other.pathIndex_)), loadedCount_(other.loadedCount_)
+      pathIndex_(std::move(other.pathIndex_)), loadedCount_(other.loadedCount_),
+      unloadedCount_(other.unloadedCount_)
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
       ,
       ownerThread_(std::this_thread::get_id())
@@ -25,6 +26,7 @@ Registry::Registry(Registry&& other) noexcept
 {
     other.vfs_ = nullptr;
     other.loadedCount_ = 0;
+    other.unloadedCount_ = 0;
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
     other.ownerThread_ = std::this_thread::get_id();
 #endif
@@ -37,12 +39,14 @@ Registry& Registry::operator=(Registry&& other) noexcept {
         freeList_ = std::move(other.freeList_);
         pathIndex_ = std::move(other.pathIndex_);
         loadedCount_ = other.loadedCount_;
+        unloadedCount_ = other.unloadedCount_;
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         ownerThread_ = std::this_thread::get_id();
 #endif
 
         other.vfs_ = nullptr;
         other.loadedCount_ = 0;
+        other.unloadedCount_ = 0;
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)
         other.ownerThread_ = std::this_thread::get_id();
 #endif
@@ -53,6 +57,11 @@ Registry& Registry::operator=(Registry&& other) noexcept {
 auto Registry::GetLoadedCount() const noexcept -> std::size_t {
     CheckOwnerThread();
     return loadedCount_;
+}
+
+auto Registry::GetUnloadedCount() const noexcept -> std::uint64_t {
+    CheckOwnerThread();
+    return unloadedCount_;
 }
 
 auto Registry::GetSlotCount() const noexcept -> std::size_t {

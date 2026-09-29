@@ -8,8 +8,7 @@
 #include "engine/ecs/system.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/culling_system.h"
-#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
-#include "engine/rendering/scene_renderer/loaded_resource_policy.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_environment_system.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/scene_renderer.h"
@@ -145,13 +144,12 @@ struct RenderSceneSource::Impl {
                 candidate.sourceRuntimeEntity = entity;
                 candidate.worldFromLocal = ltw.matrix;
                 candidate.meshRef = meshRenderer.meshRef;
-                candidate.materialRef = meshRenderer.materialRef;
                 candidate.authoringVisible = meshRenderer.visible;
                 if (!resolveBounds || meshRenderer.meshRef.IsNull()) {
                     candidates.push_back(std::move(candidate));
                     return;
                 }
-                auto meshResolve = FindLoadedMeshResource<resource::MeshResource>(
+                auto meshResolve = FindLoadedResourceRef<resource::MeshResource>(
                     meshRenderer.meshRef, *assetRegistry, *resourceRegistry);
                 if (meshResolve.IsErr()) {
                     if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {

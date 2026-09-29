@@ -63,9 +63,16 @@ struct AssetManifest {
     std::vector<ManifestDependency> dependencies;
 };
 
+enum class ManifestMountAction : std::uint8_t {
+    Registered,
+    AlreadyPresent,
+    Rebound,
+};
+
 struct ManifestMountDesc {
     std::string virtualRoot{};
     bool allowIdempotent = true;
+    bool rebindChangedPaths = false;
 };
 
 struct ManifestMountedAsset {
@@ -74,7 +81,7 @@ struct ManifestMountedAsset {
     std::uint32_t slot = 0;
     std::uint64_t typeHash = 0;
     std::string vfsPath{};
-    bool newlyRegistered = false;
+    ManifestMountAction action = ManifestMountAction::AlreadyPresent;
 };
 
 struct ManifestMountedDependency {
@@ -86,6 +93,7 @@ struct ManifestMountedDependency {
 struct ManifestMountResult {
     std::size_t registeredCount = 0;
     std::size_t alreadyPresentCount = 0;
+    std::size_t reboundCount = 0;
     duct::core::AssetId rootMeshAssetId{};
     std::vector<ManifestMountedAsset> assets;
     std::vector<ManifestMountedDependency> dependencies;

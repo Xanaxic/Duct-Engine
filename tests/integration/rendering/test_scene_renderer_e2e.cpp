@@ -303,7 +303,8 @@ void TestSceneRendererFromLoadedMesh(duct::rhi::Device& device,
     {
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = assetId;
-        meshRenderer.materialRef.assetId = materialAssetId;
+        meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        meshRenderer.materials.back().assetId = materialAssetId;
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);
@@ -428,7 +429,8 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Ru
     {
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = assetId;
-        meshRenderer.materialRef.assetId = materialAssetId;
+        meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        meshRenderer.materials.back().assetId = materialAssetId;
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);

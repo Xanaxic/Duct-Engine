@@ -505,6 +505,68 @@ TEST(ForwardRenderPipeline, BeginFrameAdvancesResidencyFrameClock) {
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
+TEST(ForwardRenderPipeline, BeginFrameReleasesResidencyOfUnloadedMesh) {
+    duct::tests::rendering::MockDevice device;
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(shaderLibrary.IsOk()) << std::string(shaderLibrary.GetError().Message());
+    auto library = std::move(shaderLibrary).Unwrap();
+
+    auto bootstrap =
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources);
+    ASSERT_TRUE(bootstrap.IsOk()) << bootstrap.GetError().Message();
+    auto sourceResult = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs,
+                                               vfs, assets, resources);
+    ASSERT_TRUE(sourceResult.IsOk()) << std::string(sourceResult.GetError().Message());
+    auto sceneSource = std::move(sourceResult).Unwrap();
+    auto instance = CreateAllowNoEnvironmentPipeline(
+        MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library, *sceneSource);
+    ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
+
+    auto capture = CaptureForwardTestFrame(*sceneSource);
+    ASSERT_TRUE(capture.IsOk()) << capture.GetError().Message();
+    auto firstTick = ExtractPublishedFrame(*instance.Unwrap());
+    ASSERT_TRUE(firstTick.IsOk()) << firstTick.GetError().Message();
+    const auto afterFirstBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
+    ASSERT_GE(afterFirstBegin.current.meshCount, 1U);
+
+    auto loaded = resources.FindLoaded<duct::resource::MeshResource>(
+        duct::scene_renderer::kPreviewMeshVfsPath);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    const auto meshHandle = loaded.Unwrap();
+    while (resources.IsValid(meshHandle)) {
+        ASSERT_TRUE(resources.Unload(meshHandle).IsOk());
+    }
+
+    duct::render::FrameToken frameToken;
+    duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
+    auto secondBegin = instance.Unwrap()->BeginFrame(duct::render::FrameBeginContext{
+        .snapshot = snapshot,
+        .frameToken = frameToken,
+    });
+    ASSERT_TRUE(secondBegin.IsOk()) << secondBegin.GetError().Message();
+    const auto afterSecondBegin = instance.Unwrap()->GetFrameDiagnostics().residency;
+    EXPECT_EQ(afterSecondBegin.current.meshCount, afterFirstBegin.current.meshCount - 1U);
+    EXPECT_GE(afterSecondBegin.cumulative.unloadedResourceReleases, 1U);
+
+    instance.Unwrap()->Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
 TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
@@ -578,7 +640,8 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
         world.AddComponent<duct::scene::MeshRenderer>(entity.Unwrap()).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     device.SetFailNextCreateTexture(true);
     auto recapture = CaptureForwardTestFrame(*sceneSource);
@@ -653,7 +716,8 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
         world.AddComponent<duct::scene::MeshRenderer>(entity.Unwrap()).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     auto recapture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(recapture.IsOk()) << recapture.GetError().Message();

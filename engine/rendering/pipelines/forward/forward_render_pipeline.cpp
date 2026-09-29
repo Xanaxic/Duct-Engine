@@ -401,6 +401,7 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
         // value type (one GpuRuntime query, no provider wired yet) and ApplyMemoryPressure scans
         // candidates only under Warning/Critical; Normal advances the last-use clock and returns
         // before any eviction, so this stays a cheap per-frame call with no frame-order effect.
+        (void)residency_->ReleaseUnloadedResources(*device_.resourceRegistry);
         (void)residency_->ApplyMemoryPressure(device_.gpuRuntime->CaptureMemoryBudgetSnapshot(),
                                               ++residencyFrameIndex_);
     }

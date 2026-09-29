@@ -259,11 +259,8 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                     referrers.insert(path.string());
         } else if (material && !ownedArtifacts.contains(path)) {
             DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
-            for (const auto id :
-                 {parsed.first.GetBaseColorMap().assetId, parsed.first.GetNormalMap().assetId,
-                  parsed.first.GetMetallicRoughnessMap().assetId,
-                  parsed.first.GetEmissiveMap().assetId})
-                if (referenced(id))
+            for (const auto& texture : parsed.first.TextureRefs())
+                if (referenced(texture.ref->assetId))
                     referrers.insert(path.string());
         }
     }

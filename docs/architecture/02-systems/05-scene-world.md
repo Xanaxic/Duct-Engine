@@ -153,10 +153,10 @@ Component LocalToWorld:
 ```
 Component MeshRenderer:
   meshRef: resource::Ref<MeshResource>
-  materialRef: resource::Ref<MaterialResource>
+  materials: resource::Ref<MaterialResource>[]  // index is SubMesh.materialSlot
   visible: bool = true
 
-// Null resource::Ref 是合法状态；Scene Renderer 跳过未绑定 mesh/material 的实体。
+// Null mesh ref 会被 Scene Renderer 跳过。材质列表为空、槽内 null、或槽位超出 materials 是硬错误。
 // Serializer 只保存 resource::Ref 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
 // Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```

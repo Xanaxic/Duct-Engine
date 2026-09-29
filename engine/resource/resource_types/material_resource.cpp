@@ -113,6 +113,29 @@ auto MaterialResource::GetEmissiveMap() const noexcept -> const Ref<TextureResou
     return textureSlots_.emissiveMap;
 }
 
+auto MaterialResource::TextureRefs() const noexcept -> std::array<MaterialTextureRef, 4> {
+    return {{
+        {MaterialTextureSlot::BaseColor, &textureSlots_.baseColorMap},
+        {MaterialTextureSlot::Normal, &textureSlots_.normalMap},
+        {MaterialTextureSlot::MetallicRoughness, &textureSlots_.metallicRoughnessMap},
+        {MaterialTextureSlot::Emissive, &textureSlots_.emissiveMap},
+    }};
+}
+
+auto MaterialTextureSlotName(MaterialTextureSlot slot) noexcept -> std::string_view {
+    switch (slot) {
+    case MaterialTextureSlot::BaseColor:
+        return "Base color";
+    case MaterialTextureSlot::Normal:
+        return "Normal";
+    case MaterialTextureSlot::MetallicRoughness:
+        return "Metallic-roughness";
+    case MaterialTextureSlot::Emissive:
+        return "Emissive";
+    }
+    return "Texture";
+}
+
 auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vector<std::byte>> {
     DUCT_TRY(ValidateMaterial(material));
 

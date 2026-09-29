@@ -32,7 +32,7 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 - StandardPBR texture slot color-space policy.
 - StandardPBR explicit texture fallback resources for nullable texture slots.
 - StandardPBR fallback material construction remains a caller-owned policy/test fixture helper; it
-  is not a product policy for missing or null `MeshRenderer::materialRef`.
+  is not a product policy for a missing `MeshRenderer` material slot.
 - Mesh/geometry backend compatibility validation for the current Forward traditional StaticPBR path.
 - Explicit rejection diagnostics for skinned, morph/deformer, and meshlet execution on backends that
   do not implement those paths yet.
@@ -122,6 +122,13 @@ handles remain outside the persistent render asset contract.
   Normal, to advance the last-use clock. Production budget wiring is still unwired, so the product
   path stays at Normal and performs no eviction yet, and eviction counts are not yet part of frame
   sampling; production budget wiring and transient budget truth are R15.4b.
+- `render_residency::Manager::ReleaseUnloadedResources(resources)` runs on the owner thread at the
+  frame boundary, before `ApplyMemoryPressure`. It compares `Registry::GetUnloadedCount()` and
+  skips the scan when nothing was unloaded. Otherwise it drops material records whose CPU handle
+  is invalid or that reference an unloaded texture, then invalid mesh records, then those texture
+  records. Environments, explicit/fallback records, and the inert environment stay. Each dropped
+  record increments `unloadedResourceReleases` and is destroyed through the existing delayed
+  retirement path.
 - `render_residency::ToString()` maps typed residency states to stable diagnostic names.
 
 ## 设计决策

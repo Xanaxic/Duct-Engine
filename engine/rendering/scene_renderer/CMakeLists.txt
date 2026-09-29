@@ -16,8 +16,7 @@ add_library(duct_scene_renderer STATIC
     visibility_set.cpp
     render_item_batch.h
     render_item_batch.cpp
-    loaded_mesh_resolver.h
-    loaded_resource_policy.h
+    loaded_resource_resolver.h
     culling_types.h
     culling_system.h
     culling_system.cpp
@@ -67,8 +66,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     visibility_set.cpp
     render_item_batch.h
     render_item_batch.cpp
-    loaded_mesh_resolver.h
-    loaded_resource_policy.h
+    loaded_resource_resolver.h
     culling_types.h
     culling_system.h
     culling_system.cpp

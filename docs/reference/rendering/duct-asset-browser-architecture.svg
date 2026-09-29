@@ -60,7 +60,7 @@
 <text x="880" y="787" font-size="17" fill="#cbd4de">Publish a complete validated dependency set</text>
 <text x="880" y="813" font-size="17" fill="#cbd4de">Immutable artifact locations; preserve last-known-good</text>
 <text x="880" y="839" font-size="17" fill="#cbd4de">Resource mappings update at owner-thread Poll</text>
-<text x="880" y="865" font-size="17" fill="#cbd4de">ReloadRequired lives on the snapshot, not schema 3</text>
+<text x="880" y="865" font-size="17" fill="#cbd4de">Rebind lives on the snapshot, not schema 3</text>
 <path d="M435 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <path d="M1245 887V934" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="937" width="770" height="165" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>
@@ -73,12 +73,12 @@
 <text x="880" y="970" font-size="21" fill="#ffffff" font-weight="bold">RESOURCE + CURRENT RENDERER</text>
 <text x="880" y="1002" font-size="17" fill="#cbd4de">Existing CPU cache / ResourceRef / GPU residency owners</text>
 <text x="880" y="1028" font-size="17" fill="#cbd4de">New committed assets may be adopted through valid mappings</text>
-<text x="880" y="1054" font-size="17" fill="#cbd4de">Already loaded old version: explicit ReloadRequired</text>
+<text x="880" y="1054" font-size="17" fill="#cbd4de">Reimport rebinds the AssetId on the next frame</text>
 <text x="880" y="1080" font-size="17" fill="#cbd4de">Live rebind is a separate version + GPU retirement contract</text>
 <path d="M820 1015H853" fill="none" stroke="#f7931a" stroke-width="2.5" marker-end="url(#arrow)"/>
 <rect x="50" y="1140" width="770" height="142" rx="8" fill="#241e16" stroke="#f7931a" stroke-width="2"/>
 <text x="70" y="1173" font-size="21" fill="#ffffff" font-weight="bold">NOW  /  CLOSED ON THE PRODUCT PATH</text>
-<text x="70" y="1205" font-size="17" fill="#cbd4de">AB-1 catalog + AB-2 import + ReloadRequired</text>
+<text x="70" y="1205" font-size="17" fill="#cbd4de">AB-1 catalog + AB-2 import + rebind</text>
 <text x="70" y="1231" font-size="17" fill="#cbd4de">AB-3 file ops via composition form + writer</text>
 <text x="70" y="1257" font-size="17" fill="#cbd4de">AB-4 single-mesh place / undo / save-reopen</text>
 <rect x="860" y="1140" width="770" height="142" rx="8" fill="#1a2026" stroke="#46515c" stroke-width="2"/>

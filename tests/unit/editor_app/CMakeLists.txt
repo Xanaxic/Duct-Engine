@@ -124,6 +124,8 @@ duct_add_gtest(duct_test_editor_scene_document_controller
     SOURCES test_editor_scene_document_controller.cpp
     LIBS
         duct_editor_app
+        duct_editor_tools
+        duct_editor_framework
         duct_scene
         duct_ecs
         duct_core

@@ -162,7 +162,8 @@ TEST(SceneRenderer, VisibleMeshEmitsRenderItems) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
-    mr.materialRef.assetId = materialAssetId;
+    mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    mr.materials.back().assetId = materialAssetId;
 
     // Compute world transforms to get LocalToWorld
     duct::scene::ComputeWorldTransforms cwt(world);
@@ -241,7 +242,8 @@ TEST(SceneRenderer, MaterialAlphaModeMapsToRenderQueue) {
         auto& mr = mrResult.Unwrap().get();
         mr.visible = true;
         mr.meshRef.assetId = meshAssetId;
-        mr.materialRef.assetId = testCase.materialAssetId;
+        mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        mr.materials.back().assetId = testCase.materialAssetId;
 
         duct::scene::ComputeWorldTransforms cwt(world);
         cwt.OnUpdate();
@@ -446,7 +448,8 @@ TEST(SceneRenderer, ZeroIndexSubmeshFailsHard) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
-    mr.materialRef.assetId = materialAssetId;
+    mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    mr.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -562,7 +565,9 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     auto& mr = mrResult.Unwrap().get();
     mr.visible = true;
     mr.meshRef.assetId = assetId;
-    mr.materialRef.assetId = materialAssetId;
+    duct::resource::Ref<duct::resource::MaterialResource> slotMaterial;
+    slotMaterial.assetId = materialAssetId;
+    mr.materials = {slotMaterial, slotMaterial};
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -581,6 +586,131 @@ TEST(SceneRenderer, MultipleSubmeshesProduceMultipleRenderItems) {
     EXPECT_TRUE(renderItems[0].materialSlot == 0);
     EXPECT_TRUE(renderItems[1].indexCount == 3);
     EXPECT_TRUE(renderItems[1].materialSlot == 1);
+}
+
+TEST(SceneRenderer, EachSubmeshUsesItsSlotMaterial) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    auto meshReg = resources.RegisterLoaded<MeshResource>("/meshes/slots", MakeMultiSubmeshMesh());
+    ASSERT_TRUE(meshReg.IsOk());
+    const auto meshAssetId = duct::core::AssetId{41, 0};
+    ASSERT_TRUE(
+        assets.RegisterAsset(meshAssetId, "/meshes/slots", Traits<MeshResource>::GetTypeHash())
+            .IsOk());
+    const auto firstMaterial = duct::core::AssetId{42, 0};
+    const auto secondMaterial = duct::core::AssetId{43, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/slot0", firstMaterial);
+    RegisterDefaultMaterial(resources, assets, "/materials/slot1", secondMaterial);
+
+    auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<duct::scene::Transform>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& rendererComponent = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    rendererComponent.visible = true;
+    rendererComponent.meshRef.assetId = meshAssetId;
+    duct::resource::Ref<duct::resource::MaterialResource> first;
+    first.assetId = firstMaterial;
+    duct::resource::Ref<duct::resource::MaterialResource> second;
+    second.assetId = secondMaterial;
+    rendererComponent.materials = {first, second};
+    duct::scene::ComputeWorldTransforms(world).OnUpdate();
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    ASSERT_TRUE(renderer.OnUpdate(ViewFromWorld(world), EmptyCulling()).IsOk());
+    const auto& items = renderer.GetRenderItemBatch().GetItems();
+    ASSERT_EQ(items.size(), 2U);
+    EXPECT_EQ(items[0].materialAssetId, firstMaterial);
+    EXPECT_EQ(items[1].materialAssetId, secondMaterial);
+}
+
+TEST(SceneRenderer, MaterialSlotOutOfRangeReturnsError) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    ASSERT_TRUE(
+        resources.RegisterLoaded<MeshResource>("/meshes/range", MakeMultiSubmeshMesh()).IsOk());
+    const auto meshAssetId = duct::core::AssetId{51, 0};
+    ASSERT_TRUE(
+        assets.RegisterAsset(meshAssetId, "/meshes/range", Traits<MeshResource>::GetTypeHash())
+            .IsOk());
+    const auto materialAssetId = duct::core::AssetId{52, 0};
+    RegisterDefaultMaterial(resources, assets, "/materials/only_slot0", materialAssetId);
+
+    auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<duct::scene::Transform>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& rendererComponent = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    rendererComponent.visible = true;
+    rendererComponent.meshRef.assetId = meshAssetId;
+    duct::resource::Ref<duct::resource::MaterialResource> only;
+    only.assetId = materialAssetId;
+    rendererComponent.materials = {only};
+    duct::scene::ComputeWorldTransforms(world).OnUpdate();
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    EXPECT_TRUE(renderer.OnUpdate(ViewFromWorld(world), EmptyCulling()).IsErr());
+}
+
+TEST(SceneRenderer, NullMaterialInSlotReturnsError) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    ASSERT_TRUE(
+        resources.RegisterLoaded<MeshResource>("/meshes/nullslot", MakeSingleSubmeshMesh()).IsOk());
+    const auto meshAssetId = duct::core::AssetId{61, 0};
+    ASSERT_TRUE(
+        assets.RegisterAsset(meshAssetId, "/meshes/nullslot", Traits<MeshResource>::GetTypeHash())
+            .IsOk());
+    auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<duct::scene::Transform>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& rendererComponent = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    rendererComponent.visible = true;
+    rendererComponent.meshRef.assetId = meshAssetId;
+    rendererComponent.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    duct::scene::ComputeWorldTransforms(world).OnUpdate();
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    EXPECT_TRUE(renderer.OnUpdate(ViewFromWorld(world), EmptyCulling()).IsErr());
+}
+
+TEST(SceneRenderer, EmptyMaterialsReturnsError) {
+    duct::ecs::World world;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    ASSERT_TRUE(
+        resources.RegisterLoaded<MeshResource>("/meshes/empty", MakeSingleSubmeshMesh()).IsOk());
+    const auto meshAssetId = duct::core::AssetId{71, 0};
+    ASSERT_TRUE(
+        assets.RegisterAsset(meshAssetId, "/meshes/empty", Traits<MeshResource>::GetTypeHash())
+            .IsOk());
+    auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<duct::scene::Transform>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+    EXPECT_TRUE(AddTransformDirty(world, entity));
+    auto& rendererComponent = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    rendererComponent.visible = true;
+    rendererComponent.meshRef.assetId = meshAssetId;
+    duct::scene::ComputeWorldTransforms(world).OnUpdate();
+    world.SetSingleton<duct::scene_renderer::RenderViewData>(
+        duct::scene_renderer::RenderViewData{.hasActiveCamera = true});
+
+    duct::scene_renderer::SceneRenderer renderer(world, resources, assets);
+    EXPECT_TRUE(renderer.OnUpdate(ViewFromWorld(world), EmptyCulling()).IsErr());
 }
 
 // ===========================================================================
@@ -634,7 +764,8 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -658,7 +789,7 @@ TEST(SceneRenderer, RegisteredMaterialAndAlbedoProduceDrawMaterialData) {
 // Registered but not loaded material refs fail visibly.
 // ===========================================================================
 
-TEST(SceneRenderer, MissingMaterialRefReturnsError) {
+TEST(SceneRenderer, UnloadedMaterialReturnsError) {
     duct::ecs::World world;
 
     duct::io::VFS vfs;
@@ -687,7 +818,8 @@ TEST(SceneRenderer, MissingMaterialRefReturnsError) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -738,7 +870,8 @@ TEST(SceneRenderer, MaterialTypeMismatchReturnsError) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -802,7 +935,8 @@ TEST(SceneRenderer, MissingRequiredTextureFailsExtract) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -844,7 +978,8 @@ TEST(SceneRenderer, CpuExtractDoesNotRequireGpuServices) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();
@@ -952,7 +1087,8 @@ TEST(SceneRenderer, SerializedAssetPipelineResourcesProduceDrawMaterialData) {
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.visible = true;
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
 
     duct::scene::ComputeWorldTransforms cwt(world);
     cwt.OnUpdate();

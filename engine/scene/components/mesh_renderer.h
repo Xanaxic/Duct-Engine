@@ -3,6 +3,8 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/serialization/reflection_macros.h"
 
+#include <vector>
+
 namespace duct::resource {
 class MeshResource;
 class MaterialResource;
@@ -12,7 +14,8 @@ namespace duct::scene {
 
 struct MeshRenderer {
     duct::resource::Ref<duct::resource::MeshResource> meshRef;
-    duct::resource::Ref<duct::resource::MaterialResource> materialRef;
+    // Index is SubMesh::materialSlot.
+    std::vector<duct::resource::Ref<duct::resource::MaterialResource>> materials;
     bool visible = true;
     DUCT_REFLECT()
 };

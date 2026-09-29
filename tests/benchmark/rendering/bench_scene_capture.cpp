@@ -166,7 +166,8 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
             EXPECT_TRUE(added.IsOk());
             auto& mesh = added.Unwrap().get();
             mesh.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
-            mesh.materialRef.assetId = duct::scene_renderer::kPreviewMaterialAssetId;
+            mesh.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+            mesh.materials.back().assetId = duct::scene_renderer::kPreviewMaterialAssetId;
             return entity;
         };
         for (std::size_t i = 0; i < count; ++i) {

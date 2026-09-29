@@ -8,8 +8,11 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_source.h"
 
+#include "engine/core/io/vfs.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -51,6 +54,9 @@ struct RouterHarness {
     editor_framework::DocumentRegistry documents;
     SceneBinding binding;
     ProjectSession projectSession;
+    io::VFS resourceVfs;
+    resource::Registry resources{resourceVfs};
+    resource::AssetRegistry assets;
     DocumentController documentController;
     ToolManager toolManager;
     editor_framework::CommandRegistry commandRegistry;
@@ -76,6 +82,8 @@ struct RouterHarness {
                             .binding = &binding,
                             .projectSession = &projectSession,
                             .sceneEdit = &*sceneEdit,
+                            .resources = &resources,
+                            .assets = &assets,
                         })
                         .IsOk());
         ASSERT_TRUE(router

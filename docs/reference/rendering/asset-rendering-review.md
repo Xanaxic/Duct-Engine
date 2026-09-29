@@ -30,7 +30,7 @@ Browser 等待全部 Renderer，也不把 shipping pack、完整 resolver 或 Me
 | A4 | `asset_database.cpp::WriteFileBytes` 在 rename 失败后删除目标重试，使用固定临时名 | 写入 slice 先修安全替换、项目 writer 所有权、journal 和恢复；这是静态风险，未做故障复现 |
 | A5 | `SemanticSubassetKey` 用 material/texture slot 生成 key | reimport 验证稳定映射；无法证明数组重排后的身份时 NeedsRemap，不静默改引用 |
 | A6 | glTF 源可以引用外部依赖；现有 UI 不拥有完整导入事务 | 依赖闭包纳入指纹/复制/失效；不能根文件没变就认为无需重导入 |
-| A7 | `ResourceRegistry::Load` 按路径复用对象，且是单线程 owner | Imported 与 active resource revision 分开；不可变 artifact、owner-thread 发布、显式 ReloadRequired |
+| A7 | `ResourceRegistry::Load` 按路径复用对象，且是单线程 owner | 不可变 artifact；重导入后 owner 线程换绑 AssetId 到新路径，并在下一帧释放旧 CPU/GPU 记录 |
 | A8 | 文件操作与 Scene command 的生命周期不同 | 源+sidecar+DB+受支持 URI 事务；未知依赖不当作无引用；先恢复能力再开放删除 |
 | A9 | `CreateMeshEntityCommand` 已消费 AssetId，但没有证据表明完整 Prefab/material-editor 已闭合 | 复用 Scene coordinator；先支持真实 mesh/material 粒度，未实现类型显式 unavailable |
 | R1 | 原宏观计划把配置→RenderScene→View 画成单一流水线 | Scene、View、已解析政策是 Pipeline 的独立输入 |

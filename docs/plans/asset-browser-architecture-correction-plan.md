@@ -30,7 +30,7 @@ Preview、live rebind、Prefab / NewMaterial / 独立 Texture importer、Browser
 | Folder / file 编辑及操作等待 | `AssetBrowserSession`；ProductSurface 绘制并通知 modal/window | 第二套 importer 或 composition 二次动作协议 |
 | 引用证明 / NeedsRemap / Trash | writer 命令点 | 每帧 capability 扫描全项目 |
 | Drop 再验证 | `PrepareMeshPlacement` owner-thread 查询 | 信任拖拽开始时的旧 snapshot |
-| ReloadRequired / 绑定失败 | snapshot 运行时列表 | 持久化进 `.duct/assets.json` |
+| 重导入换绑 / 绑定失败 | snapshot 的 `reboundAssets` | 持久化进 `.duct/assets.json` |
 | Scene 放置 | `SceneEditCoordinator` + `CreateMeshEntityCommand` | payload 携带 GPU handle |
 
 会话忙闲继续由 composition 与 session 会合。引用检查继续失败闭合，发生在确认后的 writer，不进 Draw。
@@ -74,9 +74,9 @@ ProductSurface 继续组织绘制、窗口服务、`NotifyModalOpening` 和整�
 
 ### C-3 绑定投影（可选、小）
 
-**现在：** `ProjectAssetSnapshot::reloadRequired` 足够表达 “旧版本仍活跃”。
+**现在：** 重导入在下一帧把 AssetId 换绑到新产物路径，`reboundAssets` 记录这一 revision 换绑的 id。
 
-**允许：** snapshot 增加只读绑定视图（Registered / ReloadRequired / BindFailed），供投影拼 status。
+**允许：** snapshot 增加只读绑定视图（Registered / Rebound / BindFailed），供投影拼 status。
 
 **禁止：** schema 迁移、把 Loaded 当索引字段、把 Imported 写成已热更新。
 

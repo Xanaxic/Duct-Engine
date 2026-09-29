@@ -189,7 +189,6 @@ void CloseTransientChrome(AssetBrowserProductState& state) {
 } // namespace
 
 auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
-                                      std::span<const core::AssetId> reloadRequired,
                                       core::ProjectId projectId, std::uint64_t sessionEpoch)
     -> Result<AssetBrowserCatalog> {
     AssetBrowserCatalog catalog;
@@ -350,10 +349,6 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
         case asset_database::AssetInputState::Current:
             break;
         }
-        if (asset.assetId &&
-            std::ranges::find(reloadRequired, *asset.assetId) != reloadRequired.end()) {
-            appendState("ReloadRequired");
-        }
         if (trashed) {
             status = asset.sourcePath;
         }
@@ -385,8 +380,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                          asset.artifact->kind == resource::ManifestAssetKind::Mesh &&
                          asset.subassetKey.empty() &&
                          (asset.inputState == AssetInputState::Current ||
-                          asset.inputState == AssetInputState::Unknown) &&
-                         std::ranges::find(reloadRequired, *asset.assetId) == reloadRequired.end()
+                          asset.inputState == AssetInputState::Unknown)
                      ? std::optional{AssetDragPayload{projectId, sessionEpoch, *asset.assetId}}
                      : std::nullopt,
              .icon = classified.icon,

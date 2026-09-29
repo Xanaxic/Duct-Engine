@@ -86,12 +86,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   查询复用 `tools/asset_database/project_asset_catalog`，只读源、sidecar、Trash 与 schema 3 索引。
   Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
   Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
-  保留旧绑定并显示 ReloadRequired，重开项目接纳最新产物。  文件夹 New Folder / Rename 使用就地
+  在下一帧换绑并刷新场景与放置引用。  文件夹 New Folder / Rename 使用就地
   编辑与同一项目 writer；文件夹 Trash 通过 `TrashFolder` / `PreviewTrashFolder` 在一次 write
   session 里按源 AssetId 归档到 `.duct/trash/<AssetId>/` 并去掉空目录。资产 Rename/Move、
   Trash/Restore 使用同一 writer 和恢复日志，对话框
   生命周期留在 composition，不进入 dispatcher。
-  ReloadRequired 是 snapshot 运行时状态，不写入 schema 3。Trash 检查活动 Scene 的 owned 序列化快照及项目持久
+  Trash 检查活动 Scene 的 owned 序列化快照及项目持久
   引用，检查期间阻止 Scene 修改；文件夹删除把同一子树内的引用视为内部，外部引用或未知引用格式明确失败。
   Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
   和材质槽，经现有 `SceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。

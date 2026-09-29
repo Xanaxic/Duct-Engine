@@ -75,8 +75,9 @@ Pipeline/domain service 拥有 persistent history、PSO/descriptor 等逻辑状�
 源/子资产 `AssetId` 保持稳定；产物以版本化 `ArtifactId` 和不可变输出定位符发布。
 项目资产服务提交一整个已验证产物集合后，Editor 才发布 catalog revision。
 运行时映射的更新必须在其 owner thread、安全帧边界发生，不允许 worker 修改 ResourceRegistry。
-已有 Scene/CPU/GPU 消费者仍使用旧版本时，必须显示 `ReloadRequired` 或显式版本状态；
-不得把磁盘 reimport 成功称为 live rebind 成功。第一版不要求实现无缝热更新。
+重导入发布后，owner 线程在 domain BeginFrame 换绑 AssetId 到新产物路径，编辑器持有的引用换代，
+旧 CPU 资源归零卸载，GPU 常驻层在下一帧边界释放对应记录。worker 仍不修改 ResourceRegistry。
+2026-09-29 修订：见 editor-foundation-plan F6。
 
 ### 8. 图是目标职责图，不是逐盒新建类的指令
 

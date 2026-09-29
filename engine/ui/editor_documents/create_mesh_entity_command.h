@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace duct::editor_documents {
 
@@ -18,7 +19,7 @@ struct CreateMeshEntityDesc {
     scene::Transform transform{};
     std::optional<core::SceneEntityId> parentId{};
     core::AssetId meshAssetId{};
-    core::AssetId materialAssetId{};
+    std::vector<core::AssetId> materialAssetIds;
 };
 
 class CreateMeshEntityCommand final : public editor_framework::ICommand {
@@ -32,8 +33,8 @@ class CreateMeshEntityCommand final : public editor_framework::ICommand {
 
     [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
     [[nodiscard]] auto MeshAssetId() const noexcept -> core::AssetId { return meshAssetId_; }
-    [[nodiscard]] auto MaterialAssetId() const noexcept -> core::AssetId {
-        return materialAssetId_;
+    [[nodiscard]] auto MaterialAssetIds() const noexcept -> const std::vector<core::AssetId>& {
+        return materialAssetIds_;
     }
 
   private:
@@ -45,7 +46,7 @@ class CreateMeshEntityCommand final : public editor_framework::ICommand {
     scene::Transform transform_{};
     std::optional<core::SceneEntityId> parentId_{};
     core::AssetId meshAssetId_{};
-    core::AssetId materialAssetId_{};
+    std::vector<core::AssetId> materialAssetIds_;
 };
 
 } // namespace duct::editor_documents

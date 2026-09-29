@@ -226,6 +226,10 @@ template <typename Field> struct PropertyReflectionTraits {
         return DeducePropertyType<Field>();
     }
 
+    [[nodiscard]] static constexpr auto ElementType() -> duct::core::PropertyType {
+        return duct::core::PropertyType::Unknown;
+    }
+
     [[nodiscard]] static constexpr auto Size() noexcept -> std::size_t { return sizeof(Field); }
 
     template <typename Owner, Field Owner::* Member>

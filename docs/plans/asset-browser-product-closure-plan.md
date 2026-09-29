@@ -1,6 +1,7 @@
 # Asset Browser 产品闭环执行计划
 
 > Status: AB-1～4 产品接线已落地；人工视觉/交互验收仍开放。
+> ReloadRequired 已由 editor-foundation-plan F6 的重导入换绑取代。
 > Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`；产品接线提交谱系含 `51726003`。
 > 本文件保留 AB-1～4 历史合同与验收记录。现行 owner 以架构图为准，不要把图再读成“尚未实现的目标草图”。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。

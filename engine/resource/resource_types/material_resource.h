@@ -7,9 +7,11 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_traits.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -112,6 +114,11 @@ struct MaterialTextureSlots {
     Ref<TextureResource> emissiveMap{};
 };
 
+struct MaterialTextureRef {
+    MaterialTextureSlot slot;
+    const Ref<TextureResource>* ref;
+};
+
 struct MaterialAsset {
     MaterialSchemaVersion schemaVersion = MaterialSchemaVersion::Current;
     MaterialModelId materialModel = MaterialModelId::StandardPBR;
@@ -154,6 +161,8 @@ class MaterialResource : public Resource {
     [[nodiscard]] auto GetNormalMap() const noexcept -> const Ref<TextureResource>&;
     [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept -> const Ref<TextureResource>&;
     [[nodiscard]] auto GetEmissiveMap() const noexcept -> const Ref<TextureResource>&;
+    // Four entries in MaterialTextureSlot order.
+    [[nodiscard]] auto TextureRefs() const noexcept -> std::array<MaterialTextureRef, 4>;
 
   private:
     duct::math::float4 albedoFactor_ = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -168,6 +177,9 @@ class MaterialResource : public Resource {
     float alphaCutoff_ = 0.5f;
     bool doubleSided_ = false;
 };
+
+// "Base color" / "Normal" / "Metallic-roughness" / "Emissive".
+[[nodiscard]] auto MaterialTextureSlotName(MaterialTextureSlot slot) noexcept -> std::string_view;
 
 [[nodiscard]] auto WriteMaterialToBytes(const MaterialResource& material)
     -> Result<std::vector<std::byte>>;

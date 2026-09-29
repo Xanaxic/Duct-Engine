@@ -12,6 +12,7 @@ using duct::resource::LoadNode;
 using duct::resource::LoadPlan;
 using duct::resource::ManifestAssetKind;
 using duct::resource::ManifestDependencyUsage;
+using duct::resource::ManifestMountAction;
 using duct::resource::ManifestMountedAsset;
 using duct::resource::ManifestMountedDependency;
 using duct::resource::ManifestMountResult;
@@ -29,7 +30,7 @@ static auto MakeMountedAsset(AssetId id, ManifestAssetKind kind, std::uint32_t s
     asset.slot = slot;
     asset.typeHash = typeHash;
     asset.vfsPath = vfsPath;
-    asset.newlyRegistered = true;
+    asset.action = ManifestMountAction::Registered;
     return asset;
 }
 

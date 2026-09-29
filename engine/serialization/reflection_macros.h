@@ -128,6 +128,8 @@
         _ductProperty.offset = _ductPropertyOffset;                                                \
         _ductProperty.size = duct::serial::PropertyReflectionTraits<_DuctField>::Size();           \
         _ductProperty.type = duct::serial::PropertyReflectionTraits<_DuctField>::Type();           \
+        _ductProperty.elementType =                                                                \
+            duct::serial::PropertyReflectionTraits<_DuctField>::ElementType();                     \
         _ductProperty.hints = (HintsValue);                                                        \
         _ductProperty.version = currentPropertyVersion;                                            \
         _ductProperty.access = duct::serial::PropertyReflectionTraits<                             \

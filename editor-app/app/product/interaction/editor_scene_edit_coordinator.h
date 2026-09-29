@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace duct::editor_framework {
 struct EditContext;
@@ -37,7 +38,7 @@ struct BoxPlacementRequest {
 struct MeshPlacementRequest {
     math::float3 worldPosition{};
     core::AssetId meshId;
-    core::AssetId materialId;
+    std::vector<core::AssetId> materialIds;
     std::string name;
 };
 

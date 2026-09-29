@@ -13,9 +13,10 @@
 #include "engine/core/error/error.h"
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
-#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -29,6 +30,8 @@
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_write_session.h"
+#include "tools/asset_importer/project_asset_import.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <algorithm>
 #include <array>
@@ -96,6 +99,28 @@ class EditorProjectAssetsTest : public testing::Test {
         bytes[40] = std::byte{1};
         bytes[44] = std::byte{2};
         ASSERT_TRUE(io::WriteBinaryFileAtomic(sourceDirectory / "mesh.bin", bytes).IsOk());
+    }
+    void WriteTwoMaterialMeshSource() {
+        const auto source = project.contentRoot / "two_material.gltf";
+        ASSERT_TRUE(
+            io::WriteTextFileAtomic(
+                source,
+                R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0},{"attributes":{"POSITION":0},"indices":1,"material":1}]}],
+                "buffers":[{"uri":"two_material.bin","byteLength":48}],
+                "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                             {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+                "materials":[{"name":"First"},{"name":"Second"}]})")
+                .IsOk());
+        std::array<std::byte, 48> bytes{};
+        const float one = 1.0F;
+        std::memcpy(bytes.data() + 12, &one, 4);
+        std::memcpy(bytes.data() + 32, &one, 4);
+        bytes[40] = std::byte{1};
+        bytes[44] = std::byte{2};
+        ASSERT_TRUE(
+            io::WriteBinaryFileAtomic(project.contentRoot / "two_material.bin", bytes).IsOk());
     }
     std::optional<tests::TempDir> directory;
     config::Project project;
@@ -177,21 +202,16 @@ TEST_F(EditorProjectAssetsTest, UnchangedReimportRetainsBindingsAcrossReopen) {
     ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
     EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
-    EXPECT_EQ(std::ranges::find(assets.Snapshot()->reloadRequired, id),
-              assets.Snapshot()->reloadRequired.end());
-    auto projection = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog,
-                                                       assets.Snapshot()->reloadRequired);
+    EXPECT_TRUE(assets.Snapshot()->reboundAssets.empty());
+    auto projection = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
     ASSERT_TRUE(projection.IsOk());
-    EXPECT_FALSE(std::ranges::any_of(projection.Unwrap().Assets(), [](const auto& asset) {
-        return asset.status.find("ReloadRequired") != std::string::npos;
-    }));
     assets.Close();
     EXPECT_FALSE(registry.IsRegistered(id));
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     Complete();
     ASSERT_TRUE(registry.IsRegistered(id));
     EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
-    EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
+    EXPECT_TRUE(assets.Snapshot()->reboundAssets.empty());
 }
 
 TEST_F(EditorProjectAssetsTest, CloseDiscardsRegistrationAfterCompletedFilePublication) {
@@ -535,7 +555,7 @@ TEST_F(EditorProjectAssetsTest, MoveRepublishesIdentityLocationAndRetainsRuntime
         return record.assetId == id && record.sourcePath == "Content/Models/renamed.gltf";
     }));
     EXPECT_EQ(oldPath, registry.GetPath(id).Unwrap());
-    EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
+    EXPECT_TRUE(assets.Snapshot()->reboundAssets.empty());
 }
 
 TEST_F(EditorProjectAssetsTest, TrashAndRestorePublishIdentityStatesAndKeepArtifacts) {
@@ -605,7 +625,7 @@ TEST_F(EditorProjectAssetsTest, OpenAndSavedSceneReferencesPreventTrash) {
     EXPECT_FALSE(assets.IsSceneMutationBlocked());
 }
 
-TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGeneration) {
+TEST_F(EditorProjectAssetsTest, MeshPlacementFollowsContentReimportWithoutReopen) {
     WriteMeshSource();
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     Complete();
@@ -618,7 +638,8 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     auto prepared = assets.PrepareMeshPlacement(payload, resources);
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
     EXPECT_EQ(prepared.Unwrap().meshId, id);
-    EXPECT_FALSE(prepared.Unwrap().materialId.IsNull());
+    ASSERT_EQ(prepared.Unwrap().materialIds.size(), 1U);
+    EXPECT_FALSE(prepared.Unwrap().materialIds.front().IsNull());
     auto stale = payload;
     ++stale.sessionEpoch;
     EXPECT_TRUE(assets.PrepareMeshPlacement(stale, resources).IsErr());
@@ -628,7 +649,7 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     const auto boundPath = std::string(registry.GetPath(id).Unwrap());
     ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
-    EXPECT_TRUE(assets.Snapshot()->reloadRequired.empty());
+    EXPECT_TRUE(assets.Snapshot()->reboundAssets.empty());
     auto retained = assets.PrepareMeshPlacement(payload, resources);
     ASSERT_TRUE(retained.IsOk()) << retained.GetError().Message();
     EXPECT_EQ(retained.Unwrap().meshId, id);
@@ -640,7 +661,11 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     }
     ASSERT_TRUE(assets.Reimport(id).IsOk());
     Complete();
-    EXPECT_TRUE(assets.PrepareMeshPlacement(payload, resources).IsErr());
+    EXPECT_NE(boundPath, std::string(registry.GetPath(id).Unwrap()));
+    EXPECT_NE(std::ranges::find(assets.Snapshot()->reboundAssets, id),
+              assets.Snapshot()->reboundAssets.end());
+    auto refreshed = assets.PrepareMeshPlacement(payload, resources);
+    ASSERT_TRUE(refreshed.IsOk()) << refreshed.GetError().Message();
     assets.Close();
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
     Complete();
@@ -650,6 +675,94 @@ TEST_F(EditorProjectAssetsTest, MeshPlacementValidatesSessionSourceAndRuntimeGen
     ASSERT_TRUE(current.IsOk()) << current.GetError().Message();
     ASSERT_TRUE(io::WriteTextFileAtomic(project.contentRoot / "mesh.gltf", "changed").IsOk());
     EXPECT_TRUE(assets.PrepareMeshPlacement(reopened, resources).IsErr());
+}
+
+TEST_F(EditorProjectAssetsTest, ContentReimportRefreshesSceneAndPlacementResources) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
+    assets.Close();
+    project.defaultScene = "Main.ductscene";
+    test_support::BoxResourceHarness resources;
+    ASSERT_TRUE(resources.Initialize().IsOk());
+    ASSERT_TRUE(resources.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    resources.Bind(engine);
+    DomainSession domain;
+    ASSERT_TRUE(domain.Initialize(engine).IsOk());
+    ASSERT_TRUE(domain.ProjectAssets().Snapshot());
+    const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.PlaceAsset(payload, {2.0F, 0.0F, 3.0F}).IsOk());
+    const auto entity = *domain.EditContext().selection.primary;
+    const auto* renderer = world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_NE(renderer, nullptr);
+    auto oldMesh = duct::scene_renderer::FindLoadedResourceRef(
+        renderer->meshRef, *engine.assetRegistry, *engine.resourceRegistry);
+    ASSERT_TRUE(oldMesh.IsOk()) << oldMesh.GetError().Message();
+    const auto oldMeshHandle = oldMesh.Unwrap();
+    auto oldMeshResource = engine.resourceRegistry->Get(oldMeshHandle);
+    ASSERT_TRUE(oldMeshResource.IsOk());
+    EXPECT_EQ(oldMeshResource.Unwrap().get().GetVertexCount(), 3U);
+    auto oldMaterial = duct::scene_renderer::FindLoadedResourceRef(
+        renderer->materials.front(), *engine.assetRegistry, *engine.resourceRegistry);
+    ASSERT_TRUE(oldMaterial.IsOk()) << oldMaterial.GetError().Message();
+    const auto oldMaterialHandle = oldMaterial.Unwrap();
+    const auto unloadedBefore = engine.resourceRegistry->GetUnloadedCount();
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(
+            project.contentRoot / "mesh.gltf",
+            R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+            "buffers":[{"uri":"mesh.bin","byteLength":72}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":24}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"},
+                         {"bufferView":1,"componentType":5125,"count":6,"type":"SCALAR"}],
+            "materials":[{"name":"Surface"}]})")
+            .IsOk());
+    std::array<std::byte, 72> bytes{};
+    const float one = 1.0F;
+    std::memcpy(bytes.data() + 12, &one, 4);
+    std::memcpy(bytes.data() + 28, &one, 4);
+    std::memcpy(bytes.data() + 36, &one, 4);
+    std::memcpy(bytes.data() + 40, &one, 4);
+    const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    std::memcpy(bytes.data() + 48, indices.data(), indices.size() * sizeof(std::uint32_t));
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "mesh.bin", bytes).IsOk());
+
+    ASSERT_TRUE(domain.ProjectAssets().Reimport(id).IsOk());
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    EXPECT_FALSE(engine.resourceRegistry->IsValid(oldMeshHandle));
+    EXPECT_FALSE(engine.resourceRegistry->IsValid(oldMaterialHandle));
+    const auto* refreshed = world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_NE(refreshed, nullptr);
+    auto newMesh = duct::scene_renderer::FindLoadedResourceRef(
+        refreshed->meshRef, *engine.assetRegistry, *engine.resourceRegistry);
+    ASSERT_TRUE(newMesh.IsOk()) << newMesh.GetError().Message();
+    const auto newMeshHandle = newMesh.Unwrap();
+    EXPECT_NE(newMeshHandle, oldMeshHandle);
+    auto newMeshResource = engine.resourceRegistry->Get(newMeshHandle);
+    ASSERT_TRUE(newMeshResource.IsOk());
+    EXPECT_EQ(newMeshResource.Unwrap().get().GetVertexCount(), 4U);
+    auto newMaterial = duct::scene_renderer::FindLoadedResourceRef(
+        refreshed->materials.front(), *engine.assetRegistry, *engine.resourceRegistry);
+    ASSERT_TRUE(newMaterial.IsOk()) << newMaterial.GetError().Message();
+    EXPECT_NE(newMaterial.Unwrap(), oldMaterialHandle);
+    EXPECT_GT(engine.resourceRegistry->GetUnloadedCount(), unloadedBefore);
+    ASSERT_TRUE(domain.PlaceAsset(payload, {0.0F, 0.0F, 0.0F}).IsOk());
 }
 
 TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersistentReferences) {
@@ -689,7 +802,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     const auto* renderer = world.TryGetComponent<scene::MeshRenderer>(entity);
     ASSERT_NE(renderer, nullptr);
     EXPECT_EQ(renderer->meshRef.assetId, id);
-    const auto materialId = renderer->materialRef.assetId;
+    const auto materialId = renderer->materials.front().assetId;
     auto* document = domain.Documents().GetActiveDocument();
     ASSERT_NE(document, nullptr);
     ASSERT_TRUE(document->CommandStack().Undo(document->CommandContext()).IsOk());
@@ -725,7 +838,13 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
         reopenedWorld.TryGetComponent<scene::MeshRenderer>(*reopenedEntity);
     ASSERT_NE(reopenedRenderer, nullptr);
     EXPECT_EQ(reopenedRenderer->meshRef.assetId, id);
-    EXPECT_EQ(reopenedRenderer->materialRef.assetId, materialId);
+    ASSERT_EQ(reopenedRenderer->materials.size(), 1U);
+    EXPECT_EQ(reopenedRenderer->materials.front().assetId, materialId);
+    resource::Ref<resource::MeshResource> reopenedMesh;
+    reopenedMesh.assetId = reopenedRenderer->meshRef.assetId;
+    auto reopenedLoaded =
+        scene_renderer::FindLoadedResourceRef(reopenedMesh, resources.assets, resources.resources);
+    ASSERT_TRUE(reopenedLoaded.IsOk()) << reopenedLoaded.GetError().Message();
     ASSERT_TRUE(domain.BeginFrame(reopenedScene).IsOk());
     EXPECT_TRUE(domain.PlaceAsset(payload, {}).IsErr());
     EXPECT_FALSE(domain.Documents().GetActiveDocument()->IsDirty());
@@ -882,7 +1001,7 @@ TEST_F(EditorProjectAssetsTest, UnknownContentBlocksTrashAndRestoreConflictPrese
     EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "mesh.gltf.ductmeta"));
 }
 
-TEST_F(EditorProjectAssetsTest, PlacementRejectsMultipleSubmeshesAndMissingArtifact) {
+TEST_F(EditorProjectAssetsTest, PlacementAcceptsRepeatedMaterialSlotAndRejectsMissingArtifact) {
     WriteMeshSource();
     const auto source = project.contentRoot / "mesh.gltf";
     std::ifstream stream(source);
@@ -901,9 +1020,11 @@ TEST_F(EditorProjectAssetsTest, PlacementRejectsMultipleSubmeshesAndMissingArtif
     resource::Registry resources(vfs);
     const auto emptyCount = resources.GetLoadedCount();
     const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
-    auto placed = assets.PrepareMeshPlacement(payload, resources);
-    ASSERT_TRUE(placed.IsErr());
-    EXPECT_NE(placed.GetError().Message().find("submesh"), std::string_view::npos);
+    {
+        auto placed = assets.PrepareMeshPlacement(payload, resources);
+        ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
+        EXPECT_FALSE(placed.Unwrap().materialIds.empty());
+    }
     EXPECT_EQ(resources.GetLoadedCount(), emptyCount);
     const auto& records = assets.Snapshot()->catalog.assets;
     const auto root = std::ranges::find_if(records, [&](const auto& r) { return r.assetId == id; });
@@ -1425,6 +1546,7 @@ TEST_F(EditorProjectAssetsTest, FolderRenameSyncsSceneBindingFromActiveDocument)
     auto handle = documents.Register(std::move(document).Unwrap());
     ASSERT_TRUE(handle.IsOk());
     documents.SetActiveDocument(handle.Unwrap());
+    resource::Registry resourcesStore{vfs};
     DocumentController controller;
     ASSERT_TRUE(controller
                     .Initialize(DocumentControllerDesc{
@@ -1435,6 +1557,8 @@ TEST_F(EditorProjectAssetsTest, FolderRenameSyncsSceneBindingFromActiveDocument)
                         .projectSession = &projectSession,
                         .sceneEdit = &sceneEdit,
                         .projectAssets = &assets,
+                        .resources = &resourcesStore,
+                        .assets = &registry,
                     })
                     .IsOk());
     ASSERT_TRUE(assets.RenameFolder("Scenes", "Levels").IsOk());
@@ -1889,6 +2013,109 @@ TEST_F(EditorProjectAssetsTest, ReimportFollowsSubassetIdentityToSource) {
     ASSERT_NE(child, assets.Snapshot()->catalog.assets.end());
     ASSERT_TRUE(assets.Reimport(*child->assetId).IsOk());
     Complete();
+}
+
+TEST_F(EditorProjectAssetsTest, PlacesMultiMaterialMeshWithOneMaterialPerSlot) {
+    WriteTwoMaterialMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "two_material.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "two_material.gltf").Unwrap().assetId;
+    resource::Registry resources(vfs);
+    auto meshPath = std::string(registry.GetPath(id).Unwrap());
+    auto loadedMesh = resources.Load<resource::MeshResource>(meshPath);
+    ASSERT_TRUE(loadedMesh.IsOk()) << loadedMesh.GetError().Message();
+    auto mesh = resources.Get(loadedMesh.Unwrap());
+    ASSERT_TRUE(mesh.IsOk());
+    const auto& submeshes = mesh.Unwrap().get().GetAsset().submeshes;
+    ASSERT_EQ(submeshes.size(), 2U);
+    ASSERT_EQ(submeshes[0].materialSlot, 0U);
+    ASSERT_EQ(submeshes[1].materialSlot, 1U);
+
+    const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
+    auto prepared = assets.PrepareMeshPlacement(payload, resources);
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+    ASSERT_EQ(prepared.Unwrap().materialIds.size(), 2U);
+    auto first = scene_renderer::FindLoadedResourceRef(
+        resource::Ref<resource::MaterialResource>{prepared.Unwrap().materialIds[0]}, registry,
+        resources);
+    auto second = scene_renderer::FindLoadedResourceRef(
+        resource::Ref<resource::MaterialResource>{prepared.Unwrap().materialIds[1]}, registry,
+        resources);
+    EXPECT_TRUE(first.IsOk()) << first.GetError().Message();
+    EXPECT_TRUE(second.IsOk()) << second.GetError().Message();
+
+    assets.Close();
+    project.defaultScene = "Main.ductscene";
+    test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ASSERT_TRUE(box.vfs.Mount({"/project", project.contentRoot}).IsOk());
+    ecs::World world;
+    scene::World sceneWorld(world);
+    app::EngineContext engine{};
+    engine.project = &project;
+    engine.jobSystem = &jobs;
+    engine.world = &world;
+    engine.sceneWorld = &sceneWorld;
+    box.Bind(engine);
+    DomainSession domain;
+    ASSERT_TRUE(domain.Initialize(engine).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    const AssetDragPayload placedPayload{project.id,
+                                         domain.ProjectAssets().Snapshot()->sessionEpoch, id};
+    ASSERT_TRUE(domain.PlaceAsset(placedPayload, {}).IsOk());
+    const auto entity = domain.EditContext().selection.primary;
+    ASSERT_TRUE(entity.has_value());
+    const auto* renderer = world.TryGetComponent<scene::MeshRenderer>(*entity);
+    ASSERT_NE(renderer, nullptr);
+    ASSERT_EQ(renderer->materials.size(), 2U);
+    EXPECT_EQ(renderer->materials[0].assetId, prepared.Unwrap().materialIds[0]);
+    EXPECT_EQ(renderer->materials[1].assetId, prepared.Unwrap().materialIds[1]);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Shutdown();
+}
+
+TEST_F(EditorProjectAssetsTest, PlacementRejectsMissingSlotMaterial) {
+    WriteTwoMaterialMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "two_material.gltf", {}).IsOk());
+    Complete();
+    const auto id =
+        asset_database::LoadSourceMeta(project.contentRoot / "two_material.gltf").Unwrap().assetId;
+    const auto root =
+        std::ranges::find_if(assets.Snapshot()->catalog.assets,
+                             [&](const auto& record) { return record.assetId == id; });
+    ASSERT_NE(root, assets.Snapshot()->catalog.assets.end());
+    ASSERT_TRUE(root->artifact.has_value());
+    auto output = io::PathFromUtf8(root->artifact->latestOutputPath);
+    ASSERT_TRUE(output.IsOk());
+    const auto manifestPath =
+        asset_importer::MakeManifestOutputPath(project.projectRoot / output.Unwrap());
+    std::ifstream input(manifestPath, std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    input.close();
+    std::vector<std::byte> bytes(text.size());
+    std::memcpy(bytes.data(), text.data(), text.size());
+    auto parsed = asset_manifest_io::ParseManifestFromJson(bytes);
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
+    auto manifest = std::move(parsed).Unwrap();
+    std::erase_if(manifest.assets, [](const auto& entry) {
+        return entry.kind == resource::ManifestAssetKind::Material && entry.slot == 1;
+    });
+    auto written = asset_manifest_io::WriteManifestToJson(manifest);
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(manifestPath, written.Unwrap()).IsOk());
+
+    resource::Registry resources(vfs);
+    const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
+    auto placed = assets.PrepareMeshPlacement(payload, resources);
+    ASSERT_TRUE(placed.IsErr());
+    EXPECT_NE(
+        placed.GetError().Message().find("Mesh material slot has no imported material identity"),
+        std::string_view::npos);
 }
 
 } // namespace duct::editor

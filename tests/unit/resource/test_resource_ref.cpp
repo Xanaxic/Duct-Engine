@@ -57,10 +57,3 @@ TEST(ResourceRef, ResourceRefInvalidateCache) {
     ref.InvalidateCache();
     EXPECT_TRUE(ref.GetCachedHandle().IsNull());
 }
-
-TEST(ResourceRef, ResourceRefSerializableLayout) {
-    static_assert(duct::resource::kResourceRefSerializableLayout<duct::resource::MeshResource>,
-                  "ResourceRef layout must be serializable");
-    static_assert(duct::resource::kResourceRefSerializableLayout<duct::resource::MaterialResource>,
-                  "ResourceRef layout must be serializable");
-}

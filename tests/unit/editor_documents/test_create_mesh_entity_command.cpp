@@ -35,7 +35,7 @@ MakeBoxDesc(duct::core::SceneEntityId entityId = duct::core::GenerateSceneEntity
         .name = std::move(name),
         .transform = transform,
         .meshAssetId = duct::scene_renderer::kEditorBoxMeshAssetId,
-        .materialAssetId = duct::scene_renderer::kEditorBoxMaterialAssetId,
+        .materialAssetIds = {duct::scene_renderer::kEditorBoxMaterialAssetId},
     };
 }
 
@@ -47,9 +47,10 @@ void ExpectMeshRenderer(duct::scene::World& sceneWorld, duct::ecs::World& world,
     auto renderer = world.GetComponent<duct::scene::MeshRenderer>(*handle);
     ASSERT_TRUE(renderer.IsOk()) << renderer.GetError().Message();
     EXPECT_EQ(renderer.Unwrap().get().meshRef.assetId, meshId);
-    EXPECT_EQ(renderer.Unwrap().get().materialRef.assetId, materialId);
+    ASSERT_EQ(renderer.Unwrap().get().materials.size(), 1U);
+    EXPECT_EQ(renderer.Unwrap().get().materials[0].assetId, materialId);
     EXPECT_NE(renderer.Unwrap().get().meshRef.assetId, duct::scene_renderer::kPreviewMeshAssetId);
-    EXPECT_NE(renderer.Unwrap().get().materialRef.assetId,
+    EXPECT_NE(renderer.Unwrap().get().materials[0].assetId,
               duct::scene_renderer::kPreviewMaterialAssetId);
 }
 
@@ -67,7 +68,7 @@ TEST(CreateMeshEntityCommand, CreateRejectsNullStableIdentities) {
     EXPECT_EQ(nullMesh.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto nullMaterialDesc = MakeBoxDesc();
-    nullMaterialDesc.materialAssetId = {};
+    nullMaterialDesc.materialAssetIds = {duct::core::AssetId{}};
     auto nullMaterial = CreateMeshEntityCommand::Create(std::move(nullMaterialDesc));
     ASSERT_TRUE(nullMaterial.IsErr());
     EXPECT_EQ(nullMaterial.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -89,7 +90,8 @@ TEST(CreateMeshEntityCommand, RepeatedCreateUsesUniqueIdsAndOfficialBoxAssets) {
         const auto entityId = command->EntityId();
         EXPECT_TRUE(ids.insert(entityId).second);
         EXPECT_EQ(command->MeshAssetId(), duct::scene_renderer::kEditorBoxMeshAssetId);
-        EXPECT_EQ(command->MaterialAssetId(), duct::scene_renderer::kEditorBoxMaterialAssetId);
+        ASSERT_EQ(command->MaterialAssetIds().size(), 1U);
+        EXPECT_EQ(command->MaterialAssetIds()[0], duct::scene_renderer::kEditorBoxMaterialAssetId);
         ASSERT_TRUE(stack.Execute(std::move(command), context).IsOk());
         ExpectMeshRenderer(sceneWorld, world, entityId, duct::scene_renderer::kEditorBoxMeshAssetId,
                            duct::scene_renderer::kEditorBoxMaterialAssetId);

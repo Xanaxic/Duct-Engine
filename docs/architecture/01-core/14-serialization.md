@@ -65,14 +65,16 @@ public:
 };
 
 struct PropertyInfo {
-    std::string name;
-    std::size_t offset;
-    std::size_t size;
-    PropertyType type;
-    PropertyHints hints;
-    std::uint32_t version;
-    PropertyAccessor access;
-    std::uint64_t enumHash; // non-zero only for PropertyType::Enum
+    std::string name{};
+    std::size_t offset = 0;
+    std::size_t size = 0;
+    std::uint64_t typeHash = 0;
+    PropertyType type = PropertyType::Unknown;
+    PropertyType elementType = PropertyType::Unknown; // PropertyType::Array only
+    PropertyHints hints = PropertyHints::None;
+    std::uint32_t version = 1;
+    PropertyAccessor access{};
+    std::uint64_t enumHash = 0; // non-zero only for PropertyType::Enum
 };
 
 struct EnumValueInfo {
@@ -99,7 +101,7 @@ struct EnumTypeDesc {
 
 - `OffsetTrivialCopy`：只允许 bool / int / uint / float 这类固定宽度标量，以及
   `PropertyType::Enum` 的底层整数；`EntityHandle` 仅允许 transient/test schema。
-- `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`resource::Ref<T>` 的 AssetId bridge，以及其他非平凡字段。
+- `Callback`：用于 `std::string`、math POD、`AssetId`、`SceneEntityId`、`resource::Ref<T>` 的 AssetId bridge、`std::vector<resource::Ref<T>>` 数组 bridge（`PropertyType::Array`，元素 AssetId），以及其他非平凡字段。
 
 `TypeRegistry::RegisterComponent()` 是 component/property 集合级不变量入口。它必须拒绝空
 property name、同一 component 内重复 name、property version 0、component schemaVersion 0、
@@ -115,7 +117,7 @@ AssetId bridge 暴露为 `PropertyType::AssetId`，`size == sizeof(AssetId)`，�
 field storage size 的未来 editor/layout 功能必须引入单独 metadata，不能复用
 `PropertyInfo::size` 当完整 C++ 字段范围。
 
-手写 `PropertyInfo` 不能把 `String`、math POD、`AssetId`、`SceneEntityId` 或未来容器伪装成 `OffsetTrivialCopy`；schema gate 必须在写入前拒绝。
+手写 `PropertyInfo` 不能把 `String`、math POD、`AssetId`、`SceneEntityId` 或 `Array` 伪装成 `OffsetTrivialCopy`；schema gate 必须在写入前拒绝。
 
 ---
 

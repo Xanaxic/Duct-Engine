@@ -20,6 +20,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace duct::serial {
 
@@ -457,6 +458,28 @@ auto BinaryWriter::WritePropertyValue(const duct::core::PropertyInfo& prop, cons
                 WriteU64(id.hi);
                 WriteU64(id.lo);
             });
+    }
+    case duct::core::PropertyType::Array: {
+        if (prop.elementType != duct::core::PropertyType::AssetId) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Array element type is not supported",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        auto idsResult = ReadPropertyForWrite<std::vector<duct::core::AssetId>>(prop, data);
+        if (idsResult.IsErr()) {
+            return duct::Result<void>::Err(std::move(idsResult).TakeError());
+        }
+        const auto& ids = idsResult.Unwrap();
+        if (ids.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "Array count exceeds u32",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        WriteU32(static_cast<std::uint32_t>(ids.size()));
+        for (const auto& id : ids) {
+            WriteU64(id.hi);
+            WriteU64(id.lo);
+        }
+        return duct::Result<void>::Ok();
     }
     case duct::core::PropertyType::Enum: {
         switch (prop.size) {

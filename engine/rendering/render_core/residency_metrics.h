@@ -24,6 +24,7 @@ struct ResidencyMetrics {
         std::uint32_t failedRequests = 0;
         std::uint64_t evictionsPerformed = 0;
         std::uint64_t evictedBytes = 0;
+        std::uint64_t unloadedResourceReleases = 0;
         std::uint32_t deviceLostInvalidationCount = 0;
     };
 

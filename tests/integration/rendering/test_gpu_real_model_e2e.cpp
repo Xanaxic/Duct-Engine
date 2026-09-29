@@ -40,7 +40,7 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
-#include "engine/rendering/scene_renderer/loaded_mesh_resolver.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_camera_system.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
 #include "engine/rendering/scene_renderer/render_environment_system.h"
@@ -2947,7 +2947,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = meshAssetId;
-        meshRenderer.materialRef.assetId = materialInfo->assetId;
+        meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+        meshRenderer.materials.back().assetId = materialInfo->assetId;
         meshRenderer.visible = true;
         EXPECT_TRUE(
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer).IsOk());

@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
-#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -57,7 +56,6 @@ struct ProjectContentAsset {
 class AssetBrowserCatalog final {
   public:
     [[nodiscard]] static auto FromCatalog(const asset_database::Catalog& catalog,
-                                          std::span<const core::AssetId> reloadRequired = {},
                                           core::ProjectId projectId = {},
                                           std::uint64_t sessionEpoch = 0)
         -> Result<AssetBrowserCatalog>;

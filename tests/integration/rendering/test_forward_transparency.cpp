@@ -257,7 +257,8 @@ void AddRenderable(duct::scene::World& sceneWorld, duct::ecs::World& world, Asse
 
     auto& meshRenderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
     meshRenderer.meshRef.assetId = meshAssetId;
-    meshRenderer.materialRef.assetId = materialAssetId;
+    meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
+    meshRenderer.materials.back().assetId = materialAssetId;
     meshRenderer.visible = true;
     if (selection != nullptr) {
         ASSERT_TRUE(sceneWorld.GetSceneId(entity).has_value());

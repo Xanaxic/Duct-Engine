@@ -498,9 +498,14 @@ TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHan
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     duct::scene::MeshRenderer mesh;
     mesh.meshRef.assetId = duct::core::AssetId{11, 12};
-    mesh.materialRef.assetId = duct::core::AssetId{13, 14};
+    duct::resource::Ref<duct::resource::MaterialResource> firstMaterial;
+    firstMaterial.assetId = duct::core::AssetId{13, 14};
+    duct::resource::Ref<duct::resource::MaterialResource> secondMaterial;
+    secondMaterial.assetId = duct::core::AssetId{17, 18};
+    mesh.materials = {firstMaterial, secondMaterial};
     mesh.meshRef.CacheHandle({3, 4});
-    mesh.materialRef.CacheHandle({5, 6});
+    mesh.materials[0].CacheHandle({5, 6});
+    mesh.materials[1].CacheHandle({9, 10});
     ASSERT_TRUE(world.AddComponent<duct::scene::MeshRenderer>(entity, mesh).IsOk());
     duct::scene::EnvironmentComponent environment;
     environment.environment.assetId = duct::core::AssetId{15, 16};
@@ -519,9 +524,12 @@ TEST(SceneSubtreeSnapshot, RestorePreservesResourceRefAssetIdsAndClearsCachedHan
     ASSERT_NE(restoredMesh, nullptr);
     ASSERT_NE(restoredEnvironment, nullptr);
     EXPECT_EQ(restoredMesh->meshRef.assetId, mesh.meshRef.assetId);
-    EXPECT_EQ(restoredMesh->materialRef.assetId, mesh.materialRef.assetId);
+    ASSERT_EQ(restoredMesh->materials.size(), 2U);
+    EXPECT_EQ(restoredMesh->materials[0].assetId, mesh.materials[0].assetId);
+    EXPECT_EQ(restoredMesh->materials[1].assetId, mesh.materials[1].assetId);
     EXPECT_TRUE(restoredMesh->meshRef.GetCachedHandle().IsNull());
-    EXPECT_TRUE(restoredMesh->materialRef.GetCachedHandle().IsNull());
+    EXPECT_TRUE(restoredMesh->materials[0].GetCachedHandle().IsNull());
+    EXPECT_TRUE(restoredMesh->materials[1].GetCachedHandle().IsNull());
     EXPECT_EQ(restoredEnvironment->environment.assetId, environment.environment.assetId);
     EXPECT_TRUE(restoredEnvironment->environment.GetCachedHandle().IsNull());
 }

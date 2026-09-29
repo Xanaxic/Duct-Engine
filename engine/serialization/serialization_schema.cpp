@@ -5,9 +5,11 @@
 #include "engine/core/identity/scene_entity_id.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::serial {
 
@@ -27,187 +29,141 @@ namespace {
     return schemaKind == SchemaKind::Persistent;
 }
 
-[[nodiscard]] auto IsRuntimeHandleType(duct::core::PropertyType type) noexcept -> bool {
-    return type == duct::core::PropertyType::EntityHandle ||
-           type == duct::core::PropertyType::ResourceHandle;
-}
-
 [[nodiscard]] auto IsSupportedEnumWidth(std::size_t width) noexcept -> bool {
     return width == 1 || width == 2 || width == 4 || width == 8;
 }
 
-/// In-memory bytes required by the reader's decoded C++ value for one property type (`String`
-/// decodes to `std::string`, so its storage requirement is `sizeof(std::string)`). This is a
-/// storage-layout fact used to validate `PropertyInfo::size`, not a wire width; the wire widths
-/// used by `BinaryReader::SkipPropertyValue` live in `SerializedCodecWidth`. `Enum` is validated
-/// against `PropertyInfo::size` directly, and unsupported types return 0.
-[[nodiscard]] auto DecodedValueStorageWidth(duct::core::PropertyType type) noexcept -> std::size_t {
-    switch (type) {
-    case duct::core::PropertyType::Bool:
-    case duct::core::PropertyType::Int8:
-    case duct::core::PropertyType::Uint8:
-        return 1;
-    case duct::core::PropertyType::Int16:
-    case duct::core::PropertyType::Uint16:
-        return 2;
-    case duct::core::PropertyType::Int32:
-    case duct::core::PropertyType::Uint32:
-    case duct::core::PropertyType::Float32:
-        return 4;
-    case duct::core::PropertyType::Int64:
-    case duct::core::PropertyType::Uint64:
-    case duct::core::PropertyType::Float64:
-        return 8;
-    case duct::core::PropertyType::String:
-        return sizeof(std::string);
-    case duct::core::PropertyType::Float2:
-        return sizeof(float) * 2U;
-    case duct::core::PropertyType::Float3:
-        return sizeof(float) * 3U;
-    case duct::core::PropertyType::Float4:
-    case duct::core::PropertyType::Quat:
-        return sizeof(float) * 4U;
-    case duct::core::PropertyType::EntityHandle:
-        return sizeof(duct::ecs::EntityHandle);
-    case duct::core::PropertyType::AssetId:
-        return sizeof(duct::core::AssetId);
-    case duct::core::PropertyType::SceneEntityId:
-        return sizeof(duct::core::SceneEntityId);
-    case duct::core::PropertyType::Enum:
-    case duct::core::PropertyType::Unknown:
-    case duct::core::PropertyType::Double2:
-    case duct::core::PropertyType::Double3:
-    case duct::core::PropertyType::Double4:
-    case duct::core::PropertyType::ResourceHandle:
-        return 0;
-    }
-    return 0;
-}
+/// Which schema kinds may use a capability for one property type.
+enum class SchemaSupport : std::uint8_t { Never, NonPersistent, Always };
 
-[[nodiscard]] auto IsBinaryCodecAvailable(duct::core::PropertyType type,
-                                          SchemaKind schemaKind) noexcept -> bool {
-    switch (type) {
-    case duct::core::PropertyType::Bool:
-    case duct::core::PropertyType::Int8:
-    case duct::core::PropertyType::Int16:
-    case duct::core::PropertyType::Int32:
-    case duct::core::PropertyType::Int64:
-    case duct::core::PropertyType::Uint8:
-    case duct::core::PropertyType::Uint16:
-    case duct::core::PropertyType::Uint32:
-    case duct::core::PropertyType::Uint64:
-    case duct::core::PropertyType::Float32:
-    case duct::core::PropertyType::Float64:
-    case duct::core::PropertyType::String:
-    case duct::core::PropertyType::Float2:
-    case duct::core::PropertyType::Float3:
-    case duct::core::PropertyType::Float4:
-    case duct::core::PropertyType::Quat:
-    case duct::core::PropertyType::AssetId:
-    case duct::core::PropertyType::SceneEntityId:
-    case duct::core::PropertyType::Enum:
-        return true;
-    case duct::core::PropertyType::EntityHandle:
-        return !IsPersistentSchema(schemaKind);
-    case duct::core::PropertyType::Unknown:
-    case duct::core::PropertyType::Double2:
-    case duct::core::PropertyType::Double3:
-    case duct::core::PropertyType::Double4:
-    case duct::core::PropertyType::ResourceHandle:
+/// Per-type facts shared by schema validation and the binary reader. One row per PropertyType.
+/// `decodedStorageWidth` is the in-memory size of the decoded C++ value (`String` is
+/// `sizeof(std::string)`), used to validate `PropertyInfo::size`. `wireWidth` is the fixed
+/// on-wire size used by `BinaryReader::SkipPropertyValue`; 0 means variable length,
+/// size-dependent, or no codec. `Enum` storage is checked against `PropertyInfo::size` directly.
+struct PropertyCodecTraits {
+    std::string_view name;
+    std::size_t decodedStorageWidth = 0;
+    std::size_t wireWidth = 0;
+    SchemaSupport codec = SchemaSupport::Never;
+    SchemaSupport offsetTrivialCopy = SchemaSupport::Never;
+    bool runtimeHandle = false;
+};
+
+[[nodiscard]] constexpr auto IsSupported(SchemaSupport support, SchemaKind schemaKind) noexcept
+    -> bool {
+    switch (support) {
+    case SchemaSupport::Never:
         return false;
+    case SchemaSupport::NonPersistent:
+        return schemaKind != SchemaKind::Persistent;
+    case SchemaSupport::Always:
+        return true;
     }
     return false;
 }
 
-[[nodiscard]] auto IsOffsetTrivialCopyAllowed(duct::core::PropertyType type,
-                                              SchemaKind schemaKind) noexcept -> bool {
-    switch (type) {
-    case duct::core::PropertyType::Bool:
-    case duct::core::PropertyType::Int8:
-    case duct::core::PropertyType::Int16:
-    case duct::core::PropertyType::Int32:
-    case duct::core::PropertyType::Int64:
-    case duct::core::PropertyType::Uint8:
-    case duct::core::PropertyType::Uint16:
-    case duct::core::PropertyType::Uint32:
-    case duct::core::PropertyType::Uint64:
-    case duct::core::PropertyType::Float32:
-    case duct::core::PropertyType::Float64:
-    case duct::core::PropertyType::Enum:
-        return true;
-    case duct::core::PropertyType::EntityHandle:
-        return !IsPersistentSchema(schemaKind);
-    case duct::core::PropertyType::Unknown:
-    case duct::core::PropertyType::String:
-    case duct::core::PropertyType::Float2:
-    case duct::core::PropertyType::Float3:
-    case duct::core::PropertyType::Float4:
-    case duct::core::PropertyType::Double2:
-    case duct::core::PropertyType::Double3:
-    case duct::core::PropertyType::Double4:
-    case duct::core::PropertyType::Quat:
-    case duct::core::PropertyType::ResourceHandle:
-    case duct::core::PropertyType::AssetId:
-    case duct::core::PropertyType::SceneEntityId:
-        return false;
-    }
-    return false;
-}
-
-[[nodiscard]] auto PropertyTypeName(duct::core::PropertyType type) noexcept -> std::string_view {
+[[nodiscard]] constexpr auto CodecTraits(duct::core::PropertyType type) noexcept
+    -> PropertyCodecTraits {
     switch (type) {
     case duct::core::PropertyType::Unknown:
-        return "Unknown";
+        return {"Unknown", 0, 0, SchemaSupport::Never, SchemaSupport::Never, false};
     case duct::core::PropertyType::Bool:
-        return "Bool";
+        return {"Bool", 1, 1, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Int8:
-        return "Int8";
+        return {"Int8", 1, 1, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Int16:
-        return "Int16";
+        return {"Int16", 2, 2, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Int32:
-        return "Int32";
+        return {"Int32", 4, 4, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Int64:
-        return "Int64";
+        return {"Int64", 8, 8, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Uint8:
-        return "Uint8";
+        return {"Uint8", 1, 1, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Uint16:
-        return "Uint16";
+        return {"Uint16", 2, 2, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Uint32:
-        return "Uint32";
+        return {"Uint32", 4, 4, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Uint64:
-        return "Uint64";
+        return {"Uint64", 8, 8, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Float32:
-        return "Float32";
+        return {"Float32", 4, 4, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::Float64:
-        return "Float64";
+        return {"Float64", 8, 8, SchemaSupport::Always, SchemaSupport::Always, false};
     case duct::core::PropertyType::String:
-        return "String";
+        // Length-prefixed (u32 byte count + raw bytes); SkipPropertyValue advances explicitly.
+        return {"String", sizeof(std::string), 0, SchemaSupport::Always, SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::Float2:
-        return "Float2";
+        return {"Float2",
+                sizeof(float) * 2U,
+                sizeof(float) * 2U,
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::Float3:
-        return "Float3";
+        return {"Float3",
+                sizeof(float) * 3U,
+                sizeof(float) * 3U,
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::Float4:
-        return "Float4";
+        return {"Float4",
+                sizeof(float) * 4U,
+                sizeof(float) * 4U,
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::Double2:
-        return "Double2";
+        return {"Double2", 0, 0, SchemaSupport::Never, SchemaSupport::Never, false};
     case duct::core::PropertyType::Double3:
-        return "Double3";
+        return {"Double3", 0, 0, SchemaSupport::Never, SchemaSupport::Never, false};
     case duct::core::PropertyType::Double4:
-        return "Double4";
+        return {"Double4", 0, 0, SchemaSupport::Never, SchemaSupport::Never, false};
     case duct::core::PropertyType::Quat:
-        return "Quat";
+        return {"Quat",
+                sizeof(float) * 4U,
+                sizeof(float) * 4U,
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::EntityHandle:
-        return "EntityHandle";
+        // Wire layout is PackEntityHandle's u64: low 32 bits index, high 32 bits generation.
+        return {"EntityHandle",
+                sizeof(duct::ecs::EntityHandle),
+                8,
+                SchemaSupport::NonPersistent,
+                SchemaSupport::NonPersistent,
+                true};
     case duct::core::PropertyType::ResourceHandle:
-        return "ResourceHandle";
+        return {"ResourceHandle", 0, 0, SchemaSupport::Never, SchemaSupport::Never, true};
     case duct::core::PropertyType::AssetId:
-        return "AssetId";
+        return {"AssetId",
+                sizeof(duct::core::AssetId),
+                sizeof(duct::core::AssetId),
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::SceneEntityId:
-        return "SceneEntityId";
+        return {"SceneEntityId",
+                sizeof(duct::core::SceneEntityId),
+                sizeof(duct::core::SceneEntityId),
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     case duct::core::PropertyType::Enum:
-        return "Enum";
+        // Width follows the property's underlying storage (PropertyInfo::size).
+        return {"Enum", 0, 0, SchemaSupport::Always, SchemaSupport::Always, false};
+    case duct::core::PropertyType::Array:
+        return {"Array",
+                sizeof(std::vector<duct::core::AssetId>),
+                0,
+                SchemaSupport::Always,
+                SchemaSupport::Never,
+                false};
     }
-    return "Invalid";
+    return {"Invalid"};
 }
 
 [[nodiscard]] auto IsTransient(const duct::core::PropertyInfo& property) noexcept -> bool {
@@ -280,15 +236,25 @@ namespace {
                                  "property name must not be empty");
     }
 
-    if (IsPersistentSchema(schemaKind) && IsRuntimeHandleType(property.type)) {
+    const auto traits = CodecTraits(property.type);
+    if (IsPersistentSchema(schemaKind) && traits.runtimeHandle) {
         return MakePropertyError(
             duct::ErrorCode::InvalidData, desc.typeName, property.name,
             "runtime handles are forbidden in Persistent serialization schemas");
     }
 
-    if (!IsBinaryCodecAvailable(property.type, schemaKind)) {
+    if (!IsSupported(traits.codec, schemaKind)) {
         std::string message = "no binary serialization codec is available for PropertyType::";
-        message += PropertyTypeName(property.type);
+        message += traits.name;
+        return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
+                                 message);
+    }
+
+    if (property.type == duct::core::PropertyType::Array &&
+        property.elementType != duct::core::PropertyType::AssetId) {
+        std::string message = "Array element type ";
+        message += CodecTraits(property.elementType).name;
+        message += " is not supported";
         return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
                                  message);
     }
@@ -304,7 +270,7 @@ namespace {
             return enumResult;
         }
     } else {
-        const auto storageWidth = DecodedValueStorageWidth(property.type);
+        const auto storageWidth = traits.decodedStorageWidth;
         if (storageWidth == 0 || property.size < storageWidth) {
             return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
                                      "property storage is smaller than the decoded value");
@@ -313,9 +279,9 @@ namespace {
 
     switch (property.access.kind) {
     case duct::core::PropertyAccessKind::OffsetTrivialCopy:
-        if (!IsOffsetTrivialCopyAllowed(property.type, schemaKind)) {
+        if (!IsSupported(traits.offsetTrivialCopy, schemaKind)) {
             std::string message = "OffsetTrivialCopy is not valid for PropertyType::";
-            message += PropertyTypeName(property.type);
+            message += traits.name;
             message += "; use callback getter/setter access";
             return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
                                      message);
@@ -375,50 +341,7 @@ namespace {
 } // namespace
 
 auto SerializedCodecWidth(duct::core::PropertyType type) noexcept -> std::size_t {
-    switch (type) {
-    case duct::core::PropertyType::Bool:
-    case duct::core::PropertyType::Int8:
-    case duct::core::PropertyType::Uint8:
-        return 1;
-    case duct::core::PropertyType::Int16:
-    case duct::core::PropertyType::Uint16:
-        return 2;
-    case duct::core::PropertyType::Int32:
-    case duct::core::PropertyType::Uint32:
-    case duct::core::PropertyType::Float32:
-        return 4;
-    case duct::core::PropertyType::Int64:
-    case duct::core::PropertyType::Uint64:
-    case duct::core::PropertyType::Float64:
-        return 8;
-    case duct::core::PropertyType::EntityHandle:
-        // Wire layout is PackEntityHandle's u64: low 32 bits index, high 32 bits generation.
-        return 8;
-    case duct::core::PropertyType::String:
-        // Length-prefixed (u32 byte count + raw bytes); SkipPropertyValue advances explicitly.
-        return 0;
-    case duct::core::PropertyType::Float2:
-        return sizeof(float) * 2U;
-    case duct::core::PropertyType::Float3:
-        return sizeof(float) * 3U;
-    case duct::core::PropertyType::Float4:
-    case duct::core::PropertyType::Quat:
-        return sizeof(float) * 4U;
-    case duct::core::PropertyType::AssetId:
-        return sizeof(duct::core::AssetId);
-    case duct::core::PropertyType::SceneEntityId:
-        return sizeof(duct::core::SceneEntityId);
-    case duct::core::PropertyType::Enum:
-        // Width follows the property's underlying storage (PropertyInfo::size).
-        return 0;
-    case duct::core::PropertyType::Unknown:
-    case duct::core::PropertyType::Double2:
-    case duct::core::PropertyType::Double3:
-    case duct::core::PropertyType::Double4:
-    case duct::core::PropertyType::ResourceHandle:
-        return 0;
-    }
-    return 0;
+    return CodecTraits(type).wireWidth;
 }
 
 auto ValidateProperty(const duct::core::ComponentTypeDesc& desc,

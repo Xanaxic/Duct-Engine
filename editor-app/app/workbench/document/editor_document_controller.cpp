@@ -1,12 +1,22 @@
 #include "editor_document_controller.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/native_dialog.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_load_request.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -15,6 +25,7 @@
 #include "engine/ui/editor_framework/editor_project_session.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -38,6 +49,49 @@ void LogSceneLoadReport(const scene::LoadReport& report) {
                       static_cast<unsigned long long>(unknown.typeHash), unknown.schemaVersion,
                       unknown.count);
     }
+}
+
+void LogSceneResourceFailure(Error error) {
+    DUCT_LOG_ERROR_OBJECT(kLogCategory,
+                          std::move(error).WithContext("Scene resource was not loaded"));
+}
+
+void CollectSceneResources(scene::World& world, resource::Registry& resources,
+                           const resource::AssetRegistry& assets, ResourceLease& lease) {
+    const auto holdLoaded =
+        [&]<typename T>(const resource::Ref<T>& ref) -> std::optional<resource::Handle<T>> {
+        if (ref.IsNull()) {
+            return std::nullopt;
+        }
+        auto loaded = resource::LoadResourceNow<T>(resources, assets,
+                                                   resource::LoadRequest::For<T>(ref.assetId));
+        if (loaded.IsErr()) {
+            LogSceneResourceFailure(std::move(loaded).TakeError());
+            return std::nullopt;
+        }
+        auto handle = loaded.Unwrap();
+        lease.Hold(ref.assetId, handle);
+        return handle;
+    };
+
+    world.GetWorld().ForEachEntityWith<scene::MeshRenderer>(
+        [&](ecs::EntityHandle, const scene::MeshRenderer& meshRenderer) {
+            (void)holdLoaded(meshRenderer.meshRef);
+            for (const auto& sceneMaterial : meshRenderer.materials) {
+                auto materialHandle = holdLoaded(sceneMaterial);
+                if (!materialHandle.has_value()) {
+                    continue;
+                }
+                auto material = resources.Get<resource::MaterialResource>(*materialHandle);
+                if (material.IsErr()) {
+                    LogSceneResourceFailure(std::move(material).TakeError());
+                    continue;
+                }
+                for (const auto& texture : material.Unwrap().get().TextureRefs()) {
+                    (void)holdLoaded(*texture.ref);
+                }
+            }
+        });
 }
 
 [[nodiscard]] auto SceneFileFilter() -> platform::NativeDialogFilter {
@@ -169,7 +223,25 @@ auto DocumentController::Validate() const -> Result<void> {
                                  "EditorDocumentController: scene edit coordinator is required",
                                  duct::ErrorSubsystem::Editor);
     }
+    if (desc_.resources == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentController: resource registry is required",
+                                 duct::ErrorSubsystem::Editor);
+    }
+    if (desc_.assets == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "EditorDocumentController: asset registry is required",
+                                 duct::ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
+}
+
+void DocumentController::AcquireSceneResources(scene::World& world) {
+    DUCT_ASSERT(desc_.resources != nullptr && desc_.assets != nullptr,
+                "AcquireSceneResources requires bound resource registries");
+    ResourceLease next(*desc_.resources);
+    CollectSceneResources(world, *desc_.resources, *desc_.assets, next);
+    sceneResources_ = std::move(next);
 }
 
 auto DocumentController::ResolveSceneWorld(scene::World* sceneWorldOverride) const
@@ -327,6 +399,7 @@ auto DocumentController::BeginSaveSceneAsDialog(platform::Window* ownerWindow,
         return Result<void>::Err(ErrorCode::InvalidData, "Save Scene As requires a platform window",
                                  duct::ErrorSubsystem::Editor);
     }
+    DUCT_TRY(desc_.sceneEdit->NotifyModalOpening());
     auto descResult = BuildSaveSceneDialogDesc(*ownerWindow);
     if (descResult.IsErr()) {
         return Result<void>::Err(std::move(descResult).TakeError());
@@ -751,6 +824,8 @@ auto DocumentController::AdvancePendingNativeDialog(app::EngineContext& engine) 
                                      duct::ErrorSubsystem::Editor);
         }
         LogSceneLoadReport(opened.Unwrap().report);
+        DUCT_ASSERT(engine.sceneWorld != nullptr, "Open scene resource load requires a SceneWorld");
+        AcquireSceneResources(*engine.sceneWorld);
         pendingDocumentAction_.reset();
     }
     return processDeferredClose();

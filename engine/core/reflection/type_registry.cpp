@@ -92,6 +92,19 @@ struct PropertyStorageRange {
             return Result<void>::Err(ErrorCode::InvalidData, "non-enum property enumHash must be 0",
                                      duct::ErrorSubsystem::Core);
         }
+        if (property.type == PropertyType::Array) {
+            if (property.elementType == PropertyType::Unknown ||
+                property.elementType == PropertyType::Array) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "array property element type must be set and must not be an array",
+                    duct::ErrorSubsystem::Core);
+            }
+        } else if (property.elementType != PropertyType::Unknown) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "non-array property element type must be Unknown",
+                                     duct::ErrorSubsystem::Core);
+        }
         if (property.offset > desc.size || property.size > desc.size - property.offset) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "property storage extends beyond component size",

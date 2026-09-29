@@ -2158,9 +2158,10 @@ TEST(RenderRuntimeInstance, NoActiveCameraSkipsGeometryResourceResolution) {
 
     harness.world.ForEachEntityWith<duct::scene::MeshRenderer>(
         [](duct::ecs::EntityHandle, duct::scene::MeshRenderer& mesh) {
-            ASSERT_FALSE(mesh.materialRef.assetId.IsNull());
+            ASSERT_FALSE(mesh.materials.empty());
+            ASSERT_FALSE(mesh.materials.front().assetId.IsNull());
             mesh.meshRef = {};
-            mesh.meshRef.assetId = mesh.materialRef.assetId;
+            mesh.meshRef.assetId = mesh.materials.front().assetId;
         });
 
     auto begun = harness.BeginSceneFrame();

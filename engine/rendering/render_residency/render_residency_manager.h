@@ -12,6 +12,7 @@
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/resource/resource_handle.h"
+#include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
@@ -357,6 +358,10 @@ class Manager {
     void Shutdown() noexcept;
 
     [[nodiscard]] auto Metrics() const noexcept -> const render::ResidencyMetrics&;
+    // Owner-thread, frame-boundary release of records whose CPU resources were unloaded.
+    // Compares Registry::GetUnloadedCount() and skips the scan when nothing was unloaded.
+    [[nodiscard]] auto ReleaseUnloadedResources(const resource::Registry& resources)
+        -> std::uint32_t;
     // Owner-thread, frame-boundary eviction pass. Advances the manager's frame index, then evicts
     // at most one (Warning) or four (Critical/OutOfBudget) eligible records; Normal is a no-op
     // (hysteresis). Records requested this frame, records younger than kMinimumEvictionAgeFrames,
@@ -445,6 +450,7 @@ class Manager {
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;
     std::uint64_t frameIndex_ = 0;
+    std::uint64_t observedUnloadedCount_ = 0;
     bool deviceLost_ = false;
     bool shutdown_ = false;
     const void* activeUploadTransactionIdentity_ = nullptr;

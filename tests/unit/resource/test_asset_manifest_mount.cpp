@@ -185,6 +185,82 @@ TEST(AssetManifestMount, ConflictDifferentPath) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::AlreadyExists);
 }
 
+TEST(AssetManifestMount, RebindReplacesChangedPathForSameIdentity) {
+    auto meshId = MakeTestAssetId(1, 1);
+    auto texId = MakeTestAssetId(2, 2);
+    auto matId = MakeTestAssetId(3, 3);
+    auto manifest = BuildMeshTexMatManifest(meshId, texId, matId);
+    AssetRegistry registry;
+    ManifestMountDesc first;
+    first.virtualRoot = "/models";
+    ASSERT_TRUE(duct::resource::MountAssetManifest(manifest, registry, first).IsOk());
+
+    ManifestMountDesc rebound;
+    rebound.virtualRoot = "/rebounds";
+    rebound.rebindChangedPaths = true;
+    auto result = duct::resource::MountAssetManifest(manifest, registry, rebound);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto mounted = std::move(result).Unwrap();
+    EXPECT_EQ(mounted.reboundCount, mounted.assets.size());
+    EXPECT_EQ(mounted.registeredCount, 0U);
+    for (const auto& asset : mounted.assets) {
+        EXPECT_EQ(asset.action, duct::resource::ManifestMountAction::Rebound);
+        EXPECT_EQ(registry.GetPath(asset.assetId).Unwrap(), asset.vfsPath);
+    }
+    EXPECT_TRUE(registry.GetAssetIdForPath("/models/model0.ductmesh").IsErr());
+    EXPECT_EQ(registry.GetAssetIdForPath("/models/model0.ductmesh").GetError().Code(),
+              duct::ErrorCode::AssetNotFound);
+    EXPECT_EQ(registry.GetPath(meshId).Unwrap(), "/rebounds/model0.ductmesh");
+}
+
+TEST(AssetManifestMount, RebindRejectsTypeChange) {
+    auto assetId = MakeTestAssetId(1, 1);
+    AssetRegistry registry;
+    ASSERT_TRUE(
+        registry
+            .RegisterAsset(assetId, "/old/model0.ductmesh",
+                           duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash())
+            .IsOk());
+    AssetManifest manifest;
+    manifest.manifestVersion = 3;
+    manifest.assets.push_back(MakeMaterialEntry(assetId, 0));
+    ManifestMountDesc desc;
+    desc.virtualRoot = "/other";
+    desc.rebindChangedPaths = true;
+    auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(registry.GetPath(assetId).Unwrap(), "/old/model0.ductmesh");
+}
+
+TEST(AssetManifestMount, RebindRejectsPathOwnedByAnotherAsset) {
+    auto assetId = MakeTestAssetId(1, 1);
+    auto otherId = MakeTestAssetId(9, 9);
+    AssetRegistry registry;
+    ASSERT_TRUE(
+        registry
+            .RegisterAsset(assetId, "/old/model0.ductmesh",
+                           duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash())
+            .IsOk());
+    ASSERT_TRUE(
+        registry
+            .RegisterAsset(otherId, "/taken/model0.ductmesh",
+                           duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash())
+            .IsOk());
+    AssetManifest manifest;
+    manifest.manifestVersion = 3;
+    manifest.rootMeshAssetId = assetId;
+    manifest.assets.push_back(MakeMeshEntry(assetId, 0));
+    ManifestMountDesc desc;
+    desc.virtualRoot = "/taken";
+    desc.rebindChangedPaths = true;
+    auto result = duct::resource::MountAssetManifest(manifest, registry, desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(registry.GetPath(assetId).Unwrap(), "/old/model0.ductmesh");
+    EXPECT_EQ(registry.GetPath(otherId).Unwrap(), "/taken/model0.ductmesh");
+}
+
 // MU5: Conflict different typeHash — register with MeshResource typeHash, try mount with
 // MaterialResource typeHash
 TEST(AssetManifestMount, ConflictDifferentTypeHash) {
@@ -276,7 +352,7 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
     EXPECT_TRUE(mountResult.registeredCount == 3);
 
     for (const auto& asset : mountResult.assets) {
-        EXPECT_TRUE(asset.newlyRegistered);
+        EXPECT_TRUE(asset.action == duct::resource::ManifestMountAction::Registered);
         EXPECT_TRUE(!asset.assetId.IsNull());
         EXPECT_TRUE(asset.kind != ManifestAssetKind::Unknown);
         EXPECT_TRUE(!asset.vfsPath.empty());

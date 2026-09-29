@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <type_traits>
+#include <vector>
 
 namespace duct::serial {
 
@@ -437,6 +438,28 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
         return duct::Result<void>::Ok();
     }
 
+    if (prop.type == duct::core::PropertyType::Array) {
+        if (prop.elementType != duct::core::PropertyType::AssetId) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Array element type is not supported",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        auto countRes = ReadU32(cursor);
+        if (countRes.IsErr()) {
+            return duct::Result<void>::Err(std::move(countRes).TakeError());
+        }
+        const auto count = countRes.Unwrap();
+        const auto elementBytes = SerializedCodecWidth(duct::core::PropertyType::AssetId);
+        const auto remaining = cursor.limit - cursor.offset;
+        if (elementBytes == 0 || count > remaining / elementBytes) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Array count exceeds data boundary",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        cursor.offset += static_cast<std::size_t>(count) * elementBytes;
+        return duct::Result<void>::Ok();
+    }
+
     if (prop.type == duct::core::PropertyType::Enum) {
         // Enum width follows the property's underlying storage, not a type-wide wire width.
         switch (prop.size) {
@@ -463,6 +486,21 @@ auto BinaryReader::SkipPropertyValue(const duct::core::PropertyInfo& prop,
 
 auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void* buffer,
                                      BinaryReader::ReadCursor& cursor) const -> duct::Result<void> {
+    const auto readAssetId = [this](ReadCursor& assetCursor) -> duct::Result<duct::core::AssetId> {
+        duct::core::AssetId id;
+        auto hiRes = ReadU64(assetCursor);
+        if (hiRes.IsErr()) {
+            return duct::Result<duct::core::AssetId>::Err(std::move(hiRes).TakeError());
+        }
+        id.hi = hiRes.Unwrap();
+        auto loRes = ReadU64(assetCursor);
+        if (loRes.IsErr()) {
+            return duct::Result<duct::core::AssetId>::Err(std::move(loRes).TakeError());
+        }
+        id.lo = loRes.Unwrap();
+        return duct::Result<duct::core::AssetId>::Ok(id);
+    };
+
     switch (prop.type) {
     case duct::core::PropertyType::Bool: {
         auto res = ReadByte(cursor);
@@ -614,16 +652,11 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         return ApplyDecodedProperty(prop, buffer, UnpackEntityHandle(res.Unwrap()));
     }
     case duct::core::PropertyType::AssetId: {
-        duct::core::AssetId id;
-        auto hiRes = ReadU64(cursor);
-        if (hiRes.IsErr())
-            return duct::Result<void>::Err(std::move(hiRes).TakeError());
-        id.hi = hiRes.Unwrap();
-        auto loRes = ReadU64(cursor);
-        if (loRes.IsErr())
-            return duct::Result<void>::Err(std::move(loRes).TakeError());
-        id.lo = loRes.Unwrap();
-        return ApplyDecodedProperty(prop, buffer, id);
+        auto id = readAssetId(cursor);
+        if (id.IsErr()) {
+            return duct::Result<void>::Err(std::move(id).TakeError());
+        }
+        return ApplyDecodedProperty(prop, buffer, id.Unwrap());
     }
     case duct::core::PropertyType::SceneEntityId: {
         duct::core::SceneEntityId id;
@@ -636,6 +669,35 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
             return duct::Result<void>::Err(std::move(loRes).TakeError());
         id.lo = loRes.Unwrap();
         return ApplyDecodedProperty(prop, buffer, id);
+    }
+    case duct::core::PropertyType::Array: {
+        if (prop.elementType != duct::core::PropertyType::AssetId) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Array element type is not supported",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        auto countRes = ReadU32(cursor);
+        if (countRes.IsErr()) {
+            return duct::Result<void>::Err(std::move(countRes).TakeError());
+        }
+        const auto count = countRes.Unwrap();
+        const auto elementBytes = SerializedCodecWidth(duct::core::PropertyType::AssetId);
+        const auto remaining = cursor.limit - cursor.offset;
+        if (elementBytes == 0 || count > remaining / elementBytes) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "Array count exceeds data boundary",
+                                           duct::ErrorSubsystem::Serialization);
+        }
+        std::vector<duct::core::AssetId> ids;
+        ids.reserve(count);
+        for (std::uint32_t index = 0; index < count; ++index) {
+            auto id = readAssetId(cursor);
+            if (id.IsErr()) {
+                return duct::Result<void>::Err(std::move(id).TakeError());
+            }
+            ids.push_back(id.Unwrap());
+        }
+        return ApplyDecodedProperty(prop, buffer, ids);
     }
     case duct::core::PropertyType::Enum: {
         if (prop.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {

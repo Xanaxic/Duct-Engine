@@ -8,15 +8,33 @@
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/hash/crc32.h"
+#include "engine/core/identity/asset_id.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_load_request.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
+#include "engine/ui/editor_tools/editor_tool.h"
+#include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_tools/select_tool.h"
+#include "engine/ui/editor_tools/translate_tool.h"
 #include "tests/shared/temp_dir.h"
+#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_write_session.h"
 
@@ -29,6 +47,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -47,12 +66,24 @@ struct ControllerHarness {
     duct::editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
     duct::editor::SceneInteractionSession interaction;
     duct::editor::SelectionController selectionController;
+    duct::editor::ToolManager tools;
     std::optional<duct::editor::SceneEditCoordinator> sceneEdit;
     duct::editor_framework::DocumentRegistry documents;
     duct::editor::SceneBinding binding;
     duct::editor::ProjectSession projectSession;
+    duct::io::VFS resourceVfs;
+    duct::resource::Registry resources{resourceVfs};
+    duct::resource::AssetRegistry assets;
 
-    ControllerHarness() { sceneEdit.emplace(editContext, interaction, selectionController); }
+    ControllerHarness() {
+        sceneEdit.emplace(editContext, interaction, selectionController);
+        sceneEdit->SetToolManager(&tools);
+        EXPECT_TRUE(tools.Register(std::make_unique<duct::editor::SelectTool>()).IsOk());
+        EXPECT_TRUE(tools.Register(std::make_unique<duct::editor::TranslateTool>()).IsOk());
+        EXPECT_TRUE(tools.Activate("select").IsOk());
+    }
+
+    void BindActiveDocument() { sceneEdit->SetActiveDocument(documents.GetActiveDocument()); }
 
     [[nodiscard]] auto Controller() -> duct::editor::SceneDocumentController {
         return duct::editor::SceneDocumentController(duct::editor::SceneDocumentControllerDesc{
@@ -92,6 +123,7 @@ struct ControllerHarness {
         binding = duct::editor::SceneBinding{
             .requiresInitialSave = requiresInitialSave,
         };
+        BindActiveDocument();
         return handle.Unwrap();
     }
 
@@ -111,6 +143,7 @@ struct ControllerHarness {
             .loadedFromDisk = true,
             .requiresInitialSave = false,
         };
+        BindActiveDocument();
         return handle.Unwrap();
     }
 
@@ -121,6 +154,148 @@ struct ControllerHarness {
         return std::nullopt;
     }
 };
+
+[[nodiscard]] auto ReadTransform(duct::scene::World& world, duct::ecs::EntityHandle entity)
+    -> duct::scene::Transform {
+    const auto* transform = world.GetWorld().TryGetComponent<duct::scene::Transform>(entity);
+    EXPECT_NE(transform, nullptr);
+    return transform != nullptr ? *transform : duct::scene::Transform{};
+}
+
+[[nodiscard]] auto MakeGizmoObservation(duct::core::SceneEntityId entityId,
+                                        const duct::scene::Transform& source,
+                                        const duct::scene::Transform& candidate, bool usingGizmo,
+                                        bool changed) -> duct::editor::GizmoObservation {
+    duct::editor::GizmoObservation observation;
+    observation.entityId = entityId;
+    observation.source = source;
+    observation.candidate = candidate;
+    observation.available = true;
+    observation.usingGizmo = usingGizmo;
+    observation.changed = changed;
+    observation.started = usingGizmo;
+    observation.ended = !usingGizmo;
+    return observation;
+}
+
+[[nodiscard]] auto LoadSavedPositionX(duct::scene::Serializer& serializer,
+                                      const std::filesystem::path& path,
+                                      duct::core::SceneEntityId id) -> float {
+    auto bytes = duct::editor::ReadBinaryFile(path);
+    EXPECT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    if (bytes.IsErr()) {
+        return -1.0F;
+    }
+    duct::ecs::World world;
+    duct::scene::World sceneWorld{world};
+    auto loaded = serializer.Load(sceneWorld, bytes.Unwrap());
+    EXPECT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    if (loaded.IsErr()) {
+        return -1.0F;
+    }
+    const auto handle = sceneWorld.FindBySceneId(id);
+    EXPECT_TRUE(handle.has_value());
+    if (!handle.has_value()) {
+        return -1.0F;
+    }
+    return ReadTransform(sceneWorld, *handle).position.x;
+}
+
+struct SceneResourceIds {
+    duct::core::AssetId meshId{0x1111000000000001ULL, 1};
+    duct::core::AssetId materialId{0x2222000000000002ULL, 1};
+    duct::core::AssetId textureId{0x3333000000000003ULL, 1};
+};
+
+[[nodiscard]] auto RegisterSceneResources(duct::editor::test_support::BoxResourceHarness& harness,
+                                          const SceneResourceIds& ids, bool withTexture) -> bool {
+    auto mesh = harness.resources.RegisterLoaded<duct::resource::MeshResource>(
+        "/scene/mesh", duct::resource::MeshResource{});
+    EXPECT_TRUE(mesh.IsOk()) << mesh.GetError().Message();
+    if (mesh.IsErr()) {
+        return false;
+    }
+    duct::resource::MaterialTextureSlots slots;
+    if (withTexture) {
+        slots.baseColorMap.assetId = ids.textureId;
+    }
+    auto material = harness.resources.RegisterLoaded<duct::resource::MaterialResource>(
+        "/scene/material",
+        duct::resource::MaterialResource(duct::math::float4{1.0F, 1.0F, 1.0F, 1.0F}, 0.0F, 0.5F,
+                                         1.0F, duct::math::float3{}, slots));
+    EXPECT_TRUE(material.IsOk()) << material.GetError().Message();
+    if (material.IsErr()) {
+        return false;
+    }
+    if (withTexture) {
+        auto texture = harness.resources.RegisterLoaded<duct::resource::TextureResource>(
+            "/scene/texture", duct::resource::TextureResource{});
+        EXPECT_TRUE(texture.IsOk()) << texture.GetError().Message();
+        if (texture.IsErr()) {
+            return false;
+        }
+        auto registeredTexture = harness.assets.RegisterAsset(
+            ids.textureId, "/scene/texture",
+            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash());
+        EXPECT_TRUE(registeredTexture.IsOk()) << registeredTexture.GetError().Message();
+        if (registeredTexture.IsErr()) {
+            return false;
+        }
+    }
+    auto registeredMesh = harness.assets.RegisterAsset(
+        ids.meshId, "/scene/mesh",
+        duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
+    EXPECT_TRUE(registeredMesh.IsOk()) << registeredMesh.GetError().Message();
+    if (registeredMesh.IsErr()) {
+        return false;
+    }
+    auto registeredMaterial = harness.assets.RegisterAsset(
+        ids.materialId, "/scene/material",
+        duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash());
+    EXPECT_TRUE(registeredMaterial.IsOk()) << registeredMaterial.GetError().Message();
+    return registeredMaterial.IsOk();
+}
+
+[[nodiscard]] auto AddMeshRenderer(duct::scene::World& sceneWorld, duct::ecs::World& world,
+                                   duct::core::AssetId meshId, duct::core::AssetId materialId)
+    -> bool {
+    auto created = sceneWorld.CreateEntity();
+    EXPECT_TRUE(created.IsOk()) << created.GetError().Message();
+    if (created.IsErr()) {
+        return false;
+    }
+    auto renderer = world.AddComponent<duct::scene::MeshRenderer>(created.Unwrap());
+    EXPECT_TRUE(renderer.IsOk()) << renderer.GetError().Message();
+    if (renderer.IsErr()) {
+        return false;
+    }
+    renderer.Unwrap().get().meshRef.assetId = meshId;
+    if (!materialId.IsNull()) {
+        duct::resource::Ref<duct::resource::MaterialResource> material;
+        material.assetId = materialId;
+        renderer.Unwrap().get().materials.push_back(material);
+    }
+    return true;
+}
+
+[[nodiscard]] auto
+InitializeResourceController(ControllerHarness& harness,
+                             duct::editor::test_support::BoxResourceHarness& resources)
+    -> duct::editor::DocumentController {
+    duct::editor::DocumentController controller;
+    auto initialized = controller.Initialize(duct::editor::DocumentControllerDesc{
+        .documents = &harness.documents,
+        .editContext = &harness.editContext,
+        .serializer = &harness.serializer,
+        .binding = &harness.binding,
+        .projectSession = &harness.projectSession,
+        .sceneEdit = &*harness.sceneEdit,
+        .resources = &resources.resources,
+        .assets = &resources.assets,
+    });
+    EXPECT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    return controller;
+}
 
 [[nodiscard]] auto SaveFixtureSceneFile(duct::scene::Serializer& serializer,
                                         const std::filesystem::path& path, std::size_t entityCount)
@@ -414,6 +589,8 @@ TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
         .binding = &harness.binding,
         .projectSession = &harness.projectSession,
         .sceneEdit = &*harness.sceneEdit,
+        .resources = &harness.resources,
+        .assets = &harness.assets,
     });
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
 
@@ -437,6 +614,8 @@ TEST(EditorDocumentController, SyncBindingFromActiveDocumentNoopsWithoutScene) {
         .binding = &harness.binding,
         .projectSession = &harness.projectSession,
         .sceneEdit = &*harness.sceneEdit,
+        .resources = &harness.resources,
+        .assets = &harness.assets,
     });
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     ASSERT_TRUE(controller.SyncBindingFromActiveDocument(&harness.sceneWorld).IsOk());
@@ -657,6 +836,8 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
                         .binding = &harness.binding,
                         .projectSession = &harness.projectSession,
                         .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
                     })
                     .IsOk());
     auto requested = controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose);
@@ -673,6 +854,164 @@ TEST(EditorDocumentController, SaveAndCloseQuitsOnlyAfterCommittedSave) {
     auto metadata = duct::asset_database::LoadSourceMeta(path);
     ASSERT_TRUE(metadata.IsOk());
     EXPECT_FALSE(metadata.Unwrap().assetId.IsNull());
+}
+
+TEST(EditorSceneDocumentController, SaveCancelsActiveGizmoAndWritesPreDragValue) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_scene_doc_controller_save_cancels_gizmo").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *harness.sceneWorld.GetSceneId(entity);
+    const auto before = ReadTransform(harness.sceneWorld, entity);
+    ASSERT_FLOAT_EQ(before.position.x, 0.0F);
+
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.BindActiveDocument();
+
+    duct::scene::Transform preview = before;
+    preview.position.x = 7.0F;
+    ASSERT_TRUE(
+        harness.sceneEdit->ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
+            .IsOk());
+    ASSERT_FLOAT_EQ(ReadTransform(harness.sceneWorld, entity).position.x, 7.0F);
+
+    auto saved = harness.Controller().SaveActiveScene();
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Saved);
+    EXPECT_FALSE(harness.sceneEdit->HasActiveInteraction());
+    EXPECT_FLOAT_EQ(ReadTransform(harness.sceneWorld, entity).position.x, 0.0F);
+    EXPECT_FLOAT_EQ(LoadSavedPositionX(harness.serializer, path, id), 0.0F);
+}
+
+TEST(EditorSceneDocumentController, SaveAsCancelsActiveGizmo) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_scene_doc_controller_save_as_cancels_gizmo").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto target = contentRoot / "Scenes" / "Saved.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *harness.sceneWorld.GetSceneId(entity);
+    const auto before = ReadTransform(harness.sceneWorld, entity);
+    const auto handle = harness.RegisterUnsaved();
+    ASSERT_TRUE(handle.IsValid());
+
+    duct::scene::Transform preview = before;
+    preview.position.x = 7.0F;
+    ASSERT_TRUE(
+        harness.sceneEdit->ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
+            .IsOk());
+
+    auto saved = harness.Controller().SaveActiveSceneAs(target);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Saved);
+    EXPECT_FALSE(harness.sceneEdit->HasActiveInteraction());
+    EXPECT_FLOAT_EQ(LoadSavedPositionX(harness.serializer, target, id), 0.0F);
+}
+
+TEST(EditorSceneDocumentController, SaveAbortsWhenCancelFails) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_scene_doc_controller_save_cancel_fails").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *harness.sceneWorld.GetSceneId(entity);
+    const auto before = ReadTransform(harness.sceneWorld, entity);
+
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.BindActiveDocument();
+
+    duct::scene::Transform preview = before;
+    preview.position.x = 7.0F;
+    ASSERT_TRUE(
+        harness.sceneEdit->ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
+            .IsOk());
+    ASSERT_TRUE(harness.sceneWorld.DestroyEntity(entity).IsOk());
+
+    auto saved = harness.Controller().SaveActiveScene();
+    EXPECT_TRUE(saved.IsErr());
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_FALSE(harness.sceneEdit->HasActiveInteraction());
+}
+
+TEST(EditorDocumentController, SaveAndCloseCancelsActiveGizmo) {
+    auto temp =
+        duct::tests::TempDir::Create("editor_doc_controller_close_save_cancels_gizmo").Unwrap();
+    const auto contentRoot = temp.Subpath("Project/Content");
+    const auto path = contentRoot / "Scenes" / "Main.ductscene";
+    ControllerHarness harness;
+    harness.SetProject(temp.Subpath("Project"), contentRoot);
+    auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    const auto entity = created.Unwrap();
+    const auto id = *harness.sceneWorld.GetSceneId(entity);
+    const auto before = ReadTransform(harness.sceneWorld, entity);
+
+    auto doc = duct::editor::SceneDocument::Create(
+        duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Scenes/Main.ductscene"),
+        harness.sceneWorld, harness.serializer, harness.commandStack, contentRoot, 0, true,
+        temp.Subpath("Project"));
+    ASSERT_TRUE(doc.IsOk()) << doc.GetError().Message();
+    auto handle = harness.documents.Register(std::move(doc).Unwrap());
+    ASSERT_TRUE(handle.IsOk()) << handle.GetError().Message();
+    harness.documents.SetActiveDocument(handle.Unwrap());
+    harness.binding.requiresInitialSave = true;
+    harness.BindActiveDocument();
+
+    duct::scene::Transform preview = before;
+    preview.position.x = 7.0F;
+    ASSERT_TRUE(
+        harness.sceneEdit->ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
+            .IsOk());
+
+    duct::editor::DocumentController controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::DocumentControllerDesc{
+                        .documents = &harness.documents,
+                        .editContext = &harness.editContext,
+                        .serializer = &harness.serializer,
+                        .binding = &harness.binding,
+                        .projectSession = &harness.projectSession,
+                        .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
+                    })
+                    .IsOk());
+    auto requested = controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose);
+    EXPECT_EQ(requested, duct::app::CloseDecision::Defer);
+
+    QuitControl quit;
+    duct::app::EngineContext engine{.applicationControl = &quit, .sceneWorld = &harness.sceneWorld};
+    auto closed =
+        controller.CompletePendingClose(engine, duct::editor::PendingCloseAction::SaveAndClose);
+    ASSERT_TRUE(closed.IsOk()) << closed.GetError().Message();
+    EXPECT_TRUE(quit.quit);
+    EXPECT_FLOAT_EQ(LoadSavedPositionX(harness.serializer, path, id), 0.0F);
 }
 
 TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
@@ -702,6 +1041,8 @@ TEST(EditorDocumentController, SaveAndCloseBusyWriterKeepsPendingClose) {
                         .binding = &harness.binding,
                         .projectSession = &harness.projectSession,
                         .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
                     })
                     .IsOk());
     EXPECT_EQ(controller.RequestClose(duct::editor::CloseRequestSource::PlatformClose),
@@ -744,6 +1085,8 @@ TEST(EditorDocumentController, OperatingSystemShutdownSavesSilentlyWithoutIntera
                         .binding = &harness.binding,
                         .projectSession = &harness.projectSession,
                         .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
                     })
                     .IsOk());
     duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
@@ -779,6 +1122,8 @@ TEST(EditorDocumentController, OperatingSystemShutdownDiscardsUnsavableSceneWith
                         .binding = &harness.binding,
                         .projectSession = &harness.projectSession,
                         .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
                     })
                     .IsOk());
     duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
@@ -819,6 +1164,8 @@ TEST(EditorDocumentController, OperatingSystemShutdownSaveFailureStillProceeds) 
                         .binding = &harness.binding,
                         .projectSession = &harness.projectSession,
                         .sceneEdit = &*harness.sceneEdit,
+                        .resources = &harness.resources,
+                        .assets = &harness.assets,
                     })
                     .IsOk());
     duct::app::EngineContext engine{.sceneWorld = &harness.sceneWorld};
@@ -884,4 +1231,101 @@ TEST(EditorSceneDocumentController, RepeatedSceneReplacementKeepsOneDocumentAndR
                        std::to_string(liveBlocks[index]));
     }
 #endif
+}
+
+TEST(EditorDocumentController, AcquireSceneResourcesLoadsMeshMaterialAndTextures) {
+    duct::editor::test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ControllerHarness harness;
+    const SceneResourceIds ids;
+    ASSERT_TRUE(RegisterSceneResources(box, ids, true));
+    ASSERT_TRUE(AddMeshRenderer(harness.sceneWorld, harness.world, ids.meshId, ids.materialId));
+    const auto before = box.resources.GetHeldRefCountTotal();
+    auto controller = InitializeResourceController(harness, box);
+
+    controller.AcquireSceneResources(harness.sceneWorld);
+
+    duct::resource::Ref<duct::resource::MeshResource> meshRef;
+    meshRef.assetId = ids.meshId;
+    duct::resource::Ref<duct::resource::MaterialResource> loadedMaterial;
+    loadedMaterial.assetId = ids.materialId;
+    duct::resource::Ref<duct::resource::TextureResource> textureRef;
+    textureRef.assetId = ids.textureId;
+    EXPECT_TRUE(
+        duct::scene_renderer::FindLoadedResourceRef(meshRef, box.assets, box.resources).IsOk());
+    EXPECT_TRUE(
+        duct::scene_renderer::FindLoadedResourceRef(loadedMaterial, box.assets, box.resources)
+            .IsOk());
+    EXPECT_TRUE(
+        duct::scene_renderer::FindLoadedResourceRef(textureRef, box.assets, box.resources).IsOk());
+    EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before + 3);
+}
+
+TEST(EditorDocumentController, AcquireSceneResourcesSkipsMissingAssetWithoutFailing) {
+    duct::editor::test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ControllerHarness harness;
+    const SceneResourceIds ids;
+    ASSERT_TRUE(RegisterSceneResources(box, ids, true));
+    ASSERT_TRUE(AddMeshRenderer(harness.sceneWorld, harness.world, ids.meshId, ids.materialId));
+    ASSERT_TRUE(AddMeshRenderer(harness.sceneWorld, harness.world,
+                                duct::core::AssetId{0x9999000000000009ULL, 9}, {}));
+    auto controller = InitializeResourceController(harness, box);
+
+    controller.AcquireSceneResources(harness.sceneWorld);
+    duct::resource::Ref<duct::resource::MeshResource> meshRef;
+    meshRef.assetId = ids.meshId;
+    EXPECT_TRUE(
+        duct::scene_renderer::FindLoadedResourceRef(meshRef, box.assets, box.resources).IsOk());
+    duct::resource::Ref<duct::resource::TextureResource> textureRef;
+    textureRef.assetId = ids.textureId;
+    EXPECT_TRUE(
+        duct::scene_renderer::FindLoadedResourceRef(textureRef, box.assets, box.resources).IsOk());
+}
+
+TEST(EditorDocumentController, ReplacingSceneReleasesOnlyPreviousSceneResources) {
+    duct::editor::test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ControllerHarness harness;
+    const SceneResourceIds ids;
+    ASSERT_TRUE(RegisterSceneResources(box, ids, false));
+    auto boxLoaded = duct::resource::LoadResourceNow<duct::resource::MeshResource>(
+        box.resources, box.assets,
+        duct::resource::LoadRequest::For<duct::resource::MeshResource>(
+            duct::scene_renderer::kEditorBoxMeshAssetId));
+    ASSERT_TRUE(boxLoaded.IsOk()) << boxLoaded.GetError().Message();
+    const auto boxHandle = boxLoaded.Unwrap();
+    ASSERT_TRUE(AddMeshRenderer(harness.sceneWorld, harness.world, ids.meshId, {}));
+    const auto before = box.resources.GetHeldRefCountTotal();
+    auto controller = InitializeResourceController(harness, box);
+    controller.AcquireSceneResources(harness.sceneWorld);
+
+    duct::ecs::World emptyWorld;
+    duct::scene::World emptyScene{emptyWorld};
+    controller.AcquireSceneResources(emptyScene);
+    EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before);
+    EXPECT_TRUE(box.resources.IsValid(boxHandle));
+}
+
+TEST(EditorDocumentController, SharedResourceSurvivesSceneReplacement) {
+    duct::editor::test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ControllerHarness harness;
+    const SceneResourceIds ids;
+    ASSERT_TRUE(RegisterSceneResources(box, ids, false));
+    ASSERT_TRUE(AddMeshRenderer(harness.sceneWorld, harness.world, ids.meshId, {}));
+    auto controller = InitializeResourceController(harness, box);
+    controller.AcquireSceneResources(harness.sceneWorld);
+    duct::resource::Ref<duct::resource::MeshResource> meshRef;
+    meshRef.assetId = ids.meshId;
+    auto loaded = duct::scene_renderer::FindLoadedResourceRef(meshRef, box.assets, box.resources);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    const auto meshHandle = loaded.Unwrap();
+    EXPECT_TRUE(box.resources.IsValid(meshHandle));
+
+    duct::ecs::World otherWorld;
+    duct::scene::World otherScene{otherWorld};
+    ASSERT_TRUE(AddMeshRenderer(otherScene, otherWorld, ids.meshId, {}));
+    controller.AcquireSceneResources(otherScene);
+    EXPECT_TRUE(box.resources.IsValid(meshHandle));
 }
