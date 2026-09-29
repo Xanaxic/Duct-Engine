@@ -1,11 +1,13 @@
 # Asset Browser 交互修正
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > Status: **executing**（维护者 2026-09-06 人工门后批准：按对象裁菜单 / Trash 图标 / 网格子行 / popup 边）
 > Date: 2026-09-06
 > Surface: Editor Workspace · Asset Browser
 > 本任务未授权提交 Git commit。
 
-配套：[工作区 PRD](asset-browser-workspace-prd.md)；[工作区实施计划](asset-browser-workspace-plan.md)（A/B/C 已落地，本文修人工门交互）；[控件目录](../reference/editor-ui/control-catalog.md)。
+配套：[工作区 PRD](asset-browser-workspace-prd.md)；[工作区实施计划](asset-browser-workspace-plan.md)（A/B/C 已落地，本文修人工门交互）；[控件目录](../../reference/editor-ui/control-catalog.md)。
 
 不重开 writer、Scene 身份登记、C-1/C-2。网格 Scene 预览漏画已修，不在本文。
 

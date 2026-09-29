@@ -1,6 +1,6 @@
 # Rendering 架构纠正 Implementation Plan
 
-> Status: implementation handoff；本轮仅制定计划，尚未开始实现。
+> Status: RA-0～RA-7 已在源码落地。开头曾经写「尚未开始实现」，那句没有跟着改。本文留下验证合同，给以后的 RF-12～RF-19 用；它不再是一份待开工的计划。
 > Scope authority: 2026-09-07 用户明确要求：按目标架构纠正现有实现；新增算法、Deferred 和渲染效果以后另做。
 > Inspected baseline: `main @ e9269ff7ba76ded554d149faa038a41f9994311e`，`D:\project\Duct Engine`；制定计划前工作树干净。
 > Acceptance owner: 执行者完成实现与自测，原规划/审查者最后独立复核，用户负责人工视觉验收。

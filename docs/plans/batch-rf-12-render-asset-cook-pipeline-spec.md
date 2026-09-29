@@ -4,7 +4,7 @@
 > Baseline: `80faeb6845f6cf4deee0902aab6baedbc3890140`。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > Entry: [Rendering](render-stack-architecture-convergence-plan.md)；
-> Shared prerequisite: [Asset Browser AB-2](asset-browser-product-closure-plan.md)。
+> Shared prerequisite: Asset Browser 的导入与重导入换绑已落地，见 [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 
 > 本轮执行 RA-0～RA-7，见上述 Rendering 入口。本文保留未来能力合同；开工前按迁移后的代码重基，
 > 不重复创建已有资产/资源服务，也不把本文作为本轮实现或验收前置。

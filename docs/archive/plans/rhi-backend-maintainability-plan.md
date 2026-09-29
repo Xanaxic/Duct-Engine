@@ -1,10 +1,12 @@
 # RHI 与后端维护性整理计划
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 | 项目 | 约定 |
 |---|---|
 | 状态 | 未开始。用户 2026-09-27 决定：只做维护性整理，不推进任何新渲染能力 |
-| 角色 | 本文由负责判断者编写；执行者按 [维护规则 §3.2](../engineering/code-maintenance.md#32-执行者开工施工与停止) 施工；验收者读实际 diff 与原始输出 |
-| 与总计划关系 | [codebase-renovation-plan](codebase-renovation-plan.md) 的 R11 已收口；本计划是后续专题，不改 R11 记录 |
+| 角色 | 本文由负责判断者编写；执行者按 [维护规则 §3.2](../../engineering/code-maintenance.md#32-执行者开工施工与停止) 施工；验收者读实际 diff 与原始输出 |
+| 与总计划关系 | [codebase-renovation-plan](../../plans/codebase-renovation-plan.md) 的 R11 已收口；本计划是后续专题，不改 R11 记录 |
 | 基线 | HEAD `72cb7a45`，全量非 benchmark CTest 4333/4333（总计划记录）。开工前执行者必须重新 `git status` 与 `git log -1`，基线不同就先报告 |
 | 提交 | 未授权，任何包都不提交、不推送 |
 
@@ -95,8 +97,8 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 ### P1 — 删除两处死代码（Vulkan 旧屏障函数、D3D12 恒等函数）
 
 **事实（已核实）：**
-- [vk_resource_state.h](../../engine/rendering/vulkan/vk_resource_state.h) 声明、[vk_resource_state.cpp](../../engine/rendering/vulkan/vk_resource_state.cpp) 定义的 `PipelineStageForLayout` 和 `AccessMaskForLayout`（不带 `2` 后缀、返回 `VkPipelineStageFlags` / `VkAccessFlags` 的旧版），全仓没有调用方。所有调用都走 `PipelineStageForLayout2` / `AccessMaskForLayout2`。
-- [d3d12_resource_registry.cpp](../../engine/rendering/d3d12/d3d12_resource_registry.cpp) 匿名命名空间里的 `RootSignatureVersionMajor(D3D_ROOT_SIGNATURE_VERSION)`，两个分支都返回 `1`，唯一调用在 `QueryBackendCapabilities` 里。
+- [vk_resource_state.h](../../../engine/rendering/vulkan/vk_resource_state.h) 声明、[vk_resource_state.cpp](../../../engine/rendering/vulkan/vk_resource_state.cpp) 定义的 `PipelineStageForLayout` 和 `AccessMaskForLayout`（不带 `2` 后缀、返回 `VkPipelineStageFlags` / `VkAccessFlags` 的旧版），全仓没有调用方。所有调用都走 `PipelineStageForLayout2` / `AccessMaskForLayout2`。
+- [d3d12_resource_registry.cpp](../../../engine/rendering/d3d12/d3d12_resource_registry.cpp) 匿名命名空间里的 `RootSignatureVersionMajor(D3D_ROOT_SIGNATURE_VERSION)`，两个分支都返回 `1`，唯一调用在 `QueryBackendCapabilities` 里。
 
 **允许修改的文件：** `engine/rendering/vulkan/vk_resource_state.h`、`engine/rendering/vulkan/vk_resource_state.cpp`、`engine/rendering/d3d12/d3d12_resource_registry.cpp`。
 
@@ -119,7 +121,7 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 ### P2 — 测试里重复的空 CommandList 换成共享 mock
 
 **事实（已核实）：**
-- [test_rhi_frame_resource.cpp](../../tests/unit/rendering/test_rhi_frame_resource.cpp) 定义了本地 `NullCommandList`，所有方法都返回 Ok，只在一处用作 `SubmitAndPresent` 的参数。文件已经 include [mock_rhi_device.h](../../tests/shared/rendering/mock_rhi_device.h)，里面有 `duct::tests::rendering::MockCommandList`。
+- [test_rhi_frame_resource.cpp](../../../tests/unit/rendering/test_rhi_frame_resource.cpp) 定义了本地 `NullCommandList`，所有方法都返回 Ok，只在一处用作 `SubmitAndPresent` 的参数。文件已经 include [mock_rhi_device.h](../../../tests/shared/rendering/mock_rhi_device.h)，里面有 `duct::tests::rendering::MockCommandList`。
 - 其他本地 CommandList 各有独立职责，**保留不动**：
   - `test_frame_graph.cpp` 的 `MockCommandList` 把 pass 回调插入的命名事件和 barrier 交错记录，`SetIndexBuffer`/`DrawIndexed`/`PushConstants` 故意返回错误。
   - `test_postprocess.cpp` 的 `PostprocessCommandList` 做故障注入。
@@ -138,8 +140,8 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 **事实（已核实）：**
 - vcpkg 的 `directx-headers` 包导出 `Microsoft::DirectX-Headers`（include 目录 `vcpkg_installed/x64-windows/include`，头文件在 `directx/` 子目录）和 `Microsoft::DirectX-Guids`（静态库）。
 - `D3D12MemoryAllocator` 导出的 target 已经以 INTERFACE 形式带上 `Microsoft::DirectX-Headers;Microsoft::DirectX-Guids` 和定义 `D3D12MA_USING_DIRECTX_HEADERS`。所以 D3D12MA 按 `<directx/d3d12.h>` 编译。
-- 仓库代码 17 个引擎文件和 3 个测试文件写的是 `#include <d3d12.h>`，解析到 Windows SDK 的 d3d12.h。只有 [d3d12_agility_exports.cpp](../../engine/rendering/d3d12/d3d12_agility_exports.cpp) 用 `<directx/d3d12.h>`。两套头的 include guard 相同，所以一个 TU 里实际生效哪套，取决于谁先被 include。这就是要消除的不确定性。
-- [d3d12/CMakeLists.txt](../../engine/rendering/d3d12/CMakeLists.txt) 的 `duct_rhi_d3d12` 以 PRIVATE 链接 `GPUOpen::D3D12MemoryAllocator d3d12.lib dwmapi.lib dcomp.lib dxgi.lib dxguid.lib`，没有直接链接 `Microsoft::DirectX-Headers`。测试通过 `duct_rhi_d3d12` 的 PUBLIC 依赖拿不到 DirectX-Headers 的 include 目录。
+- 仓库代码 17 个引擎文件和 3 个测试文件写的是 `#include <d3d12.h>`，解析到 Windows SDK 的 d3d12.h。只有 [d3d12_agility_exports.cpp](../../../engine/rendering/d3d12/d3d12_agility_exports.cpp) 用 `<directx/d3d12.h>`。两套头的 include guard 相同，所以一个 TU 里实际生效哪套，取决于谁先被 include。这就是要消除的不确定性。
+- [d3d12/CMakeLists.txt](../../../engine/rendering/d3d12/CMakeLists.txt) 的 `duct_rhi_d3d12` 以 PRIVATE 链接 `GPUOpen::D3D12MemoryAllocator d3d12.lib dwmapi.lib dcomp.lib dxgi.lib dxguid.lib`，没有直接链接 `Microsoft::DirectX-Headers`。测试通过 `duct_rhi_d3d12` 的 PUBLIC 依赖拿不到 DirectX-Headers 的 include 目录。
 - DirectX-Headers **不含** `dxgi1_6.h` / `dxgidebug.h`，这两个继续来自 Windows SDK。
 
 **允许修改的文件：**
@@ -175,9 +177,9 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 **事实（已核实）：**
 - 全仓只用基础接口，没有任何带编号的 `ID3D12Device*` / `ID3D12GraphicsCommandList*`。存储点只有这些：
-  - [d3d12_device_internal.h](../../engine/rendering/d3d12/d3d12_device_internal.h)：`Impl` 的 `Microsoft::WRL::ComPtr<ID3D12Device> device_;`，内部 `CommandList` 的构造参数 `ID3D12GraphicsCommandList& commandList` 和成员 `ID3D12GraphicsCommandList& commandList_;`
-  - [d3d12_frame_executor.h](../../engine/rendering/d3d12/d3d12_frame_executor.h)：`InternalCopyCommandList::commandList`、成员 `commandList_`（都是 `ComPtr<ID3D12GraphicsCommandList>`），以及 `NativeCommandList()` / `ResetCurrentCommandList()` 的返回类型 `ID3D12GraphicsCommandList*`
-- 设备在 [d3d12_device.cpp](../../engine/rendering/d3d12/d3d12_device.cpp) 用 `D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(impl->device_.GetAddressOf()))` 创建；命令列表在 [d3d12_frame_executor.cpp](../../engine/rendering/d3d12/d3d12_frame_executor.cpp) 两处 `CreateCommandList(..., IID_PPV_ARGS(...))` 创建。
+  - [d3d12_device_internal.h](../../../engine/rendering/d3d12/d3d12_device_internal.h)：`Impl` 的 `Microsoft::WRL::ComPtr<ID3D12Device> device_;`，内部 `CommandList` 的构造参数 `ID3D12GraphicsCommandList& commandList` 和成员 `ID3D12GraphicsCommandList& commandList_;`
+  - [d3d12_frame_executor.h](../../../engine/rendering/d3d12/d3d12_frame_executor.h)：`InternalCopyCommandList::commandList`、成员 `commandList_`（都是 `ComPtr<ID3D12GraphicsCommandList>`），以及 `NativeCommandList()` / `ResetCurrentCommandList()` 的返回类型 `ID3D12GraphicsCommandList*`
+- 设备在 [d3d12_device.cpp](../../../engine/rendering/d3d12/d3d12_device.cpp) 用 `D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(impl->device_.GetAddressOf()))` 创建；命令列表在 [d3d12_frame_executor.cpp](../../../engine/rendering/d3d12/d3d12_frame_executor.cpp) 两处 `CreateCommandList(..., IID_PPV_ARGS(...))` 创建。
 - 大量函数参数是 `ID3D12Device&` / `ID3D12Device*`，只调用基础接口方法。
 
 **为什么选这个版本（判断者裁定）：** `ID3D12Device5` / `ID3D12GraphicsCommandList4` 是 Windows 10 1809 系统自带运行时就提供的接口（DXR、render pass 那一代）。即使 Agility SDK 没加载成功、退回系统运行时，设备也能创建，所以这一步不改变最低平台要求。再往上走（enhanced barriers 需要的 `ID3D12Device10` / `ID3D12GraphicsCommandList7`）就依赖 Agility 运行时和驱动能力查询，属于渲染扩展，留在 D2。
@@ -211,7 +213,7 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 ### P4 — 分配器域类型与映射收回 RHI 公共层
 
-**事实（已核实）：** 下列内容在 [vk_gpu_allocator.h](../../engine/rendering/vulkan/vk_gpu_allocator.h)/[.cpp](../../engine/rendering/vulkan/vk_gpu_allocator.cpp) 和 [d3d12_gpu_allocator.h](../../engine/rendering/d3d12/d3d12_gpu_allocator.h)/[.cpp](../../engine/rendering/d3d12/d3d12_gpu_allocator.cpp) 中逐行相同，并且只依赖公共类型 `MemoryUsage` / `GpuMemoryDomain`（在 `rhi_resource_desc.h`）：
+**事实（已核实）：** 下列内容在 [vk_gpu_allocator.h](../../../engine/rendering/vulkan/vk_gpu_allocator.h)/[.cpp](../../../engine/rendering/vulkan/vk_gpu_allocator.cpp) 和 [d3d12_gpu_allocator.h](../../../engine/rendering/d3d12/d3d12_gpu_allocator.h)/[.cpp](../../../engine/rendering/d3d12/d3d12_gpu_allocator.cpp) 中逐行相同，并且只依赖公共类型 `MemoryUsage` / `GpuMemoryDomain`（在 `rhi_resource_desc.h`）：
 - `enum class GpuAllocationDomain`（DeviceLocal、DeviceLocalHostVisible、Upload、Readback、TransientFrame、BackendPrivate、Count）
 - `enum class GpuAllocationResourceKind`（Buffer、Texture、BackendPrivate）
 - `constexpr auto kGpuAllocationDomainCount`
@@ -252,8 +254,8 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 ### P5 — FrameGraph 状态枚举并入 `rhi::ResourceState`【用户 2026-09-27 已确认合一】
 
 **事实（已核实）：**
-- `frame_graph::FrameResourceState`（[frame_graph_compile_plan.h](../../engine/rendering/frame_graph/frame_graph_compile_plan.h)）和 `rhi::ResourceState`（[rhi_resource_desc.h](../../engine/rendering/rhi/rhi_resource_desc.h)）底层类型都是 `std::uint16_t`，18 个枚举值顺序完全一致，唯一差别是最后一个名字：`Scratch` 对应 `AccelerationStructureScratch`。
-- 两者靠 [frame_graph_compile_plan.cpp](../../engine/rendering/frame_graph/frame_graph_compile_plan.cpp) 的 `ToFrameResourceState` / `ToRhiResourceState` 两个 switch 互转。
+- `frame_graph::FrameResourceState`（[frame_graph_compile_plan.h](../../../engine/rendering/frame_graph/frame_graph_compile_plan.h)）和 `rhi::ResourceState`（[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)）底层类型都是 `std::uint16_t`，18 个枚举值顺序完全一致，唯一差别是最后一个名字：`Scratch` 对应 `AccelerationStructureScratch`。
+- 两者靠 [frame_graph_compile_plan.cpp](../../../engine/rendering/frame_graph/frame_graph_compile_plan.cpp) 的 `ToFrameResourceState` / `ToRhiResourceState` 两个 switch 互转。
 - FrameGraph 已经依赖 RHI：`TextureDesc::initialState` 本身就是 `rhi::ResourceState`，`Builder::Read/Write` 同时有 `rhi::ResourceState` 和 `FrameResourceState` 两套重载（前者转成后者再转发）。
 - `BuildDebugDump` **不输出状态名**，所以 golden 和 dump 文本不会变。
 - 没有对该枚举做 `static_cast`、hash 或序列化。
@@ -283,9 +285,9 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 ### P6 — `03a-rendering-rhi.md` §14 失真代码块
 
-**事实（已核实）：** [03a-rendering-rhi.md](../architecture/01-core/03a-rendering-rhi.md) 中以 `inline constexpr std::uint32_t kApiVersion = 3;` 开头的 ```cpp 代码块（约 L760–L833，到 `} // namespace duct::rhi` 结束，紧接在 `### 15. Frame Graph 资源别名示例` 之前）有这些失真：
-- 版本写 3，实际 [rhi_device.h](../../engine/rendering/rhi/rhi_device.h) 是 `kApiVersion = 5`；
-- `ResourceBarrierKind` 缺 `Aliasing`（实际定义在 [rhi_rendering.h](../../engine/rendering/rhi/rhi_rendering.h)）；
+**事实（已核实）：** [03a-rendering-rhi.md](../../architecture/01-core/03a-rendering-rhi.md) 中以 `inline constexpr std::uint32_t kApiVersion = 3;` 开头的 ```cpp 代码块（约 L760–L833，到 `} // namespace duct::rhi` 结束，紧接在 `### 15. Frame Graph 资源别名示例` 之前）有这些失真：
+- 版本写 3，实际 [rhi_device.h](../../../engine/rendering/rhi/rhi_device.h) 是 `kApiVersion = 5`；
+- `ResourceBarrierKind` 缺 `Aliasing`（实际定义在 [rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)）；
 - `CommandList` 方法写成 `void` 返回、以对象引用传参，实际全部返回 `Result<void>`、以 handle 传参；
 - 列出了公共 RHI 里不存在的 `DrawIndirect`、`DrawMeshTasks`、`Dispatch`、`CreateComputePipeline`。
 
@@ -304,7 +306,7 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 ### P7 — Vulkan barrier 录制合批【暂缓：用户同意判断者建议，本计划不施工】
 
-**事实（已核实）：** [vk_command_list.cpp](../../engine/rendering/vulkan/vk_command_list.cpp) 的 `CommandList::TransitionResources` 先把整批 barrier 准备成 `prepared`（`NativeBarrier` 是 `VkImageMemoryBarrier2` / `VkBufferMemoryBarrier2` 的 variant），再对 **每一个** 单独调用 `vkCmdPipelineBarrier2`。R11.2 的"先准备、后录制、失败不留半批"协议必须保持。
+**事实（已核实）：** [vk_command_list.cpp](../../../engine/rendering/vulkan/vk_command_list.cpp) 的 `CommandList::TransitionResources` 先把整批 barrier 准备成 `prepared`（`NativeBarrier` 是 `VkImageMemoryBarrier2` / `VkBufferMemoryBarrier2` 的 variant），再对 **每一个** 单独调用 `vkCmdPipelineBarrier2`。R11.2 的"先准备、后录制、失败不留半批"协议必须保持。
 
 **正确性约束（重要）：** 同一次 `vkCmdPipelineBarrier2` 内的多个 barrier 之间 **没有执行顺序**。同一批里同一个 image 可能先有 aliasing barrier（UNDEFINED→GENERAL）、再有 layout transition，或者连续两次 transition。把它们放进同一次调用就是同步错误，validation 不一定能报出来。
 
@@ -326,7 +328,7 @@ GPU gate：<命令 + 结果>，或"未跑：原因"
 
 ## 3. 登记但不在本计划施工
 
-这些是真实缺口，但修复会改变公共合同或新增能力，超出维护性范围。实施顺序和已定结论在 [rhi-backend-extension-plan](rhi-backend-extension-plan.md)。本维护计划的执行者仍不得提前施工。
+这些是真实缺口，但修复会改变公共合同或新增能力，超出维护性范围。实施顺序和已定结论在 [rhi-backend-extension-plan](../../plans/rhi-backend-extension-plan.md)。本维护计划的执行者仍不得提前施工。
 
 | 编号 | 事实 | 为什么不在这里做 |
 |---|---|---|

@@ -1,5 +1,7 @@
 # Asset Browser 工作区产品需求
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > Status: **approved**（维护者 2026-09-06 同意第 2 稿方案，含 §10 决定变更）
 > Date: 2026-09-06
 > Surface: Editor Workspace · Asset Browser
@@ -10,9 +12,9 @@
 > [架构修正计划](asset-browser-architecture-correction-plan.md)（capability / 命令交接）；
 > [工作区实施计划](asset-browser-workspace-plan.md)（本文的执行切片与前置）；
 > [交互修正计划](asset-browser-interaction-correction-plan.md)（人工门后的对象菜单 / Trash 图标 / 网格子行 / popup 边）；
-> [控件目录](../reference/editor-ui/control-catalog.md)（批准后由实现批次同步修订，不得长期双合同）；
-> [身份库](../architecture/02-systems/06a-asset-identity-database.md)；
-> [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> [控件目录](../../reference/editor-ui/control-catalog.md)（批准后由实现批次同步修订，不得长期双合同）；
+> [身份库](../../architecture/02-systems/06a-asset-identity-database.md)；
+> [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 
 ## 0. 交付结构
 

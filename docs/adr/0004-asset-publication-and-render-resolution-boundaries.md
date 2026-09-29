@@ -21,7 +21,7 @@ ADR-0002 的 Application frame transaction 所有权与迁移门槛保持不变�
 
 ### 1. 两个执行入口，共享一条资产链
 
-- Asset Browser：`docs/plans/asset-browser-product-closure-plan.md`。
+- Asset Browser：本 ADR 与 [资产浏览器架构图](../reference/rendering/duct-asset-browser-architecture.svg)。
 - Rendering：`docs/plans/render-stack-architecture-convergence-plan.md`。
 
 Browser 是资产工具的消费者，不是 importer、资产身份、cook schema 或 GPU residency 的 owner。

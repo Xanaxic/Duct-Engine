@@ -1,12 +1,14 @@
 # Asset Browser 产品闭环执行计划
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > Status: AB-1～4 产品接线已落地；人工视觉/交互验收仍开放。
 > ReloadRequired 已由重导入换绑取代（ADR-0004 §7，2026-09-29 修订）。
 > Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`；产品接线提交谱系含 `51726003`。
 > 本文件保留 AB-1～4 历史合同与验收记录。现行 owner 以架构图为准，不要把图再读成“尚未实现的目标草图”。
-> Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> 配套：[Rendering 执行入口](render-stack-architecture-convergence-plan.md)；
-> [现行架构图](../reference/rendering/duct-asset-browser-architecture.svg)；
+> Authority: [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> 配套：[Rendering 执行入口](../../plans/render-stack-architecture-convergence-plan.md)；
+> [现行架构图](../../reference/rendering/duct-asset-browser-architecture.svg)；
 > [架构修正计划](asset-browser-architecture-correction-plan.md)（capability 粒度与命令交接）；
 > [工作区 PRD](asset-browser-workspace-prd.md)（一源一父卡、文件夹对象与就地编辑、Trash 视图；批准前不覆盖本文 AB 接线史）；
 > [工作区实施计划](asset-browser-workspace-plan.md)（PRD 的 A / B / C 切片与 writer / 身份前置）。
@@ -200,7 +202,7 @@ Editor 链接成功，runtime dependency 扫描仍报告 `HvsiFileTrust.dll` / `
 
 #### 完整 Browser UI 执行合同
 
-复用 [控件目录](../reference/editor-ui/control-catalog.md) 的 Asset Browser toolbar、命令菜单、
+复用 [控件目录](../../reference/editor-ui/control-catalog.md) 的 Asset Browser toolbar、命令菜单、
 标准 dialog button row 与 Action Semantics；不建立 Browser 专属控件皮肤。
 
 | 产品操作 | 提案 |

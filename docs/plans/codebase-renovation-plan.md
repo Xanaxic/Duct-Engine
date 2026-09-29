@@ -88,7 +88,7 @@
 
 **唯一可变布局。** `workspace::Session` 继续拥有 accepted layout、手势提交、revision 和持久脏状态。Composition 可以计算临时候选展示，不能变成第二个布局提交者。抽出恢复算法不等于新建能写布局的 `RecoveryManager`。[E06](#e06)
 
-**UI 帧阶段。** `ProductSurface::Draw/Commit/AbortFrame` 之间的数据冻结和后端完成后的提交时序必须保留。不能为了少一层直接在绘制函数中做文件写入或改 Workspace。当前 `asset-browser-architecture-correction-plan.md` 的命令交接要求先核对，不能把有职责的延后提交当作无意义转发。[E05](#e05) [E18](#e18)
+**UI 帧阶段。** `ProductSurface::Draw/Commit/AbortFrame` 之间的数据冻结和后端完成后的提交时序必须保留。不能为了少一层直接在绘制函数中做文件写入或改 Workspace。命令交接已经落在 composition，不能把有职责的延后提交当作无意义转发。[E05](#e05) [E18](#e18)
 
 **资产事务。** 磁盘写入提交、catalog 发布、恢复要求、取消、session epoch 和 operation receipt 是不同事实。已写盘但发布失败，不能缩成“整个操作没发生”。[E07](#e07) [E17](#e17)
 
@@ -423,7 +423,7 @@ dispatch 要穷尽；不存在的状态组合和刻意忽略的旧 revision 事�
 <a id="r05-1"></a>
 ### R05.1 — 先执行已裁定的 PM 布局试点【定向实施，引用既有 spec】
 
-唯一施工细节以 `docs/plans/batch-project-manager-layout-spec.md` 为准。其已裁定范围是：responsive 指标与计算收为布局实现私有；删除具名六处被证明冗余的派生检查；移除无人消费的 Action/Adaptive 函数及专属测试；Navigation 保留根错误；缩放复用已有路径。
+Project Manager 布局试点已施工并提交（`963999a8`）。现行布局以源码为准。当时裁定的范围是：responsive 指标与计算收为布局实现私有；删除具名六处被证明冗余的派生检查；移除无人消费的 Action/Adaptive 函数及专属测试；Navigation 保留根错误；缩放复用已有路径。
 
 这里不复制完整常量表。特别保留该 spec 的反例：NewProject 的第二个检查在特定 binary32 大数输入下仍可达；PreviewHeight 的输入未必为正，不能无条件变成无失败 float。响应式枚举、ActionContentLayout 仍有消费者，不能按子串批量删。
 
@@ -1811,9 +1811,9 @@ R08.3 | 已提交、待用户验收 | `954af546` / 日志、时间、内存与�
 | 义务 | 唯一合同 | 状态（2026-09-11 对照源码） |
 |---|---|---|
 | 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | M2a 已施工（R06.2）且两条 bind 后失败路径已 GPU 演练（A1）；Application 侧丢弃窗口/ASan 未覆盖；M1 已提交（R15.1 波次 A）；M2b/M2c 合同已补并实施（待用户验收） |
-| PM 布局试点 A/B/C | [batch-project-manager-layout-spec.md](batch-project-manager-layout-spec.md) | 已施工待验收；R05.1 |
-| Asset Browser 穷尽分发、文件夹编辑归位 | [architecture-correction](asset-browser-architecture-correction-plan.md) C-2 边界 + 本计划 R01 | R01.1–R01.4 已落地。trash 打开 form 仍在 ProductSurface（C-2） |
-| Asset Browser 工作区产品面 / 人工门 | [workspace-plan](asset-browser-workspace-plan.md)、[PRD](asset-browser-workspace-prd.md)、[interaction](asset-browser-interaction-correction-plan.md)、[closure](asset-browser-product-closure-plan.md) | 产品接线 AB-1～4 已落地；交互计划称 A/B/C 已落地、I-1～I-4 executing。源码已有 `EditorAssetTrash`、`SurfacePopupBorder=#383838`。用户视觉/交互门仍开放 |
+| PM 布局试点 A/B/C | 已施工并提交 | R05.1 |
+| Asset Browser 穷尽分发、文件夹编辑归位 | 本计划 R01 | R01.1–R01.4 已落地 |
+| Asset Browser 工作区产品面 | 源码已有文件夹、Trash、改名和保存登记 | 产品接线 AB-1～4 已落地 |
 
 **已完成，不重做：** Result 批次；命名空间改名与自我限定收口；全仓词表/baseline 流程（计划已废弃）；命名棘轮工具与跟踪的 agent 日记退出；editor 放置/`ResolveRef` 引用配对（R09.5，[06-resource.md](../architecture/02-systems/06-resource.md)）——放置引用由编辑器会话 lease 持有，会话/工作台关闭与进程退出成对释放；场景替换按裁定保持借用（无打开时加载，R15.3 承接）；`ResolveRef` load-fallback 为调用方配对 `Unload` 合同（单测已配对）。
 
@@ -2185,10 +2185,10 @@ preview 非正矩形导致的 recoverable frame abort。尚未证明其触发条
 | <a id="e12"></a>E12 | `engine/scene/scene_world.h`、`scene_subtree_snapshot.cpp`的操作/备份结构；`engine/ecs/scheduler.cpp`前段 | 持久身份、SetParentAt、回滚、dirty与调度顺序 |
 | <a id="e13"></a>E13 | `engine/rendering/render_runtime/render_runtime_instance.*`；`frame_graph/frame_graph_compile_plan.cpp`前段；`gpu_runtime/gpu_runtime_upload.cpp`前段 | runtime阶段、资源描述/initial-state约束、upload batch所有权 |
 | <a id="e14"></a>E14 | `engine/platform/native_dialog.h`与platform目录 | Begin/Poll、Pending/Completed、取消与blocking工具wrapper；原生实现按R12深入 |
-| <a id="e15"></a>E15 | `docs/plans/batch-project-manager-layout-spec.md`与UI边界checker；`labs/README.md` | DGUI/PM分工、实际跨层限制、实验隔离；具体UI条款仍从现行合同读取 |
+| <a id="e15"></a>E15 | UI 边界 checker；`labs/README.md` | DGUI/PM 分工、实际跨层限制、实验隔离；具体 UI 条款仍从现行合同读取 |
 | <a id="e16"></a>E16 | `.github/workflows/ci.yml`；`tools/tests/test_ci_workflow_contract.py` | 手动触发被保护、固定path分类输入、真实当前CI结构 |
 | <a id="e17"></a>E17 | `docs/plans/memory-observation-plan.md` | M1/M2a等状态、MEM风险与撤回结论、观测边界；专题静态结论不冒充本次运行 |
-| <a id="e18"></a>E18 | `docs/engineering/naming-contract.md`；`docs/plans/asset-browser-architecture-correction-plan.md`；`batch-project-manager-layout-spec.md` | 撤销全仓命名扫描、C-2保留composition ownership、PM精确删除范围/float反例 |
+| <a id="e18"></a>E18 | `docs/engineering/naming-contract.md` | 撤销全仓命名扫描。命令交接和布局删除范围以已经落地的源码为准 |
 | <a id="e19"></a>E19 | `engine/core/`目录树；`engine/core/error/result_macros.h`；既有工程规则 | 基础子域覆盖与宏作用域；其余Core源码按R08补读，不能由目录树推断缺陷 |
 | <a id="e20"></a>E20 | `engine/serialization/binary_reader.h`与serialization目录；`tests/unit/scene/CMakeLists.txt` | 文档/对象/字段解析分层及当前Scene验证接线 |
 | <a id="e21"></a>E21 | `tests/unit/rendering/CMakeLists.txt`读取范围1～430 | 已确认的RHI/D3D12/FrameGraph/runtime/pipeline/shader/overlay测试目标及条件；未读部分开工核对 |

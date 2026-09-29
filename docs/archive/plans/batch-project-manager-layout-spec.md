@@ -1,12 +1,14 @@
 # Project Manager 布局试点施工合同
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 修订日期：2026-09-10。适用仓库：`D:\project\Duct Engine`。
 
 **状态：Codex 已核对源码并完成 A/B/C 裁定；2026-09-13 A/B/C 已施工并验证，2026-09-18 同步：A/B/C 已提交（`963999a8`），自动测试通过；A2 人工视觉仍未签。**
-本文是布局试点的唯一施工合同。[翻新总计划](codebase-renovation-plan.md)只维护入口和进度。
+本文是布局试点的唯一施工合同。[翻新总计划](../../plans/codebase-renovation-plan.md)只维护入口和进度。
 
 **2026-09-11 接续：全仓命名计划已撤销，布局试点不再等待词汇裁定。**
-沿用现有 `ProjectManager` 家族，局部命名按[命名规则](../engineering/naming-contract.md)处理，不应用旧 `Pm` patch，也不清理命名 baseline。
+沿用现有 `ProjectManager` 家族，局部命名按[命名规则](../../engineering/naming-contract.md)处理，不应用旧 `Pm` patch，也不清理命名 baseline。
 
 ## 1. 目标、起点与边界
 
@@ -17,9 +19,9 @@
 工作树有治理文档、内存计划及其他会话材料。消费者由 CodeGraph 与全仓自有 C++ 定向引用搜索交叉核对。
 开工时记录实际 HEAD、相关 diff；保留其他工作，不 reset/clean/stash，不提交或推送。
 
-遵守 AGENTS、[维护规则](../engineering/code-maintenance.md) §1～§3/§5、
-[错误策略](../architecture/01-core/error-policy.md)、[命名合同](../engineering/naming-contract.md)、
-[UI 合同](../engineering/ui-language-contract.md)及 OVR-004/007/008/006/011。
+遵守 AGENTS、[维护规则](../../engineering/code-maintenance.md) §1～§3/§5、
+[错误策略](../../architecture/01-core/error-policy.md)、[命名合同](../../engineering/naming-contract.md)、
+[UI 合同](../../engineering/ui-language-contract.md)及 OVR-004/007/008/006/011。
 
 本批不改 Button、Canvas/Frame/Window 生命周期、窗口约束、控件语义、视觉数字或 Result 基础库。
 不合并五个 modal，不新建布局框架/公共校验器/库，不启动内存任务，不重扫 Result。

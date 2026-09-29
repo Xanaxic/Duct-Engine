@@ -1,5 +1,7 @@
 # Editor Viewport Grid and FOV Fix
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > Status: executing. Maintainer decision: default editor lens matches Unreal — user-facing FOV is **horizontal 90°**. Grid shader must be fixed; edge stretch is expected rectilinear projection, not a bug.
 
 ## Goal

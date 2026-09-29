@@ -1,8 +1,10 @@
 # Asset Browser 工作区实施计划
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > Status: executing；维护者已批准 [工作区 PRD](asset-browser-workspace-prd.md) 第 2 稿（含 §10）。**D-1 = 选项 1（保存即登记）**。
-> 现行 owner：[duct-asset-browser-architecture.svg](../reference/rendering/duct-asset-browser-architecture.svg)；owner 修正：[架构修正计划](asset-browser-architecture-correction-plan.md)（C-1/C-2，与本计划并行、互不缠绕）。
-> 身份合同：[06a 身份库](../architecture/02-systems/06a-asset-identity-database.md)；[ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> 现行 owner：[duct-asset-browser-architecture.svg](../../reference/rendering/duct-asset-browser-architecture.svg)；owner 修正：[架构修正计划](asset-browser-architecture-correction-plan.md)（C-1/C-2，与本计划并行、互不缠绕）。
+> 身份合同：[06a 身份库](../../architecture/02-systems/06a-asset-identity-database.md)；[ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 人工门交互修正：[交互修正计划](asset-browser-interaction-correction-plan.md)（I-1～I-4，不重开 writer / C-1 C-2）。
 > 本任务未授权提交 Git commit。
 

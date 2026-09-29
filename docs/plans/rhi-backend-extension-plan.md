@@ -2,7 +2,7 @@
 
 | 项目 | 约定 |
 |---|---|
-| 状态 | 未开始。承接 [rhi-backend-maintainability-plan](rhi-backend-maintainability-plan.md) 第 3 节 D1–D8 |
+| 状态 | 对照 2026-09-29 源码，不是表里原来的「未开始」。E2 已把设备和命令列表存成 `ID3D12Device10` / `ID3D12GraphicsCommandList7`。E3 的 Vulkan shader-read stage 已随 barrier 传递。E4 已把调试层和 GPU-based validation 拆开。E5 仍把 color attachment 数写成 1。E6 的 `BindingType` 仍只有 `UniformBuffer` 和 `CombinedImageSampler`。E7 仍是 `SubmitAndPresent`，没有队列身份和 timeline。E1 的 Agility 缺失结论没有写回本文 |
 | 与维护计划的关系 | 维护计划只做行为不变的整理，并已收口到 P7。本文件才是这些缺口的施工合同。维护计划的执行者仍不碰这些包 |
 | 角色 | 执行者按包施工。上一包进度表写明结果之前，不开始下一包 |
 | feature level | **已定：保持 `D3D_FEATURE_LEVEL_11_0`。** 当前产品路径没有 mesh shader、enhanced barriers、也没有必须 12_0 以上才能表达的资源或着色器能力。提高 feature level 会拒绝现在能创建的适配器。这不是接口代际 |

@@ -93,6 +93,6 @@
 <text x="50" y="1465" font-size="22" fill="#ffffff" font-weight="bold">SHARED BOUNDARY: AssetId → versioned artifacts → safe runtime adoption</text>
 <text x="50" y="1505" font-size="18" fill="#cbd4de">Asset Browser owns no render algorithm. Rendering owns no project file rename or source identity.</text>
 <text x="50" y="1541" font-size="18" fill="#cbd4de">Durable catalog is not one Ready bit. Live binding version stays on the session snapshot.</text>
-<text x="50" y="1588" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Current: this SVG   |   Residual: docs/plans/asset-browser-architecture-correction-plan.md</text>
+<text x="50" y="1588" font-size="16" fill="#f7931a">Authority: ADR-0004   |   Current: this SVG</text>
 </g>
 </svg>

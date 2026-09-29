@@ -1,8 +1,10 @@
 # Editor Viewport 选中描边计划
 
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
 > **目标仓库**：Duct Engine  
 > **状态**：可执行设计；authoring 主链已闭合后的独立 Viewport 反馈批次。  
-> **架构图（先看图）**：[当前代码库 + 分版目标](../reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg)  
+> **架构图（先看图）**：[当前代码库 + 分版目标](../../reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg)  
 > **不改 archmap front-matter**，除非实现时真的新增 CMake target（本计划默认不新增）。
 
 **English.** This is the executable plan for Viewport selection silhouette. The SVG is the source picture of current HEAD versus versioned target. Do not add `SelectionManager` or `ViewportRenderer`. Do not use packed `D24S8` as the first GPU resource.
@@ -13,7 +15,7 @@
 
 打开：
 
-[`docs/reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg`](../reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg)
+[`docs/reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg`](../../reference/editor-selection-outline/duct-editor-selection-outline-architecture.svg)
 
 图分三层，必须按这个顺序读：
 

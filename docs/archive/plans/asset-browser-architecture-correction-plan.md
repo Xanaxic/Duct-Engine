@@ -1,10 +1,12 @@
 # Asset Browser 架构修正计划
 
-> Status: C-1 / C-2 已实施；C-3 按需保留。验证与人工欠账统一见[翻新主计划](codebase-renovation-plan.md) §7.6。
-> AB-1～4 系统边界图：[duct-asset-browser-architecture.svg](../reference/rendering/duct-asset-browser-architecture.svg)；Browser 工作流的细分以本文 C-2 为准。
+> 归档：2026-09-29。对应代码已经在仓库里。现行行为以源码和架构文档为准，本文不再是施工入口。
+
+> Status: C-1 / C-2 已实施；C-3 按需保留。验证与人工欠账统一见[翻新主计划](../../plans/codebase-renovation-plan.md) §7.6。
+> AB-1～4 系统边界图：[duct-asset-browser-architecture.svg](../../reference/rendering/duct-asset-browser-architecture.svg)；Browser 工作流的细分以本文 C-2 为准。
 > AB-1～4 历史合同：[asset-browser-product-closure-plan.md](asset-browser-product-closure-plan.md)。
 > Browser 展示与文件夹交互：[asset-browser-workspace-prd.md](asset-browser-workspace-prd.md)（不在本修正范围内）。
-> Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> Authority: [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 用户已授权完成后提交并复查；推送与 hosted workflow 触发仍待单独授权。
 
 ## 1. 结论
