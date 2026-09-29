@@ -1,6 +1,6 @@
 # Rendering 架构纠正 — 执行记录
 
-- Parent plan: [`docs/plans/render-stack-architecture-convergence-plan.md`](render-stack-architecture-convergence-plan.md)
+- Parent plan: [`docs/plans/render-stack-architecture-convergence-plan.md`](../../plans/render-stack-architecture-convergence-plan.md)
 - Status: **实现完成待独立复核 / implementation complete, pending independent review.** RA-0～RA-6 实现、RA-7 可执行自动闸、正式 Editor 人工视觉均已闭合。独立复核仍未做，因此 **不是**「整体验收完成」。
 - 原 RA-7 中断（WSL OOM、半透明哈希不一致）已由后续接手修复并重验；历史失败仍保留在下方，不是当前阻塞。独立复核仍要看真实 diff 与合同，不能把接手者自测当成另一人的独立验收。用户视觉验收：2026-09-08 通过。无 commit。
 - This file is a fact record, not a second plan. Batch ids (`RA-0` … `RA-7`) appear only here and in evidence filenames. No commit. ADRs not edited. RF-12+ not started.
@@ -21,8 +21,8 @@
 | 保留项 | 独立复核；没有提交、合并、覆盖 RA-0，也没有实现 Deferred 或 RF-12+。 |
 
 可移交日志（22 个压缩输出流，含失败历史与成功重验）及校验表：
-[`ra7-final-validation/log-manifest.json`](evidence/ra7-final-validation/log-manifest.json)。
-最终画面对比：[`hash-compare.json`](evidence/ra7-review-final-actuals/hash-compare.json)。
+[`ra7-final-validation/log-manifest.json`](../../plans/evidence/ra7-final-validation/log-manifest.json)。
+最终画面对比：[`hash-compare.json`](../../plans/evidence/ra7-review-final-actuals/hash-compare.json)。
 下方的 C: 满盘、Linux 未运行/失败和旧快照描述是按时间保留的历史事实，不是当前阻塞。
 
 ## RA-0 — freeze baseline and regression inputs

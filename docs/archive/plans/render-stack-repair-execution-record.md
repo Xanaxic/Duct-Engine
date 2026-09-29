@@ -108,7 +108,7 @@ FIX-1～FIX-6 的执行者闸已闭合：Windows CPU、Linux GCC/Clang、ASan/UB
 
 ## 最终交付状态（2026-09-08）
 
-- F01～F06 已实施并增加行为回归；F07 已完成当前架构优化前后、原父版本和最终版本的同输入测量。详细边界与数据见 [性能报告](evidence/render-stack-repair/performance/measurement-report.md)。不将 Debug CPU 数据宣称为 FPS 或 Release 性能预算。
+- F01～F06 已实施并增加行为回归；F07 已完成当前架构优化前后、原父版本和最终版本的同输入测量。详细边界与数据见 [性能报告](../../plans/evidence/render-stack-repair/performance/measurement-report.md)。不将 Debug CPU 数据宣称为 FPS 或 Release 性能预算。
 - Windows 最终完整 CPU：4039 passed / 0 failed / 0 skipped / 82 disabled。GCC、Clang 完整 Linux 各 3844 unit passed / 27 平台能力 skipped，非 GPU integration 各 26 passed；最后新增 runtime 用例后两编译器各补跑 42/42。ASan/UBSan 108/108。Linux opt-in benchmark 编译通过，未用该次编译声称 Linux 性能测量。
 - GPU strict：80 passed / 0 failed / 0 skipped（亮屏复测 invocation `20260908T030131Z-11f478e7`）。新增 4 条两后端深度与组合用例均通过。4 份既有产品图像与 RA-0 字节一致，未覆盖 RA-0。先前 79/80 为 display-off 环境失败，保留为历史记录，不是当前结果。
 - 正式 Workspace 人工视觉：维护者 2026-09-08 确认「没问题。」。二进制为 CPU 树 `build/debug-msvc-ninja/editor-app/duct_editor.exe`（PID 18448）。无关 Platform WARN `Discarded targeted SDL event nativeId=10 status=retired` 不计入视觉失败。
