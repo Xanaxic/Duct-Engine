@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1720" viewBox="0 0 2400 1720" role="img" aria-labelledby="title desc">
+<title id="title">Duct 建模编辑器：资产与实例、M0 垂直切片、M0–M14 依赖与待决事项</title>
+<desc id="desc">可编辑网格的两种来源 Embedded 与 AssetRef 及其转换、复制和资产文档语义；M0 垂直切片的九个步骤与验收标准；M0 到 M14 的依赖图及其与引擎改动点的对应；需要用户决定的事项清单。</desc>
+<defs>
+  <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#F7931A"/>
+  </marker>
+  <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#70D49A"/>
+  </marker>
+  <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#A6ADB5"/>
+  </marker>
+  <marker id="arrow-yellow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#F1C75B"/>
+  </marker>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000000" flood-opacity="0.34"/>
+  </filter>
+  <style>
+    .title { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 38px; font-weight: 700; fill: #F0F2F4; }
+    .subtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 18px; fill: #A6ADB5; }
+    .lane { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 18px; font-weight: 700; fill: #F0F2F4; letter-spacing: .5px; }
+    .boxtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 20px; font-weight: 700; fill: #F0F2F4; }
+    .nodetitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 15px; font-weight: 700; fill: #F0F2F4; }
+    .body { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 15.5px; fill: #A6ADB5; }
+    .body2 { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 14px; fill: #A6ADB5; }
+    .label { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 13px; font-weight: 650; fill: #F0F2F4; }
+    .chip { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 13px; font-weight: 650; fill: #F0F2F4; }
+    .num { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 14px; font-weight: 800; fill: #101214; }
+    .gap { fill: #EC6A6A; }
+    .todo { fill: #F1C75B; }
+  </style>
+</defs>
+<rect x="0" y="0" width="2400" height="1720" fill="#0D0F11"/>
+
+<!-- Header -->
+<rect x="0" y="0" width="2400" height="118" fill="#111417"/>
+<rect x="0" y="114" width="2400" height="4" fill="#F7931A"/>
+<text x="60" y="55" class="title">DUCT — 建模编辑器 · 03 资产、切片、路线与待决</text>
+<text x="60" y="88" class="subtitle">目标架构（未实现）· 一种数据格式，两种来源 · 先打通 M0 垂直切片，再铺动词 · 黄色 = 待用户决定</text>
+<line x1="1700" y1="42" x2="1742" y2="42" stroke="#A6ADB5" stroke-width="3" marker-end="url(#arrow-gray)"/>
+<text x="1754" y="47" class="label">表中依赖</text>
+<line x1="1900" y1="42" x2="1942" y2="42" stroke="#A6ADB5" stroke-width="3" stroke-dasharray="6 4" marker-end="url(#arrow-gray)"/>
+<text x="1954" y="47" class="label">推断依赖（待确认）</text>
+<text x="1700" y="84" class="label gap">红字 = 已知缺口</text>
+<text x="1900" y="84" class="label todo">黄字 / 黄框 = 待定</text>
+
+<!-- ===== Section A: assets & instances ===== -->
+<rect x="50" y="140" width="1100" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="50" y="140" width="6" height="42" rx="3" fill="#F7931A"/>
+<text x="72" y="168" class="lane">资产与实例（EditableMesh.source）</text>
+
+<rect x="80" y="220" width="460" height="200" rx="14" fill="#171A1E" stroke="#F7931A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="80" y="220" width="6" height="200" rx="3" fill="#F7931A"/>
+<text x="102" y="254" class="boxtitle">source = Embedded</text>
+<text x="104" y="286" class="body">网格数据存在场景文件里</text>
+<text x="104" y="311" class="body">场景里直接 Tab 编辑</text>
+<text x="104" y="336" class="body">Ctrl+D 复制 = 复制数据（互相独立）</text>
+<text x="104" y="361" class="body">Join 前参与对象都必须是 Embedded</text>
+<text x="104" y="386" class="body">默认来源：Block 等工具创建的都是它</text>
+
+<rect x="660" y="220" width="460" height="200" rx="14" fill="#171A1E" stroke="#70D49A" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="660" y="220" width="6" height="200" rx="3" fill="#70D49A"/>
+<text x="682" y="254" class="boxtitle">source = AssetRef</text>
+<text x="684" y="286" class="body">场景只存 AssetId；数据在资产文件</text>
+<text x="684" y="311" class="body todo">场景中几何只读；Tab 时提示两种出路（待定）</text>
+<text x="684" y="336" class="body">Ctrl+D 复制 = 复制引用（共享数据）</text>
+<text x="684" y="361" class="body">资产丢失：占位几何 + 诊断，保留引用</text>
+<text x="684" y="386" class="body">材质丢失：fallback 渲染，数据不删</text>
+
+<line x1="540" y1="290" x2="656" y2="290" stroke="#F7931A" stroke-width="3" marker-end="url(#arrow-orange)"/>
+<rect x="550" y="256" width="100" height="24" rx="6" fill="#0D0F11" stroke="#F7931A" stroke-width="1"/>
+<text x="600" y="273" class="label" text-anchor="middle">转为资产</text>
+<line x1="660" y1="360" x2="544" y2="360" stroke="#70D49A" stroke-width="3" marker-end="url(#arrow-green)"/>
+<rect x="550" y="372" width="100" height="24" rx="6" fill="#0D0F11" stroke="#70D49A" stroke-width="1"/>
+<text x="600" y="389" class="label" text-anchor="middle">变成独立</text>
+
+<rect x="80" y="470" width="460" height="170" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.4"/>
+<text x="102" y="504" class="boxtitle">一种数据格式</text>
+<text x="104" y="536" class="body">嵌入与资产共用同一 schema + schemaVersion</text>
+<text x="104" y="561" class="body">转换 = 搬数据，不做格式转换</text>
+<text x="104" y="586" class="body todo">资产文件格式待定（.ductmesh 是渲染格式）</text>
+<text x="104" y="611" class="body todo">复用单位：单网格还是 prefab 组（待定）</text>
+
+<rect x="660" y="470" width="460" height="170" rx="14" fill="#1C1A14" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="8 5"/>
+<text x="682" y="504" class="boxtitle">打开资产（独立文档）</text>
+<text x="684" y="536" class="body">需新 DocumentType + 独立撤销历史</text>
+<text x="684" y="561" class="body">保存后所有实例重新派生</text>
+<text x="684" y="586" class="body">Scene 撤销永远不改资产</text>
+<text x="684" y="611" class="body gap">资产热重载 / 实例通知：尚无此能力</text>
+<line x1="890" y1="420" x2="890" y2="466" stroke="#F1C75B" stroke-width="3" marker-end="url(#arrow-yellow)"/>
+<text x="905" y="450" class="label">打开资产</text>
+
+<rect x="80" y="665" width="1040" height="100" rx="12" fill="#15191B" stroke="#343A40"/>
+<text x="104" y="700" class="body">运行时只需要渲染网格 + 碰撞；可编辑数据由 cook 剥离。</text>
+<text x="104" y="730" class="body todo">cook 与碰撞都未实现：在此之前运行时加载期派生渲染网格（是否接受：待定）</text>
+
+<!-- ===== Section B: M0 vertical slice ===== -->
+<rect x="1190" y="140" width="1160" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="1190" y="140" width="6" height="42" rx="3" fill="#70D49A"/>
+<text x="1212" y="168" class="lane">M0 垂直切片（按产品入口逐段验收）</text>
+<text x="1262" y="208" class="label">步骤</text>
+<text x="1640" y="208" class="label">验收标准</text>
+<line x1="1240" y1="244" x2="1240" y2="724" stroke="#343A40" stroke-width="3"/>
+
+<rect x="1220" y="218" width="390" height="52" rx="10" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<circle cx="1240" cy="244" r="13" fill="#F7931A"/><text x="1240" y="249" class="num" text-anchor="middle">1</text>
+<text x="1264" y="250" class="body">Block 工具创建盒子</text>
+<text x="1640" y="250" class="body2">命令构造时生成 SceneEntityId；一次提交 = 一步撤销</text>
+
+<rect x="1220" y="278" width="390" height="52" rx="10" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<circle cx="1240" cy="304" r="13" fill="#F7931A"/><text x="1240" y="309" class="num" text-anchor="middle">2</text>
+<text x="1264" y="310" class="body">EditableMesh 写入场景</text>
+<text x="1640" y="310" class="body2">纯数据组件；D51 合法性校验通过</text>
+
+<rect x="1220" y="338" width="390" height="52" rx="10" fill="#171A1E" stroke="#70D49A" stroke-width="1.4"/>
+<circle cx="1240" cy="364" r="13" fill="#70D49A"/><text x="1240" y="369" class="num" text-anchor="middle">3</text>
+<text x="1264" y="370" class="body">派生 MeshResource</text>
+<text x="1640" y="370" class="body2">earcut 确定性三角化；只重建被改的对象</text>
+
+<rect x="1220" y="398" width="390" height="52" rx="10" fill="#171A1E" stroke="#70D49A" stroke-width="1.4"/>
+<circle cx="1240" cy="424" r="13" fill="#70D49A"/><text x="1240" y="429" class="num" text-anchor="middle">4</text>
+<text x="1264" y="430" class="body">运行时登记 + 共享解析</text>
+<text x="1640" y="430" class="body2">不用路径 hash；renderer / bounds / picker 走同一入口</text>
+
+<rect x="1220" y="458" width="390" height="52" rx="10" fill="#171A1E" stroke="#EC6A6A" stroke-width="1.4"/>
+<circle cx="1240" cy="484" r="13" fill="#EC6A6A"/><text x="1240" y="489" class="num" text-anchor="middle">5</text>
+<text x="1264" y="490" class="body">GPU 常驻上传 / 释放</text>
+<text x="1640" y="490" class="body2">长时间拖动预览，常驻网格记录数与显存不增长</text>
+
+<rect x="1220" y="518" width="390" height="52" rx="10" fill="#171A1E" stroke="#70D49A" stroke-width="1.4"/>
+<circle cx="1240" cy="544" r="13" fill="#70D49A"/><text x="1240" y="549" class="num" text-anchor="middle">6</text>
+<text x="1264" y="550" class="body">渲染 + 拾取</text>
+<text x="1640" y="550" class="body2">视口可见；可点选；bounds / 剔除正确</text>
+
+<rect x="1220" y="578" width="390" height="52" rx="10" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.4"/>
+<circle cx="1240" cy="604" r="13" fill="#A6ADB5"/><text x="1240" y="609" class="num" text-anchor="middle">7</text>
+<text x="1264" y="610" class="body">保存 / 重开场景</text>
+<text x="1640" y="610" class="body2">数据一致；派生重新生成；材质需场景级加载（R15.3）</text>
+
+<rect x="1220" y="638" width="390" height="52" rx="10" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<circle cx="1240" cy="664" r="13" fill="#F7931A"/><text x="1240" y="669" class="num" text-anchor="middle">8</text>
+<text x="1264" y="670" class="body">撤销 / 重做 / 删除</text>
+<text x="1640" y="670" class="body2">快照 codec 生效；redo 同 ID；删除后可恢复</text>
+
+<rect x="1220" y="698" width="390" height="52" rx="10" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.4"/>
+<circle cx="1240" cy="724" r="13" fill="#A6ADB5"/><text x="1240" y="729" class="num" text-anchor="middle">9</text>
+<text x="1264" y="730" class="body">runtime-app 加载场景</text>
+<text x="1640" y="730" class="body2">不链接编辑层；盒子同样可见</text>
+
+<!-- ===== Section C: dependency graph ===== -->
+<rect x="50" y="810" width="1450" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="50" y="810" width="6" height="42" rx="3" fill="#A6ADB5"/>
+<text x="72" y="838" class="lane">M0–M14 依赖图</text>
+
+<!-- edges (drawn first) -->
+<path d="M270 1022 H295 V912 H316" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="270" y1="1022" x2="556" y2="1022" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M270 1022 H295 V1132 H316" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="270" y1="1242" x2="316" y2="1242" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M510 1242 H535 V1034 H556" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="510" y1="912" x2="556" y2="912" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M750 1022 H775 V912 H796" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="750" y1="1022" x2="796" y2="1022" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M750 1022 H775 V1132 H796" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="990" y1="912" x2="1036" y2="912" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M990 1022 H1015 V924 H1036" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<line x1="990" y1="1132" x2="1036" y2="1132" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<line x1="1230" y1="912" x2="1276" y2="912" stroke="#A6ADB5" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrow-gray)"/>
+<line x1="1375" y1="944" x2="1375" y2="986" stroke="#A6ADB5" stroke-width="2.2" marker-end="url(#arrow-gray)"/>
+<path d="M415 880 V862 H1490 V1022 H1474" fill="none" stroke="#A6ADB5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+
+<!-- nodes -->
+<rect x="80" y="990" width="190" height="64" rx="10" fill="#241C12" stroke="#F7931A" stroke-width="2.4"/>
+<text x="96" y="1016" class="nodetitle">M0 可编辑网格数据</text>
+<text x="96" y="1040" class="body2">存场景 · 可保存 · 可渲染</text>
+
+<rect x="80" y="1210" width="190" height="64" rx="10" fill="#171A1E" stroke="#64A8FF" stroke-width="1.6"/>
+<text x="96" y="1236" class="nodetitle">前置：Shift 多选</text>
+<text x="96" y="1260" class="body2">D70 · 框选</text>
+
+<rect x="320" y="880" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="336" y="906" class="nodetitle">M1 Block 工具</text>
+<text x="336" y="930" class="body2">拖底面 · 拉高度 · 输数值</text>
+
+<rect x="320" y="1100" width="190" height="64" rx="10" fill="#1C1A14" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="336" y="1126" class="nodetitle">M12 地形 + 笔刷</text>
+<text x="336" y="1150" class="body2 todo">与 D35 冲突（待定）</text>
+
+<rect x="320" y="1210" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="336" y="1236" class="nodetitle">M2 对象级操作</text>
+<text x="336" y="1260" class="body2">多选 · 框选 · 复制 · 删除</text>
+
+<rect x="560" y="880" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="576" y="906" class="nodetitle">M5 Hollow / Opening</text>
+<text x="576" y="930" class="body2">挖空 · 开洞</text>
+
+<rect x="560" y="990" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="576" y="1016" class="nodetitle">M3 Tab + 组件选择</text>
+<text x="576" y="1040" class="body2">点边面 · hover · 点选</text>
+
+<rect x="800" y="880" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="816" y="906" class="nodetitle">M4 组件变换</text>
+<text x="816" y="930" class="body2">G R S · 删除 / 溶解</text>
+
+<rect x="800" y="990" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="816" y="1016" class="nodetitle">M7 选择扩展</text>
+<text x="816" y="1040" class="body2">环选 · 相连 · 扩缩</text>
+
+<rect x="800" y="1100" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="816" y="1126" class="nodetitle">M6 面材质</text>
+<text x="816" y="1150" class="body2">拖到面 · World/Face/Fit</text>
+
+<rect x="1040" y="880" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1056" y="906" class="nodetitle">M8 Extrude 等</text>
+<text x="1056" y="930" class="body2">Inset · Bevel · Loop Cut</text>
+
+<rect x="1040" y="1100" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1056" y="1126" class="nodetitle">M13 Hotspot / UV</text>
+<text x="1056" y="1150" class="body2">UV 变换</text>
+
+<rect x="1280" y="880" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1296" y="906" class="nodetitle">M9 拓扑工具</text>
+<text x="1296" y="930" class="body2">Bridge · Sew · Knife 等</text>
+
+<rect x="1280" y="990" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1296" y="1016" class="nodetitle">M10 图元 + 编辑</text>
+<text x="1296" y="1040" class="body2">Clip · Mirror · Join</text>
+
+<rect x="1040" y="1200" width="430" height="150" rx="12" fill="#15191B" stroke="#343A40"/>
+<text x="1060" y="1230" class="label">基本独立（任意时点插入）</text>
+<rect x="1060" y="1250" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1076" y="1276" class="nodetitle">M11 操作面板</text>
+<text x="1076" y="1300" class="body2">重跑 = 同一步撤销</text>
+<rect x="1265" y="1250" width="190" height="64" rx="10" fill="#171A1E" stroke="#343A40" stroke-width="1.6"/>
+<text x="1281" y="1276" class="nodetitle">M14 视口开关</text>
+<text x="1281" y="1300" class="body2">X-Ray · 线框 · OBJ</text>
+
+<text x="80" y="1320" class="body2">虚线 = 表中写“—”，按逻辑推断（M4 依赖 M3、M9 依赖 M8），需确认。</text>
+
+<rect x="80" y="1370" width="1390" height="250" rx="12" fill="#15191B" stroke="#343A40"/>
+<text x="104" y="1404" class="boxtitle">引擎改动点 → 最早需要的步骤（编号见 01 图）</text>
+<text x="106" y="1440" class="body">M0：① 运行时网格登记 / 替换 · ② ReleaseMesh · ③ 共享解析器 · ⑤ 持久化 + 快照 codec · ⑨ 场景打开加载资源</text>
+<text x="106" y="1472" class="body">M1：⑥ 通用工具接口 + Modeling 输入上下文</text>
+<text x="106" y="1504" class="body">M2：⑧ Shift 多选 / 框选</text>
+<text x="106" y="1536" class="body">M3：⑦ 组件级选择 / 拾取</text>
+<text x="106" y="1568" class="body">M6：④ 按槽多材质绑定</text>
+<text x="106" y="1600" class="body todo">M8 之前：⑩ 撤销字节预算（数值待定）</text>
+
+<!-- ===== Section D: pending decisions ===== -->
+<rect x="1540" y="810" width="810" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="1540" y="810" width="6" height="42" rx="3" fill="#F1C75B"/>
+<text x="1562" y="838" class="lane">待决事项（审核时逐条拍板）</text>
+<rect x="1540" y="866" width="810" height="754" rx="12" fill="#1C1A14" stroke="#F1C75B" stroke-width="1.4" stroke-dasharray="8 5"/>
+
+<circle cx="1575" cy="900" r="13" fill="#F1C75B"/><text x="1575" y="905" class="num" text-anchor="middle">1</text>
+<text x="1600" y="905" class="body">复用单位：单网格还是 prefab 组（首版只能单网格）</text>
+<circle cx="1575" cy="948" r="13" fill="#F1C75B"/><text x="1575" y="953" class="num" text-anchor="middle">2</text>
+<text x="1600" y="953" class="body">“打开资产”与“变成独立”的交互语义</text>
+<circle cx="1575" cy="996" r="13" fill="#F1C75B"/><text x="1575" y="1001" class="num" text-anchor="middle">3</text>
+<text x="1600" y="1001" class="body">Modeling 中点 Hierarchy 其它物体：退出还是加入目标</text>
+<circle cx="1575" cy="1044" r="13" fill="#F1C75B"/><text x="1575" y="1049" class="num" text-anchor="middle">4</text>
+<text x="1600" y="1049" class="body">选择是否进撤销（D64 与编辑器现状不同）</text>
+<circle cx="1575" cy="1092" r="13" fill="#F1C75B"/><text x="1575" y="1097" class="num" text-anchor="middle">5</text>
+<text x="1600" y="1097" class="body">Tab 模式切换本身是否成为撤销步</text>
+<circle cx="1575" cy="1140" r="13" fill="#F1C75B"/><text x="1575" y="1145" class="num" text-anchor="middle">6</text>
+<text x="1600" y="1145" class="body">D35“永不雕刻”与 M12 地形笔刷冲突</text>
+<circle cx="1575" cy="1188" r="13" fill="#F1C75B"/><text x="1575" y="1193" class="num" text-anchor="middle">7</text>
+<text x="1600" y="1193" class="body">D91 快捷键（QWET / GRS）与编辑器 R = 缩放冲突</text>
+<circle cx="1575" cy="1236" r="13" fill="#F1C75B"/><text x="1575" y="1241" class="num" text-anchor="middle">8</text>
+<text x="1600" y="1241" class="body">撤销字节预算的数值与超限策略</text>
+<circle cx="1575" cy="1284" r="13" fill="#F1C75B"/><text x="1575" y="1289" class="num" text-anchor="middle">9</text>
+<text x="1600" y="1289" class="body">通用工具接口：扩展 ITool 还是新接口</text>
+<circle cx="1575" cy="1332" r="13" fill="#F1C75B"/><text x="1575" y="1337" class="num" text-anchor="middle">10</text>
+<text x="1600" y="1337" class="body">派生句柄存放：会话缓存（推荐）还是运行时组件</text>
+<circle cx="1575" cy="1380" r="13" fill="#F1C75B"/><text x="1575" y="1385" class="num" text-anchor="middle">11</text>
+<text x="1600" y="1385" class="body">常驻释放：ReleaseMesh 还是（来源 id, revision）键</text>
+<circle cx="1575" cy="1428" r="13" fill="#F1C75B"/><text x="1575" y="1433" class="num" text-anchor="middle">12</text>
+<text x="1600" y="1433" class="body">已定（ADR-0006）：默认内嵌，与资产同一格式；不兼容不迁移</text>
+<circle cx="1575" cy="1476" r="13" fill="#F1C75B"/><text x="1575" y="1481" class="num" text-anchor="middle">13</text>
+<text x="1600" y="1481" class="body">cook 之前运行时是否接受加载期三角化（geometry 在 L3，两条路都可行）</text>
+<circle cx="1575" cy="1524" r="13" fill="#F1C75B"/><text x="1575" y="1529" class="num" text-anchor="middle">14</text>
+<text x="1600" y="1529" class="body">EditableMesh 实体是否同时挂 MeshRenderer</text>
+<circle cx="1575" cy="1572" r="13" fill="#F1C75B"/><text x="1575" y="1577" class="num" text-anchor="middle">15</text>
+<text x="1600" y="1577" class="body">Q4 比例参照数值 · Q7 非矩形墙开洞</text>
+
+<text x="60" y="1695" class="subtitle">边界：一种格式两种来源；实例几何在场景中只读；M0 每一段都要沿产品入口验收，不以模块存在代替完成。</text>
+<text x="2340" y="1695" class="subtitle" text-anchor="end">Duct Engine · Modeling Editor · 03</text>
+</svg>

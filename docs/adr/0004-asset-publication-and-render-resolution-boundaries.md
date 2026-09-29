@@ -77,7 +77,7 @@ Pipeline/domain service 拥有 persistent history、PSO/descriptor 等逻辑状�
 运行时映射的更新必须在其 owner thread、安全帧边界发生，不允许 worker 修改 ResourceRegistry。
 重导入发布后，owner 线程在 domain BeginFrame 换绑 AssetId 到新产物路径，编辑器持有的引用换代，
 旧 CPU 资源归零卸载，GPU 常驻层在下一帧边界释放对应记录。worker 仍不修改 ResourceRegistry。
-2026-09-29 修订：见 editor-foundation-plan F6。
+2026-09-29 修订：取代原“首版不做热更新、需重开项目”的决定。
 
 ### 8. 图是目标职责图，不是逐盒新建类的指令
 

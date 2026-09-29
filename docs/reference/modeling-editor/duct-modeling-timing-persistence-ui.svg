@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1720" viewBox="0 0 2400 1720" role="img" aria-labelledby="title desc">
+<title id="title">05 时序、持久化、界面与验证</title><desc id="desc">单帧时序与预览快慢路径、GPU 替换释放、异步构建待定项、内嵌与资产持久格式及迁移、编辑器界面、验证矩阵与 M0 范围外清单。</desc>
+<defs><marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L9,3 L0,6 z" fill="#A6ADB5"/></marker></defs>
+<style>
+text{font-family:'Microsoft YaHei','Segoe UI',sans-serif;fill:#E6E9EC}
+.title{font-size:34px;font-weight:700}.subtitle{font-size:17px;fill:#A6ADB5}
+.lane{font-size:20px;font-weight:700}.boxtitle{font-size:18px;font-weight:700}
+.body{font-size:15px}.todo{font-size:15px;fill:#F1C75B}.gap{font-size:15px;fill:#EC6A6A}
+.chip{font-size:13px}.label{font-size:13px;fill:#A6ADB5}
+</style>
+<rect x="0" y="0" width="2400" height="1720" fill="#0D0F11"/>
+<rect x="0" y="0" width="2400" height="118" fill="#111417"/><rect x="0" y="114" width="2400" height="4" fill="#F7931A"/>
+<text x="50" y="58" class="title">05 时序、持久化、界面与验证</text>
+<text x="50" y="92" class="subtitle">目标态设计，不是当前实现。M0 同步构建；GPU 旧资源延迟释放；持久格式带版本；验证沿实际编辑器入口。</text>
+<rect x="1500" y="40" width="70" height="28" rx="14" fill="#20252A" stroke="#A6ADB5" stroke-width="1.4"/><text x="1535" y="59" class="chip" text-anchor="middle">现有</text>
+<rect x="1590" y="40" width="70" height="28" rx="14" fill="#20252A" stroke="#F7931A" stroke-width="1.4"/><text x="1625" y="59" class="chip" text-anchor="middle">需改</text>
+<rect x="1680" y="40" width="70" height="28" rx="14" fill="#20252A" stroke="#70D49A" stroke-width="1.4"/><text x="1715" y="59" class="chip" text-anchor="middle">新增</text>
+<rect x="1770" y="40" width="70" height="28" rx="14" fill="#20252A" stroke="#F1C75B" stroke-width="1.4" stroke-dasharray="7 5"/><text x="1805" y="59" class="chip" text-anchor="middle">待定</text>
+<rect x="1860" y="40" width="70" height="28" rx="14" fill="#20252A" stroke="#EC6A6A" stroke-width="1.4"/><text x="1895" y="59" class="chip" text-anchor="middle">缺口</text>
+<text x="1500" y="96" class="label">黄字 = 待定，红字 = 缺口/风险，✓ = 已按源码核实</text>
+<rect x="50" y="140" width="2300" height="40" rx="8" fill="#1D2126" stroke="#343A40"/><rect x="50" y="140" width="6" height="40" rx="3" fill="#64A8FF"/><text x="70" y="167" class="lane">A  单帧时序（M0 同步；异步为待定）</text>
+<rect x="50" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.6"/>
+<rect x="50" y="200" width="6" height="150" rx="3" fill="#A6ADB5"/>
+<text x="70" y="230" class="boxtitle">输入路由</text>
+<rect x="330" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#A6ADB5"/><text x="358" y="229" class="chip" text-anchor="middle">现有</text>
+<text x="70" y="258" class="body">Modeling InputContext</text>
+<text x="70" y="281" class="body">改动点 6</text>
+<line x1="400" y1="275.0" x2="435" y2="275.0" stroke="#A6ADB5" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="440" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="440" y="200" width="6" height="150" rx="3" fill="#70D49A"/>
+<text x="460" y="230" class="boxtitle">工具更新</text>
+<rect x="720" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="748" y="229" class="chip" text-anchor="middle">新增</text>
+<text x="460" y="258" class="body">调整参数</text>
+<text x="460" y="281" class="body">拾取子元素</text>
+<line x1="790" y1="275.0" x2="825" y2="275.0" stroke="#A6ADB5" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="830" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="830" y="200" width="6" height="150" rx="3" fill="#70D49A"/>
+<text x="850" y="230" class="boxtitle">几何操作</text>
+<rect x="1110" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="1138" y="229" class="chip" text-anchor="middle">新增</text>
+<text x="850" y="258" class="body">工作副本上执行</text>
+<text x="850" y="281" class="body">失败保持上次预览</text>
+<line x1="1180" y1="275.0" x2="1215" y2="275.0" stroke="#A6ADB5" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="1220" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="1220" y="200" width="6" height="150" rx="3" fill="#70D49A"/>
+<text x="1240" y="230" class="boxtitle">派生构建</text>
+<rect x="1500" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="1528" y="229" class="chip" text-anchor="middle">新增</text>
+<text x="1240" y="258" class="body">三角化+拆顶点</text>
+<text x="1240" y="281" class="todo">待定：超预算转 Job</text>
+<line x1="1570" y1="275.0" x2="1605" y2="275.0" stroke="#A6ADB5" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="1610" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#F7931A" stroke-width="1.6"/>
+<rect x="1610" y="200" width="6" height="150" rx="3" fill="#F7931A"/>
+<text x="1630" y="230" class="boxtitle">GPU 替换</text>
+<rect x="1890" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#F7931A"/><text x="1918" y="229" class="chip" text-anchor="middle">需改</text>
+<text x="1630" y="258" class="body">注册新 mesh</text>
+<text x="1630" y="281" class="body">旧 handle 延迟释放</text>
+<line x1="1960" y1="275.0" x2="1995" y2="275.0" stroke="#A6ADB5" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="2000" y="200" width="350" height="150" rx="12" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.6"/>
+<rect x="2000" y="200" width="6" height="150" rx="3" fill="#A6ADB5"/>
+<text x="2020" y="230" class="boxtitle">渲染</text>
+<rect x="2280" y="212" width="56" height="24" rx="12" fill="#20252A" stroke="#A6ADB5"/><text x="2308" y="229" class="chip" text-anchor="middle">现有</text>
+<text x="2020" y="258" class="body">SceneRenderer</text>
+<text x="2020" y="281" class="body">多材质(改动点 4)</text>
+<rect x="50" y="380" width="745" height="230" rx="12" fill="#171A1E" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="50" y="380" width="6" height="230" rx="3" fill="#F1C75B"/>
+<text x="70" y="410" class="boxtitle">预览快慢路径</text>
+<rect x="725" y="392" width="56" height="24" rx="12" fill="#20252A" stroke="#F1C75B" stroke-dasharray="7 5"/><text x="753" y="409" class="chip" text-anchor="middle">待定</text>
+<text x="70" y="438" class="body">拓扑不变(只移动点)：只更新顶点缓冲</text>
+<text x="70" y="461" class="body">拓扑变化(挤出段数/切割)：全量派生重建</text>
+<text x="70" y="484" class="gap">⚠ 核实：无原地更新 API；需封装底层 UploadBuffer</text>
+<text x="70" y="507" class="todo">待定：性能目标：10 万面单帧派生 &lt; 8 ms（待测）</text>
+<text x="70" y="530" class="gap">⚠ 未测前不承诺大网格交互流畅</text>
+<rect x="827" y="380" width="745" height="230" rx="12" fill="#171A1E" stroke="#F7931A" stroke-width="1.6"/>
+<rect x="827" y="380" width="6" height="230" rx="3" fill="#F7931A"/>
+<text x="847" y="410" class="boxtitle">GPU 资源替换与释放</text>
+<rect x="1502" y="392" width="56" height="24" rx="12" fill="#20252A" stroke="#F7931A"/><text x="1530" y="409" class="chip" text-anchor="middle">需改</text>
+<text x="847" y="438" class="body">新 mesh 注册 → derived handle 指向新 mesh</text>
+<text x="847" y="461" class="body">✓ 延迟销毁已有：RetireAfterCompletedWork</text>
+<text x="847" y="484" class="gap">⚠ 现状只在内存压力+300 帧空闲才淘汰 → 泄漏</text>
+<text x="847" y="507" class="todo">待定：ReleaseMesh 显式释放 vs cache key 加 revision</text>
+<text x="847" y="530" class="body">拖动中每帧重建 → 需限速或复用缓冲</text>
+<rect x="1604" y="380" width="745" height="230" rx="12" fill="#171A1E" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="1604" y="380" width="6" height="230" rx="3" fill="#F1C75B"/>
+<text x="1624" y="410" class="boxtitle">异步构建（非 M0）</text>
+<rect x="2279" y="392" width="56" height="24" rx="12" fill="#20252A" stroke="#F1C75B" stroke-dasharray="7 5"/><text x="2307" y="409" class="chip" text-anchor="middle">待定</text>
+<text x="1624" y="438" class="todo">待定：大网格派生放 jobs 线程池，先显示上一版</text>
+<text x="1624" y="461" class="todo">待定：结果回主线程校验 revision，过期丢弃</text>
+<text x="1624" y="484" class="todo">待定：几何数据只读共享 vs 复制，避免数据竞争</text>
+<text x="1624" y="507" class="gap">⚠ 核实：jobs 无取消 API，只能 Wait 或丢弃结果</text>
+<rect x="50" y="640" width="2300" height="40" rx="8" fill="#1D2126" stroke="#343A40"/><rect x="50" y="640" width="6" height="40" rx="3" fill="#70D49A"/><text x="70" y="667" class="lane">B  持久格式（不兼容、不迁移）</text>
+<rect x="50" y="700" width="745" height="250" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="50" y="700" width="6" height="250" rx="3" fill="#70D49A"/>
+<text x="70" y="730" class="boxtitle">场景内嵌（Embedded）</text>
+<rect x="725" y="712" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="753" y="729" class="chip" text-anchor="middle">新增</text>
+<text x="70" y="758" class="body">EditableMesh 组件 Persistable，序列化进场景</text>
+<text x="70" y="781" class="body">存：拓扑、属性、ElementId、nextId、材质槽</text>
+<text x="70" y="804" class="body">不存：派生 mesh、GPU handle、三角化缓存</text>
+<text x="70" y="827" class="gap">⚠ 核实：场景是二进制 SCN0 v6；属性无 blob 类型</text>
+<text x="70" y="850" class="todo">待定：大网格是否强制转为资产文件</text>
+<rect x="827" y="700" width="745" height="250" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="827" y="700" width="6" height="250" rx="3" fill="#70D49A"/>
+<text x="847" y="730" class="boxtitle">版本（已定：不兼容、不迁移）</text>
+<rect x="1502" y="712" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="1530" y="729" class="chip" text-anchor="middle">已定</text>
+<text x="847" y="758" class="body">格式变化直接升版本号；旧文件不迁移、不保留兼容读取</text>
+<text x="847" y="781" class="body">场景版本不符 → 拒绝打开（Result 错误，现有行为）</text>
+<text x="847" y="804" class="body">组件版本不符 → 原样保留为未知记录，实体上看不到该组件</text>
+<text x="847" y="827" class="body">仓库内 .ductscene 测试夹具随格式变化一起重新生成</text>
+<text x="847" y="850" class="gap">⚠ 拓扑不一致的损坏数据：加载即校验，Result</text>
+<rect x="1604" y="700" width="745" height="250" rx="12" fill="#171A1E" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="1604" y="700" width="6" height="250" rx="3" fill="#F1C75B"/>
+<text x="1624" y="730" class="boxtitle">资产文件（AssetRef）</text>
+<rect x="2279" y="712" width="56" height="24" rx="12" fill="#20252A" stroke="#F1C75B" stroke-dasharray="7 5"/><text x="2307" y="729" class="chip" text-anchor="middle">待定</text>
+<text x="1624" y="758" class="body">与内嵌同一数据格式（图 03）</text>
+<text x="1624" y="781" class="body">✓ AssetId=UUID v4(.ductmeta)；导入 ImportProjectAsset</text>
+<text x="1624" y="804" class="gap">⚠ 核实：无文件监视/热重载，仅手动 Reimport</text>
+<text x="1624" y="827" class="todo">待定：cook 产物：运行时 StaticMesh + 碰撞 + LOD</text>
+<rect x="50" y="980" width="2300" height="40" rx="8" fill="#1D2126" stroke="#343A40"/><rect x="50" y="980" width="6" height="40" rx="3" fill="#F7931A"/><text x="70" y="1007" class="lane">C  编辑器界面（按 UI 合同与控件目录实现）</text>
+<rect x="50" y="1040" width="560" height="190" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="50" y="1040" width="6" height="190" rx="3" fill="#70D49A"/>
+<text x="70" y="1070" class="boxtitle">工具选项面板</text>
+<rect x="540" y="1052" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="568" y="1069" class="chip" text-anchor="middle">新增</text>
+<text x="70" y="1098" class="body">挤出距离/段数数值输入</text>
+<text x="70" y="1121" class="body">输入即更新预览</text>
+<text x="70" y="1144" class="body">Enter 提交 / Esc 取消</text>
+<text x="70" y="1167" class="body">✓ 挂 SceneContextDeck 的 ToolOptions 区</text>
+<rect x="630" y="1040" width="560" height="190" rx="12" fill="#171A1E" stroke="#F7931A" stroke-width="1.6"/>
+<rect x="630" y="1040" width="6" height="190" rx="3" fill="#F7931A"/>
+<text x="650" y="1070" class="boxtitle">Inspector</text>
+<rect x="1120" y="1052" width="56" height="24" rx="12" fill="#20252A" stroke="#F7931A"/><text x="1148" y="1069" class="chip" text-anchor="middle">需改</text>
+<text x="650" y="1098" class="body">点/边/面计数</text>
+<text x="650" y="1121" class="body">材质槽列表 → 选材质</text>
+<text x="650" y="1144" class="body">转为资产 / 变成独立</text>
+<text x="650" y="1167" class="todo">待定：与 MeshRenderer 并存(待决 14)</text>
+<rect x="1210" y="1040" width="560" height="190" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="1210" y="1040" width="6" height="190" rx="3" fill="#70D49A"/>
+<text x="1230" y="1070" class="boxtitle">视口 Overlay</text>
+<rect x="1700" y="1052" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="1728" y="1069" class="chip" text-anchor="middle">新增</text>
+<text x="1230" y="1098" class="body">点/边/面绘制与选中高亮</text>
+<text x="1230" y="1121" class="body">悬停预高亮</text>
+<text x="1230" y="1144" class="gap">⚠ 无点绘制/无关深度 pass；DebugDrawList 未接线</text>
+<text x="1230" y="1167" class="todo">待定：大网格绘制性能</text>
+<rect x="1790" y="1040" width="560" height="190" rx="12" fill="#171A1E" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="1790" y="1040" width="6" height="190" rx="3" fill="#F1C75B"/>
+<text x="1810" y="1070" class="boxtitle">状态提示</text>
+<rect x="2280" y="1052" width="56" height="24" rx="12" fill="#20252A" stroke="#F1C75B" stroke-dasharray="7 5"/><text x="2308" y="1069" class="chip" text-anchor="middle">待定</text>
+<text x="1810" y="1098" class="body">当前模式/子元素类型</text>
+<text x="1810" y="1121" class="body">操作失败原因</text>
+<text x="1810" y="1144" class="body">快捷键提示</text>
+<text x="1810" y="1167" class="body">✓ StatusBarModel、视口浮层均已有</text>
+<rect x="50" y="1260" width="1480" height="40" rx="8" fill="#1D2126" stroke="#343A40"/><rect x="50" y="1260" width="6" height="40" rx="3" fill="#70D49A"/><text x="70" y="1287" class="lane">D  验证矩阵（维护规则 §2，范围与改动相称）</text>
+<rect x="50" y="1320" width="1480" height="360" rx="12" fill="#171A1E" stroke="#70D49A" stroke-width="1.6"/>
+<rect x="50" y="1320" width="6" height="360" rx="3" fill="#70D49A"/>
+<text x="70" y="1350" class="boxtitle">每层怎么证明它是对的</text>
+<rect x="1460" y="1332" width="56" height="24" rx="12" fill="#20252A" stroke="#70D49A"/><text x="1488" y="1349" class="chip" text-anchor="middle">新增</text>
+<text x="70" y="1378" class="body">geometry 单测：每个操作 → 拓扑计数、ElementId 继承、失败用例(退化/非流形输入)</text>
+<text x="70" y="1401" class="body">派生单测：三角化面数、按材质分 submesh、硬边/UV 接缝拆顶点、切线非 NaN</text>
+<text x="70" y="1424" class="body">持久往返：保存 → 加载 → 逐字段相等(含 ID、nextId)；版本不符被拒绝；损坏数据返回 Result</text>
+<text x="70" y="1447" class="body">撤销往返：N 步 → 全撤销 = 初始网格；重做 = 最终网格；选择一致</text>
+<text x="70" y="1470" class="body">编辑器入口：沿 ModelingSession 跑 M0 切片(进入→挤出→提交→撤销→保存→重开)</text>
+<text x="70" y="1493" class="body">GPU 门禁：反复重建后常驻 mesh 数不增长；多材质逐槽正确</text>
+<text x="70" y="1516" class="body">模糊测试：随机操作序列不崩溃（先例 test_packet_codec；GoogleTest；GPU 用 gpu label）</text>
+<text x="70" y="1539" class="body">人工视觉验收：Overlay、预览、面板 —— 技术检查不能替代</text>
+<rect x="1560" y="1260" width="790" height="420" rx="12" fill="#171A1E" stroke="#F1C75B" stroke-width="1.6" stroke-dasharray="7 5"/>
+<rect x="1560" y="1260" width="6" height="420" rx="3" fill="#F1C75B"/>
+<text x="1580" y="1290" class="boxtitle">明确不在 M0（里程碑待你排）</text>
+<rect x="2280" y="1272" width="56" height="24" rx="12" fill="#20252A" stroke="#F1C75B" stroke-dasharray="7 5"/><text x="2308" y="1289" class="chip" text-anchor="middle">待定</text>
+<text x="1580" y="1318" class="body">多物体同时进入建模</text>
+<text x="1580" y="1341" class="body">吸附（网格/顶点/边）与数值对齐</text>
+<text x="1580" y="1364" class="body">布尔（Manifold）</text>
+<text x="1580" y="1387" class="body">UV 自动展开（xatlas）</text>
+<text x="1580" y="1410" class="body">细分（OpenSubdiv）</text>
+<text x="1580" y="1433" class="body">LOD / 碰撞 cook（meshoptimizer / V-HACD）</text>
+<text x="1580" y="1456" class="body">异步派生构建</text>
+<text x="1580" y="1479" class="body">镜像/对称编辑</text>
+<text x="1580" y="1502" class="todo">待定：以上各项进入哪个里程碑</text>
+<text x="1580" y="1525" class="gap">⚠ M0 只需：挤出+选择+撤销+保存+重开</text>
+</svg>

@@ -1,0 +1,399 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1720" viewBox="0 0 2400 1720" role="img" aria-labelledby="title desc">
+<title id="title">Duct 建模编辑器：模式、动词生命周期、打断与撤销</title>
+<desc id="desc">ModelingSession 的 Object 与 Modeling 模式状态机、动词 Idle/Adjusting/Completed 状态、一次 Extrude 的时序（开始、每帧调整、提交、取消）、事件乘状态的打断矩阵，以及带模式标记的撤销模型和快照内存风险。</desc>
+<defs>
+  <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#64A8FF"/>
+  </marker>
+  <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#F7931A"/>
+  </marker>
+  <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#70D49A"/>
+  </marker>
+  <marker id="arrow-red" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#EC6A6A"/>
+  </marker>
+  <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#A6ADB5"/>
+  </marker>
+  <marker id="arrow-purple" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L0,6 L9,3 z" fill="#B79CFF"/>
+  </marker>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000000" flood-opacity="0.34"/>
+  </filter>
+  <style>
+    .title { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 38px; font-weight: 700; fill: #F0F2F4; }
+    .subtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 18px; fill: #A6ADB5; }
+    .lane { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 18px; font-weight: 700; fill: #F0F2F4; letter-spacing: .5px; }
+    .boxtitle { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 20px; font-weight: 700; fill: #F0F2F4; }
+    .body { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 15.5px; fill: #A6ADB5; }
+    .body2 { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 14px; fill: #A6ADB5; }
+    .th { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 14px; font-weight: 700; fill: #F0F2F4; }
+    .mono { font-family: "JetBrains Mono","Cascadia Mono","Noto Sans Mono",monospace; font-size: 14px; fill: #F0F2F4; }
+    .label { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 13px; font-weight: 650; fill: #F0F2F4; }
+    .chip { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 13px; font-weight: 650; fill: #F0F2F4; }
+    .num { font-family: "Noto Sans CJK SC","Segoe UI",Arial,sans-serif; font-size: 15px; font-weight: 800; fill: #101214; }
+    .gap { fill: #EC6A6A; }
+    .todo { fill: #F1C75B; }
+    .ok { fill: #70D49A; }
+  </style>
+</defs>
+<rect x="0" y="0" width="2400" height="1720" fill="#0D0F11"/>
+
+<!-- Header -->
+<rect x="0" y="0" width="2400" height="118" fill="#111417"/>
+<rect x="0" y="114" width="2400" height="4" fill="#F7931A"/>
+<text x="60" y="55" class="title">DUCT — 建模编辑器 · 02 模式、动词、打断与撤销</text>
+<text x="60" y="88" class="subtitle">目标架构（未实现）· 同一时刻最多一个动词 · 所有打断先 Cancel · 一次提交 = 一步撤销 · 撤销携带模式</text>
+<line x1="1560" y1="42" x2="1602" y2="42" stroke="#64A8FF" stroke-width="3" marker-end="url(#arrow-blue)"/>
+<text x="1614" y="47" class="label">输入</text>
+<line x1="1720" y1="42" x2="1762" y2="42" stroke="#B79CFF" stroke-width="3" marker-end="url(#arrow-purple)"/>
+<text x="1774" y="47" class="label">事务</text>
+<line x1="1880" y1="42" x2="1922" y2="42" stroke="#F7931A" stroke-width="3" marker-end="url(#arrow-orange)"/>
+<text x="1934" y="47" class="label">写入 / 提交</text>
+<line x1="2060" y1="42" x2="2102" y2="42" stroke="#70D49A" stroke-width="3" marker-end="url(#arrow-green)"/>
+<text x="2114" y="47" class="label">计算 / 派生</text>
+<line x1="2220" y1="42" x2="2262" y2="42" stroke="#EC6A6A" stroke-width="3" marker-end="url(#arrow-red)"/>
+<text x="2274" y="47" class="label">取消</text>
+<text x="1560" y="84" class="label ok">绿字 = 现有</text>
+<text x="1720" y="84" class="label gap">红字 = 已知缺口</text>
+<text x="1900" y="84" class="label todo">黄字 = 待定（需用户决定）</text>
+
+<!-- ===== Section A: mode FSM ===== -->
+<rect x="50" y="140" width="1100" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="50" y="140" width="6" height="42" rx="3" fill="#64A8FF"/>
+<text x="72" y="168" class="lane">模式与动词状态机（ModelingSession 持有）</text>
+
+<!-- Object state -->
+<rect x="80" y="230" width="300" height="210" rx="14" fill="#171A1E" stroke="#64A8FF" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="80" y="230" width="6" height="210" rx="3" fill="#64A8FF"/>
+<text x="102" y="264" class="boxtitle">Object 模式</text>
+<text x="104" y="296" class="body">选实体 · Gizmo QWER</text>
+<text x="104" y="321" class="body">Shift 多选 / 框选（D70）</text>
+<text x="104" y="346" class="body">Delete 删实体 · Ctrl+D 复制</text>
+<text x="104" y="371" class="body">Hierarchy / Inspector 可用</text>
+<text x="104" y="396" class="body">重开场景总是 Object</text>
+
+<!-- Exit conditions -->
+<rect x="80" y="470" width="420" height="215" rx="14" fill="#171A1E" stroke="#A6ADB5" stroke-width="1.4"/>
+<text x="102" y="504" class="boxtitle">退出 Modeling 的条件</text>
+<text x="104" y="536" class="body">Tab（Adjusting 中先 Cancel）</text>
+<text x="104" y="561" class="body">目标集为空（目标全部失效或被删）</text>
+<text x="104" y="586" class="body">打开 / 关闭 / 切换场景文档</text>
+<text x="104" y="611" class="body">进入 Play（Play 尚未实现）</text>
+<text x="104" y="636" class="body todo">Hierarchy 点其它物体（退出还是加入：待定）</text>
+<text x="104" y="661" class="body">模式不序列化，不进场景文件</text>
+<text x="80" y="728" class="body2">D83：只有输入路由按模式分派</text>
+<text x="80" y="756" class="body2">D86：其它系统只读取当前模式，不各自判断</text>
+
+<!-- Modeling container -->
+<rect x="520" y="220" width="600" height="560" rx="16" fill="#16181B" stroke="#F7931A" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="542" y="254" class="boxtitle">Modeling 模式</text>
+<rect x="544" y="270" width="64" height="26" rx="13" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="576" y="288" class="chip" text-anchor="middle">1 点</text>
+<rect x="616" y="270" width="64" height="26" rx="13" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="648" y="288" class="chip" text-anchor="middle">2 边</text>
+<rect x="688" y="270" width="64" height="26" rx="13" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="720" y="288" class="chip" text-anchor="middle">3 面</text>
+<text x="766" y="288" class="body2">组件选择按对象保存 · 目标集在 Tab 时冻结</text>
+
+<rect x="550" y="320" width="200" height="120" rx="12" fill="#1B1F24" stroke="#70D49A" stroke-width="1.4"/>
+<text x="570" y="352" class="boxtitle">Idle</text>
+<text x="572" y="382" class="body2">hover / 点选组件</text>
+<text x="572" y="406" class="body2">G R S E… 动词键</text>
+
+<rect x="890" y="320" width="200" height="120" rx="12" fill="#1B1F24" stroke="#F7931A" stroke-width="1.4"/>
+<text x="910" y="352" class="boxtitle">Adjusting</text>
+<text x="912" y="382" class="body2">预览跟随 3D 鼠标（D78）</text>
+<text x="912" y="406" class="body2">数值输入 · 轴约束</text>
+
+<rect x="720" y="590" width="220" height="130" rx="12" fill="#1B1F24" stroke="#B79CFF" stroke-width="1.4"/>
+<text x="740" y="622" class="boxtitle">Completed</text>
+<text x="742" y="654" class="body2">已提交 = 1 步撤销（D22）</text>
+<text x="742" y="678" class="body2">手柄 / 操作面板仍可调</text>
+<text x="742" y="702" class="body2">D79 · M11</text>
+
+<!-- FSM arrows -->
+<line x1="750" y1="350" x2="886" y2="350" stroke="#F7931A" stroke-width="3" marker-end="url(#arrow-orange)"/>
+<rect x="770" y="338" width="100" height="24" rx="6" fill="#16181B" stroke="#F7931A" stroke-width="1"/>
+<text x="820" y="355" class="label" text-anchor="middle">开始动词</text>
+<line x1="890" y1="410" x2="754" y2="410" stroke="#EC6A6A" stroke-width="3" marker-end="url(#arrow-red)"/>
+<rect x="757" y="398" width="126" height="24" rx="6" fill="#16181B" stroke="#EC6A6A" stroke-width="1"/>
+<text x="820" y="415" class="label" text-anchor="middle">RMB / Esc 取消</text>
+<path d="M990 440 V655 H944" fill="none" stroke="#F7931A" stroke-width="3" stroke-linejoin="round" marker-end="url(#arrow-orange)"/>
+<rect x="926" y="508" width="128" height="24" rx="6" fill="#16181B" stroke="#F7931A" stroke-width="1"/>
+<text x="990" y="525" class="label" text-anchor="middle">LMB / Enter 提交</text>
+<path d="M720 655 H650 V444" fill="none" stroke="#A6ADB5" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#arrow-gray)"/>
+<rect x="595" y="508" width="110" height="24" rx="6" fill="#16181B" stroke="#A6ADB5" stroke-width="1"/>
+<text x="650" y="525" class="label" text-anchor="middle">下一动作即定稿</text>
+<path d="M790 720 C790 768 870 768 870 726" fill="none" stroke="#B79CFF" stroke-width="2.6" marker-end="url(#arrow-purple)"/>
+<text x="885" y="760" class="label">调手柄 → 合并为同一步</text>
+
+<!-- Object <-> Modeling -->
+<line x1="380" y1="290" x2="516" y2="290" stroke="#F7931A" stroke-width="3" marker-end="url(#arrow-orange)"/>
+<rect x="388" y="256" width="124" height="24" rx="6" fill="#0D0F11" stroke="#F7931A" stroke-width="1"/>
+<text x="450" y="273" class="label" text-anchor="middle">Tab · 冻结目标集</text>
+<line x1="520" y1="400" x2="384" y2="400" stroke="#A6ADB5" stroke-width="3" marker-end="url(#arrow-gray)"/>
+<rect x="388" y="410" width="124" height="24" rx="6" fill="#0D0F11" stroke="#A6ADB5" stroke-width="1"/>
+<text x="450" y="427" class="label" text-anchor="middle">退出（见下）</text>
+
+<!-- ===== Section B: sequence ===== -->
+<rect x="1190" y="140" width="1160" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="1190" y="140" width="6" height="42" rx="3" fill="#B79CFF"/>
+<text x="1212" y="168" class="lane">动词生命周期（以一次 Extrude 为例）</text>
+
+<rect x="1190" y="256" width="1160" height="72" fill="#121518"/>
+<rect x="1190" y="330" width="1160" height="204" fill="#14181C"/>
+<rect x="1190" y="536" width="1160" height="124" fill="#121518"/>
+<rect x="1190" y="662" width="1160" height="124" fill="#1A1517"/>
+<text x="1196" y="274" class="label" fill="#64A8FF">开始</text>
+<text x="1196" y="348" class="label" fill="#70D49A">每帧调整</text>
+<text x="1196" y="554" class="label" fill="#F7931A">提交</text>
+<text x="1196" y="680" class="label" fill="#EC6A6A">取消</text>
+
+<rect x="1190" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#64A8FF" stroke-width="1.4"/>
+<text x="1265" y="227" class="label" text-anchor="middle">输入路由</text>
+<rect x="1357" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#B79CFF" stroke-width="1.4"/>
+<text x="1432" y="227" class="label" text-anchor="middle">建模工具</text>
+<rect x="1524" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#B79CFF" stroke-width="1.4"/>
+<text x="1599" y="227" class="label" text-anchor="middle">Transaction</text>
+<rect x="1691" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<text x="1766" y="227" class="label" text-anchor="middle">geometry 操作</text>
+<rect x="1858" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<text x="1933" y="227" class="label" text-anchor="middle">EditableMesh</text>
+<rect x="2025" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#70D49A" stroke-width="1.4"/>
+<text x="2100" y="227" class="label" text-anchor="middle">派生 + 常驻</text>
+<rect x="2192" y="200" width="150" height="44" rx="8" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<text x="2267" y="227" class="label" text-anchor="middle">CommandStack</text>
+
+<line x1="1265" y1="244" x2="1265" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="1432" y1="244" x2="1432" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="1599" y1="244" x2="1599" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="1766" y1="244" x2="1766" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="1933" y1="244" x2="1933" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="2100" y1="244" x2="2100" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+<line x1="2267" y1="244" x2="2267" y2="786" stroke="#343A40" stroke-width="1.5" stroke-dasharray="5 5"/>
+
+<!-- start -->
+<line x1="1265" y1="296" x2="1428" y2="296" stroke="#64A8FF" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+<text x="1348" y="289" class="label" text-anchor="middle">PointerDown / E 键</text>
+<line x1="1432" y1="320" x2="1595" y2="320" stroke="#B79CFF" stroke-width="2.4" marker-end="url(#arrow-purple)"/>
+<text x="1515" y="313" class="label" text-anchor="middle">Begin(label)</text>
+<!-- adjust -->
+<line x1="1265" y1="366" x2="1428" y2="366" stroke="#64A8FF" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+<text x="1348" y="359" class="label" text-anchor="middle">指针移动 / 数值</text>
+<line x1="1432" y1="396" x2="1762" y2="396" stroke="#70D49A" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+<text x="1599" y="389" class="label" text-anchor="middle">在拷贝上执行 Extrude</text>
+<line x1="1766" y1="426" x2="1436" y2="426" stroke="#70D49A" stroke-width="2.4" stroke-dasharray="7 5" marker-end="url(#arrow-green)"/>
+<text x="1599" y="419" class="label" text-anchor="middle">新网格 | Err（保留上一有效预览）</text>
+<line x1="1432" y1="456" x2="1595" y2="456" stroke="#B79CFF" stroke-width="2.4" marker-end="url(#arrow-purple)"/>
+<text x="1515" y="449" class="label" text-anchor="middle">Preview(mutation)</text>
+<line x1="1599" y1="486" x2="1929" y2="486" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<text x="1766" y="479" class="label" text-anchor="middle">回滚上一预览 · 写入新预览</text>
+<line x1="1933" y1="516" x2="2096" y2="516" stroke="#70D49A" stroke-width="2.4" marker-end="url(#arrow-green)"/>
+<text x="2016" y="509" class="label" text-anchor="middle">重建 + 释放旧网格</text>
+<!-- commit -->
+<line x1="1265" y1="570" x2="1428" y2="570" stroke="#64A8FF" stroke-width="2.4" marker-end="url(#arrow-blue)"/>
+<text x="1348" y="563" class="label" text-anchor="middle">LMB / Enter</text>
+<line x1="1432" y1="598" x2="1595" y2="598" stroke="#B79CFF" stroke-width="2.4" marker-end="url(#arrow-purple)"/>
+<text x="1515" y="591" class="label" text-anchor="middle">Commit(命令)</text>
+<line x1="1599" y1="626" x2="1929" y2="626" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<text x="1766" y="619" class="label" text-anchor="middle">回滚预览 → Apply 命令</text>
+<line x1="1599" y1="652" x2="2263" y2="652" stroke="#F7931A" stroke-width="2.4" marker-end="url(#arrow-orange)"/>
+<text x="2100" y="645" class="label" text-anchor="middle">Push（标记模式 Modeling·Face）</text>
+<!-- cancel -->
+<line x1="1265" y1="696" x2="1428" y2="696" stroke="#EC6A6A" stroke-width="2.4" marker-end="url(#arrow-red)"/>
+<text x="1348" y="689" class="label" text-anchor="middle">RMB / Esc / 打断</text>
+<line x1="1432" y1="724" x2="1595" y2="724" stroke="#EC6A6A" stroke-width="2.4" marker-end="url(#arrow-red)"/>
+<text x="1515" y="717" class="label" text-anchor="middle">Cancel()</text>
+<line x1="1599" y1="752" x2="1929" y2="752" stroke="#EC6A6A" stroke-width="2.4" marker-end="url(#arrow-red)"/>
+<text x="1766" y="745" class="label" text-anchor="middle">Revert 预览</text>
+<line x1="1933" y1="778" x2="2096" y2="778" stroke="#EC6A6A" stroke-width="2.4" marker-end="url(#arrow-red)"/>
+<text x="2016" y="771" class="label" text-anchor="middle">派生回原状 + 释放</text>
+
+<text x="1196" y="810" class="body2">Completed 态再调手柄：MergeGesture 替换同一步命令（D79）；此时被打断 → 关闭 merge，不回滚已提交步。</text>
+
+<!-- ===== Section C: interrupt matrix ===== -->
+<rect x="50" y="830" width="1280" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="50" y="830" width="6" height="42" rx="3" fill="#EC6A6A"/>
+<text x="72" y="858" class="lane">打断矩阵：事件 × 状态 → 行为</text>
+
+<rect x="50" y="884" width="1280" height="686" rx="6" fill="#15191B" stroke="#343A40"/>
+<rect x="50" y="884" width="1280" height="40" fill="#1D2126"/>
+<text x="66" y="909" class="th">事件</text>
+<text x="326" y="909" class="th">Object 空闲</text>
+<text x="546" y="909" class="th">Modeling 空闲</text>
+<text x="796" y="909" class="th">动词进行中（Adjusting）</text>
+<text x="1056" y="909" class="th">现状 / 缺口</text>
+
+<rect x="50" y="972" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1064" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1156" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1248" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1340" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1432" width="1280" height="46" fill="#171A1E"/>
+<rect x="50" y="1524" width="1280" height="46" fill="#171A1E"/>
+<line x1="310" y1="884" x2="310" y2="1570" stroke="#343A40"/>
+<line x1="530" y1="884" x2="530" y2="1570" stroke="#343A40"/>
+<line x1="780" y1="884" x2="780" y2="1570" stroke="#343A40"/>
+<line x1="1040" y1="884" x2="1040" y2="1570" stroke="#343A40"/>
+
+<text x="66" y="955" class="body2">Esc</text>
+<text x="326" y="955" class="body2">—</text>
+<text x="546" y="955" class="body2 todo">清空组件选择？（待定）</text>
+<text x="796" y="955" class="body2">取消，回滚预览</text>
+<text x="1056" y="955" class="body2 ok">现有 Escape 原因码</text>
+
+<text x="66" y="1001" class="body2">RMB 按住（飞行）</text>
+<text x="326" y="1001" class="body2">飞行</text>
+<text x="546" y="1001" class="body2">飞行</text>
+<text x="796" y="1001" class="body2">飞行，动词保持（D65）</text>
+<text x="1056" y="1001" class="body2 ok">现有导航 capture</text>
+
+<text x="66" y="1047" class="body2">Undo / Redo</text>
+<text x="326" y="1047" class="body2">撤销</text>
+<text x="546" y="1047" class="body2">撤销并切回该步模式</text>
+<text x="796" y="1047" class="body2">先 Cancel，再撤销</text>
+<text x="1056" y="1047" class="body2 ok">现有 CancelActive</text>
+
+<text x="66" y="1093" class="body2">Save / SaveAs</text>
+<text x="326" y="1093" class="body2">保存</text>
+<text x="546" y="1093" class="body2">保存</text>
+<text x="796" y="1093" class="body2">先 Cancel，再保存</text>
+<text x="1056" y="1093" class="body2 gap">缺口：保存前没有 Cancel</text>
+
+<text x="66" y="1139" class="body2">打开 / 关闭场景</text>
+<text x="326" y="1139" class="body2">切换</text>
+<text x="546" y="1139" class="body2">回 Object 再切换</text>
+<text x="796" y="1139" class="body2">Cancel → 回 Object</text>
+<text x="1056" y="1139" class="body2 ok">现有 DocumentChanging</text>
+
+<text x="66" y="1185" class="body2">弹出模态框</text>
+<text x="326" y="1185" class="body2">—</text>
+<text x="546" y="1185" class="body2">—</text>
+<text x="796" y="1185" class="body2">Cancel</text>
+<text x="1056" y="1185" class="body2 gap">缺口：保存路径不取消交互</text>
+
+<text x="66" y="1231" class="body2">视口 / 窗口失焦</text>
+<text x="326" y="1231" class="body2">—</text>
+<text x="546" y="1231" class="body2">—</text>
+<text x="796" y="1231" class="body2">Cancel</text>
+<text x="1056" y="1231" class="body2 ok">现有 FocusLost 原因码</text>
+
+<text x="66" y="1277" class="body2">指针捕获丢失</text>
+<text x="326" y="1277" class="body2">—</text>
+<text x="546" y="1277" class="body2">—</text>
+<text x="796" y="1277" class="body2">Cancel</text>
+<text x="1056" y="1277" class="body2 ok">现有 CaptureLost 原因码</text>
+
+<text x="66" y="1323" class="body2">工具 / 动词快捷键</text>
+<text x="326" y="1323" class="body2">切换工具</text>
+<text x="546" y="1323" class="body2">开始动词</text>
+<text x="796" y="1323" class="body2">忽略（D62）</text>
+<text x="1056" y="1323" class="body2">新增 Modeling 路由</text>
+
+<text x="66" y="1369" class="body2">Hierarchy 点其它物体</text>
+<text x="326" y="1369" class="body2">选中</text>
+<text x="546" y="1369" class="body2 todo">退出还是加入目标（待定）</text>
+<text x="796" y="1369" class="body2">Cancel 后同左</text>
+<text x="1056" y="1369" class="body2 todo">待定</text>
+
+<text x="66" y="1415" class="body2">Delete</text>
+<text x="326" y="1415" class="body2">删除实体</text>
+<text x="546" y="1415" class="body2">删除 / 溶解组件</text>
+<text x="796" y="1415" class="body2">拒绝</text>
+<text x="1056" y="1415" class="body2 ok">现有：手势中拒绝删除</text>
+
+<text x="66" y="1461" class="body2">目标实体失效</text>
+<text x="326" y="1461" class="body2">—</text>
+<text x="546" y="1461" class="body2">移出目标集；空则回 Object</text>
+<text x="796" y="1461" class="body2">Cancel(TargetInvalidated)</text>
+<text x="1056" y="1461" class="body2 ok">现有原因码</text>
+
+<text x="66" y="1507" class="body2">进入 Play</text>
+<text x="326" y="1507" class="body2">进入</text>
+<text x="546" y="1507" class="body2">强制回 Object</text>
+<text x="796" y="1507" class="body2">Cancel → 回 Object</text>
+<text x="1056" y="1507" class="body2 todo">Play 尚未实现</text>
+
+<text x="66" y="1553" class="body2">帧中止 / 设备丢失</text>
+<text x="326" y="1553" class="body2">—</text>
+<text x="546" y="1553" class="body2">—</text>
+<text x="796" y="1553" class="body2">Cancel(FrameAborted)</text>
+<text x="1056" y="1553" class="body2 ok">现有原因码</text>
+
+<text x="50" y="1600" class="body2">Cancel 即使报错也必须释放 Transaction / merge；Completed 态被打断只关闭 merge，不回滚已提交的步。</text>
+
+<!-- ===== Section D: undo ===== -->
+<rect x="1370" y="830" width="980" height="42" rx="8" fill="#1D2126" stroke="#343A40"/>
+<rect x="1370" y="830" width="6" height="42" rx="3" fill="#F7931A"/>
+<text x="1392" y="858" class="lane">撤销模型（唯一历史，每步标记模式）</text>
+
+<text x="1400" y="900" class="label">撤销历史（上 = 最新）</text>
+<rect x="1400" y="912" width="420" height="40" rx="8" fill="#171A1E" stroke="#F7931A" stroke-width="1.4"/>
+<rect x="1410" y="920" width="84" height="24" rx="12" fill="#20252A" stroke="#64A8FF" stroke-width="1.2"/>
+<text x="1452" y="937" class="chip" text-anchor="middle">Object</text>
+<text x="1506" y="938" class="body2">删除 Box（整实体快照）</text>
+<text x="1832" y="938" class="label">← 当前</text>
+
+<rect x="1400" y="960" width="420" height="40" rx="8" fill="#171A1E" stroke="#343A40"/>
+<rect x="1410" y="968" width="140" height="24" rx="12" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="1480" y="985" class="chip" text-anchor="middle">Modeling·Face</text>
+<text x="1562" y="986" class="body2">赋材质（面属性）</text>
+
+<rect x="1400" y="1008" width="420" height="40" rx="8" fill="#171A1E" stroke="#343A40"/>
+<rect x="1410" y="1016" width="140" height="24" rx="12" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="1480" y="1033" class="chip" text-anchor="middle">Modeling·Edge</text>
+<text x="1562" y="1034" class="body2">Bevel</text>
+
+<rect x="1400" y="1056" width="420" height="40" rx="8" fill="#171A1E" stroke="#343A40"/>
+<rect x="1410" y="1064" width="140" height="24" rx="12" fill="#20252A" stroke="#F7931A" stroke-width="1.2"/>
+<text x="1480" y="1081" class="chip" text-anchor="middle">Modeling·Face</text>
+<text x="1562" y="1082" class="body2">Extrude（手柄调整已合并）</text>
+
+<rect x="1400" y="1104" width="420" height="40" rx="8" fill="#171A1E" stroke="#343A40"/>
+<rect x="1410" y="1112" width="84" height="24" rx="12" fill="#20252A" stroke="#64A8FF" stroke-width="1.2"/>
+<text x="1452" y="1129" class="chip" text-anchor="middle">Object</text>
+<text x="1506" y="1130" class="body2">移动 Box</text>
+
+<rect x="1400" y="1152" width="420" height="40" rx="8" fill="#171A1E" stroke="#343A40"/>
+<rect x="1410" y="1160" width="84" height="24" rx="12" fill="#20252A" stroke="#64A8FF" stroke-width="1.2"/>
+<text x="1452" y="1177" class="chip" text-anchor="middle">Object</text>
+<text x="1506" y="1178" class="body2">创建 Box（预生成 SceneEntityId）</text>
+
+<rect x="1400" y="1220" width="420" height="165" rx="12" fill="#1B181A" stroke="#EC6A6A" stroke-width="1.4"/>
+<text x="1422" y="1254" class="boxtitle">快照内存风险</text>
+<text x="1424" y="1286" class="body">每步存整对象 before / after 快照</text>
+<text x="1424" y="1311" class="body gap">256 步、无字节上限；大网格占用未测</text>
+<text x="1424" y="1336" class="body todo">需字节预算 + 超限丢最旧步（数值待定）</text>
+<text x="1424" y="1361" class="body">备选：按点 / 面差量（M8 之后再议）</text>
+
+<rect x="1400" y="1405" width="420" height="165" rx="12" fill="#171A1E" stroke="#343A40"/>
+<text x="1422" y="1439" class="boxtitle">不进撤销的东西</text>
+<text x="1424" y="1471" class="body">Preview（只有 Commit 才成步）</text>
+<text x="1424" y="1496" class="body">派生渲染网格 / GPU 常驻记录</text>
+<text x="1424" y="1521" class="body todo">Tab 模式切换本身（待定）</text>
+<text x="1424" y="1546" class="body">hover、视口相机</text>
+
+<rect x="1850" y="890" width="480" height="680" rx="12" fill="#171A1E" stroke="#343A40"/>
+<text x="1872" y="924" class="boxtitle">规则</text>
+<text x="1874" y="962" class="body">网格命令：整对象快照 before / after</text>
+<text x="1874" y="1004" class="body">创建 / 删除：ID 构造时生成，redo 同 ID</text>
+<text x="1874" y="1046" class="body ok">撤销前先 Cancel 活动动词（现有行为）</text>
+<text x="1874" y="1088" class="body">撤销 / 重做切回该步的模式与目标集（D85）</text>
+<text x="1874" y="1130" class="body">撤销后 ReconcileSelection；失效目标移出</text>
+<text x="1874" y="1172" class="body">组件选择按索引；拓扑变化后旧索引失效</text>
+<text x="1874" y="1214" class="body todo">方案 A：选择随步保存（D64，连续选择合并）</text>
+<text x="1874" y="1256" class="body todo">方案 B：撤销后清空组件选择</text>
+<text x="1874" y="1298" class="body">Scene 撤销永不修改资产文件</text>
+<text x="1874" y="1340" class="body todo">资产文档有独立撤销历史（待定）</text>
+<text x="1874" y="1382" class="body">地形笔刷（M12）：顶点差量，一笔一步</text>
+<text x="1874" y="1424" class="body">一次提交 = 一步；完成态调参 = 同一步</text>
+<text x="1874" y="1466" class="body">关闭文档：先 Cancel，再丢弃历史</text>
+<text x="1874" y="1508" class="body">新实体 ID 不依赖历史位置或运行时 handle</text>
+
+<text x="60" y="1695" class="subtitle">边界：打断先取消再执行；Cancel 失败也不能把编辑器留在活动事务里；撤销只改 Scene，不改资产。</text>
+<text x="2340" y="1695" class="subtitle" text-anchor="end">Duct Engine · Modeling Editor · 02</text>
+</svg>
