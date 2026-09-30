@@ -12,7 +12,7 @@
 
 ## 按改动范围选读
 
-以下是定位索引，实际约束以各条正文为准。所有模型都遵守适用条目；负责判断者无需把不相关条目的步骤施加到当前任务，交接者应点明执行任务适用的条目。
+以下是定位索引，实际约束以各条正文为准。所有模型都遵守适用条目，不把不相关条目施加到当前任务。
 
 | 改动范围 | 对应条目 |
 |---|---|
@@ -27,14 +27,14 @@
 | 中央枚举/清单/EngineContext 扩展 | OVR-009 |
 | Windows 构建与验证 | OVR-011 |
 
-覆盖项只保存真实项目差异、范围与理由，不添加没有实际冲突的仪式。交接步骤和模型职责见维护规则 §3，不在每条 OVR 复制。
+覆盖项只保存真实项目差异、范围与理由，不添加没有实际冲突的仪式。
 
 ## 覆盖清单
 
 ### OVR-000: 正规引擎方案优先，禁止为阶段目标走捷径
 
 - Base Rule: `AGENTS.md` Non-Negotiable Rules；Base 第 5 章 架构与设计约束
-- Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，负责判断者在已授权范围补齐正规基础或拆分工作；改变产品/架构等合同则报告所缺决定。执行者按交接停止条件报告，不自行造替代模型。只有确实需要设计或交接时才另写计划。
+- Override: Duct Engine 以正规游戏引擎架构为目标。实现任何 runtime/editor/tooling 功能时，不能因为当前缺少 GUI、Editor、Asset Database、Project System、cook/pack 管线或其他前置能力，就用路径 hash、运行时 handle、硬编码 ID、临时映射、silent fallback、测试专用约定来替代本应存在的稳定概念。缺前置能力时，在已授权范围补齐正规基础或拆分工作；改变产品/架构等合同则报告所缺决定，不自行造替代模型。只有确实需要设计时才另写计划。
 - Scope: 全仓库，尤其是 `engine/core/**`、`engine/resource/**`、`engine/scene/**`、`tools/asset_importer/**`、序列化/manifest/持久文件格式、跨资源引用、跨场景引用、editor-facing 数据模型
 - Reason: 引擎核心模型一旦被临时捷径污染，后续资源、场景、Prefab、Editor、Cook、Pack、Save、Network 都会继承错误身份和生命周期语义，导致反复返工。
 - Risk: 正规 foundation 可能让单个 batch 变慢、拆分更多；但这是有意取舍，优先避免未来推翻核心契约。
