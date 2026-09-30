@@ -5,7 +5,7 @@
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
 operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
-Bottom Strip Span Grip、收起入口与恢复条，以及标准 Checkbox。其余控件类别仍未裁定，禁止从这些
+Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Tooltip。其余控件类别仍未裁定，禁止从这些
 条目推导其他控件的视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
@@ -71,6 +71,12 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 产品 backend 拒绝选择时，保留原值并走现有显式错误路径；不得伪装成功、吞掉错误或静默 fallback。
 - Scene Context Bar 与 Scene Context Deck 在产品 backend 尚未接通期间，选择候选项触发现有显式错误属于预期行为；打开、浏览和取消 popup 不应触发该错误。
 
+#### Scene Context Bar 接通状态（2026-09-30 裁定）
+
+- World / Local、Grid Snap、Angle Snap、Grid Size、Angle Step 接通产品 owner 后改为可用，沿用现有 ToolbarItem / Select 画法，不改像素；
+- 轴心组由 `Pivot` / `Center` 两项替换为 `Median` / `Active` / `Individual` 三个 `ContextText` 项，语义同 Blender 的 Median Point / Active Element / Individual Origins；暂不加图标；
+- Vertex Snap、Surface Snap、Lock Selection 在无 backend 期间保持 disabled。
+
 ## 标准 Checkbox
 
 ### 语义
@@ -105,7 +111,7 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Chrome 的 `Window` 菜单、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
+Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Chrome 的 11 个顶栏菜单、视口右键、Hierarchy 行 / 空白右键、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。顶栏与视口 / Hierarchy 右键的条目以 [main-menu.md](main-menu.md) 为准。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 
@@ -119,18 +125,37 @@ Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Ch
 - 行选中高亮画在 4px shell 内边距之内，上下再各缩 `1` logical px，圆角 `2`；hover 与 group open 使用 `SurfaceRaisedHover`，只有 pressed 使用 `SurfaceActive`；高亮以行矩形 vs 指针为准，不得贴弹层边框，也不得铺进滚动条槽；
 - 勾选使用 `Accent` 绘制 `EditorCheck`，但整行文字和背景不得变成橙色；只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽；
 - 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
-- Chrome 顶栏 `Window` 是字上的芯片，不是通栏选区：高 `24` logical px，在 `44` px 标题栏内垂直居中，宽 = 文字 + 左右各 `6` logical px，圆角 `3`；rest 无底板；hover 铺 `SurfaceControlHover`；open 铺 `SurfaceActive`；菜单上沿贴 `Window` 芯片下沿打开。`File` / `Edit` / `Create` / `Scene` / `Build` / `Debug` / `Tools` / `Help` 是非交互标签，不是 disabled 命令；
+- 快捷键列：命令有绑定时在行右侧右对齐显示快捷键文字，`PanelTitle` regular `11` logical px，颜色 `TextDisabled`；与标签至少间隔 `18` logical px，计入本层求宽；hover 行的快捷键颜色不变。快捷键文字只来自绑定注册表，不在菜单数据里手写；
+- 右键菜单可有标题行：写对象名或 `N objects`，`PanelTitle` regular `11` logical px、`TextDisabled`、不可命中，行高 `24`，下接一条分隔线；
+- Chrome 顶栏 11 个标签 `File` / `Edit` / `Create` / `Object` / `View` / `Scene` / `Build` / `Debug` / `Tools` / `Window` / `Help` 都是字上的芯片，不是通栏选区：高 `24` logical px，在 `44` px 标题栏内垂直居中，宽 = 文字 + 左右各 `6` logical px，圆角 `3`；rest 无底板；hover 铺 `SurfaceControlHover`；open 铺 `SurfaceActive`；菜单上沿贴芯片下沿打开；
 - 所有尺寸随用户 UI Scale 等比缩放，字体继续使用主题 runtime 提供的 generation-bound binding。
 
 ### 交互合同
 
-- 点击 Chrome `Window` trigger 打开菜单；点击外部或按 Escape 关闭；
+- 点击任一 Chrome 顶栏芯片打开菜单；再次点击同一芯片、点击外部或按 Escape 关闭；有菜单打开时指针移到另一芯片直接切换，不需再点击；
 - hover 或点击分组行打开相邻子菜单，子菜单沿用同一视觉合同；
 - 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
-- disabled 行不提交 intent，仍使用稳定的菜单行几何。
+- disabled 行不提交 intent，仍使用稳定的菜单行几何；disabled 行不画 hover 高亮，但指针停留时显示 Tooltip（见下节），标题为该行标签、快捷键同行、说明为不可用原因。原因来自命令自身的可用性回答；尚未实现的预留项原因固定为 `Not available yet`；
+- 预留项与暂不可用项外观相同，都是 disabled 行；不隐藏、不弹错误。
 - 当前页面没有正式 Workspace owner 时，`Window` popup 只显示一行 disabled 的
   `Workspace Unavailable`；不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
+
+## Tooltip
+
+### 语义
+
+Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、可选快捷键、可选一行说明。它不可命中，不拥有产品状态，不提交 intent。Owner 是 `editor_widgets` 中唯一的 Tooltip recipe；ToolRail 与 CommandMenu 是当前消费者，不得各自保留一份绘制。
+
+### 视觉合同
+
+以 ToolRail 既有 tooltip 像素为准，不改变 ToolRail 现有外观：
+
+- 底板为 palette `popup` α248，边框 palette `borderStrong` α210、`1` logical px，圆角 `2`（即 ToolRail 现有 `tooltipSurface` / `tooltipBorder`）；
+- 标题 `Body` 字体、palette `text`；快捷键与标题同行右对齐，palette `accentHigh`；说明另起一行，`Annotation` 字体、palette `textMuted`；文字内缩 `9` logical px；
+- 宽度：ToolRail 保持现有固定 `174 × 43`；其他消费者按内容求宽，最小 `174`、最大 `280` logical px，超出时说明文字省略，不换行；无说明时只有标题行，高度随之收缩；
+- 位置：ToolRail 保持现有位置；CommandMenu 在当前 popup 外沿右侧 `7` logical px、与该行上沿对齐，屏幕右侧放不下时翻到左侧；
+- 所有尺寸随 UI Scale 缩放。
 
 ## Workspace 产品 Splitter
 

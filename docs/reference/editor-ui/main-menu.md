@@ -1,0 +1,225 @@
+# Editor 主菜单与右键菜单
+
+> Status: 设计稿（2026-09-29）。界面文案为英文，本文说明为中文。
+> 参考：Unreal（File/Edit/Window/Tools/Build/Select/Actor/Help）、Unity（File/Edit/Assets/GameObject/Component/Window/Help）、
+> Godot（Scene/Project/Debug/Editor/Help）、Blender（File/Edit/Add/Object/View）。
+> 与 [scene-tool-panels.md](scene-tool-panels.md) 共用命令：菜单、工具箱、快捷键、右键菜单引用同一个命令 id。
+> 可交互原型：[scene-tool-panels.html](scene-tool-panels.html) 的顶栏菜单与视口右键菜单（样式取自 v3 `shell.css` 的 `.menus` / `.menu`）。
+
+## 1. 规则
+
+- **完整预留**：按成熟引擎的位置列出全部项目；没接的也放，用于标出以后要补的能力。
+- **三种状态**：
+  - `✓` 已注册命令，直接可用。
+  - `◐` 后端已有（command 类或 controller 方法），未注册成命令。
+  - `○` 预留，后端不存在。
+- **预留项的外观**：禁用（文字 `TextDisabled`），悬停 tooltip 写 `Not available yet`；不隐藏、不弹错误。
+  ✓/◐ 项的禁用只表示当前条件不满足，tooltip 给出原因（例 `Select an object`）。
+- **快捷键**：写在菜单项右侧，与工具箱徽标同源；表中快捷键即默认绑定。
+- **子菜单**用 `▸`；分组之间用分隔线，下表以 `—` 表示。
+
+## 2. 顶栏
+
+`File · Edit · Create · Object · View · Scene · Build · Debug · Tools · Window · Help`
+
+在现有 9 个标签基础上新增 `Object`（选中对象的操作，对应 Unreal Actor / Blender Object）和 `View`（视口与相机，对应 Blender View / Godot Editor 的视图部分）。
+
+## 3. 各菜单
+
+### File
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| New Scene | Ctrl+N | ○ | |
+| Open Scene… | Ctrl+O | ✓ | `duct.command.file.open_scene` |
+| Open Recent ▸ | | ○ | 最近场景列表；项目级 recent 已有，场景级没有 |
+| — | | | |
+| Save | Ctrl+S | ✓ | `duct.command.file.save` |
+| Save As… | Ctrl+Shift+S | ✓ | `duct.command.file.save_as` |
+| Save All | Ctrl+Alt+S | ○ | |
+| — | | | |
+| Import Asset… | Ctrl+Shift+I | ◐ | `editor_project_assets.h` 的 `ImportSource` |
+| Export Selection… | | ○ | |
+| — | | | |
+| Project Settings… | | ○ | |
+| Close Project | | ○ | 回 Project Manager |
+| Exit | Alt+F4 | ○ | |
+
+### Edit
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Undo | Ctrl+Z | ✓ | 菜单项显示 `Undo <command name>` |
+| Redo | Ctrl+Y | ✓ | |
+| Undo History… | | ○ | |
+| — | | | |
+| Cut | Ctrl+X | ○ | |
+| Copy | Ctrl+C | ○ | |
+| Paste | Ctrl+V | ○ | |
+| Duplicate | Ctrl+D | ○ | |
+| Delete | Del | ✓ | `duct.command.edit.delete`；多选后删全部 |
+| Rename | F2 | ○ | |
+| — | | | |
+| Select All | Ctrl+A | ○ | 依赖多选 |
+| Deselect All | Alt+A | ○ | Esc 已绑 `interaction.cancel`，不复用 |
+| Invert Selection | Ctrl+I | ○ | |
+| Select All of Type ▸ | | ○ | Mesh / Light / Camera / Empty |
+| Select Related ▸ | | ○ | Same Mesh / Same Material / Children / Parent |
+| — | | | |
+| Find… | Ctrl+F | ○ | 聚焦 Hierarchy 搜索 |
+| Command Palette… | Ctrl+Shift+P | ○ | |
+| — | | | |
+| Preferences… | Ctrl+, | ○ | `EditorSettingsSession` 已持有偏好，缺界面 |
+| Keyboard Shortcuts… | | ○ | |
+
+### Create
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Empty Entity | Ctrl+Shift+N | ◐ | `CreateEntityCommand` |
+| Empty Child | Alt+Shift+N | ◐ | `CreateEntityCommand` + `ReparentEntityCommand` |
+| — | | | |
+| Mesh ▸ Box | | ◐ | `CreateMeshEntityCommand` |
+| Mesh ▸ Sphere / Cylinder / Plane / Capsule | | ○ | |
+| Light ▸ Directional / Point / Spot | | ○ | |
+| Camera | | ○ | |
+| — | | | |
+| Environment ▸ Sky / Reflection Probe | | ○ | |
+| Audio Source | | ○ | |
+| Prefab Instance… | | ○ | |
+
+### Object
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Transform ▸ Reset Position / Rotation / Scale | Alt+W / Alt+E / Alt+R | ◐ | `SetTransformCommand` |
+| Transform ▸ To Floor | End | ○ | |
+| Transform ▸ Flip X / Y / Z | | ○ | |
+| Align ▸ Align Min / Center / Max ▸ X/Y/Z · Distribute ▸ X/Y/Z | | ○ | 依赖多选 |
+| — | | | |
+| Parent ▸ Set Parent | P | ◐ | `ReparentEntityCommand` |
+| Parent ▸ Clear Parent | Alt+P | ◐ | |
+| Group | Ctrl+G | ○ | 新空实体作父级 |
+| — | | | |
+| Pivot ▸ Edit Pivot / To Center / To Bottom | D | ○ | 待轴心存储决定 |
+| — | | | |
+| Hide | H | ○ | 会话状态，不写场景 |
+| Unhide All | Alt+H | ○ | |
+| Isolate | / | ○ | |
+| Lock | | ○ | |
+| — | | | |
+| Add Component ▸ | | ○ | Inspector 同入口 |
+| Convert to Prefab | | ○ | |
+
+### View
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Frame Selected | F | ○ | |
+| Frame All | Home | ○ | |
+| — | | | |
+| Tool ▸ Select | Q | ✓ | `duct.command.tool.select` |
+| Tool ▸ Move | W | ✓ | `duct.command.tool.translate` |
+| Tool ▸ Rotate | E | ✓ | `duct.command.tool.rotate` |
+| Tool ▸ Scale | R | ✓ | `duct.command.tool.scale` |
+| Tool ▸ Transform | T | ○ | |
+| Tool ▸ Create | Shift+C | ✓ | `duct.command.tool.create` |
+| — | | | |
+| Space ▸ World / Local | | ○ | 与上下文栏同一状态 |
+| Pivot Point ▸ Median / Active / Individual | | ○ | 同上 |
+| Snap | | ○ | 同上；拖动时按住 Ctrl 反转 |
+| — | | | |
+| Camera ▸ Perspective / Top / Front / Right | Num 5/7/1/3 | ○ | |
+| Camera ▸ Align View to Selection | | ○ | |
+| Shading ▸ Lit / Unlit / Wireframe | | ○ | |
+| Show ▸ Grid / Gizmos / Icons / Bounds | | ○ | |
+| — | | | |
+| Fullscreen Viewport | Shift+Space | ○ | |
+
+### Scene
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Scene Settings… | | ○ | |
+| Environment… | | ○ | 天空、IBL、雾 |
+| Lighting ▸ Bake / Clear Baked | | ○ | |
+| — | | | |
+| Add Scene… | | ○ | 多场景 |
+| Reload Scene | | ○ | |
+
+### Build
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Build Game | Ctrl+B | ○ | |
+| Build and Run | Ctrl+Shift+B | ○ | |
+| Build Settings… | | ○ | 目标平台、`BuildKind` |
+| — | | | |
+| Cook Content | | ○ | |
+| Compile Shaders | | ○ | `shaders/` 有离线管线，缺编辑器入口 |
+| Clean Build Cache | | ○ | |
+
+### Debug
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Play | Ctrl+P | ○ | |
+| Pause | Ctrl+Alt+P | ○ | Ctrl+Shift+P 留给 Command Palette |
+| Step Frame | | ○ | |
+| — | | | |
+| Stats Overlay | | ○ | |
+| Profiler | | ○ | |
+| GPU Capture | | ○ | |
+| — | | | |
+| Reload Shaders | Ctrl+R | ○ | |
+| Validation Layers | | ○ | |
+
+### Tools
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Reimport All Assets | | ○ | |
+| Modeling Studio | | ○ | 对应 `labs/modeling_lab`，进 engine 前保持预留 |
+| Terrain | | ○ | |
+| — | | | |
+| Icon Generator | | ○ | `tools/generate_windows_icon.ps1` 的编辑器入口 |
+| Environment Map Generator | | ○ | `tools/generate_ductenv_from_hdr.py` |
+
+### Window
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Panels ▸ (Pane 注册表) | | ✓ | 勾选表示可见 |
+| Utilities ▸ (Pane 注册表) | | ✓ | |
+| — | | | |
+| Reset Workspace Layout | | ✓ | |
+| Save Layout… / Load Layout ▸ | | ○ | |
+
+### Help
+
+| 项 | 键 | 状 | 备注 |
+|---|---|---|---|
+| Documentation | F1 | ○ | |
+| Keyboard Shortcuts | ? | ○ | 只读速查表 |
+| — | | | |
+| Open Log Folder | | ○ | |
+| Report Issue… | | ○ | |
+| About Duct | | ○ | |
+
+## 4. 右键菜单
+
+标题行写对象名或 `N objects`（v3 `menus.js`）。每一项引用命令 id，状态规则同主菜单。
+
+| 位置 | 项 |
+|---|---|
+| 视口 · 无选中 | Create ▸ · — · Paste · Select All · Unhide All · — · Frame All |
+| 视口 · 有选中 | Cut · Copy · Paste · Duplicate · Rename · — · Transform ▸ · Align ▸ · Parent ▸ · Pivot ▸ · — · Hide · Isolate · Frame Selected · — · Delete |
+| Hierarchy · 行 | Create ▸（作子级）· — · Cut · Copy · Paste · Duplicate · Rename · — · Parent ▸ · — · Hide · Lock · Frame Selected · — · Delete |
+| Hierarchy · 空白 | Create ▸ · Paste · Select All |
+| Asset Browser | 保持现有菜单；另加预留 Reimport · Show in Explorer |
+
+## 5. 需要补的基础能力
+
+- `CommandMenuItem` 缺 `shortcut` 与 `reason`（tooltip）字段；预留项需要 `Not available yet`。
+- 顶栏标签是 `LayoutChromeMenuLabels` 里的常量数组，只有 Window 接了弹出；改成按菜单描述表生成。
+- 预留项需要一个“已登记、无处理器”的命令状态，保证 id 先占位、以后接入不改菜单结构。

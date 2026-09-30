@@ -420,6 +420,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Row | `Row`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log / ProjectManagerProject 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | PM Project 已裁定；其余默认像素不变 |
 | Card | `Card`（`duct_card.h`） | §2.1 | card rect、整块 interaction、hover/selected chrome | ProjectManagerTemplate 保持目录登记的 PM 像素 | 万能 Card；业务内容、layout、选择状态；重新引入 cursor `dgui::Card` | 已裁定 PM Template 区域 recipe |
 | Command Menu | `CommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键、Workspace Tab 右键 | popup shell（`SurfaceChrome`）、行高、内缩 hover、勾选槽、分隔线、group 子菜单；家族最低外宽；行高亮以行矩形 vs 指针为准，不把被 child popup 挡住的 native `hovered` 当 chrome 事实 | Filter 仍是独立目录条目 | 不得做成 Select；不得再走 ImGui `MenuItem` | 已裁定 Editor 命令菜单 |
+| Tooltip | `editor_widgets` 唯一 Tooltip recipe（由 ToolRail 私有实现提升） | 纯绘制；调用方传锚点矩形与内容 | 底板/边框、标题、右对齐快捷键、说明行、求宽与翻边 | ToolRail 固定尺寸与位置；CommandMenu 行右侧 | 不可命中、不拥有状态、不提交 intent；不得各消费者各留一份绘制 | 已裁定 2026-09-30 |
 | Scrollbar | `Scrollbar`（`duct_scrollbar.h`） | §2.1 | gutter/track、thumb、hover、drag 后物理 offset | WorkTray / Inspector 保持既有非 overlay 像素；Asset / Hierarchy 延后 | 不得拥有 overflow/wheel/typed intent；不得做通用 overlay scrollbar 框架 | 已裁定两种区域 recipe |
 | Relief | `duct_raised_surface` + 批准的 inset | recipe 内部常量 | 少量 inset/raised | Inspector section relief 专用 | Elevation 0–24、effect graph | 部分已在 CODEBASE_REALITY 写死 |
 

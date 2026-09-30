@@ -1,0 +1,247 @@
+# Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
+
+> Status: 待执行（2026-09-30）。负责判断与验收：当前判断者；执行：GPT-6.1。
+> 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
+> 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
+
+## 0. 执行者先读
+
+必读：根 `AGENTS.md`、[code-maintenance.md](../engineering/code-maintenance.md) §1–§3、[error-policy](../architecture/01-core/error-policy.md)、OVR-004/006/007/008/009、[ui-language-contract.md](../engineering/ui-language-contract.md) §7 与 §11、[control-catalog.md](../reference/editor-ui/control-catalog.md) 的「Editor 命令菜单」。
+
+起点：分支 `main`。工作区中 `docs/reference/editor-ui/` 下三个未跟踪文件是设计稿，只读。发现其他人的未提交修改时保留原样，不回滚、不覆盖。
+
+### 0.1 本计划的硬约束（针对重复、难读、对答案测试）
+
+以下每条都来自以往批次的实际问题。违反任一条，本阶段不通过。
+
+**一份事实只有一个来源**
+
+- 命令能否执行、为何不能，只由该命令的 handler 回答（§1 的 `CommandAvailability`）。菜单、右键、工具箱、快捷键全部读它；不得在 projector、surface 或菜单构建里另写 `CanXxx` / `IsXxxEnabled`。
+- 菜单右侧快捷键文字只能来自 `BindingRegistry` + `FormatChord`，按命令的 `defaultActionName` 查。不得在菜单表里手写 `"Ctrl+S"`。
+- 菜单结构只有一张描述表（§I1.2）。顶栏、视口右键、Hierarchy 右键引用同一批条目，不复制条目。
+- 工具设置（空间、吸附、步长、轴心模式）只有一个 owner（§I0）。gizmo、context bar、菜单只读这个 owner。
+
+**不新增重复代码**
+
+- 新增任何函数、类型或文件之前，先在 `engine/ui/**` 和 `editor-app/**` 里搜同义实现。交付时列出每个新增的非私有符号、它的真实调用者，以及为什么现有实现不能用。
+- 不新建 `*_utils`、`*_common`、`*_helpers`、`*_manager` 文件；不在两个文件里各放一份相同的 lambda 或 helper。
+- 同一形状的代码在本阶段第三次出现时停手（例如 `IsErr()` + 包装上下文块、只转发一行的 lambda、同结构的测试），先合并，再在交付的“摩擦”项里说明。
+- 被替换的旧实现在同一阶段删除，包括 `LayoutChromeMenuLabels` 的常量数组、只为 Window 走通的分支、以及对应测试和注释。不留兼容路径或 `// TODO remove`。
+
+**代码要能读**
+
+- 从用户操作（点击菜单项、按键、点击 Hierarchy 行）出发，最多经过 surface → intent → 产品 owner → 文档命令几跳，就能找到真正改数据的函数。不为一次性逻辑加一层转发。
+- 函数按真实阶段划分，不按行数切碎；私有 helper 放在唯一调用处附近。
+- 注释只写原因、单位、所有权；不复述下一行，不写批次号、I1/I2 之类标签。
+- 命名遵守 [naming-contract.md](../engineering/naming-contract.md)，不出现 `New`/`Legacy`/`V2`/`Temp`。
+
+**测试测行为，不测答案**
+
+- 测试从产品入口驱动：`CommandRouter::ExecuteByName`、surface intent 分发、`SelectionController::Apply`，然后断言世界状态、选择集或撤销栈的结果。不直接调用私有 helper，也不为测试在生产代码加 `ForTesting` 入口。
+- 禁止把实现里的表或常量抄到测试里再断言相等（例如复制整张菜单描述表逐项比对 label）。菜单测试只断言不变量，写法见 §I1.4。
+- 期望值必须独立于实现得出：手算的变换结果、明确的实体数量、明确的撤销次数。不得运行一遍实现、把输出抄进期望。
+- 测试失败时先判断是代码错还是期望错，并在交付里写明原因。不得为了变绿修改期望值、放宽容差或删测试。
+- 遵守 OVR-006：一个 `TEST` 只测一个可命名的行为；比较用 `EXPECT_EQ` / `EXPECT_NEAR`，不写 `EXPECT_TRUE(a == b)`。
+- 新测试加进已有的对应 target（§5 表）。只有找不到职责匹配的 target 时才新建，并在交付里说明理由。
+
+## 1. 已确认的现状
+
+| 事实 | 位置 |
+|---|---|
+| 11 个命令在 `CommandRouter::RegisterBuiltinCommands` 注册，handler 是 `LambdaCommandHandler(CanExecuteFn, ExecuteFn)` | `editor-app/app/workbench/command/editor_command_router.cpp` |
+| `CommandDesc{stableName, displayName, defaultActionName}`；`ICommandHandler::CanExecute -> Result<bool>`；返回 false 时 router 按 no-op 处理 | `engine/ui/editor_framework/editor_command_registry.h` |
+| 快捷键由 `RegisterBuiltinActionsAndBindings` 注册（Action + `InputChord` + `InputContext`）；`FormatChord` 已有 | `engine/ui/editor_framework/editor_builtin_actions.cpp`、`editor_input_chord.h` |
+| `CommandMenuItem{kind, id, label, disabled, checked, children}` 没有快捷键和原因字段 | `engine/ui/editor_widgets/duct_command_menu.h` |
+| 顶栏 9 个标签来自常量数组，只有 `Window` 生成命中目标 | `editor-app/app/product/editor_product_surface.cpp` 约 L363–L476 |
+| Window 菜单模型与绘制 | `editor-app/app/product/composition/editor_product_main_menu.{h,cpp}` |
+| `Selection{primary, selected}` 支持多选；产品路径只调用 `SelectSingle`；`SelectionRequest` 只有 `target` | `engine/ui/editor_framework/edit_context.h`、`editor-app/app/product/interaction/editor_selection_controller.*` |
+| Delete 只删 `selection.primary` | `editor_command_router.cpp` L105–L150 |
+| Context bar 的 space/pivot/grid/angle/snap 只存在于 UI 模型，全部 `Enabled=false`；dispatcher 拒绝全部 context bar intent | `engine/ui/editor_surfaces/editor_context_toolbar_surface.h`、`editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.cpp`、`.../projection/editor_scene_controls_projector.cpp` |
+| gizmo 支持 `GizmoMode{Local, World}` 与 `snapEnabled/snapValue`，但 `GizmoToolBase` 写死 `World`，不传 snap | `engine/ui/editor_tools/gizmo_tool_base.cpp` L117 |
+| 命令类：`CreateEntityCommand`、`ReparentEntityCommand::Create` 还没有产品消费者；`SetTransformCommand` 只被 gizmo 提交使用；`DeleteEntityCommand::Create` | `engine/ui/editor_documents/` |
+| `CommandStack::Execute` 一次压入一个命令，没有组合命令 | `engine/ui/editor_framework/editor_command_stack.h` |
+| 已有右键菜单：Asset Browser（本地 `MenuCommand` 表）、Workspace Tab。Hierarchy 和视口没有 | `engine/ui/editor_surfaces/editor_asset_browser_surface.cpp` |
+| Tooltip 只有 ToolRail 私有实现（`ToolRailTooltipDesc{shortcut, hint}`） | `engine/ui/editor_widgets/duct_tool_rail.h` |
+
+## 2. 固定决定
+
+1. **预留项不进 `CommandRegistry`**。预留项只在菜单描述表里占位，带 `reserved` 标记和计划中的 stable name；构建菜单时画成 disabled，原因写 `Not available yet`。以后实现一项，就注册命令并去掉标记。菜单结构不变。
+2. **能否执行由 handler 统一回答**。`ICommandHandler::CanExecute` 的返回类型从 `Result<bool>` 改为 `Result<CommandAvailability>`，其中 `CommandAvailability{bool executable; std::string_view reason;}`，`reason` 只指向静态字面量。router 在不可执行时仍按 no-op 返回 Ok。这是整体替换，所有 handler 和测试一起改，不保留 bool 版本。
+3. **菜单项点击走现有命令执行**。surface 把 `activatedId` 拷成一个 typed intent，产品层调用现有的 `ExecuteByName`（与 `ExecuteGlobalCommand` 同一路径），不另写分发器。
+4. **工具设置只在会话内有效**，不写场景文件，也不写 `editor_workspace.json`。要持久化另行决定。
+5. **多选语义**：
+   - 普通点击：替换选择。
+   - Ctrl+点击：切换该对象是否选中。
+   - Shift+点击：Hierarchy 里按可见行顺序选一段；视口里是加选。
+   - 最后点中的对象成为 primary。
+   - 被删除或失效的实体由现有的 `Reconcile` 清掉。
+6. **一次用户操作只算一个撤销步**。多对象的删除、重置、设父级都打包成一个撤销项（§I2.1 的组合命令）。
+7. **Set Parent 按 Blender 语义**：primary 当父级，其余选中对象成为它的子级。Set Parent 和 Clear Parent 都保持对象的世界变换不变。
+8. **快捷键调整**：`Deselect All` 改为 Alt+A，因为 Esc 已在 Global/Viewport 绑给 `interaction.cancel`，同一上下文不能重复绑定。main-menu.md 已同步。
+9. **不得加宽中央清单**：不给 `InputContext`、`EditorPaneKind` 等 OVR-009 冻结的类型加成员。需要时停下。
+
+## 3. 阶段
+
+### D0 目录条目（已批准 2026-09-30）
+
+已写入 [control-catalog.md](../reference/editor-ui/control-catalog.md)：「Editor 命令菜单」扩展、新增「Tooltip」、「Scene Context Bar 接通状态」。执行者按目录实现，目录没写的画法仍然停下询问。Tooltip 家族卡已加入 [ui-language-contract.md](../engineering/ui-language-contract.md) §7.2。批准内容：
+
+- 「Editor 命令菜单」扩展以下三项：
+  - 快捷键列：右对齐，使用 `TextDisabled`。
+  - disabled 行可以悬停并显示原因，但不提交任何操作。
+  - 顶栏 11 个标签都可以点开，并能随鼠标悬停在标签之间切换。
+- 新增 **Tooltip** 家族：把 ToolRail 私有的 tooltip 提升为 `editor_widgets` 的唯一 owner，ToolRail 和 CommandMenu 都是它的消费者。
+- Context bar 的 Space / Snap / 步长控件保持现有目录画法，只把它们从 disabled 改为可用。
+
+- 轴心组替换为 Median / Active / Individual 三项文字项（I3 实施）。
+
+### I0 工具设置接线
+
+目标：context bar 的 World/Local、Grid Snap、Angle Snap、Grid Size、Angle Step 真正可用，并影响 gizmo。
+
+1. 产品侧新增唯一 owner `SceneToolSettings`，字段为 `space`、`gridSnap`、`angleSnap`、`gridSizeIndex`、`angleStepIndex`，由 `SceneEditCoordinator` 持有。放进现有的 interaction 文件，不单独建 manager。
+2. `DispatchContextToolbarIntents` 开始接受这 5 类 intent 并写入 owner。越界索引和非有限值继续返回 Err。Pivot、VertexSnap、SurfaceSnap、LockSelection 仍然拒绝，错误文案保持现有形式。
+3. projector 从 owner 投影这 5 项，并设 `Enabled=true`；其他项保持 disabled。
+4. `GizmoToolBase`（engine）不能依赖 editor-app 的 owner。`ToolFrameDesc` 增加一组按值传入的 gizmo 设置（space、平移步长、角度步长；步长为 0 表示不吸附），由 `ToolManager::Tick` 的产品调用方从 owner 填入；`GizmoToolBase` 用它填 `GizmoDrawDesc`，不再写死 `World`。步长数值来自 context bar 现有的选项表，不再复制一份。如果选项表是 surface 私有的，把它移到 surface 与产品层都能引用的现有头文件里，只保留一份。
+5. 测试：
+   - intent 分发后，owner 的值正确。
+   - 投影结果带上当前值，且 `Enabled=true`。
+   - Local 模式下，旋转过的实体经 gizmo 拖动后世界位置的手算结果正确。
+   - 开启吸附后，位移按步长量化，期望值手算。
+
+### I1 命令可用性与菜单
+
+1. **可用性**：按固定决定 2 替换 `CanExecute`。现有 11 个 handler 给出原因：
+   - Save：`No unsaved changes`
+   - Undo：`Nothing to undo`
+   - Redo：`Nothing to redo`
+   - Delete：`Select an object`
+   - 其余：总是可执行
+2. **菜单描述表**：新增 `editor-app/app/product/composition/editor_command_menus.{h,cpp}`。
+   - 这个文件持有顶栏 11 个菜单和各右键菜单的静态描述，条目字段为 `{label, stableName, reserved, children, checkedSource?}`。
+   - 它提供一个构建函数，对照 `CommandRegistry` 和 `BindingRegistry` 把描述解析成 `CommandMenuItem`，填入 disabled、原因和快捷键文字。
+   - 条目与 main-menu.md 一一对应。当前 ✓ 项解析到已注册命令；◐ 和 ○ 项在本阶段都标 `reserved`。
+   - Window 下的 Panels/Utilities 组仍由 `editor_product_main_menu` 动态生成，接在描述表的对应位置。
+3. **控件**：`CommandMenuItem` 增加 `shortcut` 和 `disabledReason`，均为借用的 `string_view`。`CommandMenu` 按 D0 绘制快捷键列和原因 tooltip。`CommandMenuResult` 只对可执行行返回 `activatedId`。
+4. **顶栏**：删除 `LayoutChromeMenuLabels` 的常量数组，改为从描述表生成 11 个芯片和命中目标。打开一个菜单后，鼠标移到别的芯片会切过去。Asset Browser 现有的本地 `MenuCommand` 表不在本阶段改动。
+5. **测试**（只测不变量）：
+   - 每个非 reserved 条目都能在 registry 里找到；每个 reserved 条目都找不到。这条保证实现某项后必须去掉标记。
+   - 有 `defaultActionName` 且已绑定的命令，菜单里的快捷键文字等于对该绑定调用 `FormatChord` 的结果。
+   - 无撤销历史时，Undo 行是 disabled，原因是 `Nothing to undo`；执行一个命令后变为可用。
+   - 点击 reserved 行不产生 intent。
+   - 点击 Save 行只执行一次 save。
+
+### I2 多选与组合命令
+
+1. **组合命令**：在 `engine/ui/editor_framework/` 新增 `CompositeCommand`，持有 `vector<unique_ptr<ICommand>>`。
+   - Apply 按顺序执行；Revert 按逆序执行。
+   - 中途失败时，逆序回滚已经执行的部分，然后返回原始错误。
+   - 单元测试覆盖：顺序执行、逆序撤销、中途失败后世界状态恢复。
+2. **选择请求**：`SelectionRequest` 增加 `mode{Replace, Toggle, Extend}`；Hierarchy 的范围选择以 `Extend` 加一组目标表达。`SelectionController::Apply` 按固定决定 5 实现，`Generation` 照旧递增。
+3. **输入**：
+   - Hierarchy 的 `SelectRowIntent` 带上修饰键。
+   - 视口点击拾取带上 Ctrl/Shift。
+   - Ctrl+A（Select All）、Alt+A（Deselect All）、Ctrl+I（Invert）注册为命令，并在 Workspace 上下文绑定按键。菜单里对应项去掉 reserved。
+4. **Delete**：删除全部选中的根对象，打包为一个 `CompositeCommand`。父子同时选中时只删祖先。Workbench 的选择一致性检查从只比较 primary 改为比较整个选择集。
+5. **显示**：
+   - Hierarchy 多行高亮，primary 用现有 selected 样式。
+   - 选中描边覆盖全部选中对象。如果描边管线只接受单个实体，停下报告，不自己扩展渲染接口。
+   - context deck 标题显示 `N objects`。
+   - 多选时 gizmo 仍只作用于 primary，直到 I3。
+6. **测试**：
+   - Toggle、Extend、Hierarchy 范围选择、失效实体被 Reconcile 清除，各测一个。
+   - 多选删除后撤销一次，全部恢复。
+   - 选中父子时只删祖先。
+
+### I3 变换动作
+
+1. **轴心模式**：在 `SceneToolSettings` 增加 `pivotPoint{Median, Active, Individual}`。现有 `PivotMode{Pivot, Center}` 与设计不符，整体替换为这三项，同步改 surface 和目录条目（在 D0 中一并批准）。多对象 gizmo 拖动按轴心模式作用于全部选中对象，一次拖动算一个撤销步（Transaction commit 一个 `CompositeCommand`）。
+2. **注册命令**，并去掉菜单中的 reserved：
+   - Reset Position / Rotation / Scale（Alt+W/E/R）
+   - Set Parent（P）、Clear Parent（Alt+P）
+   - Create Empty（Ctrl+Shift+N，Workspace 上下文）
+   - Create Empty Child（Alt+Shift+N）
+   - Create ▸ Mesh ▸ Box：复用 `PlaceBox`，放在世界原点，放置后选中新对象
+   - Import Asset…（Ctrl+Shift+I）：复用 Asset Browser 现有的 Import 路径
+
+   Ctrl+Shift+N 在 Panel 上下文已绑给 `folder.create`，两者上下文不同，可以共存。如果 `Bind` 拒绝，停下报告。
+3. **实现位置**：新动作放在 `SceneEditCoordinator` 上。router 的 handler 只调用 coordinator 并返回可用性，不在 lambda 里写业务逻辑。多对象版本统一经 `CompositeCommand` 提交。
+4. **Context deck**：Transform 工具的 Reset 组接到上述命令。To Floor、Flip、Align、Turn、Fit 保持 reserved，按目录画成 disabled。
+5. **测试**：
+   - Reset 对多对象只产生一个撤销步。
+   - Set Parent 后子对象的世界矩阵不变（手算）。
+   - Clear Parent 后世界矩阵不变。
+   - Median 轴心旋转两个对象后的位置（手算）。
+   - Create Empty Child 的父级是 primary。
+
+   如果 `ReparentEntityCommand` 不保持世界变换，停下报告，不在调用方补偿。
+
+### I4 右键菜单
+
+1. 视口右键：没有选中时用「视口·无选中」描述，有选中时用「视口·有选中」描述，标题行显示对象名或 `N objects`。右键如果落在未选中的对象上，先把选择替换为该对象，再打开菜单。
+2. Hierarchy 行右键与空白处右键按 main-menu.md §4。Hierarchy 行上的 Create ▸ 以该行作父级。
+3. 右键菜单复用 I1 的描述表条目和构建函数，打开状态走各 surface 现有的 UiState 模式（参照 Asset Browser 的 `contextMenu` 写法），不另造一套弹层状态机。
+4. 右键与相机导航（RMB 按住拖动）的冲突：只有按下后移动距离低于阈值、且按键时长短的 RMB 才打开菜单，阈值用现有输入常量。如果找不到现成的阈值，停下询问，不自己拍数值。
+5. 测试：
+   - 有选中时菜单构建出的 Delete 可执行，无选中时不可执行。
+   - 右键未选中的对象会先替换选择。
+   - RMB 拖动导航不会打开菜单。
+
+## 4. 执行者可自行决定
+
+- 私有 helper、局部变量命名、同一文件内的代码组织。
+- 测试文件里 `TEST` 的分组方式（但遵守 OVR-006）。
+- 描述表的具体 C++ 写法（constexpr 数组、span 组织），前提是只有一份。
+
+以下由判断者决定，执行者遇到时交回：
+
+- 任何可见外观或新控件。
+- 持久化。
+- 新增 engine 库或 DGUI widget 级 API。
+- 修改 Dock 冻结文件。
+- 改变现有命令或文档命令的失败语义。
+
+## 5. 验证
+
+构建树只用 `build/debug-msvc-ninja`（OVR-011），长任务用 `tools/run_with_watchdog.ps1` 包装。每阶段先对具名目标做 Ninja dry-run，再构建：
+
+| 目标 | 覆盖 |
+|---|---|
+| `duct_editor` | 产品可执行文件 |
+| `duct_test_editor_command_registry` | 可用性类型替换 |
+| `duct_test_editor_command_stack` | 组合命令（I2）；新测试也可放进该 target 同目录的新文件 |
+| `duct_test_editor_widgets` | CommandMenu 快捷键列、原因、Tooltip |
+| `duct_test_editor_app_services` | 主菜单描述与顶栏（`test_editor_workspace_product_path.cpp` 或同 target 新文件） |
+| `duct_test_editor_scene_panel_integration` | context bar 与 deck 的分发、投影 |
+| `duct_test_editor_delete_integration` | 多选删除 |
+| `duct_test_editor_gizmo_interaction` | Local 空间、吸附、轴心 |
+| `duct_test_editor_viewport_picker`、`duct_test_editor_viewport_input_router` | 修饰键点击、右键与导航 |
+| `duct_test_editor_input_system` | 新绑定无冲突 |
+| `duct_test_reparent_entity_command`、`duct_test_create_entity_command`、`duct_test_set_transform_command` | 文档命令消费 |
+
+- 运行测试前先用 `ctest --test-dir build/debug-msvc-ninja -N` 核实过滤器匹配数不为零。
+- 不跑全量 CTest。改了公共头时，按 code-maintenance §2 只跑直接消费者：先用 `grep` 列出 include 该头的测试源文件，映射到 target 后逐个运行，在交付里列出这份清单。全量回归在全部阶段集成验收时由判断者统一安排。
+- I0 已知的 `editor_tool.h` 消费者：`duct_test_editor_tool_manager`、`duct_test_editor_gizmo_interaction`、`duct_test_editor_delete_integration`、`duct_test_editor_inspector_interaction`、`duct_test_editor_scene_document_controller`、`duct_test_editor_scene_edit_ownership`、`duct_test_editor_viewport_picker`，再加上 `duct_test_editor_scene_panel_integration`（context bar）和 `duct_editor`。
+- 跑 `python tools/check_clang_format.py`、`python tools/check_ui_architecture_boundaries.py` 和 `git diff --check`。
+- 人工验收：执行者启动 `build/debug-msvc-ninja/editor-app/duct_editor.exe`，逐项走一遍本阶段新增的操作，报告看到的结果。视觉是否通过由用户判定，执行者不写“视觉通过”。
+- 单阶段构建加测试的预算是 40 分钟。预计超出时，先报告已完成的检查和剩余项。
+
+## 6. 停止条件
+
+遇到以下情况，停下，写明位置、冲突点和最小的待定问题。互不依赖的工作可以继续。
+
+- 源码事实与 §1 不符，并且会影响固定决定。
+- 需要加宽 OVR-009 冻结的清单，或者修改 Dock 冻结文件。
+- 选中描边、`ReparentEntityCommand`、RMB 阈值属于 I2/I3/I4 中写明的那几种情况。
+- 需要画目录里没有的东西，或者 D0 还没批准就要改动 UI 外观。
+- 同一个失败换两种改法后仍然存在。
+- 预算即将超出。
+
+## 7. 每阶段交付
+
+- 实际 diff 范围，以及删除了哪些旧实现。
+- 新增的非私有符号清单：每个符号的调用者，以及为什么现有实现不能用。
+- 实际运行的命令、测试数量和结果；没跑的项写明原因。
+- 人工操作记录，说明看到了什么。
+- 一行“摩擦/缺口”：重复出现在哪里、哪里绕行了、建议补什么；没有就写“无”。
+- 不自动开始下一阶段。
