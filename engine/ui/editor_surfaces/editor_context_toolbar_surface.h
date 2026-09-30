@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_surfaces/editor_scene_tool.h"
 #include "engine/ui/editor_surfaces/editor_workspace_page.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
@@ -33,6 +34,28 @@ enum class SceneContextOption : std::uint8_t {
     SurfaceSnap,
     LockSelection,
 };
+
+struct SceneSnapStepOption {
+    editor_widgets::SelectOptionDesc choice;
+    float step;
+};
+
+// Scene distances are in meters; rotation snap steps are in degrees.
+inline constexpr std::array<SceneSnapStepOption, 4> kSceneGridSizeOptions{{
+    {{{.value = "8-centimeters"}, "8 cm"}, 0.08F},
+    {{{.value = "16-centimeters"}, "16 cm"}, 0.16F},
+    {{{.value = "32-centimeters"}, "32 cm"}, 0.32F},
+    {{{.value = "64-centimeters"}, "64 cm"}, 0.64F},
+}};
+inline constexpr std::array<SceneSnapStepOption, 7> kSceneAngleStepOptions{{
+    {{{.value = "1-degree"}, "1°"}, 1.0F},
+    {{{.value = "5-degrees"}, "5°"}, 5.0F},
+    {{{.value = "10-degrees"}, "10°"}, 10.0F},
+    {{{.value = "15-degrees"}, "15°"}, 15.0F},
+    {{{.value = "30-degrees"}, "30°"}, 30.0F},
+    {{{.value = "45-degrees"}, "45°"}, 45.0F},
+    {{{.value = "90-degrees"}, "90°"}, 90.0F},
+}};
 
 struct ContextToolbarFonts {
     ui_theme::FontBinding body{};

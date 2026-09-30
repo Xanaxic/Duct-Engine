@@ -1,4 +1,4 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "editor-app/app/workspace/editor_pane_context.h"
@@ -7,9 +7,6 @@
 #include "editor_workspace_test_fixture.h"
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -20,27 +17,9 @@
 
 namespace {
 
-using duct::tests::ui_theme::FontResolver;
-
 using namespace duct;
 using namespace duct::editor;
 using namespace duct::editor::test;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<ui_runtime::IconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = ui_runtime::IconAtlasDesc{
-            .texture = ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
 
 struct PaneDrawProbe {
     std::size_t drawCalls = 0;
@@ -125,34 +104,6 @@ struct ProbeSceneRegistry {
     };
 }
 
-struct CompositionUiFixture {
-    ui_theme::RuntimeStore theme;
-    ui_runtime::IconRegistry icons;
-    ui_runtime::TexturePolicy texturePolicy;
-    ui_runtime::UiDrawContext ui;
-
-    CompositionUiFixture() {
-        FontResolver resolver;
-        auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk());
-        auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk());
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(
-            icons.ApplyAtlases(kGeneratedTestAtlases, ui_runtime::GeneratedEditorIconManifest())
-                .IsOk());
-        const ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
-};
-
 [[nodiscard]] auto SolveGeometry(const ::duct::editor::workspace::AcceptedState& state,
                                  const FrozenPaneRegistry& registry)
     -> ::duct::editor::workspace::Geometry {
@@ -176,11 +127,12 @@ struct CompositionUiFixture {
     return std::move(solved).Unwrap();
 }
 
-[[nodiscard]] auto
-DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneRegistry& registry,
-                const ::duct::editor::workspace::Geometry& geometry, dgui::Runtime& runtime,
-                CompositionUiFixture& fixture, std::optional<PaneStableKey> focusedPane = {},
-                workspace::HostId host = workspace::HostId::Primary())
+[[nodiscard]] auto DrawComposition(::duct::editor::workspace::Session& session,
+                                   const FrozenPaneRegistry& registry,
+                                   const ::duct::editor::workspace::Geometry& geometry,
+                                   dgui::Runtime& runtime, duct::tests::ui_draw::Context& fixture,
+                                   std::optional<PaneStableKey> focusedPane = {},
+                                   workspace::HostId host = workspace::HostId::Primary())
     -> Result<::duct::editor::workspace::FrameResult> {
     auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
     if (frameResult.IsErr()) {
@@ -295,7 +247,9 @@ DrawComposition(::duct::editor::workspace::Session& session, const FrozenPaneReg
 TEST(EditorWorkspaceComposition, GrowingFloatingPreviewUsesDesktopScopeAndRestoresHostCanvas) {
     namespace ws = duct::editor::workspace;
     dgui::test::ImGuiContextGuard context(1200, 800);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     const auto caps = PaneCapabilities::Tab | PaneCapabilities::Split | PaneCapabilities::Float;
     const auto staying = PaneKey("test.staying");
@@ -340,7 +294,9 @@ TEST(EditorWorkspaceComposition, GrowingFloatingPreviewUsesDesktopScopeAndRestor
 
 TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -379,7 +335,9 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
     bool expandedEmittedResize = false;
     {
         dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-        CompositionUiFixture ui;
+        duct::tests::ui_draw::Context ui;
+        auto uiInitialized = ui.Initialize();
+        ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
         dgui::Runtime runtime;
         auto registry = MakeScenePaneRegistry();
         auto state = BuildDefaultWorkspace(registry);
@@ -419,7 +377,9 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
     bool collapsedEmittedResize = false;
     {
         dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-        CompositionUiFixture ui;
+        duct::tests::ui_draw::Context ui;
+        auto uiInitialized = ui.Initialize();
+        ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
         dgui::Runtime runtime;
         auto registry = MakeScenePaneRegistry();
         auto state = BuildDefaultWorkspace(registry);
@@ -463,7 +423,9 @@ TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedSta
 
 TEST(EditorWorkspaceComposition, BottomStripSpanGripEmitsTypedPressIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -497,7 +459,9 @@ TEST(EditorWorkspaceComposition, BottomStripSpanGripEmitsTypedPressIntent) {
 
 TEST(EditorWorkspaceComposition, BottomStripCollapseControlEmitsTypedIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -531,7 +495,9 @@ TEST(EditorWorkspaceComposition, BottomStripCollapseControlEmitsTypedIntent) {
 
 TEST(EditorWorkspaceComposition, ActiveBottomStripSpanFeedbackEmitsCurrentMoveIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -587,7 +553,9 @@ TEST(EditorWorkspaceComposition, ActiveBottomStripSpanFeedbackEmitsCurrentMoveIn
 
 TEST(EditorWorkspaceComposition, NodeSplitterEmitsInternalSplitResizeIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -620,7 +588,9 @@ TEST(EditorWorkspaceComposition, NodeSplitterEmitsInternalSplitResizeIntent) {
 
 TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -674,7 +644,9 @@ TEST(EditorWorkspaceComposition, ActiveResizeEmitsMoveThenReleaseIntents) {
 
 TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneInEachGroup) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeProbeSceneRegistry();
     auto state = BuildDefaultWorkspace(registry.registry);
@@ -698,7 +670,9 @@ TEST(EditorWorkspaceComposition, DrawsOnlyTheActivePaneInEachGroup) {
 
 TEST(EditorWorkspaceComposition, NativeScopesAndPresentationFocusBelongToDrawnPanes) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeProbeSceneRegistry();
     auto state = BuildDefaultWorkspace(registry.registry);
@@ -724,7 +698,9 @@ TEST(EditorWorkspaceComposition, NativeScopesAndPresentationFocusBelongToDrawnPa
 
 TEST(EditorWorkspaceComposition, PropagatesActivePaneDrawFailure) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeProbeSceneRegistry();
     registry.assetBrowser->fail = true;
@@ -743,7 +719,9 @@ TEST(EditorWorkspaceComposition, PropagatesActivePaneDrawFailure) {
 
 TEST(EditorWorkspaceComposition, EscapeDoesNotPublishAWorkspaceIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -769,7 +747,9 @@ TEST(EditorWorkspaceComposition, EscapeDoesNotPublishAWorkspaceIntent) {
 
 TEST(EditorWorkspaceComposition, TabDragOverDestinationStripEmitsTargetedMoveIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);
@@ -890,7 +870,9 @@ TEST(EditorWorkspaceComposition, TabDragOverDestinationStripEmitsTargetedMoveInt
 
 TEST(EditorWorkspaceComposition, GroupDragOverDestinationStripEmitsTargetedMoveIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakePaneRegistry({
         {.key = "test.scene.hierarchy", .category = PaneCategory::Panel},
@@ -957,7 +939,9 @@ TEST(EditorWorkspaceComposition, GroupDragOverDestinationStripEmitsTargetedMoveI
 
 TEST(EditorWorkspaceComposition, ActiveSpanGripDisablesCollapseControlIntent) {
     dgui::test::ImGuiContextGuard context(1200.0F, 800.0F);
-    CompositionUiFixture ui;
+    duct::tests::ui_draw::Context ui;
+    auto uiInitialized = ui.Initialize();
+    ASSERT_TRUE(uiInitialized.IsOk()) << uiInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto registry = MakeScenePaneRegistry();
     auto state = BuildDefaultWorkspace(registry);

@@ -155,6 +155,30 @@ SceneEditCoordinator::SceneEditCoordinator(editor_framework::EditContext& editCo
                                            SelectionController& selection) noexcept
     : editContext_(&editContext), interaction_(&interaction), selection_(&selection) {}
 
+auto SceneEditCoordinator::SetToolSettings(const SceneToolSettings& settings) -> Result<void> {
+    if ((settings.space != CoordinateSpace::World && settings.space != CoordinateSpace::Local) ||
+        settings.gridSizeIndex >= kSceneGridSizeOptions.size() ||
+        settings.angleStepIndex >= kSceneAngleStepOptions.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene tool settings are outside their domain",
+                                 ErrorSubsystem::Editor);
+    }
+    toolSettings_ = settings;
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::GizmoToolSettings() const noexcept -> GizmoSettings {
+    const auto& settings = toolSettings_;
+    return {
+        .space = settings.space == CoordinateSpace::Local ? editor_widgets::GizmoMode::Local
+                                                          : editor_widgets::GizmoMode::World,
+        .translationStep =
+            settings.gridSnap ? kSceneGridSizeOptions[settings.gridSizeIndex].step : 0.0F,
+        .angleStepDegrees =
+            settings.angleSnap ? kSceneAngleStepOptions[settings.angleStepIndex].step : 0.0F,
+    };
+}
+
 void SceneEditCoordinator::SetToolManager(ToolManager* tools) noexcept {
     tools_ = tools;
 }

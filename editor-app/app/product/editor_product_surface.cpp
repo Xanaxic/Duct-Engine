@@ -937,10 +937,10 @@ struct ProductSurface::Impl {
                                                               .capabilities = {},
                                                               .texture = texture}));
         next.scene.emplace(std::move(scene));
-        DUCT_TRY_ASSIGN(auto controls,
-                        ProjectSceneControls(desc.frame,
-                                             workspaceSession->AcceptedState().toolStation,
-                                             state.sceneControls));
+        DUCT_TRY_ASSIGN(
+            auto controls,
+            ProjectSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation,
+                                 state.sceneControls, desc.domain->SceneEdit().ToolSettings()));
         if (!state.sceneVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto hierarchy,
                             HierarchyProjection::Project({.sceneWorld = desc.engine->sceneWorld,
@@ -1541,7 +1541,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             next.uiScale = scale->scale;
         }
     }
-    DUCT_TRY(DispatchContextToolbarIntents(pending.contextIntents));
+    DUCT_TRY(DispatchContextToolbarIntents(pending.contextIntents, desc.domain->SceneEdit()));
 
     if (pending.sceneUnits.has_value()) {
         auto& units = *pending.sceneUnits;

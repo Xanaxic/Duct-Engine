@@ -30,6 +30,13 @@ Gizmo 当帧绘制跟 `Manipulate` 输出矩阵一致。Q/W/E/R 与 Shift+C 工�
 接收 framework 服务借用引用，不缓存跨帧指针。Scene 预览与 Undo 事务由
 `SceneEditCoordinator` / `SceneInteractionSession` 拥有。
 
+`SceneEditCoordinator` 持有会话内唯一的 `SceneToolSettings`；Context Bar intent 更新该 owner，
+projector 从中投影当前值。工具设置不写场景、workspace 或 EditorSettingsSession。
+产品 overlay 调用 `ToolManager::Tick` 前，将 owner 投影为 `ToolFrameDesc::gizmoSettings` 的
+按值快照：World/Local、以米计的平移步长、以度计的角度步长；步长为零表示关闭对应吸附。
+`GizmoToolBase` 按当前操作选取步长填入 `GizmoDrawDesc`，Scale 不使用平移或角度吸附。
+步长值与 Select 候选项共用 `editor_context_toolbar_surface.h` 中的选项表。
+
 ## 依赖
 
 - `duct_editor_framework`：`InputSystem`、`ActionRegistry`、`EditContext`、

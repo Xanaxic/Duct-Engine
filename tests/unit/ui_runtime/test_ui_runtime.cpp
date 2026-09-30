@@ -1,6 +1,7 @@
 #include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_runtime.h"
 #include "engine/ui/ui_runtime/ui_user_scale.h"
+#include "tests/shared/ui_draw_test_support.h"
 
 #include <gtest/gtest.h>
 
@@ -15,21 +16,7 @@ static_assert(!std::is_convertible_v<duct::ui_runtime::LayoutScale, float>);
 
 namespace {
 
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t i = 0; i < atlases.size(); ++i) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
+inline constexpr auto kGeneratedTestAtlases = duct::tests::ui_draw::MakeIconAtlases();
 
 class StubFontResolver final : public duct::ui_theme::IFontResolver {
   public:

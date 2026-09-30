@@ -1,3 +1,4 @@
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/core/math/angle.h"
@@ -6,9 +7,6 @@
 #include "engine/core/math/vec4.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_gizmo.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -50,70 +48,6 @@ class ImGuiContextGuard {
 
   private:
     ImGuiContext* context_ = nullptr;
-};
-
-class StubFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
-                duct::ErrorSubsystem::Editor);
-        }
-        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
-            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
-struct DguiFrameFixture {
-    duct::ui_theme::RuntimeStore theme{};
-    duct::ui_runtime::IconRegistry icons{};
-    duct::ui_runtime::TexturePolicy texturePolicy{};
-    duct::ui_runtime::UiDrawContext ui{};
-
-    DguiFrameFixture() {
-        StubFontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        auto appliedTheme = theme.Apply(tokens.Unwrap());
-        EXPECT_TRUE(appliedTheme.IsOk()) << appliedTheme.GetError().Message();
-
-        std::array<duct::ui_runtime::IconAtlasDesc,
-                   duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-            atlases{};
-        for (std::size_t i = 0; i < atlases.size(); ++i) {
-            const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-            atlases[i] = duct::ui_runtime::IconAtlasDesc{
-                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
-                .width = layout.width,
-                .height = layout.height,
-            };
-        }
-        auto appliedIcons =
-            icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
-
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policyDesc{};
-        policyDesc.availability = &availability;
-        policyDesc.availabilityCount = 1;
-        auto initializedPolicy = texturePolicy.Initialize(policyDesc);
-        EXPECT_TRUE(initializedPolicy.IsOk()) << initializedPolicy.GetError().Message();
-
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &theme,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-        };
-    }
 };
 
 [[nodiscard]] auto ValidGizmoDesc() -> duct::dgui::GizmoDesc {
@@ -224,7 +158,9 @@ TEST(DguiGizmo, InvalidViewWidgetSizeIsRejected) {
 
 TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -249,7 +185,9 @@ TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
 
 TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -297,7 +235,9 @@ TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
 
 TEST(DguiGizmo, TranslateDragDrawsAtTheOutputMatrix) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -396,7 +336,9 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
     for (const auto operation : operations) {
         SCOPED_TRACE(static_cast<int>(operation));
         ImGuiContextGuard guard;
-        DguiFrameFixture fixture;
+        duct::tests::ui_draw::Context fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         duct::dgui::Runtime runtime;
         ImGuiIO& io = ImGui::GetIO();
         auto desc = ValidGizmoDesc();
@@ -527,7 +469,9 @@ TEST(DguiGizmo, TransformOperationsRemainInteractiveWithoutRequestingGlobalMouse
 
 TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -568,7 +512,9 @@ TEST(DguiGizmo, ActivationRequiresExplicitPermission) {
 
 TEST(DguiGizmo, ExplicitActivationIgnoresPriorItemHover) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
@@ -630,7 +576,9 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
     // click frame in the same process must still activate. ctest isolates cases per process, so
     // this needs two frames inside one case to observe the latch at all.
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     ImGuiIO& io = ImGui::GetIO();
     auto desc = ValidGizmoDesc();
@@ -689,7 +637,9 @@ TEST(DguiGizmo, HoverAcrossFramesKeepsActivationAlive) {
 
 TEST(DguiGizmo, DrawRejectsACanvasBoundToAnotherWindow) {
     ImGuiContextGuard guard;
-    DguiFrameFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();

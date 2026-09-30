@@ -555,6 +555,7 @@ auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Contex
     desc.canvas = &canvas;
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
+    desc.gizmoSettings = impl_->sceneEdit->GizmoToolSettings();
     ownerFacts.navigationCaptured = impl_->navigationCaptured;
     desc.activationAllowed =
         ResolveGizmoActivationAllowed({.paneAllowsActivation = ownerFacts.activationAllowed,

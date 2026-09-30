@@ -220,6 +220,7 @@ duct_add_gtest(duct_test_editor_viewport_picker
         duct_resource
         duct_platform
         duct_core
+        imgui::imgui
     LABELS "unit;editor_app"
 )
 
@@ -308,6 +309,7 @@ duct_add_gtest(duct_test_editor_gizmo_interaction
         duct_scene
         duct_ecs
         duct_core
+        imgui::imgui
     LABELS "unit;editor_app"
 )
 

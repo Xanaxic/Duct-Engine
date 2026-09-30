@@ -1,11 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
@@ -17,54 +13,6 @@
 
 namespace {
 
-using duct::tests::ui_theme::FontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct HeaderFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
-
-    HeaderFixture() {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
-};
-
 [[nodiscard]] auto MakeInspectorDesc() -> duct::editor_widgets::PanelHeaderDesc {
     return {
         .id = {.value = "editor.inspector.panel.header"},
@@ -75,7 +23,7 @@ struct HeaderFixture {
     };
 }
 
-[[nodiscard]] auto DrawHeader(duct::dgui::Runtime& runtime, HeaderFixture& fixture,
+[[nodiscard]] auto DrawHeader(duct::dgui::Runtime& runtime, duct::tests::ui_draw::Context& fixture,
                               const duct::editor_widgets::PanelHeaderDesc& desc)
     -> duct::Result<duct::editor_widgets::PanelHeaderResult> {
     duct::dgui::test::ImGuiWindowScope window{"ordinary panel header", 320.0F, 180.0F};
@@ -134,7 +82,9 @@ TEST(DuctPanelHeader, RejectsInvalidStaticContractsBeforeDrawing) {
 
 TEST(DuctPanelHeader, InspectorKindDrawsWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
-    HeaderFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto result = DrawHeader(runtime, fixture, MakeInspectorDesc());
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -142,7 +92,9 @@ TEST(DuctPanelHeader, InspectorKindDrawsWithoutOwningProductState) {
 
 TEST(DuctPanelHeader, WorkspaceKindAllowsChromeOnly) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
-    HeaderFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const duct::editor_widgets::PanelHeaderDesc chromeOnly{
         .id = {.value = "editor.material.viewport.toolbar"},
@@ -156,7 +108,9 @@ TEST(DuctPanelHeader, WorkspaceKindAllowsChromeOnly) {
 
 TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
-    HeaderFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const duct::editor_widgets::PanelHeaderDesc titled{
         .id = {.value = "editor.material.parameters.header"},
@@ -171,7 +125,9 @@ TEST(DuctPanelHeader, WorkspaceKindDrawsOptionalTitle) {
 
 TEST(DuctHeaderDropShadow, DrawsOneDownwardFadeWithoutAnOpaqueSeparatorLine) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 180.0F);
-    HeaderFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     duct::dgui::test::ImGuiWindowScope window{"header shadow", 320.0F, 180.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);

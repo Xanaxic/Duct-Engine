@@ -40,7 +40,7 @@ DrawSameHost(Runtime& frameRuntime, DockRuntime& dockRuntime, NativeDockFixture&
              std::optional<DockSplitResizePolicy> splitResize = std::nullopt,
              Vec2 hostSize = {560.0F, 340.0F}) -> duct::Result<SameHostMaterialization> {
     BeginNativeDockWindow(hostSize.x + 40.0F, hostSize.y + 60.0F);
-    DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(frameRuntime, fixture.draw));
+    DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(frameRuntime, fixture.ui));
     DUCT_TRY_ASSIGN(auto host, dockRuntime.BeginHost(
                                    frame.Context(), {.id = topology.host,
                                                      .stableId = "duct.test.native-extraction-host",
@@ -83,6 +83,8 @@ DrawSameHost(Runtime& frameRuntime, DockRuntime& dockRuntime, NativeDockFixture&
 TEST(DguiDockRuntimeNativeInteraction, SameHostTabsRemainVisibleAndReorderableWithNoUndocking) {
     duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(30);
@@ -98,7 +100,7 @@ TEST(DguiDockRuntimeNativeInteraction, SameHostTabsRemainVisibleAndReorderableWi
 
     const auto drawFrame = [&] {
         BeginNativeDockWindow();
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host =
@@ -174,7 +176,12 @@ TEST(DguiDockRuntimeNativeInteraction, SplitResizeFloorStopsLiveDragAtScaledMini
     for (const float userScale : {1.0F, 1.25F, 1.5F}) {
         SCOPED_TRACE(userScale);
         duct::dgui::test::ImGuiContextGuard guard(760.0F, 660.0F);
-        NativeDockFixture fixture(userScale);
+        NativeDockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize({.themeFramebufferScale = userScale,
+                                                      .drawScale = {.framebufferScale = 1.0F,
+                                                                    .userScale = userScale,
+                                                                    .fontRasterScale = userScale}});
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         ImGui::GetIO().ConfigInputTrickleEventQueue = false;
         Runtime frameRuntime;
         DockRuntime dockRuntime;
@@ -236,6 +243,8 @@ TEST(DguiDockRuntimeNativeInteraction, SplitResizeFloorStopsLiveDragAtScaledMini
 TEST(DguiDockRuntimeNativeInteraction, DetachedNativeDockNodeIsCapturedAsRawFloating) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 440.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     Runtime frameRuntime;
     DockRuntime dockRuntime;
@@ -275,6 +284,8 @@ TEST(DguiDockRuntimeNativeInteraction, DetachedNativeDockNodeIsCapturedAsRawFloa
 TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostSplit) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 440.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     Runtime frameRuntime;
     DockRuntime dockRuntime;
@@ -357,6 +368,8 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostSplit
 TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGroup) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 440.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     Runtime frameRuntime;
     DockRuntime dockRuntime;
@@ -471,6 +484,8 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabExtractionCanCreateSameHostTabGr
 TEST(DguiDockRuntimeNativeInteraction, NativeTabMergePreservesOuterTargetLeafIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 440.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     Runtime frameRuntime;
     DockRuntime dockRuntime;
@@ -539,6 +554,8 @@ TEST(DguiDockRuntimeNativeInteraction, NativeTabMergePreservesOuterTargetLeafIde
 TEST(DguiDockRuntimeNativeInteraction, ResizeAndRepeatedCaptureKeepAValidStableSnapshot) {
     duct::dgui::test::ImGuiContextGuard guard(720.0F, 520.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(31);
@@ -559,7 +576,7 @@ TEST(DguiDockRuntimeNativeInteraction, ResizeAndRepeatedCaptureKeepAValidStableS
     for (const auto size :
          std::array{Vec2{680.0F, 460.0F}, Vec2{240.0F, 120.0F}, Vec2{680.0F, 460.0F}}) {
         BeginNativeDockWindow(size.x + 40.0F, size.y + 40.0F);
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host =
@@ -592,6 +609,8 @@ TEST(DguiDockRuntimeNativeInteraction, ResizeAndRepeatedCaptureKeepAValidStableS
 TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryDoesNotMaterializeForSingleTabLeaf) {
     duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(50);
@@ -602,7 +621,7 @@ TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryDoesNotMaterializeForSing
     DockTabWellLeadingAccessoryResult accessory{};
     const auto drawFrame = [&] {
         BeginNativeDockWindow();
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host = dockRuntime.BeginHost(frame.Context(),
@@ -638,6 +657,8 @@ TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryDoesNotMaterializeForSing
 TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryReportsInteractionWithoutTopologyEvents) {
     duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     Runtime frameRuntime;
     DockRuntime dockRuntime;
@@ -656,7 +677,7 @@ TEST(DguiDockRuntimeNativeInteraction, LeadingAccessoryReportsInteractionWithout
     std::vector<DockTopologyEvent> events;
     const auto drawFrame = [&] {
         BeginNativeDockWindow();
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host = dockRuntime.BeginHost(frame.Context(),

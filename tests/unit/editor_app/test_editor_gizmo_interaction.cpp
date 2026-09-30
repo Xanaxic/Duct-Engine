@@ -1,8 +1,13 @@
+#include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "tests/shared/editor/scene_document_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/angle.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
@@ -16,11 +21,14 @@
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_tools/rotate_tool.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -113,6 +121,157 @@ class GizmoInteractionFixture : public ::testing::Test {
     scene::Transform beforeA_{};
     scene::Transform beforeB_{};
 };
+
+class GizmoDragFixture : public GizmoInteractionFixture {
+  protected:
+    void SetUp() override {
+        GizmoInteractionFixture::SetUp();
+        ASSERT_FALSE(HasFatalFailure());
+        guard_ =
+            std::make_unique<dgui::test::ImGuiContextGuard>(800.0F, 600.0F, 0.0F, nullptr, nullptr);
+        auto initialized = draw_.Initialize();
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        ASSERT_TRUE(coordinator_.RequestSelection({.target = idA_}).IsOk());
+        ASSERT_TRUE(tools_.Register(std::make_unique<RotateTool>()).IsOk());
+    }
+
+    auto DrawAt(float x, float y, bool down) -> Result<void> {
+        dgui::test::QueueMousePosition(x, y);
+        dgui::test::QueuePrimaryMouseButton(down);
+        dgui::test::ImGuiWindowScope window{"Tool viewport", 800.0F, 600.0F};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime_, draw_.ui));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        auto view = math::float4x4::Identity();
+        view.m[3][2] = -5.0F;
+        const auto projection = math::float4x4::Ortho(-2.0F, 2.0F, -1.5F, 1.5F, 0.1F, 10.0F);
+        ToolFrameDesc desc{.editContext = &editContext_,
+                           .viewportRect = &viewport_,
+                           .viewMatrix = &view.m[0][0],
+                           .projMatrix = &projection.m[0][0],
+                           .canvas = &canvas,
+                           .dguiContext = &frame.Context(),
+                           .activationAllowed = true,
+                           .gizmoSettings = coordinator_.GizmoToolSettings()};
+        auto tick = tools_.Tick(desc);
+        auto ended = frame.End();
+        DUCT_TRY(std::move(tick));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto drawData, std::move(ended));
+        return coordinator_.ObserveGizmo(tools_.LastGizmoObservation());
+    }
+
+    void Drag(float fromX, float fromY, float toX, float toY) {
+        ASSERT_TRUE(DrawAt(fromX, fromY, false).IsOk());
+        ASSERT_TRUE(DrawAt(fromX, fromY, false).IsOk());
+        ASSERT_TRUE(DrawAt(fromX, fromY, true).IsOk());
+        ASSERT_TRUE(tools_.LastGizmoObservation().usingGizmo);
+        ASSERT_TRUE(DrawAt(toX, toY, true).IsOk());
+        ASSERT_TRUE(DrawAt(toX, toY, false).IsOk());
+    }
+
+    std::unique_ptr<dgui::test::ImGuiContextGuard> guard_;
+    tests::ui_draw::Context draw_;
+    dgui::Runtime runtime_;
+    editor_widgets::ViewportRect viewport_{0.0F, 0.0F, 800.0F, 600.0F};
+};
+
+TEST_F(GizmoDragFixture, LocalDragProjectsOntoTheRotatedEntityAxis) {
+    World().TryGetComponent<scene::Transform>(entityA_)->rotation =
+        math::Quat::FromAxisAngle({0.0F, 0.0F, 1.0F}, math::DegreesToRadians(45.0F));
+    const std::array<ContextToolbarIntent, 2> intents{
+        SelectCoordinateSpaceIntent{CoordinateSpace::Local},
+        ToggleSceneContextOptionIntent{SceneContextOption::GridSnap}};
+    ASSERT_TRUE(DispatchContextToolbarIntents(intents, coordinator_).IsOk());
+    Drag(420.0F, 280.0F, 460.0F, 280.0F);
+    ASSERT_FALSE(HasFatalFailure());
+    // 200 px/m: 40 px is 0.2 m along world X. Its projection onto the 45° local X
+    // axis is (0.1, 0.1, 0) in world space.
+    const auto position = ReadTransform(SceneWorld(), entityA_).position;
+    EXPECT_NEAR(position.x, 0.1F, 0.0001F);
+    EXPECT_NEAR(position.y, 0.1F, 0.0001F);
+    EXPECT_NEAR(position.z, 0.0F, 0.0001F);
+}
+
+struct TranslationSnapCase {
+    std::size_t gridIndex;
+    bool snapping;
+    float expectedX;
+};
+
+class GizmoTranslationSnap : public GizmoDragFixture,
+                             public ::testing::WithParamInterface<TranslationSnapCase> {};
+
+TEST_P(GizmoTranslationSnap, DragUsesTheSelectedGridStep) {
+    const auto& test = GetParam();
+    std::vector<ContextToolbarIntent> intents{SetGridSizeIntent{test.gridIndex}};
+    if (!test.snapping) {
+        intents.emplace_back(ToggleSceneContextOptionIntent{SceneContextOption::GridSnap});
+    }
+    ASSERT_TRUE(DispatchContextToolbarIntents(intents, coordinator_).IsOk());
+    Drag(445.0F, 300.0F, 497.0F, 300.0F);
+    ASSERT_FALSE(HasFatalFailure());
+    // 52 px / 200 px/m = 0.26 m. Nearest 16 cm is 32 cm; nearest 8 cm is 24 cm.
+    const auto position = ReadTransform(SceneWorld(), entityA_).position;
+    EXPECT_NEAR(position.x, test.expectedX, 0.0001F);
+    EXPECT_NEAR(position.y, 0.0F, 0.0001F);
+    EXPECT_NEAR(position.z, 0.0F, 0.0001F);
+}
+
+INSTANTIATE_TEST_SUITE_P(ContextBar, GizmoTranslationSnap,
+                         ::testing::Values(TranslationSnapCase{1, true, 0.32F},
+                                           TranslationSnapCase{0, true, 0.24F},
+                                           TranslationSnapCase{1, false, 0.26F}));
+
+struct AngleSnapCase {
+    std::size_t angleIndex;
+    bool snapping;
+    float expectedDegrees;
+};
+
+class GizmoAngleSnap : public GizmoDragFixture,
+                       public ::testing::WithParamInterface<AngleSnapCase> {};
+
+TEST_P(GizmoAngleSnap, DragUsesTheSelectedAngleStep) {
+    const auto& test = GetParam();
+    std::vector<ContextToolbarIntent> intents{SetAngleStepIntent{test.angleIndex}};
+    if (!test.snapping) {
+        intents.emplace_back(ToggleSceneContextOptionIntent{SceneContextOption::AngleSnap});
+    }
+    ASSERT_TRUE(DispatchContextToolbarIntents(intents, coordinator_).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Rotate).IsOk());
+    Drag(448.0F, 300.0F, 499.0F, 260.0F);
+    ASSERT_FALSE(HasFatalFailure());
+    // atan(40/99) is 22.0007°; its unit vector differs from 22° by less than 0.00002.
+    // This turn rounds to 15° with a 15° step and 30° with a 30° step.
+    const auto rotatedX = ReadTransform(SceneWorld(), entityA_).rotation.RotateVector({1, 0, 0});
+    const float expected = math::DegreesToRadians(test.expectedDegrees);
+    EXPECT_NEAR(rotatedX.x, std::cos(expected), 0.0001F);
+    EXPECT_NEAR(rotatedX.y, std::sin(expected), 0.0001F);
+    EXPECT_NEAR(rotatedX.z, 0.0F, 0.0001F);
+}
+
+INSTANTIATE_TEST_SUITE_P(ContextBar, GizmoAngleSnap,
+                         ::testing::Values(AngleSnapCase{3, true, 15.0F},
+                                           AngleSnapCase{4, true, 30.0F},
+                                           AngleSnapCase{3, false, 22.0F}));
+
+class InvalidGizmoSnapStep : public GizmoInteractionFixture,
+                             public ::testing::WithParamInterface<GizmoSettings> {};
+
+TEST_P(InvalidGizmoSnapStep, TickRejectsInvalidStepsBeforeDrawing) {
+    auto result = tools_.Tick({.editContext = &editContext_, .gizmoSettings = GetParam()});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_FALSE(tools_.LastGizmoObservation().available);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    SnapSteps, InvalidGizmoSnapStep,
+    ::testing::Values(GizmoSettings{.translationStep = std::numeric_limits<float>::quiet_NaN()},
+                      GizmoSettings{.translationStep = std::numeric_limits<float>::infinity()},
+                      GizmoSettings{.translationStep = -0.1F},
+                      GizmoSettings{.angleStepDegrees = std::numeric_limits<float>::quiet_NaN()},
+                      GizmoSettings{.angleStepDegrees = std::numeric_limits<float>::infinity()},
+                      GizmoSettings{.angleStepDegrees = -15.0F}));
 
 TEST_F(GizmoInteractionFixture, TwentyPreviewsCommitOneUndoableCommand) {
     scene::Transform candidate = beforeA_;

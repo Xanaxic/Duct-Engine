@@ -1,12 +1,10 @@
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_virtual_list.h"
 #include "engine/ui/dgui/dgui_widgets.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <gtest/gtest.h>
 #include <imgui.h>
@@ -17,29 +15,6 @@
 #include <utility>
 
 namespace {
-
-class StubFontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        if (spec.family.empty() || spec.style.empty() || spec.sizePx <= 0.0F) {
-            return duct::Result<duct::ui_theme::FontBinding>::Err(
-                duct::ErrorCode::InvalidData, "StubFontResolver: invalid font spec",
-                duct::ErrorSubsystem::Editor);
-        }
-        if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().Fonts != nullptr &&
-            !ImGui::GetIO().Fonts->Fonts.empty() && ImGui::GetIO().Fonts->Fonts[0] != nullptr) {
-            return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
-                .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
-                .sizePx = spec.sizePx,
-            });
-        }
-        return duct::Result<duct::ui_theme::FontBinding>::Ok(duct::ui_theme::FontBinding{
-            .handle = duct::ui_theme::FontHandle{.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
 
 class ImGuiContextGuard {
   public:
@@ -69,74 +44,6 @@ class ImGuiContextGuard {
     ImGuiContext* context_ = nullptr;
 };
 
-[[nodiscard]] auto ApplyThemeStore(duct::ui_theme::RuntimeStore& store) -> duct::Result<void> {
-    StubFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-    if (source.IsErr()) {
-        return duct::Result<void>::Err(std::move(source).TakeError().Code(),
-                                       "ApplyThemeStore: source failed",
-                                       duct::ErrorSubsystem::Editor);
-    }
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-    if (tokens.IsErr()) {
-        return duct::Result<void>::Err(std::move(tokens).TakeError().Code(),
-                                       "ApplyThemeStore: token resolve failed",
-                                       duct::ErrorSubsystem::Editor);
-    }
-    return store.Apply(tokens.Unwrap());
-}
-
-[[nodiscard]] auto MakeIconRegistry() -> duct::ui_runtime::IconRegistry {
-    duct::ui_runtime::IconRegistry icons;
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t i = 0; i < atlases.size(); ++i) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    auto applied = icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest());
-    EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
-    return icons;
-}
-
-[[nodiscard]] auto MakeTexturePolicy() -> duct::ui_runtime::TexturePolicy {
-    duct::ui_runtime::TexturePolicy policy;
-    const duct::ui_runtime::TextureRoleAvailabilityDesc availability[]{
-        duct::ui_runtime::TextureRoleAvailabilityDesc{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        },
-    };
-    duct::ui_runtime::TexturePolicyDesc desc{};
-    desc.availability = availability;
-    desc.availabilityCount = 1;
-    auto initialized = policy.Initialize(desc);
-    EXPECT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-    return policy;
-}
-
-struct WidgetFixture {
-    duct::ui_theme::RuntimeStore theme{};
-    duct::ui_runtime::IconRegistry icons{};
-    duct::ui_runtime::TexturePolicy texturePolicy{};
-    duct::ui_runtime::UiDrawContext ui{};
-
-    WidgetFixture() : icons(MakeIconRegistry()), texturePolicy(MakeTexturePolicy()) {
-        auto applied = ApplyThemeStore(theme);
-        EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &theme,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-        };
-    }
-};
-
 void BeginWindow() {
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
@@ -149,7 +56,7 @@ void EndWindow() {
     ImGui::Render();
 }
 
-[[nodiscard]] auto BeginFrame(duct::dgui::Runtime& runtime, WidgetFixture& fixture)
+[[nodiscard]] auto BeginFrame(duct::dgui::Runtime& runtime, duct::tests::ui_draw::Context& fixture)
     -> duct::Result<duct::dgui::Frame> {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
 }
@@ -218,7 +125,9 @@ struct DuplicateButtonResults {
 
 TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     duct::dgui::Rect secondRect{};
@@ -277,7 +186,9 @@ TEST(DguiWidgets, DuplicateVisibleLabelsReactThroughTheirOwnIds) {
 
 TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     const auto drawFrame = [&](bool down) -> duct::Result<duct::dgui::ButtonResult> {
@@ -312,7 +223,9 @@ TEST(DguiWidgets, DoubleClickComesFromTheRealItemPath) {
 
 TEST(DguiWidgets, InvalidButtonVariantReturnsErrBeforeDrawing) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -348,7 +261,9 @@ TEST(DguiWidgets, IconButtonRequiresActiveDguiContext) {
 
 TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -371,7 +286,9 @@ TEST(DguiWidgets, InvalidIconRoleIsValidatedBeforeImGuiContext) {
 
 TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -390,7 +307,9 @@ TEST(DguiWidgets, MissingImGuiWindowReturnsErrAfterValidation) {
 
 TEST(DguiWidgets, DisabledButtonCannotClick) {
     ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     BeginWindow();
     auto frameResult = BeginFrame(runtime, fixture);

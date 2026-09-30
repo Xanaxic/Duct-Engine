@@ -1,9 +1,7 @@
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_dock_runtime.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 
 #include <gtest/gtest.h>
 
@@ -23,53 +21,8 @@ namespace {
 
 using namespace duct::dgui;
 
-class FontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok(
-            {.handle = {.slot = 1, .generation = 1}, .sizePx = spec.sizePx});
-    }
-};
-
-struct DockFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext draw;
-
-    DockFixture() {
-        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        FontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-
-        std::array<duct::ui_runtime::IconAtlasDesc,
-                   duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-            atlases{};
-        for (std::size_t index = 0; index < atlases.size(); ++index) {
-            const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-            atlases[index] = {
-                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-                .width = layout.width,
-                .height = layout.height,
-            };
-        }
-        EXPECT_TRUE(
-            icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy;
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        draw = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
+struct DockFixture : duct::tests::ui_draw::Context {
+    DockFixture() { ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable; }
 };
 
 constexpr auto Host(std::uint64_t value) -> DockHostId {
@@ -149,7 +102,7 @@ void SubmitHost(Runtime& frames, DockFixture& fixture, DockRuntime& docks,
                 Vec2 hostSize = {600.0F, 360.0F}, ImVec2 windowSize = {640.0F, 400.0F},
                 DockHostCapability capabilities = DockHostCapability::None) {
     BeginNativeWindow(windowSize);
-    auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto host = docks.BeginHost(frame.Context(), {.id = topology.host,
@@ -173,6 +126,8 @@ void SubmitHost(Runtime& frames, DockFixture& fixture, DockRuntime& docks,
 TEST(DguiScopedDockLayout, CapturesOnlyRequestedHostSubtreeAndPaneWindows) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -203,6 +158,8 @@ TEST(DguiScopedDockLayout, RestoresSemanticMappingAndEmptyCentralNodeAcrossNativ
     {
         duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -214,6 +171,8 @@ TEST(DguiScopedDockLayout, RestoresSemanticMappingAndEmptyCentralNodeAcrossNativ
 
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     auto restored = docks.RestoreLayout(Host(1), saved);
@@ -238,6 +197,8 @@ TEST(DguiScopedDockLayout, RestoredHostBindsCurrentCapabilitiesOnFirstBegin) {
     {
         duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -250,6 +211,8 @@ TEST(DguiScopedDockLayout, RestoredHostBindsCurrentCapabilitiesOnFirstBegin) {
 
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
@@ -263,6 +226,8 @@ TEST(DguiScopedDockLayout, RestoredHostRejectsCapabilitiesChangeAfterFirstBegin)
     {
         duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -275,6 +240,8 @@ TEST(DguiScopedDockLayout, RestoredHostRejectsCapabilitiesChangeAfterFirstBegin)
 
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
@@ -283,7 +250,7 @@ TEST(DguiScopedDockLayout, RestoredHostRejectsCapabilitiesChangeAfterFirstBegin)
                DockHostCapability::UserSplit);
 
     BeginNativeWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(frames, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto changed = docks.BeginHost(frame.Context(), {.id = Host(1),
@@ -304,6 +271,8 @@ TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent)
     {
         duct::dgui::test::ImGuiContextGuard guard(1200.0F, 800.0F);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -315,6 +284,8 @@ TEST(DguiScopedDockLayout, RestoredHostUsesCurrentExtentInsteadOfCapturedExtent)
 
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     ASSERT_TRUE(docks.RestoreLayout(Host(1), saved).IsOk());
@@ -339,6 +310,8 @@ TEST(DguiScopedDockLayout, RestoresMultipleScopedHostsWithoutOverwritingEarlierH
     {
         duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         SubmitHost(frames, fixture, docks, HostATopology(), "duct.test.host.a", Pane(101), Node(11),
@@ -355,6 +328,8 @@ TEST(DguiScopedDockLayout, RestoresMultipleScopedHostsWithoutOverwritingEarlierH
 
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     DockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frames;
     DockRuntime docks;
     ASSERT_TRUE(docks.RestoreLayout(Host(1), firstSaved).IsOk());
@@ -392,6 +367,8 @@ TEST(DguiScopedDockLayout, RestoredHostsRemainDockedAcrossScaleSizedContextCycle
         const Vec2 hostSize{600.0F * scale, 360.0F * scale};
         duct::dgui::test::ImGuiContextGuard guard(windowWidth, windowHeight);
         DockFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         Runtime frames;
         DockRuntime docks;
         if (hasSavedLayout) {

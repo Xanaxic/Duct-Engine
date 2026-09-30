@@ -1,13 +1,9 @@
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_frame.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 
 #include "tests/unit/dgui/dgui_test_frame.h"
 
@@ -18,54 +14,6 @@
 #include <utility>
 
 namespace {
-
-using duct::tests::ui_theme::FontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct ScrollbarFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
-
-    ScrollbarFixture() {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
-};
 
 [[nodiscard]] auto MakeDesc() -> duct::editor_widgets::ScrollbarDesc {
     return {
@@ -78,7 +26,8 @@ struct ScrollbarFixture {
     };
 }
 
-[[nodiscard]] auto DrawScrollbar(duct::dgui::Runtime& runtime, ScrollbarFixture& fixture,
+[[nodiscard]] auto DrawScrollbar(duct::dgui::Runtime& runtime,
+                                 duct::tests::ui_draw::Context& fixture,
                                  const duct::editor_widgets::ScrollbarDesc& desc)
     -> duct::Result<duct::editor_widgets::ScrollbarResult> {
     duct::dgui::test::ImGuiWindowScope window{"duct scrollbar", 220.0F, 160.0F};
@@ -130,7 +79,9 @@ TEST(DuctScrollbar, RejectsInvalidStaticContractsBeforeDrawing) {
 
 TEST(DuctScrollbar, FittingContentProducesNoVisibleScrollbar) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
-    ScrollbarFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto desc = MakeDesc();
     desc.contentHeight = desc.rect.Height();
@@ -145,7 +96,9 @@ TEST(DuctScrollbar, FittingContentProducesNoVisibleScrollbar) {
 
 TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
-    ScrollbarFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto workTray = MakeDesc();
 
@@ -165,7 +118,9 @@ TEST(DuctScrollbar, DrawsApprovedWorkTrayAndInspectorKinds) {
 
 TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
-    ScrollbarFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto hierarchy = MakeDesc();
     hierarchy.id = {.value = "test.hierarchy.scrollbar"};
@@ -179,7 +134,9 @@ TEST(DuctScrollbar, DrawsApprovedHierarchyKind) {
 
 TEST(DuctScrollbar, DrawsApprovedAssetBrowserKind) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
-    ScrollbarFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto assetBrowser = MakeDesc();
     assetBrowser.id = {.value = "test.asset_browser.scrollbar.thumb"};
@@ -193,7 +150,9 @@ TEST(DuctScrollbar, DrawsApprovedAssetBrowserKind) {
 
 TEST(DuctScrollbar, ActiveThumbDragReturnsClampedPhysicalOffset) {
     duct::dgui::test::ImGuiContextGuard guard(220.0F, 160.0F);
-    ScrollbarFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto desc = MakeDesc();
 

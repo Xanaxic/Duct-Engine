@@ -48,6 +48,13 @@ struct GizmoObservation {
     bool ended = false;
 };
 
+struct GizmoSettings {
+    editor_widgets::GizmoMode space = editor_widgets::GizmoMode::World;
+    // Zero disables snapping. Distances are in meters; angles are in degrees.
+    float translationStep = 0.0F;
+    float angleStepDegrees = 0.0F;
+};
+
 /// Per-frame descriptor passed to ITool::Tick.
 struct ToolFrameDesc {
     /// Editor mutable context (selection + scene world + command stack).
@@ -66,6 +73,7 @@ struct ToolFrameDesc {
     float deltaTimeSeconds = 0.0F;
     /// Duct activation ownership for this frame, decided by the editor viewport input arbiter.
     bool activationAllowed = false;
+    GizmoSettings gizmoSettings{};
     /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
     ViewportGizmoClaim* gizmoClaim = nullptr;
     /// Borrowed this-tick gizmo observation. ToolManager clears it before Tick.

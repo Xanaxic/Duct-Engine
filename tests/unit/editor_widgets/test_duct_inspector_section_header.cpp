@@ -1,10 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -16,55 +13,14 @@
 
 namespace {
 
-using duct::tests::ui_theme::FontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct InspectorHeaderFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
+struct InspectorHeaderFixture : duct::tests::ui_draw::Context {
     duct::ui_theme::FontBinding font;
 
-    InspectorHeaderFixture() {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    auto Initialize() -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize());
         const auto* current = theme.Current();
-        EXPECT_NE(current, nullptr);
         font = current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::PanelTitle)];
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -120,6 +76,8 @@ struct InspectorHeaderFixture {
 
 TEST(DuctInspectorSectionHeader, AcceptsFiniteZeroWidthGeometryWithoutDrawing) {
     InspectorHeaderFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.rect.max.x = desc.rect.min.x;
     duct::dgui::Canvas inactiveCanvas;
@@ -134,6 +92,8 @@ TEST(DuctInspectorSectionHeader, AcceptsFiniteZeroWidthGeometryWithoutDrawing) {
 
 TEST(DuctInspectorSectionHeader, RejectsReversedGeometryBeforeDrawing) {
     InspectorHeaderFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.rect.max.x = desc.rect.min.x - 1.0F;
     duct::dgui::Canvas inactiveCanvas;
@@ -147,6 +107,8 @@ TEST(DuctInspectorSectionHeader, RejectsReversedGeometryBeforeDrawing) {
 TEST(DuctInspectorSectionHeader, ReturnsToggleIntentWithoutOwningExpandedState) {
     duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
     InspectorHeaderFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     const auto desc = MakeDesc(fixture);
@@ -165,6 +127,8 @@ TEST(DuctInspectorSectionHeader, ReturnsToggleIntentWithoutOwningExpandedState) 
 TEST(DuctInspectorSectionHeader, TouchingInteractionClipDoesNotSubmitAnEmptyHitTarget) {
     duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
     InspectorHeaderFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto desc = MakeDesc(fixture);
     desc.interactionClip.min.y = desc.rect.max.y;

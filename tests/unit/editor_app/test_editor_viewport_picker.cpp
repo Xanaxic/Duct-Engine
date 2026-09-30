@@ -1,4 +1,5 @@
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
@@ -36,8 +37,12 @@
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
+#include "tests/shared/ui_draw_test_support.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
+
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -496,6 +501,50 @@ TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionContr
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_TRUE(session_.EditContext().selection.HasSelection());
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslationSnap) {
+    dgui::test::ImGuiContextGuard guard{640.0F, 480.0F, 0.0F, nullptr, nullptr};
+    tests::ui_draw::Context draw;
+    auto initialized = draw.Initialize();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    dgui::Runtime runtime;
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(
+        session_.SceneEdit().RequestSelection({.target = sceneWorld_.GetSceneId(entity)}).IsOk());
+    ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Move).IsOk());
+    session_.Viewport().Camera().horizontalFovRadians = math::DegreesToRadians(90.0F);
+    const std::array<ContextToolbarIntent, 2> intents{
+        SelectCoordinateSpaceIntent{CoordinateSpace::World}, SetGridSizeIntent{0}};
+    ASSERT_TRUE(DispatchContextToolbarIntents(intents, session_.SceneEdit()).IsOk());
+    const editor_widgets::ViewportRect viewport{0.0F, 0.0F, 640.0F, 480.0F};
+    const auto drawAt = [&](float x, bool down) -> Result<void> {
+        dgui::test::QueueMousePosition(x, 240.0F);
+        dgui::test::QueuePrimaryMouseButton(down);
+        dgui::test::ImGuiWindowScope window{"Scene viewport", 640.0F, 480.0F};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime, draw.ui));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        auto overlay = session_.DrawViewportOverlay(canvas, frame.Context(), viewport, 1.0F,
+                                                    1.0F / 60.0F, {.activationAllowed = true});
+        auto ended = frame.End();
+        DUCT_TRY(std::move(overlay));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto drawData, std::move(ended));
+        DUCT_TRY(session_.EndFrame());
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto serial, session_.BeginFrame(sceneWorld_));
+        return Result<void>::Ok();
+    };
+    ASSERT_TRUE(drawAt(345.0F, false).IsOk());
+    ASSERT_TRUE(drawAt(345.0F, false).IsOk());
+    ASSERT_TRUE(drawAt(345.0F, true).IsOk());
+    ASSERT_TRUE(session_.SceneEdit().HasActiveInteraction());
+    ASSERT_TRUE(drawAt(366.0F, true).IsOk());
+    ASSERT_TRUE(drawAt(366.0F, false).IsOk());
+    const auto* transform = world_.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    // 640 px, horizontal 90° FOV, depth 4 m: 21 / 80 = 0.2625 m; nearest 8 cm is 0.24 m.
+    EXPECT_NEAR(transform->position.x, 0.24F, 0.0001F);
+    EXPECT_NEAR(transform->position.y, 0.0F, 0.0001F);
+    EXPECT_NEAR(transform->position.z, 0.0F, 0.0001F);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, BlankClickClearsSelection) {

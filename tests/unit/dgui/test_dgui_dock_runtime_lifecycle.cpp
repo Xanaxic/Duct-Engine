@@ -31,6 +31,8 @@ TEST(DguiDockRuntimeLifecycle, PublicPaneResultUsesTypedGeometryAndViewportIdent
 TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(1);
@@ -38,7 +40,7 @@ TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
     const auto nodeId = NodeId(12);
 
     BeginNativeDockWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto host = dockRuntime.BeginHost(frame.Context(),
@@ -55,13 +57,15 @@ TEST(DguiDockRuntimeLifecycle, UnknownHostCapabilityFailsAtThePublicBoundary) {
 TEST(DguiDockRuntimeLifecycle, OverlappingHostsFailAndEndedHostAllowsTheNextHost) {
     duct::dgui::test::ImGuiContextGuard guard(720.0F, 420.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto firstHost = HostId(2);
     const auto secondHost = HostId(3);
 
     BeginNativeDockWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto first = dockRuntime.BeginHost(
@@ -91,6 +95,8 @@ TEST(DguiDockRuntimeLifecycle, OverlappingHostsFailAndEndedHostAllowsTheNextHost
 TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(4);
@@ -99,7 +105,7 @@ TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
     const auto topology = SinglePaneTopology(hostId, paneId, nodeId);
 
     BeginNativeDockWindow();
-    auto firstFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    auto firstFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
     ASSERT_TRUE(firstFrameResult.IsOk()) << firstFrameResult.GetError().Message();
     auto firstFrame = std::move(firstFrameResult).Unwrap();
     {
@@ -114,7 +120,7 @@ TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
     EndNativeDockWindow();
 
     BeginNativeDockWindow();
-    auto secondFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    auto secondFrameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
     ASSERT_TRUE(secondFrameResult.IsOk()) << secondFrameResult.GetError().Message();
     auto secondFrame = std::move(secondFrameResult).Unwrap();
     auto reused = dockRuntime.BeginHost(secondFrame.Context(), {.id = hostId,
@@ -130,6 +136,8 @@ TEST(DguiDockRuntimeLifecycle, ImplicitScopeRollbackLeavesRuntimeReusable) {
 TEST(DguiDockRuntimeLifecycle, TypedPaneFocusRequestFocusesTheSubmittedPane) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(5);
@@ -145,7 +153,7 @@ TEST(DguiDockRuntimeLifecycle, TypedPaneFocusRequestFocusesTheSubmittedPane) {
     };
 
     BeginNativeDockWindow();
-    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto host = dockRuntime.BeginHost(frame.Context(), {.id = hostId,

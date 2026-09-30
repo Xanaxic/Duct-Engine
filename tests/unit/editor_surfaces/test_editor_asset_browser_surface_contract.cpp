@@ -1,11 +1,8 @@
 #include "engine/ui/dgui/dgui_color.h"
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -22,8 +19,6 @@
 #include <vector>
 
 namespace {
-
-using duct::tests::ui_theme::FontResolver;
 
 constexpr std::array kFolders{
     duct::editor::asset_browser::FolderModel{
@@ -54,58 +49,17 @@ constexpr std::array kAssets{
     },
 };
 
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct AssetBrowserFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
+struct AssetBrowserFixture : duct::tests::ui_draw::Context {
     duct::editor::asset_browser::Fonts fonts;
-
-    explicit AssetBrowserFixture(float userScale = 1.0F) {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens =
-            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize({.themeUserScale = userScale}));
         const auto* current = theme.Current();
-        EXPECT_NE(current, nullptr);
         fonts = {
             .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Body)],
             .annotation =
                 current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Annotation)],
         };
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -271,6 +225,8 @@ TEST(EditorAssetBrowserSurfaceContract, StoresOwningTypedIntents) {
 TEST(EditorAssetBrowserSurfaceContract, DrawsThroughDguiWithoutOwningSessionState) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     auto drawn = DrawAssetBrowser(runtime, fixture);
@@ -294,6 +250,8 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
     for (const auto& [preview, icon] : kKinds) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
         AssetBrowserFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         dgui::Runtime runtime;
         const std::array assets{
             asset_browser::AssetModel{
@@ -320,6 +278,8 @@ TEST(EditorAssetBrowserSurfaceContract,
     for (const bool selected : {false, true}) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
         AssetBrowserFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         dgui::Runtime runtime;
         auto assets = kAssets;
         assets[0].sourcePath = "Content/Scenes/Imported/LongAssetNameWithExtension.gltf";
@@ -341,6 +301,8 @@ TEST(EditorAssetBrowserSurfaceContract, InfoOverlayDoesNotChangeContentScrollRan
     for (std::size_t index = 0; index < scrollLimits.size(); ++index) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
         AssetBrowserFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         dgui::Runtime runtime;
         const asset_browser::Model model{.folders = kFolders,
                                          .assets = kAssets,
@@ -363,6 +325,8 @@ TEST(EditorAssetBrowserSurfaceContract, InfoOverlayDoesNotChangeContentScrollRan
 TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIsVisible) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     const std::array assets{
         asset_browser::AssetModel{
@@ -391,7 +355,9 @@ TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIs
 
 TEST(EditorAssetBrowserSurfaceContract, SkipsTransientEmptyContentViewportAtHighScale) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
-    AssetBrowserFixture fixture(1.5F);
+    AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(1.5F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     auto drawn = DrawAssetBrowser(
@@ -405,6 +371,8 @@ TEST(EditorAssetBrowserSurfaceContract, SkipsTransientEmptyContentViewportAtHigh
 TEST(EditorAssetBrowserSurfaceInteraction, ReturnsStableFolderNavigationIntent) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture).IsOk());
@@ -426,6 +394,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, ReturnsStableFolderNavigationIntent) 
 TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSelectsFolderWithoutNavigating) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Capabilities capabilities{.createFolder = true};
     auto draw = [&] {
@@ -458,6 +428,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSelectsFolderWithoutNav
 TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuOmitsContentRootRenameAndDelete) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Capabilities capabilities{.trashAssets = true, .createFolder = true};
     auto draw = [&] {
@@ -490,6 +462,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuOmitsContentRootRena
 TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailability) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     const duct::dgui::Rect rect{.min = {.x = 10.0F, .y = 10.0F},
                                 .max = {.x = 1000.0F, .y = 400.0F}};
@@ -523,6 +497,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailab
 TEST(EditorAssetBrowserSurfaceInteraction, ThumbDragReturnsOwningTypedIntents) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     std::vector<std::string> folderIds;
@@ -600,6 +576,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, ThumbDragReturnsOwningTypedIntents) {
 TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerOpensCommandMenuPopupWithoutIntents) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
@@ -611,6 +589,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerOpensCommandMenuPopupWithou
 TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerToggleClosesOpenPopupWithoutReopening) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
@@ -637,6 +617,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerToggleClosesOpenPopupWithou
 TEST(EditorAssetBrowserSurfaceInteraction, AddMenuCommandCommitsTypedActionIntentOnce) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
@@ -677,6 +659,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddMenuCommandCommitsTypedActionInten
 TEST(EditorAssetBrowserSurfaceInteraction, AddMenuExposesTwoLiveCommandsAndImport) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(OpenAddCommandMenu(runtime, fixture));
@@ -712,6 +696,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddMenuExposesTwoLiveCommandsAndImpor
 TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::UiState filterOpen;
     const duct::dgui::Rect rect{.min = {.x = 10.0F, .y = 10.0F},
@@ -769,6 +755,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
 TEST(EditorAssetBrowserSurfaceContract, ContentHeaderOmitsGroupCaption) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture).IsOk());
     for (const auto* window : GImGui->Windows) {
@@ -781,6 +769,8 @@ TEST(EditorAssetBrowserSurfaceContract, ContentHeaderOmitsGroupCaption) {
 TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerClosesFilterMenuBeforeOpeningPopup) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::UiState filterOpen;
     filterOpen.openMenu = asset_browser::Menu::Filter;
@@ -818,6 +808,8 @@ namespace duct::editor::test {
 TEST(EditorAssetBrowserSurfaceInteraction, NativeDragDeliversOwnedAssetIdentityExactlyOnce) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto rows = kAssets;
     const AssetDragPayload expected{core::GenerateProjectIdV4(), 17, core::GenerateAssetIdV4()};
@@ -883,6 +875,8 @@ TEST(EditorAssetBrowserSurfaceInteraction,
     for (const auto viewMode : {asset_browser::ViewMode::Grid, asset_browser::ViewMode::List}) {
         dgui::test::ImGuiContextGuard guard(1024, 420);
         AssetBrowserFixture fixture;
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         dgui::Runtime runtime;
         asset_browser::Model model{
             .folders = kFolders, .currentFolderId = "content", .viewMode = viewMode};
@@ -933,6 +927,8 @@ TEST(EditorAssetBrowserSurfaceInteraction,
      AssetContextMenuSelectsSourceAndExposesRecoverableDelete) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     auto rows = kAssets;
     rows[0].stableId = "asset:context-mesh";
@@ -992,6 +988,8 @@ TEST(EditorAssetBrowserSurfaceInteraction,
 TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuSelectsAndExposesDisabledDelete) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "content"};
     asset_browser::Capabilities capabilities{.createFolder = true};
@@ -1043,6 +1041,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuSelectsAndExposesDis
 TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuEmitsDeleteWhenCapable) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "content"};
     asset_browser::Capabilities capabilities{.trashAssets = true, .createFolder = true};
@@ -1090,6 +1090,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, FolderContextMenuEmitsDeleteWhenCapab
 TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisable) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array folders{
         asset_browser::FolderModel{
@@ -1189,6 +1191,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, TrashViewRestoreIntentAndScanningDisa
 TEST(EditorAssetBrowserSurfaceInteraction, EmptyContentPaneOpensCurrentFolderMenu) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders, .currentFolderId = "meshes"};
     asset_browser::Capabilities capabilities{.importAssets = true, .createFolder = true};
@@ -1234,6 +1238,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, EmptyContentPaneOpensCurrentFolderMen
 TEST(EditorAssetBrowserSurfaceInteraction, BusinessShortcutsDoNotReadGlobalKeys) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Model model{
         .folders = kFolders, .currentFolderId = "content", .selectedFolderId = "meshes"};
@@ -1257,6 +1263,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, BusinessShortcutsDoNotReadGlobalKeys)
 TEST(EditorAssetBrowserSurfaceInteraction, RenameEscapeBelongsToTheActiveTextItem) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::Model model{.folders = kFolders,
                                .currentFolderId = "content",
@@ -1284,6 +1292,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, RenameEscapeBelongsToTheActiveTextIte
 TEST(EditorAssetBrowserSurfaceInteraction, AssetRenameEscapeBelongsToTheActiveTextItem) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array assets{
         asset_browser::AssetModel{
@@ -1324,6 +1334,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, AssetRenameEscapeBelongsToTheActiveTe
 TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSelectsNestedAssets) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array treeAssets{
         asset_browser::AssetModel{
@@ -1363,6 +1375,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSelectsNestedAssets) {
 TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentation) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array treeAssets{
         asset_browser::AssetModel{
@@ -1431,6 +1445,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentati
 TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array assets{
         asset_browser::AssetModel{

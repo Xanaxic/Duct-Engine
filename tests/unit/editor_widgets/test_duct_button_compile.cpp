@@ -1,4 +1,4 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_controls.h"
@@ -6,9 +6,6 @@
 #include "engine/ui/editor_widgets/duct_feedback.h"
 #include "engine/ui/editor_widgets/duct_window_chrome.h"
 
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -22,66 +19,7 @@
 
 namespace {
 
-using duct::tests::ui_theme::ValidatingFontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t i = 0; i < atlases.size(); ++i) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[i];
-        atlases[i] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + i),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-void ApplyStore(duct::ui_theme::RuntimeStore& store) {
-    ValidatingFontResolver fonts;
-    auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
-    auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-    ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-    auto applied = store.Apply(tokens.Unwrap());
-    EXPECT_TRUE(applied.IsOk()) << applied.GetError().Message();
-}
-
-struct WidgetFixture {
-    duct::ui_theme::RuntimeStore store{};
-    duct::ui_runtime::IconRegistry icons{};
-    duct::ui_runtime::TexturePolicy texturePolicy{};
-    duct::ui_runtime::UiDrawContext ui{};
-
-    WidgetFixture() {
-        ApplyStore(store);
-        auto appliedIcons = icons.ApplyAtlases(kGeneratedTestAtlases,
-                                               duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
-
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policyDesc{};
-        policyDesc.availability = &availability;
-        policyDesc.availabilityCount = 1;
-        auto initializedPolicy = texturePolicy.Initialize(policyDesc);
-        EXPECT_TRUE(initializedPolicy.IsOk()) << initializedPolicy.GetError().Message();
-
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &store,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-        };
-    }
-};
-
-[[nodiscard]] auto BeginFrame(duct::dgui::Runtime& runtime, WidgetFixture& fixture)
+[[nodiscard]] auto BeginFrame(duct::dgui::Runtime& runtime, duct::tests::ui_draw::Context& fixture)
     -> duct::Result<duct::dgui::Frame> {
     return duct::dgui::test::BeginFrame(runtime, fixture.ui);
 }
@@ -110,7 +48,7 @@ struct WidgetFixture {
 }
 
 [[nodiscard]] auto DrawWindowChromeInDguiWindow(duct::dgui::Runtime& runtime,
-                                                WidgetFixture& fixture)
+                                                duct::tests::ui_draw::Context& fixture)
     -> duct::editor_widgets::WindowChromeAction {
     duct::dgui::test::BeginNativeFrame();
     auto frameResult = BeginFrame(runtime, fixture);
@@ -165,7 +103,12 @@ struct WidgetFixture {
 [[nodiscard]] auto ClickWindowChromeButton(duct::editor_widgets::WindowChromeRect rect)
     -> duct::editor_widgets::WindowChromeAction {
     duct::dgui::test::ImGuiContextGuard guard;
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    EXPECT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
+    if (fixtureInitialized.IsErr()) {
+        return duct::editor_widgets::WindowChromeAction::None;
+    }
     duct::dgui::Runtime runtime;
     const float x = rect.x + rect.width * 0.5F;
     const float y = rect.y + rect.height * 0.5F;
@@ -338,7 +281,9 @@ TEST(DuctButton, AssetTreatmentsAreExplicitAndLimitedToAssetToolbar) {
 TEST(DuctButton, DialogKindDrawsWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard;
     duct::dgui::test::ImGuiWindowScope window{"editor widget button", 240.0F, 120.0F};
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -359,7 +304,9 @@ TEST(DuctButton, DialogKindDrawsWithoutOwningProductState) {
 TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     duct::dgui::test::ImGuiContextGuard guard;
     duct::dgui::test::ImGuiWindowScope window{"invalid asset button", 240.0F, 120.0F};
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = BeginFrame(runtime, fixture);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -390,7 +337,9 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
 namespace {
 TEST(DuctButton, AssetTextActionCentersItsLabelWithinTheHitRectangle) {
     duct::dgui::test::ImGuiContextGuard guard(400, 240);
-    WidgetFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     duct::dgui::test::ImGuiWindowScope window("asset-action", 400, 240);
     auto started = duct::dgui::test::BeginFrame(runtime, fixture.ui);

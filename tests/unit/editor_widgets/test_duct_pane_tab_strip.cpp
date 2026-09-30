@@ -1,10 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_pane_tab_strip.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -16,55 +13,8 @@
 
 namespace {
 
-using duct::tests::ui_theme::FontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct PaneTabStripFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
-
-    PaneTabStripFixture() {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
-};
-
-[[nodiscard]] auto DrawPaneTabStrip(duct::dgui::Runtime& runtime, PaneTabStripFixture& fixture,
+[[nodiscard]] auto DrawPaneTabStrip(duct::dgui::Runtime& runtime,
+                                    duct::tests::ui_draw::Context& fixture,
                                     const duct::editor_widgets::PaneTabStripDesc& desc)
     -> duct::Result<duct::editor_widgets::PaneTabStripResult> {
     duct::dgui::test::ImGuiWindowScope window{"pane tab strip", 420.0F, 220.0F};
@@ -119,7 +69,9 @@ constexpr auto MakeItems() {
 
 TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
 
@@ -151,7 +103,9 @@ TEST(DuctPaneTabStrip, OwnsCompactGeometryAndVisibleSpacing) {
 
 TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     duct::editor_widgets::PaneTabStripDesc desc{
@@ -191,7 +145,9 @@ TEST(DuctPaneTabStrip, ReportsTheHeldItemBySourceIndex) {
 
 TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     const duct::editor_widgets::PaneTabStripDesc baseDesc{
@@ -252,7 +208,9 @@ TEST(DuctPaneTabStrip, ReportsPointerGestureAndExactSameStripInsertion) {
 
 TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     const duct::editor_widgets::PaneTabStripDesc baseDesc{
@@ -303,7 +261,9 @@ TEST(DuctPaneTabStrip, HidesInsertionLineWhenTheSourceSlotDoesNotChange) {
 
 TEST(DuctPaneTabStrip, MeasuresForeignInsertionButOnlyPaintsThePreparedDestination) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     const duct::editor_widgets::PaneTabStripDesc baseDesc{
@@ -354,7 +314,9 @@ TEST(DuctPaneTabStrip, MeasuresForeignInsertionButOnlyPaintsThePreparedDestinati
 
 TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const std::array destTabs{
         duct::editor_widgets::PaneTabDesc{
@@ -430,7 +392,9 @@ TEST(DuctPaneTabStrip, OccupiesIncomingSlotAndShiftsDestinationTabs) {
 
 TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     const duct::dgui::Rect available{
@@ -475,7 +439,9 @@ TEST(DuctPaneTabStrip, LeavesDestinationTabsUnmovedWhenPointerIsOnTheStrip) {
 
 TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto items = MakeItems();
     items[0].selected = false;
@@ -502,7 +468,9 @@ TEST(DuctPaneTabStrip, RejectsAmbiguousSelectionAndControlIdentity) {
 
 TEST(DuctPaneTabStrip, OmitsGroupDragHandleForASingleTab) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const std::array items{
         duct::editor_widgets::PaneTabDesc{
@@ -525,7 +493,9 @@ TEST(DuctPaneTabStrip, OmitsGroupDragHandleForASingleTab) {
 
 TEST(DuctPaneTabStrip, ReportsGroupDragHandlePress) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     duct::editor_widgets::PaneTabStripDesc desc{
@@ -551,7 +521,9 @@ TEST(DuctPaneTabStrip, ReportsGroupDragHandlePress) {
 
 TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
     duct::dgui::test::ImGuiContextGuard guard(420.0F, 220.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     auto result = DrawPaneTabStrip(
@@ -576,7 +548,9 @@ TEST(DuctPaneTabStrip, GroupDragGhostLaysOutIconOnlyTabsInARow) {
 
 TEST(DuctPaneTabStrip, TabGhostDrawsInItsOwnWindowOutsideTheSourceBounds) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
-    PaneTabStripFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto items = MakeItems();
     const duct::editor_widgets::PaneTabStripDesc desc{

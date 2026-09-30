@@ -1,5 +1,7 @@
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+
 #include "engine/core/error/error_code.h"
 
 #include <cmath>
@@ -66,7 +68,9 @@ auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<v
 }
 
 auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationState& toolStation,
-                          const SceneControlsUiState& uiState) -> Result<SceneControlsProjection> {
+                          const SceneControlsUiState& uiState,
+                          const SceneToolSettings& toolSettings)
+    -> Result<SceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
         return Result<SceneControlsProjection>::Err(
             ErrorCode::InvalidData, "Scene controls require a live product frame and tool",
@@ -93,13 +97,18 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
     };
     projection.contextToolbar = {
         .selectedTool = tool,
+        .coordinateSpace = toolSettings.space,
+        .gridSizeIndex = toolSettings.gridSizeIndex,
+        .angleStepIndex = toolSettings.angleStepIndex,
         .objectModeActive = true,
+        .gridSnap = toolSettings.gridSnap,
+        .angleSnap = toolSettings.angleSnap,
         .objectModeEnabled = false,
-        .coordinateSpaceEnabled = false,
+        .coordinateSpaceEnabled = true,
         .pivotModeEnabled = false,
-        .gridSizeEnabled = false,
-        .angleStepEnabled = false,
-        .optionEnabled = {false, false, false, false, false},
+        .gridSizeEnabled = true,
+        .angleStepEnabled = true,
+        .optionEnabled = {true, true, false, false, false},
     };
     return Result<SceneControlsProjection>::Ok(std::move(projection));
 }

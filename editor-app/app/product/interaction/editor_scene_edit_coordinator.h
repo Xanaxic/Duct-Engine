@@ -6,6 +6,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
+#include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include <cstdint>
@@ -22,7 +23,16 @@ class ReflectionContext;
 namespace duct::editor {
 
 struct GizmoObservation;
+struct GizmoSettings;
 class ToolManager;
+
+struct SceneToolSettings {
+    CoordinateSpace space = CoordinateSpace::World;
+    bool gridSnap = true;
+    bool angleSnap = true;
+    std::size_t gridSizeIndex = 1;
+    std::size_t angleStepIndex = 3;
+};
 
 struct GizmoOwnerFacts {
     bool imageFocused = true;
@@ -50,6 +60,11 @@ class SceneEditCoordinator final {
 
     void SetToolManager(ToolManager* tools) noexcept;
     void SetActiveDocument(editor_framework::IDocument* document) noexcept;
+    [[nodiscard]] auto ToolSettings() const noexcept -> const SceneToolSettings& {
+        return toolSettings_;
+    }
+    [[nodiscard]] auto SetToolSettings(const SceneToolSettings& settings) -> Result<void>;
+    [[nodiscard]] auto GizmoToolSettings() const noexcept -> GizmoSettings;
 
     [[nodiscard]] auto DocumentGeneration() const noexcept -> std::uint64_t;
     [[nodiscard]] auto SelectionGeneration() const noexcept -> std::uint64_t;
@@ -82,6 +97,7 @@ class SceneEditCoordinator final {
     SelectionController* selection_ = nullptr;
     ToolManager* tools_ = nullptr;
     editor_framework::IDocument* activeDocument_ = nullptr;
+    SceneToolSettings toolSettings_{};
     GizmoOwnerFacts lastOwnerFacts_{};
     bool ownerFactsObserved_ = false;
     std::uint64_t documentGeneration_ = 1;

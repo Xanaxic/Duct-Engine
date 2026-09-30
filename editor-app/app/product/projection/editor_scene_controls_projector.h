@@ -8,6 +8,8 @@
 
 namespace duct::editor {
 
+struct SceneToolSettings;
+
 struct SceneContextDeckViewState {
     std::array<bool, kSceneContextDeckSectionCount> sections{true, true, true, true};
     float scrollOffset = 0.0F;
@@ -23,9 +25,9 @@ struct SceneControlsProjection {
     SceneContextToolbarModel contextToolbar{};
 };
 
-[[nodiscard]] auto ProjectSceneControls(ProductFrameView frame,
-                                        const workspace::ToolStationState& toolStation,
-                                        const SceneControlsUiState& uiState)
+[[nodiscard]] auto
+ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationState& toolStation,
+                     const SceneControlsUiState& uiState, const SceneToolSettings& toolSettings)
     -> Result<SceneControlsProjection>;
 [[nodiscard]] auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<void>;
 [[nodiscard]] auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool>;

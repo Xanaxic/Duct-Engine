@@ -43,7 +43,7 @@ struct MaterializedHosts {
     const auto utilities = SinglePaneTopology(utilitiesHost, utilityPane, utilityLeaf);
 
     BeginNativeDockWindow();
-    DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(frameRuntime, fixture.draw));
+    DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(frameRuntime, fixture.ui));
     DUCT_TRY_ASSIGN(
         auto documentHost,
         dockRuntime.BeginHost(frame.Context(),
@@ -100,6 +100,8 @@ struct MaterializedHosts {
 TEST(DguiDockRuntimeHostIsolation, TypedHostsUseDistinctStrictCompatibilityClasses) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     MaterializedHosts materialized;
@@ -130,6 +132,8 @@ TEST(DguiDockRuntimeHostIsolation, TypedHostsUseDistinctStrictCompatibilityClass
 TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsTypedCrossHostPayload) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     MaterializedHosts materialized;
@@ -174,6 +178,8 @@ TEST(DguiDockRuntimeHostIsolation, NativeDragRejectsTypedCrossHostPayload) {
 TEST(DguiDockRuntimeHostIsolation, CapabilitiesSeparateSplitExtractionAndUtilityReorderPolicy) {
     duct::dgui::test::ImGuiContextGuard guard(800.0F, 600.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     MaterializedHosts materialized;

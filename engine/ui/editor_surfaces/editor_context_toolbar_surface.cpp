@@ -42,21 +42,14 @@ struct Availability {
 
 constexpr float kFontBody = 11.0F;
 constexpr float kFontAnnotation = 10.0F;
-constexpr std::array<editor_widgets::SelectOptionDesc, 4> kGridSizeOptions{{
-    {.id = {.value = "8-centimeters"}, .label = "8 cm"},
-    {.id = {.value = "16-centimeters"}, .label = "16 cm"},
-    {.id = {.value = "32-centimeters"}, .label = "32 cm"},
-    {.id = {.value = "64-centimeters"}, .label = "64 cm"},
-}};
-constexpr std::array<editor_widgets::SelectOptionDesc, 7> kAngleStepOptions{{
-    {.id = {.value = "1-degree"}, .label = "1°"},
-    {.id = {.value = "5-degrees"}, .label = "5°"},
-    {.id = {.value = "10-degrees"}, .label = "10°"},
-    {.id = {.value = "15-degrees"}, .label = "15°"},
-    {.id = {.value = "30-degrees"}, .label = "30°"},
-    {.id = {.value = "45-degrees"}, .label = "45°"},
-    {.id = {.value = "90-degrees"}, .label = "90°"},
-}};
+template <std::size_t N>
+[[nodiscard]] auto SelectOptions(const std::array<SceneSnapStepOption, N>& steps)
+    -> std::array<editor_widgets::SelectOptionDesc, N> {
+    std::array<editor_widgets::SelectOptionDesc, N> options{};
+    std::ranges::transform(steps, options.begin(), &SceneSnapStepOption::choice);
+    return options;
+}
+
 constexpr std::array<Availability, 7> kAvailability{
     Availability{false, false, false, false, false, false, true},
     Availability{true, true, true, false, true, true, true},
@@ -182,8 +175,8 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     if (valid.IsErr() ||
         static_cast<std::uint8_t>(desc.model.selectedTool) >
             static_cast<std::uint8_t>(SceneTool::Create) ||
-        desc.model.gridSizeIndex >= kGridSizeOptions.size() ||
-        desc.model.angleStepIndex >= kAngleStepOptions.size()) {
+        desc.model.gridSizeIndex >= kSceneGridSizeOptions.size() ||
+        desc.model.angleStepIndex >= kSceneAngleStepOptions.size()) {
         if (valid.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(valid).TakeError());
         }
@@ -369,6 +362,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     };
 
     if (availability.grid) {
+        const auto options = SelectOptions(kSceneGridSizeOptions);
         DUCT_TRY(flushDivider());
         auto grid = drawToggleIcon("editor.context.scene.grid.snap",
                                    ui_theme::EditorIconRole::EditorGridSnap, model.gridSnap,
@@ -382,8 +376,8 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.grid.size"},
              .rect = ToDguiRect(gridValue),
-             .options = kGridSizeOptions,
-             .selectedOption = kGridSizeOptions[model.gridSizeIndex].id,
+             .options = options,
+             .selectedOption = options[model.gridSizeIndex].id,
              .fontRole = ui_theme::FontRole::Body,
              .disabled = !desc.interactionEnabled || !model.gridSizeEnabled});
         if (gridSelection.IsErr()) {
@@ -391,21 +385,22 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         }
         if (gridSelection.Unwrap().committedOption.has_value()) {
             const auto selected =
-                std::ranges::find(kGridSizeOptions, gridSelection.Unwrap().committedOption->value,
+                std::ranges::find(options, gridSelection.Unwrap().committedOption->value,
                                   [](const auto& option) { return option.id.value; });
-            if (selected == kGridSizeOptions.end()) {
+            if (selected == options.end()) {
                 return Result<ContextToolbarResult>::Err(
                     ErrorCode::InvalidState,
                     "Scene grid size Select committed an unknown option identity",
                     ErrorSubsystem::Editor);
             }
             result.intents.emplace_back(SetGridSizeIntent{
-                static_cast<std::size_t>(std::distance(kGridSizeOptions.begin(), selected))});
+                static_cast<std::size_t>(std::distance(options.begin(), selected))});
         }
         x += scaled(66.0F);
     }
 
     if (availability.angle) {
+        const auto options = SelectOptions(kSceneAngleStepOptions);
         DUCT_TRY(flushDivider());
         auto angle = drawToggleIcon("editor.context.scene.angle.snap",
                                     ui_theme::EditorIconRole::EditorAngleSnap, model.angleSnap,
@@ -419,8 +414,8 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.angle.step"},
              .rect = ToDguiRect(angleValue),
-             .options = kAngleStepOptions,
-             .selectedOption = kAngleStepOptions[model.angleStepIndex].id,
+             .options = options,
+             .selectedOption = options[model.angleStepIndex].id,
              .fontRole = ui_theme::FontRole::Body,
              .disabled = !desc.interactionEnabled || !model.angleStepEnabled});
         if (angleSelection.IsErr()) {
@@ -428,16 +423,16 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         }
         if (angleSelection.Unwrap().committedOption.has_value()) {
             const auto selected =
-                std::ranges::find(kAngleStepOptions, angleSelection.Unwrap().committedOption->value,
+                std::ranges::find(options, angleSelection.Unwrap().committedOption->value,
                                   [](const auto& option) { return option.id.value; });
-            if (selected == kAngleStepOptions.end()) {
+            if (selected == options.end()) {
                 return Result<ContextToolbarResult>::Err(
                     ErrorCode::InvalidState,
                     "Scene angle step Select committed an unknown option identity",
                     ErrorSubsystem::Editor);
             }
             result.intents.emplace_back(SetAngleStepIntent{
-                static_cast<std::size_t>(std::distance(kAngleStepOptions.begin(), selected))});
+                static_cast<std::size_t>(std::distance(options.begin(), selected))});
         }
         x += scaled(52.0F);
     }

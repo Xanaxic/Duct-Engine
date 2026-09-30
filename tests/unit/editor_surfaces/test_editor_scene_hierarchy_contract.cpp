@@ -1,10 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
@@ -17,8 +14,6 @@
 #include <vector>
 
 namespace {
-
-using duct::tests::ui_theme::FontResolver;
 
 constexpr std::array kSceneRows{
     duct::editor::hierarchy::RowModel{
@@ -52,58 +47,17 @@ constexpr std::array kSceneRows{
     },
 };
 
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct HierarchyFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
+struct HierarchyFixture : duct::tests::ui_draw::Context {
     duct::editor::hierarchy::Fonts fonts;
-
-    explicit HierarchyFixture(float userScale = 1.0F) {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens =
-            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize({.themeUserScale = userScale}));
         const auto* current = theme.Current();
-        EXPECT_NE(current, nullptr);
         fonts = {
             .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Body)],
             .annotation =
                 current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Annotation)],
         };
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -234,7 +188,9 @@ TEST(EditorSceneHierarchyContract, StoresOwningTypedIntents) {
 
 TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
-    HierarchyFixture fixture(1.5F);
+    HierarchyFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(1.5F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     auto drawn =
@@ -248,6 +204,8 @@ TEST(EditorSceneHierarchyContract, SkipsTransientEmptyRowsViewportAtHighScale) {
 TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState) {
     dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
     HierarchyFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
 
     ASSERT_TRUE(DrawHierarchy(runtime, fixture).IsOk());

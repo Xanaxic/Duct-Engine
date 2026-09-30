@@ -63,6 +63,8 @@ TEST(DguiDockRuntimeTopology, ExtractsDockUndockFloatingCollapseAndEmptyEvents) 
 TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
     duct::dgui::test::ImGuiContextGuard guard(480.0F, 320.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(12);
@@ -79,7 +81,7 @@ TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
     std::array<bool, 2> visible{};
     for (int frameIndex = 0; frameIndex < 2; ++frameIndex) {
         BeginNativeDockWindow();
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host = dockRuntime.BeginHost(frame.Context(), {.id = hostId,
@@ -112,6 +114,8 @@ TEST(DguiDockRuntimeTopology, RequestedActiveTabSurvivesNativeSubmissionOrder) {
 TEST(DguiDockRuntimeTopology, FiniteTinyPaneGeometryIsNeverADataError) {
     duct::dgui::test::ImGuiContextGuard guard(80.0F, 80.0F);
     NativeDockFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     Runtime frameRuntime;
     DockRuntime dockRuntime;
     const auto hostId = HostId(13);
@@ -122,7 +126,7 @@ TEST(DguiDockRuntimeTopology, FiniteTinyPaneGeometryIsNeverADataError) {
     DockPanePresentationState presentation = DockPanePresentationState::Hidden;
     for (int frameIndex = 0; frameIndex < 2; ++frameIndex) {
         BeginNativeDockWindow(32.0F, 32.0F);
-        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.draw);
+        auto frameResult = duct::dgui::test::BeginFrame(frameRuntime, fixture.ui);
         ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
         auto frame = std::move(frameResult).Unwrap();
         auto host = dockRuntime.BeginHost(frame.Context(), {.id = hostId,

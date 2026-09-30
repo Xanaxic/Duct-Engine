@@ -1,11 +1,8 @@
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
@@ -16,56 +13,6 @@
 #include <type_traits>
 
 namespace {
-
-class FontResolver final : public duct::ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const duct::ui_theme::FontSpec& spec)
-        -> duct::Result<duct::ui_theme::FontBinding> override {
-        return duct::Result<duct::ui_theme::FontBinding>::Ok({
-            .handle = {.slot = 1, .generation = 1},
-            .sizePx = spec.sizePx,
-        });
-    }
-};
-
-struct DrawFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext draw{};
-
-    DrawFixture() {
-        FontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-
-        std::array<duct::ui_runtime::IconAtlasDesc,
-                   duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-            atlases{};
-        for (std::size_t index = 0; index < atlases.size(); ++index) {
-            const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-            atlases[index] = duct::ui_runtime::IconAtlasDesc{
-                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-                .width = layout.width,
-                .height = layout.height,
-            };
-        }
-        EXPECT_TRUE(
-            icons.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        draw = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
-    }
-};
 
 class DummyViewportBackendGuard {
   public:
@@ -114,7 +61,9 @@ static_assert(!std::is_copy_constructible_v<duct::dgui::AuxiliaryHostWindowScope
 TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     DummyViewportBackendGuard platformGuard;
-    DrawFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     ImGuiID previewViewportId = 0;
     const std::array pointerPositions{100.0F, 1300.0F, 200.0F};
@@ -134,7 +83,7 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
             const auto* source = ImGui::GetCurrentWindow();
             const auto* focusedWindow = GImGui->NavWindow;
             const ImGuiID activeId = GImGui->ActiveId;
-            auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+            auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
             ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
             auto frame = std::move(frameResult).Unwrap();
             const duct::dgui::Rect rect{{pointerX, 80.0F}, {pointerX + 60.0F, 100.0F}};
@@ -175,10 +124,12 @@ TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
 
 TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
     duct::dgui::test::ImGuiContextGuard guard;
-    DrawFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     ImGui::NewFrame();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     const auto* source = ImGui::GetCurrentWindow();
@@ -194,11 +145,13 @@ TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
 TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSize) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
     DummyViewportBackendGuard platformGuard;
-    DrawFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     ImGui::NewFrame();
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto scopeResult = duct::dgui::AuxiliaryHostWindowScope::Begin(
@@ -238,12 +191,14 @@ TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSiz
 TEST(DguiAuxiliaryHostWindow, ExplicitPlacementIsAppliedOnceAndAcknowledgedByThePlatform) {
     duct::dgui::test::ImGuiContextGuard guard(1280, 720);
     DummyViewportBackendGuard platformGuard;
-    DrawFixture fixture;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const duct::dgui::Rect requested{{1500, 100}, {1904, 574}};
     for (int frameIndex = 0; frameIndex < 4; ++frameIndex) {
         ImGui::NewFrame();
-        auto begun = duct::dgui::test::BeginFrame(runtime, fixture.draw);
+        auto begun = duct::dgui::test::BeginFrame(runtime, fixture.ui);
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto frame = std::move(begun).Unwrap();
         auto host = duct::dgui::AuxiliaryHostWindowScope::Begin(

@@ -2,7 +2,7 @@
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -24,11 +24,8 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
 #include "engine/ui/ui_runtime/ui_draw_context.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
@@ -47,8 +44,6 @@
 
 namespace duct::editor {
 namespace {
-
-using duct::tests::ui_theme::FontResolver;
 
 class FailRevertCommand final : public editor_framework::ICommand {
   public:
@@ -139,54 +134,17 @@ class FailRevertCommand final : public editor_framework::ICommand {
     return count;
 }
 
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<ui_runtime::IconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = ui_runtime::IconAtlasDesc{
-            .texture = ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct InspectorDrawSupport {
-    ui_theme::RuntimeStore theme;
-    ui_runtime::IconRegistry icons;
-    ui_runtime::TexturePolicy texturePolicy;
-    ui_runtime::UiDrawContext ui;
+struct InspectorDrawSupport : duct::tests::ui_draw::Context {
     inspector::Fonts fonts;
 
-    InspectorDrawSupport() {
-        FontResolver resolver;
-        auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(
-            icons.ApplyAtlases(kGeneratedTestAtlases, ui_runtime::GeneratedEditorIconManifest())
-                .IsOk());
-        const ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    auto Initialize() -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize());
         const auto* current = theme.Current();
-        EXPECT_NE(current, nullptr);
         fonts = {
             .body = current->fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)],
             .panelTitle = current->fonts[static_cast<std::size_t>(ui_theme::FontRole::PanelTitle)],
         };
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -772,6 +730,8 @@ TEST_F(InspectorInteractionFixture, Float3SurfaceReleaseRoutesSingleCommit) {
 
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorDrawSupport support;
+    auto supportInitialized = support.Initialize();
+    ASSERT_TRUE(supportInitialized.IsOk()) << supportInitialized.GetError().Message();
     dgui::Runtime runtime;
     dgui::InputState input{};
     input.primaryPointerReleased = true;

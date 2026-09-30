@@ -61,10 +61,12 @@ inline void AddLogicalTestFont(float sizePixels = 0.0F, const char* fontPath = n
 class ImGuiContextGuard {
   public:
     explicit ImGuiContextGuard(float displayWidth = 360.0F, float displayHeight = 240.0F,
-                               float fontSizePixels = 0.0F, const char* fontPath = nullptr) {
+                               float fontSizePixels = 0.0F, const char* fontPath = nullptr,
+                               const char* settingsFile = "imgui.ini") {
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
+        ImGui::GetIO().IniFilename = settingsFile;
         AddLogicalTestFont(fontSizePixels, fontPath);
         unsigned char* pixels = nullptr;
         int fontWidth = 0;

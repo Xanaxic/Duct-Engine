@@ -12,6 +12,8 @@
 #include "engine/ui/editor_widgets/editor_gizmo.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 
+#include <cmath>
+
 namespace duct::editor {
 
 namespace {
@@ -34,6 +36,13 @@ GizmoToolBase::GizmoToolBase(editor_widgets::GizmoOperation operation) : operati
 void GizmoToolBase::OnDeactivate() noexcept {}
 
 auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
+    if (!std::isfinite(desc.gizmoSettings.translationStep) ||
+        !std::isfinite(desc.gizmoSettings.angleStepDegrees) ||
+        desc.gizmoSettings.translationStep < 0.0F || desc.gizmoSettings.angleStepDegrees < 0.0F) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Gizmo snap steps must be finite and non-negative",
+                                 ErrorSubsystem::Editor);
+    }
     if (desc.editContext == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "GizmoToolBase::Tick: editContext is null",
                                  duct::ErrorSubsystem::Editor);
@@ -114,7 +123,21 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
     drawDesc.projection = projMat;
     drawDesc.objectMatrix = worldMatrix;
     drawDesc.operation = operation_;
-    drawDesc.mode = editor_widgets::GizmoMode::World;
+    drawDesc.mode = desc.gizmoSettings.space;
+    float snapStep = 0.0F;
+    switch (operation_) {
+    case editor_widgets::GizmoOperation::Translate:
+        snapStep = desc.gizmoSettings.translationStep;
+        break;
+    case editor_widgets::GizmoOperation::Rotate:
+        snapStep = desc.gizmoSettings.angleStepDegrees;
+        break;
+    case editor_widgets::GizmoOperation::Scale:
+    default:
+        break;
+    }
+    drawDesc.snapEnabled = snapStep > 0.0F;
+    drawDesc.snapValue = {snapStep, snapStep, snapStep};
     drawDesc.viewportRect = *desc.viewportRect;
     drawDesc.canvas = desc.canvas;
     drawDesc.dguiContext = desc.dguiContext;

@@ -1,10 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
@@ -17,60 +14,17 @@
 
 namespace {
 
-using duct::tests::ui_theme::FontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct InspectorFixture {
-    duct::ui_theme::RuntimeStore theme;
-    duct::ui_runtime::IconRegistry icons;
-    duct::ui_runtime::TexturePolicy texturePolicy;
-    duct::ui_runtime::UiDrawContext ui;
+struct InspectorFixture : duct::tests::ui_draw::Context {
     duct::editor::inspector::Fonts fonts;
-
-    explicit InspectorFixture(float userScale = 1.0F) {
-        FontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens =
-            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, userScale, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-        EXPECT_TRUE(icons
-                        .ApplyAtlases(kGeneratedTestAtlases,
-                                      duct::ui_runtime::GeneratedEditorIconManifest())
-                        .IsOk());
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        ui = {.theme = &theme, .icons = &icons, .texturePolicy = &texturePolicy};
+    auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize({.themeUserScale = userScale}));
         const auto* current = theme.Current();
-        EXPECT_NE(current, nullptr);
         fonts = {
             .body = current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Body)],
             .panelTitle =
                 current->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::PanelTitle)],
         };
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -216,6 +170,8 @@ TEST(EditorInspectorContract, AcceptsTypedEditableReadOnlyAndUnsupportedRows) {
 TEST(EditorInspectorContract, DrawsEditableFloat3WithinItsPropertyRow) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::Float3RowModel{
@@ -262,6 +218,8 @@ TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
 TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::FloatRowModel{
@@ -299,6 +257,8 @@ TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
 TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::FloatRowModel{
@@ -332,6 +292,8 @@ TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
 TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::Float3RowModel{
@@ -378,6 +340,8 @@ TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
 TEST(EditorInspectorContract, ContinuousReleaseWithoutEditingDoesNotCommit) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::Float3RowModel{
@@ -413,7 +377,9 @@ TEST(EditorInspectorContract, ContinuousReleaseWithoutEditingDoesNotCommit) {
 
 TEST(EditorInspectorContract, SkipsTransientEmptySectionsViewportAtHighScale) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
-    InspectorFixture fixture(1.5F);
+    InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(1.5F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::TextRowModel{.label = "Value", .value = "1"}},
@@ -436,6 +402,8 @@ TEST(EditorInspectorContract, SkipsTransientEmptySectionsViewportAtHighScale) {
 TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::TextRowModel{.label = "Value", .value = "1"}},
@@ -470,6 +438,8 @@ TEST(EditorInspectorInteraction, ReturnsOwningSectionIntentWithoutMutatingModel)
 TEST(EditorInspectorInteraction, ReturnsClampedScrollIntentWithoutMutatingModel) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     constexpr std::array rows{
         inspector::RowModel{inspector::BoolRowModel{.label = "One"}},

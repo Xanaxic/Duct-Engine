@@ -133,14 +133,33 @@ auto DispatchToolboxIntents(SceneControlsUiState& state, std::span<const Toolbox
     return Result<void>::Ok();
 }
 
-auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents) -> Result<void> {
-    if (!intents.empty()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Scene Context Bar controls are disabled until a product backend owns their state",
-            ErrorSubsystem::Editor);
+auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents,
+                                   SceneEditCoordinator& sceneEdit) -> Result<void> {
+    SceneToolSettings next = sceneEdit.ToolSettings();
+    for (const auto& intent : intents) {
+        if (const auto* space = std::get_if<SelectCoordinateSpaceIntent>(&intent)) {
+            next.space = space->space;
+        } else if (const auto* grid = std::get_if<SetGridSizeIntent>(&intent)) {
+            next.gridSizeIndex = grid->index;
+        } else if (const auto* angle = std::get_if<SetAngleStepIntent>(&intent)) {
+            next.angleStepIndex = angle->index;
+        } else if (const auto* toggle = std::get_if<ToggleSceneContextOptionIntent>(&intent);
+                   toggle != nullptr && (toggle->option == SceneContextOption::GridSnap ||
+                                         toggle->option == SceneContextOption::AngleSnap)) {
+            bool& enabled =
+                toggle->option == SceneContextOption::GridSnap ? next.gridSnap : next.angleSnap;
+            enabled = !enabled;
+        } else if (std::holds_alternative<SelectPivotModeIntent>(intent)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene Context Bar pivot mode is not available yet",
+                                     ErrorSubsystem::Editor);
+        } else {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scene Context Bar option is not available yet",
+                                     ErrorSubsystem::Editor);
+        }
     }
-    return Result<void>::Ok();
+    return sceneEdit.SetToolSettings(next);
 }
 
 } // namespace duct::editor

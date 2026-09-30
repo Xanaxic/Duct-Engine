@@ -123,6 +123,8 @@ class ProductInputWindow final : public IManagedWindowPlatform {
 class EditorWorkbenchProductPathTest : public ::testing::Test {
   protected:
     void SetUp() override {
+        auto fixtureInitialized = fixture.Initialize();
+        ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
         auto createdPlatform = platform::Platform::Create({.appName = "Duct Editor product path"});
         if (createdPlatform.IsErr()) {
             GTEST_SKIP() << "No display service for product path: "
@@ -193,7 +195,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
         }
         dgui::test::BeginNativeFrame();
         nativeInput.CollectProcessedEvents();
-        auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
+        auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.ui);
         ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
         auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
                                                    .theme = &fixture.theme,
@@ -660,7 +662,7 @@ TEST_F(EditorWorkbenchProductPathTest, RepeatedAbortDoesNotStickTheWorkbenchFram
 
 TEST_F(EditorWorkbenchProductPathTest, FailedCommitAllowsTheNextDrawWithoutAbort) {
     dgui::test::BeginNativeFrame();
-    auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.draw);
+    auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.ui);
     ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
     auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
                                                .theme = &fixture.theme,

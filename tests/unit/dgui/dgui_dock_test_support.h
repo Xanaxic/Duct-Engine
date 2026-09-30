@@ -1,5 +1,7 @@
 #pragma once
 
+#include "tests/shared/ui_draw_test_support.h"
+
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/core/error/result_macros.h"
@@ -7,10 +9,6 @@
 #include "engine/ui/dgui/dgui_dock_pane.h"
 #include "engine/ui/dgui/dgui_dock_runtime.h"
 #include "engine/ui/dgui/dgui_dock_topology.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
@@ -28,55 +26,8 @@
 
 namespace duct::dgui::test_support {
 
-class FontResolver final : public ui_theme::IFontResolver {
-  public:
-    auto ResolveFont(const ui_theme::FontSpec& spec) -> Result<ui_theme::FontBinding> override {
-        return Result<ui_theme::FontBinding>::Ok(
-            {.handle = {.slot = 1, .generation = 1}, .sizePx = spec.sizePx});
-    }
-};
-
-struct NativeDockFixture {
-    ui_theme::RuntimeStore theme;
-    ui_runtime::IconRegistry icons;
-    ui_runtime::TexturePolicy texturePolicy;
-    ui_runtime::UiDrawContext draw;
-
-    explicit NativeDockFixture(float userScale = 1.0F) {
-        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        FontResolver fonts;
-        auto source = ui_theme::MakeThemeSource(ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, userScale);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-
-        std::array<ui_runtime::IconAtlasDesc, ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-            atlases{};
-        for (std::size_t index = 0; index < atlases.size(); ++index) {
-            const auto& layout = ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-            atlases[index] = ui_runtime::IconAtlasDesc{
-                .texture = ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-                .width = layout.width,
-                .height = layout.height,
-            };
-        }
-        EXPECT_TRUE(icons.ApplyAtlases(atlases, ui_runtime::GeneratedEditorIconManifest()).IsOk());
-        const ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policy).IsOk());
-        draw = {.theme = &theme,
-                .icons = &icons,
-                .texturePolicy = &texturePolicy,
-                .scale = {.framebufferScale = 1.0F,
-                          .userScale = userScale,
-                          .fontRasterScale = userScale}};
-    }
+struct NativeDockFixture : duct::tests::ui_draw::Context {
+    NativeDockFixture() { ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable; }
 };
 
 inline void BeginNativeDockWindow(float width = 800.0F, float height = 600.0F) {

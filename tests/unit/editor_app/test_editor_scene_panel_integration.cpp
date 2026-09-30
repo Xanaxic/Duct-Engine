@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -88,6 +89,118 @@ class EditorScenePanelIntegration : public ::testing::Test {
     SelectionController selection_{};
     SceneEditCoordinator sceneEdit_{editContext_, interaction_, selection_};
 };
+
+struct ToolSettingCase {
+    ContextToolbarIntent intent;
+    SceneToolSettings expected;
+};
+
+class SceneToolSettingIntegration : public EditorScenePanelIntegration,
+                                    public ::testing::WithParamInterface<ToolSettingCase> {};
+
+TEST_P(SceneToolSettingIntegration, DispatchUpdatesOnlyTheRequestedSetting) {
+    const auto& test = GetParam();
+    ASSERT_TRUE(DispatchContextToolbarIntents(std::span{&test.intent, 1}, sceneEdit_).IsOk());
+    const auto& actual = sceneEdit_.ToolSettings();
+    EXPECT_EQ(actual.space, test.expected.space);
+    EXPECT_EQ(actual.gridSnap, test.expected.gridSnap);
+    EXPECT_EQ(actual.angleSnap, test.expected.angleSnap);
+    EXPECT_EQ(actual.gridSizeIndex, test.expected.gridSizeIndex);
+    EXPECT_EQ(actual.angleStepIndex, test.expected.angleStepIndex);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
+TEST_P(SceneToolSettingIntegration, ProjectionReflectsTheOwnerSetting) {
+    const auto& test = GetParam();
+    ASSERT_TRUE(DispatchContextToolbarIntents(std::span{&test.intent, 1}, sceneEdit_).IsOk());
+    auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "translate"), {}, {},
+                                          sceneEdit_.ToolSettings());
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& toolbar = projected.Unwrap().contextToolbar;
+    EXPECT_EQ(toolbar.coordinateSpace, test.expected.space);
+    EXPECT_EQ(toolbar.gridSnap, test.expected.gridSnap);
+    EXPECT_EQ(toolbar.angleSnap, test.expected.angleSnap);
+    EXPECT_EQ(toolbar.gridSizeIndex, test.expected.gridSizeIndex);
+    EXPECT_EQ(toolbar.angleStepIndex, test.expected.angleStepIndex);
+    EXPECT_TRUE(toolbar.coordinateSpaceEnabled);
+    EXPECT_TRUE(toolbar.gridSizeEnabled);
+    EXPECT_TRUE(toolbar.angleStepEnabled);
+    EXPECT_TRUE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::GridSnap)]);
+    EXPECT_TRUE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::AngleSnap)]);
+    EXPECT_FALSE(toolbar.pivotModeEnabled);
+    EXPECT_FALSE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::VertexSnap)]);
+    EXPECT_FALSE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::SurfaceSnap)]);
+    EXPECT_FALSE(
+        toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::LockSelection)]);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ContextBar, SceneToolSettingIntegration,
+    ::testing::Values(ToolSettingCase{SelectCoordinateSpaceIntent{CoordinateSpace::Local},
+                                      {.space = CoordinateSpace::Local}},
+                      ToolSettingCase{ToggleSceneContextOptionIntent{SceneContextOption::GridSnap},
+                                      {.gridSnap = false}},
+                      ToolSettingCase{ToggleSceneContextOptionIntent{SceneContextOption::AngleSnap},
+                                      {.angleSnap = false}},
+                      ToolSettingCase{SetGridSizeIntent{2}, {.gridSizeIndex = 2}},
+                      ToolSettingCase{SetAngleStepIntent{5}, {.angleStepIndex = 5}}));
+
+class InvalidSceneToolSettings : public EditorScenePanelIntegration,
+                                 public ::testing::WithParamInterface<SceneToolSettings> {};
+
+TEST_P(InvalidSceneToolSettings, OwnerRejectsInvalidSettingsWithoutChangingState) {
+    const SceneToolSettings before{.space = CoordinateSpace::Local,
+                                   .gridSnap = false,
+                                   .angleSnap = false,
+                                   .gridSizeIndex = 2,
+                                   .angleStepIndex = 5};
+    ASSERT_TRUE(sceneEdit_.SetToolSettings(before).IsOk());
+
+    auto result = sceneEdit_.SetToolSettings(GetParam());
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    const auto& actual = sceneEdit_.ToolSettings();
+    EXPECT_EQ(actual.space, before.space);
+    EXPECT_EQ(actual.gridSnap, before.gridSnap);
+    EXPECT_EQ(actual.angleSnap, before.angleSnap);
+    EXPECT_EQ(actual.gridSizeIndex, before.gridSizeIndex);
+    EXPECT_EQ(actual.angleStepIndex, before.angleStepIndex);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Owner, InvalidSceneToolSettings,
+    ::testing::Values(SceneToolSettings{.space = static_cast<CoordinateSpace>(255)},
+                      SceneToolSettings{.gridSizeIndex = std::numeric_limits<std::size_t>::max()},
+                      SceneToolSettings{
+                          .angleStepIndex = std::numeric_limits<std::size_t>::max()}));
+
+class RejectedSceneToolSetting : public EditorScenePanelIntegration,
+                                 public ::testing::WithParamInterface<ContextToolbarIntent> {};
+
+TEST_P(RejectedSceneToolSetting, RejectedIntentLeavesTheEntireBatchUnapplied) {
+    const std::array<ContextToolbarIntent, 3> intents{
+        ToggleSceneContextOptionIntent{SceneContextOption::GridSnap}, GetParam(),
+        ToggleSceneContextOptionIntent{SceneContextOption::AngleSnap}};
+    auto result = DispatchContextToolbarIntents(intents, sceneEdit_);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_TRUE(sceneEdit_.ToolSettings().gridSnap);
+    EXPECT_EQ(sceneEdit_.ToolSettings().space, CoordinateSpace::World);
+    EXPECT_EQ(sceneEdit_.ToolSettings().gridSizeIndex, 1U);
+    EXPECT_EQ(sceneEdit_.ToolSettings().angleStepIndex, 3U);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ContextBar, RejectedSceneToolSetting,
+    ::testing::Values(
+        ContextToolbarIntent{SelectPivotModeIntent{PivotMode::Center}},
+        ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::VertexSnap}},
+        ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::SurfaceSnap}},
+        ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::LockSelection}},
+        ContextToolbarIntent{SelectCoordinateSpaceIntent{static_cast<CoordinateSpace>(255)}},
+        ContextToolbarIntent{SetGridSizeIntent{std::numeric_limits<std::size_t>::max()}},
+        ContextToolbarIntent{SetAngleStepIntent{std::numeric_limits<std::size_t>::max()}}));
 
 TEST_F(EditorScenePanelIntegration, EmptySceneProjectsANonExpandedHierarchyLeaf) {
     ecs::World world;
@@ -314,18 +427,24 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
     EXPECT_FALSE(projected.Unwrap().Model().identity.locked);
 }
 
-TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealToolCapabilities) {
+TEST_F(EditorScenePanelIntegration, ToolboxProjectsUnavailableToolsAsDisabled) {
     SceneControlsUiState uiState;
-    auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "select"), {}, uiState);
+    auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "select"), {}, uiState,
+                                          sceneEdit_.ToolSettings());
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& projection = projected.Unwrap();
     EXPECT_EQ(projection.toolbox.selectedTool, SceneTool::Select);
-    EXPECT_EQ(projection.toolbox.toolEnabled,
-              (std::array<bool, kSceneToolCount>{true, true, true, true, false, false, true}));
+    EXPECT_TRUE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Select)]);
+    EXPECT_TRUE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Move)]);
+    EXPECT_TRUE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Rotate)]);
+    EXPECT_TRUE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Scale)]);
+    EXPECT_TRUE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Create)]);
+    EXPECT_FALSE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Transform)]);
+    EXPECT_FALSE(projection.toolbox.toolEnabled[SceneToolIndex(SceneTool::Pivot)]);
     EXPECT_FALSE(projection.toolbox.contextDeckControlsEnabled);
-    EXPECT_EQ(projection.contextToolbar.optionEnabled,
-              (std::array<bool, 5>{false, false, false, false, false}));
+}
 
+TEST_F(EditorScenePanelIntegration, RejectedToolSelectionBatchKeepsTheActiveTool) {
     SceneControlsUiState state;
     const std::array<ToolboxIntent, 2> rejectedBatch{
         SelectToolboxToolIntent{.tool = SceneTool::Move},
@@ -333,17 +452,31 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
     };
     EXPECT_TRUE(DispatchToolboxIntents(state, rejectedBatch, sceneEdit_, std::nullopt).IsErr());
     EXPECT_EQ(tools_.ActiveToolName(), "select");
+}
 
-    const std::array<ToolboxIntent, 1> moveIntent{SelectToolboxToolIntent{.tool = SceneTool::Move}};
-    ASSERT_TRUE(DispatchToolboxIntents(state, moveIntent, sceneEdit_, std::nullopt).IsOk());
-    EXPECT_EQ(tools_.ActiveToolName(), "translate");
+struct ToolSelectionCase {
+    SceneTool tool;
+    std::string_view activeName;
+};
 
-    const std::array<ToolboxIntent, 1> createIntent{
-        SelectToolboxToolIntent{.tool = SceneTool::Create}};
-    ASSERT_TRUE(DispatchToolboxIntents(state, createIntent, sceneEdit_, std::nullopt).IsOk());
-    EXPECT_EQ(tools_.ActiveToolName(), "create");
+class AvailableToolSelection : public EditorScenePanelIntegration,
+                               public ::testing::WithParamInterface<ToolSelectionCase> {};
 
-    auto createProjected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+TEST_P(AvailableToolSelection, SelectionActivatesTheRequestedTool) {
+    SceneControlsUiState state;
+    const std::array<ToolboxIntent, 1> intent{SelectToolboxToolIntent{.tool = GetParam().tool}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, intent, sceneEdit_, std::nullopt).IsOk());
+    EXPECT_EQ(tools_.ActiveToolName(), GetParam().activeName);
+}
+
+INSTANTIATE_TEST_SUITE_P(Toolbox, AvailableToolSelection,
+                         ::testing::Values(ToolSelectionCase{SceneTool::Move, "translate"},
+                                           ToolSelectionCase{SceneTool::Create, "create"}));
+
+TEST_F(EditorScenePanelIntegration, CreateDeckProjectsAvailableGeometryTypes) {
+    SceneControlsUiState state;
+    auto createProjected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
+                                                sceneEdit_.ToolSettings());
     ASSERT_TRUE(createProjected.IsOk()) << createProjected.GetError().Message();
     EXPECT_EQ(createProjected.Unwrap().toolbox.selectedTool, SceneTool::Create);
     EXPECT_TRUE(createProjected.Unwrap().toolbox.contextDeckControlsEnabled);
@@ -354,49 +487,51 @@ TEST_F(EditorScenePanelIntegration, ToolboxAndContextBarFailClosedAroundRealTool
     EXPECT_EQ(createDeck->type, 0U);
     EXPECT_TRUE(SurfaceIsReady(createDeck->capabilities.types[0]));
     EXPECT_FALSE(SurfaceIsReady(createDeck->capabilities.types[1]));
+}
 
+TEST_F(EditorScenePanelIntegration, SelectingBoxTypeKeepsCreateToolActive) {
+    ASSERT_TRUE(tools_.Activate("create").IsOk());
+    SceneControlsUiState state;
     const std::array<ToolboxIntent, 1> boxType{
         SceneContextDeckIntent{SelectSceneCreateTypeIntent{0}}};
     EXPECT_TRUE(DispatchToolboxIntents(state, boxType, sceneEdit_, std::nullopt).IsOk());
     EXPECT_EQ(tools_.ActiveToolName(), "create");
-
-    const std::array<ToolboxIntent, 1> unsupportedType{
-        SceneContextDeckIntent{SelectSceneCreateTypeIntent{2}}};
-    auto unsupportedTypeResult =
-        DispatchToolboxIntents(state, unsupportedType, sceneEdit_, std::nullopt);
-    EXPECT_TRUE(unsupportedTypeResult.IsErr());
-    EXPECT_EQ(unsupportedTypeResult.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_EQ(tools_.ActiveToolName(), "create");
-
-    const std::array<ToolboxIntent, 1> collapseDeck{
-        SceneContextDeckIntent{CollapseSceneContextDeckIntent{}}};
-    auto collapseResult =
-        DispatchToolboxIntents(state, collapseDeck, sceneEdit_, SceneTool::Create);
-    EXPECT_TRUE(collapseResult.IsErr());
-    EXPECT_EQ(collapseResult.GetError().Code(), duct::ErrorCode::InvalidState);
-    const std::array<ToolboxIntent, 1> reopenDeck{SetToolboxContextDeckOpenIntent{true}};
-    auto reopenResult = DispatchToolboxIntents(state, reopenDeck, sceneEdit_, std::nullopt);
-    EXPECT_TRUE(reopenResult.IsErr());
-    EXPECT_EQ(reopenResult.GetError().Code(), duct::ErrorCode::InvalidState);
-
-    const std::array<ToolboxIntent, 1> deckIntentWithoutProvenance{
-        SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{SceneContextDeckSection::Help}}};
-    auto orphanResult =
-        DispatchToolboxIntents(state, deckIntentWithoutProvenance, sceneEdit_, std::nullopt);
-    EXPECT_TRUE(orphanResult.IsErr());
-    EXPECT_EQ(orphanResult.GetError().Code(), duct::ErrorCode::InvalidState);
-
-    const std::array<ToolboxIntent, 1> unsupportedDeckControl{SceneContextDeckIntent{
-        SetSceneContextDeckOptionIntent{SceneContextDeckOption::GridSnap, true}}};
-    auto unsupportedControlResult =
-        DispatchToolboxIntents(state, unsupportedDeckControl, sceneEdit_, SceneTool::Create);
-    EXPECT_TRUE(unsupportedControlResult.IsErr());
-    EXPECT_EQ(unsupportedControlResult.GetError().Code(), duct::ErrorCode::InvalidData);
-
-    const std::array<ContextToolbarIntent, 1> unsupportedContext{
-        ToggleSceneContextOptionIntent{.option = SceneContextOption::GridSnap}};
-    EXPECT_TRUE(DispatchContextToolbarIntents(unsupportedContext).IsErr());
 }
+
+struct RejectedDeckCase {
+    ToolboxIntent intent;
+    std::optional<SceneTool> deckTool;
+    ErrorCode error;
+};
+
+class RejectedToolboxDeckIntent : public EditorScenePanelIntegration,
+                                  public ::testing::WithParamInterface<RejectedDeckCase> {};
+
+TEST_P(RejectedToolboxDeckIntent, UnsupportedIntentKeepsTheActiveTool) {
+    ASSERT_TRUE(tools_.Activate("create").IsOk());
+    SceneControlsUiState state;
+    const auto& test = GetParam();
+    auto result =
+        DispatchToolboxIntents(state, std::span{&test.intent, 1}, sceneEdit_, test.deckTool);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), test.error);
+    EXPECT_EQ(tools_.ActiveToolName(), "create");
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Toolbox, RejectedToolboxDeckIntent,
+    ::testing::Values(RejectedDeckCase{SceneContextDeckIntent{SelectSceneCreateTypeIntent{2}},
+                                       std::nullopt, ErrorCode::InvalidData},
+                      RejectedDeckCase{SceneContextDeckIntent{CollapseSceneContextDeckIntent{}},
+                                       SceneTool::Create, ErrorCode::InvalidState},
+                      RejectedDeckCase{SetToolboxContextDeckOpenIntent{true}, std::nullopt,
+                                       ErrorCode::InvalidState},
+                      RejectedDeckCase{SceneContextDeckIntent{ToggleSceneContextDeckSectionIntent{
+                                           SceneContextDeckSection::Help}},
+                                       std::nullopt, ErrorCode::InvalidState},
+                      RejectedDeckCase{SceneContextDeckIntent{SetSceneContextDeckOptionIntent{
+                                           SceneContextDeckOption::GridSnap, true}},
+                                       SceneTool::Create, ErrorCode::InvalidData}));
 
 TEST_F(EditorScenePanelIntegration, ContextDeckSectionTogglePersistsAcrossProjection) {
     SceneControlsUiState state;
@@ -405,7 +540,8 @@ TEST_F(EditorScenePanelIntegration, ContextDeckSectionTogglePersistsAcrossProjec
     ASSERT_TRUE(DispatchToolboxIntents(state, toggleHelp, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_FALSE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
 
-    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
+                                            sceneEdit_.ToolSettings());
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
     EXPECT_FALSE(
         reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
@@ -421,7 +557,8 @@ TEST_F(EditorScenePanelIntegration, ContextDeckScrollPersistsAcrossProjection) {
     ASSERT_TRUE(DispatchToolboxIntents(state, scroll, sceneEdit_, SceneTool::Create).IsOk());
     EXPECT_FLOAT_EQ(state.contextDecks[kCreateDeckIndex].scrollOffset, 18.0F);
 
-    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state);
+    auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
+                                            sceneEdit_.ToolSettings());
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
     EXPECT_FLOAT_EQ(reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].scrollOffset,
                     18.0F);

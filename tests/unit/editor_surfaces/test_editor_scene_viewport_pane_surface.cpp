@@ -1,11 +1,7 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
@@ -15,8 +11,6 @@
 #include <utility>
 
 namespace {
-
-using duct::tests::ui_theme::FontResolver;
 
 using namespace duct::editor;
 
@@ -163,49 +157,18 @@ class FailingViewportOverlay final : public ::duct::editor::scene_viewport::IOve
 class EditorSceneViewportPaneSurfaceTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts_, 1.0F, 1.0F);
-        ASSERT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        ASSERT_TRUE(theme_.Apply(tokens.Unwrap()).IsOk());
-
-        std::array<duct::ui_runtime::IconAtlasDesc,
-                   duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-            atlases{};
-        for (std::size_t index = 0; index < atlases.size(); ++index) {
-            const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-            atlases[index] = {
-                .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-                .width = layout.width,
-                .height = layout.height,
-            };
-        }
-        ASSERT_TRUE(
-            icons_.ApplyAtlases(atlases, duct::ui_runtime::GeneratedEditorIconManifest()).IsOk());
-
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policy{};
-        policy.availability = &availability;
-        policy.availabilityCount = 1;
-        ASSERT_TRUE(texturePolicy_.Initialize(policy).IsOk());
-        ui_ = {.theme = &theme_, .icons = &icons_, .texturePolicy = &texturePolicy_};
+        auto initialized = draw_.Initialize();
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     }
 
     duct::dgui::test::ImGuiContextGuard imguiGuard_{900.0F, 700.0F};
-    FontResolver fonts_{};
-    duct::ui_theme::RuntimeStore theme_{};
-    duct::ui_runtime::IconRegistry icons_{};
-    duct::ui_runtime::TexturePolicy texturePolicy_{};
-    duct::ui_runtime::UiDrawContext ui_{};
+    duct::tests::ui_draw::Context draw_;
 };
 
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayDrawsDuringThePanePass) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-overlay", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -236,7 +199,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayDrawsDuringThePanePass) {
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayFailureStillClosesClip) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-overlay-failure", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -258,7 +221,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayFailureStillClosesClip) {
 TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsActivation) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-owned", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -280,7 +243,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OwnedPointerInsideValidPreviewAllowsA
 TEST_F(EditorSceneViewportPaneSurfaceTest, PointerActivationDoesNotRequirePublishedFocus) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-unowned", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -301,7 +264,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, PointerActivationDoesNotRequirePublis
 TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-activation-chrome", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -324,7 +287,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, ChromePointerCannotActivateTheOverlay
 TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayClaimPropagatesToThePaneResult) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-claim", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);
@@ -347,7 +310,7 @@ TEST_F(EditorSceneViewportPaneSurfaceTest, OverlayClaimPropagatesToThePaneResult
 TEST_F(EditorSceneViewportPaneSurfaceTest, HarnessPreviewReportsLayoutChrome) {
     duct::dgui::test::ImGuiWindowScope window{"viewport-pane-chrome", 900.0F, 700.0F};
     duct::dgui::Runtime runtime;
-    auto frameResult = duct::dgui::test::BeginFrame(runtime, ui_);
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, draw_.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
     auto canvasResult = duct::dgui::Canvas::Create(frame);

@@ -1,11 +1,8 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_icon_registry.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
@@ -19,60 +16,10 @@
 
 namespace {
 
-using duct::tests::ui_theme::ValidatingFontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
-struct ToolRailFixture {
-    duct::ui_theme::RuntimeStore store{};
-    duct::ui_runtime::IconRegistry icons{};
-    duct::ui_runtime::TexturePolicy texturePolicy{};
-    duct::ui_runtime::UiDrawContext ui{};
-
-    ToolRailFixture() {
-        ValidatingFontResolver fonts;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens = duct::ui_theme::ResolveThemeTokens(source.Unwrap(), fonts, 1.0F, 1.0F);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(store.Apply(tokens.Unwrap()).IsOk());
-
-        auto appliedIcons = icons.ApplyAtlases(kGeneratedTestAtlases,
-                                               duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policyDesc{};
-        policyDesc.availability = &availability;
-        policyDesc.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policyDesc).IsOk());
-
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &store,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-        };
-    }
+struct ToolRailFixture : duct::tests::ui_draw::Context {
 
     [[nodiscard]] auto Style() const -> duct::editor_widgets::ToolRailStyle {
-        const auto* tokens = store.Current();
+        const auto* tokens = theme.Current();
         EXPECT_NE(tokens, nullptr);
         const auto body = tokens->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Body)];
         const auto annotation =
@@ -236,6 +183,8 @@ TEST(DuctCompactDivider, BuildsTheApprovedFourBandProfile) {
 
 TEST(DuctToolRailLayout, PreservesApprovedGeometryAtOneHundredPercent) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     const auto layout = duct::editor_widgets::BuildToolRailLayout(MakeDesc(fixture));
     ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
 
@@ -253,6 +202,8 @@ TEST(DuctToolRailLayout, PreservesApprovedGeometryAtOneHundredPercent) {
 
 TEST(DuctToolRailLayout, ScalesLogicalMetricsAtOneHundredTwentyFivePercent) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.rect = {.min = {.x = 12.5F, .y = 25.0F}, .max = {.x = 53.75F, .y = 212.5F}};
     desc.scale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent125);
@@ -269,6 +220,8 @@ TEST(DuctToolRailLayout, ScalesLogicalMetricsAtOneHundredTwentyFivePercent) {
 
 TEST(DuctToolRailLayout, OnePixelAllocationIsEmptyAndNeverErrors) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.rect = {.min = {0.0F, 0.0F}, .max = {1.0F, 1.0F}};
     auto layout = duct::editor_widgets::BuildToolRailLayout(desc);
@@ -284,6 +237,8 @@ TEST(DuctToolRailLayout, OnePixelAllocationIsEmptyAndNeverErrors) {
 
 TEST(DuctToolRailLayout, AuxiliaryExactlyFitsAndOwnsTheBottomWithoutOverlap) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.rect = {.min = {0.0F, 0.0F}, .max = {33.0F, 33.0F}};
     auto layout = duct::editor_widgets::BuildToolRailLayout(desc);
@@ -299,6 +254,8 @@ TEST(DuctToolRailLayout, AuxiliaryExactlyFitsAndOwnsTheBottomWithoutOverlap) {
 
 TEST(DuctToolRailLayout, SingleItemExactlyFitsWithoutAuxiliary) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.items = std::span{kItems}.first<1>();
     desc.auxiliary.reset();
@@ -314,6 +271,8 @@ TEST(DuctToolRailLayout, SingleItemExactlyFitsWithoutAuxiliary) {
 
 TEST(DuctToolRailLayout, LongListScrollOffsetClampsToBothBoundaries) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     auto desc = MakeDesc(fixture);
     desc.items = kLongItems;
     desc.rect = {.min = {0.0F, 0.0F}, .max = {33.0F, 100.0F}};
@@ -339,6 +298,8 @@ TEST(DuctToolRailLayout, LongListScrollOffsetClampsToBothBoundaries) {
 
 TEST(DuctToolRailLayout, RejectsInvalidCapabilityMasks) {
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     constexpr std::array wrongSize{true};
     auto desc = MakeDesc(fixture);
     desc.itemEnabled = wrongSize;
@@ -352,6 +313,8 @@ TEST(DuctToolRailLayout, RejectsInvalidCapabilityMasks) {
 TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {
     duct::dgui::test::ImGuiContextGuard guard;
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     ASSERT_TRUE(DrawRail(runtime, fixture).IsOk());
@@ -370,6 +333,8 @@ TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {
 TEST(DuctToolRailInteraction, DisabledItemCannotActivate) {
     duct::dgui::test::ImGuiContextGuard guard;
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     constexpr std::array capabilities{true, false};
     auto desc = MakeDesc(fixture);
@@ -391,6 +356,8 @@ TEST(DuctToolRailInteraction, DisabledItemCannotActivate) {
 TEST(DuctToolRailRendering, DoesNotRequireTooltipFontsWhenItemsDoNotDeclareTooltips) {
     duct::dgui::test::ImGuiContextGuard guard;
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     constexpr std::array items{
         duct::editor_widgets::ToolRailItemDesc{
@@ -417,6 +384,8 @@ TEST(DuctToolRailRendering, DoesNotRequireTooltipFontsWhenItemsDoNotDeclareToolt
 TEST(DuctToolRailInteraction, ReturnsAuxiliaryIntentWithoutOwningProductState) {
     duct::dgui::test::ImGuiContextGuard guard;
     ToolRailFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
 
     ASSERT_TRUE(DrawRail(runtime, fixture).IsOk());

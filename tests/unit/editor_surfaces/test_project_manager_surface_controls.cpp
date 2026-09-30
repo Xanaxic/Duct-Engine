@@ -1,13 +1,9 @@
-#include "tests/shared/font_resolver_test_support.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/ui/editor_surfaces/project_manager_surface.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_controls.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
-
-#include "engine/ui/ui_runtime/generated/editor_icon_manifest.generated.h"
-#include "engine/ui/ui_runtime/ui_texture_policy.h"
-#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
@@ -25,70 +21,20 @@
 
 namespace {
 
-using duct::tests::ui_theme::ValidatingFontResolver;
-
-constexpr auto MakeGeneratedTestAtlases() {
-    std::array<duct::ui_runtime::IconAtlasDesc,
-               duct::ui_runtime::kGeneratedEditorIconAtlasLayouts.size()>
-        atlases{};
-    for (std::size_t index = 0; index < atlases.size(); ++index) {
-        const auto& layout = duct::ui_runtime::kGeneratedEditorIconAtlasLayouts[index];
-        atlases[index] = duct::ui_runtime::IconAtlasDesc{
-            .texture = duct::ui_runtime::UiTextureHandle::Unpack(0x0000000200000001ULL + index),
-            .width = layout.width,
-            .height = layout.height,
-        };
-    }
-    return atlases;
-}
-
-inline constexpr auto kGeneratedTestAtlases = MakeGeneratedTestAtlases();
-
 [[nodiscard]] auto InterRegularFontPath() -> std::string {
     return (std::filesystem::path{DUCT_REPO_ROOT} / "resources/engine/ui/fonts/Inter-Regular.ttf")
         .string();
 }
 
-struct ControlsFixture {
-    duct::ui_theme::RuntimeStore theme{};
-    duct::ui_runtime::IconRegistry icons{};
-    duct::ui_runtime::TexturePolicy texturePolicy{};
-    duct::ui_runtime::UiDrawContext ui{};
+struct ControlsFixture : duct::tests::ui_draw::Context {
     duct::editor::project_manager::SurfaceColors colors{};
     duct::editor::project_manager::SurfaceFonts fonts{};
-
-    explicit ControlsFixture(float dpiScale = 1.0F) {
-        ValidatingFontResolver resolver;
-        auto source = duct::ui_theme::MakeThemeSource(duct::ui_theme::ThemeId::EditorGraphite);
-        EXPECT_TRUE(source.IsOk()) << source.GetError().Message();
-        auto tokens =
-            duct::ui_theme::ResolveThemeTokens(source.Unwrap(), resolver, dpiScale, dpiScale);
-        EXPECT_TRUE(tokens.IsOk()) << tokens.GetError().Message();
-        EXPECT_TRUE(theme.Apply(tokens.Unwrap()).IsOk());
-
-        auto appliedIcons = icons.ApplyAtlases(kGeneratedTestAtlases,
-                                               duct::ui_runtime::GeneratedEditorIconManifest());
-        EXPECT_TRUE(appliedIcons.IsOk()) << appliedIcons.GetError().Message();
-        const duct::ui_runtime::TextureRoleAvailabilityDesc availability{
-            .role = duct::ui_runtime::TextureRole::IconAtlas,
-            .availableSlots = 1,
-        };
-        duct::ui_runtime::TexturePolicyDesc policyDesc{};
-        policyDesc.availability = &availability;
-        policyDesc.availabilityCount = 1;
-        EXPECT_TRUE(texturePolicy.Initialize(policyDesc).IsOk());
-
-        ui = duct::ui_runtime::UiDrawContext{
-            .theme = &theme,
-            .icons = &icons,
-            .texturePolicy = &texturePolicy,
-        };
-        auto resolvedColors = duct::editor::project_manager::ResolveSurfaceColors(theme);
-        EXPECT_TRUE(resolvedColors.IsOk()) << resolvedColors.GetError().Message();
-        colors = resolvedColors.Unwrap();
-        auto resolvedFonts = duct::editor::project_manager::ResolveSurfaceFonts(theme);
-        EXPECT_TRUE(resolvedFonts.IsOk()) << resolvedFonts.GetError().Message();
-        fonts = resolvedFonts.Unwrap();
+    auto Initialize(float dpiScale = 1.0F) -> duct::Result<void> {
+        DUCT_TRY(duct::tests::ui_draw::Context::Initialize(
+            {.themeUserScale = dpiScale, .themeFramebufferScale = dpiScale}));
+        DUCT_TRY_ASSIGN(colors, duct::editor::project_manager::ResolveSurfaceColors(theme));
+        DUCT_TRY_ASSIGN(fonts, duct::editor::project_manager::ResolveSurfaceFonts(theme));
+        return duct::Result<void>::Ok();
     }
 };
 
@@ -153,6 +99,8 @@ template <typename ResultType, typename Draw>
 TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
@@ -188,7 +136,9 @@ TEST(ProjectManagerControls, ProjectToolbarReturnsImportAndScanClicks) {
 
 TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel) {
     duct::dgui::test::ImGuiContextGuard guard{1360.0F, 980.0F};
-    ControlsFixture fixture{1.5F};
+    ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(1.5F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     char search[128]{};
     constexpr std::array actions{
@@ -216,6 +166,8 @@ TEST(ProjectManagerControls, ProjectToolbarExpandsMinimumWidthForDpiScaledLabel)
 TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto draw = [](const duct::editor::project_manager::CanvasContext& context) {
         return duct::editor::project_manager::DrawProjectDetail(
@@ -252,6 +204,8 @@ TEST(ProjectManagerControls, ProjectDetailReturnsEveryNonModalActionClick) {
 TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const auto draw = [](const duct::editor::project_manager::CanvasContext& context) {
         return duct::editor::project_manager::DrawProjectDetail(
@@ -277,7 +231,9 @@ TEST(ProjectManagerControls, DisabledProjectDetailActionDoesNotReturnClick) {
 
 TEST(ProjectManagerControls, NavigationPropagatesCenteredLayoutRootErrorWhenLabelOverflows) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
-    ControlsFixture fixture{6.0F};
+    ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(6.0F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     constexpr std::array tabs{
         duct::editor::project_manager::NavigationTabDesc{
@@ -311,6 +267,8 @@ TEST(ProjectManagerControls, NavigationPropagatesCenteredLayoutRootErrorWhenLabe
 TEST(ProjectManagerControls, NavigationPropagatesVerticalLayoutRootErrorWhenHeightIsTight) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     constexpr std::array tabs{
         duct::editor::project_manager::NavigationTabDesc{
@@ -344,6 +302,8 @@ TEST(ProjectManagerControls, NavigationPropagatesVerticalLayoutRootErrorWhenHeig
 TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto layout =
         duct::editor::project_manager::ResolveTemplateDetailActionsLayout(360.0F, 600.0F, false);
@@ -373,6 +333,8 @@ TEST(ProjectManagerControls, TemplateDetailReturnsOpenFolderClick) {
 TEST(ProjectManagerControls, PathFieldReturnsBrowseClickWithoutChangingText) {
     duct::dgui::test::ImGuiContextGuard guard{800.0F, 760.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const std::string expected =
         "D:/Projects/\xE9\xA1\xB9\xE7\x9B\xAE/\xF0\x9F\x98\x80/" + std::string(300, 'x');
@@ -394,6 +356,8 @@ TEST(ProjectManagerSurface, DrawsEmptyProjectCollectionWithoutInvalidSelection) 
     duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager empty", 1200.0F, 800.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -451,6 +415,8 @@ TEST(ProjectManagerSurface, OperationFeedbackDismissButtonEmitsTypedDismissInten
     constexpr float kCanvasHeight = 800.0F;
     duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     const std::array<duct::editor::project_manager::TemplateView, 1> templates{{
         duct::editor::project_manager::TemplateView{
@@ -556,6 +522,8 @@ TEST(ProjectManagerSurface, LongOperationFeedbackSummaryIsClippedToSummaryRegion
     duct::dgui::test::ImGuiWindowScope window{"project manager long feedback", kCanvasWidth,
                                               kCanvasHeight};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -615,6 +583,8 @@ TEST(ProjectManagerSurface, ApprovedOneHundredPercentModalContentKeepsDeclaredGe
     duct::dgui::test::ImGuiContextGuard guard{1360.0F, 980.0F, 19.0F, interRegularPath.c_str()};
     duct::dgui::test::ImGuiWindowScope window{"project manager approved geometry", 1360.0F, 980.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
 
     auto saveLabel = duct::dgui::MeasureText(fixture.fonts.ui, "Save Template");
     ASSERT_TRUE(saveLabel.IsOk()) << saveLabel.GetError().Message();
@@ -644,7 +614,9 @@ TEST(ProjectManagerSurface,
     duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight, 21.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager scaled save template", kCanvasWidth,
                                               kCanvasHeight};
-    ControlsFixture fixture{21.0F / 19.0F};
+    ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(21.0F / 19.0F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -708,7 +680,9 @@ TEST(ProjectManagerSurface, DpiScaledDeleteConfirmationMeasuresBodyAndActionCont
     duct::dgui::test::ImGuiContextGuard guard{kCanvasWidth, kCanvasHeight, 21.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager scaled delete confirmation",
                                               kCanvasWidth, kCanvasHeight};
-    ControlsFixture fixture{21.0F / 19.0F};
+    ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize(21.0F / 19.0F);
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
@@ -761,6 +735,8 @@ TEST(ProjectManagerSurface, NoSearchMatchClearsSourceSelectionWithoutEmittingInt
     duct::dgui::test::ImGuiContextGuard guard{1200.0F, 800.0F};
     duct::dgui::test::ImGuiWindowScope window{"project manager no match", 1200.0F, 800.0F};
     ControlsFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
