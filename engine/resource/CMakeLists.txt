@@ -17,6 +17,7 @@ add_library(duct_resource STATIC
     resource_load_request.h
     resource_load_status.h
     resource_ref.h
+    resource_ref_resolve.h
     resource_file_extensions.h
     resource_registry.h
     resource_registry.cpp
@@ -78,6 +79,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     resource_load_request.h
     resource_load_status.h
     resource_ref.h
+    resource_ref_resolve.h
     resource_file_extensions.h
     resource_registry.h
     resource_registry.cpp

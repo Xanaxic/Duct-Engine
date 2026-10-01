@@ -2,16 +2,13 @@
 
 #include "engine/ecs/world.h"
 #include "engine/scene/components/transform.h"
-#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_document.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
-#include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <gtest/gtest.h>
 
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,7 +17,6 @@ namespace {
 
 using duct::editor_documents::CreateEntityCommand;
 using duct::editor_documents::SceneCommandContext;
-using duct::editor_documents::SceneDocument;
 using duct::editor_documents::SetTransformCommand;
 using duct::editor_framework::CommandStack;
 
@@ -172,41 +168,6 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
     EXPECT_EQ(sceneWorld.EntityCount(), 1U);
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());
-}
-
-TEST(CreateEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
-    duct::ecs::World world;
-    duct::scene::World sceneWorld{world};
-    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
-    duct::scene::Serializer serializer{reflection.Types()};
-    CommandStack stack;
-    const auto savePath =
-        std::filesystem::temp_directory_path() / "duct_test_create_entity_command.ductscene";
-    auto document =
-        SceneDocument::Create("Scenes/Command.ductscene", savePath, sceneWorld, serializer, stack)
-            .Unwrap();
-
-    auto command = std::make_unique<CreateEntityCommand>(std::nullopt, "Persistent");
-    const auto entityId = command->EntityId();
-    ASSERT_TRUE(
-        document->CommandStack().Execute(std::move(command), document->CommandContext()).IsOk());
-    EXPECT_TRUE(document->IsDirty());
-
-    ASSERT_TRUE(document->Save().IsOk());
-    EXPECT_FALSE(document->IsDirty());
-
-    duct::ecs::World loadedWorld;
-    duct::scene::World loadedScene{loadedWorld};
-    const auto bytes = serializer.Save(sceneWorld);
-    ASSERT_TRUE(bytes.IsOk());
-    ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
-    const auto loaded = loadedScene.FindBySceneId(entityId);
-    ASSERT_TRUE(loaded.has_value());
-    EXPECT_EQ(loadedScene.GetName(*loaded), "Persistent");
-
-    std::error_code removeError;
-    std::filesystem::remove(savePath, removeError);
-    EXPECT_FALSE(removeError);
 }
 
 } // namespace

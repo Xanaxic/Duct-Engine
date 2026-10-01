@@ -1,6 +1,6 @@
 #include "engine/jobs/jobs.h"
 
-#include "engine/core/memory/memory.h"
+#include "engine/core/memory/scratch_allocator.h"
 
 #include <gtest/gtest.h>
 
@@ -119,7 +119,8 @@ TEST(JobSystemParallelFor, ParallelForChunksReceiveScratchAllocatorAndResetBetwe
         .body =
             [&](duct::jobs::JobContext& context, std::uint32_t, std::uint32_t) {
                 ASSERT_TRUE(context.scratchAllocator != nullptr);
-                EXPECT_TRUE(context.scratchAllocator != &duct::memory::GetDefaultAllocator());
+                EXPECT_NE(dynamic_cast<duct::memory::ScratchAllocator*>(context.scratchAllocator),
+                          nullptr);
 
                 auto reportResult = context.scratchAllocator->ReportLeaks();
                 ASSERT_TRUE(reportResult.IsOk());

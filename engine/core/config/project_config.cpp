@@ -506,14 +506,6 @@ auto ParseProjectManifest(std::span<const std::byte> bytes,
     });
 }
 
-auto LoadProject(const char* projectPathText) -> Result<Project> {
-    if (projectPathText == nullptr || std::string_view(projectPathText).empty()) {
-        return Result<Project>::Err(ErrorCode::InvalidPath, "Project path must not be empty",
-                                    duct::ErrorSubsystem::Core);
-    }
-    return io::PathFromUtf8(projectPathText).AndThen([&](auto path) { return LoadProject(path); });
-}
-
 auto ResolveContentPath(const Project& project, std::string_view relativePath)
     -> Result<std::filesystem::path> {
     return ValidateRelativePathText(relativePath, "project content path").AndThen([&](auto path) {
@@ -648,12 +640,12 @@ namespace {
 [[nodiscard]] auto ValidateProjectForSave(const Project& project) -> Result<void> {
     if (project.id.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SaveProjectManifest: Project.id must not be Null",
+                                 "WriteProjectManifestAtomic: Project.id must not be Null",
                                  duct::ErrorSubsystem::Core);
     }
     if (project.name.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SaveProjectManifest: Project.name must not be empty",
+                                 "WriteProjectManifestAtomic: Project.name must not be empty",
                                  duct::ErrorSubsystem::Core);
     }
     // Validate the relative path fields that will be written. defaultScene is
@@ -685,24 +677,6 @@ namespace {
 }
 
 } // namespace
-
-auto SaveProjectManifest(const Project& project, const std::filesystem::path& manifestPath)
-    -> Result<void> {
-    if (manifestPath.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidPath,
-                                 "SaveProjectManifest: manifestPath must not be empty",
-                                 duct::ErrorSubsystem::Core);
-    }
-
-    auto valid = ValidateProjectForSave(project);
-    if (valid.IsErr()) {
-        return valid;
-    }
-
-    return SerializeProjectManifest(project).AndThen([&](auto content) {
-        return io::WriteTextFileAtomic(manifestPath, content, "SaveProjectManifest");
-    });
-}
 
 auto WriteProjectManifestAtomic(const Project& project, const std::filesystem::path& manifestPath)
     -> Result<void> {

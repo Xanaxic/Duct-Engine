@@ -54,7 +54,7 @@ TEST(EngineConfig, LoadValidConfig) {
                        "mode = \"scene\"\n";
     WriteFile(path, toml);
 
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
 
@@ -76,7 +76,8 @@ TEST(EngineConfig, LoadValidConfig) {
 
 // Test 3: Missing file returns Ok with defaults
 TEST(EngineConfig, MissingFile) {
-    auto result = LoadEngineConfig("/nonexistent/path/duct_config_test.toml");
+    auto result =
+        LoadEngineConfig(std::filesystem::path{"/nonexistent/path/duct_config_test.toml"});
     ASSERT_TRUE(result.IsOk()); // Returns defaults, not an error
     auto& config = result.Unwrap();
     EXPECT_TRUE(config.window.title == "Duct Engine");
@@ -91,7 +92,7 @@ TEST(EngineConfig, UnknownKeysIgnored) {
                     "width = 800\n"
                     "[some_other_section]\n"
                     "foo = \"bar\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().window.width == 800); // known key still parsed
     std::filesystem::remove(path);
@@ -102,7 +103,7 @@ TEST(EngineConfig, ClearColorParsing) {
     const auto path = MakeTempPath("duct_engine_config_color.toml");
     WriteFile(path, "[rendering]\n"
                     "clear_color = [1.0, 0.0, 0.0, 1.0]\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     auto& config = result.Unwrap();
     EXPECT_TRUE(config.rendering.clearColor.x == 1.0F);
@@ -198,7 +199,7 @@ TEST(EngineConfig, MalformedValuesReturnError) {
     const auto path = MakeTempPath("duct_engine_config_malformed.toml");
     WriteFile(path, "[window]\n"
                     "width = nope\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -208,7 +209,7 @@ TEST(EngineConfig, ShaderDirParsing) {
     const auto path = MakeTempPath("duct_engine_config_shader_dir.toml");
     WriteFile(path, "[rendering]\n"
                     "shader_dir = \"custom_shaders\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().rendering.shaderDir == "custom_shaders");
     std::filesystem::remove(path);
@@ -218,7 +219,7 @@ TEST(EngineConfig, SceneRenderModeParsing) {
     const auto path = MakeTempPath("duct_engine_config_scene_mode.toml");
     WriteFile(path, "[rendering]\n"
                     "mode = \"scene\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().rendering.mode == "scene");
     std::filesystem::remove(path);
@@ -228,7 +229,7 @@ TEST(EngineConfig, LegacyRenderModesReturnError) {
     const auto path = MakeTempPath("duct_engine_config_legacy_render_mode.toml");
     for (const std::string mode : {"clear", "triangle", "textured_quad"}) {
         WriteFile(path, "[rendering]\nmode = \"" + mode + "\"\n");
-        auto result = LoadEngineConfig(path.string().c_str());
+        auto result = LoadEngineConfig(path);
         ASSERT_TRUE(result.IsErr()) << mode;
         EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     }
@@ -239,7 +240,7 @@ TEST(EngineConfig, EmptyShaderDirReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_empty_shader_dir.toml");
     WriteFile(path, "[rendering]\n"
                     "shader_dir = \"\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -249,7 +250,7 @@ TEST(EngineConfig, EngineResourceDirParsing) {
     const auto path = MakeTempPath("duct_engine_config_resource_dir.toml");
     WriteFile(path, "[resources]\n"
                     "engine_resource_dir = \"../resources/engine\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     EXPECT_TRUE(result.Unwrap().resources.engineResourceDir == "../resources/engine");
     std::filesystem::remove(path);
@@ -259,7 +260,7 @@ TEST(EngineConfig, EmptyEngineResourceDirReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_empty_resource_dir.toml");
     WriteFile(path, "[resources]\n"
                     "engine_resource_dir = \"\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -269,7 +270,7 @@ TEST(EngineConfig, InvalidVsyncReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_bad_vsync.toml");
     WriteFile(path, "[rendering]\n"
                     "vsync = \"banana\"\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -284,7 +285,7 @@ TEST(EngineConfig, SimulationTickRateParsing) {
     const auto path = MakeTempPath("duct_engine_config_tick_rate.toml");
     WriteFile(path, "[simulation]\n"
                     "tick_rate = 120\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsOk());
     EXPECT_EQ(result.Unwrap().simulation.tickRate, 120);
     std::filesystem::remove(path);
@@ -294,7 +295,7 @@ TEST(EngineConfig, InvalidTickRateReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_bad_tick_rate.toml");
     WriteFile(path, "[simulation]\n"
                     "tick_rate = 0\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -304,7 +305,7 @@ TEST(EngineConfig, TickRateAboveAccumulatorRangeReturnsError) {
     const auto path = MakeTempPath("duct_engine_config_high_tick_rate.toml");
     WriteFile(path, "[simulation]\n"
                     "tick_rate = 1001\n");
-    auto result = LoadEngineConfig(path.string().c_str());
+    auto result = LoadEngineConfig(path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::FileCorrupted);
     std::filesystem::remove(path);
@@ -320,13 +321,4 @@ TEST(EngineConfig, NativeUnicodeConfigPathLoadsWithoutNarrowRoundTrip) {
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(result.Unwrap().window.title, "Unicode Config");
     std::filesystem::remove(path);
-}
-
-TEST(EngineConfig, Utf8AdapterRejectsInvalidPathTextExplicitly) {
-    const std::string invalidUtf8{"\xF0\x28\x8C\x28", 4};
-
-    auto result = LoadEngineConfig(invalidUtf8.c_str());
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }

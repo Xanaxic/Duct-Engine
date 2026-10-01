@@ -10,7 +10,6 @@
 #include "engine/core/profiler/profiler.h"
 #include "engine/core/time/fixed_step_accumulator.h"
 #include "engine/core/time/game_clock.h"
-#include "engine/core/time/simulation_step.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -226,7 +225,6 @@ auto Run(Application& app) -> Result<void> {
             const std::uint32_t simSteps = resizeCoordinator.IsInteractiveResize()
                                                ? 0
                                                : simAccumulator.Advance(frameDelta.scaledSeconds);
-            ecs::World& world = impl->runtimeState_->world;
             if (simSteps > 0) {
                 if (!impl->runtimeState_->simulationDomain) {
                     return Result<void>::Err(ErrorCode::NotInitialized,
@@ -246,8 +244,6 @@ auto Run(Application& app) -> Result<void> {
                     }
                 }
             }
-            auto& simStep = world.GetOrCreateSingleton<time::SimulationStep>();
-            simStep.interpolationAlpha = simAccumulator.InterpolationAlpha();
         }
 
         auto renderResult = product_render_runtime::RenderOneFrame(app);

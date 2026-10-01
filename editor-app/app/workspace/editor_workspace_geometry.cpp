@@ -696,17 +696,6 @@ struct CenteredTargetRects {
     return placement == SceneDockPlacement::Left || placement == SceneDockPlacement::Top;
 }
 
-[[nodiscard]] auto FindGroupContainingPane(const Layout& layout, const PaneStableKey& pane)
-    -> const PaneGroup* {
-    for (const auto& node : layout.nodes.Nodes()) {
-        const auto* group = std::get_if<PaneGroup>(&node.content);
-        if (group != nullptr && std::ranges::find(group->tabs, pane) != group->tabs.end()) {
-            return group;
-        }
-    }
-    return nullptr;
-}
-
 [[nodiscard]] auto CollectAlignedRun(const Layout& layout, NodeId nodeId, SplitAxis axis,
                                      std::vector<NodeId>& tiles, std::vector<NodeId>& splits)
     -> Result<void> {

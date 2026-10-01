@@ -9,7 +9,6 @@
 #include "engine/serialization/reflection_registry.h"
 #include "engine/ui/editor_documents/delete_entity_command.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
-#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/editor_command_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document_types.h"
@@ -287,23 +286,17 @@ TEST_F(DeleteEntityCommandTest, WrongContextTypeFailsWithoutTouchingWorld) {
     EXPECT_TRUE(world.IsEntityValid(entity));
 }
 
-TEST_F(DeleteEntityCommandTest, SceneDocumentDirtyFollowsDeleteAndUndo) {
-    duct::core::TypeRegistry types;
-    duct::scene::Serializer serializer(types);
-    auto document = duct::editor_documents::SceneDocument::Create(
-        "Scenes/Test.ductscene", {}, sceneWorld, serializer, commandStack, false);
-    ASSERT_TRUE(document.IsOk());
+TEST_F(DeleteEntityCommandTest, CommandHistoryDirtyFollowsDeleteAndUndo) {
+    duct::editor_documents::SceneCommandContext context(sceneWorld);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto id = sceneWorld.GetSceneId(entity).value();
     auto command = duct::editor_documents::DeleteEntityCommand::Create(sceneWorld, id);
     ASSERT_TRUE(command.IsOk());
 
-    ASSERT_TRUE(
-        commandStack.Execute(std::move(command).Unwrap(), document.Unwrap()->CommandContext())
-            .IsOk());
-    EXPECT_TRUE(document.Unwrap()->IsDirty());
-    ASSERT_TRUE(commandStack.Undo(document.Unwrap()->CommandContext()).IsOk());
-    EXPECT_FALSE(document.Unwrap()->IsDirty());
+    ASSERT_TRUE(commandStack.Execute(std::move(command).Unwrap(), context).IsOk());
+    EXPECT_TRUE(commandStack.IsDirty());
+    ASSERT_TRUE(commandStack.Undo(context).IsOk());
+    EXPECT_FALSE(commandStack.IsDirty());
 }
 
 } // namespace

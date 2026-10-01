@@ -92,25 +92,6 @@ TEST(SimulationDomain, StepPublishesFixedDtAndTickBeforeSystemsRun) {
     EXPECT_EQ(observedTick, 9U);
 }
 
-TEST(SimulationDomain, StepDoesNotOverwriteInterpolationAlpha) {
-    World world;
-    auto& step = world.GetOrCreateSingleton<SimulationStep>();
-    step.interpolationAlpha = 0.75F;
-
-    NoopSystem noop(world, SystemAccess{}.ReadsResource<SimulationStep>());
-    SimulationDomain domain(world);
-    (void)domain.RegisterSystem(Stage::Update, noop);
-    ASSERT_TRUE(domain.Build().IsOk());
-
-    ASSERT_TRUE(domain.Step(1.0F / 60.0F, 12).IsOk());
-    auto afterResult = world.GetSingleton<SimulationStep>();
-    ASSERT_TRUE(afterResult.IsOk());
-    const SimulationStep& after = afterResult.Unwrap().get();
-    EXPECT_FLOAT_EQ(after.fixedDeltaSeconds, 1.0F / 60.0F);
-    EXPECT_EQ(after.tick, 12U);
-    EXPECT_FLOAT_EQ(after.interpolationAlpha, 0.75F);
-}
-
 TEST(SimulationDomain, BuildPropagatesSchedulerErrors) {
     World world;
 

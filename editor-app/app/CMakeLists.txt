@@ -39,6 +39,7 @@ set(DUCT_EDITOR_APP_SOURCES
     manager/project_manager_render_path.h
     manager/project_manager_render_path.cpp
     manager/project_manager_surface_route.h
+    manager/project_manager_startup_error.h
     manager/project_manager_surface_route.cpp
     render/editor_product_ui_backend.h
     render/editor_product_ui_backend.cpp
@@ -151,6 +152,7 @@ set(DUCT_EDITOR_APP_SOURCES
     workspace/editor_scene_workspace_policy.h
     workspace/editor_scene_workspace_policy.cpp
     workspace/editor_workspace_geometry.h
+    workspace/editor_workspace_candidate_solver.h
     workspace/editor_workspace_geometry.cpp
     workspace/editor_workspace_candidate_solver.cpp
     workspace/editor_workspace_intent.h

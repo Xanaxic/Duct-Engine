@@ -228,8 +228,8 @@ auto FrameExecutor::ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandLis
     if (currentFrameSlot_ >= commandAllocators_.size() ||
         commandAllocators_[currentFrameSlot_] == nullptr || commandList_ == nullptr) {
         return Result<ID3D12GraphicsCommandList7*>::Err(ErrorCode::InvalidState,
-                                                       "D3D12 frame command resources are missing",
-                                                       duct::ErrorSubsystem::Rendering);
+                                                        "D3D12 frame command resources are missing",
+                                                        duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12CommandAllocator* commandAllocator = commandAllocators_[currentFrameSlot_].Get();
@@ -514,12 +514,6 @@ auto FrameExecutor::WaitForLastSubmittedGpuProgress(const char* operation) -> Re
 
 void FrameExecutor::MarkSubmittedProgress(GpuProgressValue progress) noexcept {
     lastSubmittedGpuProgress_ = progress;
-}
-
-void FrameExecutor::MarkCompletedProgress(GpuProgressValue progress) noexcept {
-    if (progress.value > completedGpuProgress_.value) {
-        completedGpuProgress_ = progress;
-    }
 }
 
 auto FrameExecutor::IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)

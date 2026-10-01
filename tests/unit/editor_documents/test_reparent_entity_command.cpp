@@ -1,15 +1,12 @@
 #include "engine/ui/editor_documents/reparent_entity_command.h"
 
 #include "engine/ecs/world.h"
-#include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_document.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
-#include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <gtest/gtest.h>
 
-#include <filesystem>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -19,7 +16,6 @@ namespace {
 using duct::ecs::EntityHandle;
 using duct::editor_documents::ReparentEntityCommand;
 using duct::editor_documents::SceneCommandContext;
-using duct::editor_documents::SceneDocument;
 using duct::editor_framework::CommandStack;
 
 void ExpectChildren(const duct::scene::World& world, EntityHandle parent,
@@ -183,46 +179,6 @@ TEST(ReparentEntityCommand, CreatingNoOpCommandReturnsExplicitError) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
-}
-
-TEST(ReparentEntityCommand, SceneDocumentDirtyAndPersistenceFollowCommandHistory) {
-    duct::ecs::World world;
-    duct::scene::World sceneWorld{world};
-    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
-    duct::scene::Serializer serializer{reflection.Types()};
-    CommandStack stack;
-    const auto parent = sceneWorld.CreateEntity().Unwrap();
-    const auto child = sceneWorld.CreateEntity().Unwrap();
-    const auto savePath =
-        std::filesystem::temp_directory_path() / "duct_test_reparent_command.ductscene";
-    auto document =
-        SceneDocument::Create("Scenes/Reparent.ductscene", savePath, sceneWorld, serializer, stack)
-            .Unwrap();
-
-    auto command = ReparentEntityCommand::Create(sceneWorld, sceneWorld.GetSceneId(child).value(),
-                                                 sceneWorld.GetSceneId(parent).value());
-    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
-    ASSERT_TRUE(document->CommandStack()
-                    .Execute(std::move(command).Unwrap(), document->CommandContext())
-                    .IsOk());
-    EXPECT_TRUE(document->IsDirty());
-    ASSERT_TRUE(document->Save().IsOk());
-    EXPECT_FALSE(document->IsDirty());
-
-    const auto bytes = serializer.Save(sceneWorld);
-    ASSERT_TRUE(bytes.IsOk());
-    duct::ecs::World loadedWorld;
-    duct::scene::World loadedScene{loadedWorld};
-    ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
-    const auto loadedChild = loadedScene.FindBySceneId(sceneWorld.GetSceneId(child).value());
-    const auto loadedParent = loadedScene.FindBySceneId(sceneWorld.GetSceneId(parent).value());
-    ASSERT_TRUE(loadedChild.has_value());
-    ASSERT_TRUE(loadedParent.has_value());
-    EXPECT_EQ(loadedScene.GetParent(*loadedChild), *loadedParent);
-
-    std::error_code removeError;
-    std::filesystem::remove(savePath, removeError);
-    EXPECT_FALSE(removeError);
 }
 
 } // namespace

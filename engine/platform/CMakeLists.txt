@@ -36,7 +36,6 @@ set(DUCT_PLATFORM_HEADERS
     file_manager.h
     native_dialog.h
     win32/window_chrome_win32.h
-    sdl3/sdl3_platform.h
     sdl3/sdl3_event_converter.h
     sdl3/window_sdl3_internal.h
 )

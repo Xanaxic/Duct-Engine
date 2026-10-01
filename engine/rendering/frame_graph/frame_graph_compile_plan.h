@@ -148,8 +148,6 @@ struct TextureDesc {
     std::uint64_t lastProducedExtentSerial = 0;
 };
 
-using FrameTextureDesc = TextureDesc;
-
 struct BufferDesc {
     std::uint64_t sizeBytes = 0;
     rhi::BufferUsage usage = rhi::BufferUsage::None;
@@ -161,8 +159,6 @@ struct BufferDesc {
     std::uint64_t frameSerial = 0;
     std::uint32_t frameSlot = kInvalidFrameSlot;
 };
-
-using FrameBufferDesc = BufferDesc;
 
 struct AccelerationStructureResourceDesc {
     std::uint64_t sizeBytes = 0;

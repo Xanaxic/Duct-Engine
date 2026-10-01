@@ -175,7 +175,7 @@ TEST(ProjectConfig, LoadProjectParsesV1ManifestAndResolvesPaths) {
     auto temp = duct::tests::TempDir::Create("project_config_ok").Unwrap();
     const auto projectPath = WriteValidProject(temp);
 
-    auto result = duct::config::LoadProject(projectPath.string().c_str());
+    auto result = duct::config::LoadProject(projectPath);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto& project = result.Unwrap();
 
@@ -230,7 +230,8 @@ TEST(ProjectConfig, MissingEngineConfigIsFatalInProjectMode) {
 }
 
 TEST(ProjectConfig, MissingFileReturnsFileNotFound) {
-    auto result = duct::config::LoadProject("Z:/definitely/not/here.ductproj");
+    auto result =
+        duct::config::LoadProject(std::filesystem::path{"Z:/definitely/not/here.ductproj"});
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileNotFound);
 }
@@ -343,7 +344,7 @@ TEST(ProjectConfig, ResolveProjectContentPathRejectsTraversal) {
     EXPECT_EQ(bad.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
-// ============ SaveProjectManifest / WriteProjectManifestAtomic ============
+// ============ WriteProjectManifestAtomic ============
 
 TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
     auto temp = duct::tests::TempDir::Create("project_config_save_roundtrip").Unwrap();
@@ -356,7 +357,7 @@ TEST(ProjectConfig, SaveRoundTripsThroughLoad) {
 
     // Save it to a new path.
     const auto savedPath = temp.Subpath("saved.ductproj");
-    auto saved = duct::config::SaveProjectManifest(original, savedPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(original, savedPath);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     // Load the saved manifest and verify round-trip.
@@ -378,7 +379,7 @@ TEST(ProjectConfig, SaveEscapedStringsRoundTripThroughLoad) {
     project.name = "Sample \"Quoted\" # Name \\\\ Slash";
 
     const auto savedPath = temp.Subpath("escaped.ductproj");
-    auto saved = duct::config::SaveProjectManifest(project, savedPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(project, savedPath);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
 
     const std::string savedText = ReadText(savedPath);
@@ -401,7 +402,7 @@ TEST(ProjectConfig, SaveNullIdReturnsErr) {
 
     auto temp = duct::tests::TempDir::Create("project_config_save_null_id").Unwrap();
     const auto path = temp.Subpath("null.ductproj");
-    auto result = duct::config::SaveProjectManifest(project, path);
+    auto result = duct::config::WriteProjectManifestAtomic(project, path);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 
@@ -419,7 +420,7 @@ TEST(ProjectConfig, SaveEmptyNameReturnsErr) {
     project.name.clear();
 
     const auto savePath = temp.Subpath("bad.ductproj");
-    auto result = duct::config::SaveProjectManifest(project, savePath);
+    auto result = duct::config::WriteProjectManifestAtomic(project, savePath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
@@ -430,7 +431,7 @@ TEST(ProjectConfig, SaveEmptyPathReturnsErr) {
     auto loaded = duct::config::LoadProject(projectPath);
     ASSERT_TRUE(loaded.IsOk());
 
-    auto result = duct::config::SaveProjectManifest(loaded.Unwrap(), "");
+    auto result = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), "");
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
@@ -519,7 +520,7 @@ TEST(ProjectConfig, UnicodeManifestPathsRoundTripAsUtf8) {
               std::filesystem::weakly_canonical(temp.Path() / engineConfigRelative));
 
     const auto savedPath = temp.Path() / NativePath(u8"保存💾.ductproj");
-    auto saved = duct::config::SaveProjectManifest(loaded.Unwrap(), savedPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(loaded.Unwrap(), savedPath);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     const auto savedText = ReadText(savedPath);
     EXPECT_NE(savedText.find(Utf8(u8"content_root = \"内容🚀\"")), std::string::npos);
@@ -531,13 +532,4 @@ TEST(ProjectConfig, UnicodeManifestPathsRoundTripAsUtf8) {
     ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
     EXPECT_EQ(reloaded.Unwrap().id, loaded.Unwrap().id);
     EXPECT_EQ(reloaded.Unwrap().defaultScene, sceneRelative);
-}
-
-TEST(ProjectConfig, Utf8AdapterRejectsInvalidPathTextExplicitly) {
-    const std::string invalidUtf8{"\xF0\x28\x8C\x28", 4};
-
-    auto result = duct::config::LoadProject(invalidUtf8.c_str());
-
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidPath);
 }

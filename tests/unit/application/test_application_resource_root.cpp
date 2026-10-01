@@ -80,7 +80,7 @@ mode = "scene"
         .defaultScene = "Scenes/start.ductscene",
         .engineConfigPath = configPath,
     };
-    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(project, manifestPath);
     EXPECT_TRUE(saved.IsOk()) << saved.GetError().Message();
     return TestApplicationProject{.manifestPath = manifestPath, .projectId = projectId};
 }

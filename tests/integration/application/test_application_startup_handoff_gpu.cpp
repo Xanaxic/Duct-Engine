@@ -382,7 +382,7 @@ struct StartupHandoffFixture final {
         .defaultScene = "Scenes/start.ductscene",
         .engineConfigPath = configPath,
     };
-    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(project, manifestPath);
     if (saved.IsErr()) {
         return duct::Result<StartupHandoffFixture>::Err(std::move(saved).TakeError());
     }

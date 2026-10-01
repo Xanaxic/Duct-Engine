@@ -67,10 +67,6 @@ auto World::IsEntityValid(EntityHandle entity) const noexcept -> bool {
     return registry_.valid(e);
 }
 
-void World::Compact() {
-    registry_.compact();
-}
-
 void World::Clear() {
     registry_.clear();
     entityCount_ = 0;

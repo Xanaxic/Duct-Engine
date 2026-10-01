@@ -29,20 +29,9 @@ struct Project {
                                         const std::filesystem::path& projectPath)
     -> Result<Project>;
 
-/// Deprecated compatibility adapter retained for one migration cycle. projectPath is UTF-8 text;
-/// native filesystem paths should use the std::filesystem::path overload.
-[[nodiscard]] auto LoadProject(const char* projectPath) -> Result<Project>;
-
-/// Save a .ductproj v1 manifest with the same atomic-replace policy as
-/// WriteProjectManifestAtomic. Validates Project.id is non-Null and all path
-/// fields are relative + traversal-safe before writing. Does NOT generate
-/// ProjectId. Does NOT create scene/layout/template dirs. Returns Err on Null
-/// id, empty/invalid paths, or IO failure.
-[[nodiscard]] auto SaveProjectManifest(const Project& project,
-                                       const std::filesystem::path& manifestPath) -> Result<void>;
-
-/// Atomic write: write to a unique same-directory temp file, flush, then replace
-/// manifestPath. On Windows, replace may fail with a sharing violation if the
+/// Validates Project.id and traversal-safe relative fields without generating identity
+/// or creating project directories. Atomic write: write to a unique same-directory temp file,
+/// flush, then replace manifestPath. On Windows, replace may fail with a sharing violation if the
 /// target is open by another process; that surfaces as Err, not a silent
 /// non-atomic overwrite.
 [[nodiscard]] auto WriteProjectManifestAtomic(const Project& project,

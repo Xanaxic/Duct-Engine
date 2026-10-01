@@ -23,6 +23,7 @@ add_library(duct_imgui_backend STATIC
     imgui_rhi_renderer.h
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
+    imgui_input_event.h
     imgui_platform_input.cpp
     imgui_platform_backend_state.h
     imgui_viewport_callbacks_internal.h
@@ -86,6 +87,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     imgui_rhi_renderer.h
     imgui_rhi_renderer.cpp
     imgui_platform_input.h
+    imgui_input_event.h
     imgui_platform_input.cpp
     imgui_platform_backend_state.h
     imgui_viewport_callbacks_internal.h

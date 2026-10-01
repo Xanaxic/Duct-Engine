@@ -5,6 +5,7 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -12,7 +13,6 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
-#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
@@ -312,8 +312,9 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOr
     SelectionController selection;
     SceneEditCoordinator coordinator{editContext, interaction, selection};
     scene::Serializer serializer(reflection.Unwrap().Types());
-    auto document = editor_documents::SceneDocument::Create(
-        "Scenes/Inspector.ductscene", {}, sceneWorld, serializer, editContext.commandStack);
+    auto document = editor::SceneDocument::Create(
+        editor::SceneDocumentSource::Unsaved("Inspector.ductscene"), sceneWorld, serializer,
+        editContext.commandStack, std::nullopt, 1, false);
     ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
     auto ownedDocument = std::move(document).Unwrap();
     coordinator.SetActiveDocument(ownedDocument.get());

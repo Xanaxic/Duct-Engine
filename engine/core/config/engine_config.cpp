@@ -303,12 +303,4 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
     return Result<EngineConfig>::Ok(std::move(config));
 }
 
-auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig> {
-    if (filePath == nullptr || std::string_view(filePath).empty()) {
-        return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
-                                         duct::ErrorSubsystem::Core);
-    }
-    return io::PathFromUtf8(filePath).AndThen([&](auto path) { return LoadEngineConfig(path); });
-}
-
 } // namespace duct::config

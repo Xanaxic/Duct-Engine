@@ -270,13 +270,12 @@ TEST(World, GetOrCreateSingletonPreservesSimulationStepFieldLifecycles) {
     }
     {
         auto& step = world.GetOrCreateSingleton<SimulationStep>();
-        step.interpolationAlpha = 0.25F;
+        EXPECT_EQ(step.tick, 41U);
     }
 
     auto& step = world.GetOrCreateSingleton<SimulationStep>();
     EXPECT_FLOAT_EQ(step.fixedDeltaSeconds, 1.0F / 120.0F);
     EXPECT_EQ(step.tick, 41U);
-    EXPECT_FLOAT_EQ(step.interpolationAlpha, 0.25F);
 }
 
 // Test 15: GetSingleton on missing singleton returns error

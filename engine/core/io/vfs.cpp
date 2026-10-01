@@ -330,6 +330,9 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
 
     mounts_.push_back(std::move(entry));
 
+    DUCT_LOG_INFO(kLogCat, "Mounted '%s' -> '%s' (priority=%d)", mounts_.back().virtualRoot.c_str(),
+                  desc.physicalRoot.string().c_str(), desc.priority);
+
     // Sort: highest priority first; same priority → lower insertion order first
     std::stable_sort(mounts_.begin(), mounts_.end(), [](const MountEntry& a, const MountEntry& b) {
         if (a.priority != b.priority) {
@@ -337,9 +340,6 @@ auto VFS::Mount(const MountDesc& desc) -> Result<void> {
         }
         return a.insertionOrder < b.insertionOrder;
     });
-
-    DUCT_LOG_INFO(kLogCat, "Mounted '%s' -> '%s' (priority=%d)", mounts_.back().virtualRoot.c_str(),
-                  desc.physicalRoot.string().c_str(), desc.priority);
 
     return Result<void>::Ok();
 }

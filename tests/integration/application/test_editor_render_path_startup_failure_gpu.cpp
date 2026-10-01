@@ -158,7 +158,7 @@ struct EditorRenderPathStartupFailureScenario final {
         .defaultScene = "Scenes/start.ductscene",
         .engineConfigPath = configPath,
     };
-    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(project, manifestPath);
     if (saved.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(saved).TakeError());
     }
@@ -393,7 +393,7 @@ TEST(EditorRenderPathStartupFailureGpu,
         .defaultScene = "Scenes/start.ductscene",
         .engineConfigPath = configPath,
     };
-    auto saved = duct::config::SaveProjectManifest(project, manifestPath);
+    auto saved = duct::config::WriteProjectManifestAtomic(project, manifestPath);
     if (saved.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(saved).TakeError());
     }

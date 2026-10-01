@@ -160,7 +160,6 @@ set(DUCT_PLATFORM_ABI_HEADERS
     "${PROJECT_SOURCE_DIR}/engine/platform/window_types.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/window.h"
     "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_event_converter.h"
-    "${PROJECT_SOURCE_DIR}/engine/platform/sdl3/sdl3_platform.h"
 )
 
 if(WIN32)

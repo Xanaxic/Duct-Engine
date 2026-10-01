@@ -1,7 +1,6 @@
 add_library(duct_render_pipeline_forward STATIC
     forward_environment.cpp
     forward_environment.h
-    forward_environment_override.h
     forward_frame_target_manager.cpp
     forward_frame_target_manager.h
     forward_frame_uniforms.cpp
@@ -57,7 +56,6 @@ duct_target_precompiled_headers(duct_render_pipeline_forward)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     forward_environment.cpp
     forward_environment.h
-    forward_environment_override.h
     forward_frame_target_manager.cpp
     forward_frame_target_manager.h
     forward_frame_uniforms.cpp

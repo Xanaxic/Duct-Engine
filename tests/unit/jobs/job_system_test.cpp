@@ -1,6 +1,6 @@
 #include "engine/jobs/jobs.h"
 
-#include "engine/core/memory/memory.h"
+#include "engine/core/memory/scratch_allocator.h"
 
 #include <gtest/gtest.h>
 
@@ -117,9 +117,8 @@ TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {
             [&](JobContext& context) {
                 executionThreadId = std::this_thread::get_id();
                 workerIndex.store(context.workerIndex, std::memory_order_release);
-                sawAllocator.store(context.scratchAllocator != nullptr &&
-                                       context.scratchAllocator !=
-                                           &duct::memory::GetDefaultAllocator(),
+                sawAllocator.store(dynamic_cast<duct::memory::ScratchAllocator*>(
+                                       context.scratchAllocator) != nullptr,
                                    std::memory_order_release);
             },
         .debugName = "main-thread-only",
@@ -137,7 +136,7 @@ TEST(JobSystem, MainThreadOnlyRunsOnOwningThreadAndProvidesScratchAllocator) {
     EXPECT_TRUE(system.Shutdown().IsOk());
 }
 
-TEST(JobSystem, RegularJobReceivesNonDefaultScratchAllocator) {
+TEST(JobSystem, RegularJobReceivesScratchAllocator) {
     JobSystem system;
     ASSERT_TRUE(system.Initialize(JobSystemDesc{.workerCount = 2}).IsOk());
 
@@ -146,9 +145,8 @@ TEST(JobSystem, RegularJobReceivesNonDefaultScratchAllocator) {
     auto submitResult = system.Submit(JobDesc{
         .body =
             [&](JobContext& context) {
-                sawScratch.store(context.scratchAllocator != nullptr &&
-                                     context.scratchAllocator !=
-                                         &duct::memory::GetDefaultAllocator(),
+                sawScratch.store(dynamic_cast<duct::memory::ScratchAllocator*>(
+                                     context.scratchAllocator) != nullptr,
                                  std::memory_order_release);
                 if (context.scratchAllocator != nullptr) {
                     void* allocation =
@@ -377,8 +375,8 @@ TEST(JobSystem, SingleThreadModeCompletesInline) {
         .body =
             [&](JobContext& context) {
                 executionThreadId = std::this_thread::get_id();
-                ran.store(context.scratchAllocator != nullptr &&
-                              context.scratchAllocator != &duct::memory::GetDefaultAllocator(),
+                ran.store(dynamic_cast<duct::memory::ScratchAllocator*>(context.scratchAllocator) !=
+                              nullptr,
                           std::memory_order_release);
             },
         .debugName = "single-thread-inline",

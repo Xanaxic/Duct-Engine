@@ -33,17 +33,17 @@ template <typename T> auto ComponentDiagnosticName() noexcept -> std::string_vie
     constexpr std::string_view signature = __PRETTY_FUNCTION__;
     constexpr std::string_view prefix = "ComponentDiagnosticName() [with T = ";
 #endif
-    const auto begin = signature.find(prefix);
-    if (begin == std::string_view::npos) {
+    constexpr auto begin = signature.find(prefix);
+    if constexpr (begin == std::string_view::npos) {
         return "<component>";
     }
-    const auto valueBegin = begin + prefix.size();
+    constexpr auto valueBegin = begin + prefix.size();
 #if defined(_MSC_VER)
-    const auto valueEnd = signature.find('>', valueBegin);
+    constexpr auto valueEnd = signature.find('>', valueBegin);
 #else
-    const auto valueEnd = signature.find(';', valueBegin);
+    constexpr auto valueEnd = signature.find(';', valueBegin);
 #endif
-    if (valueEnd == std::string_view::npos || valueEnd <= valueBegin) {
+    if constexpr (valueEnd == std::string_view::npos || valueEnd <= valueBegin) {
         return "<component>";
     }
     return signature.substr(valueBegin, valueEnd - valueBegin);
@@ -142,7 +142,6 @@ class World {
         const std::function<Result<void>(const ComponentPresence&)>& visit) const -> Result<void>;
 
     // ── Bulk operations ──
-    void Compact();
     void Clear();
 
     // ── Capacity ──

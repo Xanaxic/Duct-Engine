@@ -1,5 +1,8 @@
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
+#include "tests/shared/temp_dir.h"
 
 #include <filesystem>
 #include <fstream>
@@ -40,6 +43,24 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 }
 
 } // namespace
+
+TEST(Vfs, MountLogNamesNewEntryBeforePrioritySort) {
+    auto temp = duct::tests::TempDir::Create("vfs_mount_log").Unwrap();
+    ASSERT_TRUE(duct::log::Shutdown().IsOk());
+    ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false, .enableFileSink = false}).IsOk());
+
+    VFS vfs;
+    ASSERT_TRUE(vfs.Mount({"/low", temp.Path(), 0}).IsOk());
+    ASSERT_TRUE(vfs.Mount({"/high", temp.Path(), 10}).IsOk());
+
+    const auto history = duct::log::SnapshotRecentEntries();
+    ASSERT_FALSE(history.entries.empty());
+    const auto& message = history.entries.back().entry.message;
+    EXPECT_NE(message.find("Mounted '/high'"), std::string::npos) << message;
+    EXPECT_NE(message.find(temp.Path().string()), std::string::npos) << message;
+    EXPECT_NE(message.find("priority=10"), std::string::npos) << message;
+    EXPECT_TRUE(duct::log::Shutdown().IsOk());
+}
 
 // ---------------------------------------------------------------------------
 // Test 1: Basic mount + ReadText of a known file

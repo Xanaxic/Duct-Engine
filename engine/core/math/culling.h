@@ -9,7 +9,7 @@
 namespace duct::math {
 
 // Cull an array of AABBs against a frustum. Outputs a visibility mask: outMask[i] & 1 == visible.
-// Scalar reference path — SIMD-accelerated version lives in simd_math.h.
+// Scalar batch culling path.
 [[nodiscard]] inline Result<void> TryCullAABBs(std::span<const AABB> aabbs, const Frustum& frustum,
                                                std::span<uint8_t> outMask) {
     if (outMask.size() < aabbs.size()) {

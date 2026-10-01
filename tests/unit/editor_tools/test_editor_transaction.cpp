@@ -14,16 +14,13 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
-#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document.h"
 
 #include <gtest/gtest.h>
 
-// Serializer requires a TypeRegistry via ReflectionContext.
-#include "engine/scene/scene_serializer.h"
-#include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "tests/shared/editor/scene_document_test_support.h"
 
 #include <memory>
 
@@ -41,16 +38,9 @@ class TransactionFixture : public ::testing::Test {
         world_ = std::make_unique<ecs::World>();
         sceneWorld_ = std::make_unique<scene::World>(*world_);
 
-        auto reflResult = ReflectionContext::Create();
-        ASSERT_TRUE(reflResult.IsOk()) << reflResult.GetError().Message();
-        reflection_ = std::make_unique<ReflectionContext>(std::move(reflResult).Unwrap());
-        serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
-
-        // Create a SceneDocument (owns the command stack via a borrowed ref).
-        auto docResult = SceneDocument::Create("Scenes/Test.ductscene", {}, *sceneWorld_,
-                                               *serializer_, commandStack_);
-        ASSERT_TRUE(docResult.IsOk()) << docResult.GetError().Message();
-        document_ = std::move(docResult).Unwrap();
+        commandContext_ = std::make_unique<SceneCommandContext>(*sceneWorld_);
+        document_ =
+            std::make_unique<duct::tests::StubSceneDocument>(*commandContext_, commandStack_);
 
         // Create a test entity.
         auto entityResult = sceneWorld_->CreateEntity();
@@ -80,8 +70,7 @@ class TransactionFixture : public ::testing::Test {
   private:
     std::unique_ptr<ecs::World> world_;
     std::unique_ptr<scene::World> sceneWorld_;
-    std::unique_ptr<ReflectionContext> reflection_;
-    std::unique_ptr<scene::Serializer> serializer_;
+    std::unique_ptr<SceneCommandContext> commandContext_;
     ::duct::editor_framework::CommandStack commandStack_{};
     std::unique_ptr<IDocument> document_;
     ecs::EntityHandle entity_{};

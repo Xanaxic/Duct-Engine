@@ -33,12 +33,6 @@ duct_add_gtest(duct_test_system
     LABELS unit
 )
 
-duct_add_gtest(duct_test_component_traits
-    SOURCES test_component_traits.cpp
-    LIBS
-    duct_ecs
-    LABELS unit
-)
 
 duct_add_gtest(duct_test_ecb
     SOURCES test_ecb.cpp

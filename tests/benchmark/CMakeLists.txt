@@ -6,7 +6,6 @@ add_subdirectory(rendering)
 add_custom_target(duct_benchmarks)
 add_dependencies(duct_benchmarks
     duct_bench_scene_capture
-    duct_bench_core_config_cvar_snapshot
     duct_bench_core_error_result
     duct_bench_core_hash_string_id
     duct_bench_core_identity_generational_pool

@@ -17,6 +17,7 @@ add_library(duct_core STATIC
     identity/guid.cpp
     identity/guid.h
     hash/fnv1a.h
+    hash/crc32.h
     hash/sha256.cpp
     hash/sha256.h
     hash/stable_type_hash.h
@@ -77,22 +78,11 @@ add_library(duct_core STATIC
     memory/scratch_allocator.cpp
     memory/linear_allocator.h
     memory/linear_allocator.cpp
-    memory/memory.h
-    memory/memory.cpp
-    log/async_log_sink.cpp
-    log/async_log_sink.h
     log/log.cpp
     log/log.h
-    log/log_ring_buffer.cpp
-    log/log_ring_buffer.h
     log/recent_log.h
     log/log_sinks.cpp
     log/log_sinks.h
-    config/cvar_flags.h
-    config/cvar.h
-    config/cvar.cpp
-    config/cvar_snapshot.h
-    config/cvar_snapshot.cpp
     config/config_parse.h
     config/config_parse.cpp
     config/engine_config.h
@@ -167,6 +157,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     identity/guid.cpp
     identity/guid.h
     hash/fnv1a.h
+    hash/crc32.h
     hash/sha256.cpp
     hash/sha256.h
     hash/stable_type_hash.h
@@ -227,22 +218,11 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     memory/scratch_allocator.cpp
     memory/linear_allocator.h
     memory/linear_allocator.cpp
-    memory/memory.h
-    memory/memory.cpp
-    log/async_log_sink.cpp
-    log/async_log_sink.h
     log/log.cpp
     log/log.h
-    log/log_ring_buffer.cpp
-    log/log_ring_buffer.h
     log/recent_log.h
     log/log_sinks.cpp
     log/log_sinks.h
-    config/cvar_flags.h
-    config/cvar.h
-    config/cvar.cpp
-    config/cvar_snapshot.h
-    config/cvar_snapshot.cpp
     config/config_parse.h
     config/config_parse.cpp
     config/engine_config.h

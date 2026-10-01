@@ -19,6 +19,11 @@ class StubSceneCommandContext final : public editor_framework::ICommandContext {
 
 class StubSceneDocument final : public editor_framework::IDocument {
   public:
+    StubSceneDocument() = default;
+    StubSceneDocument(editor_framework::ICommandContext& context,
+                      editor_framework::CommandStack& commandStack)
+        : commandStack_(&commandStack), context_(&context) {}
+
     [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
         return editor_framework::DocumentId::FromTransient(editor_framework::DocumentType::Scene,
                                                            1);
@@ -40,16 +45,18 @@ class StubSceneDocument final : public editor_framework::IDocument {
     [[nodiscard]] auto IsDirty() const noexcept -> bool override { return false; }
 
     [[nodiscard]] auto CommandStack() noexcept -> editor_framework::CommandStack& override {
-        return commandStack_;
+        return *commandStack_;
     }
 
     [[nodiscard]] auto CommandContext() noexcept -> editor_framework::ICommandContext& override {
-        return context_;
+        return *context_;
     }
 
   private:
-    editor_framework::CommandStack commandStack_{};
-    StubSceneCommandContext context_{};
+    editor_framework::CommandStack defaultCommandStack_{};
+    StubSceneCommandContext defaultContext_{};
+    editor_framework::CommandStack* commandStack_ = &defaultCommandStack_;
+    editor_framework::ICommandContext* context_ = &defaultContext_;
 };
 
 } // namespace duct::tests

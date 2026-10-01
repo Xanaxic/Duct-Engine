@@ -4,6 +4,7 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "tests/shared/ui_draw_test_support.h"
 
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -12,7 +13,6 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_canvas.h"
-#include "engine/ui/editor_documents/scene_document.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command.h"
 #include "engine/ui/editor_framework/editor_command_context.h"
@@ -230,9 +230,9 @@ class InspectorInteractionFixture : public ::testing::Test {
         ASSERT_TRUE(tools_.Register(std::make_unique<TranslateTool>()).IsOk());
         ASSERT_TRUE(tools_.Activate("select").IsOk());
 
-        auto docResult =
-            editor_documents::SceneDocument::Create("Scenes/Inspector.ductscene", {}, *sceneWorld_,
-                                                    *serializer_, editContext_.commandStack);
+        auto docResult = editor::SceneDocument::Create(
+            editor::SceneDocumentSource::Unsaved("Inspector.ductscene"), *sceneWorld_, *serializer_,
+            editContext_.commandStack, std::nullopt, 1, false);
         ASSERT_TRUE(docResult.IsOk()) << docResult.GetError().Message();
         document_ = std::move(docResult).Unwrap();
         coordinator_.SetActiveDocument(document_.get());

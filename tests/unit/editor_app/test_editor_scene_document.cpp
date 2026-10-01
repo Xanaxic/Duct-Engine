@@ -1,4 +1,7 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "engine/ui/editor_documents/create_entity_command.h"
+#include "engine/ui/editor_documents/reparent_entity_command.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/reflection/type_registry.h"
@@ -253,4 +256,74 @@ TEST(EditorSceneDocument, DirectSavePublishesSceneAndIdentityTogether) {
     auto second = duct::asset_database::LoadSourceMeta(content / "Second.ductscene");
     ASSERT_TRUE(second.IsOk());
     EXPECT_NE(second.Unwrap().assetId, metadata.Unwrap().assetId);
+}
+
+TEST(EditorSceneDocument, CreateEntityCommandSavePreservesSceneState) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld{world};
+    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
+    duct::scene::Serializer serializer{reflection.Types()};
+    duct::editor_framework::CommandStack stack;
+    auto temp = duct::tests::TempDir::Create("scene_document_command_command").Unwrap();
+    const auto savePath = temp.Subpath("Command.ductscene");
+    auto document = duct::editor::SceneDocument::Create(
+                        duct::editor::SceneDocumentSource::ExternalSceneFile(savePath), sceneWorld,
+                        serializer, stack, std::nullopt, 0, false)
+                        .Unwrap();
+
+    auto command =
+        std::make_unique<duct::editor_documents::CreateEntityCommand>(std::nullopt, "Persistent");
+    const auto entityId = command->EntityId();
+    ASSERT_TRUE(
+        document->CommandStack().Execute(std::move(command), document->CommandContext()).IsOk());
+    EXPECT_TRUE(document->IsDirty());
+
+    ASSERT_TRUE(document->Save().IsOk());
+    EXPECT_FALSE(document->IsDirty());
+
+    duct::ecs::World loadedWorld;
+    duct::scene::World loadedScene{loadedWorld};
+    const auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
+    const auto loaded = loadedScene.FindBySceneId(entityId);
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_EQ(loadedScene.GetName(*loaded), "Persistent");
+}
+
+TEST(EditorSceneDocument, ReparentEntityCommandSavePreservesSceneState) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld{world};
+    auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
+    duct::scene::Serializer serializer{reflection.Types()};
+    duct::editor_framework::CommandStack stack;
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    auto temp = duct::tests::TempDir::Create("scene_document_reparent_command").Unwrap();
+    const auto savePath = temp.Subpath("Reparent.ductscene");
+    auto document = duct::editor::SceneDocument::Create(
+                        duct::editor::SceneDocumentSource::ExternalSceneFile(savePath), sceneWorld,
+                        serializer, stack, std::nullopt, 0, false)
+                        .Unwrap();
+
+    auto command = duct::editor_documents::ReparentEntityCommand::Create(
+        sceneWorld, sceneWorld.GetSceneId(child).value(), sceneWorld.GetSceneId(parent).value());
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
+    ASSERT_TRUE(document->CommandStack()
+                    .Execute(std::move(command).Unwrap(), document->CommandContext())
+                    .IsOk());
+    EXPECT_TRUE(document->IsDirty());
+    ASSERT_TRUE(document->Save().IsOk());
+    EXPECT_FALSE(document->IsDirty());
+
+    const auto bytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(bytes.IsOk());
+    duct::ecs::World loadedWorld;
+    duct::scene::World loadedScene{loadedWorld};
+    ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
+    const auto loadedChild = loadedScene.FindBySceneId(sceneWorld.GetSceneId(child).value());
+    const auto loadedParent = loadedScene.FindBySceneId(sceneWorld.GetSceneId(parent).value());
+    ASSERT_TRUE(loadedChild.has_value());
+    ASSERT_TRUE(loadedParent.has_value());
+    EXPECT_EQ(loadedScene.GetParent(*loadedChild), *loadedParent);
 }

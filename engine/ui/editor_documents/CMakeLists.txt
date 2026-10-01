@@ -5,7 +5,6 @@ add_library(duct_editor_documents STATIC
     create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
-    editor_documents.h
     reparent_entity_command.h
     reparent_entity_command.cpp
     scene_command_context.h
@@ -15,8 +14,6 @@ add_library(duct_editor_documents STATIC
     set_trivial_reflected_property_command.cpp
     set_transform_command.h
     set_transform_command.cpp
-    scene_document.h
-    scene_document.cpp
 )
 
 target_include_directories(duct_editor_documents PUBLIC
@@ -42,7 +39,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
-    editor_documents.h
     reparent_entity_command.h
     reparent_entity_command.cpp
     scene_command_context.h
@@ -52,6 +48,4 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     set_trivial_reflected_property_command.cpp
     set_transform_command.h
     set_transform_command.cpp
-    scene_document.h
-    scene_document.cpp
 )

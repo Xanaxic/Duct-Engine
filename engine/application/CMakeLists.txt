@@ -34,6 +34,7 @@ set(DUCT_APPLICATION_HEADERS
     product_render_frame_driver.h
     product_render_frame_driver_detail.h
     render_frame_resource_binding.h
+    render_frame_completion.h
     render_path.h
     render_path_runtime_contract.h
     rendering_backend_selection.h

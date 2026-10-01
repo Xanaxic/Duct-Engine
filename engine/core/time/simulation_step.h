@@ -12,13 +12,9 @@ namespace duct::time {
 /// `tick` is the monotonic simulation step index since startup; it is the
 /// authoritative tick a networking layer reads for server-authoritative
 /// simulation.
-/// `interpolationAlpha` is the [0,1) fraction of a step accumulated but not yet
-/// consumed, for a future render-side interpolation consumer. No system reads
-/// alpha today — the field defines its producer/owner ahead of that work.
 struct SimulationStep {
     float fixedDeltaSeconds = 0.0F;
     std::uint64_t tick = 0;
-    float interpolationAlpha = 0.0F;
 };
 
 } // namespace duct::time

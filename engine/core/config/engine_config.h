@@ -86,12 +86,7 @@ struct EngineConfig {
 /// A missing or unopenable file is not an error: the defaults below are returned with a warning.
 /// A malformed supported key or an explicitly unsupported value returns Err. Unknown sections and
 /// keys are ignored for forward compatibility.
-/// The `true`/`false` subset here is intentionally narrower than the bool CVar set (see
-/// CVar<bool>); the two input formats keep their own value syntax.
+/// Boolean values accept only the literal tokens `true` and `false`.
 [[nodiscard]] auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig>;
-
-/// Deprecated compatibility adapter retained for one migration cycle. filePath is UTF-8 text;
-/// native filesystem paths should use the std::filesystem::path overload.
-[[nodiscard]] auto LoadEngineConfig(const char* filePath) -> Result<EngineConfig>;
 
 } // namespace duct::config

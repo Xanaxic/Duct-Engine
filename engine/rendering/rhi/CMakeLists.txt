@@ -8,6 +8,7 @@ add_library(duct_rhi STATIC
     rhi_device.h
     rhi_device_lost.h
     rhi_config.h
+    rhi_copy.h
     rhi_types.h
     rhi_depth_format.h
     rhi_gpu_diagnostics.h
@@ -47,6 +48,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/.. FILES
     rhi_device.h
     rhi_device_lost.h
     rhi_config.h
+    rhi_copy.h
     rhi_types.h
     rhi_depth_format.h
     rhi_gpu_diagnostics.h

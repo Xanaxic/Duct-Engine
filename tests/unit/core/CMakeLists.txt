@@ -84,19 +84,7 @@ duct_add_gtest(duct_test_scratch_allocator
     LABELS "unit;core;memory-safety"
 )
 
-duct_add_gtest(duct_test_cvar
-    SOURCES test_cvar_simple.cpp
-    LIBS
-    duct_core
-    LABELS unit
-)
 
-duct_add_gtest(duct_test_cvar_snapshot
-    SOURCES test_cvar_snapshot.cpp
-    LIBS
-    duct_core
-    LABELS "unit;core;concurrency"
-)
 
 duct_add_gtest(duct_test_vfs
     SOURCES test_vfs.cpp

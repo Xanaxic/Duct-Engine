@@ -80,7 +80,6 @@ class FrameExecutor {
     [[nodiscard]] auto IsGpuProgressRetired(GpuProgressValue value) const noexcept -> bool;
     [[nodiscard]] auto WaitForLastSubmittedGpuProgress(const char* operation) -> Result<void>;
     void MarkSubmittedProgress(GpuProgressValue progress) noexcept;
-    void MarkCompletedProgress(GpuProgressValue progress) noexcept;
     [[nodiscard]] auto IssueCompletedRetirementToken(GpuQueueClass queue, const char* debugName)
         -> Result<GpuRetirementToken>;
 
