@@ -26,7 +26,7 @@ v0.2 起，Duct 的 SVG 资产分成两套独立标准：**Brand Assets（品牌
 
 ```text
 brand-duct-mark-32.svg
-brand-duct-mark-128.svg
+brand-duct-mark-256.svg
 brand-duct-wordmark-256.svg
 ```
 
@@ -191,7 +191,7 @@ resources/source/design/
   editor_icons.manifest.json
   README.md
   brand/
-    brand-duct-mark-128.svg
+    brand-duct-mark-256.svg
   icons/
     16/
     20/

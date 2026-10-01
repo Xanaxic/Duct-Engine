@@ -16,7 +16,7 @@ must not be hand-edited.
 resources/source/design/
   editor_icons.manifest.json
   brand/
-    brand-duct-mark-128.svg
+    brand-duct-mark-256.svg
   icons/
     16/
     20/
@@ -44,7 +44,7 @@ directory.
 
 ## Naming
 
-- Brand: `brand-<name>-<size>.svg`, e.g. `brand-duct-mark-128.svg`.
+- Brand: `brand-<name>-<size>.svg`, e.g. `brand-duct-mark-256.svg`.
 - Icon: `icon-<name>-<size>-<style>.svg`, where `<style>` is `regular` or
   `filled`, e.g. `icon-open-project-24-filled.svg`. The file must live directly
   under `icons/<size>/` matching the size in its filename.

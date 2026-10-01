@@ -1,5 +1,7 @@
 # R3.1 复验报告
 
+> 2026-10-02 仓库清理：本目录的截图、审阅脚本和运行日志按 lab 的 `.gitignore` 停止跟踪，仍保留在当前本地目录。下文中的文件名是原审阅证据记录；新 checkout 不包含这些 scratch，只保留 BRIEF 和 REPORT。
+
 审阅者：opencode / deepseek-v4.1-flash。只写本目录，未改 `r3/` 或仓库其他文件。环境：Windows，Node v22.17.0，Playwright 1.55.1。三条测试均 exit 0。
 
 ## 1. 测试输出（原样）

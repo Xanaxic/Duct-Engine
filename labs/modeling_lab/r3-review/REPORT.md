@@ -1,5 +1,7 @@
 # R3 复验报告
 
+> 2026-10-02 仓库清理：本目录的截图、审阅脚本和运行日志按 lab 的 `.gitignore` 停止跟踪，仍保留在当前本地目录。下文中的文件名是原审阅证据记录；新 checkout 不包含这些 scratch，只保留 BRIEF 和 REPORT。
+
 审阅者：opencode（deepseek）。未修改 `r3/` 任何文件；仅写 `r3-review/`。walkthrough 脚本：`walkthrough.cjs`，截图：`shots/`。
 
 ## 1. 测试输出（原样）
