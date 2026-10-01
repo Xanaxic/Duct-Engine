@@ -26,7 +26,7 @@ engine/application/render_path.h	duct_application	all render-path implementers a
 engine/application/render_path.cpp	duct_application	IRenderPath default HandleEvent/OnCloseRequested	1	1		已检查-保留
 engine/application/render_path_runtime_contract.h	duct_application	application.cpp; editor_app.cpp; labs; tests	1	1		已检查-见 findings A-KEEP-02
 engine/application/render_path_runtime_contract.cpp	duct_application	Path/Services/Supplemental accessors	1	1		已检查-保留
-engine/application/scene_render_path_adapter.h	duct_application	CreateRenderPath("scene")	1	1		已检查-见 findings A-01
+engine/application/scene_render_path_adapter.h	duct_application	"CreateRenderPath(""scene"")"	1	1		已检查-见 findings A-01
 engine/application/scene_render_path_adapter.cpp	duct_application	product scene path	1	1		已检查-见 findings A-01
 engine/application/supplemental_presentation_path.h	duct_application	contract; transaction; editor; multi_window_lab	1	1		已检查-保留
 engine/application/render_frame_completion.h	duct_application	driver; game_loop; startup_handoff	1	1	Not listed in DUCT_APPLICATION_HEADERS; included transitively; no build break.	已检查-保留
@@ -48,14 +48,14 @@ engine/core	duct_core	engine/application; editor-app; runtime-app; engine/*; tes
 engine/core/CMakeLists.txt	duct_core	duct_core static lib	1	1		已检查-保留
 engine/core/config/config_parse.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/config/config_parse.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
-engine/core/config/cvar.cpp	duct_core	LoadConfigFromTOML tests only	1	1		已检查-见 findings B-01
-engine/core/config/cvar.h	duct_core	tests/unit/core/test_cvar_simple.cpp; test_cvar_snapshot.cpp only (no product CVar<>)	1	1		已检查-见 findings B-01
-engine/core/config/cvar_flags.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-01
-engine/core/config/cvar_snapshot.cpp	duct_core	PublishFromRegistry tests only	1	1		已检查-见 findings B-01
-engine/core/config/cvar_snapshot.h	duct_core	CVarSnapshotStore tests/benches only	1	1		已检查-见 findings B-01
-engine/core/config/engine_config.cpp	duct_core	LoadEngineConfig path+char* adapters	1	1		已检查-见 findings B-04
-engine/core/config/engine_config.h	duct_core	application.cpp LoadEngineConfig; editor_app.cpp	1	1		已检查-见 findings B-04
-engine/core/config/project_config.cpp	duct_core	LoadProject path+char* adapters; twin manifest writers	1	1		已检查-见 findings B-04 B-13
+engine/core/config/cvar.cpp	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/config/cvar.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/config/cvar_flags.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/config/cvar_snapshot.cpp	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/config/cvar_snapshot.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/config/engine_config.cpp	duct_core	LoadEngineConfig filesystem::path; PathToUtf8 diagnostics	1	1		已检查-见 findings B-04；2026-10-02 无调用入口已清理并验证
+engine/core/config/engine_config.h	duct_core	application.cpp LoadEngineConfig; editor_app.cpp; filesystem::path entry	1	1		已检查-见 findings B-04；2026-10-02 无调用入口已清理并验证
+engine/core/config/project_config.cpp	duct_core	LoadProject filesystem::path; twin manifest writers	1	1		已检查-见 findings B-04 B-13；2026-10-02 无调用入口已清理并验证
 engine/core/config/project_config.h	duct_core	application.cpp; editor bootstrap; LoadProject	1	1		已检查-见 findings B-04 B-13
 engine/core/core.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/core.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
@@ -90,12 +90,12 @@ engine/core/io/path_codec.cpp	duct_core	engine/application; editor-app; runtime-
 engine/core/io/path_codec.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/io/vfs.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-06 B-07
 engine/core/io/vfs.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-见 findings B-07
-engine/core/log/async_log_sink.cpp	duct_core	tests/benches only	1	1		已检查-见 findings B-05
-engine/core/log/async_log_sink.h	duct_core	tests/benches only	1	1		已检查-见 findings B-05
+engine/core/log/async_log_sink.cpp	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/log/async_log_sink.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
 engine/core/log/log.cpp	duct_core	global logger + sequenced recent window	1	1		已检查-见 findings B-KEEP-08
 engine/core/log/log.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
-engine/core/log/log_ring_buffer.cpp	duct_core	tests/benches only	1	1		已检查-见 findings B-05
-engine/core/log/log_ring_buffer.h	duct_core	tests/unit/core/test_log_failure_model.cpp; bench_log only	1	1		已检查-见 findings B-05
+engine/core/log/log_ring_buffer.cpp	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/log/log_ring_buffer.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
 engine/core/log/log_sinks.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/log/log_sinks.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/log/recent_log.h	duct_core	editor_output_log_store.cpp product consumer	1	1		已检查-见 findings B-KEEP-08
@@ -149,8 +149,8 @@ engine/core/memory/default_allocator.cpp	duct_core	engine/application; editor-ap
 engine/core/memory/default_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/memory/linear_allocator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/memory/linear_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
-engine/core/memory/memory.cpp	duct_core	GetDefaultAllocator; GetFrameAllocator 4MiB static	1	1		已检查-见 findings B-02
-engine/core/memory/memory.h	duct_core	DUCT_NEW unused; GetFrameAllocator unused; GetDefaultAllocator jobs tests	1	1		已检查-见 findings B-02
+engine/core/memory/memory.cpp	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
+engine/core/memory/memory.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
 engine/core/memory/pool_allocator.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/memory/pool_allocator.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/memory/scratch_allocator.cpp	duct_core	jobs ScratchScope / job scratch	1	1		已检查-见 findings B-09
@@ -164,7 +164,7 @@ engine/core/time/fixed_step_accumulator.h	duct_core	engine/application; editor-a
 engine/core/time/game_clock.cpp	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/time/game_clock.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/core/time/simulation_step.h	duct_core	game_loop writes interpolationAlpha; systems read dt/tick	1	1		已检查-见 findings B-11
-engine/core/time/time.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已删除-R17.2（聚合头移除；目录内具体头保留）
+engine/core/time/time.h	duct_core	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
 engine/core/time/time_types.h	duct_core	engine/application; editor-app; runtime-app; engine/*; tests/unit/core; tests/unit/math	1	1		已检查-保留
 engine/jobs	duct_jobs	application.cpp JobSystem; CullingSystem; EngineContext; tests/unit/jobs	4	4	CodeGraph unavailable; callers via scoped rg. Tests/editor/labs read as consumers only. crc32.h used but omitted from duct_core CMake source list.	已检查
 engine/jobs/CMakeLists.txt	duct_jobs	duct_jobs static lib	1	1		已检查-保留
@@ -180,7 +180,7 @@ engine/ecs/component_inspector_registry.cpp	duct_ecs	application SimulationDomai
 engine/ecs/component_inspector_registry.h	duct_ecs	editor inspector readonly	1	1		已检查-见 findings B-KEEP-02
 engine/ecs/component_snapshot.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-保留
 engine/ecs/component_snapshot.h	duct_ecs	scene_world snapshotCodecs_; scene_subtree_snapshot	1	1		已检查-保留
-engine/ecs/component_traits.h	duct_ecs	tests/unit/ecs/test_component_traits only	1	1		已检查-见 findings B-12
+engine/ecs/component_traits.h	duct_ecs	历史审计消费者；实现已移除或调用方已迁移	1	1	保留原审计条目作为历史；不表示当前文件存在。	已删除；2026-10-02 无消费者清理
 engine/ecs/ecb.cpp	duct_ecs	application SimulationDomain; scene World; editor inspector; tests/unit/ecs	1	1		已检查-见 findings B-KEEP-04
 engine/ecs/ecb.h	duct_ecs	Scheduler owned; product systems currently unused; tests/unit/ecs/test_ecb	1	1		已检查-见 findings B-KEEP-04
 engine/ecs/ecs.cpp	duct_ecs	static-lib placeholder	1	1		已检查-保留

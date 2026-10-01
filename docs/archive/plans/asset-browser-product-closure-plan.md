@@ -7,7 +7,7 @@
 > Baseline: `main @ 80faeb6845f6cf4deee0902aab6baedbc3890140`；产品接线提交谱系含 `51726003`。
 > 本文件保留 AB-1～4 历史合同与验收记录。现行 owner 以架构图为准，不要把图再读成“尚未实现的目标草图”。
 > Authority: [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> 配套：[Rendering 执行入口](../../plans/render-stack-architecture-convergence-plan.md)；
+> 配套：[Rendering 执行入口](render-stack-architecture-convergence-plan.md)；
 > [现行架构图](../../reference/rendering/duct-asset-browser-architecture.svg)；
 > [架构修正计划](asset-browser-architecture-correction-plan.md)（capability 粒度与命令交接）；
 > [工作区 PRD](asset-browser-workspace-prd.md)（一源一父卡、文件夹对象与就地编辑、Trash 视图；批准前不覆盖本文 AB 接线史）；

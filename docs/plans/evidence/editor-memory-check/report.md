@@ -55,4 +55,4 @@
 - 缩放期间记录到一次 Workspace geometry request is invalid 的可恢复未提交帧，随后仍继续重建并提交；这是另一个功能诊断，不算内存泄漏证据，也没有修掉或隐藏日志。
 - 临时项目没有默认场景文件，按现有产品合同创建未保存空场景。最终 WM_CLOSE 进入未保存确认，五秒后仅终止该可丢弃 probe，未声称完成有序 Shutdown 的泄漏检查。压力测试正常 exit 0。用户工作文件未改动，没有使用重置卡。
 
-完整事实与原始快照见 [summary.json](summary.json)、[同一控制器测试 XML](scene-controller.xml)、[最后一次账本记录](editor-heap-8-records.json)、[增长调用栈](editor-diff-34.txt)。运行脚本及完整日志保留在 `build/verification/editor-memory-check/`。
+完整事实与原始快照见 [summary.json](summary.json)、[同一控制器测试 XML](scene-controller.xml)、[最后一次账本记录](editor-heap-8-records.json)、[增长调用栈摘录](ledger-growth-stack.txt)。本次清理前逐文件 SHA-256 核对并复制原始材料到忽略的 `build/verification/cleanup/editor-memory-check/`；正式目录保留报告、summary、测试 XML、末次账本记录和关键调用栈摘录。原始 EXE/PDB 的哈希保留在 summary，不表示它们已随本目录提交。

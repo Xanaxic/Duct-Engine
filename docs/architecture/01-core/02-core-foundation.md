@@ -48,7 +48,7 @@ execution are split into dedicated docs so this file stays readable.
 | I/O | VFS path/mount/read helpers plus the fallible UTF-8/native filesystem path codec used at persistence, CLI, and platform boundaries. 当前 VFS 是 owner-thread v0，无内部同步，默认只读。 |
 | Logging | Explicit `Result<void>` lifecycle (`Init` / `AddSink` / `Flush` / `Shutdown`), non-throwing file sink factory, observable health counters, emergency console-only pre-init writes, bounded recent-entry ring (`GetRecentRevision` / `ReadRecentDelta` / `SnapshotRecentEntries`), and owned-worker async sink. |
 | Profiler | Tracy-facing wrapper macros/functions; direct Tracy use is not public contract. |
-| Config | Shared hand-written key/value parser helpers, EngineConfig, versioned `.ductproj` Project manifests, owner-thread live CVar registry, immutable CVar snapshots, and publish/acquire snapshot store. |
+| Config | Shared hand-written key/value parser helpers, EngineConfig, and versioned `.ductproj` Project manifests. |
 
 Reflection metadata registered through `TypeRegistry::RegisterComponent()` must describe a coherent
 component layout boundary: `schemaVersion` is at least 1, fits the binary object-header u16 width,
@@ -95,9 +95,9 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::io` | `PathFromUtf8`, `PathToUtf8`, `PathToGenericUtf8`, atomic file/directory operations, and VFS support. |
-| `duct::log` | Category/level/sink basics, `Config`, `Health`, `RingBuffer`, `AsyncSink`, emergency flush. |
+| `duct::log` | Category/level/sink basics, `Config`, `Health`, bounded recent history, emergency flush. |
 | `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
-| `duct::config` | Engine config, `.ductproj` Project manifests and path resolvers, CVar primitives, `CVarSnapshot`, and `CVarSnapshotStore`. |
+| `duct::config` | Engine config, `.ductproj` Project manifests, and path resolvers. |
 
 ## Split Documents
 
@@ -126,8 +126,9 @@ contract summary:
 - **Domain taxonomy:** Allocations are tagged with a strongly-typed `AllocationDomain`
   enum (`General` / `Frame` / `Resource` / `Tool` / `GpuAdjacent`). Domain is for aggregated
   statistics and leak attribution only — it is not persisted or used as identity.
-- **Allocator ownership:** `GetDefaultAllocator()` is a process-scoped singleton owned by
-  the runtime entry point. `GetFrameAllocator()` is owned by the game loop and reset each frame.
+- **Allocator ownership:** Allocator instances are constructed and owned by their creating
+  subsystem. `DefaultAllocator` is an explicit heap allocator; `LinearAllocator` is an arena;
+  there is no global frame allocator or implicit game-loop reset.
   `ScratchAllocator` instances are short-scope arenas owned by their creating subsystem; the
   runtime `JobSystem` owns per-worker scratch arenas and lends them through `JobContext`.
   Tool-domain allocations do not enter the runtime shutdown contract.
@@ -146,7 +147,7 @@ contract summary:
 - **Allocator-aware STL containers:** `StlAllocatorAdapter<T>` bridges standard containers into
   the core allocator domain/record contract. Usable adapters and factories require an explicit
   `AllocationDomain` and static-lifetime debug label. A default-constructed adapter is an invalid
-  sentinel and must fail loudly if used to allocate; it never falls back to `GetDefaultAllocator()`
+  sentinel and must fail loudly if used to allocate; it never falls back to a process heap
   or implicit `General`. Direct standard-container swap propagates the adapter policy so unequal
   allocator swaps remain defined; `SwapDomainContainers()` is the stricter helper for call sites
   that require the two containers to keep the same allocator/domain/debug policy.
@@ -229,10 +230,7 @@ intent and RHI backend selection belongs to Application.
 Engine config has four distinct outcomes that must not collapse into one fallback: a missing or
 unopenable file returns the additive defaults with a warning; a malformed supported key or an
 explicitly unsupported value returns `FileCorrupted`; unknown sections and keys are ignored for
-forward compatibility. Its boolean subset is narrower than the CVar bool grammar: `[window]
-resizable` and `high_dpi` accept only literal `true`/`false`, while bool CVars also accept
-`1`/`0`/`yes`/`no`/`on`/`off` case-insensitively. The two input formats keep their own value syntax
-and are not unified.
+forward compatibility. Window booleans accept only literal `true`/`false`.
 
 ## Project Manifest Contract
 
@@ -284,36 +282,19 @@ Core logging no longer treats initialization failure as an implicit console-only
   as a sink failure by itself.
 - `EmergencyFlush()` synchronously flushes current sinks and is the fatal/crash boundary; callers
   must not rely only on an async worker to persist fatal diagnostics.
-- `RingBuffer` stores owned log-entry snapshots and deterministically retains the last N entries.
 - The logger's bounded recent-entry ring exposes three read APIs: lock-free `GetRecentRevision()`
   for idle skip, `ReadRecentDelta(afterSequence)` for entries newer than a cursor (a cursor behind
   the live window, including `0`, returns the current window with `resetRequired`), and
   `SnapshotRecentEntries()` for a full current-window copy used by tests, benches, and callers
   that need the entire live window at once.
-- `AsyncSink` owns its worker thread, copies entries before enqueue, exposes lost-count, and
-  reports queue-full drops through `Result` instead of silently discarding logs.
 
-## Config Snapshot Contract
 
-Core config now separates mutable live CVars from worker-readable runtime values:
+## Configuration Ownership
 
-- `CVarRegistry` is owner-thread only. Register, unregister, lookup, iteration, load/save, and
-  snapshot build are live-registry operations and must not be called from workers.
-- Live `CVar<T>` instances own their registered name and description strings; callers may pass
-  temporary or stack-backed strings without creating dangling registry metadata.
-- `CVarSnapshot` is an immutable value copy. It owns CVar names and string values and stores no
-  `CVarBase*`, `CVarBase&`, `std::string_view`, or pointer into the live registry.
-- Snapshot values support `int`, `float`, `bool`, `std::string`, and `duct::math::float4`.
-- `CVarSnapshotStore::PublishFromRegistry()` is the frame-boundary handoff path. Publish uses
-  release semantics and `Acquire()` uses acquire semantics through shared snapshot ownership.
-- Workers may read an acquired `std::shared_ptr<const CVarSnapshot>` without locking and without
-  touching the live registry.
-- `ReadOnly` CVars still reject `Set`.
-- `LoadConfigFromTOML()` is the owner-thread config/startup commit path. It updates both the live
-  value and the restart-stable value used by snapshots.
-- Runtime `RequiresRestart` changes through `Set` / `SetFromString` update the live/persistent
-  value for save paths, but the current runtime snapshot continues publishing the restart-stable
-  value captured at construction/startup config load.
+`EngineConfig` is a value loaded at startup; Project manifests are parsed and validated values
+used by their explicit owners. Core does not provide a mutable console-variable registry or a
+runtime config snapshot publication service. Worker operations must receive owned input values
+or borrow immutable configuration for a lifetime guaranteed by the submitting owner.
 
 ## 设计决策
 
@@ -324,7 +305,6 @@ Core config now separates mutable live CVars from worker-readable runtime values
 | Project manifests live in Core config | Runtime, editor, and tools need the same `.ductproj` parser and path invariants; placing it beside `EngineConfig` avoids an application-layer dependency and avoids a new module for a small shared format. |
 | JobSystem is split out | The old doc described a future fiber scheduler as if it already existed. |
 | Lifetime is split out | Ownership/shutdown vocabulary is cross-cutting and should not be buried in math/memory docs. |
-| CVar snapshots split worker reads from live registry | Owner-thread registry APIs can preserve lifetime and mutation rules while workers read immutable copied values. |
 
 ## 被依赖
 

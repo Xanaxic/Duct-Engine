@@ -137,8 +137,8 @@ written to persistent formats).
 
 | Allocator | Owner | Shutdown / lifetime rule |
 |---|---|---|
-| `DefaultAllocator` singleton | `memory::GetDefaultAllocator()` returns a process-scoped singleton. Its owner is the process / top-level runtime entry point. | Explicit `Shutdown()` (or equivalent `ReportLeaks()` query) must be called before process exit to produce a leak report. The singleton itself must not be destroyed while any borrowed pointer to an allocation it issued is still live. |
-| `LinearAllocator` (frame) | `memory::GetFrameAllocator()` returns a frame-scoped singleton. Owner is the game loop / `Application`. | `Reset()` is called once per frame after all frame-local consumers have finished. No allocations from this allocator may escape the frame boundary (consistent with `##生命周期词汇` term `frame-local`). |
+| `DefaultAllocator` | Constructed and owned by the subsystem that needs heap allocation. There is no global default allocator entry. | Release all allocations and borrowed allocator-aware containers before destroying the owner; query `ReportLeaks()` while the allocator is alive. |
+| `LinearAllocator` | Constructed and owned by the subsystem that needs linear arena storage; there is no global frame allocator. | The owner calls `Reset()` only after all borrowers of the previous allocations have finished. Allocations must not outlive the arena or survive its reset. |
 | `ScratchAllocator` (job / short scope) | Constructed and owned by the subsystem that needs short-lived arena storage. The runtime `JobSystem` owns one scratch arena per worker slot. | Allocations are valid only inside an active `ScratchScope`; `JobSystem` wraps every job body and `ParallelFor` chunk with a scope and restores the pre-callback mark after the callback, including exception paths. Scratch memory must not escape the current job callback, chunk callback, or explicit nested scope. |
 | `PoolAllocator` | Constructed and owned by the subsystem that needs fixed-block pools. | Owner's destructor or explicit `Shutdown()` handles cleanup; pool memory must not be accessed after the owning subsystem shuts down. |
 | Tool-domain allocator | Tool executable / CLI entry point. | Tool allocations **do not enter the runtime shutdown contract**. The runtime's leak gate does not observe Tool-domain allocations made by out-of-process tool executables. |
@@ -148,7 +148,7 @@ Allocator-aware STL adapters (`StlAllocatorAdapter<T>` and the `DomainVector` /
 the allocator owner's lifetime. Containers using these adapters must be destroyed before the
 allocator owner is destroyed. The adapter stores an allocator liveness token and must fail loudly if
 allocation or deallocation is attempted after the owner is gone; it must not silently fall back to
-`GetDefaultAllocator()` or to `AllocationDomain::General`.
+a process heap or to `AllocationDomain::General`.
 
 Usable adapter construction requires an explicit `AllocationDomain` and static-lifetime debug
 label. A default-constructed adapter exists only to satisfy standard allocator requirements and is
@@ -217,7 +217,7 @@ The constraint is:
   stack-allocated or temporary string inside any allocation record.** The record would outlive
   the local string, producing a dangling reference.
 - **Permitted in B1:** pass a string literal (static storage duration) or a compile-time
-  constant (e.g., `#Type` in `DUCT_NEW`). These have static lifetime and are safe to
+  constant. These have static lifetime and are safe to
   reference in a record.
 - **Deferred to B5:** The `debugName` may be interned into a string-id via the B5 string-id
   system, replacing the raw pointer with a stable intern handle. Until B5 lands, B1 stores only a

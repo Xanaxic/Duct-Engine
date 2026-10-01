@@ -1,15 +1,19 @@
 # Rendering 架构纠正 Implementation Plan
 
-> Status: RA-0～RA-7 已在源码落地。开头曾经写「尚未开始实现」，那句没有跟着改。本文留下验证合同，给以后的 RF-12～RF-19 用；它不再是一份待开工的计划。
+> Archived: RA-0～RA-7 的历史实施合同。正文中的起点、拟新增 API、批次和验证命令属于当次执行，
+> 不作为当前实现说明；后续 RF 工作使用 `docs/reference/rendering/rendering-verification-contract.md`。
+> accepted ADR 保留原文中的历史路径，实际历史内容由本归档及 Git 历史保存。
+
+> Historical status: RA-0～RA-7 已在源码落地。原有执行过程及验证约定留作历史记录；后续 RF 工作使用上方的新参考合同。
 > Scope authority: 2026-09-07 用户明确要求：按目标架构纠正现有实现；新增算法、Deferred 和渲染效果以后另做。
 > Inspected baseline: `main @ e9269ff7ba76ded554d149faa038a41f9994311e`，`D:\project\Duct Engine`；制定计划前工作树干净。
 > Acceptance owner: 执行者完成实现与自测，原规划/审查者最后独立复核，用户负责人工视觉验收。
 > 本文件是本轮唯一执行合同；RA-0～RA-7 是任务编号，只用于计划和证据，不进入生产命名。
-> 目标职责图：[Rendering SVG](../reference/rendering/duct-render-stack-architecture.svg)。
+> 目标职责图：[Rendering SVG](../../reference/rendering/duct-render-stack-architecture.svg)。
 > 计划复审：已按当前产品创建、输入、UI 建图和异常收尾路径修订；这是规划者自审，非独立实现验收。
-> 不变合同：[ADR-0002](../adr/0002-render-frame-runtime-contract-and-transaction.md)、
-> [ADR-0003](../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md)、
-> [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
+> 不变合同：[ADR-0002](../../adr/0002-render-frame-runtime-contract-and-transaction.md)、
+> [ADR-0003](../../adr/0003-render-stack-scene-pipeline-and-extension-boundaries.md)、
+> [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 
 ## 1. 目标、范围与完成定义
 

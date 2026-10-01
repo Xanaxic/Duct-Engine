@@ -2,7 +2,7 @@
 
 > Status: direction anchor；完整扩展 SDK 仍 deferred，不是当前开工任务。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> Scope boundary: [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)。
+> Scope boundary: [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md)。
 
 > 本轮只整理第一方内部扩展边界，不执行本文完整 SDK。未来用户另行启动时按实际消费者重基。
 
@@ -62,7 +62,7 @@ semantics、shared-service scope key、依赖/冲突、fallback policy、cook va
 
 至少验证：duplicate IDs、version mismatch、依赖环、缺 capability/producer、错误 scope、
 unsupported pass/material、cook/package mismatch、迟到注册、GPU 在用时卸载、候选失败不半切换。
-证据通过 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)
+证据通过 [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md#1-验证范围与测试目标)
 的实际目标发现与产品测试给出；本文件不授权创建空 plugin targets。
 
 停止：单一实现先建大框架、将所有窄 API 等待完整 SDK、runtime 动态加载、global callback list、

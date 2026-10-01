@@ -24,7 +24,7 @@ Debugging 模块是引擎的"诊断神经系统"——它贯穿所有子系统�
 
 ## 依赖
 
-- `02-core-foundation.md` — Logging、Profiler、CVar 系统（配置读写、持久化）、TypeRegistry、Math、Memory Allocators
+- `02-core-foundation.md` — Logging、Profiler、EngineConfig/Project 配置值、TypeRegistry、Math、Memory Allocators；本 planned 文档的 CVar 系统尚需随真实控制台消费者实现
 - `03a-rendering-rhi.md` — Debug Draw 的顶点缓冲管理、GPU Debug Markers（VK_EXT_debug_utils）、独立 Debug Pass
 - `01-platform.md` — 输入（控制台快捷键 ~ 键）、网络（远程调试控制台的 TCP/IP 套接字）、文件系统（断言日志、控制台历史持久化）
 - `13-runtime-ui.md` — ImGui 调试面板（ECS 浏览器、Component 检视器、系统耗时图、资产引用图）

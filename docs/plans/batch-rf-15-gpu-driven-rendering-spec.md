@@ -4,7 +4,7 @@
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 > 前置：真实材质/pass 合同、必要 depth 语义、可工作的当前 indexed 路径；不要求全部未来功能。
 
-> 当前执行 [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)。
+> 共用 [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md)。
 > RA-5 先迁移现有 geometry-owned ObjectMask，不等待 GPU-driven；未来本规格复用其覆盖合同。
 > 下文开工前需按迁移后代码重基，不重复实现已经迁移的 owner，也不作为本轮前置。
 
@@ -78,7 +78,7 @@ GPU-culled selected object；缺 payload/坏资源/上传失败/args overflow �
 数据库或源资产 identity。新 CMake target 须有当前产品消费者。
 
 实际 tests 按 routing、GPU Scene、indirect、culling、HiZ、ObjectMask、pure/mixed real-content
-分别发现与执行，遵守 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)。
+分别发现与执行，遵守 [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md#1-验证范围与测试目标)。
 保持既有 tests；不因文档名称不同批量重命名测试。
 
 停止：backend draws 进入 Scene 输出、skin 与 submission 互斥、全局只有一个 route、两 View

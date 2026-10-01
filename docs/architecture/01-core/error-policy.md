@@ -155,7 +155,9 @@ auto UnwrapOr(T fallback) && -> T;
 
 ```cpp
 return ParseGuid(text).Map([](Guid guid) { return AssetId(guid); });
-return ParseIntCVarValue(text, name).AndThen([this](int value) { return Set(value); });
+return SerializeProjectManifest(project).AndThen([&](auto content) {
+    return io::WriteTextFileAtomic(manifestPath, content, "WriteProjectManifestAtomic");
+});
 ```
 
 接口参考 [Rust Result](https://doc.rust-lang.org/std/result/enum.Result.html) 的消费与短路语义，

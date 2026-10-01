@@ -8,7 +8,7 @@
 
 修复位于 `engine/application/product_render_frame_driver.cpp`：Application 所有的 GPU runtime 在每次产品帧事务开始前进行一次非阻塞 collection。只有已完成 GPU progress 的资源可释放，pending 记录保留；设备丢失时沿用 shutdown 政策。即使后续 Tick 失败，此前完成的退休仍得到服务。没有新增 WaitIdle 或第二套生命周期 owner。
 
-原始失败证据保留在相邻 `editor-memory-check/`，未覆盖。新增回归先在未修生产路径下观察到槽位不能复用；多帧 fixture 随后补齐自己的 GPU 完成和帧槽推进。中间测试失败与一次强类型 serial 编译错误均保留在完整日志中，未当成额外产品缺陷。
+精简失败证据保留在相邻 `editor-memory-check/`，原始材料清理前已核对哈希并复制到忽略的 `build/verification/cleanup/editor-memory-check/`，未覆盖。新增回归先在未修生产路径下观察到槽位不能复用；多帧 fixture 随后补齐自己的 GPU 完成和帧槽推进。中间测试失败与一次强类型 serial 编译错误均保留在完整日志中，未当成额外产品缺陷。
 
 ## 真实 Editor 复测
 

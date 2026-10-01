@@ -10,7 +10,7 @@
 | 任务 | 入口 | 先执行 |
 |---|---|---|
 | Asset Browser | [架构图](duct-asset-browser-architecture.svg) | AB-1 只读目录与真实状态 |
-| Rendering | [架构与分阶段执行计划](../../plans/render-stack-architecture-convergence-plan.md) | R-1 / RF-13A 最小 PostChain |
+| Rendering | [验证合同](rendering-verification-contract.md) | R-1 / RF-13A 最小 PostChain |
 
 [ADR-0004](../../adr/0004-asset-publication-and-render-resolution-boundaries.md) 对旧 ADR-0003 的
 局部过宽表述作正式澄清；不编辑已经 accepted 的历史记录。两项工作共用资产发布合同，不要求

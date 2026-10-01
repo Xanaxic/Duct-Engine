@@ -2,7 +2,7 @@
 
 > Status: future capability specification；Bloom/temporal/新增输出能力需用户另行启动。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> Scope boundary: [Rendering 架构纠正 RA-0～RA-7](render-stack-architecture-convergence-plan.md)。
+> Scope boundary: [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md)。
 > Shipping 验收另需 RF-12；基础 PostChain 不等待完整 pack 或全局 RenderStackResolver。
 
 > 当前 RA-4 只迁移已有 Tonemap/PostChain 与输出职责，不实现 Bloom。下文是未来功能分解，
@@ -87,7 +87,7 @@ resize；abort/失败提交；rigid motion；skinned 不支持；两 reconstruct
 错误 Shader/variant；Vulkan/D3D12；固定输入下的 golden 与性能。
 
 按 slice 注册真实 tests，保留已有回归。逐目标确认 CTest case，使用 `^目标名(::|$)`；
-执行 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)
+执行 [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md#1-验证范围与测试目标)
 的验证，新增 GPU cases 纳入 strict gate 的真实适用矩阵。
 
 停止：App/Editor 私有 history；所有 RHI 对象交由 graph 销毁；先造全量 plugin/resolver；

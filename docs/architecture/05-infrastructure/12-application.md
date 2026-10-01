@@ -602,10 +602,9 @@ authoritative server tick will consume (see `26-networking.md`).
 
 > **Known gap (intentional):** render interpolation between the previous and
 > current simulation state is **not** implemented yet. `FixedStepAccumulator`
-> exposes `InterpolationAlpha()` and the loop publishes it on `SimulationStep`
-> after fixed updates, but no render-side interpolation consumer exists yet.
-> `SimulationDomain::Step()` owns fixed dt/tick only; alpha stays a render-frame
-> publication because its lifetime is per rendered frame, not per fixed step.
+> exposes `InterpolationAlpha()`, but the current loop does not publish it.
+> `SimulationDomain::Step()` owns fixed dt/tick only. Both product render paths currently
+> create their frame snapshot with alpha `0.0`; interpolation needs a real render consumer.
 
 Current `game_loop::Run()` is single-threaded:
 
@@ -669,8 +668,6 @@ while (!shouldQuit) {
              (interactiveResize ? 0 : simAccumulator.Advance(frameDelta.scaledSeconds))
   for step in [0 .. simSteps):
     simulationDomain.Step(fixedDt, simTick++)
-  world.GetOrCreateSingleton<SimulationStep>().interpolationAlpha =
-    simAccumulator.InterpolationAlpha()
 
   // Pre-render transform propagation is currently forward runtime owned:
   // Instance drives the forward pipeline extraction after transforms

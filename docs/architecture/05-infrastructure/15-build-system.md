@@ -36,7 +36,7 @@ Duct Engine/
 │   │   ├── math/                         ←   Vec2/3/4, Mat3/4, Quat, geometry, SIMD
 │   │   ├── memory/                       ←   Allocators: default, pool, linear
 │   │   ├── log/                          ←   Logging system + sinks
-│   │   ├── config/                       ←   CVar, engine_config
+│   │   ├── config/                       ←   engine_config, project manifests
 │   │   ├── profiler/                     ←   Tracy profiler wrapper
 │   │   ├── io/                           ←   Virtual File System
 │   │   └── reflection/                   ←   Type Registry
@@ -489,7 +489,7 @@ add_library(duct_platform STATIC
     window.h window_chrome.h vulkan_surface.h
     win32/window_chrome_win32.cpp win32/window_chrome_win32.h
     win32/window_chrome_sdl3_win32.cpp
-    sdl3/sdl3_platform.h sdl3/sdl3_event_converter.h sdl3/sdl3_event_converter.cpp
+    sdl3/sdl3_event_converter.h sdl3/sdl3_event_converter.cpp
     sdl3/window_sdl3_internal.h
     sdl3/vulkan_surface_sdl3.cpp
 )
@@ -1085,7 +1085,7 @@ path.
 ```
 tests/
 ├── unit/                    ← Fast, no I/O, no GPU, no window
-│   ├── core/                ← Tests for duct_core (Result<T>, assert, log, allocators, CVar, VFS, type registry, profiler, engine config)
+│   ├── core/                ← Tests for duct_core (Result<T>, assert, log, allocators, VFS, type registry, profiler, engine config)
 │   ├── math/                ← Tests for math types (Vec2/3/4, Mat3/4, Quat, geometry, SIMD, swizzle, curves, noise, random, picking, culling, BVH, etc.)
 │   ├── platform/            ← Tests for duct_platform (timer, platform types, event queue, input snapshot)
 │   └── rendering/           ← Unit tests for duct_rhi / duct_frame_graph / duct_gpu_runtime (types, resource descriptors, frame graph logic)
@@ -1452,7 +1452,7 @@ Each public header MUST be self-contained (no implicit includes).
 ## Current Build Status
 
 **Completed targets:**
-- `duct_core` -- L1 foundation (math, error, log, memory, CVar, profiler, VFS, type registry)
+- `duct_core` -- L1 foundation (math, error, log, memory, config, profiler, VFS, type registry)
 - `duct_platform` -- L0 platform layer (SDL3 window, input, events, timing)
 - `duct_rhi` -- L2a backend-neutral RHI contract (handles, descriptors, feature profile, adapter seam, device-lost seam)
 - `duct_rhi_vulkan` -- L2a Vulkan backend (device, swapchain, pipeline, command list, shader, etc.)

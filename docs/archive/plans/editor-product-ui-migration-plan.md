@@ -232,7 +232,7 @@ viewport 接真实 scene。删除它不留任何缺口,因为真实设施已经�
 不是画出来的假透视。执行者**不得**因为"空场景看起来太空"而把假背景搬进产品,
 也不得新造第二套假网格。
 
-`docs/reference/editor-ui/editor-ui-preview-visual-handoff.md`(下称 handoff)§7 记录了 preview palette
+`docs/archive/editor-ui/editor-ui-preview-visual-handoff.md`(下称 handoff)§7 记录了 preview palette
 基线表,是 token 毕业的输入。§3-§6 的表面层级 / divider / 选中态规则是视觉验收依据,
 迁移中**不得**因为实现方便而偏离。
 

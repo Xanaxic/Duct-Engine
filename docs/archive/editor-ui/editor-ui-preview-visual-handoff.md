@@ -1,5 +1,9 @@
 # Editor UI Preview Visual Handoff
 
+> Archived: the preview sources and launch route described here are absent from the current repository.
+> This records historical visual decisions and verification claims; it is not a current UI contract.
+> Current authority is the repository control catalog and UI language contract.
+
 ## 1. Scope
 
 This handoff records the current visual and interaction baseline of the Duct Editor UI preview.

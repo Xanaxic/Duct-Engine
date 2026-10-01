@@ -27,7 +27,7 @@ core 只拥有 manifest contract，template 生成和 editor project index 是 t
 ## 依赖
 
 - `duct_core`：`config::Project`、`ProjectId`、`GenerateProjectIdV4`、
-  `LoadProject(path)`、`SaveProjectManifest`/`WriteProjectManifestAtomic`、
+  `LoadProject(path)`、`WriteProjectManifestAtomic`、
   `WriteTextFileAtomic`、`RenameDirectoryNoReplace`。
 - `duct_scene`：`Serializer`、`SceneWorld`（生成默认空 scene）。
 - `duct_serialization`：scene 序列化传递依赖。

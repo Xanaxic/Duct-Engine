@@ -3,7 +3,7 @@
 > Status: future capability specification；shipping cook/pack 需用户另行启动，不属于本轮架构纠正。
 > Baseline: `80faeb6845f6cf4deee0902aab6baedbc3890140`。
 > Authority: [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
-> Entry: [Rendering](render-stack-architecture-convergence-plan.md)；
+> Entry: [Rendering](../reference/rendering/rendering-verification-contract.md)；
 > Shared prerequisite: Asset Browser 的导入与重导入换绑已落地，见 [ADR-0004](../adr/0004-asset-publication-and-render-resolution-boundaries.md)。
 
 > 本轮执行 RA-0～RA-7，见上述 Rendering 入口。本文保留未来能力合同；开工前按迁移后的代码重基，
@@ -87,7 +87,7 @@ look-only 不重建无关 mesh；cache 损坏；中途写失败；旧集合保�
 path/handle 被当 identity 的拒绝；shipping target 无工具链接；独立环境/LUT 依赖；真实内容闭环。
 
 现有工具 tests 复用并扩展；cook/pack、runtime loader、真实 GPU gate 按真实实现注册。
-逐组证明 CTest case 存在，再运行；共用 [Rendering 验证合同](render-stack-architecture-convergence-plan.md#8-验证目标命令与证据)
+逐组证明 CTest case 存在，再运行；共用 [Rendering 验证合同](../reference/rendering/rendering-verification-contract.md#1-验证范围与测试目标)
 的命令与 strict GPU gate。不建空目标满足名称，不用 dev manifest 测试代替 shipping loader。
 
 完成标准：全部 scope 的 records、发布、mount 和真实内容证据闭合；旧 schema 只在工具中迁移；

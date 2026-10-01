@@ -1779,7 +1779,8 @@ Planned CLI 工具共享统一的配置文件，避免重复指定相同参数�
 Status: planned example. Current CI/build integration should continue to use repository CMake/CTest
 presets and the implemented importer/test targets. The example below becomes valid only after
 `duct-validate`、`duct-project`、`duct-shaderc`、`duct-cook`、`duct-pack` and
-`duct-profile-replay` exist.
+`duct-profile-replay` exist. Platform-specific configure/build setup comes from the
+[current CI](../../../.github/workflows/ci.yml); no aggregate tools target is currently implemented.
 
 ```yaml
 # GitHub Actions 完整流水线
@@ -1798,10 +1799,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       
-      - name: Setup Duct Tools
-        run: |
-          cmake --preset debug-vcpkg
-          cmake --build --preset debug-vcpkg --target duct_tools
+      # Planned tools require their own implemented targets and platform-specific setup.
+      # Follow the current repository CI when that implementation is available.
       
       - name: Validate Assets
         run: duct-validate --input assets/ --all --strict --output report.json

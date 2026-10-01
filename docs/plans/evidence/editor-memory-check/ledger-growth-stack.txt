@@ -1,0 +1,27 @@
+UMDH editor-diff-34.txt excerpt; original SHA-256: 2409fa368b31a760ae6371b1dfde98da6c4e0ef96d12e6f8a998a6b68629a5e6
+
+	ucrtbased!recalloc_dbg+8BD
+	ucrtbased!malloc_dbg+2F
+	ucrtbased!malloc+1E
+	duct_editor_memory_probe!operator new+13 (D:\a\_work\1\s\src\vctools\crt\vcstartup\src\heap\new_scalar.cpp, 36)
+	duct_editor_memory_probe!std::_Default_allocate_traits::_Allocate+14 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 141)
+	duct_editor_memory_probe!std::_Allocate_manually_vector_aligned<std::_Default_allocate_traits>+34 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 193)
+	duct_editor_memory_probe!std::_Allocate<16,std::_Default_allocate_traits>+43 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 257)
+	duct_editor_memory_probe!std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord>::allocate+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 995)
+	duct_editor_memory_probe!std::_Allocate_at_least_helper<std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >+21 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\xmemory, 2325)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::_Emplace_reallocate<duct::gpu_runtime::GpuRuntime::State::AllocationRecord const &>+FF (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 894)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::_Emplace_one_at_back<duct::gpu_runtime::GpuRuntime::State::AllocationRecord const &>+62 (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 849)
+	duct_editor_memory_probe!std::vector<duct::gpu_runtime::GpuRuntime::State::AllocationRecord,std::allocator<duct::gpu_runtime::GpuRuntime::State::AllocationRecord> >::push_back+1E (D:\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\include\vector, 933)
+	duct_editor_memory_probe!duct::gpu_runtime::GpuRuntime::TrackAllocation+C21 (D:\project\Duct Engine\engine\rendering\gpu_runtime\gpu_runtime_memory.cpp, 176)
+	duct_editor_memory_probe!duct::render_transient_runtime::GpuRuntimeLedgerSink::Track+3E (D:\project\Duct Engine\engine\rendering\render_transient_runtime\gpu_runtime_ledger_sink.cpp, 10)
+	duct_editor_memory_probe!duct::render_transient_runtime::Physicalize+105A (D:\project\Duct Engine\engine\rendering\render_transient_runtime\frame_graph_physicalize.cpp, 515)
+	duct_editor_memory_probe!duct::render_pipeline_forward::ForwardRenderPipelineInstance::PhysicalizeFrameGraph+106B (D:\project\Duct Engine\engine\rendering\pipelines\forward\forward_render_pipeline.cpp, 1345)
+	duct_editor_memory_probe!duct::render_pipeline_forward_runtime::`anonymous namespace'::ForwardRuntimeControlAdapter::PhysicalizeFrameGraph+A4 (D:\project\Duct Engine\engine\rendering\pipelines\forward_runtime_provider\forward_runtime_provider.cpp, 121)
+	duct_editor_memory_probe!duct::render_runtime::RenderRuntimeInstance::PhysicalizeFrameGraph+1F0 (D:\project\Duct Engine\engine\rendering\render_runtime\render_runtime_instance.cpp, 494)
+	duct_editor_memory_probe!duct::editor::EditorRenderPath::PhysicalizeFrameGraph+10C (D:\project\Duct Engine\editor-app\app\render\editor_render_path.cpp, 1842)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Impl::Run+4A28 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 596)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RenderFrameTransaction::Run+139 (D:\project\Duct Engine\engine\application\render_frame_transaction.cpp, 1128)
+	duct_editor_memory_probe!duct::app::product_render_runtime::detail::RunProductRenderFrame+1DA (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 20)
+	duct_editor_memory_probe!duct::app::product_render_runtime::RenderOneFrame+262 (D:\project\Duct Engine\engine\application\product_render_frame_driver.cpp, 50)
+	duct_editor_memory_probe!duct::app::game_loop::Run+2558 (D:\project\Duct Engine\engine\application\game_loop.cpp, 251)
+	duct_editor_memory_probe!duct::app::Application::Run+16D (D:\project\Duct Engine\engine\application\application.cpp, 938)

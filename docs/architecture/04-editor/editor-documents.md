@@ -19,7 +19,8 @@ standards:
 
 ## 职责
 
-具体编辑器文档类型及其命令上下文的实现层。当前 v0 只有 Scene 文档/命令实现。
+场景编辑命令与命令上下文的实现层。产品 `SceneDocument` 由 `editor-app/app/workbench/document/`
+所有，负责 source identity、保存与 dirty 状态；本模块不另建文档实现。
 `DocumentType` 的 Material / Blueprint / Prefab / Animation / Graph / Timeline 没有对应实现类，不得把枚举成员写成已实现文档类型。
 
 本模块是 `duct_editor_framework` 之上的一层具体实现：framework 提供 document-agnostic 的
@@ -40,9 +41,6 @@ standards:
 
 - `SceneCommandContext`：`ICommandContext` 的 Scene 文档实现，持有 `SceneWorld&` 借用引用，
   `DocumentType()` 返回 `DocumentType::Scene`，`World()` 访问器供 scene 命令解析实体。
-- `SceneDocument`：借用 `SceneWorld`、`Serializer` 与当前 edit context 的
-  `CommandStack`；保存成功后标记 save point，`IsDirty()` 由命令游标与 initial-save
-  状态共同决定。
 - `CreateEntityCommand`：构造时分配稳定 `SceneEntityId`，首次 Apply 与 Redo 都通过
   `SceneWorld::CreateEntityWithId` 消费同一身份；可设置初始名称和父级，配置失败时回滚
   新实体。`EntityId()` 让调用方在提交命令前获得可用于 selection 的持久身份。

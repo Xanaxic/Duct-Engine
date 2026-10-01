@@ -1,6 +1,6 @@
 # Rendering 架构纠正 — 执行记录
 
-- Parent plan: [`docs/plans/render-stack-architecture-convergence-plan.md`](../../plans/render-stack-architecture-convergence-plan.md)
+- Parent plan: [归档实施合同](render-stack-architecture-convergence-plan.md)
 - Status: **实现完成待独立复核 / implementation complete, pending independent review.** RA-0～RA-6 实现、RA-7 可执行自动闸、正式 Editor 人工视觉均已闭合。独立复核仍未做，因此 **不是**「整体验收完成」。
 - 原 RA-7 中断（WSL OOM、半透明哈希不一致）已由后续接手修复并重验；历史失败仍保留在下方，不是当前阻塞。独立复核仍要看真实 diff 与合同，不能把接手者自测当成另一人的独立验收。用户视觉验收：2026-09-08 通过。无 commit。
 - This file is a fact record, not a second plan. Batch ids (`RA-0` … `RA-7`) appear only here and in evidence filenames. No commit. ADRs not edited. RF-12+ not started.
@@ -1278,7 +1278,7 @@ compile=2/link=1。随后在同一目录以 compile=4/link=1 增量续跑，不�
   完整 `check --generated` 的 git cleanliness 条件仍受禁止 commit 约束，不能假报整个命令通过。
 - Windows 受影响 CPU 测试：**121/121 passed**（runtime、scene renderer/visibility、application render path、Forward pipeline）。日志 `20260908-012959-with_msvc_env`；这是本次修复的定向验证，前文 4023 全套是接手前记录，没有声称本次重跑全套。
 - 全部 24 个 GPU gate targets 在本轮代码修复后重建成功（`20260908-012639-with_msvc_env`、`20260908-013041-with_msvc_env`）。最终 strict-no-skips gate **76/76 passed**，日志 `20260908-013339-python`，invocation `20260907T173340Z-a68d18bc`。
-- 最终 GPU invocation 的 Vulkan/D3D12 × transparency/Helmet 四张图与 RA-0 **全部逐字节相同**；独立保存于 `docs/plans/evidence/ra7-review-final-actuals/`，`hash-compare.json` 记录来源和 SHA256。没有覆盖 RA-0、原 RA-7 或首次修复验证图片。
+- 最终 GPU invocation 的 Vulkan/D3D12 × transparency/Helmet 四张图与 RA-0 **全部逐字节相同**；来源与 SHA256 保留于 `docs/plans/evidence/ra7-review-final-actuals/hash-compare.json`；重复图片已去重，内容引用 `docs/plans/evidence/ra0-actuals/` 中同场景的 `viewport.ppm`。没有覆盖 RA-0、原 RA-7 或首次修复验证图片。
 - ObjectMask shader 身份检查：4 份 SPV/DXIL 字节相同；4 份文本中 3 份字节相同，HLSL vertex 仅调整搬迁后的相对 include，解析后指向相同文件，其余行相同。见 `docs/plans/evidence/ra7-review-shader-identity.json`。
 - WSL 脚本 PowerShell AST parse 与生成 Bash 的语法检查通过。GCC 续跑日志 `20260908-013329-run_wsl_linux_verification`：末尾到 `[682/760]`，因 `Read-only file system` 失败，watchdog exit 1。未进入本轮 shader validation/CTest，**Linux 闸仍未通过**。
 - 失败后 Windows 证据：C: free **0 bytes**，D: free **116880097280 bytes**。Ubuntu-24.04 的注册 BasePath 是 `C:\Users\Administrator\AppData\Local\wsl\{ede630c6-d835-4ae3-9cc7-97c133004580}`，`ext4.vhdx` 当时长度 **20472397824 bytes**。WSL 再次启动返回 `Wsl/Service/CreateInstance/E_FAIL`，无法取得 dmesg，不能声称已检查或修复文件系统。
