@@ -1,7 +1,8 @@
 #include "gltf_preflight.h"
 
-#include <algorithm>
-#include <cctype>
+#include "engine/resource/resource_types/resource_binary_io.h"
+#include "source_path_internal.h"
+
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -168,12 +169,6 @@ auto NextJsonToken(std::string_view json, std::size_t& pos) -> JsonToken {
 constexpr std::uint32_t kGlbMagic = 0x46546C67;
 constexpr std::uint32_t kGlbVersion = 2;
 constexpr std::uint32_t kChunkTypeJson = 0x4E4F534A;
-
-auto ReadU32LE(const std::byte* data) -> std::uint32_t {
-    return static_cast<std::uint32_t>(data[0]) | (static_cast<std::uint32_t>(data[1]) << 8) |
-           (static_cast<std::uint32_t>(data[2]) << 16) |
-           (static_cast<std::uint32_t>(data[3]) << 24);
-}
 
 // Draco detection state machine.
 // Tracks JSON structure to determine where KHR_draco_mesh_compression appears.
@@ -564,9 +559,9 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
                                               duct::ErrorSubsystem::Tooling);
     }
 
-    std::uint32_t magic = ReadU32LE(header);
-    std::uint32_t version = ReadU32LE(header + 4);
-    std::uint32_t totalLength = ReadU32LE(header + 8);
+    std::uint32_t magic = resource::detail::ReadU32LE(header);
+    std::uint32_t version = resource::detail::ReadU32LE(header + 4);
+    std::uint32_t totalLength = resource::detail::ReadU32LE(header + 8);
 
     if (magic != kGlbMagic) {
         return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
@@ -604,8 +599,8 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
                                                   duct::ErrorSubsystem::Tooling);
         }
 
-        std::uint32_t chunkLength = ReadU32LE(chunkHeader);
-        std::uint32_t chunkType = ReadU32LE(chunkHeader + 4);
+        std::uint32_t chunkLength = resource::detail::ReadU32LE(chunkHeader);
+        std::uint32_t chunkType = resource::detail::ReadU32LE(chunkHeader + 4);
 
         // Validate chunk length
         std::uint64_t chunkEnd =
@@ -650,17 +645,10 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
     return duct::Result<std::string>::Ok(std::move(jsonData));
 }
 
-auto GetLowercaseExtension(const std::filesystem::path& path) -> std::string {
-    auto ext = path.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return ext;
-}
-
 } // namespace
 
 auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPreflightReport> {
-    auto ext = GetLowercaseExtension(path);
+    auto ext = detail::LowerExtension(path);
 
     std::string jsonContent;
     if (ext == ".gltf") {

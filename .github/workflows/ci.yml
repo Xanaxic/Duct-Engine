@@ -109,7 +109,7 @@ jobs:
         run: python tools/check_error_policy.py --root .
 
       - name: Test Python tooling and checked-in resources
-        run: python -m pytest tools/tests tools/build_test/tests -q
+        run: python -m pytest tools/tests tools/build_test/tests tools/benchmark/tests -q
 
   linux_gcc:
     name: Linux GCC

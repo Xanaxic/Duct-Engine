@@ -6,6 +6,7 @@
 #include "engine/core/io/path_codec.h"
 #include "material_asset_output.h"
 #include "source_package.h"
+#include "source_path_internal.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_trash.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
@@ -13,7 +14,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -225,13 +225,6 @@ auto ReadOperationFile(const std::filesystem::path& path, PrepareBudgetAccount& 
             ErrorCode::InvalidState, "Asset operation input changed", ErrorSubsystem::Tooling));
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
-auto LowerExtension(const std::filesystem::path& path) -> std::string {
-    auto extension = path.extension().string();
-    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
-        return static_cast<char>(std::tolower(value));
-    });
-    return extension;
-}
 auto ListSourcePackageInputs(const std::filesystem::path& source, PrepareBudgetAccount& budget)
     -> Result<std::vector<std::filesystem::path>> {
     std::error_code ec;
@@ -240,7 +233,7 @@ auto ListSourcePackageInputs(const std::filesystem::path& source, PrepareBudgetA
         return Result<std::vector<std::filesystem::path>>::Err(
             Error(ErrorCode::PlatformFailure, ec.message(), ErrorSubsystem::Tooling));
     std::vector<std::filesystem::path> inputs{absolute};
-    if (LowerExtension(absolute) == ".ductscene") {
+    if (detail::LowerExtension(absolute) == ".ductscene") {
         DUCT_TRY_ASSIGN(auto size, FileSizeOrError(absolute));
         DUCT_TRY(budget.ConsumeInput(size));
         return Result<std::vector<std::filesystem::path>>::Ok(std::move(inputs));
@@ -672,7 +665,7 @@ auto RenameProjectFolder(
                 ErrorCode::OperationCancelled, "Folder rename cancelled", ErrorSubsystem::Tooling);
         if (IsSidecarPath(file))
             continue;
-        const auto kind = ContentReferenceKind(LowerExtension(file));
+        const auto kind = ContentReferenceKind(detail::LowerExtension(file));
         const bool inside = UnderTree(folder, file);
         if (kind == "unsupported") {
             if (!inside)

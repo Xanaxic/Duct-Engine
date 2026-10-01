@@ -1,21 +1,13 @@
 #include "mesh_import.h"
 #include "assimp_mesh_import.h"
 #include "gltf_preflight.h"
+#include "source_path_internal.h"
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 
 namespace duct::asset_importer {
 
 namespace {
-
-auto GetLowercaseExtension(const std::filesystem::path& path) -> std::string {
-    auto ext = path.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return ext;
-}
 
 auto IsSupportedSourceExtension(const std::string& ext) -> bool {
     return ext == ".gltf" || ext == ".glb";
@@ -27,7 +19,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     -> duct::Result<MeshImportResult> {
 
     // Validate extension
-    auto ext = GetLowercaseExtension(path);
+    auto ext = detail::LowerExtension(path);
     if (!IsSupportedSourceExtension(ext)) {
         return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidPath,
                                                    "Unsupported source extension: \"" + ext +

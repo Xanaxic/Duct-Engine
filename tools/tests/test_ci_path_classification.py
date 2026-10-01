@@ -18,6 +18,12 @@ def _load_module():
     return module
 
 
+def test_live_logging_requires_concurrency_audit() -> None:
+    module = _load_module()
+    result = module.classify_paths(["engine/core/log/log.cpp"])
+    assert result.requires_concurrency_audit is True
+
+
 def test_rendering_paths_require_gpu_gate() -> None:
     module = _load_module()
 

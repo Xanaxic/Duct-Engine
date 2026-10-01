@@ -12,6 +12,7 @@ add_library(duct_asset_importer_core STATIC
     material_asset_output.h
     material_asset_output.cpp
     source_package.h
+    source_path_internal.h
     source_package.cpp
     project_asset_import.h
     project_asset_import.cpp
@@ -69,6 +70,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     material_asset_output.h
     material_asset_output.cpp
     source_package.h
+    source_path_internal.h
     source_package.cpp
     project_asset_import.h
     project_asset_import.cpp

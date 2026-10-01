@@ -4,6 +4,7 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/importer_project.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
 
@@ -25,6 +26,7 @@
 
 #include <string>
 
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -40,30 +42,6 @@
 namespace {
 
 std::filesystem::path gImporterExe;
-
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_cli_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
 
 // Minimal .glb for testing
 void WriteMinimalGlb(const std::filesystem::path& path) {
@@ -218,7 +196,10 @@ class AssetImporterCli : public ::testing::Test {
 
 // Test: execute the CLI, then verify .ductmesh output.
 TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "test.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -231,13 +212,14 @@ TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: output overwrite refusal through the real CLI.
 TEST_F(AssetImporterCli, OverwriteRefusal) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "output.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -255,13 +237,14 @@ TEST_F(AssetImporterCli, OverwriteRefusal) {
     std::string content;
     existing >> content;
     ASSERT_TRUE(content == "existing");
-
-    RemoveTempDir(tempDir);
 }
 
 // Reimport publishes a new artifact generation.
 TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test_force.glb";
     auto outputPath = tempDir / "output_force.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -294,8 +277,6 @@ TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
     auto bytes = ReadBinaryFile(publishedPath);
     auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: --help and -h return 0.
@@ -309,7 +290,10 @@ TEST_F(AssetImporterCli, HelpFlag) {
 
 // Test: -i / -o short options still work.
 TEST_F(AssetImporterCli, ShortOptions) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test_short.glb";
     auto outputPath = tempDir / "output_short.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -319,13 +303,14 @@ TEST_F(AssetImporterCli, ShortOptions) {
         "-i", glbPath.string(), "-o", outputPath.string(), "--project", projectPath.string()});
     ASSERT_TRUE(exitCode == 0);
     ASSERT_TRUE(std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: .fbx output extension is rejected.
 TEST_F(AssetImporterCli, WrongOutputExtension) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test_wrong_ext.glb";
     auto outputPath = tempDir / "output.fbx";
     WriteMinimalGlb(glbPath);
@@ -333,8 +318,6 @@ TEST_F(AssetImporterCli, WrongOutputExtension) {
     const int exitCode = RunImporter(glbPath, outputPath);
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: --input without a following value fails.
@@ -345,7 +328,10 @@ TEST_F(AssetImporterCli, MissingValueForInput) {
 
 // Test: project ownership is required for stable AssetId assignment.
 TEST_F(AssetImporterCli, MissingProjectPath) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test_missing_db.glb";
     auto outputPath = tempDir / "output.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -354,13 +340,14 @@ TEST_F(AssetImporterCli, MissingProjectPath) {
         std::vector<std::string>{"--input", glbPath.string(), "--output", outputPath.string()});
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: the project path must identify an existing project manifest.
 TEST_F(AssetImporterCli, InvalidProjectPath) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test_invalid_project.glb";
     auto outputPath = tempDir / "output.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -370,13 +357,14 @@ TEST_F(AssetImporterCli, InvalidProjectPath) {
                                  "--project", (tempDir / "missing.ductproj").string()});
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: unsupported extension fails through the real CLI.
 TEST_F(AssetImporterCli, UnsupportedExtension) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "test.fbx";
     auto outputPath = tempDir / "output.ductmesh";
     {
@@ -387,26 +375,28 @@ TEST_F(AssetImporterCli, UnsupportedExtension) {
     const int exitCode = RunImporter(inputPath, outputPath);
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test: missing input path fails through the real CLI.
 TEST_F(AssetImporterCli, MissingInputPath) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "missing.gltf";
     auto outputPath = tempDir / "output.ductmesh";
 
     const int exitCode = RunImporter(inputPath, outputPath);
     ASSERT_TRUE(exitCode != 0);
     ASSERT_TRUE(!std::filesystem::exists(outputPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // Test B1: Import GLB via CLI → load .ductmesh through ResourceRegistry.
 TEST_F(AssetImporterCli, CliImportedDuctMeshLoadsThroughResourceRegistry) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "out.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -444,13 +434,14 @@ TEST_F(AssetImporterCli, CliImportedDuctMeshLoadsThroughResourceRegistry) {
     ASSERT_TRUE(bb.min.x <= bb.max.x);
     ASSERT_TRUE(bb.min.y <= bb.max.y);
     ASSERT_TRUE(bb.min.z <= bb.max.z);
-
-    RemoveTempDir(tempDir);
 }
 
 // Test B2: Same as B1 but also calls ValidateMeshForUpload.
 TEST_F(AssetImporterCli, CliImportedMeshPassesValidateForUpload) {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_cli");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto outputPath = tempDir / "out.ductmesh";
     WriteMinimalGlb(glbPath);
@@ -492,8 +483,6 @@ TEST_F(AssetImporterCli, CliImportedMeshPassesValidateForUpload) {
     ASSERT_TRUE(bb.min.x <= bb.max.x);
     ASSERT_TRUE(bb.min.y <= bb.max.y);
     ASSERT_TRUE(bb.min.z <= bb.max.z);
-
-    RemoveTempDir(tempDir);
 }
 
 } // namespace

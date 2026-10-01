@@ -93,7 +93,7 @@ def test_startup_presentation_rejects_upper_layer_and_sdl_includes(tmp_path: Pat
         '"engine/application/application.h"',
         '"engine/ui/dgui/dgui.h"',
         '"engine/rendering/rhi/rhi_device.h"',
-        '"engine/platform/sdl3/sdl3_platform.h"',
+        '"engine/platform/sdl3/window_sdl3_internal.h"',
         '"editor-app/app/bootstrap/editor_app.h"',
         '"runtime-app/runtime_app.h"',
         "<SDL3/SDL.h>",

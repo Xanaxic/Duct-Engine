@@ -1,5 +1,6 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
@@ -16,41 +17,10 @@
 
 #include <string>
 
+#include <utility>
 #include <vector>
 
-#ifdef _WIN32
-
-#include <process.h>
-#else
-
-#include <unistd.h>
-#endif
-
 namespace {
-
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_assimp_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-}
 
 auto NearlyEqual(float lhs, float rhs, float epsilon = 1.0e-5f) -> bool {
     return std::abs(lhs - rhs) <= epsilon;
@@ -381,7 +351,10 @@ void WriteRotatedScaledGltfWithBin(const std::filesystem::path& path) {
 }
 
 void TestImportGlbTriangle() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     WriteMinimalGlb(glbPath);
 
@@ -403,12 +376,13 @@ void TestImportGlbTriangle() {
     auto loadResult =
         duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(writeResult.Unwrap());
     EXPECT_TRUE(loadResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportGltfTriangle() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "test.gltf";
     WriteMinimalGltfWithBin(gltfPath);
 
@@ -422,12 +396,13 @@ void TestImportGltfTriangle() {
     EXPECT_TRUE(importData.warningCount > 0);
     EXPECT_TRUE(importData.mesh.GetVertexCount() == 3);
     EXPECT_TRUE(importData.mesh.GetIndexCount() == 3);
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportMultipleSourceMeshes() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "two_meshes.gltf";
     WriteTwoMeshMaterialGltfWithBin(gltfPath);
 
@@ -459,12 +434,13 @@ void TestImportMultipleSourceMeshes() {
     auto loadResult =
         duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(writeResult.Unwrap());
     EXPECT_TRUE(loadResult.IsOk());
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportDuplicateNodeBakesTransform() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "duplicate_node.gltf";
     WriteDuplicateNodeGltfWithBin(gltfPath);
 
@@ -486,12 +462,13 @@ void TestImportDuplicateNodeBakesTransform() {
     auto subMeshes = importData.mesh.GetSubMeshes();
     EXPECT_TRUE(subMeshes[0].indexOffset == 0);
     EXPECT_TRUE(subMeshes[1].indexOffset == 3);
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportRotatedScaledNodeBakesTransform() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "rotated_scaled.gltf";
     WriteRotatedScaledGltfWithBin(gltfPath);
 
@@ -513,44 +490,45 @@ void TestImportRotatedScaledNodeBakesTransform() {
     for (const auto& vertex : vertices) {
         EXPECT_TRUE(NearlyEqual(Length3(vertex.normal), 1.0f));
     }
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportAnimationRejected() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "animated.gltf";
     WriteAnimatedGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportBonesRejected() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "skinned.gltf";
     WriteSkinnedGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
 void TestImportMorphTargetsRejected() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "morph.gltf";
     WriteMorphTargetGltfWithBin(gltfPath);
 
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-
-    RemoveTempDir(tempDir);
 }
 
 void WriteMaterialTestGltfWithBin(const std::filesystem::path& path) {
@@ -587,7 +565,10 @@ void WriteMaterialTestGltfWithBin(const std::filesystem::path& path) {
 }
 
 void TestImportMaterialMetadata() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "material_test.gltf";
     WriteMaterialTestGltfWithBin(gltfPath);
     auto result = duct::asset_importer::ImportMesh(gltfPath);
@@ -614,11 +595,13 @@ void TestImportMaterialMetadata() {
     EXPECT_TRUE(mat.alphaMode == "BLEND");
     EXPECT_TRUE(NearlyEqual(mat.alphaCutoff, 0.7f));
     EXPECT_TRUE(mat.doubleSided == true);
-    RemoveTempDir(tempDir);
 }
 
 void TestImportMaterialFreeScene() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto gltfPath = tempDir / "triangle.gltf";
     WriteMinimalGltfWithBin(gltfPath);
     auto result = duct::asset_importer::ImportMesh(gltfPath);
@@ -626,7 +609,6 @@ void TestImportMaterialFreeScene() {
     auto& importData = result.Unwrap();
     // No explicit materials in glTF; Assimp may add a single default material
     EXPECT_TRUE(importData.materialSlotCount == 1);
-    RemoveTempDir(tempDir);
 }
 
 void TestImportNullPath() {

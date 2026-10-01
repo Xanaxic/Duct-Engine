@@ -7,6 +7,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/importer_project.h"
+#include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/material_asset_output.h"
 
 #include <gtest/gtest.h>
@@ -31,6 +32,7 @@
 
 #include <string_view>
 
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -62,30 +64,6 @@ auto ReadImporterExeEnv() -> std::string {
     const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
     return value != nullptr ? std::string(value) : std::string{};
 #endif
-}
-
-auto GetProcessIdForTempDir() -> int {
-#ifdef _WIN32
-    return _getpid();
-#else
-    return getpid();
-#endif
-}
-
-auto CreateTempDir() -> std::filesystem::path {
-    static std::uint32_t counter = 0;
-    auto dir = std::filesystem::temp_directory_path() /
-               ("duct_test_texmat_" + std::to_string(GetProcessIdForTempDir()) + "_" +
-                std::to_string(counter++));
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
-    std::filesystem::create_directories(dir);
-    return dir;
-}
-
-void RemoveTempDir(const std::filesystem::path& dir) {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
 }
 
 auto RequireSidecarOutputPath(const std::filesystem::path& meshOutputPath, std::uint32_t slot,
@@ -371,7 +349,10 @@ void WriteMinimalGlbNoTexture(const std::filesystem::path& path,
 // I1: Minimal glb with external texture, CLI exits 0, and all 3 files exist.
 
 static void TestImportWithTextureProducesSidecars() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -388,14 +369,15 @@ static void TestImportWithTextureProducesSidecars() {
     auto matPath = RequireSidecarOutputPath(meshPath, 0, "material");
     EXPECT_TRUE(std::filesystem::exists(texPath));
     EXPECT_TRUE(std::filesystem::exists(matPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // I2: .ducttex is valid, LoadFromBytes succeeds, w/h > 0, format = SRGB.
 
 static void TestDuctTextureValid() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -418,14 +400,15 @@ static void TestDuctTextureValid() {
     EXPECT_TRUE(texture.GetWidth() > 0);
     EXPECT_TRUE(texture.GetHeight() > 0);
     EXPECT_TRUE(texture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
-
-    RemoveTempDir(tempDir);
 }
 
 // I3: .ductmat is valid and baseColorFactor matches source values.
 
 static void TestDuctMaterialValid() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -451,12 +434,13 @@ static void TestDuctMaterialValid() {
     EXPECT_TRUE(albedo.y == factor[1]);
     EXPECT_TRUE(albedo.z == factor[2]);
     EXPECT_TRUE(albedo.w == factor[3]);
-
-    RemoveTempDir(tempDir);
 }
 
 static void TestFourTextureRolesAndPbrFactorsImported() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
@@ -514,14 +498,15 @@ static void TestFourTextureRolesAndPbrFactorsImported() {
     EXPECT_TRUE(material.GetEmissiveFactor().x == 0.1f);
     EXPECT_TRUE(material.GetEmissiveFactor().y == 0.2f);
     EXPECT_TRUE(material.GetEmissiveFactor().z == 0.3f);
-
-    RemoveTempDir(tempDir);
 }
 
 // I4: No texture URI in material leaves albedo AssetId null.
 
 static void TestNoTextureUriProducesNullAlbedo() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
@@ -544,14 +529,15 @@ static void TestNoTextureUriProducesNullAlbedo() {
     // No albedo texture means AssetId should be null.
     EXPECT_TRUE(material.GetBaseColorMap().IsNull());
     EXPECT_TRUE(material.GetBaseColorMap().assetId.IsNull());
-
-    RemoveTempDir(tempDir);
 }
 
 // I5: ResourceRegistry Load chain succeeds for Mesh, Texture, and Material resources.
 
 static void TestResourceRegistryLoadChain() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
@@ -623,8 +609,6 @@ static void TestResourceRegistryLoadChain() {
         auto getResult = registry.Get<duct::resource::MaterialResource>(handle);
         EXPECT_TRUE(getResult.IsOk());
     }
-
-    RemoveTempDir(tempDir);
 }
 
 // I6: AssetRegistry supports stable GUID AssetIds for path/type hash lookups.
@@ -704,7 +688,10 @@ static void TestAssetRegistryWithGuidIds() {
 // I7: Existing sidecar without --force exits non-zero with no partial output.
 
 static void TestExistingSidecarRejectedWithoutForce() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "output.ductmesh";
@@ -743,14 +730,15 @@ static void TestExistingSidecarRejectedWithoutForce() {
     EXPECT_TRUE(!std::filesystem::exists(tempMeshPath));
     EXPECT_TRUE(!std::filesystem::exists(tempTexPath));
     EXPECT_TRUE(!std::filesystem::exists(tempMatPath));
-
-    RemoveTempDir(tempDir);
 }
 
 // A fresh artifact generation preserves pre-existing outputs.
 
 static void TestForcePublishesAnotherGeneration() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto bmpPath = tempDir / "tex.bmp";
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "output.ductmesh";
@@ -811,14 +799,15 @@ static void TestForcePublishesAnotherGeneration() {
             duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes);
         EXPECT_TRUE(result.IsOk());
     }
-
-    RemoveTempDir(tempDir);
 }
 
 // I9: URI scheme / path traversal safety rejects malicious URIs.
 
 static void TestUriResolutionSafety() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto dummyFile = tempDir / "dummy.gltf";
     {
         std::ofstream f(dummyFile);
@@ -871,8 +860,6 @@ static void TestUriResolutionSafety() {
         auto result = duct::asset_importer::ResolveTextureUriToFile(dummyFile, "");
         EXPECT_TRUE(result.IsErr());
     }
-
-    RemoveTempDir(tempDir);
 }
 
 static auto MakeTriangleImportResult() -> duct::asset_importer::MeshImportResult {
@@ -889,7 +876,10 @@ static auto MakeTriangleImportResult() -> duct::asset_importer::MeshImportResult
 }
 
 static void TestUnsupportedTextureUriFailsExplicitly() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
@@ -911,12 +901,13 @@ static void TestUnsupportedTextureUriFailsExplicitly() {
         ASSERT_TRUE(sidecarResult.IsErr());
         EXPECT_TRUE(sidecarResult.GetError().Code() == duct::ErrorCode::InvalidData);
     }
-
-    RemoveTempDir(tempDir);
 }
 
 static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
     auto bmpPath = tempDir / "embedded.bmp";
@@ -1019,12 +1010,13 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(material.GetRoughnessFactor() == 0.7f);
     EXPECT_TRUE(material.GetNormalScale() == 1.5f);
     EXPECT_TRUE(material.GetEmissiveFactor().x == 0.1f);
-
-    RemoveTempDir(tempDir);
 }
 
 static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
     auto firstBmpPath = tempDir / "embedded_first.bmp";
@@ -1087,12 +1079,13 @@ static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
     EXPECT_TRUE(firstInfo.artifactId == secondInfo.artifactId);
     EXPECT_TRUE(changedInfo.assetId == firstInfo.assetId);
     EXPECT_TRUE(changedInfo.artifactId != firstInfo.artifactId);
-
-    RemoveTempDir(tempDir);
 }
 
 static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto inputPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
@@ -1149,8 +1142,6 @@ static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
 
     EXPECT_TRUE(changedShapeInfo.assetId == firstInfo.assetId);
     EXPECT_TRUE(changedShapeInfo.artifactId != firstInfo.artifactId);
-
-    RemoveTempDir(tempDir);
 }
 
 static void TestUnknownSidecarKindIsExplicitError() {
@@ -1163,7 +1154,10 @@ static void TestUnknownSidecarKindIsExplicitError() {
 // I10: Missing external texture is a hard import failure, not a null-albedo fallback.
 
 static void TestMissingExternalTextureFailsWithoutPartialOutputs() {
-    auto tempDir = CreateTempDir();
+    auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
+    ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+    const auto tempDirOwner = std::move(tempDirResult).Unwrap();
+    const auto& tempDir = tempDirOwner.Path();
     auto glbPath = tempDir / "test.glb";
     auto meshPath = tempDir / "test.ductmesh";
 
@@ -1187,8 +1181,6 @@ static void TestMissingExternalTextureFailsWithoutPartialOutputs() {
     EXPECT_TRUE(!std::filesystem::exists(tempMeshPath));
     EXPECT_TRUE(!std::filesystem::exists(tempTexPath));
     EXPECT_TRUE(!std::filesystem::exists(tempMatPath));
-
-    RemoveTempDir(tempDir);
 }
 
 } // namespace

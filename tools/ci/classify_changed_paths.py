@@ -44,7 +44,7 @@ CPP_SKIP_PATTERNS = (
 
 CONCURRENCY_AUDIT_PATTERNS = (
     "engine/application/**",
-    "engine/core/log/async_log_sink.*",
+    "engine/core/log/**",
     "engine/jobs/**",
     "engine/networking/**",
     "engine/rendering/**",
