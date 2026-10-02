@@ -83,7 +83,10 @@ journal schemaVersion 为 `3`，记录提交集合、前后摘要、显式新建
 `{source, destination, identity}` 以及可选 `intermediate` / `previousPathSpelling`。
 这两套版本号是独立的持久化契约。恢复兼容 journal schema 1（当前实现也读取 schema 2）。
 未提交事务恢复前验证整个恢复集合，外部文件冲突保留日志并报错；
-已提交事务仅回收日志与操作目录。当前自动测试证明进程中断恢复，不代表已验证断电持久性。
+已提交事务仅回收日志与操作目录。暂存目录保留刷盘后的 `before` 备份；发布直接使用
+内存中的更新字节，不再写无人读取的 `after` 副本。journal 保留 `afterHash`，用于恢复时
+确认目标仍属于该事务的前后状态。备份、journal 和最终目标均使用原子写及替换前数据刷新。
+当前自动测试证明进程中断恢复，不代表已验证断电持久性。
 
 Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保存原始项目相对路径、
 源包输入 SHA-256 与 metadata SHA-256；package 保存完整输入和 sidecar。文件夹删除把子树内每个

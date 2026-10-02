@@ -1,3 +1,8 @@
+// Containment and content checks use path names that can be replaced before use by a
+// process with local write access to the project directory. Eliminating this window
+// requires retaining directory/file handles across validation, ApplyFile and recovery;
+// moving path checks closer to an operation does not make those operations atomic.
+
 #include "project_asset_write_session.h"
 #include "asset_database.h"
 
@@ -899,9 +904,6 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         if (before)
             DUCT_TRY(io::WriteBinaryFileAtomic(impl_->staging / "before" / std::to_string(index),
                                                *before));
-        if (update.bytes)
-            DUCT_TRY(io::WriteBinaryFileAtomic(impl_->staging / "after" / std::to_string(index),
-                                               *update.bytes));
         DUCT_TRY_ASSIGN(auto relative, io::PathToGenericUtf8(update.relativePath));
         journal["files"].push_back({{"path", relative},
                                     {"beforeHash", Digest(before)},
