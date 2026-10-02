@@ -24,6 +24,12 @@ class StubSceneDocument final : public editor_framework::IDocument {
                       editor_framework::CommandStack& commandStack)
         : commandStack_(&commandStack), context_(&context) {}
 
+    // Bindings may point to this document's members, so its address must remain stable.
+    StubSceneDocument(const StubSceneDocument&) = delete;
+    auto operator=(const StubSceneDocument&) -> StubSceneDocument& = delete;
+    StubSceneDocument(StubSceneDocument&&) = delete;
+    auto operator=(StubSceneDocument&&) -> StubSceneDocument& = delete;
+
     [[nodiscard]] auto Id() const noexcept -> editor_framework::DocumentId override {
         return editor_framework::DocumentId::FromTransient(editor_framework::DocumentType::Scene,
                                                            1);

@@ -17,8 +17,8 @@ class ICommandContext;
 ///
 /// Each document owns its save path, dirty state, command stack, and command
 /// context. Panels and tools interact with the document through this interface;
-/// the concrete implementation (SceneDocument, MaterialDocument…) lives in
-/// duct_editor_documents or a future layer.
+/// concrete product documents belong to their application owner. The current
+/// SceneDocument lives in duct_editor_app; engine supplies its scene commands and context.
 ///
 /// Lifetime: documents are owned by DocumentRegistry (unique_ptr<IDocument>).
 /// All borrowed pointers from IDocument methods are valid only as long as the

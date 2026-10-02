@@ -34,7 +34,8 @@ struct DocumentInstanceId {
 ///   - Persistent restore uses DocumentId (AssetId / source path).
 ///
 /// Layer: duct_editor_framework (interface + mechanism).
-/// Concrete document impls (SceneDocument) live in duct_editor_documents.
+/// Concrete product documents belong to their application owner; SceneDocument lives in
+/// duct_editor_app. The registry only owns the IDocument interface and registration mechanism.
 class DocumentRegistry {
   public:
     DocumentRegistry();

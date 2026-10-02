@@ -23,12 +23,18 @@
 #include "tests/shared/editor/scene_document_test_support.h"
 
 #include <memory>
+#include <type_traits>
 
 namespace {
 
 using namespace duct;
 using namespace duct::editor_documents;
 using namespace duct::editor_framework;
+
+static_assert(!std::is_copy_constructible_v<duct::tests::StubSceneDocument>);
+static_assert(!std::is_copy_assignable_v<duct::tests::StubSceneDocument>);
+static_assert(!std::is_move_constructible_v<duct::tests::StubSceneDocument>);
+static_assert(!std::is_move_assignable_v<duct::tests::StubSceneDocument>);
 
 // ---- Helpers ---------------------------------------------------------------
 

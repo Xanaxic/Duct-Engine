@@ -1,4 +1,5 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/ui/editor_documents/create_entity_command.h"
 #include "engine/ui/editor_documents/reparent_entity_command.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
@@ -264,7 +265,7 @@ TEST(EditorSceneDocument, CreateEntityCommandSavePreservesSceneState) {
     auto reflection = duct::editor_framework::ReflectionContext::Create().Unwrap();
     duct::scene::Serializer serializer{reflection.Types()};
     duct::editor_framework::CommandStack stack;
-    auto temp = duct::tests::TempDir::Create("scene_document_command_command").Unwrap();
+    auto temp = duct::tests::TempDir::Create("scene_document_create_command").Unwrap();
     const auto savePath = temp.Subpath("Command.ductscene");
     auto document = duct::editor::SceneDocument::Create(
                         duct::editor::SceneDocumentSource::ExternalSceneFile(savePath), sceneWorld,
@@ -283,8 +284,8 @@ TEST(EditorSceneDocument, CreateEntityCommandSavePreservesSceneState) {
 
     duct::ecs::World loadedWorld;
     duct::scene::World loadedScene{loadedWorld};
-    const auto bytes = serializer.Save(sceneWorld);
-    ASSERT_TRUE(bytes.IsOk());
+    const auto bytes = duct::editor::ReadBinaryFile(savePath);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
     const auto loaded = loadedScene.FindBySceneId(entityId);
     ASSERT_TRUE(loaded.has_value());
@@ -316,8 +317,8 @@ TEST(EditorSceneDocument, ReparentEntityCommandSavePreservesSceneState) {
     ASSERT_TRUE(document->Save().IsOk());
     EXPECT_FALSE(document->IsDirty());
 
-    const auto bytes = serializer.Save(sceneWorld);
-    ASSERT_TRUE(bytes.IsOk());
+    const auto bytes = duct::editor::ReadBinaryFile(savePath);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
     duct::ecs::World loadedWorld;
     duct::scene::World loadedScene{loadedWorld};
     ASSERT_TRUE(serializer.Load(loadedScene, bytes.Unwrap()).IsOk());
