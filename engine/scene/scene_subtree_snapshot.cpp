@@ -825,42 +825,56 @@ auto SceneSnapshotOperations::ValidateSnapshot(const World& scene, const Subtree
 
 auto SceneSnapshotOperations::VisitSubtree(const World& scene, Entity entity,
                                            SubtreeVisitContext& context) -> duct::Result<void> {
-    if (!scene.world_->IsEntityValid(entity)) {
-        return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
-                                       "Scene hierarchy references an invalid entity",
-                                       duct::ErrorSubsystem::Application);
-    }
-    if (!context.visited.insert(entity).second) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Scene hierarchy contains a cycle or duplicate child",
-                                       duct::ErrorSubsystem::Application);
-    }
-    if (!scene.GetSceneId(entity).has_value()) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "Scene hierarchy entity has no indexed SceneId",
-                                       duct::ErrorSubsystem::Application);
-    }
-    context.entities.push_back(entity);
-
-    const auto* children = scene.world_->TryGetComponent<Children>(entity);
-    if (children == nullptr) {
-        return duct::Result<void>::Ok();
-    }
-    std::unordered_set<Entity, Entity::Hash> localChildren;
-    localChildren.reserve(children->entities.size());
-    for (const auto child : children->entities) {
-        if (!localChildren.insert(child).second) {
+    struct Frame {
+        Entity entity;
+        std::size_t nextChild = 0;
+        std::unordered_set<Entity, Entity::Hash> localChildren;
+    };
+    std::vector<Frame> stack;
+    stack.push_back({entity, 0, {}});
+    while (!stack.empty()) {
+        auto& frame = stack.back();
+        // Increment nextChild before descending, so entry checks run exactly once.
+        if (frame.nextChild == 0) {
+            if (!scene.world_->IsEntityValid(frame.entity)) {
+                return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
+                                               "Scene hierarchy references an invalid entity",
+                                               duct::ErrorSubsystem::Application);
+            }
+            if (!context.visited.insert(frame.entity).second) {
+                return duct::Result<void>::Err(
+                    duct::ErrorCode::InvalidData,
+                    "Scene hierarchy contains a cycle or duplicate child",
+                    duct::ErrorSubsystem::Application);
+            }
+            if (!scene.GetSceneId(frame.entity).has_value()) {
+                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                               "Scene hierarchy entity has no indexed SceneId",
+                                               duct::ErrorSubsystem::Application);
+            }
+            context.entities.push_back(frame.entity);
+        }
+        const auto* children = scene.world_->TryGetComponent<Children>(frame.entity);
+        if (children == nullptr || frame.nextChild == children->entities.size()) {
+            stack.pop_back();
+            continue;
+        }
+        if (frame.nextChild == 0) {
+            frame.localChildren.reserve(children->entities.size());
+        }
+        const auto child = children->entities[frame.nextChild++];
+        if (!frame.localChildren.insert(child).second) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Scene hierarchy contains a duplicate child reference",
                                            duct::ErrorSubsystem::Application);
         }
         const auto* parent = scene.world_->TryGetComponent<Parent>(child);
-        if (parent == nullptr || parent->entity != entity) {
+        if (parent == nullptr || parent->entity != frame.entity) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Scene Parent/Children components disagree",
                                            duct::ErrorSubsystem::Application);
         }
-        DUCT_TRY(VisitSubtree(scene, child, context));
+        stack.push_back({child, 0, {}});
     }
     return duct::Result<void>::Ok();
 }

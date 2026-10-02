@@ -837,4 +837,27 @@ TEST(SceneSubtreeSnapshot, CameraPersistenceRemainsForbidden) {
     EXPECT_NE(std::string(saveResult.GetError().Message()).find("forbidden"), std::string::npos);
 }
 
+TEST(SceneSubtreeSnapshot, CapturesAndDeletesDeepHierarchy) {
+    constexpr std::size_t kDepth = 4096;
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    auto parent = root;
+    const auto rootId = sceneWorld.GetSceneId(root).value();
+    for (std::size_t i = 1; i < kDepth; ++i) {
+        const auto child = sceneWorld.CreateEntity().Unwrap();
+        ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+        parent = child;
+    }
+
+    auto result = CaptureAndDestroy(sceneWorld, root);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& snapshot = result.Unwrap();
+    EXPECT_EQ(snapshot.EntityCount(), kDepth);
+    EXPECT_EQ(snapshot.RootId(), rootId);
+    EXPECT_EQ(world.GetEntityCount(), 0U);
+}
+
 } // namespace

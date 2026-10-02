@@ -21,6 +21,7 @@
 #include "engine/serialization/reflection_registry.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1498,4 +1499,48 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
                   .Unwrap()
                   .get()
                   .schemaVersion);
+}
+
+TEST(SceneSerializer, LoadsTenThousandLevelHierarchy) {
+    constexpr std::size_t kDepth = 10000;
+    core::TypeRegistry typeRegistry;
+    ecs::World world;
+    scene::World source(world);
+    scene::Serializer serializer(typeRegistry);
+    std::vector<core::SceneEntityId> ids;
+    auto parent = source.CreateEntity().Unwrap();
+    ids.push_back(source.GetSceneId(parent).value());
+    for (std::size_t i = 1; i < kDepth; ++i) {
+        const auto child = source.CreateEntity().Unwrap();
+        ASSERT_TRUE(source.SetParent(child, parent).IsOk());
+        ids.push_back(source.GetSceneId(child).value());
+        parent = child;
+    }
+    auto saved = serializer.Save(source);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    ecs::World loadedWorld;
+    scene::World loaded(loadedWorld);
+
+    const auto loadStart = std::chrono::steady_clock::now();
+    auto result = serializer.Load(loaded, saved.Unwrap());
+    RecordProperty("load_ms", std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                 std::chrono::steady_clock::now() - loadStart)
+                                                 .count()));
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().entityCount, kDepth);
+    auto current = loaded.FindBySceneId(ids.back()).value();
+    for (std::size_t i = kDepth; i > 0; --i) {
+        EXPECT_EQ(loaded.GetSceneId(current).value(), ids[i - 1]);
+        const auto loadedParent = loaded.GetParent(current);
+        if (i > 1) {
+            ASSERT_TRUE(loadedParent.has_value());
+            current = *loadedParent;
+        } else {
+            EXPECT_FALSE(loadedParent.has_value());
+        }
+    }
+    const auto leaf = loaded.FindBySceneId(ids.back()).value();
+    const auto root = loaded.FindBySceneId(ids.front()).value();
+    EXPECT_TRUE(loaded.SetParent(root, leaf).IsErr());
 }

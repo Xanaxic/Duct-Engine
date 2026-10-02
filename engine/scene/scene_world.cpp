@@ -41,15 +41,11 @@ void RemoveChildReference(Children& children, duct::ecs::EntityHandle child) {
 auto IsAncestor(duct::ecs::World& world, duct::ecs::EntityHandle entity,
                 duct::ecs::EntityHandle target) -> bool {
     auto current = entity;
-    std::vector<duct::ecs::EntityHandle> visited;
-
-    while (true) {
-        if (std::find(visited.begin(), visited.end(), current) != visited.end()) {
-            return false; // Cycle in chain
-        }
+    // A valid parent chain visits at most every entity once. A damaged cyclic chain
+    // still terminates without allocating a visited set.
+    for (std::size_t steps = 0; steps < world.GetEntityCount(); ++steps) {
         if (current == target)
             return true;
-        visited.push_back(current);
 
         auto* parent = world.TryGetComponent<Parent>(current);
         if (parent == nullptr || parent->entity.IsNull())
