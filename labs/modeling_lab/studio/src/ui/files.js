@@ -1,11 +1,11 @@
 // File commands wired to the UI: Ctrl+S / Ctrl+O / Ctrl+N, drag-drop a scene onto the window, autosave restore.
 import { clone } from '../geo/mesh.js';
 import { autosaved, clearAutosave, exportFile, installAutosave, loadFile, openScene, saveScene, applyLoaded } from '../io.js';
-import { toast } from './chrome.js';
+import { escapeHtml, toast } from './chrome.js';
 
 export function installFiles(app) {
   app.files = {
-    save: async (as = false) => { if (await saveScene(app, as)) toast(`<span class="k">Saved</span> ${app.docName}.duct.json`); },
+    save: async (as = false) => { if (await saveScene(app, as)) toast(`<span class="k">Saved</span> ${escapeHtml(app.docName)}.duct.json`); },
     open: () => { if (!app.isDirty() || confirm('Discard unsaved changes?')) openScene(app); },
     newScene: () => {
       if (app.isDirty() && !confirm('Discard unsaved changes?')) return;
@@ -33,7 +33,7 @@ export function installFiles(app) {
     const f = [...e.dataTransfer.files][0];
     if (!f) return;
     e.preventDefault();
-    loadFile(app, f).then(() => toast(`<span class="k">Opened</span> ${f.name}`));
+    loadFile(app, f).then(() => toast(`<span class="k">Opened</span> ${escapeHtml(f.name)}`));
   });
 
   window.addEventListener('beforeunload', e => { if (app.isDirty()) { e.preventDefault(); e.returnValue = ''; } });

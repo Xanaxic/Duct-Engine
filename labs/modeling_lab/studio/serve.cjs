@@ -12,7 +12,13 @@ const types = {
 const port = Number(process.env.PORT || 4391);
 
 http.createServer((request, response) => {
-  const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  } catch {
+    response.writeHead(400).end('Bad request');
+    return;
+  }
   const file = pathname.startsWith('/three/')
     ? path.join(root, 'node_modules', pathname)
     : path.resolve(root, `.${pathname === '/' ? '/index.html' : pathname}`);

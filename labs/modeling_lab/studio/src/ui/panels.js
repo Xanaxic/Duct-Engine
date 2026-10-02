@@ -1,6 +1,7 @@
 // Toolbox, outliner, inspector, materials, stats. Plain DOM, re-rendered from state on change.
 // The toolbox is generated from the command registry, so it always matches menus and shortcuts.
 import { icon } from '../icons.js';
+import { escapeHtml } from './chrome.js';
 import { MATERIALS, csel, editObjects } from '../doc.js';
 import { isClosed, validate } from '../geo/mesh.js';
 import { triangulate } from '../geo/triangulate.js';
@@ -25,7 +26,7 @@ export function renderToolbox(app) {
         const why = commandReason(app, c.id);
         const on = (active && active === c.tool) || (c.id === 'pivotEdit' && app.pivotEdit); // one-shot commands have no tool id
         return `<button class="tool ${on ? 'on' : ''} ${why ? 'off' : ''}" data-act="${c.id}"
-          data-tip="${c.label}|${c.key || ''}|${why || c.tip || ''}"${why ? ' data-warn="1"' : ''}>
+          data-tip="${escapeHtml(`${c.label}|${c.key || ''}|${why || c.tip || ''}`)}"${why ? ' data-warn="1"' : ''}>
           ${c.key ? `<span class="key">${chip(c.key)}</span>` : ''}${icon(c.icon)}<span>${c.label}</span></button>`;
       }).join('')}</div></div>`).join('')}</div>
     <div class="tb-context">${contextCard(app)}</div>`;
@@ -53,7 +54,7 @@ function contextCard(app) {
   if (st.level === 'object') {
     if (!objs.length) return `<div class="ctx-title">${icon('select', 'sm')}Nothing selected</div><div class="ctx-line">Click an object, drag a box, or press <span class="kbd">B</span> to block out. Right-click for the menu.</div>`;
     const f = objs.reduce((n, o) => n + o.mesh.f.length, 0);
-    return `<div class="ctx-title">${icon('box', 'sm')}${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</div>
+    return `<div class="ctx-title">${icon('box', 'sm')}${objs.length === 1 ? escapeHtml(objs[0].name) : `${objs.length} objects`}</div>
       <div class="ctx-line">${f} faces</div>
       <div class="ctx-grid">${kbdGrid('G move · R rotate · S scale · D pivot · Tab edit · RMB menu')}</div>`;
   }
@@ -73,10 +74,10 @@ export function renderOutliner(app) {
   const kind = o => /Terrain/.test(o.name) ? 'terrain' : /Stairs/.test(o.name) ? 'stairs' : /Ramp/.test(o.name) ? 'wedge' : /Arch/.test(o.name) ? 'arch'
     : /Cylinder|Pipe/.test(o.name) ? 'cylinder' : /Sphere/.test(o.name) ? 'sphere' : o.mesh.f.length === 1 ? 'plane' : 'box';
   document.querySelector('#outliner').innerHTML = list.length ? list.map(o => `
-    <div class="row ${st.sel.includes(o.id) ? 'sel' : ''} ${active === o.id ? 'primary' : ''} ${o.hidden ? 'hid' : ''}" data-obj="${o.id}">
-      ${icon(kind(o), 'sm')}<span>${o.name}</span>
+    <div class="row ${st.sel.includes(o.id) ? 'sel' : ''} ${active === o.id ? 'primary' : ''} ${o.hidden ? 'hid' : ''}" data-obj="${escapeHtml(o.id)}">
+      ${icon(kind(o), 'sm')}<span>${escapeHtml(o.name)}</span>
       <span class="meta">${o.mesh.f.length}f</span>
-      <span class="vis" data-vis="${o.id}">${icon(o.hidden ? 'eyeoff' : 'eye', 'sm')}</span>
+      <span class="vis" data-vis="${escapeHtml(o.id)}">${icon(o.hidden ? 'eyeoff' : 'eye', 'sm')}</span>
     </div>`).join('') : `<div class="empty">${st.objects.length ? 'No match' : 'Empty scene.<br>Press <span class="kbd">B</span> and drag on the grid to block out a room.'}</div>`;
 }
 
@@ -102,7 +103,7 @@ export function renderInspector(app) {
       const u = { ...DEFAULT_UV, ...(f?.uv || {}) };
       uvSect = `<div class="sect"><h4>Texture <span class="h4-note">${s.faces.length} face${s.faces.length > 1 ? 's' : ''}</span></h4>
         <div class="uv-row"><div class="uv-preview">${uvPreview(u)}</div><div class="kv">
-          <span>Mapping</span><span>${{ world: 'World', fit: 'Fit', align: 'Face', hotspot: 'Hotspot' }[u.mode] || u.mode}</span>${u.mode === 'hotspot' || (MATERIALS[f.m] || {}).hotspot ? `<span>Hotspot</span><span>${hotspotUV(worldVerts(o), f).rect.name}</span>` : ''}
+          <span>Mapping</span><span>${escapeHtml({ world: 'World', fit: 'Fit', align: 'Face', hotspot: 'Hotspot' }[u.mode] || u.mode)}</span>${u.mode === 'hotspot' || (MATERIALS[f.m] || {}).hotspot ? `<span>Hotspot</span><span>${hotspotUV(worldVerts(o), f).rect.name}</span>` : ''}
           <span>Scale</span><span>${u.scale[0].toFixed(2)} × ${u.scale[1].toFixed(2)}</span>
           <span>Offset</span><span>${u.offset[0].toFixed(2)}, ${u.offset[1].toFixed(2)}</span>
           <span>Rotation</span><span>${u.rot.toFixed(0)}°</span></div></div>
@@ -111,15 +112,15 @@ export function renderInspector(app) {
   }
   const mats = [...new Set(o.mesh.f.map(f => f.m))];
   el.innerHTML = `
-    <div class="sect"><div class="obj-title">${icon('box')}<span class="name">${o.name}</span><span class="kind">${st.sel.length > 1 ? `+${st.sel.length - 1} more` : 'Mesh'}</span></div></div>
+    <div class="sect"><div class="obj-title">${icon('box')}<span class="name">${escapeHtml(o.name)}</span><span class="kind">${st.sel.length > 1 ? `+${st.sel.length - 1} more` : 'Mesh'}</span></div></div>
     <div class="sect"><h4>Transform</h4>${vec('Position', 'pos', o.pos, 0.01, 'Where the pivot is. Moves the whole object.')}${vec('Rotation', 'rot', o.rot, 0.5)}${vec('Scale', 'scl', o.scl, 0.01)}</div>
     <div class="sect"><h4>Origin <button class="h4-btn" data-act="pivotEdit" data-tip="Edit Pivot|D|Drag the gizmo to move only the origin">${icon('pivot', 'sm')}Edit</button><button class="h4-btn" data-act="origin" data-tip="Set Origin||Bottom, center, world or 3D cursor">${icon('align', 'sm')}Set…</button></h4>
       ${vec('Pivot', 'pivot', o.pos, 0.01, 'Type a new pivot position: the geometry stays where it is.')}</div>
     ${editInfo}${uvSect}
-    <div class="sect"><h4>Surface</h4>${mats.map(m => `<div class="swatch-row" style="margin:3px 0"><span class="swatch" style="background:${(MATERIALS[m] || MATERIALS.Blockout).base}"></span><span>${m}</span></div>`).join('')}</div>
+    <div class="sect"><h4>Surface</h4>${mats.map(m => `<div class="swatch-row" style="margin:3px 0"><span class="swatch" style="background:${(MATERIALS[m] || MATERIALS.Blockout).base}"></span><span>${escapeHtml(m)}</span></div>`).join('')}</div>
     <div class="sect"><h4>Mesh</h4><div class="kv"><span>Vertices</span><span>${o.mesh.v.length}</span><span>Faces</span><span>${o.mesh.f.length}</span>
       <span>Triangles</span><span>${tris}</span><span>Closed</span><span class="${closed ? 'ok' : ''}">${closed ? 'Yes' : 'No'}</span>
-      <span>Status</span><span class="${problem ? 'bad' : 'ok'}">${problem || 'Valid'}</span></div></div>`;
+      <span>Status</span><span class="${problem ? 'bad' : 'ok'}">${escapeHtml(problem || 'Valid')}</span></div></div>`;
 }
 
 // Tiny UV view: a unit square with the texture grid transformed by the face's UV settings.

@@ -10,7 +10,7 @@ import { Gizmo } from './view/gizmo.js';
 import { Tools } from './tools/controller.js';
 import { BRUSH_LABEL, fmtBrush } from './tools/draw-tools.js';
 import { renderInspector, renderOutliner, renderStats, renderToolbox } from './ui/panels.js';
-import { openMenu, renderOpPanel, renderStatus, toast } from './ui/chrome.js';
+import { escapeHtml, openMenu, renderOpPanel, renderStatus, toast } from './ui/chrome.js';
 import { commandReason } from './commands/registry.js';
 import { openCommandMenu } from './commands/menus.js';
 import { OBJECT_ACTIONS } from './tools/objectops.js';
@@ -105,7 +105,7 @@ export class App {
     const view = this.state.view;
     this.state = r.state; this.state.view = view;
     this.tools.last = null;
-    toast(`<span class="k">Undo</span> ${r.name}`);
+    toast(`<span class="k">Undo</span> ${escapeHtml(r.name)}`);
     this.onCommit?.();
     this.changed();
   }
@@ -117,7 +117,7 @@ export class App {
     const view = this.state.view;
     this.state = r.state; this.state.view = view;
     this.tools.last = null;
-    toast(`<span class="k">Redo</span> ${r.name}`);
+    toast(`<span class="k">Redo</span> ${escapeHtml(r.name)}`);
     this.onCommit?.();
     this.changed();
   }
@@ -282,7 +282,7 @@ function paramReadout(t) {
     const v = t.p[p.key];
     const typed = t.typed[p.key];
     const txt = typeof v === 'number' ? (p.int ? String(v) : v.toFixed(3)) : v;
-    return `${i === t.field ? '<b>' : ''}${p.label} ${typed !== undefined ? `<span class="typed">${typed}▍</span>` : txt}${p.unit ? ' ' + p.unit : ''}${i === t.field ? '</b>' : ''}`;
+    return `${i === t.field ? '<b>' : ''}${p.label} ${typed !== undefined ? `<span class="typed">${escapeHtml(typed)}▍</span>` : escapeHtml(txt)}${p.unit ? ' ' + p.unit : ''}${i === t.field ? '</b>' : ''}`;
   }).join(' · ');
 }
 
@@ -316,7 +316,7 @@ function renderHud(app) {
         lines.push(`<div class="stat">Vertices <b>${c.v}</b>/${c.tv} · Faces <b>${c.f}</b>/${c.tf}${c.e ? ` · Edges <b>${c.e}</b>` : ''}</div>`);
       } else {
         const tris = objs.reduce((n, o) => n + triangulate(o.mesh).length, 0);
-        lines.push(`<div class="stat"><b>${objs.length === 1 ? objs[0].name : `${objs.length} objects`}</b> · ${tris} tris</div>`);
+        lines.push(`<div class="stat"><b>${objs.length === 1 ? escapeHtml(objs[0].name) : `${objs.length} objects`}</b> · ${tris} tris</div>`);
       }
       if (b) lines.push(`<div class="stat mono"><span class="ax-x">${f(b.size[0])}</span> × <span class="ax-y">${f(b.size[1])}</span> × <span class="ax-z">${f(b.size[2])}</span> m</div>`);
     } else lines.push(`<div class="stat">${st.objects.length} objects · ${st.objects.reduce((n, o) => n + o.mesh.f.length, 0)} faces</div>`);

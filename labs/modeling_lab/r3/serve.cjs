@@ -5,7 +5,13 @@ const path = require('node:path');
 const root = __dirname;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 http.createServer((request, response) => {
-  const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  } catch {
+    response.writeHead(400).end('Bad request');
+    return;
+  }
   const vendor = pathname === '/vendor/three.module.js' || pathname === '/vendor/three.core.js';
   const file = vendor
     ? path.join(root, 'node_modules/three/build', path.basename(pathname))

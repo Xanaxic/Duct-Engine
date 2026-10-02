@@ -1,12 +1,16 @@
 // Tooltip, menus, toast, status bar, op panel, cursor readout, help overlay.
 import { icon } from '../icons.js';
 
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+// Encode only at HTML sinks; document strings and data attributes retain their original values.
+export const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => htmlEntities[ch]);
+
 export function installTooltip() {
   const tip = document.querySelector('#tooltip');
   let timer = null, current = null;
   const show = el => {
     const [title, key, desc] = (el.dataset.tip || '').split('|');
-    tip.innerHTML = `<div class="t"><span>${title}</span>${key ? `<span class="kbd">${key}</span>` : ''}</div>${desc ? `<div class="d ${el.dataset.warn ? 'warn' : ''}">${desc}</div>` : ''}`;
+    tip.innerHTML = `<div class="t"><span>${escapeHtml(title)}</span>${key ? `<span class="kbd">${escapeHtml(key)}</span>` : ''}</div>${desc ? `<div class="d ${el.dataset.warn ? 'warn' : ''}">${escapeHtml(desc)}</div>` : ''}`;
     const r = el.getBoundingClientRect();
     tip.classList.add('on');
     const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -50,15 +54,15 @@ export function openMenu({ x, y, title, items, avoid, onPick, align = 'cursor', 
   const el = document.createElement('div');
   el.className = 'menu';
   const firstReal = items.findIndex(it => it !== '-' && !it.disabled && !it.slider);
-  el.innerHTML = (title ? `<div class="title">${title}</div>` : '') + items.map((it, i) => {
+  el.innerHTML = (title ? `<div class="title">${escapeHtml(title)}</div>` : '') + items.map((it, i) => {
     if (it === '-') return '<div class="rule"></div>';
     // slider: true = plain native range in real units; 'log' / 'lin' = mapped 0..1000 (see sliderPos).
     if (it.slider) {
       const range = it.slider === true ? `min="${it.min}" max="${it.max}" step="${it.step}" value="${it.value}"` : `min="0" max="1000" value="${sliderPos(it, it.value)}"`;
-      return `<div class="slider" data-i="${i}"><span class="l">${it.label || ''}</span><input type="range" ${range}><span class="v">${sliderText(it, it.value)}</span></div>`;
+      return `<div class="slider" data-i="${i}"><span class="l">${escapeHtml(it.label || '')}</span><input type="range" ${range}><span class="v">${sliderText(it, it.value)}</span></div>`;
     }
     const lead = it.check ? '<span class="check"></span>' : it.icon ? icon(it.icon, 'sm') : '<span style="width:13px"></span>';
-    return `<div class="item ${it.disabled ? 'disabled' : ''} ${it.on ? 'on' : ''} ${i === firstReal && align === 'cursor' ? 'hot' : ''}" data-i="${i}"${it.why ? ` data-tip="${it.label}||${it.why}" data-warn="1"` : ''}>${lead}<span>${it.label}</span>${it.key ? `<span class="k">${it.key}</span>` : ''}</div>`;
+    return `<div class="item ${it.disabled ? 'disabled' : ''} ${it.on ? 'on' : ''} ${i === firstReal && align === 'cursor' ? 'hot' : ''}" data-i="${i}"${it.why ? ` data-tip="${escapeHtml(it.label)}||${escapeHtml(it.why)}" data-warn="1"` : ''}>${lead}<span>${escapeHtml(it.label)}</span>${it.key ? `<span class="k">${escapeHtml(it.key)}</span>` : ''}</div>`;
   }).join('');
   for (const sl of el.querySelectorAll('.slider')) {
     const it = items[Number(sl.dataset.i)], input = sl.querySelector('input'), out = sl.querySelector('.v');
@@ -122,8 +126,8 @@ export function renderStatus(app) {
   const el = document.querySelector('#status');
   const hints = app.statusHints();
   el.innerHTML = hints.map(h => typeof h === 'string'
-    ? `<span class="msg ${app.warnMsg ? 'warn' : ''}">${h}</span>`
-    : h.verb ? `<span class="verb">${h.verb}</span>` : `<span class="hint"><span class="kbd">${h.k}</span>${h.t}</span>`).join('');
+    ? `<span class="msg ${app.warnMsg ? 'warn' : ''}">${escapeHtml(h)}</span>`
+    : h.verb ? `<span class="verb">${escapeHtml(h.verb)}</span>` : `<span class="hint"><span class="kbd">${escapeHtml(h.k)}</span>${escapeHtml(h.t)}</span>`).join('');
 }
 
 export function renderOpPanel(app) {
@@ -145,7 +149,7 @@ export function renderOpPanel(app) {
       : p.slider
       ? `<div class="f"><label>${p.label}</label><div class="rng"><input type="range" data-oprange="${p.key}" min="0" max="1000" value="${sliderPos(p, src.p[p.key])}"><span class="v">${sliderText(p, src.p[p.key])}</span></div></div>`
       : `<div class="f"><label>${p.label}</label><div class="num" ${src.live && src.field === i ? 'style="border-color:var(--accent)"' : ''}>
-          <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${fmt(src.p[p.key], p)}" spellcheck="false"></div></div>`).join('')}</div>`;
+          <input data-op="${p.key}" data-step="${p.step}" ${p.int ? 'data-int="1"' : ''} value="${escapeHtml(fmt(src.p[p.key], p))}" spellcheck="false"></div></div>`).join('')}</div>`;
   // Don't clobber a field the user is typing in.
   if (focused) { const f = el.querySelector(`input[data-op="${focused}"]`); if (f) { f.focus(); f.value = keepValue; } }
 }
