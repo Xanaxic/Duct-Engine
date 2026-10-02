@@ -2,6 +2,7 @@
 
 #include "engine/resource/resource_types/resource_binary_io.h"
 #include "source_path_internal.h"
+#include "tools/asset_manifest_io/gltf_source_description.h"
 
 #include <cstdint>
 #include <cstring>
@@ -497,6 +498,11 @@ auto ScanGltfJsonForDraco(std::string_view json) -> GltfPreflightReport {
     return report;
 }
 
+// Existing Assimp glTF fixtures reach 20 levels. A 256-level import passes on the
+// default Windows stack, while a deep chain overflows inside Assimp before our traversal.
+constexpr std::size_t kMaxGltfNodeDepth = 256;
+constexpr std::size_t kMaxGltfJsonBytes = 16U * 1024U * 1024U;
+
 // Read a .gltf text file up to a 16 MiB cap.
 auto ReadGltfFile(const std::filesystem::path& path) -> duct::Result<std::string> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -511,8 +517,7 @@ auto ReadGltfFile(const std::filesystem::path& path) -> duct::Result<std::string
                                               "Failed to determine .gltf file size",
                                               duct::ErrorSubsystem::Tooling);
     }
-    constexpr std::streamsize kMaxGltfSize = 16 * 1024 * 1024; // 16 MiB
-    if (size > kMaxGltfSize) {
+    if (size > static_cast<std::streamsize>(kMaxGltfJsonBytes)) {
         return duct::Result<std::string>::Err(
             duct::ErrorCode::InvalidData,
             ".gltf file exceeds 16 MiB size cap: " + std::to_string(size) + " bytes",
@@ -619,6 +624,17 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
         }
 
         if (chunkType == kChunkTypeJson) {
+            if (foundJson) {
+                return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                      "GLB contains multiple JSON chunks",
+                                                      duct::ErrorSubsystem::Tooling);
+            }
+            if (chunkLength > kMaxGltfJsonBytes) {
+                return duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                      "GLB JSON chunk exceeds 16 MiB size cap: " +
+                                                          std::to_string(chunkLength) + " bytes",
+                                                      duct::ErrorSubsystem::Tooling);
+            }
             jsonData.resize(chunkLength);
             file.seekg(static_cast<std::streamoff>(offset + 8));
             file.read(jsonData.data(), static_cast<std::streamsize>(chunkLength));
@@ -671,6 +687,19 @@ auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPre
     }
 
     auto report = ScanGltfJsonForDraco(jsonContent);
+    if (!report.malformedContainer) {
+        auto hierarchy = asset_manifest_io::MeasureGltfNodeDepth(jsonContent);
+        if (hierarchy.IsErr()) {
+            return duct::Result<GltfPreflightReport>::Err(std::move(hierarchy).TakeError());
+        }
+        if (hierarchy.Unwrap() > kMaxGltfNodeDepth) {
+            return duct::Result<GltfPreflightReport>::Err(
+                duct::ErrorCode::InvalidData,
+                "glTF node depth exceeds limit " + std::to_string(kMaxGltfNodeDepth) + ", actual " +
+                    std::to_string(hierarchy.Unwrap()),
+                duct::ErrorSubsystem::Tooling);
+        }
+    }
     return duct::Result<GltfPreflightReport>::Ok(report);
 }
 

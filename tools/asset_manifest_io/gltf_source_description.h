@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace duct::asset_manifest_io {
@@ -17,6 +18,9 @@ struct GltfUriRewrite {
     std::string from;
     std::string to;
 };
+
+/// Longest node path (a root has depth 1). Rejects duplicate graph keys, invalid links and cycles.
+[[nodiscard]] auto MeasureGltfNodeDepth(std::string_view json) -> Result<std::size_t>;
 
 /// Read source-package locators and material identity hints from glTF JSON or a GLB JSON chunk.
 [[nodiscard]] auto ParseGltfSourceDescription(std::span<const std::byte> bytes)

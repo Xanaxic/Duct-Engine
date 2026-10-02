@@ -108,6 +108,16 @@ Current behavior:
 - Import reports include input/output/asset database/manifest paths, vertex/index/triangle counts, source mesh count, submesh count, material slot count, material metadata when Assimp exposes it, produced sidecar paths, canonical UUID AssetIds, scene name when available, and structured warnings.
 - Write/finalize failures report Duct error categories where portable filesystem APIs expose them, including `AlreadyExists`, `InvalidPath`, `PermissionDenied`, and `DiskFull`.
 - glTF files using required or primitive-level `KHR_draco_mesh_compression` are rejected before Assimp; `extensionsUsed`-only metadata is reported as a warning.
+- glTF/GLB node hierarchies are checked before Assimp: depth above 256, cyclic child links and
+  invalid child indices return `InvalidData`. `asset_manifest_io::MeasureGltfNodeDepth` owns JSON
+  parsing and iterative graph analysis; the importer owns the 256-level Assimp limit. Duplicate
+  top-level `nodes` or per-node `children` keys are rejected, including escaped spellings, because
+  the JSON parsers can otherwise select different values. No sibling-count limit is imposed.
+  Both `.gltf` JSON and a GLB JSON chunk have a 16 MiB read budget, checked before allocation;
+  the GLB binary chunk is not subject to that JSON budget. Multiple GLB JSON chunks are rejected
+  so preflight and Assimp cannot select different graphs. This protects Assimp's recursive
+  import independently of Duct scene hierarchy depth. nlohmann remains private to
+  `duct_asset_manifest_io`; the importer does not link or include it directly.
 - External texture URIs for the albedo, normal, metallic-roughness, and emissive roles are
   resolved relative to the input glTF directory after strict percent-decoding and traversal checks.
   Embedded GLB texture references such as `*0` are supported through importer-owned payloads for

@@ -2,10 +2,12 @@
 
 #include "engine/core/error/result_macros.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <utility>
 
 namespace duct::asset_manifest_io {
 namespace {
@@ -93,6 +95,125 @@ auto PadGltfJsonChunk(std::string json) -> std::vector<std::byte> {
     return bytes;
 }
 } // namespace
+
+auto MeasureGltfNodeDepth(std::string_view json) -> Result<std::size_t> {
+    // Parser callbacks see decoded keys before the DOM replaces duplicate members.
+    // Root keys are at depth 1; keys in a nodes[] object are at depth 3.
+    bool inNodes = false;
+    bool inChildren = false;
+    bool seenNodes = false;
+    bool seenChildren = false;
+    bool duplicateGraphKey = false;
+    std::string_view shapeError;
+    std::vector<nlohmann::json> childrenByNode;
+    const auto readGraph = [&](int depth, nlohmann::json::parse_event_t event,
+                               nlohmann::json& value) {
+        using Event = nlohmann::json::parse_event_t;
+        if (event == Event::key && depth == 1) {
+            inNodes = value == "nodes";
+            if (inNodes)
+                duplicateGraphKey |= std::exchange(seenNodes, true);
+            return inNodes;
+        } else if (inNodes && depth == 1 &&
+                   (event == Event::object_start || event == Event::value)) {
+            shapeError = "glTF nodes must be an array";
+            return false;
+        } else if (inNodes && event == Event::object_start && depth == 2) {
+            seenChildren = false;
+            inChildren = false;
+        } else if (inNodes && event == Event::key && depth == 3) {
+            inChildren = value == "children";
+            if (inChildren)
+                duplicateGraphKey |= std::exchange(seenChildren, true);
+            return inChildren;
+        } else if (inNodes && inChildren &&
+                   ((depth == 3 && event == Event::object_start) ||
+                    (depth == 4 &&
+                     (event == Event::object_start || event == Event::array_start)))) {
+            shapeError = "glTF child node index is invalid";
+            return false;
+        } else if (inNodes && depth == 2) {
+            if (event == Event::object_end) {
+                const auto children = value.find("children");
+                childrenByNode.push_back(children == value.end() ? nlohmann::json::array()
+                                                                 : std::move(*children));
+                // Keep only graph edges. Discard each completed node so the callback
+                // parser's discarded-member scan never walks an accumulated nodes array.
+                return false;
+            }
+            if (event == Event::value || event == Event::array_start) {
+                shapeError = "glTF node must be an object";
+                return false;
+            }
+        }
+        return true;
+    };
+    nlohmann::json document;
+    try {
+        document = nlohmann::json::parse(json, readGraph);
+    } catch (const nlohmann::json::exception& error) {
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "Invalid glTF JSON: " + std::string(error.what()),
+                                        ErrorSubsystem::Tooling);
+    }
+    if (duplicateGraphKey)
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "Duplicate glTF nodes or children key",
+                                        ErrorSubsystem::Tooling);
+    if (!document.is_object())
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "glTF source must be an object",
+                                        ErrorSubsystem::Tooling);
+    if (!shapeError.empty())
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, std::string(shapeError),
+                                        ErrorSubsystem::Tooling);
+    const auto nodes = document.find("nodes");
+    if (nodes == document.end())
+        return Result<std::size_t>::Ok(0);
+    if (!nodes->is_array())
+        return Result<std::size_t>::Err(ErrorCode::InvalidData, "glTF nodes must be an array",
+                                        ErrorSubsystem::Tooling);
+
+    std::vector<std::size_t> remainingParents(childrenByNode.size(), 0);
+    for (const auto& children : childrenByNode) {
+        if (!children.is_array())
+            return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                            "glTF node children must be an array",
+                                            ErrorSubsystem::Tooling);
+        for (const auto& child : children) {
+            if (!child.is_number_unsigned() || child.get<std::uint64_t>() >= childrenByNode.size())
+                return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                                "glTF child node index is invalid",
+                                                ErrorSubsystem::Tooling);
+            ++remainingParents[child.get<std::size_t>()];
+        }
+    }
+
+    // Topological traversal covers shared descendants and disconnected cycles without
+    // recursion. Edge arrays move from the parser; there is no second graph representation.
+    std::vector<std::size_t> ready;
+    ready.reserve(childrenByNode.size());
+    std::vector<std::size_t> depths(childrenByNode.size(), 1);
+    for (std::size_t i = 0; i < childrenByNode.size(); ++i) {
+        if (remainingParents[i] == 0)
+            ready.push_back(i);
+    }
+    std::size_t maxDepth = 0;
+    for (std::size_t next = 0; next < ready.size(); ++next) {
+        const auto index = ready[next];
+        maxDepth = std::max(maxDepth, depths[index]);
+        for (const auto& child : childrenByNode[index]) {
+            const auto childIndex = child.get<std::size_t>();
+            depths[childIndex] = std::max(depths[childIndex], depths[index] + 1);
+            if (--remainingParents[childIndex] == 0)
+                ready.push_back(childIndex);
+        }
+    }
+    if (ready.size() != childrenByNode.size())
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        "glTF node hierarchy contains a cycle",
+                                        ErrorSubsystem::Tooling);
+    return Result<std::size_t>::Ok(maxDepth);
+}
 
 auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<GltfSourceDescription> {
     DUCT_TRY_ASSIGN(auto extracted, ExtractGltfJson(bytes));

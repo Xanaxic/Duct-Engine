@@ -1,4 +1,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/resource_binary_io.h"
+#include "tests/shared/temp_dir.h"
+#include "tools/asset_importer/gltf_preflight.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <array>
@@ -9,6 +12,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef _WIN32
@@ -44,18 +48,23 @@ void RemoveTempDir(const std::filesystem::path& dir) {
 }
 
 // Write a minimal GLB file with a single triangle (position + indices)
-void WriteMinimalGlb(const std::filesystem::path& path) {
+void WriteMinimalGlb(const std::filesystem::path& path, std::string_view nodes = R"([{"mesh":0}])",
+                     std::size_t jsonBytes = 0, std::size_t binaryBytes = 48) {
     std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
-                       R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":)"
+                       R"("nodes":)" +
+                       std::string(nodes) +
+                       R"(,"meshes":[{"primitives":[{"attributes":)"
                        R"({"POSITION":0},"indices":1}]}],"buffers":[{"byteLength":48}],)"
                        R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},)"
                        R"({"buffer":0,"byteOffset":36,"byteLength":12}],"accessors":)"
                        R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
                        R"({"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}]})";
+    if (jsonBytes > json.size())
+        json.resize(jsonBytes, ' ');
     while (json.size() % 4 != 0)
         json += ' ';
 
-    std::vector<std::byte> bin(48, std::byte{0});
+    std::vector<std::byte> bin(binaryBytes, std::byte{0});
     float one = 1.0f;
     std::memcpy(&bin[12], &one, 4); // v1.x = 1.0
     std::memcpy(&bin[32], &one, 4); // v2.z = 1.0
@@ -70,7 +79,8 @@ void WriteMinimalGlb(const std::filesystem::path& path) {
         glb.push_back(static_cast<std::byte>((v >> 16) & 0xFF));
         glb.push_back(static_cast<std::byte>((v >> 24) & 0xFF));
     };
-    std::uint32_t totalSize = 12 + 8 + static_cast<std::uint32_t>(json.size()) + 8 + 48;
+    std::uint32_t totalSize = 12 + 8 + static_cast<std::uint32_t>(json.size()) + 8 +
+                              static_cast<std::uint32_t>(bin.size());
     w32(0x46546C67);
     w32(2);
     w32(totalSize);
@@ -78,7 +88,7 @@ void WriteMinimalGlb(const std::filesystem::path& path) {
     w32(0x4E4F534A);
     for (char c : json)
         glb.push_back(static_cast<std::byte>(c));
-    w32(48);
+    w32(static_cast<std::uint32_t>(bin.size()));
     w32(0x004E4942);
     glb.insert(glb.end(), bin.begin(), bin.end());
 
@@ -417,3 +427,144 @@ TEST(MeshImportCore,
     RemoveTempDir(directory);
 }
 } // namespace
+
+TEST(MeshImportCore, DeepHierarchyIsBoundedBeforeAssimpImport) {
+    auto temp = duct::tests::TempDir::Create("mesh_import_node_depth").Unwrap();
+    for (const std::size_t depth : {256U, 257U, 100000U}) {
+        std::string nodes = "[";
+        for (std::size_t i = 1; i < depth; ++i) {
+            nodes += "{\"children\":[" + std::to_string(i) + "]},";
+        }
+        nodes += "{\"mesh\":0}]";
+        const auto path = temp.Subpath("depth-" + std::to_string(depth) + ".glb");
+        WriteMinimalGlb(path, nodes);
+
+        auto result = duct::asset_importer::ImportMesh(path);
+
+        if (depth == 256) {
+            ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+            EXPECT_EQ(result.Unwrap().mesh.GetVertexCount(), 3U);
+        } else {
+            ASSERT_TRUE(result.IsErr());
+            EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+            EXPECT_NE(result.GetError().Message().find("node depth exceeds limit 256"),
+                      std::string_view::npos);
+        }
+    }
+}
+
+TEST(MeshImportCore, CyclicOrInvalidChildLinksFailBeforeAssimpImport) {
+    auto temp = duct::tests::TempDir::Create("mesh_import_child_links").Unwrap();
+    const auto path = temp.Subpath("invalid.glb");
+    for (const auto* nodes :
+         {R"([{"children":[1]},{"children":[0],"mesh":0}])", R"([{"children":[9],"mesh":0}])",
+          R"([{"children":[-1],"mesh":0}])", R"([{"children":[1.5]}])",
+          R"([{"children":"invalid"}])", R"([{"children":{}}])", R"([{"children":[{}]}])",
+          R"([{"children":[[]]}])", R"([true])", R"([[]])", R"([null,{},null])", R"({"a":{}})",
+          "null"}) {
+        WriteMinimalGlb(path, nodes);
+        auto result = duct::asset_importer::ImportMesh(path);
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    }
+}
+
+TEST(MeshImportCore, NodePreflightRecognizesEscapedKeysAndOnlyReadsTheNodeGraph) {
+    auto temp = duct::tests::TempDir::Create("mesh_import_node_keys").Unwrap();
+    const auto path = temp.Subpath("nodes.gltf");
+    std::string chain = R"({"asset":{"version":"2.0"},"\u006eodes":[)";
+    for (std::size_t i = 1; i < 257; ++i) {
+        chain += R"({"\u0063hildren":[)" + std::to_string(i) + "]},";
+    }
+    chain += "{}]}";
+    std::ofstream(path) << chain;
+    auto deep = duct::asset_importer::RunGltfPreflight(path);
+    ASSERT_TRUE(deep.IsErr());
+    EXPECT_NE(deep.GetError().Message().find("node depth exceeds limit 256"),
+              std::string_view::npos);
+
+    // Width is unrestricted, and similarly named custom metadata is not a node graph.
+    std::string wide = R"({"extras":{"nodes":[{"children":[0]}]},"nodes":[)";
+    for (int i = 0; i < 300; ++i) {
+        wide += R"({"extras":{"children":[-1],"children":["metadata"]}},)";
+    }
+    wide += "{}]}";
+    std::ofstream(path) << wide;
+    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(path).IsOk());
+
+    std::ofstream(path) << R"({"nodes":[],"\u006eodes":[{"children":[0]}]})";
+    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(path).IsErr());
+}
+
+TEST(MeshImportCore, DuplicateGraphKeysCannotHideDeepNodesInEitherOrder) {
+    auto temp = duct::tests::TempDir::Create("mesh_import_duplicate_graph_keys").Unwrap();
+    const auto path = temp.Subpath("duplicate.gltf");
+    std::string tail;
+    for (std::size_t i = 2; i < 257; ++i)
+        tail += R"({"children":[)" + std::to_string(i) + "]},";
+    tail += "{}]";
+    const auto deep = R"([{"children":[1]},)" + tail;
+    const std::array graphs{"\"nodes\":" + deep + R"(,"nodes":[{}])",
+                            R"("nodes":[{}],"\u006eodes":)" + deep,
+                            R"("nodes":[{"children":[1],"\u0063hildren":[]},)" + tail,
+                            R"("nodes":[{"children":[],"children":[1]},)" + tail};
+    for (const auto& graph : graphs) {
+        WriteTextFile(path, R"({"asset":{"version":"2.0"},)" + graph + "}");
+        auto result = duct::asset_importer::ImportMesh(path);
+        ASSERT_TRUE(result.IsErr()) << graph;
+        EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+        EXPECT_NE(result.GetError().Message().find("Duplicate glTF nodes or children key"),
+                  std::string_view::npos);
+    }
+}
+
+TEST(MeshImportCore, JsonByteBudgetIsInclusiveAndDoesNotCapGlbBinaryData) {
+    constexpr std::size_t kSixteenMiB = 16U * 1024U * 1024U;
+    auto temp = duct::tests::TempDir::Create("mesh_import_json_budget").Unwrap();
+    const auto gltf = temp.Subpath("budget.gltf");
+    std::string text = R"({"asset":{"version":"2.0"},"nodes":[{}]})";
+    text.resize(kSixteenMiB, ' ');
+    WriteTextFile(gltf, text);
+    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(gltf).IsOk());
+    text += ' ';
+    WriteTextFile(gltf, text);
+    auto oversizedText = duct::asset_importer::RunGltfPreflight(gltf);
+    ASSERT_TRUE(oversizedText.IsErr());
+    EXPECT_NE(oversizedText.GetError().Message().find("exceeds 16 MiB"), std::string_view::npos);
+
+    const auto glb = temp.Subpath("budget.glb");
+    WriteMinimalGlb(glb, R"([{"mesh":0}])", kSixteenMiB);
+    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(glb).IsOk());
+    WriteMinimalGlb(glb, R"([{"mesh":0}])", kSixteenMiB + 4);
+    auto oversizedChunk = duct::asset_importer::RunGltfPreflight(glb);
+    ASSERT_TRUE(oversizedChunk.IsErr());
+    EXPECT_NE(oversizedChunk.GetError().Message().find("GLB JSON chunk exceeds 16 MiB"),
+              std::string_view::npos);
+
+    WriteMinimalGlb(glb, R"([{"mesh":0}])", 0, kSixteenMiB + 4);
+    ASSERT_GT(std::filesystem::file_size(glb), kSixteenMiB);
+    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(glb).IsOk());
+}
+
+TEST(MeshImportCore, DuplicateGlbJsonChunksCannotReplaceTheCheckedGraph) {
+    auto temp = duct::tests::TempDir::Create("mesh_import_duplicate_json_chunk").Unwrap();
+    const auto path = temp.Subpath("duplicate.glb");
+    WriteMinimalGlb(path);
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    input.close();
+    std::vector<std::byte> chunk;
+    duct::resource::detail::WriteU32LE(chunk, 4);
+    duct::resource::detail::WriteU32LE(chunk, 0x4E4F534A);
+    bytes.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+    bytes += "{}  ";
+    std::vector<std::byte> length;
+    duct::resource::detail::WriteU32LE(length, static_cast<std::uint32_t>(bytes.size()));
+    bytes.replace(8, 4, reinterpret_cast<const char*>(length.data()), 4);
+    WriteTextFile(path, bytes);
+
+    auto result = duct::asset_importer::RunGltfPreflight(path);
+
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetError().Message().find("multiple JSON chunks"), std::string_view::npos);
+}
