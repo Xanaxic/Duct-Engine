@@ -76,6 +76,26 @@ TEST(EditorSceneFileIo, ReadBinaryFileRejectsEmptyPath) {
     EXPECT_EQ(read.GetError().Code(), duct::ErrorCode::InvalidPath);
 }
 
+TEST(EditorSceneFileIo, ReadByteLimitIsInclusiveAndOptional) {
+    auto temp = duct::tests::TempDir::Create("scene_file_byte_limit").Unwrap();
+    const auto file = temp.Subpath("scene.bin");
+    {
+        std::ofstream(file, std::ios::binary) << "abc";
+    }
+
+    auto atLimit = duct::editor::ReadBinaryFile(file, 3);
+    ASSERT_TRUE(atLimit.IsOk());
+    EXPECT_EQ(atLimit.Unwrap().size(), 3U);
+    auto overLimit = duct::editor::ReadBinaryFile(file, 2);
+    ASSERT_TRUE(overLimit.IsErr());
+    EXPECT_EQ(overLimit.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(overLimit.GetError().Message().find(file.string()), std::string_view::npos);
+    EXPECT_NE(overLimit.GetError().Message().find("limit 2, actual 3"), std::string_view::npos);
+    auto unlimited = duct::editor::ReadBinaryFile(file);
+    ASSERT_TRUE(unlimited.IsOk());
+    EXPECT_EQ(unlimited.Unwrap(), atLimit.Unwrap());
+}
+
 TEST(EditorSceneFileIo, ReadBinaryFileMissingPathIsExplicitError) {
     auto temp = duct::tests::TempDir::Create("editor_scene_file_io");
     ASSERT_TRUE(temp.IsOk()) << temp.GetError().Message();

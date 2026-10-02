@@ -214,7 +214,7 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
             duct::ErrorSubsystem::Editor);
     }
 
-    auto bytes = ReadBinaryFile(*selectedPath);
+    auto bytes = ReadBinaryFile(*selectedPath, kMaxSceneFileBytes);
     if (bytes.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(bytes).TakeError());
     }

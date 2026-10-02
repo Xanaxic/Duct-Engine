@@ -208,6 +208,9 @@ Read fallback is only a not-found policy:
 - Metadata or open permission failures return `PermissionDenied` when the platform reports that
   root cause.
 - Size/query/read/partial-read failures return `FileCorrupted`.
+- `ReadBinary(virtualPath, maxBytes)` rejects a file larger than the optional byte limit before
+  allocating its buffer, returning `InvalidData` with path, limit and size. It does not fall back to
+  a lower-priority mount. Omitting the limit preserves unrestricted reads.
 - `FileNotFound` is reserved for no matching mount or absent candidates across all matching mounts.
 - `Exists()` follows the same candidate safety boundary as reads: traversal/root escape, dangling
   or escaping symlinks, and non-regular-file candidates must not report `true`.

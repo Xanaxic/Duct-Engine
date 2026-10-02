@@ -4,6 +4,7 @@
 #include "engine/core/log/log.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <system_error>
@@ -590,7 +591,8 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                                     duct::ErrorSubsystem::IO);
 }
 
-auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<std::byte>> {
+auto VFS::ReadBinary(std::string_view virtualPath, std::size_t maxBytes) const
+    -> Result<std::vector<std::byte>> {
     CheckOwnerThread();
 
     std::string normalized = NormalizeVirtualPath(virtualPath);
@@ -698,6 +700,14 @@ auto VFS::ReadBinary(std::string_view virtualPath) const -> Result<std::vector<s
             return Result<std::vector<std::byte>>::Err(
                 ErrorCode::FileCorrupted,
                 "VFS file is too large to read in one operation: '" + resolved.string() + "'",
+                duct::ErrorSubsystem::IO);
+        }
+        if (static_cast<std::uintmax_t>(size) > maxBytes) {
+            return Result<std::vector<std::byte>>::Err(
+                ErrorCode::InvalidData,
+                "VFS file exceeds byte limit: '" + std::string(virtualPath) + "', limit " +
+                    std::to_string(maxBytes) + ", actual " +
+                    std::to_string(static_cast<std::uintmax_t>(size)),
                 duct::ErrorSubsystem::IO);
         }
         stream.seekg(0, std::ios::beg);

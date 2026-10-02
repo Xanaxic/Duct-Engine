@@ -1,4 +1,5 @@
 #include "editor_asset_references.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/path_codec.h"
@@ -23,6 +24,11 @@
 namespace duct::editor {
 namespace {
 
+// Dependency files and total reference bytes have separate budgets; scene bytes use
+// kMaxSceneFileBytes so opening and reference inspection accept the same scene size.
+constexpr std::size_t kMaxReferenceFileBytes = 512U * 1024U * 1024U;
+constexpr std::size_t kMaxReferenceScanBytes = 1024U * 1024U * 1024U;
+
 auto InDeletionSet(const std::filesystem::path& path, const std::filesystem::path& source,
                    std::span<const std::filesystem::path> deletionSet) -> bool {
     if (path == source || path == asset_database::SourceMetaPathFor(source) ||
@@ -36,7 +42,7 @@ auto InDeletionSet(const std::filesystem::path& path, const std::filesystem::pat
 auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     const auto count = input.tellg();
-    if (!input || count < 0 || count > 512LL * 1024 * 1024)
+    if (!input || count < 0 || count > static_cast<std::streamoff>(kMaxReferenceFileBytes))
         return Result<std::vector<std::byte>>::Err(
             Error(ErrorCode::InvalidState,
                   "Reference file is unreadable or exceeds byte limit: " + path.string(),
@@ -118,7 +124,7 @@ auto ReferenceFiles(const std::filesystem::path& root, const std::atomic_bool& c
 
 auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     -> Result<std::vector<core::AssetId>> {
-    if (bytes.size() > 64U * 1024U * 1024U)
+    if (bytes.size() > kMaxSceneFileBytes)
         return Result<std::vector<core::AssetId>>::Err(
             Error(ErrorCode::InvalidState, "Scene exceeds reference scan byte limit",
                   ErrorSubsystem::Editor));
@@ -189,7 +195,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
             continue;
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
-        if (total > 1024ULL * 1024 * 1024)
+        if (total > kMaxReferenceScanBytes)
             return Result<void>::Err(Error(ErrorCode::InvalidState,
                                            "Reference scan exceeds byte limit",
                                            ErrorSubsystem::Editor));
@@ -226,7 +232,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         }
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
-        if (total > 1024ULL * 1024 * 1024)
+        if (total > kMaxReferenceScanBytes)
             return Result<void>::Err(Error(ErrorCode::InvalidState,
                                            "Reference scan exceeds byte limit",
                                            ErrorSubsystem::Editor));

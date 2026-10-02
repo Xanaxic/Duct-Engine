@@ -4,6 +4,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -16,7 +17,8 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
     return io::WriteBinaryFileAtomic(path, bytes, "WriteBinaryFileAtomic");
 }
 
-auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
+auto ReadBinaryFile(const std::filesystem::path& path, std::size_t maxBytes)
+    -> Result<std::vector<std::byte>> {
     if (path.empty()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
                                                    "ReadBinaryFile requires a non-empty path",
@@ -42,6 +44,14 @@ auto ReadBinaryFile(const std::filesystem::path& path) -> Result<std::vector<std
             duct::ErrorSubsystem::Editor);
     }
 
+    if (static_cast<std::uintmax_t>(end) > maxBytes) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData,
+            "ReadBinaryFile exceeds byte limit: " + path.string() + ", limit " +
+                std::to_string(maxBytes) + ", actual " +
+                std::to_string(static_cast<std::uintmax_t>(end)),
+            duct::ErrorSubsystem::Editor);
+    }
     std::vector<std::byte> bytes(static_cast<std::size_t>(end));
     file.seekg(0, std::ios::beg);
     if (!bytes.empty()) {

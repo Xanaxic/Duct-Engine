@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -97,8 +98,11 @@ class VFS {
     /// Read entire file contents as a UTF-8 string.
     [[nodiscard]] auto ReadText(std::string_view virtualPath) const -> Result<std::string>;
 
-    /// Read entire file contents as raw bytes.
-    [[nodiscard]] auto ReadBinary(std::string_view virtualPath) const
+    /// Read entire file contents as raw bytes; reject sizes above maxBytes before allocation.
+    /// Exceeding the limit returns InvalidData without trying a lower-priority mount.
+    [[nodiscard]] auto
+    ReadBinary(std::string_view virtualPath,
+               std::size_t maxBytes = std::numeric_limits<std::size_t>::max()) const
         -> Result<std::vector<std::byte>>;
 
     /// Number of currently active mount points.

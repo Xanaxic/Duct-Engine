@@ -1,4 +1,5 @@
 #include "editor_scene_binding.h"
+#include "editor_scene_file_io.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 
@@ -59,7 +60,7 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::Serializer
 
     if (loadPath.Unwrap().exists) {
         const std::string virtualPath = "/project/" + engine.project->defaultScene.generic_string();
-        auto bytes = engine.vfs->ReadBinary(virtualPath);
+        auto bytes = engine.vfs->ReadBinary(virtualPath, kMaxSceneFileBytes);
         if (bytes.IsErr()) {
             return Result<scene::LoadReport>::Err(std::move(bytes).TakeError());
         }

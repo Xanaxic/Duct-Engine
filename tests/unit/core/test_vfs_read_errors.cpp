@@ -58,6 +58,27 @@ TEST(VfsReadErrors, HighPriorityMissingFallsBackToLowForTextAndBinary) {
     EXPECT_EQ(binary.Unwrap(), bytes);
 }
 
+TEST(VfsReadErrors, BinaryByteLimitIsInclusiveAndDoesNotFallBack) {
+    auto high = TempDir::Create("vfs_byte_limit_high").Unwrap();
+    auto low = TempDir::Create("vfs_byte_limit_low").Unwrap();
+    const std::vector<std::byte> bytes{std::byte{1}, std::byte{2}, std::byte{3}};
+    WriteBinary(high.Subpath("shared.bin"), bytes);
+    WriteBinary(low.Subpath("shared.bin"), {std::byte{9}});
+    auto vfs = MakeMountedVfs(high.Path(), low.Path());
+
+    auto atLimit = vfs.ReadBinary("/assets/shared.bin", 3);
+    ASSERT_TRUE(atLimit.IsOk());
+    EXPECT_EQ(atLimit.Unwrap(), bytes);
+    auto overLimit = vfs.ReadBinary("/assets/shared.bin", 2);
+    ASSERT_TRUE(overLimit.IsErr());
+    EXPECT_EQ(overLimit.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(overLimit.GetError().Message().find("/assets/shared.bin"), std::string_view::npos);
+    EXPECT_NE(overLimit.GetError().Message().find("limit 2, actual 3"), std::string_view::npos);
+    auto unlimited = vfs.ReadBinary("/assets/shared.bin");
+    ASSERT_TRUE(unlimited.IsOk());
+    EXPECT_EQ(unlimited.Unwrap(), bytes);
+}
+
 TEST(VfsReadErrors, MissingIntermediateDirectoryFallsBackToLowForTextAndBinary) {
     auto high = TempDir::Create("duct_vfs_read_errors_missing_nested_high").Unwrap();
     auto low = TempDir::Create("duct_vfs_read_errors_missing_nested_low").Unwrap();
