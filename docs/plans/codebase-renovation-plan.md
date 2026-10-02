@@ -1810,6 +1810,7 @@ R08.3 | 已提交、待用户验收 | `954af546` / 日志、时间、内存与�
 
 | 义务 | 唯一合同 | 状态（2026-09-11 对照源码） |
 |---|---|---|
+| 输入预算与来源约束（实现完成，H11 待人工验收） | [engine-hardening-plan.md](engine-hardening-plan.md) | 2026-10-03：按批准方案施工；Windows/Linux、D3D12 启动、导入与浏览器技术验证通过；刷盘耗时已记录，H3 保留已知限制，H11 待用户签核；未提交 |
 | 内存 M1 staging 记录、M2a 启动失败析构序 | [memory-observation-plan.md](memory-observation-plan.md) | M2a 已施工（R06.2）且两条 bind 后失败路径已 GPU 演练（A1）；Application 侧丢弃窗口/ASan 未覆盖；M1 已提交（R15.1 波次 A）；M2b/M2c 合同已补并实施（待用户验收） |
 | PM 布局试点 A/B/C | 已施工并提交 | R05.1 |
 | Asset Browser 穷尽分发、文件夹编辑归位 | 本计划 R01 | R01.1–R01.4 已落地 |
