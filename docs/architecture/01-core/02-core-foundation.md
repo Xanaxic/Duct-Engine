@@ -249,6 +249,10 @@ configs return `Err`; there is no path-hash identity or generated GUID fallback.
 file, an unsupported version, and a malformed document are also `Err`: project fields are required,
 not default-filled.
 
+Both `LoadProject` and `ParseProjectManifest` accept at most 1 MiB and return `FileCorrupted`
+before field parsing when the manifest exceeds that budget. The file entry opens once and reads
+at most the limit plus one byte; the byte-span entry checks its size before copying.
+
 `LoadProject(const std::filesystem::path&)` is the authoritative native-path entry. The retained
 `const char*` overload is a UTF-8 compatibility adapter and delegates through `duct::io::PathFromUtf8`;
 invalid UTF-8 is an explicit `InvalidPath`. Manifest v1 path fields are decoded from UTF-8 and written

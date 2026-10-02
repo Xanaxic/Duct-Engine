@@ -20,6 +20,8 @@ namespace duct::config {
 
 namespace {
 
+// Checked-in manifests are about 200 bytes; allow ample metadata growth while bounding parsing.
+constexpr std::size_t kMaxProjectManifestBytes = 1024U * 1024U;
 constexpr int kProjectFormatVersion = 1;
 constexpr std::string_view kProjectSection = "project";
 constexpr std::string_view kDefaultEngineConfig = "engine.toml";
@@ -475,13 +477,31 @@ auto LoadProject(const std::filesystem::path& projectPathInput) -> Result<Projec
                                     duct::ErrorSubsystem::Core);
     }
 
-    std::ifstream file(projectPath);
+    std::ifstream file(projectPath, std::ios::binary);
     if (!file.is_open()) {
         return Result<Project>::Err(ErrorCode::PermissionDenied,
                                     "Failed to open project file: " + projectPath.string(),
                                     duct::ErrorSubsystem::Core);
     }
-    return ParseProjectFields(file).AndThen([&](auto fields) {
+    // Read one extra byte to detect growth or oversize without a separate size/open race.
+    std::string text(kMaxProjectManifestBytes + 1, '\0');
+    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    const auto count = static_cast<std::size_t>(file.gcount());
+    if (file.bad() || (file.fail() && !file.eof())) {
+        return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                    "Failed to read project file: " + projectPath.string(),
+                                    duct::ErrorSubsystem::Core);
+    }
+    if (count > kMaxProjectManifestBytes) {
+        return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                    "Project manifest exceeds byte limit: " + projectPath.string() +
+                                        ", limit " + std::to_string(kMaxProjectManifestBytes) +
+                                        ", actual at least " + std::to_string(count),
+                                    duct::ErrorSubsystem::Core);
+    }
+    text.resize(count);
+    std::istringstream stream(std::move(text));
+    return ParseProjectFields(stream).AndThen([&](auto fields) {
         return FinishLoadedProject(std::move(fields), std::move(projectPath));
     });
 }
@@ -499,8 +519,15 @@ auto ParseProjectManifest(std::span<const std::byte> bytes,
                                     "Project file does not exist: " + projectPathInput.string(),
                                     duct::ErrorSubsystem::Core);
     }
-    const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    std::istringstream stream(text);
+    if (bytes.size() > kMaxProjectManifestBytes) {
+        return Result<Project>::Err(ErrorCode::FileCorrupted,
+                                    "Project manifest exceeds byte limit: " + projectPath.string() +
+                                        ", limit " + std::to_string(kMaxProjectManifestBytes) +
+                                        ", actual " + std::to_string(bytes.size()),
+                                    duct::ErrorSubsystem::Core);
+    }
+    std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    std::istringstream stream(std::move(text));
     return ParseProjectFields(stream).AndThen([&](auto fields) {
         return FinishLoadedProject(std::move(fields), std::move(projectPath));
     });

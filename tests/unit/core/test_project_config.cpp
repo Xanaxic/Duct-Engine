@@ -112,6 +112,79 @@ TEST(ProjectConfig, HistoricalV1ManifestFixtureLoadsWithoutRewritingBytes) {
               std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
 }
 
+TEST(ProjectConfig, CrLfManifestPreservesValuesForFileAndMemory) {
+    auto temp = duct::tests::TempDir::Create("project_manifest_crlf").Unwrap();
+    const auto path = WriteValidProject(temp);
+    std::string text;
+    for (const char c : ValidProjectText()) {
+        if (c == '\n')
+            text += '\r';
+        text += c;
+    }
+    WriteBytes(path, text);
+
+    const auto fromFile = duct::config::LoadProject(path);
+    const auto fromMemory =
+        duct::config::ParseProjectManifest(std::as_bytes(std::span(text)), path);
+
+    ASSERT_TRUE(fromFile.IsOk()) << fromFile.GetError().Message();
+    ASSERT_TRUE(fromMemory.IsOk()) << fromMemory.GetError().Message();
+    for (const auto* project : {&fromFile.Unwrap(), &fromMemory.Unwrap()}) {
+        EXPECT_EQ(duct::core::FormatGuid(project->id), kProjectId);
+        EXPECT_EQ(project->name, "Sample");
+        EXPECT_EQ(project->defaultScene.generic_string(), "scenes/editor_default.scene");
+        EXPECT_EQ(project->contentRoot, std::filesystem::weakly_canonical(temp.Subpath("content")));
+        EXPECT_EQ(project->engineConfigPath,
+                  std::filesystem::weakly_canonical(temp.Subpath("engine.toml")));
+    }
+    EXPECT_EQ(ReadText(path), text);
+}
+
+TEST(ProjectConfig, ManifestByteLimitIsInclusiveForFileAndMemory) {
+    constexpr std::size_t kOneMiB = 1024U * 1024U;
+    auto temp = duct::tests::TempDir::Create("project_manifest_byte_limit").Unwrap();
+    const auto path = WriteValidProject(temp);
+    auto text = ValidProjectText();
+    text.resize(kOneMiB, '\n');
+    WriteBytes(path, text);
+    auto fromFile = duct::config::LoadProject(path);
+    auto fromMemory = duct::config::ParseProjectManifest(std::as_bytes(std::span(text)), path);
+    ASSERT_TRUE(fromFile.IsOk()) << fromFile.GetError().Message();
+    ASSERT_TRUE(fromMemory.IsOk()) << fromMemory.GetError().Message();
+    EXPECT_EQ(fromFile.Unwrap().id, fromMemory.Unwrap().id);
+
+    text.push_back('\n');
+    WriteBytes(path, text);
+    fromFile = duct::config::LoadProject(path);
+    fromMemory = duct::config::ParseProjectManifest(std::as_bytes(std::span(text)), path);
+    ASSERT_TRUE(fromFile.IsErr());
+    ASSERT_TRUE(fromMemory.IsErr());
+    EXPECT_EQ(fromFile.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(fromMemory.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    EXPECT_NE(fromFile.GetError().Message().find("limit 1048576, actual at least 1048577"),
+              std::string_view::npos);
+    EXPECT_NE(fromMemory.GetError().Message().find("limit 1048576, actual 1048577"),
+              std::string_view::npos);
+}
+
+TEST(ProjectConfig, OversizedSingleLineIsRejectedBeforeParsing) {
+    auto temp = duct::tests::TempDir::Create("project_manifest_long_line").Unwrap();
+    const auto path = WriteValidProject(temp);
+    const std::string text(1024U * 1024U + 1, 'x');
+    WriteBytes(path, text);
+
+    const auto fromFile = duct::config::LoadProject(path);
+    const auto fromMemory =
+        duct::config::ParseProjectManifest(std::as_bytes(std::span(text)), path);
+
+    ASSERT_TRUE(fromFile.IsErr());
+    ASSERT_TRUE(fromMemory.IsErr());
+    EXPECT_EQ(fromFile.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    EXPECT_EQ(fromMemory.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    EXPECT_NE(fromFile.GetError().Message().find("exceeds byte limit"), std::string_view::npos);
+    EXPECT_NE(fromMemory.GetError().Message().find("exceeds byte limit"), std::string_view::npos);
+}
+
 TEST(ProjectConfig, V1ManifestFixtureAcceptsReorderedUnicodeFieldsWithoutRewritingBytes) {
     constexpr std::string_view kFixture = "manifest/contract-unicode-reordered.ductproj";
     const std::string sourceBytes = ReadText(FixturePath(kFixture));
