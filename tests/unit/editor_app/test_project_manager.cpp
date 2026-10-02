@@ -704,3 +704,28 @@ TEST(ProjectManagerController, UnicodeNativePathWorksForOpenImportAndScan) {
     ASSERT_EQ(scanController.Index().entries.size(), 1U);
     EXPECT_EQ(scanController.Index().entries.front().projectId, project.id);
 }
+
+TEST(ProjectManagerController, ScanBoundsDiagnosticsButKeepsCountingAndImporting) {
+    auto temp = duct::tests::TempDir::Create("project_scan_diagnostic_limit").Unwrap();
+    for (int i = 0; i < 103; ++i) {
+        WriteText(temp.Subpath("broken_" + std::to_string(i) + ".ductproj"), "invalid manifest");
+    }
+    const auto valid = CreateProject(temp, "ValidProject");
+    duct::editor::project_manager::Controller controller;
+    ASSERT_TRUE(controller
+                    .Initialize(duct::editor::project_manager::Desc{
+                        .indexPath = temp.Subpath("recent_projects.toml")})
+                    .IsOk());
+
+    auto scanned = ScanAndCommit(controller, temp.Path());
+
+    ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();
+    const auto& report = scanned.Unwrap();
+    EXPECT_EQ(report.scannedProjectFiles, 104U);
+    EXPECT_EQ(report.failedProjects, 103U);
+    EXPECT_EQ(report.diagnostics.size(), 100U);
+    EXPECT_EQ(report.omittedDiagnostics, 3U);
+    EXPECT_EQ(report.importedProjects, 1U);
+    ASSERT_EQ(controller.Index().entries.size(), 1U);
+    EXPECT_EQ(controller.Index().entries.front().projectId, valid.id);
+}

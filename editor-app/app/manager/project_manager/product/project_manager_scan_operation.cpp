@@ -15,6 +15,9 @@ namespace duct::editor::project_manager {
 
 namespace {
 
+// Keep one feedback dialog bounded without limiting how many projects can be scanned.
+constexpr std::size_t kMaxScanDiagnostics = 100;
+
 [[nodiscard]] auto NowUnixSeconds() noexcept -> std::uint64_t {
     using Clock = std::chrono::system_clock;
     const auto now = Clock::now().time_since_epoch();
@@ -37,6 +40,14 @@ namespace {
 }
 
 } // namespace
+
+void ScanResult::AddDiagnostic(ScanDiagnostic diagnostic) {
+    if (diagnostics.size() < kMaxScanDiagnostics) {
+        diagnostics.push_back(std::move(diagnostic));
+    } else {
+        ++omittedDiagnostics;
+    }
+}
 
 struct ScanOperation::SharedState {
     std::atomic_bool cancelRequested = false;
@@ -124,7 +135,7 @@ auto ExecuteScan(ScanRequest request, const std::atomic_bool& cancelRequested)
             return Result<ScanWorkerResult>::Ok(std::move(result));
         }
         if (ec) {
-            result.report.diagnostics.push_back(ScanDiagnostic{
+            result.report.AddDiagnostic(ScanDiagnostic{
                 .projectPath = root,
                 .error = Error(ErrorCode::PermissionDenied, "Scan skipped a path: " + ec.message(),
                                ErrorSubsystem::Editor),
@@ -146,9 +157,9 @@ auto ExecuteScan(ScanRequest request, const std::atomic_bool& cancelRequested)
         auto project = config::LoadProject(entry.path());
         if (project.IsErr()) {
             ++result.report.failedProjects;
-            result.report.diagnostics.push_back(ScanDiagnostic{
+            result.report.AddDiagnostic(ScanDiagnostic{
                 .projectPath = entry.path(),
-                .error = project.GetError(),
+                .error = std::move(project).TakeError(),
             });
             continue;
         }
@@ -159,9 +170,9 @@ auto ExecuteScan(ScanRequest request, const std::atomic_bool& cancelRequested)
         auto upsert = UpsertIndexDraft(result.indexDraft, project.Unwrap());
         if (upsert.IsErr()) {
             ++result.report.failedProjects;
-            result.report.diagnostics.push_back(ScanDiagnostic{
+            result.report.AddDiagnostic(ScanDiagnostic{
                 .projectPath = entry.path(),
-                .error = upsert.GetError(),
+                .error = std::move(upsert).TakeError(),
             });
             continue;
         }

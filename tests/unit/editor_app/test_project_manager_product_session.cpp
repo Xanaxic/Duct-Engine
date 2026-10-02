@@ -316,9 +316,10 @@ TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics
             .targetParentDir = temp.Path(),
         });
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-    std::ofstream corrupt(temp.Path() / "Broken.ductproj", std::ios::binary | std::ios::trunc);
-    corrupt << "[project]\nversion = 1\n";
-    corrupt.close();
+    for (int i = 0; i < 103; ++i) {
+        std::ofstream(temp.Subpath("Broken" + std::to_string(i) + ".ductproj"))
+            << "[project]\nversion = 1\n";
+    }
     auto session =
         duct::editor::project_manager::ProductSession::Create(temp.Path() / "recent_projects.toml")
             .Unwrap();
@@ -340,7 +341,9 @@ TEST(ProjectManagerProductSession, ScanDialogCompletionReportsPartialDiagnostics
     ASSERT_TRUE(feedback.has_value());
     EXPECT_EQ(feedback->title, "Folder Scan Completed with Issues");
     EXPECT_NE(feedback->summary.find("1 imported"), std::string_view::npos);
-    EXPECT_NE(feedback->detail.find("Broken.ductproj"), std::string_view::npos);
+    EXPECT_NE(feedback->summary.find("103 failed"), std::string_view::npos);
+    EXPECT_NE(feedback->detail.find("Broken"), std::string_view::npos);
+    EXPECT_NE(feedback->detail.find("3 additional diagnostics omitted."), std::string_view::npos);
 }
 
 TEST(ProjectManagerProductSession, SuccessfulScanUsesStatusSummaryWithoutModal) {

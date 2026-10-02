@@ -39,6 +39,9 @@ struct ScanResult {
     std::uint32_t failedProjects = 0;
     std::string indexWarning;
     std::vector<ScanDiagnostic> diagnostics;
+    std::uint32_t omittedDiagnostics = 0;
+
+    void AddDiagnostic(ScanDiagnostic diagnostic);
 };
 
 struct ScanRequest {

@@ -149,6 +149,12 @@ auto ProductSession::CompleteProjectScan(ScanWorkerResult result) -> Result<Prod
         detail += ": ";
         detail += diagnostic.error.Message();
     }
+    if (report.omittedDiagnostics != 0) {
+        if (!detail.empty()) {
+            detail += '\n';
+        }
+        detail += std::to_string(report.omittedDiagnostics) + " additional diagnostics omitted.";
+    }
     if (report.failedProjects == 0 && report.indexWarning.empty()) {
         ClearFeedback();
     } else {
