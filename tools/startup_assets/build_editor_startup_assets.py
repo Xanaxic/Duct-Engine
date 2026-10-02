@@ -18,16 +18,13 @@ from check_editor_startup_assets import (
     DEFAULT_MANIFEST,
     StartupAssetValidationError,
     _canonical_license_text,
+    _resolve_repo_path,
     validate_bundle,
 )
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _resolve(repo_root: Path, value: str) -> Path:
-    return repo_root.joinpath(*Path(value).parts)
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -160,7 +157,7 @@ def build(repo_root: Path, manifest_path: Path) -> int:
         )
 
     master_entry = manifest["master"]
-    master_path = _resolve(repo_root, master_entry["path"])
+    master_path = _resolve_repo_path(repo_root, master_entry["path"], "master.path")
     with Image.open(master_path) as source:
         source.load()
         if source.format != "PNG" or source.size != (3200, 1800) or source.mode != "RGB":
@@ -199,7 +196,10 @@ def build(repo_root: Path, manifest_path: Path) -> int:
         data = buffer.getvalue()
         background["sha256"] = _sha256(data)
         background["iccProfileSha256"] = _sha256(icc_profile)
-        generated.append((_resolve(repo_root, background["path"]), data))
+        output_path = _resolve_repo_path(
+            repo_root, background["path"], f"background {background['scalePercent']}%.path"
+        )
+        generated.append((output_path, data))
 
     copied_paths: set[Path] = set()
     for font in manifest["fonts"]:
@@ -207,8 +207,12 @@ def build(repo_root: Path, manifest_path: Path) -> int:
             ("sourcePath", "path", "sha256"),
             ("sourceLicensePath", "licensePath", "licenseSha256"),
         ):
-            source_path = _resolve(repo_root, font[source_key])
-            output_path = _resolve(repo_root, font[output_key])
+            source_path = _resolve_repo_path(
+                repo_root, font[source_key], f"font {font['role']}.{source_key}"
+            )
+            output_path = _resolve_repo_path(
+                repo_root, font[output_key], f"font {font['role']}.{output_key}"
+            )
             data = source_path.read_bytes()
             if source_key == "sourceLicensePath":
                 data = _canonical_license_text(data, f"font {font['role']} source license")
@@ -218,7 +222,7 @@ def build(repo_root: Path, manifest_path: Path) -> int:
                 copied_paths.add(output_path)
 
     manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-    readme_path = _resolve(repo_root, manifest["readme"])
+    readme_path = _resolve_repo_path(repo_root, manifest["readme"], "readme")
     readme_bytes = _render_readme(manifest).encode("utf-8")
     for path, data in generated:
         _atomic_write(path, data)

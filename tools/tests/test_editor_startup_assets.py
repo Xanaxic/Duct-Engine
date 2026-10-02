@@ -164,3 +164,63 @@ def test_license_line_endings_are_canonicalized(tmp_path: Path) -> None:
 def test_manifest_path_escape_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(CHECKER.StartupAssetValidationError, match="escape"):
         CHECKER._resolve_repo_path(tmp_path, "../outside.jpg", "test.path")
+
+
+@pytest.fixture
+def builder(monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("PIL")
+    monkeypatch.setitem(sys.modules, "check_editor_startup_assets", CHECKER)
+    spec = importlib.util.spec_from_file_location(
+        "editor_startup_asset_builder",
+        REPO_ROOT / "tools/startup_assets/build_editor_startup_assets.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        ("master", "path"),
+        ("backgrounds", 0, "path"),
+        ("fonts", 0, "sourcePath"),
+        ("fonts", 0, "path"),
+        ("fonts", 0, "sourceLicensePath"),
+        ("fonts", 0, "licensePath"),
+        ("readme",),
+    ],
+)
+def test_builder_rejects_escaping_paths_before_any_write(tmp_path: Path, builder, field) -> None:
+    repo_root = _copy_bundle(tmp_path / "repo")
+    outside = tmp_path / "escaped.bin"
+    outside.write_bytes(b"preserve outside")
+    manifest = _manifest(repo_root)
+    entry = manifest
+    for key in field[:-1]:
+        entry = entry[key]
+    entry[field[-1]] = "../escaped.bin"
+    _write_manifest(repo_root, manifest)
+    before = {path: path.read_bytes() for path in repo_root.rglob("*") if path.is_file()}
+
+    with pytest.raises(CHECKER.StartupAssetValidationError, match=rf"{field[-1]}.*escape"):
+        builder.build(repo_root, MANIFEST_PATH)
+
+    after = {path: path.read_bytes() for path in repo_root.rglob("*") if path.is_file()}
+    assert after == before
+    assert outside.read_bytes() == b"preserve outside"
+
+
+def test_builder_preserves_generated_asset_bytes(tmp_path: Path, builder) -> None:
+    repo_root = _copy_bundle(tmp_path)
+    manifest = _manifest(repo_root)
+    assets = [repo_root / item["path"] for item in manifest["backgrounds"] + manifest["fonts"]]
+    before = {path: path.read_bytes() for path in assets}
+    for item in manifest["fonts"]:
+        path = repo_root / item["licensePath"]
+        before[path] = path.read_bytes().replace(b"\r\n", b"\n")
+
+    assert builder.build(repo_root, MANIFEST_PATH) == 8
+
+    assert {path: path.read_bytes() for path in before} == before
