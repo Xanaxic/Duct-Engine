@@ -1,3 +1,23 @@
+if(WIN32)
+    find_package(directx-dxc CONFIG REQUIRED)
+endif()
+
+function(duct_copy_dxc_runtime target)
+    if(NOT WIN32 OR NOT TARGET duct_rhi_d3d12)
+        return()
+    endif()
+
+    # The pinned port misspells DXIL's Release location. Both DLLs come from
+    # this manifest's installed package; do not resolve them through PATH.
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>"
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/dxil.dll"
+            "$<TARGET_FILE_DIR:${target}>"
+        VERBATIM
+    )
+endfunction()
+
 function(duct_copy_d3d12_agility_runtime target)
     if(NOT WIN32 OR
        NOT TARGET Microsoft::DirectX12-Core OR
@@ -54,6 +74,7 @@ function(duct_copy_runtime_dlls target)
     endif()
 
     duct_copy_d3d12_agility_runtime(${target})
+    duct_copy_dxc_runtime(${target})
 endfunction()
 
 function(duct_configure_test_runtime_dlls target)
@@ -67,6 +88,7 @@ function(duct_configure_test_runtime_dlls target)
     endif()
 
     duct_copy_d3d12_agility_runtime(${target})
+    duct_copy_dxc_runtime(${target})
 
     set(_duct_test_launcher
         "${CMAKE_COMMAND}"

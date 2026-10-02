@@ -91,10 +91,6 @@ void ExpectResource(const ShaderModule& shader, std::string_view name, ShaderRes
     EXPECT_EQ(resource->stages, ShaderStageMask::Fragment);
 }
 
-[[nodiscard]] auto IsMissingDxCompiler(std::string_view message) -> bool {
-    return message.find("dxcompiler.dll") != std::string_view::npos;
-}
-
 } // namespace
 
 TEST(D3D12Shader, RejectsSpirvBytecode) {
@@ -132,10 +128,6 @@ TEST(D3D12Shader, ReflectsPixelShaderResourcesFromDxilFixture) {
     ASSERT_FALSE(bytecode.empty());
 
     auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "PSMain"));
-    if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
-        GTEST_SKIP() << result.GetError().Message();
-    }
-
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_TRUE(shader.IsValid());
@@ -154,10 +146,6 @@ TEST(D3D12Shader, ReflectsVertexShaderEntryWithoutResources) {
     ASSERT_FALSE(bytecode.empty());
 
     auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Vertex, "VSMain"));
-    if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
-        GTEST_SKIP() << result.GetError().Message();
-    }
-
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_EQ(shader.Stage(), ShaderStage::Vertex);
@@ -179,10 +167,6 @@ TEST(D3D12Shader, ReflectsCheckedInTonemapPixelShaderPackage) {
     ASSERT_FALSE(bytecode.empty());
 
     auto result = ShaderModule::Create(MakeDesc(bytecode, ShaderStage::Fragment, "main"));
-    if (result.IsErr() && IsMissingDxCompiler(result.GetError().Message())) {
-        GTEST_SKIP() << result.GetError().Message();
-    }
-
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const ShaderModule shader = std::move(result).Unwrap();
     EXPECT_TRUE(shader.IsValid());

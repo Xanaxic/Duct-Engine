@@ -106,9 +106,15 @@ should not be committed.
 ## Runtime DLL Policy
 
 Windows product/tool executables copy runtime DLLs beside the executable through Duct's explicit
-`duct_copy_runtime_dlls()` CMake helper. GoogleTest executables do not copy DLLs by default; CTest
+`duct_copy_runtime_dlls()` CMake helper. GoogleTest executables normally avoid copying DLLs; CTest
 uses a launcher that prepends the test output directory and the active vcpkg runtime bin directory to
 `PATH` during discovery and execution.
+
+D3D12 Agility and DXC are explicit deployment exceptions for product and test executables. The
+manifest-pinned `directx-dxc` package supplies `dxcompiler.dll` and `dxil.dll` beside each exe;
+DXIL reflection loads the compiler by its full exe-relative path and caches the load result for
+the process lifetime. External DXC installations on `PATH` are not used. Missing bundled DXC
+fails reflection tests rather than skipping them.
 
 Run tests through CTest:
 

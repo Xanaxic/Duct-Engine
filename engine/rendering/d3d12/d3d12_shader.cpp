@@ -3,6 +3,7 @@
 #include "d3d12_device_lost.h"
 #include "d3d12_dxc_blob.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/io/path_codec.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -21,6 +22,7 @@
 
 #include <bit>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <utility>
 
@@ -76,20 +78,42 @@ class DxcLibrary {
     }
 
     [[nodiscard]] static auto Load() -> Result<DxcLibrary> {
+        std::wstring executablePath(MAX_PATH, L'\0');
+        for (;;) {
+            const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
+                                                    static_cast<DWORD>(executablePath.size()));
+            if (length == 0) {
+                return Result<DxcLibrary>::Err(
+                    MakeWin32Error("GetModuleFileNameW", GetLastError()));
+            }
+            if (length < executablePath.size()) {
+                executablePath.resize(length);
+                break;
+            }
+            executablePath.resize(executablePath.size() * 2);
+        }
+        const auto libraryPath =
+            std::filesystem::path(executablePath).parent_path() / L"dxcompiler.dll";
+        DUCT_TRY_ASSIGN(auto libraryPathText, io::PathToUtf8(libraryPath));
+
         DxcLibrary library;
-        library.module_ = LoadLibraryA("dxcompiler.dll");
+        library.module_ =
+            LoadLibraryExW(libraryPath.c_str(), nullptr,
+                           LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (library.module_ == nullptr) {
-            return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
-                                           "D3D12 DXIL reflection requires dxcompiler.dll on PATH",
-                                           duct::ErrorSubsystem::Rendering);
+            const DWORD nativeError = GetLastError();
+            return Result<DxcLibrary>::Err(
+                MakeWin32Error(("LoadLibraryExW: " + libraryPathText).c_str(), nativeError,
+                               ErrorCode::ShaderCompilationFailed));
         }
 
         static_assert(sizeof(DxcCreateInstanceProc) == sizeof(FARPROC));
         const FARPROC rawCreateInstance = GetProcAddress(library.module_, "DxcCreateInstance");
         if (rawCreateInstance == nullptr) {
-            return Result<DxcLibrary>::Err(ErrorCode::ShaderCompilationFailed,
-                                           "dxcompiler.dll does not export DxcCreateInstance",
-                                           duct::ErrorSubsystem::Rendering);
+            const DWORD nativeError = GetLastError();
+            return Result<DxcLibrary>::Err(
+                MakeWin32Error(("GetProcAddress(DxcCreateInstance): " + libraryPathText).c_str(),
+                               nativeError, ErrorCode::ShaderCompilationFailed));
         }
         library.createInstance_ = std::bit_cast<DxcCreateInstanceProc>(rawCreateInstance);
 
@@ -166,11 +190,15 @@ class DxcLibrary {
 }
 
 [[nodiscard]] auto ReflectDxil(const ShaderModuleDesc& desc) -> Result<ShaderReflection> {
-    auto libraryResult = DxcLibrary::Load();
+    // Keep the library and its load result for the process lifetime. Reflection
+    // objects remain local to each call and are released before the library.
+    static const auto libraryResult = DxcLibrary::Load();
     if (libraryResult.IsErr()) {
-        return Result<ShaderReflection>::Err(std::move(libraryResult).TakeError());
+        // Each caller owns its diagnostic; the cached failure must survive for later calls.
+        Error loadFailure = libraryResult.GetError();
+        return Result<ShaderReflection>::Err(std::move(loadFailure));
     }
-    DxcLibrary library = std::move(libraryResult).Unwrap();
+    const auto& library = libraryResult.Unwrap();
 
     auto containerResult = library.CreateContainerReflection();
     if (containerResult.IsErr()) {

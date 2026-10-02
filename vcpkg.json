@@ -25,6 +25,10 @@
       "name": "directx12-agility",
       "platform": "windows"
     },
+    {
+      "name": "directx-dxc",
+      "platform": "windows"
+    },
     "fmt",
     "gtest",
     "tracy",
