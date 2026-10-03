@@ -761,6 +761,15 @@ auto DomainSession::CommandRouter() noexcept -> ::duct::editor::CommandRouter& {
 auto DomainSession::Actions() const noexcept -> const editor_framework::ActionRegistry& {
     return impl_->actionRegistry;
 }
+
+auto DomainSession::Commands() const noexcept -> const editor_framework::CommandRegistry& {
+    return impl_->commandRegistry;
+}
+
+auto DomainSession::Bindings() const noexcept -> const editor_framework::BindingRegistry& {
+    return *impl_->bindingRegistry;
+}
+
 auto DomainSession::InputSystem() noexcept -> editor_framework::InputSystem* {
     return impl_ && impl_->inputSystem ? &*impl_->inputSystem : nullptr;
 }

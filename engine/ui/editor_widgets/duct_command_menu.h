@@ -20,6 +20,8 @@ struct CommandMenuItem {
     CommandMenuItemKind kind = CommandMenuItemKind::Command;
     std::string_view id{};
     std::string_view label{};
+    std::string_view shortcut{};
+    std::string_view disabledReason{};
     bool disabled = false;
     std::optional<bool> checked{};
     std::span<const CommandMenuItem> children{};

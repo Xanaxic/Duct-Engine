@@ -3,52 +3,42 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace duct::editor {
 
+namespace {
+
+// Toolbox tools backed by a product tool; Transform and Pivot have none and stay disabled.
+struct SceneToolBinding {
+    SceneTool tool;
+    std::string_view productName;
+    std::string_view stableName;
+};
+
+constexpr SceneToolBinding kSceneToolBindings[]{
+    {SceneTool::Select, "select", "duct.command.tool.select"},
+    {SceneTool::Move, "translate", "duct.command.tool.translate"},
+    {SceneTool::Rotate, "rotate", "duct.command.tool.rotate"},
+    {SceneTool::Scale, "scale", "duct.command.tool.scale"},
+    {SceneTool::Create, "create", "duct.command.tool.create"},
+};
+
 auto SceneToolFromProductName(std::string_view name) -> Result<SceneTool> {
-    if (name == "select") {
-        return Result<SceneTool>::Ok(SceneTool::Select);
+    const auto* binding =
+        std::ranges::find(kSceneToolBindings, name, &SceneToolBinding::productName);
+    if (binding == std::ranges::end(kSceneToolBindings)) {
+        return Result<SceneTool>::Err(ErrorCode::InvalidData,
+                                      "Product tool has no Scene Toolbox representation",
+                                      ErrorSubsystem::Editor);
     }
-    if (name == "translate") {
-        return Result<SceneTool>::Ok(SceneTool::Move);
-    }
-    if (name == "rotate") {
-        return Result<SceneTool>::Ok(SceneTool::Rotate);
-    }
-    if (name == "scale") {
-        return Result<SceneTool>::Ok(SceneTool::Scale);
-    }
-    if (name == "create") {
-        return Result<SceneTool>::Ok(SceneTool::Create);
-    }
-    return Result<SceneTool>::Err(ErrorCode::InvalidData,
-                                  "Product tool has no Scene Toolbox representation",
-                                  ErrorSubsystem::Editor);
+    return Result<SceneTool>::Ok(binding->tool);
 }
 
-auto ProductToolName(SceneTool tool) -> Result<std::string_view> {
-    switch (tool) {
-    case SceneTool::Select:
-        return Result<std::string_view>::Ok("select");
-    case SceneTool::Move:
-        return Result<std::string_view>::Ok("translate");
-    case SceneTool::Rotate:
-        return Result<std::string_view>::Ok("rotate");
-    case SceneTool::Scale:
-        return Result<std::string_view>::Ok("scale");
-    case SceneTool::Create:
-        return Result<std::string_view>::Ok("create");
-    case SceneTool::Transform:
-    case SceneTool::Pivot:
-        break;
-    }
-    return Result<std::string_view>::Err(ErrorCode::InvalidData,
-                                         "Scene Toolbox tool has no product backend",
-                                         ErrorSubsystem::Editor);
-}
+} // namespace
 
 auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<void> {
     if (!std::isfinite(state.toolRailScrollOffset) || state.toolRailScrollOffset < 0.0F) {
@@ -69,7 +59,10 @@ auto ValidateSceneControlsUiState(const SceneControlsUiState& state) -> Result<v
 
 auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationState& toolStation,
                           const SceneControlsUiState& uiState,
-                          const SceneToolSettings& toolSettings)
+                          const SceneToolSettings& toolSettings,
+                          const editor_framework::CommandRegistry& commands,
+                          const editor_framework::BindingRegistry& bindings,
+                          const editor_framework::CommandInvokeContext& context)
     -> Result<SceneControlsProjection> {
     if (frame.frameSerial == 0 || frame.activeToolName.empty()) {
         return Result<SceneControlsProjection>::Err(
@@ -91,10 +84,29 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
     projection.toolbox = {
         .selectedTool = tool,
         .contextDeckOpen = toolStation.contextDeckExpanded,
-        .toolEnabled = {true, true, true, true, false, false, true},
+        .toolEnabled = {},
         .contextDeckControlsEnabled = tool == SceneTool::Create,
         .contextDecks = std::move(contextDecks),
     };
+    for (const auto& mapping : kSceneToolBindings) {
+        DUCT_TRY_ASSIGN(auto id, commands.Find(mapping.stableName),
+                        "projecting scene tool " + std::string(mapping.stableName));
+        DUCT_TRY_ASSIGN(auto availability, commands.CanExecute(id, context),
+                        "querying scene tool " + std::string(mapping.stableName));
+        const auto index = SceneToolIndex(mapping.tool);
+        projection.toolbox.toolEnabled[index] = availability.executable;
+        const auto& command = *commands.Get(id);
+        if (command.defaultActionName.empty()) {
+            continue;
+        }
+        DUCT_TRY_ASSIGN(auto chord, bindings.FindChord(command.defaultActionName),
+                        "finding scene tool binding " + std::string(mapping.stableName));
+        if (chord.has_value()) {
+            DUCT_TRY_ASSIGN(projection.toolbox.toolShortcuts[index],
+                            editor_framework::FormatChord(*chord),
+                            "formatting scene tool binding " + std::string(mapping.stableName));
+        }
+    }
     projection.contextToolbar = {
         .selectedTool = tool,
         .coordinateSpace = toolSettings.space,

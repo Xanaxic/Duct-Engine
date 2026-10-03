@@ -1,6 +1,7 @@
 #include "engine/ui/editor_framework/editor_binding_registry.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 namespace duct::editor_framework {
 
@@ -42,6 +43,17 @@ void BindingRegistry::ForEachBinding(
     for (const auto& b : bindings_) {
         callback(b.actionId, b.context, b.chord);
     }
+}
+
+auto BindingRegistry::FindChord(std::string_view actionName) const
+    -> Result<std::optional<InputChord>> {
+    DUCT_TRY_ASSIGN(auto action, actions_->Find(actionName));
+    for (const auto& binding : bindings_) {
+        if (binding.actionId == action) {
+            return Result<std::optional<InputChord>>::Ok(binding.chord);
+        }
+    }
+    return Result<std::optional<InputChord>>::Ok(std::nullopt);
 }
 
 } // namespace duct::editor_framework

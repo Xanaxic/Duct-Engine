@@ -1,9 +1,20 @@
 #include "tests/unit/dgui/dgui_dock_test_support.h"
 
 #include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/product/composition/editor_command_menus.h"
+#include "editor-app/app/product/composition/editor_product_layout.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
+#include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/product/editor_project_assets.h"
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/product/projection/editor_scene_controls_projector.h"
+#include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/editor_workbench.h"
+#include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
+#include "editor-app/app/workspace/editor_scene_pane_providers.h"
+#include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
+#include "editor-app/app/workspace/editor_workspace_session.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include "engine/application/engine_context.h"
@@ -14,16 +25,22 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "tests/shared/temp_dir.h"
+#include "tests/support/ui_layout_scale_test_support.h"
 #include <algorithm>
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <ranges>
 #include <string>
 
 namespace duct::editor {
@@ -120,7 +137,7 @@ class ProductInputWindow final : public IManagedWindowPlatform {
     }
 };
 
-class EditorWorkbenchProductPathTest : public ::testing::Test {
+class EditorProductPathTest : public ::testing::Test {
   protected:
     void SetUp() override {
         auto fixtureInitialized = fixture.Initialize();
@@ -161,6 +178,33 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
         ASSERT_TRUE(editorBox.vfs.Mount({"/project", project.contentRoot}).IsOk());
         engine.project = &project;
         engine.jobSystem = &jobs;
+    }
+
+    void TearDown() override { EXPECT_TRUE(jobs.Shutdown().IsOk()); }
+
+    dgui::test::ImGuiContextGuard contextGuard{1280.0F, 720.0F};
+    dgui::test_support::NativeDockFixture fixture;
+    dgui::Runtime dguiRuntime;
+    std::optional<platform::Platform> platform;
+    std::optional<platform::Window> window;
+    std::optional<tests::TempDir> directory;
+    config::Project project;
+    jobs::JobSystem jobs;
+    ecs::World world;
+    scene::World sceneWorld{world};
+    test_support::BoxResourceHarness editorBox;
+    app::EngineContext engine{};
+    SettingsSession settings;
+    ProductInputWindow managedWindow;
+};
+
+class EditorWorkbenchProductPathTest : public EditorProductPathTest {
+  protected:
+    void SetUp() override {
+        EditorProductPathTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) {
+            return;
+        }
         auto initialized = workbench.Initialize(engine, {.settings = &settings});
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         workbenchInitialized = true;
@@ -176,7 +220,7 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
             workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
         }
         nativeInput.Shutdown();
-        EXPECT_TRUE(jobs.Shutdown().IsOk());
+        EditorProductPathTest::TearDown();
     }
 
     void RunFrame(bool commit) {
@@ -288,22 +332,8 @@ class EditorWorkbenchProductPathTest : public ::testing::Test {
             RunFrame(true);
     }
 
-    std::optional<tests::TempDir> directory;
-    config::Project project;
-    jobs::JobSystem jobs;
     std::optional<core::SceneEntityId> selectionToInstall;
     imgui_backend::ImGuiPlatformInput nativeInput;
-    ProductInputWindow managedWindow;
-    dgui::test::ImGuiContextGuard contextGuard{1280.0F, 720.0F};
-    dgui::test_support::NativeDockFixture fixture;
-    dgui::Runtime dguiRuntime;
-    std::optional<platform::Platform> platform;
-    std::optional<platform::Window> window;
-    ecs::World world;
-    scene::World sceneWorld{world};
-    test_support::BoxResourceHarness editorBox;
-    app::EngineContext engine{};
-    SettingsSession settings;
     Workbench workbench;
     bool workbenchInitialized = false;
     // Native platform focus seam; logical Pane focus still comes from actual DGUI interactions.
@@ -683,6 +713,319 @@ TEST_F(EditorWorkbenchProductPathTest, FailedCommitAllowsTheNextDrawWithoutAbort
 
     RunFrame(true);
     EXPECT_TRUE(workbench.UiScale().IsOk());
+}
+
+class EditorCommandMenusTest : public EditorProductPathTest {
+  protected:
+    void SetUp() override {
+        EditorProductPathTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) {
+            return;
+        }
+        auto initialized = domain.Initialize(engine);
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        ASSERT_TRUE(chrome.Initialize(*window, {}).IsOk());
+        managedWindow.window = window->Id();
+        services = {.theme = &fixture.theme,
+                    .reflection = domain.Reflection(),
+                    .editContext = &domain.EditContext(),
+                    .input = domain.InputSystem(),
+                    .tools = &domain.Tools(),
+                    .documents = &domain.Documents(),
+                    .projectSession = &domain.ProjectSession(),
+                    .ownerWindow = &*window};
+        PaneRegistry registry;
+        paneKeys = std::move(RegisterScenePanes(registry, paneFrameContext)).Unwrap();
+        paneRegistry.emplace(std::move(registry.Freeze()).Unwrap());
+        auto layout = ResolveProductLayout(1280, 720, test::MakeLayoutScale());
+        ASSERT_TRUE(layout.IsOk());
+        auto defaults = BuildDefaultSceneWorkspaceLayout(*paneRegistry, paneKeys,
+                                                         layout.Unwrap().workspaceMetrics);
+        ASSERT_TRUE(defaults.IsOk());
+        auto session = workspace::Session::Create({.layout = std::move(defaults.Unwrap().layout),
+                                                   .anchors = defaults.Unwrap().anchors,
+                                                   .toolStation = {}},
+                                                  *paneRegistry);
+        ASSERT_TRUE(session.IsOk());
+        workspaceSession.emplace(std::move(session).Unwrap());
+        auto created = ProductSurface::Create({.paneRegistry = &*paneRegistry,
+                                               .workspaceSession = &*workspaceSession,
+                                               .paneFrameContext = &paneFrameContext,
+                                               .paneKeys = paneKeys});
+        ASSERT_TRUE(created.IsOk());
+        surface.emplace(std::move(created).Unwrap());
+    }
+
+    void TearDown() override {
+        surface.reset();
+        if (domain.IsFrameActive()) {
+            EXPECT_TRUE(domain.AbortFrame().IsOk());
+        }
+        domain.Shutdown();
+        EditorProductPathTest::TearDown();
+    }
+
+    auto Build(std::string_view label) -> Result<CommandMenuTree> {
+        const auto menu =
+            std::ranges::find(kMainCommandMenus, label, &CommandMenuDescription::label);
+        if (menu == kMainCommandMenus.end()) {
+            return Result<CommandMenuTree>::Err(ErrorCode::InvalidData, "Missing menu",
+                                                ErrorSubsystem::Editor);
+        }
+        return BuildCommandMenu(menu->children, domain.Commands(), domain.Bindings(),
+                                {.services = &services});
+    }
+
+    static auto Find(const CommandMenuTree& tree, std::string_view name)
+        -> const editor_widgets::CommandMenuItem* {
+        const auto item = std::ranges::find(tree.items, name, &editor_widgets::CommandMenuItem::id);
+        return item == tree.items.end() ? nullptr : &*item;
+    }
+
+    void RunProductFrame(std::string_view observeTarget = {}) {
+        dgui::test::BeginNativeFrame();
+        auto frame = dgui::test::BeginFrame(dguiRuntime, fixture.ui);
+        ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+        observedTarget.reset();
+        if (!observeTarget.empty()) {
+            ASSERT_TRUE(frame.Unwrap().ObserveSemanticTarget(observeTarget).IsOk());
+        }
+        auto begun = domain.BeginFrame(sceneWorld);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        domain.Viewport().BeginViewportLayoutFrame();
+        auto snapshot = CaptureProductFrameSnapshot(domain);
+        ASSERT_TRUE(snapshot.IsOk());
+        auto style =
+            styleSheet.Resolve({.theme = &fixture.theme,
+                                .dpiGeneration = frame.Unwrap().Context().RuntimeGeneration()});
+        ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
+        services.dguiFrame = &frame.Unwrap();
+        auto drawn = surface->Draw({.engine = &engine,
+                                    .domain = &domain,
+                                    .services = &services,
+                                    .chrome = &chrome,
+                                    .managedWindows = &managedWindow,
+                                    .dguiFrame = &frame.Unwrap(),
+                                    .style = &style.Unwrap().get(),
+                                    .frame = snapshot.Unwrap().View(),
+                                    .frameDeltaSeconds = 1.0F / 60.0F});
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        if (!observeTarget.empty()) {
+            auto target = frame.Unwrap().ObservedSemanticTarget();
+            ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+            observedTarget = target.Unwrap().logicalRect;
+        }
+        ASSERT_TRUE(frame.Unwrap().End().IsOk());
+        dgui::test::EndNativeFrame();
+        auto committed = surface->Commit({.engine = &engine,
+                                          .domain = &domain,
+                                          .chrome = &chrome,
+                                          .managedWindows = &managedWindow,
+                                          .services = &services,
+                                          .settings = &settings});
+        ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+        ASSERT_TRUE(domain.EndFrame().IsOk());
+        services.dguiFrame = nullptr;
+    }
+
+    void ClickProductTarget(std::string_view id) {
+        HoverProductTarget(id);
+        auto& io = ImGui::GetIO();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        RunProductFrame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        RunProductFrame();
+    }
+
+    void HoverProductTarget(std::string_view id) {
+        RunProductFrame(id);
+        ASSERT_TRUE(observedTarget.has_value()) << id;
+        const auto rect = *observedTarget;
+        ImGui::GetIO().AddMousePosEvent((rect.min.x + rect.max.x) * 0.5F,
+                                        (rect.min.y + rect.max.y) * 0.5F);
+        RunProductFrame();
+    }
+
+    auto DrawMenu(const CommandMenuTree& tree, bool open, std::string_view observeTarget = {})
+        -> Result<editor_widgets::CommandMenuResult> {
+        dgui::test::ImGuiWindowScope host{"command menu product test", 1280, 720};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(dguiRuntime, fixture.ui));
+        if (!observeTarget.empty()) {
+            DUCT_TRY(frame.ObserveSemanticTarget(observeTarget));
+        }
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto result,
+                        editor_widgets::CommandMenu(frame.Context(), canvas,
+                                                    {.popupId = "test.product.command_menu",
+                                                     .origin = {80, 80},
+                                                     .items = tree.items,
+                                                     .openRequested = open}));
+        if (!observeTarget.empty()) {
+            DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());
+            observedTarget = target.logicalRect;
+        }
+        DUCT_TRY_ASSIGN(auto stats, frame.End());
+        static_cast<void>(stats);
+        return Result<editor_widgets::CommandMenuResult>::Ok(result);
+    }
+
+    static auto IsProductPopupOpen(const char* id) -> bool {
+        auto* root = ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
+        if (root == nullptr)
+            return false;
+        const auto nativeId = root->GetID(id);
+        for (const auto& popup : GImGui->OpenPopupStack) {
+            if (popup.PopupId == nativeId)
+                return true;
+        }
+        return false;
+    }
+
+    DomainSession domain;
+    editor_framework::Services services;
+    ChromeController chrome;
+    ProductStyleSheet styleSheet;
+    ScenePaneFrameContext paneFrameContext;
+    SceneWorkspacePaneKeys paneKeys;
+    std::optional<FrozenPaneRegistry> paneRegistry;
+    std::optional<workspace::Session> workspaceSession;
+    std::optional<ProductSurface> surface;
+    std::optional<dgui::Rect> observedTarget;
+};
+
+TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries) {
+    std::function<void(std::span<const CommandMenuDescription>)> check;
+    check = [&](std::span<const CommandMenuDescription> entries) {
+        for (const auto& entry : entries) {
+            if (!entry.stableName.empty()) {
+                const bool found = domain.Commands().Find(entry.stableName).IsOk();
+                EXPECT_EQ(found, !entry.reserved) << entry.stableName;
+            }
+            check(entry.children);
+        }
+    };
+    check(kMainCommandMenus);
+    check(kContextCommandMenus);
+}
+
+TEST_F(EditorCommandMenusTest, SaveRowShowsCtrlS) {
+    auto tree = Build("File");
+    ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
+    const auto* save = Find(tree.Unwrap(), "duct.command.file.save");
+    ASSERT_NE(save, nullptr);
+    EXPECT_EQ(save->shortcut, "Ctrl+S");
+}
+
+TEST_F(EditorCommandMenusTest, UndoRowShowsCtrlZ) {
+    auto tree = Build("Edit");
+    ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
+    const auto* undo = Find(tree.Unwrap(), "duct.command.edit.undo");
+    ASSERT_NE(undo, nullptr);
+    EXPECT_EQ(undo->shortcut, "Ctrl+Z");
+}
+
+TEST_F(EditorCommandMenusTest, UndoBecomesAvailableAfterUndoableDelete) {
+    auto tree = Build("Edit");
+    ASSERT_TRUE(tree.IsOk());
+    const auto* undo = Find(tree.Unwrap(), "duct.command.edit.undo");
+    ASSERT_NE(undo, nullptr);
+    EXPECT_TRUE(undo->disabled);
+    EXPECT_EQ(undo->disabledReason, "Nothing to undo");
+    auto begun = domain.BeginFrame(sceneWorld);
+    ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto selected = domain.SceneEdit().RequestSelection({.target = sceneWorld.GetSceneId(entity)});
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.delete", services).IsOk());
+    auto after = Build("Edit");
+    ASSERT_TRUE(after.IsOk());
+    const auto* available = Find(after.Unwrap(), "duct.command.edit.undo");
+    ASSERT_NE(available, nullptr);
+    EXPECT_FALSE(available->disabled);
+    EXPECT_TRUE(available->disabledReason.empty());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+}
+
+TEST_F(EditorCommandMenusTest, ReservedRowClickProducesNoActivatedId) {
+    auto tree = Build("File");
+    ASSERT_TRUE(tree.IsOk());
+    const auto* reserved = Find(tree.Unwrap(), "duct.command.file.new_scene");
+    ASSERT_NE(reserved, nullptr);
+    ASSERT_TRUE(reserved->disabled);
+    ASSERT_EQ(reserved->disabledReason, "Not available yet");
+    ASSERT_TRUE(
+        DrawMenu(tree.Unwrap(), true, "test.product.command_menu.item." + std::string(reserved->id))
+            .IsOk());
+    ASSERT_TRUE(observedTarget.has_value());
+    const auto rect = *observedTarget;
+    const dgui::Vec2 point{(rect.min.x + rect.max.x) * 0.5F, (rect.min.y + rect.max.y) * 0.5F};
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(point.x, point.y);
+    ASSERT_TRUE(DrawMenu(tree.Unwrap(), false).IsOk());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ASSERT_TRUE(DrawMenu(tree.Unwrap(), false).IsOk());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    auto clicked = DrawMenu(tree.Unwrap(), false);
+    ASSERT_TRUE(clicked.IsOk());
+    EXPECT_FALSE(clicked.Unwrap().activatedId.has_value());
+}
+
+TEST_F(EditorCommandMenusTest, SaveRowClickCommitsOneAuthoredSceneSave) {
+    // Warm the catalog before counting authored commits; the initial query has no receipt id.
+    RunProductFrame();
+    const auto before = domain.ProjectAssets().OperationReceipt().operationId;
+    ClickProductTarget("editor.product.main_menu.File.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.File.popup.item.duct.command.file.save");
+    const auto saves = domain.ProjectAssets().OperationReceipt().operationId - before;
+    EXPECT_EQ(saves, 1U);
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Main.ductscene"));
+}
+
+TEST_F(EditorCommandMenusTest, HoveringAnotherChromeChipSwitchesTheOpenMenu) {
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.File.popup.trigger");
+    ASSERT_TRUE(IsProductPopupOpen("editor.product.main_menu.File.popup"));
+    HoverProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    EXPECT_FALSE(IsProductPopupOpen("editor.product.main_menu.File.popup"));
+    EXPECT_TRUE(IsProductPopupOpen("editor.product.main_menu.Edit.popup"));
+}
+
+TEST_F(EditorCommandMenusTest, ResetRowOpensConfirmationWithoutChangingLayout) {
+    RunProductFrame();
+    const auto revision = workspaceSession->Revision();
+    ClickProductTarget("editor.product.main_menu.Window.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Window.popup.item.window.reset_workspace_layout");
+    RunProductFrame();
+    EXPECT_TRUE(surface->HasModal());
+    EXPECT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    EXPECT_EQ(workspaceSession->Revision(), revision);
+}
+
+TEST_F(EditorCommandMenusTest, SceneToolsProjectRegisteredAvailability) {
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    auto snapshot = CaptureProductFrameSnapshot(domain);
+    ASSERT_TRUE(snapshot.IsOk());
+    auto projected =
+        ProjectSceneControls(snapshot.Unwrap().View(), {}, {}, domain.SceneEdit().ToolSettings(),
+                             domain.Commands(), domain.Bindings(), {.services = &services});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const std::array<bool, kSceneToolCount> expected{true, true, true, true, false, false, true};
+    EXPECT_EQ(projected.Unwrap().toolbox.toolEnabled, expected);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+}
+
+TEST_F(EditorCommandMenusTest, DisabledSiblingHoverKeepsTheSubmenuOpen) {
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Window.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Window.popup.item.window.panels");
+    RunProductFrame();
+    ASSERT_EQ(GImGui->OpenPopupStack.size(), 2);
+    const auto child = GImGui->OpenPopupStack.back().PopupId;
+    HoverProductTarget(
+        "editor.product.main_menu.Window.popup.item.duct.command.window.save_layout");
+    RunProductFrame();
+    EXPECT_TRUE(std::ranges::any_of(GImGui->OpenPopupStack,
+                                    [child](const auto& popup) { return popup.PopupId == child; }));
 }
 
 } // namespace

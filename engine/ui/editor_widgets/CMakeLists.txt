@@ -41,6 +41,8 @@ add_library(duct_editor_widgets STATIC
     duct_inspector_section_header.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
+    duct_tooltip.h
+    duct_tooltip.cpp
     duct_tab.h
     duct_tab.cpp
     duct_toolbar.h
@@ -115,6 +117,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     duct_inspector_section_header.cpp
     duct_tool_rail.h
     duct_tool_rail.cpp
+    duct_tooltip.h
+    duct_tooltip.cpp
     duct_tab.h
     duct_tab.cpp
     duct_toolbar.h

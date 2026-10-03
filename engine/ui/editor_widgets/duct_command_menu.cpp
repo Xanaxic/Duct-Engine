@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include <algorithm>
@@ -23,9 +24,12 @@ constexpr float kSlotLogical = 16.0F;
 constexpr float kIconLogical = 12.0F;
 constexpr float kSeparatorLogical = 8.0F;
 constexpr float kMinOuterWidthLogical = 160.0F;
+constexpr float kShortcutGapLogical = 18.0F;
 
 struct CommandMenuStyle {
     ui_theme::FontBinding font{};
+    ui_theme::FontBinding shortcutFont{};
+    TooltipStyle tooltip;
     dgui::Color shell = 0;
     dgui::Color popupBorder = 0;
     dgui::Color text = 0;
@@ -78,7 +82,8 @@ struct LevelDrawResult {
     for (const auto& item : items) {
         switch (item.kind) {
         case CommandMenuItemKind::Separator:
-            if (!item.id.empty() || !item.label.empty() || item.checked.has_value() ||
+            if (!item.id.empty() || !item.label.empty() || !item.shortcut.empty() ||
+                !item.disabledReason.empty() || item.checked.has_value() ||
                 !item.children.empty()) {
                 return Invalid(std::string(owner) + " separators cannot carry command fields");
             }
@@ -99,7 +104,9 @@ struct LevelDrawResult {
             if (item.checked.has_value()) {
                 return Invalid(std::string(owner) + " groups cannot carry a checked projection");
             }
-            DUCT_TRY(ValidateItems(item.children, owner));
+            if (!item.children.empty() || !item.disabled) {
+                DUCT_TRY(ValidateItems(item.children, owner));
+            }
             break;
         default:
             return Invalid(std::string(owner) + " item kind is out of range");
@@ -131,6 +138,7 @@ struct LevelDrawResult {
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronRight,
                                       "CommandMenu"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::PanelTitle));
+    DUCT_TRY_ASSIGN(auto shortcutFont, context.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto shell, context.ResolveColor(ui_theme::ColorRole::SurfaceChrome));
     DUCT_TRY_ASSIGN(auto popupBorder,
                     context.ResolveColor(ui_theme::ColorRole::SurfacePopupBorder));
@@ -140,8 +148,21 @@ struct LevelDrawResult {
     DUCT_TRY_ASSIGN(auto active, context.ResolveColor(ui_theme::ColorRole::SurfaceActive));
     DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
     DUCT_TRY_ASSIGN(auto divider, context.ResolveColor(ui_theme::ColorRole::Divider));
+    DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::FontRole::Body));
+    DUCT_TRY_ASSIGN(auto annotation, context.ResolveFont(ui_theme::FontRole::Annotation));
+    DUCT_TRY_ASSIGN(auto tooltipSurface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto tooltipBorder, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto tooltipShortcut, context.ResolveColor(ui_theme::ColorRole::AccentHovered));
     return Result<CommandMenuStyle>::Ok({
         .font = font,
+        .shortcutFont = shortcutFont,
+        .tooltip = {.bodyFont = body,
+                    .annotationFont = annotation,
+                    .surface = dgui::WithAlpha(tooltipSurface, 248),
+                    .border = dgui::WithAlpha(tooltipBorder, 210),
+                    .title = text,
+                    .shortcut = tooltipShortcut,
+                    .hint = textDisabled},
         .shell = shell,
         .popupBorder = popupBorder,
         .text = text,
@@ -174,8 +195,8 @@ struct LevelDrawResult {
 }
 
 [[nodiscard]] auto MeasureLevel(std::span<const CommandMenuItem> items,
-                                const ui_theme::FontBinding& font,
-                                const CommandMenuMetrics& metrics) -> Result<LevelLayout> {
+                                const CommandMenuStyle& style, const CommandMenuMetrics& metrics)
+    -> Result<LevelLayout> {
     LevelLayout layout;
     for (const auto& item : items) {
         if (item.kind == CommandMenuItemKind::Separator) {
@@ -188,7 +209,12 @@ struct LevelDrawResult {
         if (item.kind == CommandMenuItemKind::Group) {
             layout.hasChevronSlot = true;
         }
-        DUCT_TRY_ASSIGN(auto size, dgui::MeasureText(font, item.label));
+        DUCT_TRY_ASSIGN(auto size, dgui::MeasureText(style.font, item.label));
+        if (!item.shortcut.empty()) {
+            DUCT_TRY_ASSIGN(auto shortcutSize,
+                            dgui::MeasureText(style.shortcutFont, item.shortcut));
+            size.x += kShortcutGapLogical * metrics.scale + shortcutSize.x;
+        }
         layout.contentWidth = std::max(layout.contentWidth, size.x);
         layout.contentHeight += metrics.rowHeight;
     }
@@ -217,8 +243,9 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    const CommandMenuStyle& style, const CommandMenuMetrics& metrics,
                    std::string_view popupId, dgui::Vec2 origin,
                    std::span<const CommandMenuItem> items, bool interactionEnabled,
-                   float parentOuterWidth, bool placeOrigin) -> Result<LevelDrawResult> {
-    DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style.font, metrics));
+                   float parentOuterWidth, bool placeOrigin, dgui::Rect hostBounds)
+    -> Result<LevelDrawResult> {
+    DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style, metrics));
     const float chrome = metrics.shellPad * 2.0F + metrics.border * 2.0F;
     const float outerWidth = std::max(
         {std::ceil(layout.contentWidth + chrome), parentOuterWidth, metrics.minOuterWidth});
@@ -286,8 +313,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
         if (entry.separator || entry.item == nullptr) {
             continue;
         }
-        const bool rowDisabled = entry.item->disabled || !interactionEnabled;
-        if (!rowDisabled && Contains(entry.row, input.pointerPosition)) {
+        if (!entry.item->disabled && interactionEnabled && input.pointerPositionValid &&
+            Contains(entry.row, input.pointerPosition)) {
             hotRow = scanIndex;
         }
         ++scanIndex;
@@ -359,6 +386,16 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
             .y = row.min.y + (metrics.rowHeight - style.font.sizePx) * 0.5F,
         };
         DUCT_TRY(canvas.AddText(style.font, textPos, textColor, item.label));
+        if (!item.shortcut.empty()) {
+            DUCT_TRY_ASSIGN(auto shortcutSize,
+                            canvas.MeasureText(style.shortcutFont, item.shortcut));
+            DUCT_TRY(canvas.AddText(
+                style.shortcutFont,
+                {.x = row.max.x - metrics.rowPad -
+                      (layout.hasChevronSlot ? metrics.chevronSlot : 0.0F) - shortcutSize.x,
+                 .y = row.min.y + (metrics.rowHeight - style.shortcutFont.sizePx) * 0.5F},
+                style.textDisabled, item.shortcut));
+        }
         if (layout.hasChevronSlot && item.kind == CommandMenuItemKind::Group) {
             const dgui::Rect slot{
                 .min = {.x = row.max.x - metrics.chevronSlot, .y = row.min.y},
@@ -367,6 +404,26 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
             const auto icon = IconRect(slot, metrics.iconSize);
             DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronRight, icon.min,
                                     icon.max, textColor));
+        }
+
+        if (item.disabled && interactionEnabled && input.pointerPositionValid &&
+            Contains(row, input.pointerPosition)) {
+            const TooltipMetrics tooltipMetrics;
+            TooltipDesc tooltip{.title = item.label,
+                                .shortcut = item.shortcut,
+                                .hint = item.disabledReason,
+                                .elideText = true};
+            const dgui::Rect anchor{
+                .min = {canvas.WindowPosition().x, row.min.y},
+                .max = {canvas.WindowPosition().x + canvas.WindowSize().x, row.max.y}};
+            DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+            DUCT_TRY_ASSIGN(tooltip.rect, PositionTooltip(canvas, tooltip, anchor, hostBounds,
+                                                          style.tooltip, tooltipMetrics, scale));
+            DUCT_TRY_ASSIGN(
+                auto clip, canvas.BeginClipScope(
+                               {.min = hostBounds.min, .max = hostBounds.max, .intersect = false}));
+            DUCT_TRY(Tooltip(canvas, tooltip, style.tooltip, tooltipMetrics, scale));
+            DUCT_TRY(clip.End());
         }
 
         if (item.kind == CommandMenuItemKind::Command && interaction.pressed && !rowDisabled) {
@@ -400,7 +457,7 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
         DUCT_TRY_ASSIGN(auto child,
                         DrawMenuLevel(context, hostCanvas, style, metrics, openGroup->popupId,
                                       openGroup->origin, openGroup->children, interactionEnabled,
-                                      canvas.WindowSize().x, openGroup->placeOrigin));
+                                      canvas.WindowSize().x, openGroup->placeOrigin, hostBounds));
         if (child.activatedId.has_value()) {
             result.activatedId = child.activatedId;
             result.closeStack = true;
@@ -429,9 +486,13 @@ auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas, const Comma
     if (desc.openRequested && desc.interactionEnabled && !wasOpen) {
         DUCT_TRY(dgui::OpenPopup(context, desc.popupId));
     }
+    const auto hostPosition = canvas.WindowPosition();
+    const auto hostSize = canvas.WindowSize();
+    const dgui::Rect hostBounds{.min = hostPosition,
+                                .max = {hostPosition.x + hostSize.x, hostPosition.y + hostSize.y}};
     DUCT_TRY_ASSIGN(auto drawn,
                     DrawMenuLevel(context, canvas, style, metrics, desc.popupId, desc.origin,
-                                  desc.items, desc.interactionEnabled, 0.0F, !wasOpen));
+                                  desc.items, desc.interactionEnabled, 0.0F, !wasOpen, hostBounds));
     return Result<CommandMenuResult>::Ok({
         .visible = drawn.visible,
         .activatedId = drawn.activatedId,

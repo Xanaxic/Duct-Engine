@@ -47,6 +47,12 @@ struct CommandInvokeContext {
     Services* services = nullptr;
 };
 
+struct CommandAvailability {
+    bool executable = false;
+    // Borrowed static text; remains valid after the invocation and registry lifetime.
+    std::string_view reason;
+};
+
 /// Command handler interface. A handler is the top-level "what happens when
 /// this command fires" logic (e.g. file.save -> take active document -> Save).
 /// It does NOT directly mutate document data — that goes through the command
@@ -55,7 +61,7 @@ class ICommandHandler {
   public:
     virtual ~ICommandHandler() = default;
     [[nodiscard]] virtual auto CanExecute(const CommandInvokeContext& ctx) const
-        -> Result<bool> = 0;
+        -> Result<CommandAvailability> = 0;
     [[nodiscard]] virtual auto Execute(CommandInvokeContext& ctx) -> Result<void> = 0;
 };
 
@@ -84,7 +90,7 @@ class CommandRegistry {
 
     /// Query whether a registered command is currently executable.
     [[nodiscard]] auto CanExecute(CommandId id, const CommandInvokeContext& ctx) const
-        -> Result<bool>;
+        -> Result<CommandAvailability>;
 
     /// Execute a registered command by handle.
     [[nodiscard]] auto Execute(CommandId id, CommandInvokeContext& ctx) -> Result<void>;

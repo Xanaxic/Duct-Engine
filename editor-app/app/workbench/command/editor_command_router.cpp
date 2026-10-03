@@ -21,16 +21,19 @@ namespace duct::editor {
 
 namespace {
 
+using editor_framework::CommandAvailability;
+
 class LambdaCommandHandler final : public editor_framework::ICommandHandler {
   public:
-    using CanExecuteFn = std::function<Result<bool>(const editor_framework::CommandInvokeContext&)>;
+    using CanExecuteFn =
+        std::function<Result<CommandAvailability>(const editor_framework::CommandInvokeContext&)>;
     using ExecuteFn = std::function<Result<void>(editor_framework::CommandInvokeContext&)>;
 
     LambdaCommandHandler(CanExecuteFn canExecute, ExecuteFn execute)
         : canExecute_(std::move(canExecute)), execute_(std::move(execute)) {}
 
     [[nodiscard]] auto CanExecute(const editor_framework::CommandInvokeContext& ctx) const
-        -> Result<bool> override {
+        -> Result<CommandAvailability> override {
         return canExecute_(ctx);
     }
 
@@ -44,8 +47,9 @@ class LambdaCommandHandler final : public editor_framework::ICommandHandler {
     ExecuteFn execute_;
 };
 
-[[nodiscard]] auto AlwaysExecutable(const editor_framework::CommandInvokeContext&) -> Result<bool> {
-    return Result<bool>::Ok(true);
+[[nodiscard]] auto AlwaysExecutable(const editor_framework::CommandInvokeContext&)
+    -> Result<CommandAvailability> {
+    return Result<CommandAvailability>::Ok({.executable = true});
 }
 
 } // namespace
@@ -189,22 +193,24 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                     ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
             })));
 
-    DUCT_TRY(
-        registerCommand(editor_framework::CommandDesc{.stableName = "duct.command.file.save",
-                                                      .displayName = "Save",
-                                                      .defaultActionName = "duct.action.save"},
-                        std::make_unique<LambdaCommandHandler>(
-                            [this](const editor_framework::CommandInvokeContext&) {
-                                return Result<bool>::Ok(desc_.documents->CanSaveSceneNow());
-                            },
-                            [this](editor_framework::CommandInvokeContext& ctx) -> Result<void> {
-                                auto saved = desc_.documents->SaveSceneNow(
-                                    ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
-                                if (saved.IsErr()) {
-                                    return Result<void>::Err(std::move(saved).TakeError());
-                                }
-                                return Result<void>::Ok();
-                            })));
+    DUCT_TRY(registerCommand(
+        editor_framework::CommandDesc{.stableName = "duct.command.file.save",
+                                      .displayName = "Save",
+                                      .defaultActionName = "duct.action.save"},
+        std::make_unique<LambdaCommandHandler>(
+            [this](const editor_framework::CommandInvokeContext&) {
+                const bool executable = desc_.documents->CanSaveSceneNow();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = executable, .reason = executable ? "" : "No unsaved changes"});
+            },
+            [this](editor_framework::CommandInvokeContext& ctx) -> Result<void> {
+                auto saved = desc_.documents->SaveSceneNow(
+                    ctx.services != nullptr ? ctx.services->ownerWindow : nullptr);
+                if (saved.IsErr()) {
+                    return Result<void>::Err(std::move(saved).TakeError());
+                }
+                return Result<void>::Ok();
+            })));
 
     DUCT_TRY(registerCommand(
         editor_framework::CommandDesc{.stableName = "duct.command.file.save_as",
@@ -226,8 +232,10 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                       .defaultActionName = "duct.action.undo"},
         std::make_unique<LambdaCommandHandler>(
             [this](const editor_framework::CommandInvokeContext&) {
-                return Result<bool>::Ok(desc_.editContext->commandStack.CanUndo() ||
-                                        desc_.sceneEdit->HasActiveInteraction());
+                const bool executable = desc_.editContext->commandStack.CanUndo() ||
+                                        desc_.sceneEdit->HasActiveInteraction();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = executable, .reason = executable ? "" : "Nothing to undo"});
             },
             [this](editor_framework::CommandInvokeContext&) { return UndoSceneEdit(); })));
 
@@ -237,8 +245,10 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                       .defaultActionName = "duct.action.redo"},
         std::make_unique<LambdaCommandHandler>(
             [this](const editor_framework::CommandInvokeContext&) {
-                return Result<bool>::Ok(desc_.editContext->commandStack.CanRedo() ||
-                                        desc_.sceneEdit->HasActiveInteraction());
+                const bool executable = desc_.editContext->commandStack.CanRedo() ||
+                                        desc_.sceneEdit->HasActiveInteraction();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = executable, .reason = executable ? "" : "Nothing to redo"});
             },
             [this](editor_framework::CommandInvokeContext&) { return RedoSceneEdit(); })));
 
@@ -248,7 +258,9 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                       .defaultActionName = "duct.action.edit.delete"},
         std::make_unique<LambdaCommandHandler>(
             [this](const editor_framework::CommandInvokeContext&) {
-                return Result<bool>::Ok(CanDeleteSceneEdit());
+                const bool executable = CanDeleteSceneEdit();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = executable, .reason = executable ? "" : "Select an object"});
             },
             [this](editor_framework::CommandInvokeContext&) { return DeleteSceneEdit(); })));
 
@@ -293,8 +305,8 @@ auto CommandRouter::Execute(editor_framework::CommandId command,
         return valid;
     }
     editor_framework::CommandInvokeContext invokeCtx{.services = &services};
-    DUCT_TRY_ASSIGN(const bool canExecute, desc_.commands->CanExecute(command, invokeCtx));
-    if (!canExecute) {
+    DUCT_TRY_ASSIGN(const auto availability, desc_.commands->CanExecute(command, invokeCtx));
+    if (!availability.executable) {
         return Result<void>::Ok();
     }
     return desc_.commands->Execute(command, invokeCtx);

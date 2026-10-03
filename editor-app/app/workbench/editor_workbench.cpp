@@ -721,6 +721,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
     auto drawResult = impl_->productSurface->Draw(
         {.engine = &engine,
          .domain = &impl_->domainSession,
+         .services = &servicesValue,
          .chrome = &impl_->chromeController,
          .managedWindows = drawContext.managedWindows,
          .dguiFrame = servicesValue.dguiFrame,

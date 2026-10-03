@@ -14,8 +14,8 @@
   - `◐` 后端已有（command 类或 controller 方法），未注册成命令。
   - `○` 预留，后端不存在。
 - **预留项的外观**：禁用（文字 `TextDisabled`），悬停 tooltip 写 `Not available yet`；不隐藏、不弹错误。
-  ✓/◐ 项的禁用只表示当前条件不满足，tooltip 给出原因（例 `Select an object`）。
-- **快捷键**：写在菜单项右侧，与工具箱徽标同源；表中快捷键即默认绑定。
+  ✓ 项的禁用表示当前条件不满足，tooltip 给出原因（例 `Select an object`）；◐/○ 项均按预留项处理。
+- **快捷键**：写在菜单项右侧，与工具箱徽标同源；表中包含目标默认键位，实际展示以 BindingRegistry 已注册绑定为准。
 - **子菜单**用 `▸`；分组之间用分隔线，下表以 `—` 表示。
 
 ## 2. 顶栏
@@ -192,7 +192,7 @@
 | Panels ▸ (Pane 注册表) | | ✓ | 勾选表示可见 |
 | Utilities ▸ (Pane 注册表) | | ✓ | |
 | — | | | |
-| Reset Workspace Layout | | ✓ | |
+| Reset Workspace Layout | | ✓ | ProductSurface 的工作区动作；保留 workspace reset 确认流程 |
 | Save Layout… / Load Layout ▸ | | ○ | |
 
 ### Help
@@ -218,8 +218,15 @@
 | Hierarchy · 空白 | Create ▸ · Paste · Select All |
 | Asset Browser | 保持现有菜单；另加预留 Reimport · Show in Explorer |
 
-## 5. 需要补的基础能力
+## 5. 命令菜单接线
 
-- `CommandMenuItem` 缺 `shortcut` 与 `reason`（tooltip）字段；预留项需要 `Not available yet`。
-- 顶栏标签是 `LayoutChromeMenuLabels` 里的常量数组，只有 Window 接了弹出；改成按菜单描述表生成。
-- 预留项需要一个“已登记、无处理器”的命令状态，保证 id 先占位、以后接入不改菜单结构。
+`editor_command_menus.cpp` 是顶栏和右键菜单结构的唯一来源。菜单构建使用产品
+`DomainSession` 的 CommandRegistry 与 BindingRegistry：handler 返回执行状态和禁用原因，
+BindingRegistry 的 InputChord 经 FormatChord 格式化为快捷键文字。CommandMenuItem 借用
+描述表、静态原因文案和构建结果所拥有的快捷键字符串；构建结果必须活过当次绘制。
+
+预留项不注册命令，显示禁用状态和未开放原因；只有实际可用的命令返回 activatedId，
+由 ProductSurface 在帧提交时调用 ExecuteByName。Window 的 Panels/Utilities 保留动态 Pane
+生成与显示/隐藏意图。Window 的 Panels、Utilities、Reset Workspace Layout 通过描述表的
+surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打开现有确认窗口，确认后才重置；
+不注册 DomainSession 命令。没有 Workspace owner 时，三个插槽均禁用并显示无工作区原因。

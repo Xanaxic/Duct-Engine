@@ -40,6 +40,10 @@ native chrome coordination，以及 command registry。它持有每帧 borrowed 
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
 
+命令 handler 的 `CanExecute` 返回 `Result<CommandAvailability>`，其中 `executable` 与
+不可用原因由 handler 一次回答，`reason` 只借用静态字符串。Registry 原样转交该回答；菜单与
+surface 不另判断可用性。Router 对不可执行的用户命令返回 Ok，保持 no-op 语义。
+
 `Settings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受
 `100_percent`、`125_percent`、`150_percent`，旧版本缺少该字段时迁移为 100%。framework 只负责
 解析与原子写入，不拥有加载时机、产品切换或 commit point；这些属于 editor-app 的 bootstrap session。

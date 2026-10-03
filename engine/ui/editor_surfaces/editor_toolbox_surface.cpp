@@ -24,38 +24,31 @@ constexpr std::array kSceneTools{
     ToolRailItemDesc{.id = {.value = "scene-tool-select"},
                      .iconRole = ui_theme::EditorIconRole::EditorSelect,
                      .label = "Select",
-                     .tooltip =
-                         ToolRailTooltipDesc{.shortcut = "Q", .hint = "Click or drag to select"}},
+                     .tooltip = ToolRailTooltipDesc{.hint = "Click or drag to select"}},
     ToolRailItemDesc{.id = {.value = "scene-tool-move"},
                      .iconRole = ui_theme::EditorIconRole::EditorMove,
                      .label = "Move",
-                     .tooltip =
-                         ToolRailTooltipDesc{.shortcut = "W", .hint = "Drag an axis or plane"}},
+                     .tooltip = ToolRailTooltipDesc{.hint = "Drag an axis or plane"}},
     ToolRailItemDesc{.id = {.value = "scene-tool-rotate"},
                      .iconRole = ui_theme::EditorIconRole::EditorRotate,
                      .label = "Rotate",
-                     .tooltip =
-                         ToolRailTooltipDesc{.shortcut = "E", .hint = "Drag a rotation ring"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-scale"},
-        .iconRole = ui_theme::EditorIconRole::EditorScale,
-        .label = "Scale",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "R", .hint = "Drag an axis or center handle"}},
+                     .tooltip = ToolRailTooltipDesc{.hint = "Drag a rotation ring"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-scale"},
+                     .iconRole = ui_theme::EditorIconRole::EditorScale,
+                     .label = "Scale",
+                     .tooltip = ToolRailTooltipDesc{.hint = "Drag an axis or center handle"}},
     ToolRailItemDesc{.id = {.value = "scene-tool-transform"},
                      .iconRole = ui_theme::EditorIconRole::EditorTransform,
                      .label = "Transform",
-                     .tooltip = ToolRailTooltipDesc{.shortcut = "T",
-                                                    .hint = "Move, rotate and scale on one gizmo"}},
-    ToolRailItemDesc{
-        .id = {.value = "scene-tool-pivot"},
-        .iconRole = ui_theme::EditorIconRole::EditorPivot,
-        .label = "Pivot",
-        .tooltip = ToolRailTooltipDesc{.shortcut = "Insert", .hint = "Edit the object pivot"}},
+                     .tooltip = ToolRailTooltipDesc{.hint = "Move, rotate and scale on one gizmo"}},
+    ToolRailItemDesc{.id = {.value = "scene-tool-pivot"},
+                     .iconRole = ui_theme::EditorIconRole::EditorPivot,
+                     .label = "Pivot",
+                     .tooltip = ToolRailTooltipDesc{.hint = "Edit the object pivot"}},
     ToolRailItemDesc{.id = {.value = "scene-tool-create"},
                      .iconRole = ui_theme::EditorIconRole::EditorCreateGeometry,
                      .label = "Create",
-                     .tooltip = ToolRailTooltipDesc{.shortcut = "Shift+C",
-                                                    .hint = "Choose an object and place it"},
+                     .tooltip = ToolRailTooltipDesc{.hint = "Choose an object and place it"},
                      .separatorBefore = true},
 };
 static_assert(kSceneTools.size() == kSceneToolCount);
@@ -149,6 +142,10 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                  const dgui::Context& dguiContext, const ToolboxSurfaceDesc& desc)
     -> Result<ToolboxSurfaceResult> {
     DUCT_TRY(ValidateToolbox(desc));
+    auto sceneTools = kSceneTools;
+    for (std::size_t index = 0; index < sceneTools.size(); ++index) {
+        sceneTools[index].tooltip->shortcut = desc.model.toolShortcuts[index];
+    }
     ToolboxSurfaceResult result{
         .intents = {},
         .nextToolRailScrollOffset = desc.toolRailScrollOffset,
@@ -164,7 +161,7 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     const editor_widgets::ToolRailDesc railDesc{
         .id = {.value = "scene-tool-rail"},
         .rect = railRect,
-        .items = kSceneTools,
+        .items = sceneTools,
         .itemEnabled = desc.model.toolEnabled,
         .selectedIndex = SceneToolIndex(effectiveTool),
         .auxiliary =

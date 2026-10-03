@@ -111,7 +111,7 @@
 
 ### I1 命令可用性与菜单
 
-1. **可用性**：按固定决定 2 替换 `CanExecute`。现有 11 个 handler 给出原因：
+1. **可用性**：按固定决定 2 替换 `CanExecute`。11 个 handler 给出原因；工作区重置由 ProductSurface 管理，沿原有确认流程执行，不进入 DomainSession 的命令注册表：
    - Save：`No unsaved changes`
    - Undo：`Nothing to undo`
    - Redo：`Nothing to redo`
@@ -126,7 +126,7 @@
 4. **顶栏**：删除 `LayoutChromeMenuLabels` 的常量数组，改为从描述表生成 11 个芯片和命中目标。打开一个菜单后，鼠标移到别的芯片会切过去。Asset Browser 现有的本地 `MenuCommand` 表不在本阶段改动。
 5. **测试**（只测不变量）：
    - 每个非 reserved 条目都能在 registry 里找到；每个 reserved 条目都找不到。这条保证实现某项后必须去掉标记。
-   - 有 `defaultActionName` 且已绑定的命令，菜单里的快捷键文字等于对该绑定调用 `FormatChord` 的结果。
+   - Save 和 Undo 行的快捷键分别以手写字面量 `Ctrl+S`、`Ctrl+Z` 验证；期望值不调用 `FormatChord`。
    - 无撤销历史时，Undo 行是 disabled，原因是 `Nothing to undo`；执行一个命令后变为可用。
    - 点击 reserved 行不产生 intent。
    - 点击 Save 行只执行一次 save。

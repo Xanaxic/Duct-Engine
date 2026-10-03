@@ -1,0 +1,390 @@
+#include "editor_command_menus.h"
+
+#include "engine/core/error/result_macros.h"
+
+#include <utility>
+
+namespace duct::editor {
+namespace {
+
+using Description = CommandMenuDescription;
+
+constexpr Description kSeparator{};
+constexpr Description kFileItems[]{
+    {"New Scene", "duct.command.file.new_scene", true},
+    {"Open Scene…", "duct.command.file.open_scene"},
+    {"Open Recent", {}, true},
+    kSeparator,
+    {"Save", "duct.command.file.save"},
+    {"Save As…", "duct.command.file.save_as"},
+    {"Save All", "duct.command.file.save_all", true},
+    kSeparator,
+    {"Import Asset…", "duct.command.file.import_asset", true},
+    {"Export Selection…", "duct.command.file.export_selection", true},
+    kSeparator,
+    {"Project Settings…", "duct.command.file.project_settings", true},
+    {"Close Project", "duct.command.file.close_project", true},
+    {"Exit", "duct.command.file.exit", true},
+};
+constexpr Description kSelectionTypes[]{
+    {"Mesh", "duct.command.edit.select_type.mesh", true},
+    {"Light", "duct.command.edit.select_type.light", true},
+    {"Camera", "duct.command.edit.select_type.camera", true},
+    {"Empty", "duct.command.edit.select_type.empty", true},
+};
+constexpr Description kSelectionRelations[]{
+    {"Same Mesh", "duct.command.edit.select_related.mesh", true},
+    {"Same Material", "duct.command.edit.select_related.material", true},
+    {"Children", "duct.command.edit.select_related.children", true},
+    {"Parent", "duct.command.edit.select_related.parent", true},
+};
+constexpr Description kCut{"Cut", "duct.command.edit.cut", true};
+constexpr Description kCopy{"Copy", "duct.command.edit.copy", true};
+constexpr Description kPaste{"Paste", "duct.command.edit.paste", true};
+constexpr Description kDuplicate{"Duplicate", "duct.command.edit.duplicate", true};
+constexpr Description kDelete{"Delete", "duct.command.edit.delete"};
+constexpr Description kRename{"Rename", "duct.command.edit.rename", true};
+constexpr Description kSelectAll{"Select All", "duct.command.edit.select_all", true};
+constexpr Description kEditItems[]{
+    {"Undo", "duct.command.edit.undo"},
+    {"Redo", "duct.command.edit.redo"},
+    {"Undo History…", "duct.command.edit.undo_history", true},
+    kSeparator,
+    kCut,
+    kCopy,
+    kPaste,
+    kDuplicate,
+    kDelete,
+    kRename,
+    kSeparator,
+    kSelectAll,
+    {"Deselect All", "duct.command.edit.deselect_all", true},
+    {"Invert Selection", "duct.command.edit.invert_selection", true},
+    {"Select All of Type", {}, true, kSelectionTypes},
+    {"Select Related", {}, true, kSelectionRelations},
+    kSeparator,
+    {"Find…", "duct.command.edit.find", true},
+    {"Command Palette…", "duct.command.edit.command_palette", true},
+    kSeparator,
+    {"Preferences…", "duct.command.edit.preferences", true},
+    {"Keyboard Shortcuts…", "duct.command.edit.keyboard_shortcuts", true},
+};
+constexpr Description kMeshes[]{
+    {"Box", "duct.command.create.mesh.box", true},
+    {"Sphere", "duct.command.create.mesh.sphere", true},
+    {"Cylinder", "duct.command.create.mesh.cylinder", true},
+    {"Plane", "duct.command.create.mesh.plane", true},
+    {"Capsule", "duct.command.create.mesh.capsule", true},
+};
+constexpr Description kLights[]{
+    {"Directional", "duct.command.create.light.directional", true},
+    {"Point", "duct.command.create.light.point", true},
+    {"Spot", "duct.command.create.light.spot", true},
+};
+constexpr Description kEnvironment[]{
+    {"Sky", "duct.command.create.environment.sky", true},
+    {"Reflection Probe", "duct.command.create.environment.reflection_probe", true},
+};
+constexpr Description kCreateItems[]{
+    {"Empty Entity", "duct.command.create.empty", true},
+    {"Empty Child", "duct.command.create.empty_child", true},
+    kSeparator,
+    {"Mesh", {}, true, kMeshes},
+    {"Light", {}, true, kLights},
+    {"Camera", "duct.command.create.camera", true},
+    kSeparator,
+    {"Environment", {}, true, kEnvironment},
+    {"Audio Source", "duct.command.create.audio_source", true},
+    {"Prefab Instance…", "duct.command.create.prefab_instance", true},
+};
+constexpr Description kTransformItems[]{
+    {"Reset Position", "duct.command.object.reset_position", true},
+    {"Reset Rotation", "duct.command.object.reset_rotation", true},
+    {"Reset Scale", "duct.command.object.reset_scale", true},
+    {"To Floor", "duct.command.object.to_floor", true},
+    {"Flip X", "duct.command.object.flip_x", true},
+    {"Flip Y", "duct.command.object.flip_y", true},
+    {"Flip Z", "duct.command.object.flip_z", true},
+};
+constexpr Description kAlignMin[]{
+    {"X", "duct.command.object.align_min.x", true},
+    {"Y", "duct.command.object.align_min.y", true},
+    {"Z", "duct.command.object.align_min.z", true},
+};
+constexpr Description kAlignCenter[]{
+    {"X", "duct.command.object.align_center.x", true},
+    {"Y", "duct.command.object.align_center.y", true},
+    {"Z", "duct.command.object.align_center.z", true},
+};
+constexpr Description kAlignMax[]{
+    {"X", "duct.command.object.align_max.x", true},
+    {"Y", "duct.command.object.align_max.y", true},
+    {"Z", "duct.command.object.align_max.z", true},
+};
+constexpr Description kDistribute[]{
+    {"X", "duct.command.object.distribute.x", true},
+    {"Y", "duct.command.object.distribute.y", true},
+    {"Z", "duct.command.object.distribute.z", true},
+};
+constexpr Description kAlignItems[]{
+    {"Align Min", {}, true, kAlignMin},
+    {"Align Center", {}, true, kAlignCenter},
+    {"Align Max", {}, true, kAlignMax},
+    {"Distribute", {}, true, kDistribute},
+};
+constexpr Description kParentItems[]{
+    {"Set Parent", "duct.command.object.set_parent", true},
+    {"Clear Parent", "duct.command.object.clear_parent", true},
+};
+constexpr Description kPivotItems[]{
+    {"Edit Pivot", "duct.command.object.edit_pivot", true},
+    {"To Center", "duct.command.object.pivot_to_center", true},
+    {"To Bottom", "duct.command.object.pivot_to_bottom", true},
+};
+constexpr Description kTransformGroup{"Transform", {}, true, kTransformItems};
+constexpr Description kAlignGroup{"Align", {}, true, kAlignItems};
+constexpr Description kParentGroup{"Parent", {}, true, kParentItems};
+constexpr Description kPivotGroup{"Pivot", {}, true, kPivotItems};
+constexpr Description kCreateGroup{"Create", {}, true, kCreateItems};
+constexpr Description kHide{"Hide", "duct.command.object.hide", true};
+constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all", true};
+constexpr Description kIsolate{"Isolate", "duct.command.object.isolate", true};
+constexpr Description kLock{"Lock", "duct.command.object.lock", true};
+constexpr Description kFrameSelected{"Frame Selected", "duct.command.view.frame_selected", true};
+constexpr Description kFrameAll{"Frame All", "duct.command.view.frame_all", true};
+constexpr Description kObjectItems[]{
+    kTransformGroup,
+    kAlignGroup,
+    kSeparator,
+    kParentGroup,
+    {"Group", "duct.command.object.group", true},
+    kSeparator,
+    kPivotGroup,
+    kSeparator,
+    kHide,
+    kUnhideAll,
+    kIsolate,
+    kLock,
+    kSeparator,
+    {"Add Component", {}, true},
+    {"Convert to Prefab", "duct.command.object.convert_to_prefab", true},
+};
+constexpr Description kToolItems[]{
+    {"Select", "duct.command.tool.select"},
+    {"Move", "duct.command.tool.translate"},
+    {"Rotate", "duct.command.tool.rotate"},
+    {"Scale", "duct.command.tool.scale"},
+    {"Transform", "duct.command.tool.transform", true},
+    {"Create", "duct.command.tool.create"},
+};
+constexpr Description kSpaceItems[]{
+    {"World", "duct.command.view.space.world", true},
+    {"Local", "duct.command.view.space.local", true},
+};
+constexpr Description kPivotPointItems[]{
+    {"Median", "duct.command.view.pivot.median", true},
+    {"Active", "duct.command.view.pivot.active", true},
+    {"Individual", "duct.command.view.pivot.individual", true},
+};
+constexpr Description kCameraItems[]{
+    {"Perspective", "duct.command.view.camera.perspective", true},
+    {"Top", "duct.command.view.camera.top", true},
+    {"Front", "duct.command.view.camera.front", true},
+    {"Right", "duct.command.view.camera.right", true},
+    {"Align View to Selection", "duct.command.view.camera.align_selection", true},
+};
+constexpr Description kShadingItems[]{
+    {"Lit", "duct.command.view.shading.lit", true},
+    {"Unlit", "duct.command.view.shading.unlit", true},
+    {"Wireframe", "duct.command.view.shading.wireframe", true},
+};
+constexpr Description kShowItems[]{
+    {"Grid", "duct.command.view.show.grid", true},
+    {"Gizmos", "duct.command.view.show.gizmos", true},
+    {"Icons", "duct.command.view.show.icons", true},
+    {"Bounds", "duct.command.view.show.bounds", true},
+};
+constexpr Description kToolGroup{"Tool", {}, false, kToolItems};
+constexpr Description kViewMenuEntries[]{
+    kFrameSelected,
+    kFrameAll,
+    kSeparator,
+    kToolGroup,
+    kSeparator,
+    {"Space", {}, true, kSpaceItems},
+    {"Pivot Point", {}, true, kPivotPointItems},
+    {"Snap", "duct.command.view.snap", true},
+    kSeparator,
+    {"Camera", {}, true, kCameraItems},
+    {"Shading", {}, true, kShadingItems},
+    {"Show", {}, true, kShowItems},
+    kSeparator,
+    {"Fullscreen Viewport", "duct.command.view.fullscreen", true},
+};
+constexpr Description kLightingItems[]{
+    {"Bake", "duct.command.scene.lighting.bake", true},
+    {"Clear Baked", "duct.command.scene.lighting.clear", true},
+};
+constexpr Description kSceneItems[]{
+    {"Scene Settings…", "duct.command.scene.settings", true},
+    {"Environment…", "duct.command.scene.environment", true},
+    {"Lighting", {}, true, kLightingItems},
+    kSeparator,
+    {"Add Scene…", "duct.command.scene.add", true},
+    {"Reload Scene", "duct.command.scene.reload", true},
+};
+constexpr Description kBuildItems[]{
+    {"Build Game", "duct.command.build.game", true},
+    {"Build and Run", "duct.command.build.run", true},
+    {"Build Settings…", "duct.command.build.settings", true},
+    kSeparator,
+    {"Cook Content", "duct.command.build.cook", true},
+    {"Compile Shaders", "duct.command.build.compile_shaders", true},
+    {"Clean Build Cache", "duct.command.build.clean_cache", true},
+};
+constexpr Description kDebugItems[]{
+    {"Play", "duct.command.debug.play", true},
+    {"Pause", "duct.command.debug.pause", true},
+    {"Step Frame", "duct.command.debug.step_frame", true},
+    kSeparator,
+    {"Stats Overlay", "duct.command.debug.stats", true},
+    {"Profiler", "duct.command.debug.profiler", true},
+    {"GPU Capture", "duct.command.debug.gpu_capture", true},
+    kSeparator,
+    {"Reload Shaders", "duct.command.debug.reload_shaders", true},
+    {"Validation Layers", "duct.command.debug.validation", true},
+};
+constexpr Description kToolsItems[]{
+    {"Reimport All Assets", "duct.command.tools.reimport_all", true},
+    {"Modeling Studio", "duct.command.tools.modeling_studio", true},
+    {"Terrain", "duct.command.tools.terrain", true},
+    kSeparator,
+    {"Icon Generator", "duct.command.tools.icon_generator", true},
+    {"Environment Map Generator", "duct.command.tools.environment_map_generator", true},
+};
+constexpr Description kWindowItems[]{
+    {.label = "Panels", .slot = CommandMenuSlot::Panels},
+    {.label = "Utilities", .slot = CommandMenuSlot::Utilities},
+    kSeparator,
+    {.label = "Reset Workspace Layout", .slot = CommandMenuSlot::ResetWorkspace},
+    {"Save Layout…", "duct.command.window.save_layout", true},
+    {"Load Layout", {}, true},
+};
+constexpr Description kHelpItems[]{
+    {"Documentation", "duct.command.help.documentation", true},
+    {"Keyboard Shortcuts", "duct.command.help.keyboard_shortcuts", true},
+    kSeparator,
+    {"Open Log Folder", "duct.command.help.open_log_folder", true},
+    {"Report Issue…", "duct.command.help.report_issue", true},
+    {"About Duct", "duct.command.help.about", true},
+};
+constexpr Description kMainMenuDescriptions[]{
+    {"File", {}, false, kFileItems},
+    {"Edit", {}, false, kEditItems},
+    kCreateGroup,
+    {"Object", {}, false, kObjectItems},
+    {"View", {}, false, kViewMenuEntries},
+    {"Scene", {}, false, kSceneItems},
+    {"Build", {}, false, kBuildItems},
+    {"Debug", {}, false, kDebugItems},
+    {"Tools", {}, false, kToolsItems},
+    {"Window", {}, false, kWindowItems},
+    {"Help", {}, false, kHelpItems},
+};
+constexpr Description kViewportEmpty[]{
+    kCreateGroup, kSeparator, kPaste, kSelectAll, kUnhideAll, kSeparator, kFrameAll,
+};
+constexpr Description kViewportSelected[]{
+    kCut,        kCopy,        kPaste,      kDuplicate, kRename, kSeparator, kTransformGroup,
+    kAlignGroup, kParentGroup, kPivotGroup, kSeparator, kHide,   kIsolate,   kFrameSelected,
+    kSeparator,  kDelete,
+};
+constexpr Description kHierarchyRow[]{
+    kCreateGroup, kSeparator, kCut,  kCopy, kPaste,         kDuplicate, kRename, kSeparator,
+    kParentGroup, kSeparator, kHide, kLock, kFrameSelected, kSeparator, kDelete,
+};
+constexpr Description kHierarchyEmpty[]{kCreateGroup, kPaste, kSelectAll};
+constexpr Description kContextMenus[]{
+    {"Viewport Empty", {}, false, kViewportEmpty},
+    {"Viewport Selected", {}, false, kViewportSelected},
+    {"Hierarchy Row", {}, false, kHierarchyRow},
+    {"Hierarchy Empty", {}, false, kHierarchyEmpty},
+};
+
+auto AppendMenuEntries(std::span<const Description> source,
+                       std::vector<editor_widgets::CommandMenuItem>& destination,
+                       CommandMenuTree& tree, const editor_framework::CommandRegistry& commands,
+                       const editor_framework::BindingRegistry& bindings,
+                       const editor_framework::CommandInvokeContext& context) -> Result<void> {
+    destination.reserve(source.size());
+    for (const auto& entry : source) {
+        editor_widgets::CommandMenuItem item{
+            .id = entry.stableName.empty() ? entry.label : entry.stableName,
+            .label = entry.label,
+        };
+        if (entry.slot != CommandMenuSlot::None) {
+            item.id = CommandMenuSlotId(entry.slot);
+        }
+        if (entry.label.empty()) {
+            item.kind = editor_widgets::CommandMenuItemKind::Separator;
+        } else if (entry.slot != CommandMenuSlot::None) {
+            item.kind = entry.slot == CommandMenuSlot::ResetWorkspace
+                            ? editor_widgets::CommandMenuItemKind::Command
+                            : editor_widgets::CommandMenuItemKind::Group;
+        } else if (entry.stableName.empty()) {
+            item.kind = editor_widgets::CommandMenuItemKind::Group;
+            item.disabled = entry.children.empty();
+        }
+        if (entry.slot != CommandMenuSlot::None) {
+            // The product surface fills availability and children for its slots.
+            item.disabled = true;
+        } else if (entry.reserved) {
+            item.disabled = true;
+            item.disabledReason = "Not available yet";
+        } else if (!entry.stableName.empty()) {
+            DUCT_TRY_ASSIGN(auto id, commands.Find(entry.stableName),
+                            "building menu entry " + std::string(entry.stableName));
+            DUCT_TRY_ASSIGN(auto availability, commands.CanExecute(id, context),
+                            "querying menu entry " + std::string(entry.stableName));
+            item.disabled = !availability.executable;
+            item.disabledReason = availability.reason;
+            const auto& command = *commands.Get(id);
+            if (!command.defaultActionName.empty()) {
+                DUCT_TRY_ASSIGN(auto chord, bindings.FindChord(command.defaultActionName),
+                                "finding menu binding " + std::string(entry.stableName));
+                if (chord.has_value()) {
+                    DUCT_TRY_ASSIGN(auto shortcut, editor_framework::FormatChord(*chord),
+                                    "formatting menu binding " + std::string(entry.stableName));
+                    tree.shortcuts.push_back(std::move(shortcut));
+                    item.shortcut = tree.shortcuts.back();
+                }
+            }
+        }
+        if (!entry.children.empty()) {
+            tree.childLevels.emplace_back();
+            auto& children = tree.childLevels.back();
+            DUCT_TRY(
+                AppendMenuEntries(entry.children, children, tree, commands, bindings, context));
+            item.children = children;
+        }
+        destination.push_back(item);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
+const std::span<const Description> kMainCommandMenus = kMainMenuDescriptions;
+const std::span<const Description> kContextCommandMenus = kContextMenus;
+
+auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,
+                      const editor_framework::CommandRegistry& commands,
+                      const editor_framework::BindingRegistry& bindings,
+                      const editor_framework::CommandInvokeContext& context)
+    -> Result<CommandMenuTree> {
+    CommandMenuTree tree;
+    DUCT_TRY(AppendMenuEntries(descriptions, tree.items, tree, commands, bindings, context));
+    return Result<CommandMenuTree>::Ok(std::move(tree));
+}
+
+} // namespace duct::editor

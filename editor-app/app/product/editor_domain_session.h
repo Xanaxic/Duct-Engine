@@ -20,6 +20,8 @@ class Context;
 
 namespace duct::editor_framework {
 class ActionRegistry;
+class CommandRegistry;
+class BindingRegistry;
 class DocumentRegistry;
 class InputSystem;
 class ReflectionContext;
@@ -108,6 +110,8 @@ class DomainSession final {
     [[nodiscard]] auto SceneBinding() const noexcept -> const ::duct::editor::SceneBinding&;
     [[nodiscard]] auto CommandRouter() noexcept -> ::duct::editor::CommandRouter&;
     [[nodiscard]] auto Actions() const noexcept -> const editor_framework::ActionRegistry&;
+    [[nodiscard]] auto Commands() const noexcept -> const editor_framework::CommandRegistry&;
+    [[nodiscard]] auto Bindings() const noexcept -> const editor_framework::BindingRegistry&;
     [[nodiscard]] auto InputSystem() noexcept -> editor_framework::InputSystem*;
     [[nodiscard]] auto Tools() noexcept -> ToolManager&;
     [[nodiscard]] auto Tools() const noexcept -> const ToolManager&;

@@ -1,0 +1,62 @@
+#pragma once
+
+#include "engine/ui/editor_framework/editor_binding_registry.h"
+#include "engine/ui/editor_framework/editor_command_registry.h"
+#include "engine/ui/editor_widgets/duct_command_menu.h"
+
+#include <deque>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace duct::editor {
+
+enum class CommandMenuSlot { None, Panels, Utilities, ResetWorkspace };
+
+// Row id of a surface-owned slot; independent of the display label.
+[[nodiscard]] constexpr auto CommandMenuSlotId(CommandMenuSlot slot) -> std::string_view {
+    switch (slot) {
+    case CommandMenuSlot::Panels:
+        return "window.panels";
+    case CommandMenuSlot::Utilities:
+        return "window.utilities";
+    case CommandMenuSlot::ResetWorkspace:
+        return "window.reset_workspace_layout";
+    case CommandMenuSlot::None:
+        break;
+    }
+    return {};
+}
+
+struct CommandMenuDescription {
+    std::string_view label;
+    std::string_view stableName;
+    bool reserved = false;
+    std::span<const CommandMenuDescription> children;
+    CommandMenuSlot slot = CommandMenuSlot::None;
+};
+
+extern const std::span<const CommandMenuDescription> kMainCommandMenus;
+extern const std::span<const CommandMenuDescription> kContextCommandMenus;
+
+struct CommandMenuTree {
+    CommandMenuTree() = default;
+    CommandMenuTree(const CommandMenuTree&) = delete;
+    auto operator=(const CommandMenuTree&) -> CommandMenuTree& = delete;
+    CommandMenuTree(CommandMenuTree&&) noexcept = default;
+    auto operator=(CommandMenuTree&&) noexcept -> CommandMenuTree& = default;
+
+    // Deques keep child spans and shortcut views stable through append and tree moves.
+    std::vector<editor_widgets::CommandMenuItem> items;
+    std::deque<std::vector<editor_widgets::CommandMenuItem>> childLevels;
+    std::deque<std::string> shortcuts;
+};
+
+[[nodiscard]] auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,
+                                    const editor_framework::CommandRegistry& commands,
+                                    const editor_framework::BindingRegistry& bindings,
+                                    const editor_framework::CommandInvokeContext& context)
+    -> Result<CommandMenuTree>;
+
+} // namespace duct::editor

@@ -2,6 +2,7 @@
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "editor-app/app/workspace/editor_workspace_accepted_state.h"
+#include "editor_command_menus.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 
@@ -14,9 +15,6 @@
 namespace duct::editor {
 
 class FrozenPaneRegistry;
-
-inline constexpr std::string_view kProductWindowMenuPopupId =
-    "editor.product.main_menu.window.popup";
 
 struct MainMenuPaneItem {
     PaneStableKey pane;
@@ -41,12 +39,21 @@ struct HideWorkspacePaneIntent {
     PaneStableKey pane;
 };
 
+struct ExecuteMenuCommandIntent {
+    std::string stableName;
+};
+
 struct ResetWorkspaceIntent {};
 
-using MainMenuIntent =
-    std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ResetWorkspaceIntent>;
+using MainMenuIntent = std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent,
+                                    ExecuteMenuCommandIntent, ResetWorkspaceIntent>;
 
 struct MainMenuDrawDesc {
+    const CommandMenuDescription* menu = nullptr;
+    const editor_framework::CommandRegistry* commands = nullptr;
+    const editor_framework::BindingRegistry* bindings = nullptr;
+    editor_framework::CommandInvokeContext invokeContext;
+    std::string_view popupId;
     dgui::Rect triggerRect{};
     dgui::Vec2 popupOrigin{};
     ui_runtime::LayoutScale uiScale;

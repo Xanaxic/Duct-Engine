@@ -5,6 +5,8 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 
+#include "editor-app/app/workbench/command/editor_command_router.h"
+#include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
@@ -14,6 +16,7 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_surfaces/editor_scene_context_deck_surface.h"
@@ -81,6 +84,16 @@ class EditorScenePanelIntegration : public ::testing::Test {
         ASSERT_TRUE(tools_.Register(std::make_unique<CreateTool>()).IsOk());
         ASSERT_TRUE(tools_.Activate("select").IsOk());
         sceneEdit_.SetToolManager(&tools_);
+        ASSERT_TRUE(
+            editor_framework::RegisterBuiltinActionsAndBindings(actions_, bindings_).IsOk());
+        ASSERT_TRUE(router_
+                        .Initialize({.commands = &commands_,
+                                     .editContext = &editContext_,
+                                     .documents = &documents_,
+                                     .tools = &tools_,
+                                     .sceneEdit = &sceneEdit_})
+                        .IsOk());
+        ASSERT_TRUE(router_.RegisterBuiltinCommands().IsOk());
     }
 
     ToolManager tools_;
@@ -88,6 +101,11 @@ class EditorScenePanelIntegration : public ::testing::Test {
     SceneInteractionSession interaction_{};
     SelectionController selection_{};
     SceneEditCoordinator sceneEdit_{editContext_, interaction_, selection_};
+    editor_framework::ActionRegistry actions_;
+    editor_framework::BindingRegistry bindings_{actions_};
+    editor_framework::CommandRegistry commands_;
+    DocumentController documents_;
+    CommandRouter router_;
 };
 
 struct ToolSettingCase {
@@ -114,7 +132,7 @@ TEST_P(SceneToolSettingIntegration, ProjectionReflectsTheOwnerSetting) {
     const auto& test = GetParam();
     ASSERT_TRUE(DispatchContextToolbarIntents(std::span{&test.intent, 1}, sceneEdit_).IsOk());
     auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "translate"), {}, {},
-                                          sceneEdit_.ToolSettings());
+                                          sceneEdit_.ToolSettings(), commands_, bindings_, {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& toolbar = projected.Unwrap().contextToolbar;
     EXPECT_EQ(toolbar.coordinateSpace, test.expected.space);
@@ -431,7 +449,7 @@ TEST_F(EditorScenePanelIntegration, InspectorProjectsAfterSerializerLoadAndSave)
 TEST_F(EditorScenePanelIntegration, ToolboxProjectsUnavailableToolsAsDisabled) {
     SceneControlsUiState uiState;
     auto projected = ProjectSceneControls(MakeFrame({}, std::nullopt, "select"), {}, uiState,
-                                          sceneEdit_.ToolSettings());
+                                          sceneEdit_.ToolSettings(), commands_, bindings_, {});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& projection = projected.Unwrap();
     EXPECT_EQ(projection.toolbox.selectedTool, SceneTool::Select);
@@ -476,8 +494,9 @@ INSTANTIATE_TEST_SUITE_P(Toolbox, AvailableToolSelection,
 
 TEST_F(EditorScenePanelIntegration, CreateDeckProjectsAvailableGeometryTypes) {
     SceneControlsUiState state;
-    auto createProjected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
-                                                sceneEdit_.ToolSettings());
+    auto createProjected =
+        ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
+                             sceneEdit_.ToolSettings(), commands_, bindings_, {});
     ASSERT_TRUE(createProjected.IsOk()) << createProjected.GetError().Message();
     EXPECT_EQ(createProjected.Unwrap().toolbox.selectedTool, SceneTool::Create);
     EXPECT_TRUE(createProjected.Unwrap().toolbox.contextDeckControlsEnabled);
@@ -542,7 +561,7 @@ TEST_F(EditorScenePanelIntegration, ContextDeckSectionTogglePersistsAcrossProjec
     EXPECT_FALSE(state.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
 
     auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
-                                            sceneEdit_.ToolSettings());
+                                            sceneEdit_.ToolSettings(), commands_, bindings_, {});
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
     EXPECT_FALSE(
         reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].sections[kHelpSectionIndex]);
@@ -559,7 +578,7 @@ TEST_F(EditorScenePanelIntegration, ContextDeckScrollPersistsAcrossProjection) {
     EXPECT_FLOAT_EQ(state.contextDecks[kCreateDeckIndex].scrollOffset, 18.0F);
 
     auto reprojected = ProjectSceneControls(MakeFrame({}, std::nullopt, "create"), {}, state,
-                                            sceneEdit_.ToolSettings());
+                                            sceneEdit_.ToolSettings(), commands_, bindings_, {});
     ASSERT_TRUE(reprojected.IsOk()) << reprojected.GetError().Message();
     EXPECT_FLOAT_EQ(reprojected.Unwrap().toolbox.contextDecks[kCreateDeckIndex].scrollOffset,
                     18.0F);

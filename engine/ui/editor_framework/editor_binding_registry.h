@@ -97,6 +97,10 @@ class BindingRegistry {
     void ForEachBinding(
         const std::function<void(ActionId, InputContext, const InputChord&)>& callback) const;
 
+    /// First registered chord for the action; an unbound action is normal absence.
+    [[nodiscard]] auto FindChord(std::string_view actionName) const
+        -> Result<std::optional<InputChord>>;
+
   private:
     struct Binding {
         ActionId actionId{};

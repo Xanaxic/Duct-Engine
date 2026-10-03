@@ -3,6 +3,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/ui/editor_widgets/duct_command_menu.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
@@ -108,6 +109,35 @@ namespace {
 
 } // namespace
 
+TEST(DuctTooltip, FlipsLeftWhenTheHostRightEdgeCannotFitIt) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::test::ImGuiWindowScope host{"tooltip position host", 320.0F, 240.0F};
+    auto frame = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frame.IsOk());
+    auto canvas = duct::dgui::Canvas::Create(frame.Unwrap());
+    ASSERT_TRUE(canvas.IsOk());
+    auto body = frame.Unwrap().Context().ResolveFont(duct::ui_theme::FontRole::Body);
+    auto annotation = frame.Unwrap().Context().ResolveFont(duct::ui_theme::FontRole::Annotation);
+    auto scale = frame.Unwrap().Context().LayoutScale();
+    ASSERT_TRUE(body.IsOk());
+    ASSERT_TRUE(annotation.IsOk());
+    ASSERT_TRUE(scale.IsOk());
+    auto positioned = duct::editor_widgets::PositionTooltip(
+        canvas.Unwrap(), {.title = "Save", .hint = "No unsaved changes"},
+        {.min = {240.0F, 30.0F}, .max = {310.0F, 54.0F}},
+        {.min = {0.0F, 0.0F}, .max = {320.0F, 240.0F}},
+        {.bodyFont = body.Unwrap(), .annotationFont = annotation.Unwrap()}, {}, scale.Unwrap());
+    ASSERT_TRUE(positioned.IsOk()) << positioned.GetError().Message();
+    // Catalog Tooltip: 174px minimum width, 7px offset, aligned to the anchor's top.
+    EXPECT_FLOAT_EQ(positioned.Unwrap().min.x, 59.0F);
+    EXPECT_FLOAT_EQ(positioned.Unwrap().min.y, 30.0F);
+    EXPECT_FLOAT_EQ(positioned.Unwrap().Width(), 174.0F);
+    ASSERT_TRUE(frame.Unwrap().End().IsOk());
+}
+
 TEST(DuctCommandMenu, RejectsInvalidStaticContractsBeforeDrawing) {
     duct::dgui::Canvas inactiveCanvas;
     const duct::dgui::Frame inactiveFrame;
@@ -167,6 +197,45 @@ TEST(DuctCommandMenu, PopupShellUsesSurfaceChromeAndPrimaryText) {
     EXPECT_TRUE(PopupContainsPackedColor(popup, primary));
     EXPECT_NE(primary & 0x00FFFFFFU, secondary & 0x00FFFFFFU);
     EXPECT_FALSE(PopupContainsPackedColor(popup, secondary));
+}
+
+TEST(DuctCommandMenu, ShortcutColumnUsesBodyFontMetrics) {
+    duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    constexpr std::array items{
+        duct::editor_widgets::CommandMenuItem{
+            .id = "save_all", .label = "Save All Documents", .shortcut = "Ctrl+Shift+Alt+S"},
+    };
+    auto labelFont = duct::ui_theme::TryFont(fixture.theme, duct::ui_theme::FontRole::PanelTitle);
+    auto shortcutFont = duct::ui_theme::TryFont(fixture.theme, duct::ui_theme::FontRole::Body);
+    ASSERT_TRUE(labelFont.IsOk());
+    ASSERT_TRUE(shortcutFont.IsOk());
+    EXPECT_FLOAT_EQ(shortcutFont.Unwrap().sizePx, 11.0F);
+    duct::dgui::test::ImGuiWindowScope host{"shortcut font host", 640.0F, 400.0F};
+    auto frame = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frame.IsOk());
+    auto canvas = duct::dgui::Canvas::Create(frame.Unwrap());
+    ASSERT_TRUE(canvas.IsOk());
+    auto label = canvas.Unwrap().MeasureText(labelFont.Unwrap(), "Save All Documents");
+    auto shortcut = canvas.Unwrap().MeasureText(shortcutFont.Unwrap(), "Ctrl+Shift+Alt+S");
+    ASSERT_TRUE(label.IsOk());
+    ASSERT_TRUE(shortcut.IsOk());
+    // Catalog Command menu: 18px gap, 8px row padding, 4px shell padding, 1px border.
+    const float expectedWidth =
+        std::ceil(label.Unwrap().x + shortcut.Unwrap().x + 18.0F + 2.0F * (8.0F + 4.0F + 1.0F));
+    ASSERT_GT(expectedWidth, 160.0F);
+    auto opened = duct::editor_widgets::CommandMenu(frame.Unwrap().Context(), canvas.Unwrap(),
+                                                    {.popupId = "test.command_menu.shortcut_font",
+                                                     .origin = {.x = 20.0F, .y = 30.0F},
+                                                     .items = items,
+                                                     .openRequested = true});
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    const auto* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    EXPECT_FLOAT_EQ(popup->Size.x, expectedWidth);
+    ASSERT_TRUE(frame.Unwrap().End().IsOk());
 }
 
 TEST(DuctCommandMenu, WidthOmitsCheckSlotWhenNoItemProjectsChecked) {

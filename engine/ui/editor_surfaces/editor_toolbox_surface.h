@@ -10,6 +10,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -27,6 +28,7 @@ struct ToolboxModel {
     SceneTool selectedTool = SceneTool::Select;
     bool contextDeckOpen = true;
     std::array<bool, kSceneToolCount> toolEnabled{true, true, true, true, true, true, true};
+    std::array<std::string, kSceneToolCount> toolShortcuts{};
     bool contextDeckControlsEnabled = true;
     std::array<SceneContextDeckModel, kSceneToolCount> contextDecks{};
 };

@@ -135,7 +135,7 @@ namespace {
     case WorkspaceTabContextAction::MoveToNewWindow:
         return "move_to_new_window";
     case WorkspaceTabContextAction::ResetWorkspaceLayout:
-        return "reset_workspace_layout";
+        return "reset_layout";
     case WorkspaceTabContextAction::CloseWorkspace:
         return "close_workspace";
     }

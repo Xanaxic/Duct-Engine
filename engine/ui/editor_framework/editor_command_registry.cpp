@@ -146,17 +146,17 @@ auto CommandRegistry::FindByDefaultActionName(std::string_view actionName) const
 }
 
 auto CommandRegistry::CanExecute(CommandId id, const CommandInvokeContext& ctx) const
-    -> Result<bool> {
+    -> Result<CommandAvailability> {
     if (!impl_) {
-        return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRegistry::CanExecute: unknown command id",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<CommandAvailability>::Err(
+            ErrorCode::InvalidData, "EditorCommandRegistry::CanExecute: unknown command id",
+            duct::ErrorSubsystem::Editor);
     }
     const auto* record = impl_->FindByHandle(id);
     if (record == nullptr) {
-        return Result<bool>::Err(ErrorCode::InvalidData,
-                                 "EditorCommandRegistry::CanExecute: unknown command id",
-                                 duct::ErrorSubsystem::Editor);
+        return Result<CommandAvailability>::Err(
+            ErrorCode::InvalidData, "EditorCommandRegistry::CanExecute: unknown command id",
+            duct::ErrorSubsystem::Editor);
     }
     return record->handler->CanExecute(ctx);
 }

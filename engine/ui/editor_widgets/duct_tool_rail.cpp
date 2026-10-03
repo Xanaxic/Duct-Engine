@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/dgui_widgets.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
 #include <algorithm>
@@ -49,10 +50,8 @@ namespace {
 
 [[nodiscard]] auto ValidateMetrics(const ToolRailMetrics& metrics) -> Result<void> {
     const std::array positive{
-        metrics.buttonSize,         metrics.itemPitch,           metrics.separatorAdvance,
-        metrics.iconSize,           metrics.selectedStripeWidth, metrics.auxiliaryIconSize,
-        metrics.tooltipWidth,       metrics.tooltipHeight,       metrics.bodyFontSize,
-        metrics.annotationFontSize,
+        metrics.buttonSize, metrics.itemPitch,           metrics.separatorAdvance,
+        metrics.iconSize,   metrics.selectedStripeWidth, metrics.auxiliaryIconSize,
     };
     if (std::ranges::any_of(positive,
                             [](float value) { return !std::isfinite(value) || value <= 0.0F; })) {
@@ -73,12 +72,6 @@ namespace {
         metrics.auxiliaryIconInset,
         metrics.auxiliaryPressedRounding,
         metrics.auxiliaryHoverRounding,
-        metrics.tooltipOffset,
-        metrics.tooltipRounding,
-        metrics.tooltipTextInset,
-        metrics.tooltipLabelTop,
-        metrics.tooltipShortcutTop,
-        metrics.tooltipHintTop,
     };
     if (std::ranges::any_of(nonNegative,
                             [](float value) { return !std::isfinite(value) || value < 0.0F; })) {
@@ -142,12 +135,6 @@ namespace {
         return inactive;
     }
     return detail::ValidateIconRole(context, auxiliary.activeIconRole, "ToolRail auxiliary action");
-}
-
-[[nodiscard]] auto AddTooltipText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                                  float drawSize, dgui::Vec2 position, dgui::Color color,
-                                  std::string_view text) -> Result<void> {
-    return canvas.AddText(font, drawSize, position, color, text);
 }
 
 } // namespace
@@ -413,59 +400,29 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
     }
 
     if (result.hoveredIndex.has_value() && desc.items[*result.hoveredIndex].tooltip.has_value()) {
+        const TooltipMetrics tooltipMetrics;
         const ToolRailItemDesc& item = desc.items[*result.hoveredIndex];
         const ToolRailTooltipDesc& tooltipContent = *item.tooltip;
         const dgui::Rect& button = layout.itemRects[*result.hoveredIndex];
         const dgui::Rect tooltip{
-            .min = {.x = desc.rect.max.x + Scale(desc.metrics.tooltipOffset, desc),
-                    .y = button.min.y},
+            .min = {.x = desc.rect.max.x + Scale(tooltipMetrics.offset, desc), .y = button.min.y},
             .max = {.x = desc.rect.max.x +
-                         Scale(desc.metrics.tooltipOffset + desc.metrics.tooltipWidth, desc),
-                    .y = button.min.y + Scale(desc.metrics.tooltipHeight, desc)},
+                         Scale(tooltipMetrics.offset + tooltipMetrics.minimumWidth, desc),
+                    .y = button.min.y + Scale(tooltipMetrics.height, desc)},
         };
-        auto tooltipFill =
-            foregroundCanvas.AddRectFilled(tooltip.min, tooltip.max, desc.style.tooltipSurface,
-                                           Scale(desc.metrics.tooltipRounding, desc));
-        if (tooltipFill.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(tooltipFill).TakeError());
-        }
-        auto tooltipBorder =
-            foregroundCanvas.AddRect(tooltip.min, tooltip.max, desc.style.tooltipBorder,
-                                     Scale(desc.metrics.tooltipRounding, desc), Scale(1.0F, desc));
-        if (tooltipBorder.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(tooltipBorder).TakeError());
-        }
-        const float bodySize = Scale(desc.metrics.bodyFontSize, desc);
-        const float annotationSize = Scale(desc.metrics.annotationFontSize, desc);
-        auto label =
-            AddTooltipText(foregroundCanvas, desc.style.bodyFont, bodySize,
-                           {.x = tooltip.min.x + Scale(desc.metrics.tooltipTextInset, desc),
-                            .y = tooltip.min.y + Scale(desc.metrics.tooltipLabelTop, desc)},
-                           desc.style.primaryText, item.label);
-        if (label.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(label).TakeError());
-        }
-        auto shortcutSize =
-            foregroundCanvas.MeasureText(desc.style.bodyFont, bodySize, tooltipContent.shortcut);
-        if (shortcutSize.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(shortcutSize).TakeError());
-        }
-        auto shortcut =
-            AddTooltipText(foregroundCanvas, desc.style.bodyFont, bodySize,
-                           {.x = tooltip.max.x - shortcutSize.Unwrap().x -
-                                 Scale(desc.metrics.tooltipTextInset, desc),
-                            .y = tooltip.min.y + Scale(desc.metrics.tooltipShortcutTop, desc)},
-                           desc.style.tooltipShortcut, tooltipContent.shortcut);
-        if (shortcut.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(shortcut).TakeError());
-        }
-        auto hint = AddTooltipText(foregroundCanvas, desc.style.annotationFont, annotationSize,
-                                   {.x = tooltip.min.x + Scale(desc.metrics.tooltipTextInset, desc),
-                                    .y = tooltip.min.y + Scale(desc.metrics.tooltipHintTop, desc)},
-                                   desc.style.mutedText, tooltipContent.hint);
-        if (hint.IsErr()) {
-            return Result<ToolRailResult>::Err(std::move(hint).TakeError());
-        }
+        DUCT_TRY(Tooltip(foregroundCanvas,
+                         {.rect = tooltip,
+                          .title = item.label,
+                          .shortcut = tooltipContent.shortcut,
+                          .hint = tooltipContent.hint},
+                         {.bodyFont = desc.style.bodyFont,
+                          .annotationFont = desc.style.annotationFont,
+                          .surface = desc.style.tooltipSurface,
+                          .border = desc.style.tooltipBorder,
+                          .title = desc.style.primaryText,
+                          .shortcut = desc.style.tooltipShortcut,
+                          .hint = desc.style.mutedText},
+                         tooltipMetrics, desc.scale));
     }
 
     if (desc.auxiliary.has_value() && layout.auxiliaryRect.has_value()) {

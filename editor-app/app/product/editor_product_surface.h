@@ -51,6 +51,7 @@ struct ProductSurfaceCreateDesc {
 struct ProductSurfaceDrawDesc {
     app::EngineContext* engine = nullptr;
     DomainSession* domain = nullptr;
+    editor_framework::Services* services = nullptr;
     ChromeController* chrome = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
     dgui::Frame* dguiFrame = nullptr;

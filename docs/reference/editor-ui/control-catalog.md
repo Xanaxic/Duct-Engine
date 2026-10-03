@@ -125,8 +125,8 @@ Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Ch
 - 行选中高亮画在 4px shell 内边距之内，上下再各缩 `1` logical px，圆角 `2`；hover 与 group open 使用 `SurfaceRaisedHover`，只有 pressed 使用 `SurfaceActive`；高亮以行矩形 vs 指针为准，不得贴弹层边框，也不得铺进滚动条槽；
 - 勾选使用 `Accent` 绘制 `EditorCheck`，但整行文字和背景不得变成橙色；只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽；
 - 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
-- 快捷键列：命令有绑定时在行右侧右对齐显示快捷键文字，`PanelTitle` regular `11` logical px，颜色 `TextDisabled`；与标签至少间隔 `18` logical px，计入本层求宽；hover 行的快捷键颜色不变。快捷键文字只来自绑定注册表，不在菜单数据里手写；
-- 右键菜单可有标题行：写对象名或 `N objects`，`PanelTitle` regular `11` logical px、`TextDisabled`、不可命中，行高 `24`，下接一条分隔线；
+- 快捷键列：命令有绑定时在行右侧右对齐显示快捷键文字，`Body`（`11` logical px），颜色 `TextDisabled`；与标签至少间隔 `18` logical px，计入本层求宽；hover 行的快捷键颜色不变。快捷键文字只来自绑定注册表，不在菜单数据里手写；
+- 右键菜单可有标题行：写对象名或 `N objects`，`Body`（`11` logical px）、`TextDisabled`、不可命中，行高 `24`，下接一条分隔线；
 - Chrome 顶栏 11 个标签 `File` / `Edit` / `Create` / `Object` / `View` / `Scene` / `Build` / `Debug` / `Tools` / `Window` / `Help` 都是字上的芯片，不是通栏选区：高 `24` logical px，在 `44` px 标题栏内垂直居中，宽 = 文字 + 左右各 `6` logical px，圆角 `3`；rest 无底板；hover 铺 `SurfaceControlHover`；open 铺 `SurfaceActive`；菜单上沿贴芯片下沿打开；
 - 所有尺寸随用户 UI Scale 等比缩放，字体继续使用主题 runtime 提供的 generation-bound binding。
 
@@ -138,14 +138,15 @@ Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Ch
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
 - disabled 行不提交 intent，仍使用稳定的菜单行几何；disabled 行不画 hover 高亮，但指针停留时显示 Tooltip（见下节），标题为该行标签、快捷键同行、说明为不可用原因。原因来自命令自身的可用性回答；尚未实现的预留项原因固定为 `Not available yet`；
 - 预留项与暂不可用项外观相同，都是 disabled 行；不隐藏、不弹错误。
-- 当前页面没有正式 Workspace owner 时，`Window` popup 只显示一行 disabled 的
-  `Workspace Unavailable`；不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
+- 当前页面没有正式 Workspace owner 时，`Window` popup 的 `Panels`、`Utilities` 与
+  `Reset Workspace Layout` 三个 surface 插槽均 disabled，悬停说明为 `No workspace is open`；
+  不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
 
 ## Tooltip
 
 ### 语义
 
-Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、可选快捷键、可选一行说明。它不可命中，不拥有产品状态，不提交 intent。Owner 是 `editor_widgets` 中唯一的 Tooltip recipe；ToolRail 与 CommandMenu 是当前消费者，不得各自保留一份绘制。
+Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、可选快捷键、可选一行说明。它不可命中，不拥有产品状态，不提交 intent。Owner 是 `editor_widgets::Tooltip`（[duct_tooltip.h](../../../engine/ui/editor_widgets/duct_tooltip.h)）；ToolRail 与 CommandMenu 是当前消费者，共用 TooltipStyle / TooltipMetrics 和绘制，CommandMenu 的尺寸与翻边由 PositionTooltip 计算。
 
 ### 视觉合同
 

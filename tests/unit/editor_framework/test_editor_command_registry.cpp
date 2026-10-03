@@ -11,8 +11,9 @@ class RecordingCommandHandler final : public ICommandHandler {
   public:
     explicit RecordingCommandHandler(bool executable) : executable_(executable) {}
 
-    [[nodiscard]] auto CanExecute(const CommandInvokeContext&) const -> Result<bool> override {
-        return Result<bool>::Ok(executable_);
+    [[nodiscard]] auto CanExecute(const CommandInvokeContext&) const
+        -> Result<CommandAvailability> override {
+        return Result<CommandAvailability>::Ok({.executable = executable_});
     }
 
     [[nodiscard]] auto Execute(CommandInvokeContext&) -> Result<void> override {
@@ -69,7 +70,7 @@ TEST(EditorCommandRegistry, DelegatesCommandAvailabilityToHandler) {
     const CommandInvokeContext context{};
     auto canExecute = registry.CanExecute(registered.Unwrap(), context);
     ASSERT_TRUE(canExecute.IsOk());
-    EXPECT_FALSE(canExecute.Unwrap());
+    EXPECT_FALSE(canExecute.Unwrap().executable);
 }
 
 } // namespace

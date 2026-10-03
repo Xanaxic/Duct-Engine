@@ -54,16 +54,6 @@ struct ToolRailMetrics {
     float auxiliaryIconSize = 19.0F;
     float auxiliaryPressedRounding = 2.0F;
     float auxiliaryHoverRounding = 1.5F;
-    float tooltipOffset = 7.0F;
-    float tooltipWidth = 174.0F;
-    float tooltipHeight = 43.0F;
-    float tooltipRounding = 2.0F;
-    float tooltipTextInset = 9.0F;
-    float tooltipLabelTop = 6.0F;
-    float tooltipShortcutTop = 7.0F;
-    float tooltipHintTop = 23.0F;
-    float bodyFontSize = 11.0F;
-    float annotationFontSize = 10.0F;
 };
 
 struct ToolRailStyle {

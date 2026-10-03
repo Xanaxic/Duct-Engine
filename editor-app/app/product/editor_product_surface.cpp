@@ -104,11 +104,18 @@ struct ProductChromeGeometry {
     dgui::Rect close{};
 };
 
+struct ChromeMenuChip {
+    const CommandMenuDescription* menu = nullptr;
+    std::string popupId;
+    dgui::Rect rect;
+    bool hovered = false;
+    bool open = false;
+    bool openRequested = false;
+};
+
 struct ProductChromeInteractions {
     dgui::HitTargetResult project{};
-    dgui::HitTargetResult windowMenu{};
-    dgui::Rect windowMenuRect{};
-    dgui::Vec2 windowMenuPopupOrigin{};
+    std::vector<ChromeMenuChip> menus;
 };
 
 // Cross-frame UI preference. Commit writes it back only after intents apply; Abort
@@ -288,8 +295,7 @@ struct PendingProductFrame {
         .primaryDividerX = primaryDividerX,
         .primaryContentX = primaryContentX,
         .brand = {.min = origin, .max = {primaryDividerX, bottom}},
-        .menus = {.min = {primaryDividerX, origin.y},
-                  .max = {primaryDividerX + 324.0F * uiScale, bottom}},
+        .menus = {.min = {primaryDividerX, origin.y}, .max = {primaryContentX, bottom}},
         .project = {.min = {projectX, origin.y + 6.0F * uiScale},
                     .max = {projectX + 160.0F * uiScale, origin.y + 38.0F * uiScale}},
         .minimize = {.min = {minimizeX, origin.y}, .max = {maximizeX, bottom}},
@@ -360,63 +366,73 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
         {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
 }
 
-[[nodiscard]] auto
-LayoutChromeMenuLabels(dgui::Canvas& canvas, const ProductChromeGeometry& geometry,
-                       const ProductTypography& typography, ui_runtime::LayoutScale layoutScale)
-    -> Result<std::vector<std::pair<std::string_view, dgui::Rect>>> {
-    constexpr std::array kLabels{"File",  "Edit",  "Create", "Scene", "Build",
-                                 "Debug", "Tools", "Window", "Help"};
-    const float uiScale = layoutScale.Value();
-    const float gap = 8.0F * uiScale;
-    const float chipHeight = 24.0F * uiScale;
-    const float chipPadX = 6.0F * uiScale;
-    const float chipY = geometry.menus.min.y + (geometry.menus.Height() - chipHeight) * 0.5F;
-    std::vector<std::pair<std::string_view, dgui::Rect>> labels;
-    labels.reserve(kLabels.size());
-    float x = geometry.primaryContentX;
-    for (const auto label : kLabels) {
-        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(typography.panelTitle,
-                                                      typography.panelTitle.sizePx, label));
-        dgui::Rect rect;
-        if (label == std::string_view{"Window"}) {
-            rect = {
-                .min = {.x = x, .y = chipY},
-                .max = {.x = x + size.x + chipPadX * 2.0F, .y = chipY + chipHeight},
-            };
-        } else {
-            rect = {
-                .min = {.x = x, .y = geometry.menus.min.y},
-                .max = {.x = x + size.x, .y = geometry.menus.max.y},
-            };
-        }
-        labels.emplace_back(label, rect);
-        x = rect.max.x + gap;
-    }
-    return Result<std::vector<std::pair<std::string_view, dgui::Rect>>>::Ok(std::move(labels));
-}
-
-[[nodiscard]] auto
-ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geometry,
-                          const ProductTypography& typography, ui_runtime::LayoutScale layoutScale,
-                          bool interactionEnabled) -> Result<ProductChromeInteractions> {
-    ProductChromeInteractions result{};
+[[nodiscard]] auto ResolveChromeInteractions(const dgui::Context& context, dgui::Canvas& canvas,
+                                             const ProductChromeGeometry& geometry,
+                                             const ProductTypography& typography,
+                                             ui_runtime::LayoutScale layoutScale,
+                                             bool interactionEnabled)
+    -> Result<ProductChromeInteractions> {
+    ProductChromeInteractions result;
     DUCT_TRY_ASSIGN(result.project, canvas.HitTarget({.id = {.value = "editor.chrome.project"},
                                                       .rect = geometry.project,
                                                       .disabled = !interactionEnabled}));
-    DUCT_TRY_ASSIGN(auto labels, LayoutChromeMenuLabels(canvas, geometry, typography, layoutScale));
-    for (const auto& [label, rect] : labels) {
-        if (label != "Window") {
-            continue;
+    DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context));
+    const float scale = layoutScale.Value();
+    const float gap = 8.0F * scale;
+    const float height = 24.0F * scale;
+    const float padding = 6.0F * scale;
+    const float y = geometry.menus.min.y + (geometry.menus.Height() - height) * 0.5F;
+    float x = geometry.primaryContentX;
+    std::optional<std::size_t> openIndex;
+    std::optional<std::size_t> hoveredIndex;
+    std::optional<std::size_t> clickedIndex;
+    for (const auto& menu : kMainCommandMenus) {
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(typography.panelTitle, menu.label));
+        ChromeMenuChip chip{
+            .menu = &menu,
+            .popupId = "editor.product.main_menu." + std::string(menu.label) + ".popup",
+            .rect = {.min = {x, y}, .max = {x + size.x + padding * 2.0F, y + height}},
+        };
+        DUCT_TRY_ASSIGN(chip.open, dgui::IsPopupOpen(context, chip.popupId));
+        DUCT_TRY_ASSIGN(auto hit, canvas.HitTarget({.id = {.value = chip.popupId + ".trigger"},
+                                                    .rect = chip.rect,
+                                                    .disabled = !interactionEnabled}));
+        chip.hovered = interactionEnabled && input.pointerPositionValid &&
+                       dgui::ContainsPoint(chip.rect, input.pointerPosition);
+        const auto index = result.menus.size();
+        if (chip.open) {
+            openIndex = index;
         }
-        result.windowMenuRect = rect;
-        result.windowMenuPopupOrigin = {.x = rect.min.x, .y = rect.max.y};
-        DUCT_TRY_ASSIGN(result.windowMenu,
-                        canvas.HitTarget({.id = {.value = "editor.chrome.menu.window"},
-                                          .rect = rect,
-                                          .disabled = !interactionEnabled}));
-        break;
+        if (chip.hovered) {
+            hoveredIndex = index;
+        }
+        if (hit.pressed) {
+            clickedIndex = index;
+        }
+        x = chip.rect.max.x + gap;
+        result.menus.push_back(std::move(chip));
     }
-    return Result<ProductChromeInteractions>::Ok(result);
+    // Native popup arbitration blocks background hit items; the open menu's chips still own
+    // their catalog-approved geometric hover and click regions.
+    if (openIndex.has_value() && hoveredIndex.has_value() && input.primaryPointerReleased) {
+        clickedIndex = hoveredIndex;
+    }
+    const auto target = clickedIndex.has_value() ? clickedIndex
+                        : openIndex.has_value()  ? hoveredIndex
+                                                 : std::nullopt;
+    if (target.has_value()) {
+        const bool toggleClosed = clickedIndex == openIndex && clickedIndex.has_value();
+        if (openIndex.has_value() && (*target != *openIndex || toggleClosed)) {
+            DUCT_TRY(dgui::ClosePopup(context, result.menus[*openIndex].popupId));
+            result.menus[*openIndex].open = false;
+        }
+        if (!toggleClosed) {
+            auto& chip = result.menus[*target];
+            chip.openRequested = !chip.open;
+            chip.open = true;
+        }
+    }
+    return Result<ProductChromeInteractions>::Ok(std::move(result));
 }
 
 [[nodiscard]] auto DrawProductChrome(const dgui::Context& context, dgui::Canvas& canvas,
@@ -453,30 +469,19 @@ ResolveChromeInteractions(dgui::Canvas& canvas, const ProductChromeGeometry& geo
                  .start = geometry.origin.y,
                  .end = geometry.close.max.y,
                  .baseColor = palette.chrome}));
-    DUCT_TRY_ASSIGN(const bool windowMenuOpen,
-                    dgui::IsPopupOpen(context, kProductWindowMenuPopupId));
-    DUCT_TRY_ASSIGN(auto menuLabels,
-                    LayoutChromeMenuLabels(canvas, geometry, typography, layoutScale));
     const float chipRadius = 3.0F * uiScale;
-    for (const auto& [label, rect] : menuLabels) {
-        if (label == "Window") {
-            const bool open =
-                windowMenuOpen || interaction.windowMenu.pressed || interaction.windowMenu.active;
-            if (open) {
-                DUCT_TRY(
-                    canvas.AddRectFilled(rect.min, rect.max, palette.surfaceActive, chipRadius));
-            } else if (interaction.windowMenu.hovered) {
-                DUCT_TRY(
-                    canvas.AddRectFilled(rect.min, rect.max, palette.controlHover, chipRadius));
-            }
-            DUCT_TRY(DrawCenteredText(canvas, typography.panelTitle, rect, label,
-                                      palette.textSecondary));
-        } else {
-            DUCT_TRY(DrawLeftText(canvas, typography.panelTitle, rect, label, palette.textSecondary,
-                                  0.0F));
+    for (const auto& chip : interaction.menus) {
+        if (chip.open) {
+            DUCT_TRY(canvas.AddRectFilled(chip.rect.min, chip.rect.max, palette.surfaceActive,
+                                          chipRadius));
+        } else if (chip.hovered) {
+            DUCT_TRY(canvas.AddRectFilled(chip.rect.min, chip.rect.max, palette.controlHover,
+                                          chipRadius));
         }
+        DUCT_TRY(DrawCenteredText(canvas, typography.panelTitle, chip.rect, chip.menu->label,
+                                  palette.textSecondary));
     }
-    const float documentLeft = menuLabels.back().second.max.x + 8.0F * uiScale;
+    const float documentLeft = interaction.menus.back().rect.max.x + 8.0F * uiScale;
     const float documentRight = geometry.project.min.x - 8.0F * uiScale;
     if (documentRight > documentLeft) {
         const auto& font = typography.chromeTitle;
@@ -940,7 +945,9 @@ struct ProductSurface::Impl {
         DUCT_TRY_ASSIGN(
             auto controls,
             ProjectSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation,
-                                 state.sceneControls, desc.domain->SceneEdit().ToolSettings()));
+                                 state.sceneControls, desc.domain->SceneEdit().ToolSettings(),
+                                 desc.domain->Commands(), desc.domain->Bindings(),
+                                 {.services = desc.services}));
         if (!state.sceneVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto hierarchy,
                             HierarchyProjection::Project({.sceneWorld = desc.engine->sceneWorld,
@@ -1043,8 +1050,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     if (desc.engine == nullptr || desc.engine->window == nullptr ||
-        desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.chrome == nullptr ||
-        desc.dguiFrame == nullptr || desc.style == nullptr || desc.frame.frameSerial == 0) {
+        desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.services == nullptr ||
+        desc.chrome == nullptr || desc.dguiFrame == nullptr || desc.style == nullptr ||
+        desc.frame.frameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor product surface requires live frame dependencies",
                                  ErrorSubsystem::Editor);
@@ -1081,10 +1089,6 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         (!input.primaryPointerDown && !input.primaryPointerReleased)) {
         impl_->workspaceSession->CancelWorkspaceGesture();
     }
-    const auto clientChromeGeometry =
-        BuildChromeGeometry(width, clientLayout.titleBar.height, uiScale, {});
-    DUCT_TRY(SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, clientChromeGeometry,
-                                 uiScale));
 
     DUCT_TRY_ASSIGN(auto root,
                     dgui::WindowScope::Begin(
@@ -1131,8 +1135,13 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             ? std::string_view{desc.engine->project->name}
             : std::string_view{"No Project"};
     DUCT_TRY_ASSIGN(auto chromeInteractions,
-                    ResolveChromeInteractions(canvas, chromeGeometry, desc.style->typography,
-                                              layoutScale, productInteractionEnabled));
+                    ResolveChromeInteractions(desc.dguiFrame->Context(), canvas, chromeGeometry,
+                                              desc.style->typography, layoutScale,
+                                              productInteractionEnabled));
+    auto clientChromeGeometry = BuildChromeGeometry(width, layout.titleBar.height, uiScale, {});
+    clientChromeGeometry.menus.max.x = chromeInteractions.menus.back().rect.max.x - rootOrigin.x;
+    DUCT_TRY(SubmitChromeHitTest(*desc.engine->window, *desc.chrome, width, clientChromeGeometry,
+                                 uiScale));
     DUCT_TRY_ASSIGN(next.windowAction,
                     DrawProductChrome(desc.dguiFrame->Context(), canvas, chromeGeometry,
                                       chromeInteractions, palette, desc.style->typography,
@@ -1144,14 +1153,23 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             mainMenuModel,
             BuildMainMenuModel(*impl_->paneRegistry, impl_->workspaceSession->AcceptedState()));
     }
-    DUCT_TRY_ASSIGN(auto mainMenu,
-                    DrawMainMenu(desc.dguiFrame->Context(), canvas, mainMenuModel,
-                                 {.triggerRect = chromeInteractions.windowMenuRect,
-                                  .popupOrigin = chromeInteractions.windowMenuPopupOrigin,
-                                  .uiScale = layoutScale,
-                                  .openRequested = chromeInteractions.windowMenu.pressed,
-                                  .interactionEnabled = productInteractionEnabled}));
-    next.mainMenuIntents = std::move(mainMenu.intents);
+    for (const auto& chip : chromeInteractions.menus) {
+        DUCT_TRY_ASSIGN(auto mainMenu,
+                        DrawMainMenu(desc.dguiFrame->Context(), canvas, mainMenuModel,
+                                     {.menu = chip.menu,
+                                      .commands = &desc.domain->Commands(),
+                                      .bindings = &desc.domain->Bindings(),
+                                      .invokeContext = {.services = desc.services},
+                                      .popupId = chip.popupId,
+                                      .triggerRect = chip.rect,
+                                      .popupOrigin = {chip.rect.min.x, chip.rect.max.y},
+                                      .uiScale = layoutScale,
+                                      .openRequested = chip.openRequested,
+                                      .interactionEnabled = productInteractionEnabled}));
+        for (auto& intent : mainMenu.intents) {
+            next.mainMenuIntents.push_back(std::move(intent));
+        }
+    }
     next.mainMenuPage = impl_->state.activePage;
 
     const auto globalToolbarRect = ToDguiRect(layout.globalToolbar);
@@ -1711,6 +1729,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 workspaceApply));
         } else if (std::holds_alternative<ResetWorkspaceIntent>(intent)) {
             impl_->resetConfirmationOpen = true;
+        } else if (const auto* command = std::get_if<ExecuteMenuCommandIntent>(&intent)) {
+            DUCT_TRY(
+                desc.domain->CommandRouter().ExecuteByName(command->stableName, *desc.services));
         }
     }
 
