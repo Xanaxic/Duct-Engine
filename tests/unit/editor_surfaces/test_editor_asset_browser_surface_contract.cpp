@@ -808,6 +808,78 @@ TEST(EditorAssetBrowserSurfaceInteraction, ClickOnAddWhileFilterOpenOnlyClosesFi
     EXPECT_EQ(GImGui->OpenPopupStack.front().PopupId, addId);
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSortsChildAssetsAndHidesTrashedOnes) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
+    dgui::Runtime runtime;
+    constexpr std::array treeAssets{
+        asset_browser::AssetModel{
+            .stableId = "asset:parent",
+            .parentFolderId = "content",
+            .label = "Parent",
+            .type = "Static Mesh",
+            .extension = ".ductmesh",
+            .childCount = 3,
+            .expanded = true,
+        },
+        asset_browser::AssetModel{
+            .stableId = "asset:zeta",
+            .parentStableId = "asset:parent",
+            .parentFolderId = "content",
+            .label = "Zeta",
+            .type = "Material",
+            .extension = ".ductmat",
+        },
+        asset_browser::AssetModel{
+            .stableId = "asset:alpha",
+            .parentStableId = "asset:parent",
+            .parentFolderId = "content",
+            .label = "Alpha",
+            .type = "Material",
+            .extension = ".ductmat",
+            .trashed = true,
+        },
+        asset_browser::AssetModel{
+            .stableId = "asset:beta",
+            .parentStableId = "asset:parent",
+            .parentFolderId = "content",
+            .label = "Beta",
+            .type = "Material",
+            .extension = ".ductmat",
+        },
+    };
+    asset_browser::Model model{
+        .folders = kFolders, .assets = treeAssets, .currentFolderId = "content"};
+    auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
+    };
+    ASSERT_TRUE(draw().IsOk());
+    constexpr std::array clicks{
+        std::pair{134.0F, std::string_view{"asset:beta"}},
+        std::pair{163.0F, std::string_view{"asset:zeta"}},
+    };
+    for (const auto& [rowY, expectedId] : clicks) {
+        SCOPED_TRACE(expectedId);
+        dgui::test::QueueMousePosition(60.0F, rowY);
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueMousePosition(60.0F, rowY);
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto clicked = draw();
+        ASSERT_TRUE(clicked.IsOk());
+        bool selected = false;
+        for (const auto& intent : clicked.Unwrap().intents) {
+            if (const auto* asset = std::get_if<asset_browser::SelectAssetIntent>(&intent)) {
+                EXPECT_EQ(asset->stableId, expectedId);
+                selected = true;
+            }
+        }
+        EXPECT_TRUE(selected);
+    }
+}
+
 } // namespace duct::editor::test
 
 namespace duct::editor::test {
