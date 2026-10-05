@@ -87,20 +87,16 @@ TEST(EditorAssetBrowserModel,
     auto model = MakeModel();
     model.filter = asset_browser::Filter::StaticMesh;
     auto root = asset_browser::ProjectChildFolders(model);
-    ASSERT_TRUE(root.IsOk());
-    EXPECT_EQ(root.Unwrap(), (std::vector<std::size_t>{1, 3}));
+    EXPECT_EQ(root, (std::vector<std::size_t>{1, 3}));
     model.currentFolderId = "environment";
     auto nested = asset_browser::ProjectChildFolders(model);
-    ASSERT_TRUE(nested.IsOk());
-    EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
+    EXPECT_EQ(nested, (std::vector<std::size_t>{2}));
     model.search = "CHAMBER";
     auto match = asset_browser::ProjectChildFolders(model);
-    ASSERT_TRUE(match.IsOk());
-    EXPECT_EQ(match.Unwrap(), (std::vector<std::size_t>{2}));
+    EXPECT_EQ(match, (std::vector<std::size_t>{2}));
     model.search = "missing";
     auto absent = asset_browser::ProjectChildFolders(model);
-    ASSERT_TRUE(absent.IsOk());
-    EXPECT_TRUE(absent.Unwrap().empty());
+    EXPECT_TRUE(absent.empty());
 }
 
 TEST(EditorAssetBrowserModelContract, RejectsDuplicateStableAssetIds) {
@@ -169,9 +165,8 @@ TEST(EditorAssetBrowserModelContract, AssetsRequireAPresentParentFolder) {
 TEST(EditorAssetBrowserModelContract, CollapsedFolderHidesItsDescendants) {
     const auto projected = asset_browser::ProjectFolders(MakeModel());
 
-    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0, 1, 3};
-    EXPECT_EQ(projected.Unwrap(), expected);
+    EXPECT_EQ(projected, expected);
 }
 
 TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlattensThem) {
@@ -216,19 +211,16 @@ TEST(EditorAssetBrowserModelContract, IdleAllHidesChildRowsAndMaterialFilterFlat
         .currentFolderId = "content",
     };
     auto idle = asset_browser::ProjectAssets(model);
-    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
-    EXPECT_EQ(idle.Unwrap(), (std::vector<std::size_t>{0}));
+    EXPECT_EQ(idle, (std::vector<std::size_t>{0}));
 
     model.filter = asset_browser::Filter::Material;
     auto materials = asset_browser::ProjectAssets(model);
-    ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
-    EXPECT_EQ(materials.Unwrap(), (std::vector<std::size_t>{1}));
+    EXPECT_EQ(materials, (std::vector<std::size_t>{1}));
 
     model.filter = asset_browser::Filter::All;
     model.search = "Column";
     auto nested = asset_browser::ProjectAssets(model);
-    ASSERT_TRUE(nested.IsOk()) << nested.GetError().Message();
-    EXPECT_EQ(nested.Unwrap(), (std::vector<std::size_t>{2}));
+    EXPECT_EQ(nested, (std::vector<std::size_t>{2}));
 }
 
 TEST(EditorAssetBrowserModelContract, SourceTreeFlattensQueryHitsAndHidesIdleChildren) {
@@ -304,9 +296,8 @@ TEST(EditorAssetBrowserModelContract, SearchAndFilterProjectCurrentFolderCandida
 
     const auto projected = asset_browser::ProjectAssets(model);
 
-    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{0};
-    EXPECT_EQ(projected.Unwrap(), expected);
+    EXPECT_EQ(projected, expected);
 }
 
 TEST(EditorAssetBrowserModelContract, TypeSortUsesNameAsStableTieBreaker) {
@@ -315,9 +306,8 @@ TEST(EditorAssetBrowserModelContract, TypeSortUsesNameAsStableTieBreaker) {
 
     const auto projected = asset_browser::ProjectAssets(model);
 
-    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{1, 2, 0};
-    EXPECT_EQ(projected.Unwrap(), expected);
+    EXPECT_EQ(projected, expected);
 }
 
 TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBreaker) {
@@ -331,9 +321,8 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
 
     const auto projected = asset_browser::ProjectAssets(model);
 
-    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const std::vector<std::size_t> expected{1, 2, 0};
-    EXPECT_EQ(projected.Unwrap(), expected);
+    EXPECT_EQ(projected, expected);
 }
 
 TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded) {

@@ -98,8 +98,7 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& model = projected.Unwrap().Model();
     auto visible = asset_browser::ProjectAssets(model);
-    ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
-    EXPECT_EQ(Labels(model, visible.Unwrap()), (std::vector<std::string>{"DamagedHelmet", "Main"}));
+    EXPECT_EQ(Labels(model, visible), (std::vector<std::string>{"DamagedHelmet", "Main"}));
     std::size_t parentCount = 0;
     std::size_t childCount = 0;
     const asset_browser::AssetModel* helmet = nullptr;
@@ -187,16 +186,14 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     auto root = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto idle = asset_browser::ProjectAssets(root.Unwrap().Model());
-    ASSERT_TRUE(idle.IsOk());
-    EXPECT_EQ(Labels(root.Unwrap().Model(), idle.Unwrap()), (std::vector<std::string>{"loose"}));
+    EXPECT_EQ(Labels(root.Unwrap().Model(), idle), (std::vector<std::string>{"loose"}));
 
     state.filter = asset_browser::Filter::Material;
     auto filtered = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(filtered.IsOk()) << filtered.GetError().Message();
     auto materials = asset_browser::ProjectAssets(filtered.Unwrap().Model());
-    ASSERT_TRUE(materials.IsOk());
-    ASSERT_EQ(materials.Unwrap().size(), 1U);
-    const auto& material = filtered.Unwrap().Model().assets[materials.Unwrap().front()];
+    ASSERT_EQ(materials.size(), 1U);
+    const auto& material = filtered.Unwrap().Model().assets[materials.front()];
     EXPECT_EQ(material.label, "DefaultMaterial");
     EXPECT_EQ(material.icon, duct::ui_theme::EditorIconRole::EditorMaterial);
     EXPECT_EQ(material.folderRelativePath, "Scenes");
@@ -207,9 +204,8 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     auto searched = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(searched.IsOk()) << searched.GetError().Message();
     auto hits = asset_browser::ProjectAssets(searched.Unwrap().Model());
-    ASSERT_TRUE(hits.IsOk());
-    ASSERT_EQ(hits.Unwrap().size(), 1U);
-    const auto& helmet = searched.Unwrap().Model().assets[hits.Unwrap().front()];
+    ASSERT_EQ(hits.size(), 1U);
+    const auto& helmet = searched.Unwrap().Model().assets[hits.front()];
     EXPECT_EQ(helmet.label, "DamagedHelmet");
     EXPECT_EQ(helmet.folderRelativePath, "Scenes");
 }
@@ -222,14 +218,11 @@ TEST(EditorAssetBrowserProjector, SearchHitKeepsCurrentFolder) {
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     auto hits = asset_browser::ProjectAssets(projected.Unwrap().Model());
-    ASSERT_TRUE(hits.IsOk());
-    ASSERT_EQ(hits.Unwrap().size(), 1U);
-    state.selectedAssetId =
-        std::string(projected.Unwrap().Model().assets[hits.Unwrap().front()].stableId);
+    ASSERT_EQ(hits.size(), 1U);
+    state.selectedAssetId = std::string(projected.Unwrap().Model().assets[hits.front()].stableId);
     ReconcileAssetBrowserState(catalog.Unwrap(), state);
     EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
-    EXPECT_EQ(state.selectedAssetId,
-              projected.Unwrap().Model().assets[hits.Unwrap().front()].stableId);
+    EXPECT_EQ(state.selectedAssetId, projected.Unwrap().Model().assets[hits.front()].stableId);
 }
 
 TEST(EditorAssetBrowserProjector, FilterEnumHasSceneAndNoPrefab) {
@@ -273,8 +266,7 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
         return asset.label == "DamagedHelmet" && !asset.trashed;
     }));
     auto liveContent = asset_browser::ProjectAssets(live.Unwrap().Model());
-    ASSERT_TRUE(liveContent.IsOk()) << liveContent.GetError().Message();
-    EXPECT_FALSE(std::ranges::any_of(liveContent.Unwrap(), [&](std::size_t index) {
+    EXPECT_FALSE(std::ranges::any_of(liveContent, [&](std::size_t index) {
         return live.Unwrap().Model().assets[index].trashed;
     }));
 
@@ -408,8 +400,7 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
     EXPECT_TRUE(std::ranges::any_of(live.Unwrap().Model().assets,
                                     [](const auto& asset) { return asset.trashed; }));
     auto liveContent = asset_browser::ProjectAssets(live.Unwrap().Model());
-    ASSERT_TRUE(liveContent.IsOk()) << liveContent.GetError().Message();
-    EXPECT_FALSE(std::ranges::any_of(liveContent.Unwrap(), [&](std::size_t index) {
+    EXPECT_FALSE(std::ranges::any_of(liveContent, [&](std::size_t index) {
         return live.Unwrap().Model().assets[index].trashed;
     }));
 }
@@ -594,9 +585,8 @@ TEST(EditorAssetBrowserProjector, OneAssetStoreCoversEveryFolderWhileContentStay
     EXPECT_EQ(treeLoose->parentFolderId, kProjectContentRootId);
     EXPECT_TRUE(projected.Unwrap().HasAsset(treeLoose->stableId));
     auto content = asset_browser::ProjectAssets(model);
-    ASSERT_TRUE(content.IsOk()) << content.GetError().Message();
     EXPECT_FALSE(std::ranges::any_of(
-        content.Unwrap(), [&](std::size_t index) { return model.assets[index].label == "loose"; }));
+        content, [&](std::size_t index) { return model.assets[index].label == "loose"; }));
 
     scenes.selectedAssetId = std::string(treeLoose->stableId);
     ReconcileAssetBrowserState(catalog.Unwrap(), scenes);

@@ -174,9 +174,10 @@ struct SplitLayout {
 [[nodiscard]] auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool;
 [[nodiscard]] auto AssetMatchesQuery(const AssetModel& asset, Filter filter,
                                      std::string_view search) -> bool;
-[[nodiscard]] auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>>;
-[[nodiscard]] auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>>;
-[[nodiscard]] auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>;
+// Precondition: model has passed ValidateModel.
+[[nodiscard]] auto ProjectFolders(const Model& model) -> std::vector<std::size_t>;
+[[nodiscard]] auto ProjectAssets(const Model& model) -> std::vector<std::size_t>;
+[[nodiscard]] auto ProjectChildFolders(const Model& model) -> std::vector<std::size_t>;
 [[nodiscard]] auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     -> std::vector<std::size_t>;
 [[nodiscard]] auto ProjectChildAssets(const Model& model, std::string_view parentStableId,

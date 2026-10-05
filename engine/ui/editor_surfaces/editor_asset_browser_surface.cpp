@@ -1315,10 +1315,11 @@ struct AssetEntryDraw {
 [[nodiscard]] auto DrawAssetEntry(DrawContext& context, const AssetModel& asset, const Rect& rect,
                                   std::string_view hitId, const Rect& expandRect, bool popupOpen,
                                   RenamePresentation presentation) -> Result<AssetEntryDraw> {
+    const bool editing = asset.stableId == context.desc.model.editingItemId;
     AssetEntryDraw drawn{
         .selected = asset.stableId == context.desc.model.selectedAssetId,
-        .editing = asset.stableId == context.desc.model.editingItemId,
-        .ownsRenameEditor = ContentOwnsRenameEditor(context, asset),
+        .editing = editing,
+        .ownsRenameEditor = editing && ContentOwnsRenameEditor(context, asset),
     };
     DUCT_TRY_ASSIGN(const bool expandClicked,
                     DrawAssetExpandControl(context, expandRect, asset, popupOpen));
@@ -1896,13 +1897,14 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                                        "Asset browser surface description is invalid",
                                        ErrorSubsystem::Editor);
     }
-    if (surface.width <= 260.0F || surface.height <= 54.0F) {
+    if (surface.width <= 260.0F * layoutScale.Value() ||
+        surface.height <= 54.0F * layoutScale.Value()) {
         return Result<DrawResult>::Ok({});
     }
 
-    DUCT_TRY_ASSIGN(auto visibleFolders, ProjectFolders(desc.model));
-    DUCT_TRY_ASSIGN(auto visibleAssets, ProjectAssets(desc.model));
-    DUCT_TRY_ASSIGN(auto contentFolders, ProjectChildFolders(desc.model));
+    const auto visibleFolders = ProjectFolders(desc.model);
+    const auto visibleAssets = ProjectAssets(desc.model);
+    const auto contentFolders = ProjectChildFolders(desc.model);
     DrawContext context{
         .canvas = canvas,
         .dguiContext = dguiContext,

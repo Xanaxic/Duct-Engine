@@ -311,10 +311,9 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
     auto projection = std::move(root).Unwrap();
     auto idle = asset_browser::ProjectAssets(projection.Model());
-    ASSERT_TRUE(idle.IsOk()) << idle.GetError().Message();
-    ASSERT_EQ(idle.Unwrap().size(), 1U);
-    EXPECT_EQ(projection.Model().assets[idle.Unwrap().front()].type, "Scene");
-    EXPECT_TRUE(projection.Model().assets[idle.Unwrap().front()].status.empty());
+    ASSERT_EQ(idle.size(), 1U);
+    EXPECT_EQ(projection.Model().assets[idle.front()].type, "Scene");
+    EXPECT_TRUE(projection.Model().assets[idle.front()].status.empty());
     EXPECT_TRUE(projection.Capabilities().importAssets);
     EXPECT_TRUE(projection.Capabilities().createFolder);
     const auto idleCaps =
@@ -332,10 +331,9 @@ TEST(EditorUtilityPaneIntegration, AssetBrowserScansRealContentAndRejectsMissing
     ASSERT_TRUE(meshes.IsOk()) << meshes.GetError().Message();
     auto meshProjection = std::move(meshes).Unwrap();
     auto meshContent = asset_browser::ProjectAssets(meshProjection.Model());
-    ASSERT_TRUE(meshContent.IsOk()) << meshContent.GetError().Message();
-    ASSERT_EQ(meshContent.Unwrap().size(), 1U);
-    EXPECT_EQ(meshProjection.Model().assets[meshContent.Unwrap().front()].type, "Static Mesh");
-    EXPECT_EQ(meshProjection.Model().assets[meshContent.Unwrap().front()].stableId,
+    ASSERT_EQ(meshContent.size(), 1U);
+    EXPECT_EQ(meshProjection.Model().assets[meshContent.front()].type, "Static Mesh");
+    EXPECT_EQ(meshProjection.Model().assets[meshContent.front()].stableId,
               "source:28:Content/Meshes/wall.ductmesh::content:");
 
     const auto before = state.currentFolderId;
@@ -707,9 +705,8 @@ TEST(EditorUtilityPaneIntegration, SearchHitInsideCurrentSubtreeDoesNotNavigate)
     auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     auto hits = asset_browser::ProjectAssets(projected.Unwrap().Model());
-    ASSERT_TRUE(hits.IsOk()) << hits.GetError().Message();
-    ASSERT_EQ(hits.Unwrap().size(), 1U);
-    const auto& helmet = projected.Unwrap().Model().assets[hits.Unwrap().front()];
+    ASSERT_EQ(hits.size(), 1U);
+    const auto& helmet = projected.Unwrap().Model().assets[hits.front()];
     EXPECT_EQ(helmet.parentFolderId, "content:/Scenes");
 
     const std::array<asset_browser::Intent, 1> select{

@@ -316,9 +316,7 @@ auto BeginRenameEnabled(const Model& model) noexcept -> bool {
     return current != nullptr && current->contentFolder;
 }
 
-auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateModel(model));
-
+auto ProjectFolders(const Model& model) -> std::vector<std::size_t> {
     std::vector<std::size_t> projected;
     projected.reserve(model.folders.size());
     for (std::size_t index = 0; index < model.folders.size(); ++index) {
@@ -335,12 +333,10 @@ auto ProjectFolders(const Model& model) -> Result<std::vector<std::size_t>> {
             projected.push_back(index);
         }
     }
-    return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+    return projected;
 }
 
-auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateModel(model));
-
+auto ProjectAssets(const Model& model) -> std::vector<std::size_t> {
     std::vector<std::size_t> projected;
     projected.reserve(model.assets.size());
     for (std::size_t index = 0; index < model.assets.size(); ++index) {
@@ -359,11 +355,10 @@ auto ProjectAssets(const Model& model) -> Result<std::vector<std::size_t>> {
         }
         return a.stableId < b.stableId;
     });
-    return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+    return projected;
 }
 
-auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>> {
-    DUCT_TRY(ValidateModel(model));
+auto ProjectChildFolders(const Model& model) -> std::vector<std::size_t> {
     std::vector<std::size_t> projected;
     for (std::size_t index = 0; index < model.folders.size(); ++index) {
         const auto& folder = model.folders[index];
@@ -378,7 +373,7 @@ auto ProjectChildFolders(const Model& model) -> Result<std::vector<std::size_t>>
         const auto& b = model.folders[right];
         return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
     });
-    return Result<std::vector<std::size_t>>::Ok(std::move(projected));
+    return projected;
 }
 
 auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
