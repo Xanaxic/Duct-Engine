@@ -17,6 +17,11 @@ add_library(duct_editor_surfaces STATIC
     editor_asset_browser_model.cpp
     editor_asset_browser_surface.h
     editor_asset_browser_surface.cpp
+    editor_asset_browser_surface_internal.h
+    editor_asset_browser_surface_toolbar.cpp
+    editor_asset_browser_surface_sources.cpp
+    editor_asset_browser_surface_content.cpp
+    editor_asset_browser_surface_menus.cpp
     editor_work_tray_layout.h
     editor_work_tray_layout.cpp
     editor_work_tray_style.h
