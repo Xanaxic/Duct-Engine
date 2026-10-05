@@ -42,21 +42,22 @@ struct Rect {
     float height = 0.0F;
 };
 
+struct SourceTreeRow {
+    bool folder = true;
+    std::size_t index = 0;
+    float depth = 0.0F;
+};
+
 struct DrawContext {
     dgui::Canvas& canvas;
     const dgui::Context& dguiContext;
     const Desc& desc;
     DrawResult result;
     ui_runtime::LayoutScale scale;
-    bool openAssetContextMenu = false;
-    bool openFolderContextMenu = false;
-    bool openContentContextMenu = false;
+    std::optional<ContextMenuSession> menuRequest{};
     bool openFilterMenu = false;
-    std::string folderMenuTargetId{};
-    RenamePresentation folderMenuPresentation = RenamePresentation::Content;
-    RenamePresentation assetMenuPresentation = RenamePresentation::Content;
     bool renameFieldDrawn = false;
-    std::span<const std::size_t> visibleFolders{};
+    std::vector<SourceTreeRow> sourceTreeRows{};
     std::span<const std::size_t> contentFolders{};
 };
 
@@ -71,8 +72,9 @@ constexpr std::string_view kRenameFieldId = "editor.asset_browser.rename";
 
 void RequestContextMenu(DrawContext& context, ContextMenuKind kind, RenamePresentation presentation,
                         std::string target) {
-    context.result.intents.emplace_back(SetContextMenuIntent{
-        .session = {.kind = kind, .presentation = presentation, .targetId = std::move(target)}});
+    context.menuRequest = {
+        .kind = kind, .presentation = presentation, .targetId = std::move(target)};
+    context.result.intents.emplace_back(SetContextMenuIntent{.session = *context.menuRequest});
 }
 
 [[nodiscard]] auto ClearClosedContextMenu(DrawContext& context, std::string_view popupId,
@@ -123,30 +125,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     }
 }
 
-[[nodiscard]] auto AssetVisibleInTree(const DrawContext& context, std::string_view stableId)
-    -> bool {
-    const auto* asset = FindAsset(context.desc.model, stableId);
-    return asset != nullptr && !asset->trashed;
-}
-
-[[nodiscard]] auto ContextMenuAsset(const DrawContext& context) -> const AssetModel* {
-    if (const auto* selected = FindAsset(context.desc.model, context.desc.model.selectedAssetId);
-        selected != nullptr) {
-        return selected;
-    }
-    for (const auto& intent : context.result.intents) {
-        const auto* selection = std::get_if<SelectAssetIntent>(&intent);
-        if (selection == nullptr) {
-            continue;
-        }
-        if (const auto* found = FindAsset(context.desc.model, selection->stableId);
-            found != nullptr) {
-            return found;
-        }
-    }
-    return nullptr;
-}
-
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x, .y = rect.y};
 }
@@ -165,12 +143,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale.Value();
-}
-
-[[nodiscard]] auto ScaledPointAlong(const DrawContext& context, float origin, float extent,
-                                    float fraction) noexcept -> float {
-    return Scaled(context,
-                  origin / context.scale.Value() + (extent / context.scale.Value()) * fraction);
 }
 
 [[nodiscard]] auto Contains(const Rect& rect, dgui::Vec2 point) noexcept -> bool {
@@ -485,31 +457,39 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                                context.desc.capabilities.importAssets;
     DUCT_TRY_ASSIGN(const bool addOpen, dgui::IsPopupOpen(context.dguiContext, kAddMenuPopupId));
     const Rect addTrigger{x, y, Scaled(context, controls.compact ? 28.0F : 57.0F), buttonHeight};
-    Result<bool> add = controls.compact
-                           ? DrawIconToggle(context, "editor.asset_browser.add", addTrigger,
-                                            ui_theme::EditorIconRole::EditorAssetAdd, addOpen,
-                                            kUtilityAction, addEnabled)
-                           : DrawCommandButton(context, "editor.asset_browser.add", addTrigger,
-                                               ui_theme::EditorIconRole::EditorAssetAdd, "Add",
-                                               true, kUtilityAction, addEnabled);
-    if (add.IsErr()) {
-        return Result<void>::Err(std::move(add).TakeError());
+    bool addClicked;
+    if (controls.compact) {
+        DUCT_TRY_ASSIGN(auto clicked,
+                        DrawIconToggle(context, "editor.asset_browser.add", addTrigger,
+                                       ui_theme::EditorIconRole::EditorAssetAdd, addOpen,
+                                       kUtilityAction, addEnabled));
+        addClicked = clicked;
+    } else {
+        DUCT_TRY_ASSIGN(auto clicked,
+                        DrawCommandButton(context, "editor.asset_browser.add", addTrigger,
+                                          ui_theme::EditorIconRole::EditorAssetAdd, "Add", true,
+                                          kUtilityAction, addEnabled));
+        addClicked = clicked;
     }
-    DUCT_TRY(DrawAddMenu(context, addTrigger, add.Unwrap() && !addOpen));
+    DUCT_TRY(DrawAddMenu(context, addTrigger, addClicked && !addOpen));
     x += Scaled(context, controls.compact ? 32.0F : 61.0F);
-    Result<bool> import = controls.compact
-                              ? DrawNavigationButton(context, "editor.asset_browser.import",
-                                                     {x, y, Scaled(context, 28.0F), buttonHeight},
-                                                     ui_theme::EditorIconRole::EditorAssetImport,
-                                                     kUtilityAction, importEnabled)
-                              : DrawCommandButton(context, "editor.asset_browser.import",
-                                                  {x, y, Scaled(context, 68.0F), buttonHeight},
-                                                  ui_theme::EditorIconRole::EditorAssetImport,
-                                                  "Import", true, kUtilityAction, importEnabled);
-    if (import.IsErr()) {
-        return Result<void>::Err(std::move(import).TakeError());
+    bool importClicked;
+    if (controls.compact) {
+        DUCT_TRY_ASSIGN(auto clicked,
+                        DrawNavigationButton(context, "editor.asset_browser.import",
+                                             {x, y, Scaled(context, 28.0F), buttonHeight},
+                                             ui_theme::EditorIconRole::EditorAssetImport,
+                                             kUtilityAction, importEnabled));
+        importClicked = clicked;
+    } else {
+        DUCT_TRY_ASSIGN(auto clicked,
+                        DrawCommandButton(context, "editor.asset_browser.import",
+                                          {x, y, Scaled(context, 68.0F), buttonHeight},
+                                          ui_theme::EditorIconRole::EditorAssetImport, "Import",
+                                          true, kUtilityAction, importEnabled));
+        importClicked = clicked;
     }
-    if (import.Unwrap()) {
+    if (importClicked) {
         context.result.intents.emplace_back(RequestActionIntent{.action = Action::Import});
     }
     x += Scaled(context, controls.compact ? 36.0F : 77.0F);
@@ -547,7 +527,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                                                   {x, y, Scaled(context, 24.0F), buttonHeight},
                                                   ui_theme::EditorIconRole::EditorFolderUp,
                                                   kUtilityAction, canNavigateUp));
-    if (up && canNavigateUp) {
+    if (up) {
         context.result.intents.emplace_back(NavigateFolderIntent{
             .stableId = std::string(context.desc.model.folders[parent].stableId)});
     }
@@ -648,12 +628,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return DrawThumbnailSlider(context, ToRect(controls.size));
 }
 
-struct SourceTreeRow {
-    bool folder = true;
-    std::size_t index = 0;
-    float depth = 0.0F;
-};
-
 [[nodiscard]] auto BuildSourceTreeRows(const Model& model,
                                        std::span<const std::size_t> visibleFolders)
     -> std::vector<SourceTreeRow> {
@@ -684,8 +658,22 @@ struct SourceTreeRow {
     return rows;
 }
 
+[[nodiscard]] auto DrawRowBackground(DrawContext& context, const Rect& row, bool selected,
+                                     bool hovered, float rounding = 0.0F,
+                                     float accentRounding = 0.0F) -> Result<void> {
+    if (selected) {
+        DUCT_TRY(Fill(context, row, context.desc.style.surfaceSelected, Scaled(context, rounding)));
+        DUCT_TRY(Fill(context,
+                      {row.x, row.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
+                       row.height - Scaled(context, 4.0F)},
+                      context.desc.style.accent, Scaled(context, accentRounding)));
+    } else if (hovered) {
+        DUCT_TRY(Fill(context, row, context.desc.style.raisedHover, Scaled(context, rounding)));
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] auto DrawSourceTree(DrawContext& context, const Rect& tree,
-                                  std::span<const std::size_t> visibleFolders,
                                   std::span<const std::size_t> visibleAssets) -> Result<void> {
     DUCT_TRY(Fill(context, tree, context.desc.style.browser));
     const Rect header{tree.x, tree.y, tree.width, Scaled(context, 25.0F)};
@@ -707,7 +695,7 @@ struct SourceTreeRow {
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    const auto rows = BuildSourceTreeRows(context.desc.model, visibleFolders);
+    const auto& rows = context.sourceTreeRows;
     DUCT_TRY_ASSIGN(auto layout,
                     ComputeSourceLayout(tree.width, viewport.height, rows.size(), context.scale));
     const float requestedScroll = context.desc.uiState.sourceScroll * context.scale.Value();
@@ -747,16 +735,7 @@ struct SourceTreeRow {
                 "editor.asset_browser.source_asset." + std::string(asset.stableId);
             DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen || editing));
             const bool selected = asset.stableId == context.desc.model.selectedAssetId;
-            if (selected) {
-                DUCT_TRY(
-                    Fill(context, row, context.desc.style.surfaceSelected, Scaled(context, 1.5F)));
-                DUCT_TRY(Fill(context,
-                              {row.x, row.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
-                               row.height - Scaled(context, 4.0F)},
-                              context.desc.style.accent, context.scale.Value()));
-            } else if (interaction.hovered) {
-                DUCT_TRY(Fill(context, row, context.desc.style.raisedHover, Scaled(context, 1.5F)));
-            }
+            DUCT_TRY(DrawRowBackground(context, row, selected, interaction.hovered, 1.5F, 1.0F));
             const float indent = Scaled(context, 7.0F + treeRow.depth * 15.0F);
             bool chevronClicked = false;
             if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
@@ -779,8 +758,6 @@ struct SourceTreeRow {
             if (interaction.contextPressed && !chevronClicked) {
                 context.result.intents.emplace_back(
                     SelectAssetIntent{.stableId = std::string(asset.stableId)});
-                context.openAssetContextMenu = true;
-                context.assetMenuPresentation = RenamePresentation::Sources;
                 RequestContextMenu(context, ContextMenuKind::Asset, RenamePresentation::Sources,
                                    std::string(asset.stableId));
             } else if (interaction.pressed && !chevronClicked) {
@@ -819,15 +796,7 @@ struct SourceTreeRow {
         const std::string rowId = "editor.asset_browser.source." + std::string(folder.stableId);
         DUCT_TRY_ASSIGN(auto interaction, Hit(context, rowId, row, popupOpen));
         const bool selected = FolderShowsLocationChrome(context.desc.model, folder.stableId);
-        if (selected) {
-            DUCT_TRY(Fill(context, row, context.desc.style.surfaceSelected, Scaled(context, 1.5F)));
-            DUCT_TRY(Fill(context,
-                          {row.x, row.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
-                           row.height - Scaled(context, 4.0F)},
-                          context.desc.style.accent, context.scale.Value()));
-        } else if (interaction.hovered) {
-            DUCT_TRY(Fill(context, row, context.desc.style.raisedHover, Scaled(context, 1.5F)));
-        }
+        DUCT_TRY(DrawRowBackground(context, row, selected, interaction.hovered, 1.5F, 1.0F));
         const float indent = Scaled(context, 7.0F + static_cast<float>(folder.depth) * 15.0F);
         bool chevronClicked = false;
         if (folder.expandable) {
@@ -850,9 +819,6 @@ struct SourceTreeRow {
             context.result.intents.emplace_back(
                 SelectFolderIntent{.stableId = std::string(folder.stableId)});
             if (folder.contentFolder) {
-                context.openFolderContextMenu = true;
-                context.folderMenuTargetId = std::string(folder.stableId);
-                context.folderMenuPresentation = RenamePresentation::Sources;
                 RequestContextMenu(context, ContextMenuKind::Folder, RenamePresentation::Sources,
                                    std::string(folder.stableId));
             }
@@ -910,13 +876,9 @@ struct SourceTreeRow {
 
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const Rect& preview,
                                     const AssetModel& asset) -> Result<void> {
-    DUCT_TRY(context.canvas.AddRectFilled(
-        Min(preview),
-        {.x = ScaledPointAlong(context, preview.x, preview.width, 1.0F),
-         .y = ScaledPointAlong(context, preview.y, preview.height, 1.0F)},
-        context.desc.style.thumbnail, Scaled(context, 3.0F)));
-    const dgui::Vec2 center{.x = ScaledPointAlong(context, preview.x, preview.width, 0.5F),
-                            .y = ScaledPointAlong(context, preview.y, preview.height, 0.5F)};
+    DUCT_TRY(Fill(context, preview, context.desc.style.thumbnail, Scaled(context, 3.0F)));
+    const dgui::Vec2 center{.x = preview.x + preview.width * 0.5F,
+                            .y = preview.y + preview.height * 0.5F};
     switch (asset.preview) {
     case PreviewKind::Material:
         DUCT_TRY(context.canvas.AddCircleFilled(center, Scaled(context, 22.0F),
@@ -928,13 +890,11 @@ struct SourceTreeRow {
             {.x = center.x - Scaled(context, 7.0F), .y = center.y - Scaled(context, 8.0F)},
             Scaled(context, 6.0F), context.desc.style.materialHighlight, 24);
     case PreviewKind::Texture: {
-        const auto bright = asset.label == "T_Emissive_Orange" ? context.desc.style.accent
-                                                               : context.desc.style.textureNeutral;
-        DUCT_TRY(Fill(context,
-                      {preview.x + preview.width * 0.42F, preview.y + context.scale.Value(),
-                       preview.width * 0.58F - context.scale.Value(),
-                       preview.height - Scaled(context, 2.0F)},
-                      dgui::WithAlpha(bright, 190), Scaled(context, 2.0F)));
+        DUCT_TRY(Fill(
+            context,
+            {preview.x + preview.width * 0.42F, preview.y + context.scale.Value(),
+             preview.width * 0.58F - context.scale.Value(), preview.height - Scaled(context, 2.0F)},
+            dgui::WithAlpha(context.desc.style.textureNeutral, 190), Scaled(context, 2.0F)));
         for (int line = 1; line < 4; ++line) {
             const float lineX = preview.x + preview.width * static_cast<float>(line) / 4.0F;
             DUCT_TRY(VerticalLine(context, lineX, preview.y + Scaled(context, 3.0F),
@@ -965,6 +925,25 @@ struct SourceTreeRow {
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
                              ErrorSubsystem::Editor);
+}
+
+struct ListColumn {
+    float offset;
+    float width;
+};
+
+// Fractions of the row width for Name, Type, Size, Modified, and Status.
+constexpr std::array<ListColumn, 5> kListColumns{{
+    {0.0F, 0.32F},
+    {0.32F, 0.16F},
+    {0.48F, 0.10F},
+    {0.58F, 0.20F},
+    {0.78F, 0.22F},
+}};
+
+[[nodiscard]] auto ListColumnRect(const Rect& row, std::size_t column) noexcept -> Rect {
+    const ListColumn& fraction = kListColumns[column];
+    return {row.x + row.width * fraction.offset, row.y, row.width * fraction.width, row.height};
 }
 
 [[nodiscard]] auto DrawContentHeader(DrawContext& context, const Rect& content,
@@ -1009,24 +988,20 @@ struct SourceTreeRow {
         DUCT_TRY(HorizontalLine(context, columns.x, columns.x + columns.width, columns.y,
                                 dgui::WithAlpha(context.desc.style.divider, 96)));
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
-                                    {columns.x, columns.y, columns.width * 0.32F, columns.height},
-                                    "Name", context.desc.style.textMuted, 9.0F));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.annotation,
-            {columns.x + columns.width * 0.32F, columns.y, columns.width * 0.16F, columns.height},
-            "Type", context.desc.style.textMuted, 0.0F));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.annotation,
-            {columns.x + columns.width * 0.48F, columns.y, columns.width * 0.10F, columns.height},
-            "Size", context.desc.style.textMuted, 0.0F));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.annotation,
-            {columns.x + columns.width * 0.58F, columns.y, columns.width * 0.20F, columns.height},
-            "Modified", context.desc.style.textMuted, 0.0F));
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.annotation,
-            {columns.x + columns.width * 0.78F, columns.y, columns.width * 0.22F, columns.height},
-            "Status", context.desc.style.textMuted, 0.0F));
+                                    ListColumnRect(columns, 0), "Name",
+                                    context.desc.style.textMuted, 9.0F));
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
+                                    ListColumnRect(columns, 1), "Type",
+                                    context.desc.style.textMuted, 0.0F));
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
+                                    ListColumnRect(columns, 2), "Size",
+                                    context.desc.style.textMuted, 0.0F));
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
+                                    ListColumnRect(columns, 3), "Modified",
+                                    context.desc.style.textMuted, 0.0F));
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
+                                    ListColumnRect(columns, 4), "Status",
+                                    context.desc.style.textMuted, 0.0F));
     }
     return Result<float>::Ok(headerHeight);
 }
@@ -1068,22 +1043,14 @@ struct SourceTreeRow {
 }
 
 [[nodiscard]] auto DrawFolderContextMenu(DrawContext& context) -> Result<void> {
-    const bool openRequested = context.openFolderContextMenu;
-    const auto& session = context.desc.uiState.contextMenu;
-    std::string target = context.folderMenuTargetId;
-    auto presentation = context.folderMenuPresentation;
-    if (!openRequested) {
-        if (session.kind != ContextMenuKind::Folder) {
-            return Result<void>::Ok();
-        }
-        target = session.targetId;
-        presentation = session.presentation;
-    } else if (target.empty()) {
-        target = std::string(context.desc.model.selectedFolderId);
-        if (target.empty()) {
-            target = std::string(context.desc.model.currentFolderId);
-        }
+    const auto& session =
+        context.menuRequest ? *context.menuRequest : context.desc.uiState.contextMenu;
+    if (session.kind != ContextMenuKind::Folder) {
+        return Result<void>::Ok();
     }
+    const bool openRequested = context.menuRequest.has_value();
+    const auto& target = session.targetId;
+    const auto presentation = session.presentation;
     if (target.empty() || !FolderAllowsContentCommands(context.desc.model, target)) {
         return Result<void>::Ok();
     }
@@ -1122,27 +1089,24 @@ struct SourceTreeRow {
                                                  .openRequested = openRequested,
                                                  .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
-        context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = std::move(target)});
+        context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = target});
     } else if (menu.activatedId == "rename") {
         context.result.intents.emplace_back(
-            BeginRenameIntent{.stableId = std::move(target), .presentation = presentation});
+            BeginRenameIntent{.stableId = target, .presentation = presentation});
     } else if (menu.activatedId == "delete") {
-        context.result.intents.emplace_back(TrashFolderIntent{.stableId = std::move(target)});
+        context.result.intents.emplace_back(TrashFolderIntent{.stableId = target});
     }
     DUCT_TRY(ClearClosedContextMenu(context, popupId, ContextMenuKind::Folder, openRequested));
     return Result<void>::Ok();
 }
 
 [[nodiscard]] auto DrawContentContextMenu(DrawContext& context) -> Result<void> {
-    const bool openRequested = context.openContentContextMenu;
-    const auto& session = context.desc.uiState.contextMenu;
-    if (!openRequested && session.kind != ContextMenuKind::Content) {
+    const auto& session =
+        context.menuRequest ? *context.menuRequest : context.desc.uiState.contextMenu;
+    if (session.kind != ContextMenuKind::Content) {
         return Result<void>::Ok();
     }
-    if (openRequested) {
-        RequestContextMenu(context, ContextMenuKind::Content, RenamePresentation::Content,
-                           std::string(context.desc.model.currentFolderId));
-    }
+    const bool openRequested = context.menuRequest.has_value();
     const bool interactionEnabled = context.desc.interactionEnabled;
     const bool contentCommands = CurrentFolderAllowsContentCommands(context.desc.model);
     const std::array commands{
@@ -1162,8 +1126,7 @@ struct SourceTreeRow {
         },
     };
     const auto items = CommandMenuItems(commands);
-    const auto popupId =
-        std::string(kContentContextPopupId) + ":" + std::string(context.desc.model.currentFolderId);
+    const auto popupId = std::string(kContentContextPopupId) + ":" + session.targetId;
     DUCT_TRY_ASSIGN(auto menu,
                     editor_widgets::CommandMenu(context.dguiContext, context.canvas,
                                                 {.popupId = popupId,
@@ -1172,8 +1135,7 @@ struct SourceTreeRow {
                                                  .openRequested = openRequested,
                                                  .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "new_folder") {
-        context.result.intents.emplace_back(
-            NewFolderIntent{.parentFolderId = std::string(context.desc.model.currentFolderId)});
+        context.result.intents.emplace_back(NewFolderIntent{.parentFolderId = session.targetId});
         DUCT_TRY(ClearClosedContextMenu(context, popupId, ContextMenuKind::Content, openRequested));
         return Result<void>::Ok();
     }
@@ -1183,24 +1145,21 @@ struct SourceTreeRow {
 }
 
 [[nodiscard]] auto DrawAssetContextMenu(DrawContext& context) -> Result<void> {
-    const bool openRequested = context.openAssetContextMenu;
-    const auto& session = context.desc.uiState.contextMenu;
-    auto presentation = context.assetMenuPresentation;
-    const AssetModel* selected = ContextMenuAsset(context);
-    if (!openRequested) {
-        if (session.kind != ContextMenuKind::Asset) {
-            return Result<void>::Ok();
-        }
-        presentation = session.presentation;
-        selected = FindAsset(context.desc.model, session.targetId);
-    }
-    if (selected == nullptr) {
+    const auto& session =
+        context.menuRequest ? *context.menuRequest : context.desc.uiState.contextMenu;
+    if (session.kind != ContextMenuKind::Asset) {
         return Result<void>::Ok();
     }
-    const auto popupId = std::string(kAssetContextPopupId) + ":" + std::string(selected->stableId);
+    const bool openRequested = context.menuRequest.has_value();
+    const auto presentation = session.presentation;
+    const AssetModel* target = FindAsset(context.desc.model, session.targetId);
+    if (target == nullptr) {
+        return Result<void>::Ok();
+    }
+    const auto popupId = std::string(kAssetContextPopupId) + ":" + std::string(target->stableId);
     const bool interactionEnabled = context.desc.interactionEnabled;
     std::vector<MenuCommand> commands;
-    if (selected->trashed) {
+    if (target->trashed) {
         commands.push_back({
             .id = "restore",
             .label = "Restore",
@@ -1211,28 +1170,28 @@ struct SourceTreeRow {
         commands.push_back({
             .id = "reimport",
             .label = "Reimport",
-            .disabled = !context.desc.capabilities.reimport || !selected->sourceAvailable ||
+            .disabled = !context.desc.capabilities.reimport || !target->sourceAvailable ||
                         !interactionEnabled,
             .action = Action::Reimport,
         });
         commands.push_back({
             .id = "rename",
             .label = "Rename",
-            .disabled = !context.desc.capabilities.beginRename || !selected->sourceAvailable ||
-                        !selected->parentStableId.empty() || !interactionEnabled,
+            .disabled = !context.desc.capabilities.beginRename || !target->sourceAvailable ||
+                        !target->parentStableId.empty() || !interactionEnabled,
             .action = Action::Rename,
         });
         commands.push_back({
             .id = "move",
             .label = "Move",
-            .disabled = !context.desc.capabilities.moveAssets || !selected->sourceAvailable ||
+            .disabled = !context.desc.capabilities.moveAssets || !target->sourceAvailable ||
                         !interactionEnabled,
             .action = Action::Move,
         });
         commands.push_back({
             .id = "trash",
             .label = "Delete",
-            .disabled = !context.desc.capabilities.trashAssets || !selected->sourceAvailable ||
+            .disabled = !context.desc.capabilities.trashAssets || !target->sourceAvailable ||
                         !interactionEnabled,
             .action = Action::Trash,
         });
@@ -1247,7 +1206,7 @@ struct SourceTreeRow {
                                                  .interactionEnabled = interactionEnabled}));
     if (menu.activatedId == "rename") {
         context.result.intents.emplace_back(BeginRenameIntent{
-            .stableId = std::string(selected->stableId), .presentation = presentation});
+            .stableId = std::string(target->stableId), .presentation = presentation});
         DUCT_TRY(ClearClosedContextMenu(context, popupId, ContextMenuKind::Asset, openRequested));
         return Result<void>::Ok();
     }
@@ -1314,8 +1273,6 @@ void ApplyAssetEntryInput(DrawContext& context, const AssetModel& asset, bool pr
             SelectAssetIntent{.stableId = std::string(asset.stableId)});
     }
     if (contextPressed) {
-        context.openAssetContextMenu = true;
-        context.assetMenuPresentation = presentation;
         RequestContextMenu(context, ContextMenuKind::Asset, presentation,
                            std::string(asset.stableId));
     }
@@ -1334,10 +1291,18 @@ void ApplyAssetEntryInput(DrawContext& context, const AssetModel& asset, bool pr
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto SourceTreeShowsItem(const DrawContext& context, std::string_view stableId)
+    -> bool {
+    return std::ranges::any_of(context.sourceTreeRows, [&](const SourceTreeRow& row) {
+        return (row.folder ? context.desc.model.folders[row.index].stableId
+                           : context.desc.model.assets[row.index].stableId) == stableId;
+    });
+}
+
 [[nodiscard]] auto ContentOwnsRenameEditor(DrawContext& context, const AssetModel& asset) noexcept
     -> bool {
     return RenameEditorStartsHere(context.desc.model, RenamePresentation::Content,
-                                  AssetVisibleInTree(context, asset.stableId));
+                                  SourceTreeShowsItem(context, asset.stableId));
 }
 
 struct AssetEntryDraw {
@@ -1407,9 +1372,6 @@ struct ContentItem {
             context.result.intents.emplace_back(
                 SelectFolderIntent{.stableId = std::string(folder.stableId)});
             if (folder.contentFolder) {
-                context.openFolderContextMenu = true;
-                context.folderMenuTargetId = std::string(folder.stableId);
-                context.folderMenuPresentation = RenamePresentation::Content;
                 RequestContextMenu(context, ContextMenuKind::Folder, RenamePresentation::Content,
                                    std::string(folder.stableId));
             }
@@ -1432,14 +1394,8 @@ struct ContentItem {
             DUCT_TRY(Stroke(context, rect, context.desc.style.accent, Scaled(context, 4.0F),
                             Scaled(context, 1.5F)));
         }
-    } else if (selected) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.surfaceSelected));
-        DUCT_TRY(Fill(context,
-                      {rect.x, rect.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
-                       rect.height - Scaled(context, 4.0F)},
-                      context.desc.style.accent));
-    } else if (interaction.hovered) {
-        DUCT_TRY(Fill(context, rect, context.desc.style.raisedHover));
+    } else {
+        DUCT_TRY(DrawRowBackground(context, rect, selected, interaction.hovered));
     }
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
     if (grid) {
@@ -1454,8 +1410,7 @@ struct ContentItem {
                             rect.y + previewHeight + Scaled(context, 4.0F),
                             rect.width - Scaled(context, 8.0F), Scaled(context, 28.0F)};
         if (editing) {
-            const bool visibleInTree = std::ranges::find(context.visibleFolders, folderIndex) !=
-                                       context.visibleFolders.end();
+            const bool visibleInTree = SourceTreeShowsItem(context, folder.stableId);
             const bool ownsEditor = RenameEditorStartsHere(
                 context.desc.model, RenamePresentation::Content, visibleInTree);
             DUCT_TRY(DrawRenameField(context, nameRect, folder.stableId, context.desc.fonts.body,
@@ -1479,25 +1434,21 @@ struct ContentItem {
                        Scaled(context, 16.0F), Scaled(context, 16.0F)},
                       context.desc.style.folder));
         const Rect nameRect{rect.x + Scaled(context, 28.0F), rect.y + Scaled(context, 2.0F),
-                            rect.width * 0.32F - Scaled(context, 28.0F),
+                            rect.width * kListColumns[0].width - Scaled(context, 28.0F),
                             rect.height - Scaled(context, 4.0F)};
         if (editing) {
-            const bool visibleInTree = std::ranges::find(context.visibleFolders, folderIndex) !=
-                                       context.visibleFolders.end();
+            const bool visibleInTree = SourceTreeShowsItem(context, folder.stableId);
             const bool ownsEditor = RenameEditorStartsHere(
                 context.desc.model, RenamePresentation::Content, visibleInTree);
             DUCT_TRY(DrawRenameField(context, nameRect, folder.stableId, context.desc.fonts.body,
                                      ownsEditor));
         } else {
             DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body, {rect.x, rect.y, rect.width * 0.32F, rect.height},
-                folder.label, selected ? context.desc.style.text : context.desc.style.textSecondary,
-                31.0F));
+                context, context.desc.fonts.body, ListColumnRect(rect, 0), folder.label,
+                selected ? context.desc.style.text : context.desc.style.textSecondary, 31.0F));
         }
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.body,
-            {rect.x + rect.width * 0.32F, rect.y, rect.width * 0.16F, rect.height}, "Folder",
-            context.desc.style.textSecondary, 0.0F));
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, ListColumnRect(rect, 1),
+                                    "Folder", context.desc.style.textSecondary, 0.0F));
     }
     DUCT_TRY(clip.End());
     return Result<void>::Ok();
@@ -1554,40 +1505,26 @@ struct ContentItem {
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto layout,
-                    ComputeContentLayout(viewport.width, viewport.height, entryCount,
-                                         context.desc.model.viewMode,
-                                         context.desc.model.thumbnailSize, context.scale));
-    std::vector<float> gridRowTop;
-    if (!list && entryCount > 0) {
-        const float gap = Scaled(context, 10.0F);
-        const std::size_t rows = (entryCount + layout.columns - 1) / layout.columns;
-        std::vector<float> rowExtra(rows, 0.0F);
+    std::vector<float> itemExtraHeights(entryCount, 0.0F);
+    if (!list && IsUnfiltered(context.desc.model)) {
         for (std::size_t index = 0; index < entryCount; ++index) {
             const auto& item = items[index];
             if (item.folder) {
                 continue;
             }
             const auto& asset = context.desc.model.assets[item.index];
-            if (!asset.expanded || asset.childCount == 0 || !IsUnfiltered(context.desc.model)) {
-                continue;
+            if (asset.expanded && asset.childCount > 0) {
+                const auto childCount =
+                    ChildAssetIndices(context.desc.model, asset.stableId).size();
+                itemExtraHeights[index] = std::max(0.0F, GridChildPanelHeight(context, childCount) -
+                                                             Scaled(context, 2.0F));
             }
-            const auto childCount = ChildAssetIndices(context.desc.model, asset.stableId).size();
-            const float extra =
-                std::max(0.0F, GridChildPanelHeight(context, childCount) - Scaled(context, 2.0F));
-            const std::size_t row = index / layout.columns;
-            rowExtra[row] = std::max(rowExtra[row], extra);
         }
-        gridRowTop.resize(rows);
-        float y = Scaled(context, 10.0F);
-        for (std::size_t row = 0; row < rows; ++row) {
-            gridRowTop[row] = y;
-            y += layout.itemHeight + gap + rowExtra[row];
-        }
-        layout.contentHeight = y + Scaled(context, 10.0F);
-        layout.scrollbarVisible = layout.contentHeight > viewport.height;
-        layout.maxScroll = std::max(0.0F, layout.contentHeight - viewport.height);
     }
+    DUCT_TRY_ASSIGN(auto layout, ComputeContentLayout(viewport.width, viewport.height, entryCount,
+                                                      context.desc.model.viewMode,
+                                                      context.desc.model.thumbnailSize,
+                                                      context.scale, itemExtraHeights));
     const float requestedScroll = context.desc.uiState.contentScroll * context.scale.Value();
     float scroll = std::clamp(requestedScroll, 0.0F, layout.maxScroll);
     if (context.desc.interactionEnabled && scroll != requestedScroll) {
@@ -1623,8 +1560,7 @@ struct ContentItem {
     const bool popupOpen = context.desc.uiState.openMenu != Menu::None;
     DUCT_TRY_ASSIGN(auto background, Hit(context, "editor.asset_browser.content.background",
                                          itemViewport, popupOpen, true));
-    if (background.contextPressed) {
-        context.openContentContextMenu = true;
+    if (background.contextPressed && !context.menuRequest) {
         RequestContextMenu(context, ContextMenuKind::Content, RenamePresentation::Content,
                            std::string(context.desc.model.currentFolderId));
     }
@@ -1632,6 +1568,7 @@ struct ContentItem {
         Rect card{};
         std::size_t assetIndex = 0;
         bool selected = false;
+        float attachedHeight = 0.0F;
     };
     std::vector<GridOverlay> overlays;
     if (context.desc.model.viewMode == ViewMode::Grid) {
@@ -1639,12 +1576,7 @@ struct ContentItem {
         for (std::size_t visibleIndex = 0; visibleIndex < entryCount; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t rowIndex = visibleIndex / layout.columns;
-            const float cardY = itemViewport.y +
-                                (rowIndex < gridRowTop.size()
-                                     ? gridRowTop[rowIndex]
-                                     : Scaled(context, 10.0F) + static_cast<float>(rowIndex) *
-                                                                    (layout.itemHeight + gap)) -
-                                scroll;
+            const float cardY = itemViewport.y + layout.gridRowTop[rowIndex] - scroll;
             const Rect card{
                 itemViewport.x + Scaled(context, 10.0F) +
                     static_cast<float>(column) * (layout.itemWidth + gap),
@@ -1652,16 +1584,7 @@ struct ContentItem {
                 layout.itemWidth,
                 layout.itemHeight,
             };
-            float attachedHeight = 0.0F;
-            if (!items[visibleIndex].folder) {
-                const auto& pending = context.desc.model.assets[items[visibleIndex].index];
-                if (pending.expanded && pending.childCount > 0 &&
-                    IsUnfiltered(context.desc.model)) {
-                    attachedHeight =
-                        std::max(0.0F, GridChildPanelHeight(context, pending.childCount) -
-                                           Scaled(context, 2.0F));
-                }
-            }
+            const float attachedHeight = itemExtraHeights[visibleIndex];
             if (card.y + card.height + attachedHeight < itemViewport.y ||
                 card.y > itemViewport.y + itemViewport.height) {
                 continue;
@@ -1730,7 +1653,10 @@ struct ContentItem {
                                               asset, context.desc.style.textSecondary));
             }
             if (asset.expanded && asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
-                overlays.push_back({.card = card, .assetIndex = item.index, .selected = selected});
+                overlays.push_back({.card = card,
+                                    .assetIndex = item.index,
+                                    .selected = selected,
+                                    .attachedHeight = attachedHeight});
             }
         }
         for (const auto& overlay : overlays) {
@@ -1739,7 +1665,7 @@ struct ContentItem {
             const float rowHeight = Scaled(context, 20.0F);
             const Rect panel{overlay.card.x,
                              overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
-                             overlay.card.width, GridChildPanelHeight(context, children.size())};
+                             overlay.card.width, overlay.attachedHeight + Scaled(context, 2.0F)};
             DUCT_TRY(Fill(context, panel,
                           overlay.selected ? context.desc.style.surfaceSelected
                                            : context.desc.style.raised));
@@ -1798,15 +1724,7 @@ struct ContentItem {
             DUCT_TRY_ASSIGN(auto entry, DrawAssetEntry(context, asset, row, rowId, expand,
                                                        popupOpen, RenamePresentation::Content));
             const bool selected = entry.selected;
-            if (selected) {
-                DUCT_TRY(Fill(context, row, context.desc.style.surfaceSelected));
-                DUCT_TRY(Fill(context,
-                              {row.x, row.y + Scaled(context, 2.0F), Scaled(context, 2.0F),
-                               row.height - Scaled(context, 4.0F)},
-                              context.desc.style.accent));
-            } else if (entry.hovered) {
-                DUCT_TRY(Fill(context, row, context.desc.style.raisedHover));
-            }
+            DUCT_TRY(DrawRowBackground(context, row, selected, entry.hovered));
             DUCT_TRY(PaintAssetExpandIcon(context, expand, asset, context.desc.style.textMuted));
             const float iconX =
                 8.0F + indent +
@@ -1817,37 +1735,28 @@ struct ContentItem {
                           selected ? context.desc.style.text : 0xFFFFFFFFU));
             const auto location = LocationCaption(asset.folderRelativePath);
             if (entry.editing && !item.childRow) {
-                const Rect nameRect{row.x + Scaled(context, 15.0F + iconX),
-                                    row.y + Scaled(context, 1.0F),
-                                    row.width * 0.32F - Scaled(context, 15.0F + iconX),
-                                    row.height - Scaled(context, 2.0F)};
+                const Rect nameRect{
+                    row.x + Scaled(context, 15.0F + iconX), row.y + Scaled(context, 1.0F),
+                    row.width * kListColumns[0].width - Scaled(context, 15.0F + iconX),
+                    row.height - Scaled(context, 2.0F)};
                 DUCT_TRY(DrawRenameField(context, nameRect, asset.stableId, context.desc.fonts.body,
                                          entry.ownsRenameEditor));
             } else {
                 DUCT_TRY(TextVerticalCenter(
-                    context, context.desc.fonts.body, {row.x, row.y, row.width * 0.32F, row.height},
-                    asset.label,
+                    context, context.desc.fonts.body, ListColumnRect(row, 0), asset.label,
                     selected ? context.desc.style.text : context.desc.style.textSecondary,
                     15.0F + iconX));
             }
             std::string typeCaption =
                 location.empty() ? std::string(asset.type) : location + std::string(asset.type);
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body,
-                {row.x + row.width * 0.32F, row.y, row.width * 0.16F, row.height}, typeCaption,
-                context.desc.style.textSecondary, 0.0F));
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body,
-                {row.x + row.width * 0.48F, row.y, row.width * 0.10F, row.height}, asset.size,
-                context.desc.style.textMuted, 0.0F));
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body,
-                {row.x + row.width * 0.58F, row.y, row.width * 0.20F, row.height}, asset.modified,
-                context.desc.style.textMuted, 0.0F));
-            DUCT_TRY(TextVerticalCenter(
-                context, context.desc.fonts.body,
-                {row.x + row.width * 0.78F, row.y, row.width * 0.22F, row.height}, asset.status,
-                context.desc.style.textSecondary, 0.0F));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, ListColumnRect(row, 1),
+                                        typeCaption, context.desc.style.textSecondary, 0.0F));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, ListColumnRect(row, 2),
+                                        asset.size, context.desc.style.textMuted, 0.0F));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, ListColumnRect(row, 3),
+                                        asset.modified, context.desc.style.textMuted, 0.0F));
+            DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, ListColumnRect(row, 4),
+                                        asset.status, context.desc.style.textSecondary, 0.0F));
             DUCT_TRY(HorizontalLine(context, row.x, row.x + row.width,
                                     row.y + row.height - context.scale.Value(),
                                     dgui::WithAlpha(context.desc.style.divider, 80)));
@@ -2001,7 +1910,9 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         .result = {},
         .scale = layoutScale,
     };
-    context.visibleFolders = visibleFolders;
+    if (desc.uiState.sourcesOpen) {
+        context.sourceTreeRows = BuildSourceTreeRows(desc.model, visibleFolders);
+    }
     context.contentFolders = contentFolders;
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};
     const Rect body{surface.x, toolbar.y + toolbar.height, surface.width,
@@ -2013,13 +1924,10 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                                        desc.uiState.sourcesOpen, context.scale));
     if (desc.uiState.sourcesOpen) {
         DUCT_TRY(DrawSourceTree(context, {body.x, body.y, split.sourcesWidth, body.height},
-                                visibleFolders, visibleAssets));
+                                visibleAssets));
     }
     const Rect content{body.x + split.sourcesWidth, body.y, split.contentWidth, body.height};
     DUCT_TRY(DrawContent(context, content, visibleAssets));
-    if (context.openFolderContextMenu || context.openAssetContextMenu) {
-        context.openContentContextMenu = false;
-    }
     DUCT_TRY(DrawFolderContextMenu(context));
     DUCT_TRY(DrawAssetContextMenu(context));
     DUCT_TRY(DrawContentContextMenu(context));

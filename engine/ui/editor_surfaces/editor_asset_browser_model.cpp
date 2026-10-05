@@ -56,7 +56,8 @@ constexpr float kSourceRowHeight = 29.0F;
 }
 
 [[nodiscard]] auto ComputeGridMetrics(float width, std::size_t itemCount,
-                                      ThumbnailSize thumbnailSize, float uiScale) -> ContentLayout {
+                                      ThumbnailSize thumbnailSize, float uiScale,
+                                      std::span<const float> itemExtraHeights) -> ContentLayout {
     ContentLayout layout{};
     layout.contentWidth = width;
     layout.itemWidth = kThumbnailWidths[static_cast<std::size_t>(thumbnailSize)] * uiScale;
@@ -70,6 +71,22 @@ constexpr float kSourceRowHeight = 29.0F;
         rows == 0 ? 0.0F
                   : 10.0F * uiScale + static_cast<float>(rows) * (layout.itemHeight + gridGap) -
                         gridGap + 10.0F * uiScale;
+    layout.gridRowTop.reserve(rows);
+    float extraHeight = 0.0F;
+    for (std::size_t row = 0; row < rows; ++row) {
+        layout.gridRowTop.push_back(10.0F * uiScale +
+                                    static_cast<float>(row) * (layout.itemHeight + gridGap) +
+                                    extraHeight);
+        float rowExtra = 0.0F;
+        if (!itemExtraHeights.empty()) {
+            const auto rowEnd = std::min(itemCount, (row + 1) * layout.columns);
+            for (std::size_t item = row * layout.columns; item < rowEnd; ++item) {
+                rowExtra = std::max(rowExtra, itemExtraHeights[item]);
+            }
+        }
+        extraHeight += rowExtra;
+    }
+    layout.contentHeight += extraHeight;
     return layout;
 }
 
@@ -419,7 +436,8 @@ auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,
 
 auto ComputeContentLayout(float availableWidth, float availableHeight, std::size_t itemCount,
                           ViewMode viewMode, ThumbnailSize thumbnailSize,
-                          ui_runtime::LayoutScale uiScale) -> Result<ContentLayout> {
+                          ui_runtime::LayoutScale uiScale, std::span<const float> itemExtraHeights)
+    -> Result<ContentLayout> {
     if (!std::isfinite(availableWidth) || !std::isfinite(availableHeight) ||
         availableWidth <= 0.0F || availableHeight < 0.0F || !IsValidViewMode(viewMode) ||
         !IsValidThumbnailSize(thumbnailSize)) {
@@ -431,8 +449,13 @@ auto ComputeContentLayout(float availableWidth, float availableHeight, std::size
     if (scale != 1.0F) {
         DUCT_TRY_ASSIGN(auto unitScale,
                         ui_runtime::ResolveLayoutScale(ui_runtime::UserScale::Percent100));
-        auto logical = ComputeContentLayout(availableWidth / scale, availableHeight / scale,
-                                            itemCount, viewMode, thumbnailSize, unitScale);
+        std::vector<float> logicalExtraHeights(itemExtraHeights.begin(), itemExtraHeights.end());
+        for (auto& height : logicalExtraHeights) {
+            height /= scale;
+        }
+        auto logical =
+            ComputeContentLayout(availableWidth / scale, availableHeight / scale, itemCount,
+                                 viewMode, thumbnailSize, unitScale, logicalExtraHeights);
         if (logical.IsErr()) {
             return logical;
         }
@@ -442,6 +465,9 @@ auto ComputeContentLayout(float availableWidth, float availableHeight, std::size
         scaled.itemWidth *= scale;
         scaled.itemHeight *= scale;
         scaled.maxScroll *= scale;
+        for (auto& top : scaled.gridRowTop) {
+            top *= scale;
+        }
         return Result<ContentLayout>::Ok(scaled);
     }
 
@@ -453,7 +479,8 @@ auto ComputeContentLayout(float availableWidth, float availableHeight, std::size
         layout.contentHeight = static_cast<float>(itemCount) * layout.itemHeight;
         layout.columns = 1;
     } else {
-        layout = ComputeGridMetrics(availableWidth, itemCount, thumbnailSize, scale);
+        layout =
+            ComputeGridMetrics(availableWidth, itemCount, thumbnailSize, scale, itemExtraHeights);
     }
 
     layout.scrollbarVisible = layout.contentHeight > availableHeight;
@@ -463,7 +490,8 @@ auto ComputeContentLayout(float availableWidth, float availableHeight, std::size
             layout.contentWidth = reservedWidth;
             layout.itemWidth = reservedWidth;
         } else {
-            layout = ComputeGridMetrics(reservedWidth, itemCount, thumbnailSize, scale);
+            layout = ComputeGridMetrics(reservedWidth, itemCount, thumbnailSize, scale,
+                                        itemExtraHeights);
             layout.scrollbarVisible = true;
         }
     }

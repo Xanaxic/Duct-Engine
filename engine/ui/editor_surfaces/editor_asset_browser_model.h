@@ -119,6 +119,7 @@ struct ContentLayout {
     float contentHeight = 0.0F;
     float maxScroll = 0.0F;
     std::size_t columns = 1;
+    std::vector<float> gridRowTop{};
 };
 
 struct SourceLayout {
@@ -187,10 +188,13 @@ struct SplitLayout {
 [[nodiscard]] auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,
                                           bool itemVisibleInOtherPresentation) noexcept -> bool;
 
-[[nodiscard]] auto ComputeContentLayout(float availableWidth, float availableHeight,
-                                        std::size_t itemCount, ViewMode viewMode,
-                                        ThumbnailSize thumbnailSize,
-                                        ui_runtime::LayoutScale uiScale) -> Result<ContentLayout>;
+/// Extra heights and row tops use the same physical units as the available dimensions.
+/// A non-empty extra-height span supplies one entry per item; list layout ignores it.
+[[nodiscard]] auto
+ComputeContentLayout(float availableWidth, float availableHeight, std::size_t itemCount,
+                     ViewMode viewMode, ThumbnailSize thumbnailSize,
+                     ui_runtime::LayoutScale uiScale, std::span<const float> itemExtraHeights = {})
+    -> Result<ContentLayout>;
 [[nodiscard]] auto ComputeSourceLayout(float availableWidth, float availableHeight,
                                        std::size_t visibleFolderCount,
                                        ui_runtime::LayoutScale uiScale) -> Result<SourceLayout>;

@@ -1535,4 +1535,100 @@ TEST(EditorAssetBrowserSurfaceInteraction, RightClickUnselectedAssetKeepsTargetP
     EXPECT_FALSE(GImGui->OpenPopupStack.empty());
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, SourcesRenameRemainsEditableWhenTreeItemIsHidden) {
+    for (const bool folder : {false, true}) {
+        for (const bool closeSources : {false, true}) {
+            SCOPED_TRACE(folder ? "folder" : "asset");
+            SCOPED_TRACE(closeSources ? "Sources closed" : "parent collapsed");
+            dgui::test::ImGuiContextGuard guard(1024, 420);
+            AssetBrowserFixture fixture;
+            auto initialized = fixture.Initialize();
+            ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+            dgui::Runtime runtime;
+            auto folders = kFolders;
+            asset_browser::Model model{
+                .folders = folders,
+                .assets = kAssets,
+                .currentFolderId = "content",
+                .editingItemId = folder ? "meshes" : "mesh.pipe",
+                .editingItemName = "draft",
+                .editingItemFocus = true,
+                .editingItemPresentation = asset_browser::RenamePresentation::Sources,
+            };
+            asset_browser::UiState uiState;
+            auto draw = [&] {
+                return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState, {},
+                                        &model);
+            };
+            ASSERT_TRUE(draw().IsOk());
+            ASSERT_TRUE(draw().IsOk());
+            if (closeSources) {
+                uiState.sourcesOpen = false;
+            } else {
+                folders[0].expanded = false;
+            }
+            ASSERT_TRUE(draw().IsOk());
+            ASSERT_TRUE(draw().IsOk());
+            ImGui::GetIO().AddInputCharactersUTF8("x");
+            auto edited = draw();
+            ASSERT_TRUE(edited.IsOk()) << edited.GetError().Message();
+            EXPECT_EQ(std::ranges::count_if(
+                          edited.Unwrap().intents,
+                          [](const auto& intent) {
+                              const auto* draft =
+                                  std::get_if<asset_browser::SetRenameDraftIntent>(&intent);
+                              return draft != nullptr && draft->name == "x";
+                          }),
+                      1)
+                << "the visible presentation must draw an editable native TextInput";
+        }
+    }
+}
+
+TEST(EditorAssetBrowserSurfaceContract, ExpandedGridChildrenReserveScrollbarGutter) {
+    for (const float scale : {1.0F, 1.25F}) {
+        SCOPED_TRACE(scale);
+        dgui::test::ImGuiContextGuard guard(1024, 420);
+        AssetBrowserFixture fixture;
+        auto initialized = fixture.Initialize(scale);
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        dgui::Runtime runtime;
+        std::array assets{kAssets[0], kAssets[0], kAssets[0], kAssets[0], kAssets[0]};
+        assets[0].stableId = "parent";
+        assets[0].childCount = 4;
+        assets[0].expanded = true;
+        const std::array<std::string_view, 4> childIds{"child.a", "child.b", "child.c", "child.d"};
+        for (std::size_t index = 1; index < assets.size(); ++index) {
+            assets[index].stableId = childIds[index - 1];
+            assets[index].parentStableId = "parent";
+        }
+        asset_browser::Model model{
+            .folders = kFolders, .assets = assets, .currentFolderId = "meshes"};
+        for (auto& asset : assets) {
+            asset.parentFolderId = "meshes";
+        }
+        const dgui::Rect rect{{10, 10}, {1000, 10 + 230 * scale}};
+        auto drawn =
+            DrawAssetBrowser(runtime, fixture, rect, scale, {.sourcesOpen = false}, {}, &model);
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        const auto background = dgui::PackColor(
+            fixture.theme.Current()
+                ->colors[static_cast<std::size_t>(ui_theme::ColorRole::SurfaceInset)]);
+        const auto* browser = ImGui::FindWindowByName("asset-browser");
+        ASSERT_NE(browser, nullptr);
+        float left = 2000;
+        float right = 0;
+        for (const auto& vertex : browser->DrawList->VtxBuffer) {
+            if (vertex.col == background && vertex.pos.x >= 980 &&
+                vertex.pos.y >= 10 + 54 * scale) {
+                left = std::min(left, vertex.pos.x);
+                right = std::max(right, vertex.pos.x);
+            }
+        }
+        ASSERT_GT(right, left) << "overflow must draw the scrollbar gutter";
+        EXPECT_FLOAT_EQ(right - left, 10 * scale);
+        EXPECT_LE(right, rect.max.x);
+    }
+}
+
 } // namespace duct::editor::test
