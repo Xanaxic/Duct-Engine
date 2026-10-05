@@ -15,11 +15,6 @@
 
 namespace duct::editor::asset_browser {
 
-enum class Menu : std::uint8_t {
-    None,
-    Filter,
-};
-
 enum class ContextMenuKind : std::uint8_t {
     None,
     Asset,
@@ -49,7 +44,6 @@ struct UiState {
     float sourceScroll = 0.0F;
     float contentScroll = 0.0F;
     bool sourcesOpen = true;
-    Menu openMenu = Menu::None;
     ContextMenuSession contextMenu{};
 };
 
@@ -192,10 +186,6 @@ struct SetSourcesWidthIntent {
     float width = 0.0F;
 };
 
-struct SetOpenMenuIntent {
-    Menu menu = Menu::None;
-};
-
 struct SetContextMenuIntent {
     ContextMenuSession session{};
 };
@@ -211,7 +201,7 @@ using Intent =
                  SelectAssetIntent, SelectFolderIntent, NewFolderIntent, BeginRenameIntent,
                  SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent, TrashFolderIntent,
                  SetSourceScrollIntent, SetContentScrollIntent, SetSourcesWidthIntent,
-                 SetOpenMenuIntent, SetContextMenuIntent, RequestActionIntent>;
+                 SetContextMenuIntent, RequestActionIntent>;
 
 // Visitors must static_assert this for any new alternative.
 template <typename> inline constexpr bool kUnhandledIntent = false;

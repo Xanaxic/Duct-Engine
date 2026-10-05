@@ -12,6 +12,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::editor::asset_browser {
@@ -180,8 +181,9 @@ struct SplitLayout {
 [[nodiscard]] auto ProjectChildFolders(const Model& model) -> std::vector<std::size_t>;
 [[nodiscard]] auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     -> std::vector<std::size_t>;
-[[nodiscard]] auto ProjectChildAssets(const Model& model, std::string_view parentStableId,
-                                      bool skipTrashed = false) -> std::vector<std::size_t>;
+using ChildAssetIndex = std::unordered_map<std::string_view, std::vector<std::size_t>>;
+// Keys borrow parentStableId storage from model and remain valid for its lifetime.
+[[nodiscard]] auto GroupChildAssets(const Model& model) -> ChildAssetIndex;
 
 /// The rename editor starts in the presentation that owns the edit. If that presentation is not
 /// showing the item this frame, the other presentation takes the editor instead of leaving a

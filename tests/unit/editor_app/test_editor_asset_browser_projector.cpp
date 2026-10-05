@@ -602,12 +602,10 @@ TEST(EditorAssetBrowserProjector, ReconcileKeepsScrollWhenFolderDoesNotMove) {
     AssetBrowserProductState state;
     state.surface.contentScroll = 40.0F;
     state.surface.sourceScroll = 12.0F;
-    state.surface.openMenu = asset_browser::Menu::Filter;
     ReconcileAssetBrowserState(catalog.Unwrap(), state);
     EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
     EXPECT_FLOAT_EQ(state.surface.contentScroll, 40.0F);
     EXPECT_FLOAT_EQ(state.surface.sourceScroll, 12.0F);
-    EXPECT_EQ(state.surface.openMenu, asset_browser::Menu::Filter);
     EXPECT_EQ(state.history.size(), 1U);
     EXPECT_EQ(state.historyIndex, 0U);
 }

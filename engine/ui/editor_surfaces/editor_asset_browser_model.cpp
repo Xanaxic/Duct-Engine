@@ -403,24 +403,21 @@ auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     return projected;
 }
 
-auto ProjectChildAssets(const Model& model, std::string_view parentStableId, bool skipTrashed)
-    -> std::vector<std::size_t> {
-    std::vector<std::size_t> children;
+auto GroupChildAssets(const Model& model) -> ChildAssetIndex {
+    ChildAssetIndex children;
     for (std::size_t index = 0; index < model.assets.size(); ++index) {
-        const auto& asset = model.assets[index];
-        if (asset.parentStableId != parentStableId) {
+        if (model.assets[index].parentStableId.empty()) {
             continue;
         }
-        if (skipTrashed && asset.trashed) {
-            continue;
-        }
-        children.push_back(index);
+        children[model.assets[index].parentStableId].push_back(index);
     }
-    std::sort(children.begin(), children.end(), [&](std::size_t left, std::size_t right) {
-        const auto& a = model.assets[left];
-        const auto& b = model.assets[right];
-        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
-    });
+    for (auto& [parentStableId, indices] : children) {
+        std::sort(indices.begin(), indices.end(), [&](std::size_t left, std::size_t right) {
+            const auto& a = model.assets[left];
+            const auto& b = model.assets[right];
+            return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+        });
+    }
     return children;
 }
 

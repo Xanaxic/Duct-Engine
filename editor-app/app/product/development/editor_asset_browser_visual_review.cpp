@@ -40,11 +40,6 @@ constexpr std::string_view kReviewRootFolderId = "content:/";
            static_cast<std::uint8_t>(asset_browser::ThumbnailSize::Large);
 }
 
-[[nodiscard]] auto IsValidMenu(asset_browser::Menu value) noexcept -> bool {
-    return static_cast<std::uint8_t>(value) <=
-           static_cast<std::uint8_t>(asset_browser::Menu::Filter);
-}
-
 } // namespace
 
 auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
@@ -104,8 +99,7 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
     review.state_.surface = {.preferredSourcesWidth = 232.0F,
                              .sourceScroll = 0.0F,
                              .contentScroll = 0.0F,
-                             .sourcesOpen = true,
-                             .openMenu = asset_browser::Menu::None};
+                             .sourcesOpen = true};
     review.RebuildModel();
     DUCT_TRY(asset_browser::ValidateModel(review.model_));
     return Result<AssetBrowserVisualReview>::Ok(std::move(review));
@@ -232,7 +226,6 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                     ++state_.historyIndex;
                     state_.currentFolderId = value.stableId;
                     state_.surface.contentScroll = 0.0F;
-                    state_.surface.openMenu = asset_browser::Menu::None;
                 }
                 state_.selectedAssetId.clear();
                 state_.selectedFolderId = state_.currentFolderId;
@@ -351,13 +344,6 @@ auto AssetBrowserVisualReview::ApplyOne(const asset_browser::Intent& intent) -> 
                                              ErrorSubsystem::Editor);
                 }
                 state_.surface.preferredSourcesWidth = value.width;
-            } else if constexpr (std::is_same_v<Intent, asset_browser::SetOpenMenuIntent>) {
-                if (!IsValidMenu(value.menu)) {
-                    return Result<void>::Err(ErrorCode::InvalidData,
-                                             "Asset Browser visual review menu is invalid",
-                                             ErrorSubsystem::Editor);
-                }
-                state_.surface.openMenu = value.menu;
             } else if constexpr (std::is_same_v<Intent, asset_browser::SetContextMenuIntent>) {
                 if (static_cast<std::uint8_t>(value.session.kind) >
                     static_cast<std::uint8_t>(asset_browser::ContextMenuKind::Content)) {

@@ -78,7 +78,7 @@ Project Manager palette 映射见
 | 调用 | Asset Browser | [Add menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp) | DuctButton toolbar trigger + `DuctCommandMenu` | token | 提交一次 typed action intent 后由 popup 自身关闭；trigger toggle 走 popup 外点关闭 | 无当前选中值；不是 select；开合状态由 native popup 拥有 |
 | 调用 | Asset Browser | [asset context menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp) | `DuctCommandMenu` | token | Reimport / Rename / Move / Delete / Restore | 不是 Filter；不是 Select |
 | 调用 | Editor 主 chrome | [Window menu](../../../editor-app/app/product/composition/editor_product_main_menu.cpp) | 24px `Window` 芯片 + `DuctCommandMenu`（Panels / Utilities group，Reset command） | token | Show/Hide pane 与 Reset Workspace Layout | File/Edit 等是非交互标签 |
-| 调用 | Asset Browser | [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L980) | canvas 直接在 pane 内绘制 popup-like surface | token + 内联透明度 | 选择 Filter 后关闭；与 Add 互斥（Add 打开时先提交 SetOpenMenu{None}） | Sort 已迁至 DuctSelect；Filter 是目录独立“命令型 Filter”条目，仍为 surface 手绘，不使用 DguiPopupScope |
+| 调用 | Asset Browser | [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface.cpp#L980) | canvas 直接在 pane 内绘制 popup-like surface | token + 内联透明度 | 开合由原生 popup 持有；选择 Filter 后关闭；点击外部只关闭菜单，不触发下层动作 | Sort 已迁至 DuctSelect；Filter 是目录独立“命令型 Filter”条目，使用原生 PopupScope 管理开合，surface 手绘菜单行 |
 
 ### 2.3 模态对话框
 

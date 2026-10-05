@@ -209,7 +209,7 @@ TEST(EditorAssetBrowserSurfaceContract, StoresOwningTypedIntents) {
                 asset_browser::NavigateFolderIntent{.stableId = "meshes"},
                 asset_browser::SetSearchIntent{.search = "pipe"},
                 asset_browser::SelectAssetIntent{.stableId = "mesh.pipe"},
-                asset_browser::SetOpenMenuIntent{.menu = asset_browser::Menu::Filter},
+                asset_browser::SetSortIntent{.sort = asset_browser::Sort::Type},
             },
     };
 
@@ -219,7 +219,7 @@ TEST(EditorAssetBrowserSurfaceContract, StoresOwningTypedIntents) {
     EXPECT_EQ(folder->stableId, "meshes");
     EXPECT_TRUE(std::holds_alternative<asset_browser::SetSearchIntent>(result.intents[1]));
     EXPECT_TRUE(std::holds_alternative<asset_browser::SelectAssetIntent>(result.intents[2]));
-    EXPECT_TRUE(std::holds_alternative<asset_browser::SetOpenMenuIntent>(result.intents[3]));
+    EXPECT_TRUE(std::holds_alternative<asset_browser::SetSortIntent>(result.intents[3]));
 }
 
 TEST(EditorAssetBrowserSurfaceContract, DrawsThroughDguiWithoutOwningSessionState) {
@@ -707,13 +707,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
         .currentFolderId = "meshes",
     };
     auto draw = [&] {
-        auto result = DrawAssetBrowser(runtime, fixture, rect, 1.0F, filterOpen, {}, &model);
-        if (result.IsOk()) {
-            for (const auto& intent : result.Unwrap().intents)
-                if (const auto* menu = std::get_if<asset_browser::SetOpenMenuIntent>(&intent))
-                    filterOpen.openMenu = menu->menu;
-        }
-        return result;
+        return DrawAssetBrowser(runtime, fixture, rect, 1.0F, filterOpen, {}, &model);
     };
     ASSERT_TRUE(draw().IsOk());
     const auto toolbar = asset_browser::ComputeToolbarLayout(
@@ -727,7 +721,6 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
     dgui::test::QueuePrimaryMouseButton(false);
     ASSERT_TRUE(draw().IsOk());
     ASSERT_TRUE(draw().IsOk());
-    ASSERT_EQ(filterOpen.openMenu, asset_browser::Menu::Filter);
     ASSERT_FALSE(GImGui->OpenPopupStack.empty());
     const float itemX = filter.min.x + 60.0F;
     const float itemY = 39.0F + 2.0F + 3.0F + 23.0F * 2.0F + 11.5F;
@@ -766,40 +759,53 @@ TEST(EditorAssetBrowserSurfaceContract, ContentHeaderOmitsGroupCaption) {
     }
 }
 
-TEST(EditorAssetBrowserSurfaceInteraction, AddTriggerClosesFilterMenuBeforeOpeningPopup) {
+TEST(EditorAssetBrowserSurfaceInteraction, ClickOnAddWhileFilterOpenOnlyClosesFilter) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
     auto fixtureInitialized = fixture.Initialize();
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     dgui::Runtime runtime;
     asset_browser::UiState filterOpen;
-    filterOpen.openMenu = asset_browser::Menu::Filter;
-
-    ASSERT_TRUE(
-        DrawAssetBrowser(runtime, fixture,
-                         {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
-                         1.0F, filterOpen)
-            .IsOk());
-    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    const dgui::Rect rect{{10.0F, 10.0F}, {1000.0F, 400.0F}};
+    auto draw = [&] { return DrawAssetBrowser(runtime, fixture, rect, 1.0F, filterOpen); };
+    ASSERT_TRUE(draw().IsOk());
+    const auto toolbar = asset_browser::ComputeToolbarLayout({{10.0F, 10.0F}, {1000.0F, 39.0F}},
+                                                             duct::test::MakeLayoutScale());
+    ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
+    const auto& filter = toolbar.Unwrap().filter;
+    dgui::test::QueueMousePosition(filter.min.x + 10, filter.min.y + 10);
     dgui::test::QueuePrimaryMouseButton(true);
-    ASSERT_TRUE(
-        DrawAssetBrowser(runtime, fixture,
-                         {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
-                         1.0F, filterOpen)
-            .IsOk());
-    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    ASSERT_TRUE(draw().IsOk());
     dgui::test::QueuePrimaryMouseButton(false);
-    auto released = DrawAssetBrowser(
-        runtime, fixture, {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 1000.0F, .y = 400.0F}},
-        1.0F, filterOpen);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 1);
+    const ImGuiID parentId = GImGui->OpenPopupStack.front().OpenParentId;
+    const ImGuiID filterId = ImHashStr("editor.asset_browser.filter.popup", 0, parentId);
+    ASSERT_EQ(GImGui->OpenPopupStack.front().PopupId, filterId);
 
+    dgui::test::QueueMousePosition(44.0F, 25.0F);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto released = draw();
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
-    ASSERT_EQ(released.Unwrap().intents.size(), 1U);
-    const auto* menu =
-        std::get_if<asset_browser::SetOpenMenuIntent>(&released.Unwrap().intents.front());
-    ASSERT_NE(menu, nullptr);
-    EXPECT_EQ(menu->menu, asset_browser::Menu::None);
-    EXPECT_NE(FindOpenPopup(), nullptr) << "Add popup must be open on the same frame";
+    EXPECT_FALSE(ImGui::IsPopupOpen(filterId, ImGuiPopupFlags_AnyPopupLevel));
+    const ImGuiID addId = ImHashStr("editor.asset_browser.add.popup", 0, parentId);
+    EXPECT_FALSE(ImGui::IsPopupOpen(addId, ImGuiPopupFlags_AnyPopupLevel));
+    for (const auto& intent : released.Unwrap().intents) {
+        EXPECT_FALSE(std::holds_alternative<asset_browser::NewFolderIntent>(intent));
+        EXPECT_FALSE(std::holds_alternative<asset_browser::RequestActionIntent>(intent));
+    }
+
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto reopened = draw();
+    ASSERT_TRUE(reopened.IsOk()) << reopened.GetError().Message();
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 1);
+    EXPECT_EQ(GImGui->OpenPopupStack.front().PopupId, addId);
 }
 
 } // namespace duct::editor::test

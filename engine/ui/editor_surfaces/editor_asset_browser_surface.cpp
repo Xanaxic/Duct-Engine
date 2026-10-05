@@ -55,10 +55,12 @@ struct DrawContext {
     DrawResult result;
     ui_runtime::LayoutScale scale;
     std::optional<ContextMenuSession> menuRequest{};
-    bool openFilterMenu = false;
+    bool filterMenuRequested = false;
+    bool filterMenuOpen = false;
     bool renameFieldDrawn = false;
     std::vector<SourceTreeRow> sourceTreeRows{};
     std::span<const std::size_t> contentFolders{};
+    const ChildAssetIndex* childAssets = nullptr;
 };
 
 constexpr float kToolbarHeight = 29.0F;
@@ -583,7 +585,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
                     DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
                                    ui_theme::EditorIconRole::EditorAssetFilter, filterActive,
                                    kUtilityAction));
-    context.openFilterMenu = filter;
+    context.filterMenuRequested = filter;
     constexpr std::array<editor_widgets::SelectOptionDesc, 2> kSortOptions{{
         {{.value = "name"}, "Sort: Name"},
         {{.value = "asset-type"}, "Sort: Type"},
@@ -628,8 +630,19 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     return DrawThumbnailSlider(context, ToRect(controls.size));
 }
 
+[[nodiscard]] auto FindChildAssetIndices(const ChildAssetIndex& children,
+                                         std::string_view parentStableId)
+    -> std::span<const std::size_t> {
+    const auto found = children.find(parentStableId);
+    if (found == children.end()) {
+        return {};
+    }
+    return found->second;
+}
+
 [[nodiscard]] auto BuildSourceTreeRows(const Model& model,
-                                       std::span<const std::size_t> visibleFolders)
+                                       std::span<const std::size_t> visibleFolders,
+                                       const ChildAssetIndex& childAssets)
     -> std::vector<SourceTreeRow> {
     std::vector<SourceTreeRow> rows;
     rows.reserve(visibleFolders.size() * 2);
@@ -648,8 +661,11 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
             if (!idle || !asset.expanded) {
                 continue;
             }
-            const auto grandchildren = ProjectChildAssets(model, asset.stableId, true);
+            const auto grandchildren = FindChildAssetIndices(childAssets, asset.stableId);
             for (const auto grandchild : grandchildren) {
+                if (model.assets[grandchild].trashed) {
+                    continue;
+                }
                 rows.push_back(
                     {.folder = false, .index = grandchild, .depth = folder.depth + 2.0F});
             }
@@ -718,7 +734,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 
     DUCT_TRY_ASSIGN(auto clip,
                     context.canvas.BeginClipScope({.min = Min(viewport), .max = Max(viewport)}));
-    const bool popupOpen = context.desc.uiState.openMenu != Menu::None;
+    const bool popupOpen = context.filterMenuOpen;
     for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex) {
         const auto& treeRow = rows[rowIndex];
         const float rowY =
@@ -1226,11 +1242,6 @@ constexpr std::array<ListColumn, 5> kListColumns{{
     return std::string(folderRelativePath) + "/";
 }
 
-[[nodiscard]] auto ChildAssetIndices(const Model& model, std::string_view parentStableId)
-    -> std::vector<std::size_t> {
-    return ProjectChildAssets(model, parentStableId);
-}
-
 [[nodiscard]] auto GridChildPanelHeight(const DrawContext& context, std::size_t childCount)
     -> float {
     if (childCount == 0) {
@@ -1338,7 +1349,8 @@ struct ContentItem {
 };
 
 [[nodiscard]] auto BuildContentItems(const Model& model, std::span<const std::size_t> folders,
-                                     std::span<const std::size_t> assets, bool list)
+                                     std::span<const std::size_t> assets, bool list,
+                                     const ChildAssetIndex& childAssets)
     -> std::vector<ContentItem> {
     std::vector<ContentItem> items;
     items.reserve(folders.size() + assets.size());
@@ -1355,7 +1367,7 @@ struct ContentItem {
         if (!parent.expanded || parent.childCount == 0) {
             continue;
         }
-        for (const auto child : ChildAssetIndices(model, parent.stableId)) {
+        for (const auto child : FindChildAssetIndices(childAssets, parent.stableId)) {
             items.push_back({.index = child, .childRow = true});
         }
     }
@@ -1497,7 +1509,8 @@ struct ContentItem {
     DUCT_TRY(Fill(context, content, context.desc.style.canvas));
     const auto folders = context.contentFolders;
     const bool list = context.desc.model.viewMode == ViewMode::List;
-    const auto items = BuildContentItems(context.desc.model, folders, assets, list);
+    const auto items =
+        BuildContentItems(context.desc.model, folders, assets, list, *context.childAssets);
     const auto entryCount = items.size();
     DUCT_TRY_ASSIGN(auto headerHeight,
                     DrawContentHeader(context, content, assets.size(), folders.size()));
@@ -1516,7 +1529,7 @@ struct ContentItem {
             const auto& asset = context.desc.model.assets[item.index];
             if (asset.expanded && asset.childCount > 0) {
                 const auto childCount =
-                    ChildAssetIndices(context.desc.model, asset.stableId).size();
+                    FindChildAssetIndices(*context.childAssets, asset.stableId).size();
                 itemExtraHeights[index] = std::max(0.0F, GridChildPanelHeight(context, childCount) -
                                                              Scaled(context, 2.0F));
             }
@@ -1558,7 +1571,7 @@ struct ContentItem {
 
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope(
                                    {.min = Min(itemViewport), .max = Max(itemViewport)}));
-    const bool popupOpen = context.desc.uiState.openMenu != Menu::None;
+    const bool popupOpen = context.filterMenuOpen;
     DUCT_TRY_ASSIGN(auto background, Hit(context, "editor.asset_browser.content.background",
                                          itemViewport, popupOpen, true));
     if (background.contextPressed && !context.menuRequest) {
@@ -1662,7 +1675,7 @@ struct ContentItem {
         }
         for (const auto& overlay : overlays) {
             const auto& parent = context.desc.model.assets[overlay.assetIndex];
-            const auto children = ChildAssetIndices(context.desc.model, parent.stableId);
+            const auto children = FindChildAssetIndices(*context.childAssets, parent.stableId);
             const float rowHeight = Scaled(context, 20.0F);
             const Rect panel{overlay.card.x,
                              overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
@@ -1790,12 +1803,10 @@ struct ContentItem {
 }
 
 [[nodiscard]] auto DrawFilterMenu(DrawContext& parent, const Rect& toolbar) -> Result<void> {
-    if (parent.openFilterMenu)
+    if (parent.filterMenuRequested)
         DUCT_TRY(dgui::OpenPopup(parent.dguiContext, kFilterMenuPopupId));
     DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(parent.dguiContext, kFilterMenuPopupId));
     if (!open) {
-        if (parent.desc.uiState.openMenu != Menu::None)
-            parent.result.intents.emplace_back(SetOpenMenuIntent{.menu = Menu::None});
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(auto controls, ComputeToolbarLayout(ToDguiRect(toolbar), parent.scale));
@@ -1826,7 +1837,6 @@ struct ContentItem {
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto canvas, parent.canvas.CreateForActiveWindow());
     DrawContext context{canvas, parent.dguiContext, parent.desc, {}, parent.scale};
-    Menu visibleMenu = Menu::Filter;
     DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
     DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
                     context.scale.Value()));
@@ -1851,14 +1861,11 @@ struct ContentItem {
             context.result.intents.emplace_back(
                 SetFilterIntent{.filter = static_cast<Filter>(index)});
             DUCT_TRY(dgui::CloseCurrentPopup(context.dguiContext));
-            visibleMenu = Menu::None;
         }
     }
     parent.result.intents.insert(parent.result.intents.end(),
                                  std::make_move_iterator(context.result.intents.begin()),
                                  std::make_move_iterator(context.result.intents.end()));
-    if (parent.desc.uiState.openMenu != visibleMenu)
-        parent.result.intents.emplace_back(SetOpenMenuIntent{.menu = visibleMenu});
     DUCT_TRY(popup.End());
     return style.End();
 }
@@ -1887,7 +1894,6 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         desc.uiState.preferredSourcesWidth < 0.0F || !std::isfinite(desc.uiState.sourceScroll) ||
         desc.uiState.sourceScroll < 0.0F || !std::isfinite(desc.uiState.contentScroll) ||
         desc.uiState.contentScroll < 0.0F ||
-        static_cast<std::size_t>(desc.uiState.openMenu) > static_cast<std::size_t>(Menu::Filter) ||
         static_cast<std::size_t>(desc.uiState.contextMenu.kind) >
             static_cast<std::size_t>(ContextMenuKind::Content) ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.annotation) ||
@@ -1905,15 +1911,19 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     const auto visibleFolders = ProjectFolders(desc.model);
     const auto visibleAssets = ProjectAssets(desc.model);
     const auto contentFolders = ProjectChildFolders(desc.model);
+    const auto childAssets = GroupChildAssets(desc.model);
     DrawContext context{
         .canvas = canvas,
         .dguiContext = dguiContext,
         .desc = desc,
         .result = {},
         .scale = layoutScale,
+        .childAssets = &childAssets,
     };
+    DUCT_TRY_ASSIGN(context.filterMenuOpen, dgui::IsPopupOpen(dguiContext, kFilterMenuPopupId));
     if (desc.uiState.sourcesOpen) {
-        context.sourceTreeRows = BuildSourceTreeRows(desc.model, visibleFolders);
+        context.sourceTreeRows =
+            BuildSourceTreeRows(desc.model, visibleFolders, *context.childAssets);
     }
     context.contentFolders = contentFolders;
     const Rect toolbar{surface.x, surface.y, surface.width, Scaled(context, kToolbarHeight)};

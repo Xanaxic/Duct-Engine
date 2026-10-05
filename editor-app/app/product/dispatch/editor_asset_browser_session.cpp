@@ -156,7 +156,6 @@ void RevealFolder(AssetBrowserProductState& state, std::string folderId) {
     ++state.historyIndex;
     state.currentFolderId = state.history.back();
     state.surface.contentScroll = 0.0F;
-    state.surface.openMenu = asset_browser::Menu::None;
     state.surface.contextMenu = {};
 }
 
@@ -220,7 +219,6 @@ auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                     next.selectedAssetId.clear();
                     next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
-                    next.surface.openMenu = asset_browser::Menu::None;
                     next.surface.contextMenu = {};
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::NavigateForwardIntent>) {
@@ -234,7 +232,6 @@ auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                     next.selectedAssetId.clear();
                     next.selectedFolderId = next.currentFolderId;
                     next.surface.contentScroll = 0.0F;
-                    next.surface.openMenu = asset_browser::Menu::None;
                     next.surface.contextMenu = {};
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::NavigateFolderIntent>) {
@@ -406,15 +403,6 @@ auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                                                  ErrorSubsystem::Editor);
                     }
                     next.surface.preferredSourcesWidth = typed.width;
-                    return Result<void>::Ok();
-                } else if constexpr (std::is_same_v<T, asset_browser::SetOpenMenuIntent>) {
-                    if (static_cast<std::uint8_t>(typed.menu) >
-                        static_cast<std::uint8_t>(asset_browser::Menu::Filter)) {
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Asset Browser menu is invalid",
-                                                 ErrorSubsystem::Editor);
-                    }
-                    next.surface.openMenu = typed.menu;
                     return Result<void>::Ok();
                 } else if constexpr (std::is_same_v<T, asset_browser::SetContextMenuIntent>) {
                     if (static_cast<std::uint8_t>(typed.session.kind) >

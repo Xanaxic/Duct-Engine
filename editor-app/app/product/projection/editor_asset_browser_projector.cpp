@@ -182,7 +182,6 @@ struct ClassifiedAsset {
 }
 
 void CloseTransientChrome(AssetBrowserProductState& state) {
-    state.surface.openMenu = asset_browser::Menu::None;
     state.surface.contextMenu = {};
 }
 
@@ -497,8 +496,6 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
         !IsFiniteNonNegative(state.surface.preferredSourcesWidth) ||
         !IsFiniteNonNegative(state.surface.sourceScroll) ||
         !IsFiniteNonNegative(state.surface.contentScroll) ||
-        static_cast<std::size_t>(state.surface.openMenu) >
-            static_cast<std::size_t>(asset_browser::Menu::Filter) ||
         static_cast<std::size_t>(state.surface.contextMenu.kind) >
             static_cast<std::size_t>(asset_browser::ContextMenuKind::Content)) {
         return Result<void>::Err(ErrorCode::InvalidData,
