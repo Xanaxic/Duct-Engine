@@ -1512,12 +1512,13 @@ TEST(EditorAssetBrowserSurfaceInteraction, RightClickUnselectedAssetKeepsTargetP
     }
     asset_browser::UiState uiState;
     auto draw = [&] {
-        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
-                                       {}, &model);
+        auto result =
+            DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState, {}, &model);
         if (result.IsOk()) {
             AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
             for (const auto& intent : result.Unwrap().intents) {
-                if (const auto* selection = std::get_if<asset_browser::SelectAssetIntent>(&intent)) {
+                if (const auto* selection =
+                        std::get_if<asset_browser::SelectAssetIntent>(&intent)) {
                     model.selectedAssetId = assets[1].stableId;
                     EXPECT_EQ(selection->stableId, "asset.b");
                 }

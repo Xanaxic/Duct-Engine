@@ -11,8 +11,8 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
-#include <directx/d3d12.h>
 #include <dcomp.h>
+#include <directx/d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
