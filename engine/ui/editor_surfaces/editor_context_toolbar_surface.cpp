@@ -3,17 +3,20 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,8 +43,6 @@ struct Availability {
     bool lock = false;
 };
 
-constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
 template <std::size_t N>
 [[nodiscard]] auto SelectOptions(const std::array<SceneSnapStepOption, N>& steps)
     -> std::array<editor_widgets::SelectOptionDesc, N> {
@@ -83,25 +84,13 @@ constexpr std::array<Availability, 7> kAvailability{
     return {.min = Min(rect), .max = Max(rect)};
 }
 
-[[nodiscard]] auto Measure(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                           std::string_view text, float size, float scale) -> Result<dgui::Vec2> {
-    return canvas.MeasureText(font, size * scale, text);
-}
-
-[[nodiscard]] auto Text(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size,
-                        float scale) -> Result<void> {
-    return canvas.AddText(font, size * scale, position, color, text);
-}
-
 [[nodiscard]] auto TextVerticalCenter(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size, float scale) -> Result<void> {
-    return Measure(canvas, font, text, size, scale).AndThen([&](auto measured) {
-        return Text(canvas, font,
-                    {.x = rect.x + leftInset, .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size, scale);
-    });
+                                      float leftInset) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, text));
+    return canvas.AddText(
+        font, {.x = rect.x + leftInset, .y = rect.y + (rect.height - measured.y) * 0.5F}, color,
+        text);
 }
 
 [[nodiscard]] auto DrawDivider(dgui::Canvas& canvas, float x, const Rect& toolbar,
@@ -342,6 +331,25 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
                                   editor_widgets::ToolbarItemIconTone::Default) -> Result<void> {
         const Rect rect{x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)};
         const bool enabled = model.optionEnabled[OptionIndex(option)];
+        std::optional<editor_widgets::ToolbarIconDetail> iconDetail;
+        const dgui::Color snapDetailTint =
+            dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(156, 205, 221));
+        switch (option) {
+        case SceneContextOption::AngleSnap:
+            iconDetail = editor_widgets::ToolbarIconDetail{
+                .role = ui_theme::EditorIconRole::EditorAngleSnapArc, .tint = snapDetailTint};
+            break;
+        case SceneContextOption::VertexSnap:
+            iconDetail = editor_widgets::ToolbarIconDetail{
+                .role = ui_theme::EditorIconRole::EditorVertexSnapPoint, .tint = snapDetailTint};
+            break;
+        case SceneContextOption::SurfaceSnap:
+            iconDetail = editor_widgets::ToolbarIconDetail{
+                .role = ui_theme::EditorIconRole::EditorSurfaceSnapContact, .tint = snapDetailTint};
+            break;
+        default:
+            break;
+        }
         auto item =
             editor_widgets::ToolbarItem(dguiContext, canvas,
                                         {.id = {.value = id},
@@ -349,6 +357,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
                                          .kind = editor_widgets::ToolbarItemKind::ContextToggleIcon,
                                          .iconRole = role,
                                          .iconTone = iconTone,
+                                         .iconDetail = iconDetail,
                                          .selected = active,
                                          .disabled = !desc.interactionEnabled || !enabled,
                                          .scale = desc.uiScale});
@@ -475,14 +484,15 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     const std::string status =
         std::string("OBJECT · ") +
         (model.coordinateSpace == CoordinateSpace::Local ? "LOCAL" : "WORLD");
-    auto statusSize = Measure(canvas, desc.fonts.body, status, kFontBody, desc.uiScale.Value());
+    auto statusSize = canvas.MeasureText(desc.fonts.body, status);
     if (statusSize.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(statusSize).TakeError());
     }
-    auto statusText = Text(canvas, desc.fonts.annotation,
-                           {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
-                            .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
-                           status, desc.style.textMuted, kFontAnnotation, desc.uiScale.Value());
+    auto statusText =
+        canvas.AddText(desc.fonts.annotation,
+                       {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
+                        .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
+                       desc.style.textMuted, status);
     if (statusText.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(statusText).TakeError());
     }
@@ -526,10 +536,10 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
     if (icon.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(icon).TakeError());
     }
-    auto pageLabel = TextVerticalCenter(
-        canvas, desc.fonts.body,
-        {toolbar.x + scaled(31.0F), toolbar.y, scaled(116.0F), toolbar.height},
-        presentation.Unwrap().first, desc.style.text, 0.0F, kFontBody, desc.uiScale.Value());
+    auto pageLabel =
+        TextVerticalCenter(canvas, desc.fonts.body,
+                           {toolbar.x + scaled(31.0F), toolbar.y, scaled(116.0F), toolbar.height},
+                           presentation.Unwrap().first, desc.style.text, 0.0F);
     if (pageLabel.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(pageLabel).TakeError());
     }
@@ -551,8 +561,7 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
                           : (desc.page == WorkspacePage::Animation ? animationIds : profilerIds);
     float x = toolbar.x + scaled(151.0F);
     for (std::size_t index = 0; index < modes.Unwrap().size(); ++index) {
-        auto measured = Measure(canvas, desc.fonts.body, modes.Unwrap()[index], kFontBody,
-                                desc.uiScale.Value());
+        auto measured = canvas.MeasureText(desc.fonts.body, modes.Unwrap()[index]);
         if (measured.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(measured).TakeError());
         }
@@ -575,15 +584,15 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
         x += width + scaled(4.0F);
     }
 
-    auto statusSize =
-        Measure(canvas, desc.fonts.body, desc.status, kFontBody, desc.uiScale.Value());
+    auto statusSize = canvas.MeasureText(desc.fonts.body, desc.status);
     if (statusSize.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(statusSize).TakeError());
     }
-    auto status = Text(canvas, desc.fonts.annotation,
+    auto status =
+        canvas.AddText(desc.fonts.annotation,
                        {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
                         .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
-                       desc.status, desc.style.textMuted, kFontAnnotation, desc.uiScale.Value());
+                       desc.style.textMuted, desc.status);
     if (status.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(status).TakeError());
     }

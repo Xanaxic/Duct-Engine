@@ -235,8 +235,7 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas, const InspectorSectionHead
         return Result<InspectorSectionHeaderResult>::Err(std::move(chevron).TakeError());
     }
 
-    constexpr float kLabelSize = 12.0F;
-    auto measured = canvas.MeasureText(desc.font, scaled(kLabelSize), desc.label);
+    auto measured = canvas.MeasureText(desc.font, desc.label);
     if (measured.IsErr()) {
         return Result<InspectorSectionHeaderResult>::Err(std::move(measured).TakeError());
     }
@@ -244,8 +243,7 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas, const InspectorSectionHead
         .x = headerX + scaled(29.0F),
         .y = headerY + (desc.rect.Height() - measured.Unwrap().y) * 0.5F,
     };
-    auto text =
-        canvas.AddText(desc.font, scaled(kLabelSize), textPosition, desc.style.text, desc.label);
+    auto text = canvas.AddText(desc.font, textPosition, desc.style.text, desc.label);
     if (text.IsErr()) {
         return Result<InspectorSectionHeaderResult>::Err(std::move(text).TakeError());
     }

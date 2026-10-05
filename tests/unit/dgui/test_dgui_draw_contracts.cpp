@@ -948,22 +948,11 @@ TEST(DguiDrawContracts, CanvasDrawPrimitivesReturnResultAndValidateResources) {
                     .AddText(duct::ui_theme::FontBinding{}, duct::dgui::Vec2{1.0F, 1.0F},
                              0xFFFFFFFFU, "bad font")
                     .IsErr());
-    auto measuredAtBindingSize = canvas.MeasureText(font, font.sizePx, "binding draw size");
+    auto measuredAtBindingSize = canvas.MeasureText(font, "binding draw size");
     ASSERT_TRUE(measuredAtBindingSize.IsOk()) << measuredAtBindingSize.GetError().Message();
     EXPECT_GT(measuredAtBindingSize.Unwrap().x, 0.0F);
-    EXPECT_TRUE(canvas
-                    .AddText(font, font.sizePx, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU,
-                             "binding draw size")
+    EXPECT_TRUE(canvas.AddText(font, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU, "binding draw size")
                     .IsOk());
-    EXPECT_TRUE(canvas.MeasureText(font, font.sizePx + 1.0F, "resampled draw size").IsErr());
-    EXPECT_TRUE(canvas
-                    .AddText(font, font.sizePx + 1.0F, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU,
-                             "resampled draw size")
-                    .IsErr());
-    EXPECT_TRUE(canvas.MeasureText(font, 0.0F, "invalid draw size").IsErr());
-    EXPECT_TRUE(
-        canvas.AddText(font, 0.0F, duct::dgui::Vec2{1.0F, 1.0F}, 0xFFFFFFFFU, "invalid draw size")
-            .IsErr());
     EXPECT_TRUE(canvas
                     .AddImage(duct::ui_runtime::UiTextureHandle{}, duct::dgui::Vec2{1.0F, 1.0F},
                               duct::dgui::Vec2{10.0F, 10.0F}, duct::dgui::UvRect{}, 0xFFFFFFFFU)

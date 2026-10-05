@@ -43,10 +43,6 @@ struct DrawContext {
     ui_runtime::LayoutScale scale;
 };
 
-constexpr float kFontPanelTitle = 12.0F;
-constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
-constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kTools{
@@ -57,13 +53,13 @@ constexpr std::array kTools{
                                      .iconRole = ui_theme::EditorIconRole::EditorSpline,
                                      .label = "Connect"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-parameter"},
-                                     .iconRole = ui_theme::EditorIconRole::EditorMaterialTool,
+                                     .iconRole = ui_theme::EditorIconRole::EditorParameter,
                                      .label = "Parameter"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-texture"},
-                                     .iconRole = ui_theme::EditorIconRole::EditorShading,
+                                     .iconRole = ui_theme::EditorIconRole::EditorMaterialTexture,
                                      .label = "Texture"},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-math"},
-                                     .iconRole = ui_theme::EditorIconRole::EditorGeometry,
+                                     .iconRole = ui_theme::EditorIconRole::EditorMaterialMath,
                                      .label = "Math",
                                      .separatorBefore = true},
     editor_widgets::ToolRailItemDesc{.id = {.value = "material-tool-comment"},
@@ -105,6 +101,10 @@ constexpr std::array kTools{
     return value * context.scale.Value();
 }
 
+[[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
+    return context.dguiContext.Style().metrics.radiusSm;
+}
+
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::Color color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
@@ -135,24 +135,24 @@ constexpr std::array kTools{
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), text);
+                           std::string_view text) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view text, dgui::Color color)
     -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
+    return context.canvas.AddText(font, position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size) -> Result<void> {
-    return Measure(context, font, text, size).AndThen([&](auto measured) {
+                                      float leftInset) -> Result<void> {
+    return Measure(context, font, text).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size);
+                    text, color);
     });
 }
 
@@ -225,7 +225,7 @@ constexpr std::array kTools{
         return second;
     }
     return TextVerticalCenter(context, context.desc.fonts.panelTitle, header, label,
-                              context.desc.style.textSecondary, 29.0F, kFontPanelTitle);
+                              context.desc.style.textSecondary, 29.0F);
 }
 
 [[nodiscard]] auto DrawSwitch(DrawContext& context, const Rect& rect, bool enabled)
@@ -260,7 +260,7 @@ constexpr std::array kTools{
         return inset;
     }
     return TextVerticalCenter(context, context.desc.fonts.body, rect, value,
-                              context.desc.style.text, 7.0F, kFontBody);
+                              context.desc.style.text, 7.0F);
 }
 
 [[nodiscard]] auto DrawDropDownField(DrawContext& context, const Rect& rect, std::string_view value)
@@ -280,12 +280,12 @@ constexpr std::array kTools{
     -> Result<void> {
     return TextVerticalCenter(context, context.desc.fonts.body,
                               {x, y, Scaled(context, 74.0F), Scaled(context, 25.0F)}, label,
-                              context.desc.style.textMuted, 8.0F, kFontBody);
+                              context.desc.style.textMuted, 8.0F);
 }
 
 [[nodiscard]] auto DrawDeckIdentity(DrawContext& context, const Rect& deck, float& y)
     -> Result<void> {
-    auto panel = Fill(context, deck, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto panel = Fill(context, deck, context.desc.style.panel, PanelRounding(context));
     if (panel.IsErr()) {
         return panel;
     }
@@ -329,13 +329,13 @@ constexpr std::array kTools{
     }
     auto label = Text(context, context.desc.fonts.panelTitle,
                       {.x = deck.x + Scaled(context, 58.0F), .y = y + Scaled(context, 11.0F)},
-                      tool.label, context.desc.style.text, kFontPanelTitle);
+                      tool.label, context.desc.style.text);
     if (label.IsErr()) {
         return label;
     }
     auto hint = Text(context, context.desc.fonts.annotation,
                      {.x = deck.x + Scaled(context, 58.0F), .y = y + Scaled(context, 31.0F)},
-                     "Node graph authoring context", context.desc.style.textMuted, kFontAnnotation);
+                     "Node graph authoring context", context.desc.style.textMuted);
     y += identity.height;
     return hint;
 }
@@ -387,9 +387,8 @@ constexpr std::array kTools{
     if (searchIcon.IsErr()) {
         return searchIcon;
     }
-    auto searchText =
-        TextVerticalCenter(context, context.desc.fonts.body, search, "Search nodes...",
-                           context.desc.style.textMuted, 24.0F, kFontBody);
+    auto searchText = TextVerticalCenter(context, context.desc.fonts.body, search,
+                                         "Search nodes...", context.desc.style.textMuted, 24.0F);
     if (searchText.IsErr()) {
         return searchText;
     }
@@ -411,13 +410,13 @@ constexpr std::array kTools{
             return chevron;
         }
         auto label = TextVerticalCenter(context, context.desc.fonts.body, row, category.label,
-                                        context.desc.style.textSecondary, 19.0F, kFontBody);
+                                        context.desc.style.textSecondary, 19.0F);
         if (label.IsErr()) {
             return label;
         }
         auto count = TextVerticalCenter(context, context.desc.fonts.body, row, category.count,
                                         context.desc.style.textMuted,
-                                        row.width / context.scale.Value() - 18.0F, kFontBody);
+                                        row.width / context.scale.Value() - 18.0F);
         if (count.IsErr()) {
             return count;
         }
@@ -473,17 +472,16 @@ constexpr std::array kTools{
     if (hintSurface.IsErr()) {
         return hintSurface;
     }
-    auto firstHint = Text(
-        context, context.desc.fonts.annotation,
-        {.x = hint.x + Scaled(context, 8.0F), .y = hint.y + Scaled(context, 8.0F)},
-        "Drag from a pin to create a typed link.", context.desc.style.textMuted, kFontAnnotation);
+    auto firstHint =
+        Text(context, context.desc.fonts.annotation,
+             {.x = hint.x + Scaled(context, 8.0F), .y = hint.y + Scaled(context, 8.0F)},
+             "Drag from a pin to create a typed link.", context.desc.style.textMuted);
     if (firstHint.IsErr()) {
         return firstHint;
     }
     return Text(context, context.desc.fonts.annotation,
                 {.x = hint.x + Scaled(context, 8.0F), .y = hint.y + Scaled(context, 25.0F)},
-                "Compile errors stay attached to the node.", context.desc.style.textMuted,
-                kFontAnnotation);
+                "Compile errors stay attached to the node.", context.desc.style.textMuted);
 }
 
 [[nodiscard]] auto DrawNode(DrawContext& context, const Rect& rect, const NodeModel& node,
@@ -514,14 +512,14 @@ constexpr std::array kTools{
     }
     auto title = TextVerticalCenter(
         context, context.desc.fonts.body, header, node.title,
-        selected ? context.desc.style.text : context.desc.style.textSecondary, 9.0F, kFontBody);
+        selected ? context.desc.style.text : context.desc.style.textSecondary, 9.0F);
     if (title.IsErr()) {
         return title;
     }
     auto subtitle =
         Text(context, context.desc.fonts.annotation,
              {.x = rect.x + Scaled(context, 9.0F), .y = rect.y + Scaled(context, 36.0F)},
-             node.subtitle, context.desc.style.textMuted, kFontAnnotation);
+             node.subtitle, context.desc.style.textMuted);
     if (subtitle.IsErr()) {
         return subtitle;
     }
@@ -532,8 +530,7 @@ constexpr std::array kTools{
         auto detail =
             Text(context, font, {.x = rect.x + Scaled(context, 12.0F), .y = lineY},
                  node.detailLines[index],
-                 primaryDetail ? context.desc.style.textSecondary : context.desc.style.textMuted,
-                 primaryDetail ? kFontBody : kFontAnnotation);
+                 primaryDetail ? context.desc.style.textSecondary : context.desc.style.textMuted);
         if (detail.IsErr()) {
             return detail;
         }
@@ -584,8 +581,7 @@ constexpr std::array kTools{
                 {.x = canvas.x + Scaled(context, 12.0F), .y = canvas.y + Scaled(context, 12.0F)},
                 context.desc.model.livePreview ? "LIVE MATERIAL PREVIEW" : "PREVIEW PAUSED",
                 context.desc.model.livePreview ? context.desc.style.success
-                                               : context.desc.style.warning,
-                kFontBody);
+                                               : context.desc.style.warning);
 }
 
 [[nodiscard]] auto DrawGraph(DrawContext& context, const Rect& canvas) -> Result<void> {
@@ -645,13 +641,12 @@ constexpr std::array kTools{
     return Text(context, context.desc.fonts.annotation,
                 {.x = canvas.x + Scaled(context, 10.0F),
                  .y = canvas.y + canvas.height - Scaled(context, 21.0F)},
-                context.desc.model.graphStats, context.desc.style.textMuted, kFontAnnotation);
+                context.desc.model.graphStats, context.desc.style.textMuted);
 }
 
 [[nodiscard]] auto DrawCanvas(DrawContext& context) -> Result<void> {
     const Rect viewport = ToRect(context.desc.layout.viewport);
-    auto surface =
-        Fill(context, viewport, context.desc.style.canvas, Scaled(context, kPanelRounding));
+    auto surface = Fill(context, viewport, context.desc.style.canvas, PanelRounding(context));
     if (surface.IsErr()) {
         return surface;
     }
@@ -661,8 +656,7 @@ constexpr std::array kTools{
         return toolbarSurface;
     }
     auto name = TextVerticalCenter(context, context.desc.fonts.body, toolbar,
-                                   context.desc.model.materialName, context.desc.style.text, 10.0F,
-                                   kFontBody);
+                                   context.desc.model.materialName, context.desc.style.text, 10.0F);
     if (name.IsErr()) {
         return name;
     }
@@ -671,12 +665,11 @@ constexpr std::array kTools{
     auto mode = TextVerticalCenter(
         context, context.desc.fonts.body, viewLabel,
         context.desc.model.view == WorkspaceView::Graph ? "Graph  ·  100%" : "Preview  ·  Lit",
-        context.desc.style.textSecondary, 0.0F, kFontBody);
+        context.desc.style.textSecondary, 0.0F);
     if (mode.IsErr()) {
         return mode;
     }
-    auto compileSize =
-        Measure(context, context.desc.fonts.body, context.desc.model.compileStatus, kFontBody);
+    auto compileSize = Measure(context, context.desc.fonts.body, context.desc.model.compileStatus);
     if (compileSize.IsErr()) {
         return Result<void>::Err(std::move(compileSize).TakeError());
     }
@@ -684,7 +677,7 @@ constexpr std::array kTools{
         Text(context, context.desc.fonts.body,
              {.x = toolbar.x + toolbar.width - compileSize.Unwrap().x - Scaled(context, 10.0F),
               .y = toolbar.y + (toolbar.height - compileSize.Unwrap().y) * 0.5F},
-             context.desc.model.compileStatus, context.desc.style.success, kFontBody);
+             context.desc.model.compileStatus, context.desc.style.success);
     if (compile.IsErr()) {
         return compile;
     }
@@ -723,8 +716,7 @@ constexpr std::array kTools{
 
 [[nodiscard]] auto DrawParametersPaneContent(DrawContext& context) -> Result<void> {
     const Rect parameters = ToRect(context.desc.layout.parameters);
-    auto panel =
-        Fill(context, parameters, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto panel = Fill(context, parameters, context.desc.style.panel, PanelRounding(context));
     if (panel.IsErr()) {
         return panel;
     }
@@ -746,18 +738,18 @@ constexpr std::array kTools{
             return divider;
         }
         auto label = TextVerticalCenter(context, context.desc.fonts.body, row, parameter.label,
-                                        context.desc.style.textSecondary, 0.0F, kFontBody);
+                                        context.desc.style.textSecondary, 0.0F);
         if (label.IsErr()) {
             return label;
         }
-        auto valueSize = Measure(context, context.desc.fonts.body, parameter.value, kFontBody);
+        auto valueSize = Measure(context, context.desc.fonts.body, parameter.value);
         if (valueSize.IsErr()) {
             return Result<void>::Err(std::move(valueSize).TakeError());
         }
         auto value = Text(context, context.desc.fonts.body,
                           {.x = row.x + row.width - valueSize.Unwrap().x,
                            .y = row.y + (row.height - valueSize.Unwrap().y) * 0.5F},
-                          parameter.value, context.desc.style.text, kFontBody);
+                          parameter.value, context.desc.style.text);
         if (value.IsErr()) {
             return value;
         }
@@ -770,7 +762,7 @@ constexpr std::array kTools{
 [[nodiscard]] auto DrawNodeInspectorPaneContent(DrawContext& context) -> Result<void> {
     const Rect inspector = ToRect(context.desc.layout.inspector);
     auto inspectorPanel =
-        Fill(context, inspector, context.desc.style.panel, Scaled(context, kPanelRounding));
+        Fill(context, inspector, context.desc.style.panel, PanelRounding(context));
     if (inspectorPanel.IsErr()) {
         return inspectorPanel;
     }
@@ -793,7 +785,7 @@ constexpr std::array kTools{
     if (identitySurface.IsErr()) {
         return identitySurface;
     }
-    auto nodeIcon = Icon(context, ui_theme::EditorIconRole::EditorMaterialTool,
+    auto nodeIcon = Icon(context, ui_theme::EditorIconRole::EditorMaterialNode,
                          {identity.x + Scaled(context, 9.0F), identity.y + Scaled(context, 11.0F),
                           Scaled(context, 26.0F), Scaled(context, 26.0F)});
     if (nodeIcon.IsErr()) {
@@ -802,14 +794,14 @@ constexpr std::array kTools{
     auto nodeTitle =
         Text(context, context.desc.fonts.body,
              {.x = identity.x + Scaled(context, 44.0F), .y = identity.y + Scaled(context, 9.0F)},
-             node->title, context.desc.style.text, kFontBody);
+             node->title, context.desc.style.text);
     if (nodeTitle.IsErr()) {
         return nodeTitle;
     }
     auto nodeStatus =
         Text(context, context.desc.fonts.body,
              {.x = identity.x + Scaled(context, 44.0F), .y = identity.y + Scaled(context, 27.0F)},
-             node->status, context.desc.style.success, kFontBody);
+             node->status, context.desc.style.success);
     if (nodeStatus.IsErr()) {
         return nodeStatus;
     }

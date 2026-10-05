@@ -31,8 +31,6 @@ struct Rect {
     float height = 0.0F;
 };
 
-constexpr float kFontLabel = 12.0F;
-constexpr float kFontBody = 11.0F;
 constexpr float kCommandButtonRounding = 1.5F;
 
 [[nodiscard]] auto ToRect(const dgui::Rect& rect) noexcept -> Rect {
@@ -55,36 +53,34 @@ constexpr float kCommandButtonRounding = 1.5F;
 }
 
 [[nodiscard]] auto MeasureText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                               std::string_view text, float fontSize, float uiScale)
-    -> Result<dgui::Vec2> {
+                               std::string_view text) -> Result<dgui::Vec2> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
         return Result<dgui::Vec2>::Err(ErrorCode::InvalidData,
                                        "Editor global toolbar requires valid fonts",
                                        ErrorSubsystem::Editor);
     }
-    return canvas.MeasureText(font, fontSize * uiScale, text);
+    return canvas.MeasureText(font, text);
 }
 
 [[nodiscard]] auto DrawText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
-                            dgui::Vec2 position, std::string_view text, dgui::Color color,
-                            float fontSize, float uiScale) -> Result<void> {
+                            dgui::Vec2 position, std::string_view text, dgui::Color color)
+    -> Result<void> {
     if (!font.handle.IsValid() || !std::isfinite(font.sizePx) || font.sizePx <= 0.0F) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor global toolbar requires valid fonts",
                                  ErrorSubsystem::Editor);
     }
-    return canvas.AddText(font, fontSize * uiScale, position, color, text);
+    return canvas.AddText(font, position, color, text);
 }
 
 [[nodiscard]] auto DrawLabel(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                              const Rect& rect, std::string_view text, dgui::Color color,
-                             float fontSize, float uiScale, float leftInset = 10.0F)
-    -> Result<void> {
-    return MeasureText(canvas, font, text, fontSize, uiScale).AndThen([&](auto textSize) {
+                             float uiScale, float leftInset = 10.0F) -> Result<void> {
+    return MeasureText(canvas, font, text).AndThen([&](auto textSize) {
         return DrawText(
             canvas, font,
             {.x = rect.x + leftInset * uiScale, .y = rect.y + (rect.height - textSize.y) * 0.5F},
-            text, color, fontSize, uiScale);
+            text, color);
     });
 }
 
@@ -289,7 +285,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
             active ? desc.style.accent : (hovered ? desc.style.text : desc.style.secondary);
         const float iconSize = scaled(21.0F);
         const float iconGap = scaled(6.0F);
-        auto textSize = MeasureText(canvas, desc.fonts.label, tab.label, kFontLabel, scale);
+        auto textSize = MeasureText(canvas, desc.fonts.label, tab.label);
         if (textSize.IsErr()) {
             return Result<GlobalToolbarResult>::Err(std::move(textSize).TakeError());
         }
@@ -307,7 +303,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
             canvas, desc.fonts.label,
             {.x = contentX + iconSize + iconGap,
              .y = tabRect.y + (tabRect.height - textSize.Unwrap().y) * 0.5F + pressedOffset},
-            tab.label, tabText, kFontLabel, scale);
+            tab.label, tabText);
         if (label.IsErr()) {
             return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -382,11 +378,11 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         DUCT_TRY(dgui::OpenPopup(context, "editor-global-toolbar-debug-popup"));
     }
     const auto configurationIndex = static_cast<std::size_t>(model.buildConfiguration);
-    auto debugLabel = DrawLabel(canvas, desc.fonts.label,
-                                {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset,
-                                 scaled(78.0F), debugTarget.height},
-                                kDebugConfigurations[configurationIndex], desc.style.text,
-                                kFontLabel, scale, 0.0F);
+    auto debugLabel =
+        DrawLabel(canvas, desc.fonts.label,
+                  {debugTarget.x + scaled(8.0F), debugTarget.y + debugPressedOffset, scaled(78.0F),
+                   debugTarget.height},
+                  kDebugConfigurations[configurationIndex], desc.style.text, scale, 0.0F);
     if (debugLabel.IsErr()) {
         return Result<GlobalToolbarResult>::Err(std::move(debugLabel).TakeError());
     }
@@ -467,7 +463,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
             auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kDebugConfigurations[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontBody, scale, 12.0F);
+                                   scale, 12.0F);
             if (label.IsErr()) {
                 return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
             }
@@ -485,7 +481,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         }
         auto label = DrawLabel(canvas, desc.fonts.body,
                                {statusX + scaled(11.0F), toolbar.y, scaled(84.0F), toolbar.height},
-                               "RUNNING", desc.style.success, kFontBody, scale, 0.0F);
+                               "RUNNING", desc.style.success, scale, 0.0F);
         if (label.IsErr()) {
             return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
         }
@@ -599,7 +595,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
             auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kScaleLabels[index],
                                    selected ? desc.style.accent
                                             : (hovered ? desc.style.text : desc.style.secondary),
-                                   kFontBody, scale, 12.0F);
+                                   scale, 12.0F);
             if (label.IsErr()) {
                 return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
             }

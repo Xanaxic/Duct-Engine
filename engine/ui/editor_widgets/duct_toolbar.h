@@ -8,6 +8,7 @@
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace duct::editor_widgets {
@@ -45,12 +46,19 @@ struct ToolbarDesc {
 
 struct ToolbarResult {};
 
+struct ToolbarIconDetail {
+    ui_theme::EditorIconRole role = ui_theme::EditorIconRole::DuctLogo;
+    dgui::Color tint = 0xFFFFFFFFU;
+};
+
 struct ToolbarItemDesc {
     dgui::Id id{};
     dgui::Rect rect{};
     ToolbarItemKind kind = ToolbarItemKind::GlobalFileCommand;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     ToolbarItemIconTone iconTone = ToolbarItemIconTone::Default;
+    // Same canvas and geometry as the main glyph; used for approved two-tone toggle icons.
+    std::optional<ToolbarIconDetail> iconDetail;
     std::string_view label{};
     bool selected = false;
     bool disabled = false;

@@ -240,7 +240,7 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
         std::pair{asset_browser::PreviewKind::Mesh, duct::ui_theme::EditorIconRole::EditorMesh},
         std::pair{asset_browser::PreviewKind::Prefab, duct::ui_theme::EditorIconRole::EditorObject},
         std::pair{asset_browser::PreviewKind::Material,
-                  duct::ui_theme::EditorIconRole::EditorMaterialTool},
+                  duct::ui_theme::EditorIconRole::EditorMaterial},
         std::pair{asset_browser::PreviewKind::Texture,
                   duct::ui_theme::EditorIconRole::EditorTexture},
         std::pair{asset_browser::PreviewKind::Scene, duct::ui_theme::EditorIconRole::EditorScene},
@@ -1467,7 +1467,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
             .label = "DefaultMaterial",
             .type = "Material",
             .extension = ".ductmat",
-            .icon = duct::ui_theme::EditorIconRole::EditorMaterialTool,
+            .icon = duct::ui_theme::EditorIconRole::EditorMaterial,
             .preview = asset_browser::PreviewKind::Material,
         },
         asset_browser::AssetModel{

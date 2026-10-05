@@ -52,21 +52,6 @@ namespace {
     return detail::ResolveNativeFont(binding.handle, owner);
 }
 
-[[nodiscard]] auto ValidateExpectedFontDrawSize(const ui_theme::FontBinding& binding,
-                                                float expectedDrawSizePx, std::string_view owner)
-    -> Result<void> {
-    constexpr float kSizeEpsilon = 0.01F;
-    if (!std::isfinite(expectedDrawSizePx) || expectedDrawSizePx <= 0.0F ||
-        !std::isfinite(binding.sizePx) || binding.sizePx <= 0.0F ||
-        std::abs(expectedDrawSizePx - binding.sizePx) > kSizeEpsilon) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            std::string(owner) + ": expected draw size must match the font binding logical size",
-            duct::ErrorSubsystem::Editor);
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto Utf8CodePointBoundaries(std::string_view text)
     -> Result<std::vector<std::size_t>> {
     std::vector<std::size_t> boundaries;
@@ -398,16 +383,6 @@ auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view tex
     return ResolveFont(font, "DGUI canvas text measurement").Map([&](auto nativeFont) {
         return MeasureNativeText(*nativeFont, font.sizePx, text);
     });
-}
-
-auto Canvas::MeasureText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
-                         std::string_view text) const -> Result<Vec2> {
-    auto expected =
-        ValidateExpectedFontDrawSize(font, expectedDrawSizePx, "DGUI canvas text measurement");
-    if (expected.IsErr()) {
-        return Result<Vec2>::Err(std::move(expected).TakeError());
-    }
-    return MeasureText(font, text);
 }
 
 auto Canvas::ElideText(const ui_theme::FontBinding& font, std::string_view text, float maximumWidth,
@@ -761,15 +736,6 @@ auto Canvas::AddText(const ui_theme::FontBinding& font, Vec2 position, Color col
     BoundDrawList(*this)->AddText(resolved.Unwrap(), font.sizePx, ToImVec2(position), color,
                                   text.data(), text.data() + text.size());
     return Result<void>::Ok();
-}
-
-auto Canvas::AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx, Vec2 position,
-                     Color color, std::string_view text) -> Result<void> {
-    auto expected = ValidateExpectedFontDrawSize(font, expectedDrawSizePx, "DGUI canvas text");
-    if (expected.IsErr()) {
-        return expected;
-    }
-    return AddText(font, position, color, text);
 }
 
 auto Canvas::AddTextClipped(const ui_theme::FontBinding& font, Vec2 position, Color color,

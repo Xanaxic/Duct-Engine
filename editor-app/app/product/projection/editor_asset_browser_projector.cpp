@@ -97,7 +97,7 @@ struct ClassifiedAsset {
     }
     if (extension == duct::resource::kMaterialFileExtension) {
         return {.type = "Material",
-                .icon = ui_theme::EditorIconRole::EditorMaterialTool,
+                .icon = ui_theme::EditorIconRole::EditorMaterial,
                 .preview = asset_browser::PreviewKind::Material};
     }
     if (extension == duct::resource::kTextureFileExtension ||

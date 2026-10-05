@@ -27,6 +27,7 @@ TEST(EditorScenePaneProviders, RegistersBuiltInPanesInStableProductOrder) {
         EXPECT_NE(descriptors[index].provider, nullptr);
     }
     EXPECT_EQ(descriptors[0].category, PaneCategory::Panel);
+    EXPECT_EQ(descriptors[0].icon, duct::ui_theme::EditorIconRole::EditorHierarchy);
     EXPECT_EQ(descriptors[1].category, PaneCategory::Panel);
     EXPECT_EQ(descriptors[2].category, PaneCategory::Utility);
     EXPECT_EQ(descriptors[3].category, PaneCategory::Utility);

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_work_tray_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -151,22 +152,22 @@ constexpr std::array kSeverityControls{
                                   Scaled(context, thickness));
 }
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view value, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view value, dgui::Color color)
     -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, value);
+    return context.canvas.AddText(font, position, color, value);
 }
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view value, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), value);
+                           std::string_view value) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, value);
 }
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view value, dgui::Color color,
-                                      float leftInset, float size = 11.0F) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, font, value, size));
+                                      float leftInset) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, font, value));
     return Text(
         context, font,
         {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
-        value, color, size);
+        value, color);
 }
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect)
     -> Result<dgui::HitTargetResult> {
@@ -404,9 +405,11 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     DUCT_TRY(Fill(context, body, desc.style.canvas));
     DUCT_TRY(Fill(context, status, desc.style.panel));
 
-    float x = toolbar.x + Scaled(context, 7.0F);
-    const Rect channel{x, toolbar.y + Scaled(context, 6.0F), Scaled(context, 118.0F),
-                       Scaled(context, 26.0F)};
+    const float controlsY = toolbar.y + Scaled(context, 6.0F);
+    auto controls = dgui::Row(
+        {.min = {.x = toolbar.x + Scaled(context, 7.0F), .y = controlsY},
+         .max = {.x = toolbar.x + toolbar.width, .y = controlsY + Scaled(context, 26.0F)}});
+    const Rect channel = ToRect(controls.Take(Scaled(context, 118.0F)));
     std::vector<editor_widgets::SelectOptionDesc> channelOptions;
     channelOptions.reserve(desc.model.channels.size());
     for (const auto& option : desc.model.channels) {
@@ -424,12 +427,11 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
         context.result.intents.emplace_back(SetOutputLogChannelIntent{
             .stableId = std::string(channelSelection.committedOption->value)});
     }
-    x += channel.width + Scaled(context, 7.0F);
+    controls.Skip(Scaled(context, 7.0F));
 
     for (std::size_t index = 0; index < kSeverityControls.size(); ++index) {
         const auto& control = kSeverityControls[index];
-        const Rect button{x, toolbar.y + Scaled(context, 6.0F), Scaled(context, control.width),
-                          Scaled(context, 26.0F)};
+        const Rect button = ToRect(controls.Take(Scaled(context, control.width)));
         const bool selected = desc.model.severity == control.severity;
         const std::string label =
             detail::OutputLogSeverityControlLabel(control.severity, desc.model.counts);
@@ -442,30 +444,28 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                 .severity =
                     selected ? std::nullopt : std::optional<OutputLogSeverity>{control.severity}});
         }
-        x += button.width + Scaled(context, 2.0F);
+        controls.Skip(Scaled(context, 2.0F));
     }
+    const float actionGap = Scaled(context, 3.0F);
     DUCT_TRY_ASSIGN(bool pause, DrawAction(context, "editor.output_log.pause",
-                                           {x, toolbar.y + Scaled(context, 6.0F),
-                                            Scaled(context, 51.0F), Scaled(context, 26.0F)},
-                                           "Pause", desc.model.paused, kUtilityAction));
+                                           ToRect(controls.Take(Scaled(context, 51.0F))), "Pause",
+                                           desc.model.paused, kUtilityAction));
     if (pause) {
         context.result.intents.emplace_back(SetOutputLogPausedIntent{.paused = !desc.model.paused});
     }
-    x += Scaled(context, 54.0F);
+    controls.Skip(actionGap);
     DUCT_TRY_ASSIGN(bool autoScroll,
                     DrawAction(context, "editor.output_log.auto_scroll",
-                               {x, toolbar.y + Scaled(context, 6.0F), Scaled(context, 83.0F),
-                                Scaled(context, 26.0F)},
-                               "Auto-scroll", desc.model.autoScroll, kUtilityAction));
+                               ToRect(controls.Take(Scaled(context, 83.0F))), "Auto-scroll",
+                               desc.model.autoScroll, kUtilityAction));
     if (autoScroll) {
         context.result.intents.emplace_back(
             SetOutputLogAutoScrollIntent{.autoScroll = !desc.model.autoScroll});
     }
-    x += Scaled(context, 86.0F);
+    controls.Skip(actionGap);
     DUCT_TRY_ASSIGN(bool clear, DrawAction(context, "editor.output_log.clear",
-                                           {x, toolbar.y + Scaled(context, 6.0F),
-                                            Scaled(context, 47.0F), Scaled(context, 26.0F)},
-                                           "Clear", false, kUtilityAction));
+                                           ToRect(controls.Take(Scaled(context, 47.0F))), "Clear",
+                                           false, kUtilityAction));
     if (clear) {
         context.result.intents.emplace_back(ClearOutputLogIntent{});
     }
@@ -479,13 +479,13 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     constexpr float kChannelX = 184.0F;
     constexpr float kMessageX = 292.0F;
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.annotation, columns, "TIME",
-                                desc.style.textMuted, kTimeX, 10.0F));
+                                desc.style.textMuted, kTimeX));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.annotation, columns, "SEVERITY",
-                                desc.style.textMuted, kSeverityX, 10.0F));
+                                desc.style.textMuted, kSeverityX));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.annotation, columns, "CHANNEL",
-                                desc.style.textMuted, kChannelX, 10.0F));
+                                desc.style.textMuted, kChannelX));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.annotation, columns, "MESSAGE",
-                                desc.style.textMuted, kMessageX, 10.0F));
+                                desc.style.textMuted, kMessageX));
 
     std::optional<std::size_t> expandedIndex;
     float contentHeight = 0.0F;
@@ -619,7 +619,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
             Text(context, desc.fonts.body,
                  {.x = body.x + Scaled(context, 14.0F), .y = body.y + Scaled(context, 14.0F)},
                  desc.model.cleared ? "Output Log cleared" : "No logs match the current filters",
-                 desc.style.textMuted, 11.0F));
+                 desc.style.textMuted));
     }
     DUCT_TRY(clip.End());
     if (overflow) {
@@ -651,7 +651,7 @@ auto DrawOutputLog(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                 10.0F));
     const std::string autoScrollLabel =
         std::string("Auto-scroll: ") + (desc.model.autoScroll ? "On" : "Off");
-    DUCT_TRY_ASSIGN(auto autoScrollSize, Measure(context, desc.fonts.body, autoScrollLabel, 11.0F));
+    DUCT_TRY_ASSIGN(auto autoScrollSize, Measure(context, desc.fonts.body, autoScrollLabel));
     DUCT_TRY(TextVerticalCenter(context, desc.fonts.body, status, autoScrollLabel,
                                 desc.style.textSecondary,
                                 (status.width - autoScrollSize.x) / scale - 12.0F));

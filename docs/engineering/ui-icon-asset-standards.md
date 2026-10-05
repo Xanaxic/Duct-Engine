@@ -122,6 +122,12 @@ Duct 的 icon 最终是**光栅 atlas**（PNG，见 §11 管线），不是运�
 - `brand` 资产允许 hardcode 真实品牌色（例如 Duct 橙 `#DD5E21`、深色底 `#050505`），因为
   brand 不参与 theme tint。
 
+编辑器图标的已批准类型色与双色细节见
+[控件目录：编辑器图标](../reference/editor-ui/control-catalog.md#编辑器图标)。类型色只用于数据
+身份，不能按 role 全局改色。双色图标将主体与细节分别登记为中性白 SVG 蒙版；现有
+`ToolbarItemDesc::iconDetail` 仅用于 Context toggle，共用主图标的几何与禁用态 alpha，
+仍经 `Canvas::AddIcon` 绘制，不新增 runtime SVG 或独立纹理加载路径。
+
 Theme 颜色变量参考（由 `imgui_theme` 负责，不在 SVG 里硬编码）：
 
 ```text

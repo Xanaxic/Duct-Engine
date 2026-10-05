@@ -130,10 +130,6 @@ class Canvas final {
 
     [[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
         -> Result<Vec2>;
-    // Compatibility assertion for bespoke surfaces that still carry an authored expected size.
-    // The expected size must match font.sizePx; DGUI never rescales a baked font binding.
-    [[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
-                                   std::string_view text) const -> Result<Vec2>;
     [[nodiscard]] auto ElideText(const ui_theme::FontBinding& font, std::string_view text,
                                  float maximumWidth, TextElideMode mode) const
         -> Result<TextElideResult>;
@@ -177,8 +173,6 @@ class Canvas final {
         -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, Vec2 position, Color color,
                                std::string_view text) -> Result<void>;
-    [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, float expectedDrawSizePx,
-                               Vec2 position, Color color, std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddTextClipped(const ui_theme::FontBinding& font, Vec2 position, Color color,
                                       std::string_view text, Vec2 clipMin, Vec2 clipMax)
         -> Result<void>;

@@ -61,8 +61,6 @@ struct DrawContext {
 };
 
 constexpr float kToolbarHeight = 29.0F;
-constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
 constexpr float kScrollbarWidth = 11.0F;
 constexpr std::string_view kFilterMenuPopupId = "editor.asset_browser.filter.popup";
 constexpr std::string_view kAddMenuPopupId = "editor.asset_browser.add.popup";
@@ -205,31 +203,31 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), text);
+                           std::string_view text) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view text, dgui::Color color)
     -> Result<void> {
     if (text.empty()) {
         return Result<void>::Ok();
     }
-    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
+    return context.canvas.AddText(font, position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size) -> Result<void> {
+                                      float leftInset) -> Result<void> {
     if (text.empty()) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, font, text, size));
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, font, text));
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
     DUCT_TRY(Text(
         context, font,
         {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
-        text, color, size));
+        text, color));
     return clip.End();
 }
 
@@ -565,7 +563,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
             const auto folder = *iterator;
             const auto label = context.desc.model.folders[folder].label;
             DUCT_TRY_ASSIGN(auto labelSize,
-                            Measure(context, context.desc.fonts.body, label, kFontBody));
+                            Measure(context, context.desc.fonts.body, label));
             const Rect segment{x, y, labelSize.x + Scaled(context, 8.0F), buttonHeight};
             const std::string id = "editor.asset_browser.breadcrumb." +
                                    std::string(context.desc.model.folders[folder].stableId);
@@ -577,7 +575,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
             DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, segment, label,
                                         folder == currentFolder ? context.desc.style.text
                                                                 : context.desc.style.textSecondary,
-                                        4.0F, kFontBody));
+                                        4.0F));
             x += segment.width;
             if (iterator + 1 != breadcrumb.rend()) {
                 DUCT_TRY(Icon(
@@ -698,7 +696,7 @@ struct SourceTreeRow {
     }
     DUCT_TRY(Text(context, context.desc.fonts.annotation,
                   {.x = tree.x + Scaled(context, 9.0F), .y = tree.y + Scaled(context, 8.0F)},
-                  "SOURCES", context.desc.style.textMuted, kFontAnnotation));
+                  "SOURCES", context.desc.style.textMuted));
     DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorChevronLeft,
                   {tree.x + tree.width - Scaled(context, 19.0F), tree.y + Scaled(context, 7.0F),
                    Scaled(context, 11.0F), Scaled(context, 11.0F)},
@@ -812,7 +810,7 @@ struct SourceTreeRow {
                 DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, row, asset.label,
                                             selected ? context.desc.style.text
                                                      : context.desc.style.textSecondary,
-                                            labelInset, kFontBody));
+                                            labelInset));
             }
             continue;
         }
@@ -884,7 +882,7 @@ struct SourceTreeRow {
             DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, row, folder.label,
                                         selected ? context.desc.style.text
                                                  : context.desc.style.textSecondary,
-                                        labelInset, kFontBody));
+                                        labelInset));
         }
     }
     DUCT_TRY(clip.End());
@@ -1004,7 +1002,7 @@ struct SourceTreeRow {
                                    " · " + std::to_string(folderCount) + " folders · " +
                                    std::to_string(assetCount) + " assets";
     DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, titleRow, countLabel,
-                                context.desc.style.textSecondary, countLabelOffset, kFontBody));
+                                context.desc.style.textSecondary, countLabelOffset));
     if (list) {
         const Rect columns{titleRow.x, titleRow.y + titleRow.height, titleRow.width,
                            Scaled(context, 25.0F)};
@@ -1012,23 +1010,23 @@ struct SourceTreeRow {
                                 dgui::WithAlpha(context.desc.style.divider, 96)));
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
                                     {columns.x, columns.y, columns.width * 0.32F, columns.height},
-                                    "Name", context.desc.style.textMuted, 9.0F, kFontAnnotation));
+                                    "Name", context.desc.style.textMuted, 9.0F));
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.annotation,
             {columns.x + columns.width * 0.32F, columns.y, columns.width * 0.16F, columns.height},
-            "Type", context.desc.style.textMuted, 0.0F, kFontAnnotation));
+            "Type", context.desc.style.textMuted, 0.0F));
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.annotation,
             {columns.x + columns.width * 0.48F, columns.y, columns.width * 0.10F, columns.height},
-            "Size", context.desc.style.textMuted, 0.0F, kFontAnnotation));
+            "Size", context.desc.style.textMuted, 0.0F));
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.annotation,
             {columns.x + columns.width * 0.58F, columns.y, columns.width * 0.20F, columns.height},
-            "Modified", context.desc.style.textMuted, 0.0F, kFontAnnotation));
+            "Modified", context.desc.style.textMuted, 0.0F));
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.annotation,
             {columns.x + columns.width * 0.78F, columns.y, columns.width * 0.22F, columns.height},
-            "Status", context.desc.style.textMuted, 0.0F, kFontAnnotation));
+            "Status", context.desc.style.textMuted, 0.0F));
     }
     return Result<float>::Ok(headerHeight);
 }
@@ -1040,7 +1038,7 @@ struct SourceTreeRow {
     // native field; other presentations keep showing its draft without submitting it again.
     if (!ownsEditor || context.renameFieldDrawn) {
         return TextVerticalCenter(context, font, rect, context.desc.model.editingItemName,
-                                  context.desc.style.text, 0.0F, kFontBody);
+                                  context.desc.style.text, 0.0F);
     }
     context.renameFieldDrawn = true;
     std::string draft{context.desc.model.editingItemName};
@@ -1468,13 +1466,12 @@ struct ContentItem {
                                                      rect.width - Scaled(context, 10.0F),
                                                      dgui::TextElideMode::Middle));
             DUCT_TRY_ASSIGN(auto measured,
-                            Measure(context, context.desc.fonts.body, label.text, kFontBody));
+                            Measure(context, context.desc.fonts.body, label.text));
             DUCT_TRY(Text(context, context.desc.fonts.body,
                           {rect.x + (rect.width - measured.x) * 0.5F,
                            rect.y + previewHeight + Scaled(context, 7.0F)},
                           label.text,
-                          selected ? context.desc.style.text : context.desc.style.textSecondary,
-                          kFontBody));
+                          selected ? context.desc.style.text : context.desc.style.textSecondary));
         }
     } else {
         DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
@@ -1495,12 +1492,12 @@ struct ContentItem {
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body, {rect.x, rect.y, rect.width * 0.32F, rect.height},
                 folder.label, selected ? context.desc.style.text : context.desc.style.textSecondary,
-                31.0F, kFontBody));
+                31.0F));
         }
         DUCT_TRY(TextVerticalCenter(
             context, context.desc.fonts.body,
             {rect.x + rect.width * 0.32F, rect.y, rect.width * 0.16F, rect.height}, "Folder",
-            context.desc.style.textSecondary, 0.0F, kFontBody));
+            context.desc.style.textSecondary, 0.0F));
     }
     DUCT_TRY(clip.End());
     return Result<void>::Ok();
@@ -1531,7 +1528,7 @@ struct ContentItem {
     DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(desc.fonts.body, message, maximumTextWidth,
                                                          showingPath ? dgui::TextElideMode::Middle
                                                                      : dgui::TextElideMode::End));
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, label.text, kFontBody));
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, label.text));
     const Rect rect{content.x + margin, content.y + content.height - margin - height,
                     measured.x + padding * 2.0F, height};
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
@@ -1539,7 +1536,7 @@ struct ContentItem {
     DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.popup, 176), Scaled(context, 6.0F)));
     DUCT_TRY(Text(context, desc.fonts.body,
                   {.x = rect.x + padding, .y = rect.y + (height - measured.y) * 0.5F}, label.text,
-                  desc.style.textSecondary, kFontBody));
+                  desc.style.textSecondary));
     return clip.End();
 }
 
@@ -1618,7 +1615,7 @@ struct ContentItem {
                        ? std::string_view{"This folder is empty."}
                        : std::string_view{"No matching items."});
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, itemViewport, emptyMessage,
-                                    context.desc.style.textMuted, 12.0F, kFontBody));
+                                    context.desc.style.textMuted, 12.0F));
     }
 
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope(
@@ -1710,8 +1707,7 @@ struct ContentItem {
                               {.x = card.x + Scaled(context, 5.0F),
                                .y = card.y + previewHeight + Scaled(context, 7.0F)},
                               asset.label,
-                              selected ? context.desc.style.text : context.desc.style.textSecondary,
-                              kFontBody));
+                              selected ? context.desc.style.text : context.desc.style.textSecondary));
             }
             std::string caption = LocationCaption(asset.folderRelativePath);
             if (!caption.empty()) {
@@ -1723,7 +1719,7 @@ struct ContentItem {
             DUCT_TRY(Text(context, context.desc.fonts.annotation,
                           {.x = card.x + Scaled(context, 5.0F),
                            .y = card.y + previewHeight + Scaled(context, 22.0F)},
-                          caption, context.desc.style.textMuted, kFontAnnotation));
+                          caption, context.desc.style.textMuted));
             DUCT_TRY(cardClip.End());
             if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 DUCT_TRY(Fill(context, expand, context.desc.style.raised, Scaled(context, 3.0F)));
@@ -1771,13 +1767,11 @@ struct ContentItem {
                 const Rect label{row.x, row.y, row.width - Scaled(context, 58.0F), row.height};
                 DUCT_TRY(TextVerticalCenter(
                     context, context.desc.fonts.annotation, label, child.label,
-                    selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F,
-                    kFontAnnotation));
+                    selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F));
                 DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
                                             {row.x + row.width - Scaled(context, 56.0F), row.y,
                                              Scaled(context, 56.0F), row.height},
-                                            child.type, context.desc.style.textMuted, 0.0F,
-                                            kFontAnnotation));
+                                            child.type, context.desc.style.textMuted, 0.0F));
             }
         }
     } else {
@@ -1834,26 +1828,26 @@ struct ContentItem {
                     context, context.desc.fonts.body, {row.x, row.y, row.width * 0.32F, row.height},
                     asset.label,
                     selected ? context.desc.style.text : context.desc.style.textSecondary,
-                    15.0F + iconX, kFontBody));
+                    15.0F + iconX));
             }
             std::string typeCaption =
                 location.empty() ? std::string(asset.type) : location + std::string(asset.type);
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
                 {row.x + row.width * 0.32F, row.y, row.width * 0.16F, row.height}, typeCaption,
-                context.desc.style.textSecondary, 0.0F, kFontBody));
+                context.desc.style.textSecondary, 0.0F));
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
                 {row.x + row.width * 0.48F, row.y, row.width * 0.10F, row.height}, asset.size,
-                context.desc.style.textMuted, 0.0F, kFontBody));
+                context.desc.style.textMuted, 0.0F));
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
                 {row.x + row.width * 0.58F, row.y, row.width * 0.20F, row.height}, asset.modified,
-                context.desc.style.textMuted, 0.0F, kFontBody));
+                context.desc.style.textMuted, 0.0F));
             DUCT_TRY(TextVerticalCenter(
                 context, context.desc.fonts.body,
                 {row.x + row.width * 0.78F, row.y, row.width * 0.22F, row.height}, asset.status,
-                context.desc.style.textSecondary, 0.0F, kFontBody));
+                context.desc.style.textSecondary, 0.0F));
             DUCT_TRY(HorizontalLine(context, row.x, row.x + row.width,
                                     row.y + row.height - context.scale.Value(),
                                     dgui::WithAlpha(context.desc.style.divider, 80)));
@@ -1942,7 +1936,7 @@ struct ContentItem {
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, item, kLabels[index],
                                     selected ? context.desc.style.text
                                              : context.desc.style.textSecondary,
-                                    7.0F, kFontBody));
+                                    7.0F));
         if (interaction.pressed) {
             context.result.intents.emplace_back(
                 SetFilterIntent{.filter = static_cast<Filter>(index)});

@@ -53,12 +53,10 @@ struct PropertyInteraction {
     bool pressed = false;
 };
 
-constexpr float kPanelRounding = 4.0F;
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kIdentityHeight = 57.0F;
 constexpr float kSectionHeaderHeight = 27.0F;
 constexpr float kLabelColumnWidth = 112.0F;
-constexpr float kFontBody = 11.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
@@ -86,6 +84,10 @@ constexpr float kScrollbarGutterWidth = 11.0F;
 
 [[nodiscard]] auto Scaled(const DrawContext& context, float value) noexcept -> float {
     return value * context.scale.Value();
+}
+
+[[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
+    return context.dguiContext.Style().metrics.radiusSm;
 }
 
 [[nodiscard]] auto Contains(const Rect& rect, dgui::Vec2 point) noexcept -> bool {
@@ -210,35 +212,35 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view value, dgui::Color color,
-                        float logicalSize) -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, logicalSize), position, color, value);
+                        dgui::Vec2 position, std::string_view value, dgui::Color color)
+    -> Result<void> {
+    return context.canvas.AddText(font, position, color, value);
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view value, float logicalSize) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, logicalSize), value);
+                           std::string_view value) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, value);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view value, dgui::Color color,
-                                      float logicalLeftInset, float logicalSize) -> Result<void> {
-    return Measure(context, font, value, logicalSize).AndThen([&](auto measured) {
+                                      float logicalLeftInset) -> Result<void> {
+    return Measure(context, font, value).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, logicalLeftInset),
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    value, color, logicalSize);
+                    value, color);
     });
 }
 
 [[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
-                                const Rect& rect, std::string_view value, dgui::Color color,
-                                float logicalSize) -> Result<void> {
-    return Measure(context, font, value, logicalSize).AndThen([&](auto measured) {
+                                const Rect& rect, std::string_view value, dgui::Color color)
+    -> Result<void> {
+    return Measure(context, font, value).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + (rect.width - measured.x) * 0.5F,
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    value, color, logicalSize);
+                    value, color);
     });
 }
 
@@ -257,7 +259,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         return surface;
     }
     return TextVerticalCenter(context, context.desc.fonts.body, rect, value,
-                              context.desc.style.text, 7.0F, kFontBody);
+                              context.desc.style.text, 7.0F);
 }
 
 [[nodiscard]] auto DrawDropdownField(DrawContext& context, const Rect& rect, std::string_view value)
@@ -285,7 +287,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         return surface;
     }
     return TextCentered(context, context.desc.fonts.body, rect, glyph,
-                        context.desc.style.textSecondary, kFontBody);
+                        context.desc.style.textSecondary);
 }
 
 [[nodiscard]] auto DrawTransformLock(DrawContext& context, float x, float y) -> Result<void> {
@@ -379,7 +381,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                                      .y = y,
                                      .width = Scaled(context, kLabelColumnWidth),
                                      .height = Scaled(context, 27.0F)},
-                                    row.label, context.desc.style.textMuted, 12.0F, kFontBody);
+                                    row.label, context.desc.style.textMuted, 12.0F);
     if (label.IsErr()) {
         return label;
     }
@@ -406,7 +408,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
             return axis;
         }
         auto value = TextVerticalCenter(context, context.desc.fonts.body, field, row.values[index],
-                                        context.desc.style.text, 10.0F, kFontBody);
+                                        context.desc.style.text, 10.0F);
         if (value.IsErr()) {
             return value;
         }
@@ -420,7 +422,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
     auto label = TextVerticalCenter(
         context, context.desc.fonts.body,
         {.x = section.x, .y = y, .width = Scaled(context, kLabelColumnWidth), .height = bodyHeight},
-        row.label, context.desc.style.textMuted, 12.0F, kFontBody);
+        row.label, context.desc.style.textMuted, 12.0F);
     if (label.IsErr()) {
         return label;
     }
@@ -468,7 +470,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                                .y = y,
                                .width = Scaled(context, kLabelColumnWidth),
                                .height = Scaled(context, 23.0F)},
-                              label, context.desc.style.textMuted, 12.0F, kFontBody);
+                              label, context.desc.style.textMuted, 12.0F);
 }
 
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
@@ -502,8 +504,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         }
         auto text = TextCentered(context, context.desc.fonts.body, segment, row.options[index],
                                  index == row.selectedIndex ? context.desc.style.text
-                                                            : context.desc.style.textSecondary,
-                                 kFontBody);
+                                                            : context.desc.style.textSecondary);
         if (text.IsErr()) {
             return text;
         }
@@ -643,9 +644,8 @@ template <typename Row>
         if (axisStripe.IsErr()) {
             return axisStripe;
         }
-        auto value =
-            TextVerticalCenter(context, context.desc.fonts.body, field, FormatFloat(values[axis]),
-                               context.desc.style.text, 10.0F, kFontBody);
+        auto value = TextVerticalCenter(context, context.desc.fonts.body, field,
+                                        FormatFloat(values[axis]), context.desc.style.text, 10.0F);
         if (value.IsErr() || row.access != PropertyAccess::Editable) {
             if (value.IsErr()) {
                 return value;
@@ -738,7 +738,7 @@ template <typename Row>
                                .y = y + Scaled(context, 1.0F),
                                .width = contentWidth,
                                .height = Scaled(context, 22.0F)},
-                              row.typeLabel, context.desc.style.textMuted, 7.0F, kFontBody);
+                              row.typeLabel, context.desc.style.textMuted, 7.0F);
 }
 
 [[nodiscard]] auto DrawTagsRow(DrawContext& context, const Rect& section, float y,
@@ -760,7 +760,7 @@ template <typename Row>
             return surface;
         }
         auto text = TextCentered(context, context.desc.fonts.body, chip, tag.label,
-                                 context.desc.style.textSecondary, kFontBody);
+                                 context.desc.style.textSecondary);
         if (text.IsErr()) {
             return text;
         }
@@ -774,7 +774,7 @@ template <typename Row>
         return surface;
     }
     return TextCentered(context, context.desc.fonts.body, add, "+",
-                        context.desc.style.textSecondary, kFontBody);
+                        context.desc.style.textSecondary);
 }
 
 [[nodiscard]] auto RowAdvance(const RowModel& row) noexcept -> float {
@@ -857,8 +857,7 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawPanelChrome(DrawContext& context, const Rect& panel) -> Result<void> {
-    auto background =
-        Fill(context, panel, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto background = Fill(context, panel, context.desc.style.panel, PanelRounding(context));
     if (background.IsErr()) {
         return background;
     }
@@ -893,13 +892,13 @@ template <typename Row>
     }
     auto name = Text(context, context.desc.fonts.body,
                      {.x = panel.x + Scaled(context, 38.0F), .y = y + Scaled(context, 10.0F)},
-                     identity.name, context.desc.style.text, kFontBody);
+                     identity.name, context.desc.style.text);
     if (name.IsErr()) {
         return name;
     }
     auto type = Text(context, context.desc.fonts.body,
                      {.x = panel.x + Scaled(context, 38.0F), .y = y + Scaled(context, 31.0F)},
-                     identity.typeLabel, context.desc.style.textMuted, kFontBody);
+                     identity.typeLabel, context.desc.style.textMuted);
     if (type.IsErr()) {
         return type;
     }
@@ -1131,7 +1130,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
              .y = y,
              .width = panel.width,
              .height = std::max(Scaled(context, 42.0F), panel.height - (y - panel.y))},
-            desc.model.emptyMessage, desc.style.textMuted, 16.0F, kFontBody);
+            desc.model.emptyMessage, desc.style.textMuted, 16.0F);
         if (empty.IsErr()) {
             return Result<DrawResult>::Err(std::move(empty).TakeError());
         }

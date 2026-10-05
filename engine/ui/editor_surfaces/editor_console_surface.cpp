@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_work_tray_layout.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
@@ -89,22 +90,22 @@ constexpr float kEntryHeight = 46.0F;
                                   Scaled(context, thickness));
 }
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view value, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view value, dgui::Color color)
     -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, value);
+    return context.canvas.AddText(font, position, color, value);
 }
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view value, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), value);
+                           std::string_view value) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, value);
 }
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const Rect& rect,
-                                      std::string_view value, dgui::Color color, float leftInset,
-                                      float size = 11.0F) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, value, size));
+                                      std::string_view value, dgui::Color color, float leftInset)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, value));
     return Text(
         context, context.desc.fonts.body,
         {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
-        value, color, size);
+        value, color);
 }
 [[nodiscard]] auto DrawInset(DrawContext& context, const Rect& rect) -> Result<void> {
     DUCT_TRY(Fill(context, rect, context.desc.style.inset, Scaled(context, 2.0F)));
@@ -277,9 +278,11 @@ auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext, const C
         return Result<ConsoleResult>::Err(std::move(toolbarChrome).TakeError());
     }
 
-    float x = toolbar.x + Scaled(context, 7.0F);
-    const Rect contextButton{x, toolbar.y + Scaled(context, 5.0F), Scaled(context, 126.0F),
-                             Scaled(context, 26.0F)};
+    const float controlsY = toolbar.y + Scaled(context, 5.0F);
+    auto controls = dgui::Row(
+        {.min = {.x = toolbar.x + Scaled(context, 7.0F), .y = controlsY},
+         .max = {.x = toolbar.x + toolbar.width, .y = controlsY + Scaled(context, 26.0F)}});
+    const Rect contextButton = ToRect(controls.Take(Scaled(context, 126.0F)));
     std::vector<editor_widgets::SelectOptionDesc> contextOptions;
     contextOptions.reserve(desc.model.contexts.size());
     for (const auto& option : desc.model.contexts) {
@@ -297,35 +300,32 @@ auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext, const C
         context.result.intents.emplace_back(SetConsoleContextIntent{
             .stableId = std::string(contextSelection.committedOption->value)});
     }
-    x += contextButton.width + Scaled(context, 7.0F);
+    controls.Skip(Scaled(context, 7.0F));
 
+    const float actionGap = Scaled(context, 3.0F);
     DUCT_TRY_ASSIGN(bool clear, DrawAction(context, "editor.console.clear",
-                                           {x, toolbar.y + Scaled(context, 5.0F),
-                                            Scaled(context, 48.0F), Scaled(context, 26.0F)},
-                                           "Clear", false, kUtilityAction));
+                                           ToRect(controls.Take(Scaled(context, 48.0F))), "Clear",
+                                           false, kUtilityAction));
     if (clear) {
         context.result.intents.emplace_back(ClearConsoleIntent{});
     }
-    x += Scaled(context, 51.0F);
+    controls.Skip(actionGap);
     DUCT_TRY_ASSIGN(bool pause, DrawAction(context, "editor.console.pause",
-                                           {x, toolbar.y + Scaled(context, 5.0F),
-                                            Scaled(context, 52.0F), Scaled(context, 26.0F)},
-                                           "Pause", desc.model.paused, kUtilityAction));
+                                           ToRect(controls.Take(Scaled(context, 52.0F))), "Pause",
+                                           desc.model.paused, kUtilityAction));
     if (pause) {
         context.result.intents.emplace_back(SetConsolePausedIntent{.paused = !desc.model.paused});
     }
-    x += Scaled(context, 55.0F);
+    controls.Skip(actionGap);
     DUCT_TRY_ASSIGN(bool wrap, DrawAction(context, "editor.console.wrap",
-                                          {x, toolbar.y + Scaled(context, 5.0F),
-                                           Scaled(context, 48.0F), Scaled(context, 26.0F)},
-                                          "Wrap", desc.model.wrap, kUtilityAction));
+                                          ToRect(controls.Take(Scaled(context, 48.0F))), "Wrap",
+                                          desc.model.wrap, kUtilityAction));
     if (wrap) {
         context.result.intents.emplace_back(SetConsoleWrapIntent{.wrap = !desc.model.wrap});
     }
-    x += Scaled(context, 51.0F);
+    controls.Skip(actionGap);
     DUCT_TRY_ASSIGN(bool history, DrawAction(context, "editor.console.history",
-                                             {x, toolbar.y + Scaled(context, 5.0F),
-                                              Scaled(context, 62.0F), Scaled(context, 26.0F)},
+                                             ToRect(controls.Take(Scaled(context, 62.0F))),
                                              "History", false, kUtilityAction));
     if (history) {
         context.result.intents.emplace_back(RequestConsoleHistoryIntent{.direction = -1});
@@ -400,20 +400,20 @@ auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext, const C
             static_cast<void>(rowChrome);
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 8.0F), .y = row.y + Scaled(context, 5.0F)},
-                          ">", desc.style.accent, 11.0F));
+                          ">", desc.style.accent));
             DUCT_TRY(Text(context, desc.fonts.body,
                           {.x = row.x + Scaled(context, 23.0F), .y = row.y + Scaled(context, 5.0F)},
-                          entry.command, desc.style.text, 11.0F));
+                          entry.command, desc.style.text));
             DUCT_TRY_ASSIGN(auto contextSize,
-                            Measure(context, desc.fonts.annotation, entry.context, 10.0F));
+                            Measure(context, desc.fonts.annotation, entry.context));
             DUCT_TRY(Text(context, desc.fonts.annotation,
                           {.x = row.x + row.width - contextSize.x - Scaled(context, 9.0F),
                            .y = row.y + Scaled(context, 6.0F)},
-                          entry.context, desc.style.textMuted, 10.0F));
+                          entry.context, desc.style.textMuted));
             DUCT_TRY(
                 Text(context, desc.fonts.body,
                      {.x = row.x + Scaled(context, 23.0F), .y = row.y + Scaled(context, 25.0F)},
-                     entry.response, desc.style.textSecondary, 11.0F));
+                     entry.response, desc.style.textSecondary));
         }
         y += Scaled(context, kEntryHeight);
     }
@@ -423,7 +423,7 @@ auto DrawConsole(dgui::Canvas& canvas, const dgui::Context& dguiContext, const C
                        .y = transcript.y + Scaled(context, 14.0F)},
                       desc.model.paused ? "Console output paused"
                                         : "No matching commands · type help to list commands",
-                      desc.style.textMuted, 11.0F));
+                      desc.style.textMuted));
     }
     DUCT_TRY(clip.End());
     if (overflow) {

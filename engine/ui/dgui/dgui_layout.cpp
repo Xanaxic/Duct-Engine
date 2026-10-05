@@ -1,5 +1,6 @@
 #include "engine/ui/dgui/dgui_layout.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 
 #include <cmath>
@@ -98,6 +99,27 @@ auto ColumnLayout::Take(float height) -> Result<Rect> {
     return Result<Rect>::Ok(taken);
 }
 
+auto Row(Rect rect) noexcept -> RowLayout {
+    DUCT_ASSERT(IsFiniteRect(rect) && IsRectValid(rect),
+                "Row: rect must be finite and non-inverted");
+    return RowLayout(rect);
+}
+
+auto RowLayout::Take(float width) noexcept -> Rect {
+    DUCT_ASSERT(std::isfinite(width) && width >= 0.0F, "Row: width must be finite, non-negative");
+    const Rect taken{
+        .min = remaining_.min,
+        .max = Vec2{.x = remaining_.min.x + width, .y = remaining_.max.y},
+    };
+    remaining_.min.x = taken.max.x;
+    return taken;
+}
+
+void RowLayout::Skip(float width) noexcept {
+    DUCT_ASSERT(std::isfinite(width) && width >= 0.0F, "Row: gap must be finite, non-negative");
+    remaining_.min.x += width;
+}
+
 auto SnapToPixel(float value) noexcept -> float {
     return std::round(value);
 }
@@ -128,81 +150,6 @@ auto SnapRectToFramebufferPixelGrid(Rect rect, float framebufferScale) noexcept 
         .min = SnapToFramebufferPixelGrid(rect.min, framebufferScale),
         .max = SnapToFramebufferPixelGrid(rect.max, framebufferScale),
     };
-}
-
-auto Split3(const Split3Desc& desc) -> Result<Split3Layout> {
-    if (!IsRectValid(desc.rect)) {
-        return Result<Split3Layout>::Err(ErrorCode::InvalidData, "Split3: rect max is below min",
-                                         duct::ErrorSubsystem::Editor);
-    }
-    if (desc.leftWidth < 0.0F || desc.rightWidth < 0.0F || desc.gap < 0.0F) {
-        return Result<Split3Layout>::Err(ErrorCode::InvalidData,
-                                         "Split3: widths and gap must be non-negative",
-                                         duct::ErrorSubsystem::Editor);
-    }
-    const float required = desc.leftWidth + desc.rightWidth + desc.gap * 2.0F;
-    if (required > desc.rect.Width()) {
-        return Result<Split3Layout>::Err(ErrorCode::InvalidData,
-                                         "Split3: columns exceed available width",
-                                         duct::ErrorSubsystem::Editor);
-    }
-
-    const float leftMaxX = desc.rect.min.x + desc.leftWidth;
-    const float centerMinX = leftMaxX + desc.gap;
-    const float rightMinX = desc.rect.max.x - desc.rightWidth;
-    const float centerMaxX = rightMinX - desc.gap;
-    return Result<Split3Layout>::Ok(Split3Layout{
-        .left = SnapRectToPixelGrid(
-            Rect{.min = desc.rect.min, .max = Vec2{.x = leftMaxX, .y = desc.rect.max.y}}),
-        .center = SnapRectToPixelGrid(Rect{.min = Vec2{.x = centerMinX, .y = desc.rect.min.y},
-                                           .max = Vec2{.x = centerMaxX, .y = desc.rect.max.y}}),
-        .right = SnapRectToPixelGrid(
-            Rect{.min = Vec2{.x = rightMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
-    });
-}
-
-auto RowColumns(const RowColumnsDesc& desc) -> Result<RowColumnsLayout> {
-    if (!IsRectValid(desc.rect)) {
-        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
-                                             "RowColumns: rect max is below min",
-                                             duct::ErrorSubsystem::Editor);
-    }
-    if (desc.iconWidth < 0.0F || desc.versionWidth < 0.0F || desc.statusWidth < 0.0F ||
-        desc.chevronWidth < 0.0F || desc.gap < 0.0F) {
-        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
-                                             "RowColumns: widths and gap must be non-negative",
-                                             duct::ErrorSubsystem::Editor);
-    }
-    const float required =
-        desc.iconWidth + desc.versionWidth + desc.statusWidth + desc.chevronWidth + desc.gap * 4.0F;
-    if (required > desc.rect.Width()) {
-        return Result<RowColumnsLayout>::Err(ErrorCode::InvalidData,
-                                             "RowColumns: columns exceed available width",
-                                             duct::ErrorSubsystem::Editor);
-    }
-
-    const float iconMaxX = desc.rect.min.x + desc.iconWidth;
-    const float mainMinX = iconMaxX + desc.gap;
-
-    const float chevronMinX = desc.rect.max.x - desc.chevronWidth;
-    const float statusMaxX = chevronMinX - desc.gap;
-    const float statusMinX = statusMaxX - desc.statusWidth;
-    const float versionMaxX = statusMinX - desc.gap;
-    const float versionMinX = versionMaxX - desc.versionWidth;
-    const float mainMaxX = versionMinX - desc.gap;
-
-    return Result<RowColumnsLayout>::Ok(RowColumnsLayout{
-        .icon = SnapRectToPixelGrid(
-            Rect{.min = desc.rect.min, .max = Vec2{.x = iconMaxX, .y = desc.rect.max.y}}),
-        .main = SnapRectToPixelGrid(Rect{.min = Vec2{.x = mainMinX, .y = desc.rect.min.y},
-                                         .max = Vec2{.x = mainMaxX, .y = desc.rect.max.y}}),
-        .version = SnapRectToPixelGrid(Rect{.min = Vec2{.x = versionMinX, .y = desc.rect.min.y},
-                                            .max = Vec2{.x = versionMaxX, .y = desc.rect.max.y}}),
-        .status = SnapRectToPixelGrid(Rect{.min = Vec2{.x = statusMinX, .y = desc.rect.min.y},
-                                           .max = Vec2{.x = statusMaxX, .y = desc.rect.max.y}}),
-        .chevron = SnapRectToPixelGrid(
-            Rect{.min = Vec2{.x = chevronMinX, .y = desc.rect.min.y}, .max = desc.rect.max}),
-    });
 }
 
 } // namespace duct::dgui

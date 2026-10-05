@@ -40,35 +40,26 @@ class ColumnLayout final {
 
 [[nodiscard]] auto Column(Rect rect) -> Result<ColumnLayout>;
 
-struct Split3Desc {
-    Rect rect{};
-    float leftWidth = 0.0F;
-    float rightWidth = 0.0F;
-    float gap = 0.0F;
+/// Left-to-right cursor over a fixed-height row. Every taken slice spans the full row height.
+/// The row does not clip: slices may extend past max.x when the host is narrower than the
+/// content, and the caller owns that overflow policy (clip scope, hiding, or a right-anchored
+/// element drawn over it).
+class RowLayout final {
+  public:
+    [[nodiscard]] auto Take(float width) noexcept -> Rect;
+    void Skip(float width) noexcept;
+    [[nodiscard]] auto Remaining() const noexcept -> Rect { return remaining_; }
+
+  private:
+    explicit RowLayout(Rect remaining) noexcept : remaining_(remaining) {}
+
+    Rect remaining_{};
+
+    friend auto Row(Rect rect) noexcept -> RowLayout;
 };
 
-struct Split3Layout {
-    Rect left{};
-    Rect center{};
-    Rect right{};
-};
-
-struct RowColumnsDesc {
-    Rect rect{};
-    float iconWidth = 56.0F;
-    float versionWidth = 110.0F;
-    float statusWidth = 150.0F;
-    float chevronWidth = 24.0F;
-    float gap = 12.0F;
-};
-
-struct RowColumnsLayout {
-    Rect icon{};
-    Rect main{};
-    Rect version{};
-    Rect status{};
-    Rect chevron{};
-};
+/// `rect` must be finite and non-inverted.
+[[nodiscard]] auto Row(Rect rect) noexcept -> RowLayout;
 
 [[nodiscard]] auto SnapToPixel(float value) noexcept -> float;
 [[nodiscard]] auto SnapRectToPixelGrid(Rect rect) noexcept -> Rect;
@@ -76,7 +67,5 @@ struct RowColumnsLayout {
 [[nodiscard]] auto SnapToFramebufferPixelGrid(Vec2 value, float framebufferScale) noexcept -> Vec2;
 [[nodiscard]] auto SnapRectToFramebufferPixelGrid(Rect rect, float framebufferScale) noexcept
     -> Rect;
-[[nodiscard]] auto Split3(const Split3Desc& desc) -> Result<Split3Layout>;
-[[nodiscard]] auto RowColumns(const RowColumnsDesc& desc) -> Result<RowColumnsLayout>;
 
 } // namespace duct::dgui

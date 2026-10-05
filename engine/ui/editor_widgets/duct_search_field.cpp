@@ -216,7 +216,7 @@ struct ResolvedSearchStyle {
     }
     if (recipe.insetInput) {
         return {.x = Scale(desc, recipe.inputPadX),
-                .y = std::max(0.0F, std::floor((input.Height() - Scale(desc, kHintSize)) * 0.5F))};
+                .y = std::max(0.0F, std::floor((input.Height() - style.font.sizePx) * 0.5F))};
     }
     return {.x = Scale(desc, recipe.inputPadX), .y = Scale(desc, recipe.inputPadY)};
 }
@@ -230,9 +230,8 @@ struct ResolvedSearchStyle {
 
 [[nodiscard]] auto DrawHint(dgui::Canvas& canvas, const SearchFieldDesc& desc,
                             const ResolvedSearchStyle& style) -> Result<void> {
-    const float size = Scale(desc, kHintSize);
-    DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(style.font, size, desc.placeholder));
-    return canvas.AddText(style.font, size,
+    DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(style.font, desc.placeholder));
+    return canvas.AddText(style.font,
                           {.x = desc.rect.min.x + Scale(desc, kHintInset),
                            .y = desc.rect.min.y + (desc.rect.Height() - measured.y) * 0.5F},
                           style.muted, desc.placeholder);

@@ -44,10 +44,6 @@ struct DrawContext {
     ui_runtime::LayoutScale scale;
 };
 
-constexpr float kFontPanelTitle = 12.0F;
-constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
-constexpr float kPanelRounding = 4.0F;
 constexpr float kContextDeckMinimumWidth = 112.0F;
 
 constexpr std::array kTools{
@@ -106,6 +102,10 @@ constexpr std::array kTools{
     return value * context.scale.Value();
 }
 
+[[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
+    return context.dguiContext.Style().metrics.radiusSm;
+}
+
 [[nodiscard]] auto ScaleRect(const DrawContext& context, const Rect& rect) noexcept -> Rect {
     return {.x = Scaled(context, rect.x),
             .y = Scaled(context, rect.y),
@@ -150,24 +150,24 @@ constexpr std::array kTools{
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), text);
+                           std::string_view text) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view text, dgui::Color color)
     -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
+    return context.canvas.AddText(font, position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size) -> Result<void> {
-    return Measure(context, font, text, size).AndThen([&](auto measured) {
+                                      float leftInset) -> Result<void> {
+    return Measure(context, font, text).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size);
+                    text, color);
     });
 }
 
@@ -240,7 +240,7 @@ constexpr std::array kTools{
         return second;
     }
     return TextVerticalCenter(context, context.desc.fonts.panelTitle, header, label,
-                              context.desc.style.textSecondary, 29.0F, kFontPanelTitle);
+                              context.desc.style.textSecondary, 29.0F);
 }
 
 [[nodiscard]] auto DrawSwitch(DrawContext& context, const Rect& rect, bool enabled)
@@ -275,7 +275,7 @@ constexpr std::array kTools{
         return inset;
     }
     return TextVerticalCenter(context, context.desc.fonts.body, rect, value,
-                              context.desc.style.text, 7.0F, kFontBody);
+                              context.desc.style.text, 7.0F);
 }
 
 [[nodiscard]] auto DrawDropDownField(DrawContext& context, const Rect& rect, std::string_view value)
@@ -295,7 +295,7 @@ constexpr std::array kTools{
     -> Result<void> {
     return TextVerticalCenter(context, context.desc.fonts.body,
                               {x, y, Scaled(context, 74.0F), Scaled(context, 25.0F)}, label,
-                              context.desc.style.textMuted, 8.0F, kFontBody);
+                              context.desc.style.textMuted, 8.0F);
 }
 
 [[nodiscard]] auto DrawButtonBackground(DrawContext& context, const Rect& rect,
@@ -329,7 +329,7 @@ constexpr std::array kTools{
 
 [[nodiscard]] auto DrawDeckIdentity(DrawContext& context, const Rect& deck, float& y)
     -> Result<void> {
-    auto panel = Fill(context, deck, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto panel = Fill(context, deck, context.desc.style.panel, PanelRounding(context));
     if (panel.IsErr()) {
         return panel;
     }
@@ -374,13 +374,13 @@ constexpr std::array kTools{
     }
     auto label = Text(context, context.desc.fonts.panelTitle,
                       {.x = deck.x + Scaled(context, 58.0F), .y = y + Scaled(context, 11.0F)},
-                      tool.label, context.desc.style.text, kFontPanelTitle);
+                      tool.label, context.desc.style.text);
     if (label.IsErr()) {
         return label;
     }
     auto hint = Text(context, context.desc.fonts.annotation,
                      {.x = deck.x + Scaled(context, 58.0F), .y = y + Scaled(context, 31.0F)},
-                     "Clip and rig editing context", context.desc.style.textMuted, kFontAnnotation);
+                     "Clip and rig editing context", context.desc.style.textMuted);
     y += identity.height;
     return hint;
 }
@@ -512,7 +512,7 @@ constexpr std::array kTools{
     auto firstHint =
         Text(context, context.desc.fonts.annotation,
              {.x = hint.x + Scaled(context, 8.0F), .y = hint.y + Scaled(context, 8.0F)},
-             "Space plays · K inserts a key.", context.desc.style.textMuted, kFontAnnotation);
+             "Space plays · K inserts a key.", context.desc.style.textMuted);
     if (firstHint.IsErr()) {
         return firstHint;
     }
@@ -520,7 +520,7 @@ constexpr std::array kTools{
         "Edits are scoped to " + std::string(context.desc.model.clipName) + ".";
     return Text(context, context.desc.fonts.annotation,
                 {.x = hint.x + Scaled(context, 8.0F), .y = hint.y + Scaled(context, 25.0F)}, scope,
-                context.desc.style.textMuted, kFontAnnotation);
+                context.desc.style.textMuted);
 }
 
 [[nodiscard]] auto DrawTransport(DrawContext& context, const Rect& toolbar) -> Result<void> {
@@ -634,7 +634,7 @@ constexpr std::array kTools{
     const std::string label = "RIG PREVIEW · " + std::string(context.desc.model.rigName);
     return Text(context, context.desc.fonts.annotation,
                 {.x = preview.x + Scaled(context, 10.0F), .y = preview.y + Scaled(context, 10.0F)},
-                label, context.desc.style.textMuted, kFontAnnotation);
+                label, context.desc.style.textMuted);
 }
 
 [[nodiscard]] auto DrawTimeline(DrawContext& context, const Rect& timeline) -> Result<void> {
@@ -663,7 +663,7 @@ constexpr std::array kTools{
     auto viewLabel = TextVerticalCenter(
         context, context.desc.fonts.body, {timeline.x, timeline.y, trackHeaderWidth, rulerHeight},
         context.desc.model.view == WorkspaceView::DopeSheet ? "DOPE SHEET" : "CURVE EDITOR",
-        context.desc.style.textSecondary, 8.0F, kFontBody);
+        context.desc.style.textSecondary, 8.0F);
     if (viewLabel.IsErr()) {
         return viewLabel;
     }
@@ -689,7 +689,7 @@ constexpr std::array kTools{
             auto label =
                 Text(context, context.desc.fonts.annotation,
                      {.x = x + Scaled(context, 3.0F), .y = timeline.y + Scaled(context, 7.0F)},
-                     std::to_string(frame), context.desc.style.textMuted, kFontAnnotation);
+                     std::to_string(frame), context.desc.style.textMuted);
             if (label.IsErr()) {
                 return label;
             }
@@ -718,9 +718,9 @@ constexpr std::array kTools{
         if (rowDivider.IsErr()) {
             return rowDivider;
         }
-        auto trackLabel = TextVerticalCenter(
-            context, context.desc.fonts.body, {timeline.x, rowY, trackHeaderWidth, rowHeight},
-            track.label, context.desc.style.textSecondary, 8.0F, kFontBody);
+        auto trackLabel = TextVerticalCenter(context, context.desc.fonts.body,
+                                             {timeline.x, rowY, trackHeaderWidth, rowHeight},
+                                             track.label, context.desc.style.textSecondary, 8.0F);
         if (trackLabel.IsErr()) {
             return trackLabel;
         }
@@ -789,7 +789,7 @@ constexpr std::array kTools{
     const Rect viewport = ToRect(context.desc.layout.viewport);
     const Rect toolbar = ToRect(context.desc.layout.viewportToolbar);
     auto viewportSurface =
-        Fill(context, viewport, context.desc.style.canvas, Scaled(context, kPanelRounding));
+        Fill(context, viewport, context.desc.style.canvas, PanelRounding(context));
     if (viewportSurface.IsErr()) {
         return viewportSurface;
     }
@@ -797,9 +797,8 @@ constexpr std::array kTools{
     if (header.IsErr()) {
         return header;
     }
-    auto clipName =
-        TextVerticalCenter(context, context.desc.fonts.body, toolbar, context.desc.model.clipName,
-                           context.desc.style.text, 10.0F, kFontBody);
+    auto clipName = TextVerticalCenter(context, context.desc.fonts.body, toolbar,
+                                       context.desc.model.clipName, context.desc.style.text, 10.0F);
     if (clipName.IsErr()) {
         return clipName;
     }
@@ -809,7 +808,7 @@ constexpr std::array kTools{
     auto rangeLabel = TextVerticalCenter(
         context, context.desc.fonts.body,
         {toolbar.x + Scaled(context, 142.0F), toolbar.y, Scaled(context, 88.0F), toolbar.height},
-        range, context.desc.style.textSecondary, 0.0F, kFontBody);
+        range, context.desc.style.textSecondary, 0.0F);
     if (rangeLabel.IsErr()) {
         return rangeLabel;
     }
@@ -849,8 +848,7 @@ constexpr std::array kTools{
 
 [[nodiscard]] auto DrawTrackListPaneContent(DrawContext& context) -> Result<void> {
     const Rect tracks = ToRect(context.desc.layout.tracks);
-    auto tracksSurface =
-        Fill(context, tracks, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto tracksSurface = Fill(context, tracks, context.desc.style.panel, PanelRounding(context));
     if (tracksSurface.IsErr()) {
         return tracksSurface;
     }
@@ -898,7 +896,7 @@ constexpr std::array kTools{
         }
         auto label = TextVerticalCenter(
             context, context.desc.fonts.body, row, track.label,
-            active ? context.desc.style.text : context.desc.style.textSecondary, 34.0F, kFontBody);
+            active ? context.desc.style.text : context.desc.style.textSecondary, 34.0F);
         if (label.IsErr()) {
             return label;
         }
@@ -917,7 +915,7 @@ constexpr std::array kTools{
     }
     const Rect inspector = ToRect(context.desc.layout.inspector);
     auto inspectorSurface =
-        Fill(context, inspector, context.desc.style.panel, Scaled(context, kPanelRounding));
+        Fill(context, inspector, context.desc.style.panel, PanelRounding(context));
     if (inspectorSurface.IsErr()) {
         return inspectorSurface;
     }
@@ -930,14 +928,14 @@ constexpr std::array kTools{
     float y = inspector.y + Scaled(context, 36.0F);
     auto trackName =
         Text(context, context.desc.fonts.body, {.x = inspector.x + Scaled(context, 10.0F), .y = y},
-             selected->label, context.desc.style.text, kFontBody);
+             selected->label, context.desc.style.text);
     if (trackName.IsErr()) {
         return trackName;
     }
     auto trackType =
         Text(context, context.desc.fonts.annotation,
              {.x = inspector.x + Scaled(context, 10.0F), .y = y + Scaled(context, 18.0F)},
-             selected->type, context.desc.style.textMuted, kFontAnnotation);
+             selected->type, context.desc.style.textMuted);
     if (trackType.IsErr()) {
         return trackType;
     }
@@ -1288,17 +1286,17 @@ auto DrawRigPreviewPane(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                         .scale = desc.uiScale};
     const Rect viewport = ToRect(workspace.layout.viewport);
     const Rect toolbar = ToRect(workspace.layout.viewportToolbar);
-    DUCT_TRY(Fill(context, viewport, workspace.style.canvas, Scaled(context, kPanelRounding)));
+    DUCT_TRY(Fill(context, viewport, workspace.style.canvas, PanelRounding(context)));
     DUCT_TRY(DrawPanelHeader(context, toolbar, "editor.animation.document.toolbar"));
     DUCT_TRY(TextVerticalCenter(context, workspace.fonts.body, toolbar, workspace.model.clipName,
-                                workspace.style.text, 10.0F, kFontBody));
+                                workspace.style.text, 10.0F));
     const std::string range = std::to_string(workspace.model.framesPerSecond) + " fps · " +
                               std::to_string(workspace.model.firstFrame) + "—" +
                               std::to_string(workspace.model.lastFrame);
     DUCT_TRY(TextVerticalCenter(
         context, workspace.fonts.body,
         {toolbar.x + Scaled(context, 142.0F), toolbar.y, Scaled(context, 88.0F), toolbar.height},
-        range, workspace.style.textSecondary, 0.0F, kFontBody));
+        range, workspace.style.textSecondary, 0.0F));
     DUCT_TRY(DrawTransport(context, toolbar));
     const Rect designViewport = UnscaleRect(context, viewport);
     const Rect designToolbar = UnscaleRect(context, toolbar);

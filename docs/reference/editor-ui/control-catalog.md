@@ -10,6 +10,25 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
+## 编辑器图标
+
+用户逐项确认的图标于 2026-10-05 批准批量接入。SVG 源、角色映射与生成物遵循
+[图标资产标准](../../engineering/ui-icon-asset-standards.md)，以
+`resources/source/design/editor_icons.manifest.json` 为运行时资源清单。
+
+- 形象按所在位置的语义区分。Hierarchy pane 使用 `EditorHierarchy`，Collection 数据行使用
+  `EditorCollection`；Material 资产使用 `EditorMaterial`。Parameter、通用材质节点、Memory、
+  Texture、GPU、Frame、Math 使用各自角色，保留这些位置已有的形象。
+- SceneRoot、Collection、Prefab 数据身份分别使用 `#A8C9E8`、`#A3CEC4`、`#BDB3E4`。
+  隐藏行降低图标 alpha；文字、选中背景和操作入口保持既有控件状态表达。
+- Pane tab 和普通工具动作使用既有中性主题 tint。Project 入口沿用当前 Accent 配色。
+- Angle Snap、Vertex Snap、Surface Snap 使用无磁铁的主体形象。角度圆弧与刻度、顶点方块、
+  面接触点使用 `#9CCDDD`；主体使用既有主题 tint。两层共用同一图标画布、尺寸与像素吸附，
+  禁用时两层同步降至既有 toggle 图标 alpha；选中仍由现有背景和橙色底线表达。
+- 颜色在绘制时赋予；双色细节使用独立中性白 SVG 蒙版，不把主题色烘焙进源文件。
+- Create 的 Box、Plane、Sphere、Cylinder 保留原图；本次不增加创建、吸附、XRay 或模板行为。
+  World 与尚无产品入口的模板图标只更新资产，不新增控件接线。
+
 ## 下拉选择框
 
 ### 语义

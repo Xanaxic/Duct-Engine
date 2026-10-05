@@ -20,7 +20,6 @@ constexpr std::uint8_t kConsoleToolbarDividerAlpha = 160;
 constexpr float kGlobalCommandRounding = 1.5F;
 constexpr float kContextSelectedRounding = 1.5F;
 constexpr float kContextPressedRounding = 2.0F;
-constexpr float kContextBodySize = 11.0F;
 constexpr float kContextSelectedMarkerInset = 3.0F;
 constexpr float kContextSelectedMarkerOffset = 2.0F;
 constexpr float kContextSelectedMarkerThickness = 2.0F;
@@ -166,6 +165,11 @@ struct ResolvedToolbarItemStyle {
                                  "Toolbar muted icon tone is limited to Context toggle items",
                                  ErrorSubsystem::Editor);
     }
+    if (desc.iconDetail && desc.kind != ToolbarItemKind::ContextToggleIcon) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Toolbar icon detail is limited to Context toggle items",
+                                 ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
 }
 
@@ -306,11 +310,10 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
                                    const dgui::InteractionResult& hit,
                                    const ResolvedToolbarItemStyle& style) -> Result<void> {
     DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
-    DUCT_TRY_ASSIGN(auto labelSize,
-                    canvas.MeasureText(style.body, Scale(desc, kContextBodySize), desc.label));
+    DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(style.body, desc.label));
     const dgui::Color labelColor =
         desc.selected ? style.text : (desc.disabled ? style.textMuted : style.textSecondary);
-    return canvas.AddText(style.body, Scale(desc, kContextBodySize),
+    return canvas.AddText(style.body,
                           {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F},
                           labelColor, desc.label);
@@ -326,8 +329,7 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
         DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.raisedHover,
                                       Scale(desc, kContextSelectedRounding)));
     }
-    DUCT_TRY_ASSIGN(auto labelSize,
-                    canvas.MeasureText(style.body, Scale(desc, kContextBodySize), desc.label));
+    DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(style.body, desc.label));
     const float iconSize = Scale(desc, kContextObjectIconSize);
     const float contentWidth = iconSize + Scale(desc, kContextObjectIconGap) + labelSize.x;
     const float contentX = desc.rect.min.x + (desc.rect.Width() - contentWidth) * 0.5F;
@@ -342,7 +344,7 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
         {.x = contentX, .y = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F},
         {.x = contentX + iconSize, .y = desc.rect.min.y + (desc.rect.Height() + iconSize) * 0.5F},
         iconColor));
-    return canvas.AddText(style.body, Scale(desc, kContextBodySize),
+    return canvas.AddText(style.body,
                           {.x = contentX + iconSize + Scale(desc, kContextObjectIconGap),
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F},
                           labelColor, desc.label);
@@ -363,9 +365,8 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
                        {.x = desc.rect.min.x + Scale(desc, kContextLeadingIconInsetX) + iconSize,
                         .y = desc.rect.min.y + Scale(desc, kContextLeadingIconInsetY) + iconSize},
                        color));
-    DUCT_TRY_ASSIGN(auto labelSize,
-                    canvas.MeasureText(style.body, Scale(desc, kContextBodySize), desc.label));
-    return canvas.AddText(style.body, Scale(desc, kContextBodySize),
+    DUCT_TRY_ASSIGN(auto labelSize, canvas.MeasureText(style.body, desc.label));
+    return canvas.AddText(style.body,
                           {.x = desc.rect.min.x + Scale(desc, kContextLeadingTextInset),
                            .y = desc.rect.min.y + (desc.rect.Height() - labelSize.y) * 0.5F},
                           color, desc.label);
@@ -386,8 +387,19 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
     const float iconSize = Scale(desc, kContextToggleIconSize);
     const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
     const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
-    return canvas.AddIcon(desc.iconRole, {.x = iconX, .y = iconY},
-                          {.x = iconX + iconSize, .y = iconY + iconSize}, iconColor);
+    const dgui::Vec2 iconMin{.x = iconX, .y = iconY};
+    const dgui::Vec2 iconMax{.x = iconX + iconSize, .y = iconY + iconSize};
+    const dgui::Color mainTint = desc.iconDetail && desc.disabled
+                                     ? dgui::WithAlpha(iconColor, kContextDisabledToggleIconAlpha)
+                                     : iconColor;
+    DUCT_TRY(canvas.AddIcon(desc.iconRole, iconMin, iconMax, mainTint));
+    if (desc.iconDetail) {
+        const dgui::Color detailTint =
+            desc.disabled ? dgui::WithAlpha(desc.iconDetail->tint, kContextDisabledToggleIconAlpha)
+                          : desc.iconDetail->tint;
+        DUCT_TRY(canvas.AddIcon(desc.iconDetail->role, iconMin, iconMax, detailTint));
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -416,6 +428,9 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
     DUCT_TRY_ASSIGN(auto style, ResolveItemStyle(context));
     if (ItemHasIcon(desc.kind)) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "Toolbar item"));
+    }
+    if (desc.iconDetail) {
+        DUCT_TRY(detail::ValidateIconRole(context, desc.iconDetail->role, "Toolbar icon detail"));
     }
     DUCT_TRY_ASSIGN(
         auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));

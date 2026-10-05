@@ -198,6 +198,7 @@ TEST(EditorAssetBrowserProjector, IdleAllHidesDescendantsAndMaterialFilterFlatte
     ASSERT_EQ(materials.Unwrap().size(), 1U);
     const auto& material = filtered.Unwrap().Model().assets[materials.Unwrap().front()];
     EXPECT_EQ(material.label, "DefaultMaterial");
+    EXPECT_EQ(material.icon, duct::ui_theme::EditorIconRole::EditorMaterial);
     EXPECT_EQ(material.folderRelativePath, "Scenes");
     EXPECT_FALSE(material.parentStableId.empty());
 

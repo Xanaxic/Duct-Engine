@@ -106,8 +106,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   或切换 native draw list。`DrawGizmo` / `DrawViewGizmo` 必须接收该 canvas，并提交到 canvas 绑定
   的 draw list。
 - Canvas text primitive 以 `FontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
-  opaque font handle 以另一个字号重采样。保留的 expected-size overload 只用于验证 surface 的局部
-  metric 与 binding 相等，不相等时返回 `InvalidData`，不会缩放绘制；
+  opaque font handle 以另一个字号重采样。Canvas 不接受调用方字号参数；需要别的字号时选择对应
+  `FontRole` 的 binding，surface 不再保留 `kFontBody = 11` 一类本地字号常量；
   DGUI 在 native draw boundary 只使用当前 `UiDrawContext::scale.framebufferScale` 把文字基线吸附到
   物理像素，禁止再次查询 native/global framebuffer scale。surface 不得先按逻辑整数取整，否则
   125% / 150% DPI 会把文字重新推回子像素位置。
@@ -126,14 +126,19 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   `Column` accepts only finite, non-inverted input (zero extent is valid); `Take` accepts finite,
   non-negative heights within the remaining height, returns the top slice, and advances only on
   success; `Remaining()` returns the unsliced rect without pixel snapping. Callers must not keep
-  local copies or add a retained/product layout state around it.
+  local copies or add a retained/product layout state around it. `RowLayout` / `Row` is the
+  matching horizontal cursor for toolbars and control strips: `Take(width)` returns a full-height
+  slice and advances, `Skip(gap)` advances without a slice. Row input is a precondition
+  (`DUCT_ASSERT`), not a runtime `Result`; the row does not clip, and the caller owns overflow.
+  Grid/Flex/constraint solving stays out of `dgui_layout`.
 - `ResolveStyle()` is the unique mapping from authored `MetricRole` into `Metrics`.
   Callers that already have `Context` must read `Style().metrics` instead of duplicating
   those formulas. Current mapping: `ItemSpacing` → `grid` / `padSm` / `gapSm`; `PanelPadding` →
   `padMd`; `BorderRadius` → `radiusSm` (and derived `radiusXs/Md/Lg`); `BorderWidth` → `border`;
   `RowHeight` → `rowHeight`; `ControlHeight` → `controlHeight`; `SectionSpacing` → `gapMd`;
   `ToolbarPadding` → `toolbarHeight = RowHeight + 2×ToolbarPadding`. Canvas panel rounding
-  uses 4 to match `BorderRadius` / `radiusSm` (user visual approval 2026-08-13). Modal and
+    reads `Style().metrics.radiusSm` (user visual approval 2026-08-13); surfaces do not keep a
+    local `kPanelRounding`. Modal and
   scrollbar rounding 6 stay Recipe, not a new Foundation radius tier. `DockTabPadding` stays
   on the Dock theme path until Dock unfreeze. Do not add a third token table.
 - `MakeSrgbDeltaOverlay` 是批准过的 sRGB8 明暗带算法，只负责可复用颜色计算；它不决定 divider、

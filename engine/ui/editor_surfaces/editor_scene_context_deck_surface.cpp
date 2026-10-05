@@ -43,10 +43,6 @@ struct DrawContext {
     float y = 0.0F;
 };
 
-constexpr float kFontPanelTitle = 12.0F;
-constexpr float kFontBody = 11.0F;
-constexpr float kFontAnnotation = 10.0F;
-constexpr float kPanelRounding = 4.0F;
 constexpr float kDeckInset = 9.0F;
 constexpr float kDeckControlX = 88.0F;
 constexpr float kDeckRowHeight = 25.0F;
@@ -158,6 +154,10 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     return value * context.scale.Value();
 }
 
+[[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
+    return context.dguiContext.Style().metrics.radiusSm;
+}
+
 [[nodiscard]] auto Fill(DrawContext& context, const Rect& rect, dgui::Color color,
                         float rounding = 0.0F) -> Result<void> {
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
@@ -181,35 +181,35 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), text);
+                           std::string_view text) -> Result<dgui::Vec2> {
+    return context.canvas.MeasureText(font, text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
+                        dgui::Vec2 position, std::string_view text, dgui::Color color)
     -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
+    return context.canvas.AddText(font, position, color, text);
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size) -> Result<void> {
-    return Measure(context, font, text, size).AndThen([&](auto measured) {
+                                      float leftInset) -> Result<void> {
+    return Measure(context, font, text).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + Scaled(context, leftInset),
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size);
+                    text, color);
     });
 }
 
 [[nodiscard]] auto TextCentered(DrawContext& context, const ui_theme::FontBinding& font,
-                                const Rect& rect, std::string_view text, dgui::Color color,
-                                float size) -> Result<void> {
-    return Measure(context, font, text, size).AndThen([&](auto measured) {
+                                const Rect& rect, std::string_view text, dgui::Color color)
+    -> Result<void> {
+    return Measure(context, font, text).AndThen([&](auto measured) {
         return Text(context, font,
                     {.x = rect.x + (rect.width - measured.x) * 0.5F,
                      .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size);
+                    text, color);
     });
 }
 
@@ -295,7 +295,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     const auto color = !interactive
                            ? context.desc.style.textMuted
                            : (active ? context.desc.style.text : context.desc.style.textSecondary);
-    auto text = TextCentered(context, context.desc.fonts.body, rect, label, color, kFontBody);
+    auto text = TextCentered(context, context.desc.fonts.body, rect, label, color);
     if (text.IsErr()) {
         return Result<bool>::Err(std::move(text).TakeError());
     }
@@ -303,16 +303,14 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
 }
 
 [[nodiscard]] auto DrawHeader(DrawContext& context) -> Result<void> {
-    auto panel =
-        Fill(context, context.deck, context.desc.style.panel, Scaled(context, kPanelRounding));
+    auto panel = Fill(context, context.deck, context.desc.style.panel, PanelRounding(context));
     if (panel.IsErr()) {
         return panel;
     }
 
     const Rect header{context.deck.x, context.deck.y, context.deck.width,
                       context.desc.headerHeight};
-    auto headerFill =
-        Fill(context, header, context.desc.style.header, Scaled(context, kPanelRounding));
+    auto headerFill = Fill(context, header, context.desc.style.header, PanelRounding(context));
     if (headerFill.IsErr()) {
         return headerFill;
     }
@@ -332,14 +330,12 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         context.result.intents.emplace_back(CollapseSceneContextDeckIntent{});
     }
 
-    auto title =
-        TextVerticalCenter(context, context.desc.fonts.panelTitle, header, context.desc.title,
-                           context.desc.style.text, 10.0F, kFontPanelTitle);
+    auto title = TextVerticalCenter(context, context.desc.fonts.panelTitle, header,
+                                    context.desc.title, context.desc.style.text, 10.0F);
     if (title.IsErr()) {
         return title;
     }
-    auto shortcutSize =
-        Measure(context, context.desc.fonts.annotation, context.desc.shortcut, kFontAnnotation);
+    auto shortcutSize = Measure(context, context.desc.fonts.annotation, context.desc.shortcut);
     if (shortcutSize.IsErr()) {
         return Result<void>::Err(std::move(shortcutSize).TakeError());
     }
@@ -348,7 +344,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
              {.x = context.deck.x + context.deck.width - shortcutSize.Unwrap().x -
                    Scaled(context, 28.0F),
               .y = context.deck.y + (context.desc.headerHeight - shortcutSize.Unwrap().y) * 0.5F},
-             context.desc.shortcut, context.desc.style.textMuted, kFontAnnotation);
+             context.desc.shortcut, context.desc.style.textMuted);
     if (shortcut.IsErr()) {
         return shortcut;
     }
@@ -382,7 +378,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         return chevron;
     }
     return TextVerticalCenter(context, context.desc.fonts.sectionTitle, header, label,
-                              context.desc.style.textSecondary, 22.0F, kFontPanelTitle);
+                              context.desc.style.textSecondary, 22.0F);
 }
 
 [[nodiscard]] auto BeginSection(DrawContext& context, SceneContextDeckSection section,
@@ -409,7 +405,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     return TextVerticalCenter(context, context.desc.fonts.body,
                               {context.deck.x + Scaled(context, 10.0F), context.y,
                                Scaled(context, 76.0F), Scaled(context, kDeckRowHeight)},
-                              label, context.desc.style.textMuted, 0.0F, kFontBody);
+                              label, context.desc.style.textMuted, 0.0F);
 }
 
 [[nodiscard]] auto DrawSwitch(DrawContext& context, const Rect& rect, bool enabled)
@@ -477,7 +473,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
         return surface;
     }
     return TextVerticalCenter(context, context.desc.fonts.body, rect, value,
-                              context.desc.style.text, 7.0F, kFontBody);
+                              context.desc.style.text, 7.0F);
 }
 
 [[nodiscard]] auto DrawCycleRow(DrawContext& context, SceneContextDeckChoice choice,
@@ -533,12 +529,12 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             return surface;
         }
         auto axis = TextVerticalCenter(context, context.desc.fonts.annotation, field, kAxes[index],
-                                       context.desc.style.axisText[index], 6.0F, kFontAnnotation);
+                                       context.desc.style.axisText[index], 6.0F);
         if (axis.IsErr()) {
             return axis;
         }
         auto value = TextVerticalCenter(context, context.desc.fonts.body, field, values[index],
-                                        context.desc.style.text, 17.0F, kFontBody);
+                                        context.desc.style.text, 17.0F);
         if (value.IsErr()) {
             return value;
         }
@@ -554,7 +550,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     for (const std::string_view line : lines) {
         auto text = Text(context, context.desc.fonts.annotation,
                          {.x = context.deck.x + Scaled(context, 12.0F), .y = lineY}, line,
-                         context.desc.style.textMuted, kFontAnnotation);
+                         context.desc.style.textMuted);
         if (text.IsErr()) {
             return text;
         }
@@ -577,9 +573,9 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
     } else if (interaction.Unwrap().hovered) {
         DUCT_TRY(Fill(context, rect, context.desc.style.controlHover, Scaled(context, 1.0F)));
     }
-    auto text = TextCentered(
-        context, context.desc.fonts.body, rect, label,
-        active ? context.desc.style.textOnAccent : context.desc.style.textSecondary, kFontBody);
+    auto text =
+        TextCentered(context, context.desc.fonts.body, rect, label,
+                     active ? context.desc.style.textOnAccent : context.desc.style.textSecondary);
     if (text.IsErr()) {
         return Result<bool>::Err(std::move(text).TakeError());
     }
@@ -758,8 +754,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 return border;
             }
             auto text = TextVerticalCenter(context, context.desc.fonts.body, field, "Free",
-                                           dgui::WithAlpha(context.desc.style.textMuted, 90), 7.0F,
-                                           kFontBody);
+                                           dgui::WithAlpha(context.desc.style.textMuted, 90), 7.0F);
             if (text.IsErr()) {
                 return text;
             }
@@ -1035,7 +1030,7 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                                    !available ? context.desc.style.textMuted
                                               : (selected ? context.desc.style.text
                                                           : context.desc.style.textSecondary),
-                                   33.0F, kFontBody);
+                                   33.0F);
             if (text.IsErr()) {
                 return text;
             }
@@ -1161,11 +1156,11 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
             if (asset.IsErr()) {
                 return asset;
             }
-            auto hint = Text(context, context.desc.fonts.annotation,
-                             {.x = context.deck.x + Scaled(context, 9.0F),
-                              .y = context.y + Scaled(context, 4.0F)},
-                             "Click, drag from Assets, clear, or locate",
-                             context.desc.style.textMuted, kFontAnnotation);
+            auto hint =
+                Text(context, context.desc.fonts.annotation,
+                     {.x = context.deck.x + Scaled(context, 9.0F),
+                      .y = context.y + Scaled(context, 4.0F)},
+                     "Click, drag from Assets, clear, or locate", context.desc.style.textMuted);
             if (hint.IsErr()) {
                 return hint;
             }

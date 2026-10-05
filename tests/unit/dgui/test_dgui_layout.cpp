@@ -5,106 +5,6 @@
 #include <limits>
 #include <utility>
 
-TEST(DguiLayout, Split3ComputesSnappedColumns) {
-    const duct::dgui::Split3Desc desc{
-        .rect =
-            duct::dgui::Rect{
-                .min = duct::dgui::Vec2{.x = 0.2F, .y = 1.4F},
-                .max = duct::dgui::Vec2{.x = 300.2F, .y = 51.4F},
-            },
-        .leftWidth = 80.0F,
-        .rightWidth = 60.0F,
-        .gap = 10.0F,
-    };
-
-    auto split = duct::dgui::Split3(desc);
-
-    ASSERT_TRUE(split.IsOk()) << split.GetError().Message();
-    EXPECT_FLOAT_EQ(split.Unwrap().left.min.x, 0.0F);
-    EXPECT_FLOAT_EQ(split.Unwrap().left.max.x, 80.0F);
-    EXPECT_FLOAT_EQ(split.Unwrap().center.min.x, 90.0F);
-    EXPECT_FLOAT_EQ(split.Unwrap().center.max.x, 230.0F);
-    EXPECT_FLOAT_EQ(split.Unwrap().right.min.x, 240.0F);
-    EXPECT_FLOAT_EQ(split.Unwrap().right.max.x, 300.0F);
-}
-
-TEST(DguiLayout, Split3RejectsInvalidDimensions) {
-    const duct::dgui::Rect rect{
-        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
-        .max = duct::dgui::Vec2{.x = 100.0F, .y = 20.0F},
-    };
-
-    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::Split3Desc{
-                                       .rect = rect,
-                                       .leftWidth = 20.0F,
-                                       .rightWidth = 20.0F,
-                                       .gap = -1.0F,
-                                   })
-                    .IsErr());
-    EXPECT_TRUE(duct::dgui::Split3(duct::dgui::Split3Desc{
-                                       .rect = rect,
-                                       .leftWidth = 80.0F,
-                                       .rightWidth = 20.0F,
-                                       .gap = 1.0F,
-                                   })
-                    .IsErr());
-}
-
-TEST(DguiLayout, RowColumnsComputesProductRowRects) {
-    const duct::dgui::RowColumnsDesc desc{
-        .rect =
-            duct::dgui::Rect{
-                .min = duct::dgui::Vec2{.x = 3.3F, .y = 7.6F},
-                .max = duct::dgui::Vec2{.x = 503.3F, .y = 27.6F},
-            },
-        .iconWidth = 56.0F,
-        .versionWidth = 110.0F,
-        .statusWidth = 150.0F,
-        .chevronWidth = 24.0F,
-        .gap = 12.0F,
-    };
-
-    auto columns = duct::dgui::RowColumns(desc);
-
-    ASSERT_TRUE(columns.IsOk()) << columns.GetError().Message();
-    EXPECT_FLOAT_EQ(columns.Unwrap().icon.min.x, 3.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().icon.max.x, 59.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().main.min.x, 71.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().main.max.x, 183.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().version.min.x, 195.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().version.max.x, 305.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().status.min.x, 317.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().status.max.x, 467.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().chevron.min.x, 479.0F);
-    EXPECT_FLOAT_EQ(columns.Unwrap().chevron.max.x, 503.0F);
-}
-
-TEST(DguiLayout, RowColumnsRejectsInvalidDimensions) {
-    const duct::dgui::Rect rect{
-        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
-        .max = duct::dgui::Vec2{.x = 80.0F, .y = 20.0F},
-    };
-
-    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::RowColumnsDesc{
-                                           .rect = rect,
-                                           .iconWidth = -1.0F,
-                                           .versionWidth = 10.0F,
-                                           .statusWidth = 10.0F,
-                                           .chevronWidth = 10.0F,
-                                           .gap = 4.0F,
-                                       })
-                    .IsErr());
-    EXPECT_TRUE(duct::dgui::RowColumns(duct::dgui::RowColumnsDesc{
-                                           .rect = rect,
-                                           .iconWidth = 24.0F,
-                                           .versionWidth = 24.0F,
-                                           .statusWidth = 24.0F,
-                                           .chevronWidth = 24.0F,
-                                           .gap = 4.0F,
-                                       })
-                    .IsErr());
-}
-
 TEST(DguiLayout, PixelSnappingRoundsToNearestPixel) {
     EXPECT_FLOAT_EQ(duct::dgui::SnapToPixel(1.2F), 1.0F);
     EXPECT_FLOAT_EQ(duct::dgui::SnapToPixel(1.6F), 2.0F);
@@ -211,6 +111,42 @@ TEST(DguiLayout, AlignInRectHonorsStartAndEnd) {
     EXPECT_FLOAT_EQ(aligned.min.y, 4.0F);
     EXPECT_FLOAT_EQ(aligned.max.x, 12.0F);
     EXPECT_FLOAT_EQ(aligned.max.y, 9.0F);
+}
+
+TEST(DguiLayout, RowTakesFullHeightSlicesLeftToRightWithGaps) {
+    auto row = duct::dgui::Row(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 10.0F, .y = 5.0F},
+        .max = duct::dgui::Vec2{.x = 110.0F, .y = 31.0F},
+    });
+
+    const auto first = row.Take(40.0F);
+    row.Skip(3.0F);
+    const auto second = row.Take(20.0F);
+
+    EXPECT_FLOAT_EQ(first.min.x, 10.0F);
+    EXPECT_FLOAT_EQ(first.max.x, 50.0F);
+    EXPECT_FLOAT_EQ(first.min.y, 5.0F);
+    EXPECT_FLOAT_EQ(first.max.y, 31.0F);
+    EXPECT_FLOAT_EQ(second.min.x, 53.0F);
+    EXPECT_FLOAT_EQ(second.max.x, 73.0F);
+    EXPECT_FLOAT_EQ(second.min.y, 5.0F);
+    EXPECT_FLOAT_EQ(second.max.y, 31.0F);
+    EXPECT_FLOAT_EQ(row.Remaining().min.x, 73.0F);
+    EXPECT_FLOAT_EQ(row.Remaining().max.x, 110.0F);
+}
+
+TEST(DguiLayout, RowDoesNotClipSlicesPastTheRowEnd) {
+    auto row = duct::dgui::Row(duct::dgui::Rect{
+        .min = duct::dgui::Vec2{.x = 0.0F, .y = 0.0F},
+        .max = duct::dgui::Vec2{.x = 30.0F, .y = 10.0F},
+    });
+
+    static_cast<void>(row.Take(20.0F));
+    const auto overflow = row.Take(25.0F);
+
+    EXPECT_FLOAT_EQ(overflow.min.x, 20.0F);
+    EXPECT_FLOAT_EQ(overflow.max.x, 45.0F);
+    EXPECT_GT(row.Remaining().min.x, row.Remaining().max.x);
 }
 
 TEST(DguiLayout, ColumnTakesSequentialTopSlicesAndLeavesRemainder) {

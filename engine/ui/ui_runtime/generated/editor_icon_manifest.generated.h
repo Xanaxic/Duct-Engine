@@ -23,11 +23,11 @@ inline constexpr std::array<GeneratedEditorIconAtlasLayout, 4>
     kGeneratedEditorIconAtlasLayouts{{
         GeneratedEditorIconAtlasLayout{"duct_editor_brand_1x", "/engine/ui/brand/duct_editor_brand_1x.png", 256, 84},
         GeneratedEditorIconAtlasLayout{"duct_editor_brand_2x", "/engine/ui/brand/duct_editor_brand_2x.png", 512, 168},
-        GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 164},
-        GeneratedEditorIconAtlasLayout{"duct_editor_icons_2x", "/engine/ui/icons/duct_editor_icons_2x.png", 1024, 328},
+        GeneratedEditorIconAtlasLayout{"duct_editor_icons", "/engine/ui/icons/duct_editor_icons.png", 512, 186},
+        GeneratedEditorIconAtlasLayout{"duct_editor_icons_2x", "/engine/ui/icons/duct_editor_icons_2x.png", 1024, 372},
     }};
 
-inline constexpr std::array<IconManifestEntry, 220>
+inline constexpr std::array<IconManifestEntry, 242>
     kGeneratedEditorIconManifestEntries{{
         {::duct::ui_theme::EditorIconRole::DuctLogo, 0, IconPixelRect{0, 0, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::DuctWordmark, 0, IconPixelRect{52, 0, 112, 20}, 1.0F},
@@ -79,7 +79,7 @@ inline constexpr std::array<IconManifestEntry, 220>
         {::duct::ui_theme::EditorIconRole::EditorCreateSphere, 2, IconPixelRect{396, 22, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorCreateCylinder, 2, IconPixelRect{418, 22, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorMesh, 2, IconPixelRect{440, 22, 20, 20}, 1.0F},
-        {::duct::ui_theme::EditorIconRole::EditorMaterialTool, 2, IconPixelRect{462, 22, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterial, 2, IconPixelRect{462, 22, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorEntity, 2, IconPixelRect{484, 22, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorLight, 2, IconPixelRect{0, 44, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorVolume, 2, IconPixelRect{22, 44, 20, 20}, 1.0F},
@@ -142,6 +142,17 @@ inline constexpr std::array<IconManifestEntry, 220>
         {::duct::ui_theme::EditorIconRole::TemplatePhysicsSandbox, 2, IconPixelRect{398, 116, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorCheck, 2, IconPixelRect{448, 116, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorWarning, 2, IconPixelRect{470, 116, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorParameter, 2, IconPixelRect{492, 116, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialNode, 2, IconPixelRect{0, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMemory, 2, IconPixelRect{22, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialTexture, 2, IconPixelRect{44, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorGpu, 2, IconPixelRect{66, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorProfilerFrame, 2, IconPixelRect{88, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialMath, 2, IconPixelRect{110, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorHierarchy, 2, IconPixelRect{132, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorAngleSnapArc, 2, IconPixelRect{154, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorVertexSnapPoint, 2, IconPixelRect{176, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorSurfaceSnapContact, 2, IconPixelRect{198, 166, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMinimize, 3, IconPixelRect{0, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMaximize, 3, IconPixelRect{44, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeUnmaximize, 3, IconPixelRect{88, 0, 40, 40}, 2.0F},
@@ -186,7 +197,7 @@ inline constexpr std::array<IconManifestEntry, 220>
         {::duct::ui_theme::EditorIconRole::EditorCreateSphere, 3, IconPixelRect{792, 44, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorCreateCylinder, 3, IconPixelRect{836, 44, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorMesh, 3, IconPixelRect{880, 44, 40, 40}, 2.0F},
-        {::duct::ui_theme::EditorIconRole::EditorMaterialTool, 3, IconPixelRect{924, 44, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterial, 3, IconPixelRect{924, 44, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorEntity, 3, IconPixelRect{968, 44, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorLight, 3, IconPixelRect{0, 88, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorVolume, 3, IconPixelRect{44, 88, 40, 40}, 2.0F},
@@ -249,6 +260,17 @@ inline constexpr std::array<IconManifestEntry, 220>
         {::duct::ui_theme::EditorIconRole::TemplatePhysicsSandbox, 3, IconPixelRect{796, 232, 96, 96}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorCheck, 3, IconPixelRect{896, 232, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorWarning, 3, IconPixelRect{940, 232, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorParameter, 3, IconPixelRect{984, 232, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialNode, 3, IconPixelRect{0, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMemory, 3, IconPixelRect{44, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialTexture, 3, IconPixelRect{88, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorGpu, 3, IconPixelRect{132, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorProfilerFrame, 3, IconPixelRect{176, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorMaterialMath, 3, IconPixelRect{220, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorHierarchy, 3, IconPixelRect{264, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorAngleSnapArc, 3, IconPixelRect{308, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorVertexSnapPoint, 3, IconPixelRect{352, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorSurfaceSnapContact, 3, IconPixelRect{396, 332, 40, 40}, 2.0F},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> IconManifestDesc {

@@ -16,7 +16,6 @@ namespace duct::editor::scene_viewport {
 
 namespace {
 
-constexpr float kBodySize = 11.0F;
 constexpr float kPanelRounding = 4.0F;
 
 struct Rect {
@@ -67,13 +66,12 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto Measure(DrawContext& context, std::string_view text) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(context.desc.fonts.body, Scaled(context, kBodySize), text);
+    return context.canvas.MeasureText(context.desc.fonts.body, text);
 }
 
 [[nodiscard]] auto Text(DrawContext& context, dgui::Vec2 position, std::string_view text,
                         dgui::Color color) -> Result<void> {
-    return context.canvas.AddText(context.desc.fonts.body, Scaled(context, kBodySize), position,
-                                  color, text);
+    return context.canvas.AddText(context.desc.fonts.body, position, color, text);
 }
 
 [[nodiscard]] auto OverlayText(DrawContext& context, dgui::Vec2 position, std::string_view text,

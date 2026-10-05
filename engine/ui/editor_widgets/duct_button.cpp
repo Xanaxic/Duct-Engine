@@ -31,10 +31,8 @@ constexpr float kAssetCommandIcon = 15.0F;
 constexpr float kAssetNavIcon = 14.0F;
 constexpr float kAssetToggleInset = 6.0F;
 constexpr float kAssetLabelInset = 27.0F;
-constexpr float kAssetBodySize = 11.0F;
 constexpr float kConsoleRounding = 2.0F;
 constexpr float kConsoleMarkerInset = 5.0F;
-constexpr float kConsoleBodySize = 11.0F;
 constexpr float kWorkspaceEmptyRounding = 2.0F;
 constexpr float kModalCloseRounding = 4.0F;
 constexpr float kModalCloseIconInset = 8.0F;
@@ -468,12 +466,6 @@ struct ChromeColors {
     if (!HasLabel(desc)) {
         return Result<dgui::Vec2>::Ok({});
     }
-    if (desc.kind == ButtonKind::AssetToolbar) {
-        return canvas.MeasureText(style.font, Scale(desc, kAssetBodySize), desc.label);
-    }
-    if (desc.kind == ButtonKind::ConsoleToolbar) {
-        return canvas.MeasureText(style.font, Scale(desc, kConsoleBodySize), desc.label);
-    }
     return canvas.MeasureText(style.font, desc.label);
 }
 
@@ -481,13 +473,6 @@ struct ChromeColors {
                              const ResolvedButtonStyle& style, const dgui::Vec2& position,
                              dgui::Color color, const dgui::Vec2& clipMin,
                              const dgui::Vec2& clipMax) -> Result<void> {
-    if (desc.kind == ButtonKind::AssetToolbar) {
-        return canvas.AddText(style.font, Scale(desc, kAssetBodySize), position, color, desc.label);
-    }
-    if (desc.kind == ButtonKind::ConsoleToolbar) {
-        return canvas.AddText(style.font, Scale(desc, kConsoleBodySize), position, color,
-                              desc.label);
-    }
     if (desc.kind == ButtonKind::ProjectManagerMain ||
         desc.kind == ButtonKind::ProjectManagerModalFooter) {
         return canvas.AddTextClipped(style.font, position, color, desc.label, clipMin, clipMax);

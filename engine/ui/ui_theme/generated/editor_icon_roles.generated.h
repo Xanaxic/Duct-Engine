@@ -57,7 +57,7 @@ enum class EditorIconRole {
     EditorCreateSphere,
     EditorCreateCylinder,
     EditorMesh,
-    EditorMaterialTool,
+    EditorMaterial,
     EditorEntity,
     EditorLight,
     EditorVolume,
@@ -120,10 +120,21 @@ enum class EditorIconRole {
     TemplatePhysicsSandbox,
     EditorCheck,
     EditorWarning,
+    EditorParameter,
+    EditorMaterialNode,
+    EditorMemory,
+    EditorMaterialTexture,
+    EditorGpu,
+    EditorProfilerFrame,
+    EditorMaterialMath,
+    EditorHierarchy,
+    EditorAngleSnapArc,
+    EditorVertexSnapPoint,
+    EditorSurfaceSnapContact,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::EditorWarning) + 1;
+    static_cast<std::size_t>(EditorIconRole::EditorSurfaceSnapContact) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -180,7 +191,7 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::EditorCreateSphere, "EditorCreateSphere", "Editor Create Sphere", "icon"},
     {EditorIconRole::EditorCreateCylinder, "EditorCreateCylinder", "Editor Create Cylinder", "icon"},
     {EditorIconRole::EditorMesh, "EditorMesh", "Editor Mesh", "icon"},
-    {EditorIconRole::EditorMaterialTool, "EditorMaterialTool", "Editor Material Tool", "icon"},
+    {EditorIconRole::EditorMaterial, "EditorMaterial", "Editor Material", "icon"},
     {EditorIconRole::EditorEntity, "EditorEntity", "Editor Entity", "icon"},
     {EditorIconRole::EditorLight, "EditorLight", "Editor Light", "icon"},
     {EditorIconRole::EditorVolume, "EditorVolume", "Editor Volume", "icon"},
@@ -243,6 +254,17 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::TemplatePhysicsSandbox, "TemplatePhysicsSandbox", "Template Physics Sandbox", "icon"},
     {EditorIconRole::EditorCheck, "EditorCheck", "Editor Check", "icon"},
     {EditorIconRole::EditorWarning, "EditorWarning", "Editor Warning", "icon"},
+    {EditorIconRole::EditorParameter, "EditorParameter", "Editor Parameter", "icon"},
+    {EditorIconRole::EditorMaterialNode, "EditorMaterialNode", "Editor Material Node", "icon"},
+    {EditorIconRole::EditorMemory, "EditorMemory", "Editor Memory", "icon"},
+    {EditorIconRole::EditorMaterialTexture, "EditorMaterialTexture", "Editor Material Texture", "icon"},
+    {EditorIconRole::EditorGpu, "EditorGpu", "Editor Gpu", "icon"},
+    {EditorIconRole::EditorProfilerFrame, "EditorProfilerFrame", "Editor Profiler Frame", "icon"},
+    {EditorIconRole::EditorMaterialMath, "EditorMaterialMath", "Editor Material Math", "icon"},
+    {EditorIconRole::EditorHierarchy, "EditorHierarchy", "Editor Hierarchy", "icon"},
+    {EditorIconRole::EditorAngleSnapArc, "EditorAngleSnapArc", "Editor Angle Snap Arc", "icon"},
+    {EditorIconRole::EditorVertexSnapPoint, "EditorVertexSnapPoint", "Editor Vertex Snap Point", "icon"},
+    {EditorIconRole::EditorSurfaceSnapContact, "EditorSurfaceSnapContact", "Editor Surface Snap Contact", "icon"},
 }};
 
 } // namespace duct::ui_theme

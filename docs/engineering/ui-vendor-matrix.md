@@ -186,5 +186,7 @@
   `python tools/ui_icon_atlas/build_editor_icon_atlas.py` 重新生成 atlas、role header、manifest header、
   provenance 与相关测试，不回退到字形编号路径或手写 UV 表。图标资产交付规格见
   [ui-icon-asset-standards.md](ui-icon-asset-standards.md)。
+  已批准的双色吸附图标采用同一 atlas 内的白色主体/细节蒙版，绘制时分别 tint；不引入额外
+  解码依赖或纹理生命周期。
 - **E11–E14（Graph / Timeline / Profiler 等）**：集成对应 vendor 时，各自按本矩阵的 R1–R8 规则
   和字段模板做 full audit，将条目从 Part B 升级到 Part A。

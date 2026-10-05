@@ -111,7 +111,7 @@ auto RegisterScenePanes(PaneRegistry& registry, ScenePaneFrameContext& frameCont
     DUCT_TRY(registry.RegisterPane({
         .stableKey = keys.hierarchy,
         .title = "Hierarchy",
-        .icon = ui_theme::EditorIconRole::EditorCollection,
+        .icon = ui_theme::EditorIconRole::EditorHierarchy,
         .category = PaneCategory::Panel,
         .capabilities = kPaneCapabilities,
         .sizeContract = {.ideal = {.width = 320.0F, .height = 320.0F},

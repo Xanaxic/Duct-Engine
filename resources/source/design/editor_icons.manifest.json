@@ -790,10 +790,10 @@
       ]
     },
     {
-      "role": "EditorMaterialTool",
-      "displayName": "Editor Material Tool",
+      "role": "EditorMaterial",
+      "displayName": "Editor Material",
       "class": "icon",
-      "source": "icons/20/icon-materials-20-filled.svg",
+      "source": "icons/20/icon-editor-material-20-filled.svg",
       "variants": [
         {
           "atlas": "duct_editor_icons",
@@ -857,7 +857,7 @@
       "role": "EditorSpline",
       "displayName": "Editor Spline",
       "class": "icon",
-      "source": "icons/20/icon-animation-20-filled.svg",
+      "source": "icons/20/icon-editor-spline-20-regular.svg",
       "variants": [
         {
           "atlas": "duct_editor_icons",
@@ -1786,6 +1786,182 @@
       "displayName": "Editor Warning",
       "class": "icon",
       "source": "icons/20/icon-warning-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorParameter",
+      "displayName": "Editor Parameter",
+      "class": "icon",
+      "source": "icons/20/icon-editor-parameter-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMaterialNode",
+      "displayName": "Editor Material Node",
+      "class": "icon",
+      "source": "icons/20/icon-editor-material-node-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMemory",
+      "displayName": "Editor Memory",
+      "class": "icon",
+      "source": "icons/20/icon-editor-memory-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMaterialTexture",
+      "displayName": "Editor Material Texture",
+      "class": "icon",
+      "source": "icons/20/icon-editor-material-texture-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorGpu",
+      "displayName": "Editor Gpu",
+      "class": "icon",
+      "source": "icons/20/icon-editor-gpu-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorProfilerFrame",
+      "displayName": "Editor Profiler Frame",
+      "class": "icon",
+      "source": "icons/20/icon-editor-profiler-frame-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorMaterialMath",
+      "displayName": "Editor Material Math",
+      "class": "icon",
+      "source": "icons/20/icon-editor-material-math-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorHierarchy",
+      "displayName": "Editor Hierarchy",
+      "class": "icon",
+      "source": "icons/20/icon-editor-hierarchy-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorAngleSnapArc",
+      "displayName": "Editor Angle Snap Arc",
+      "class": "icon",
+      "source": "icons/20/icon-editor-angle-snap-arc-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorVertexSnapPoint",
+      "displayName": "Editor Vertex Snap Point",
+      "class": "icon",
+      "source": "icons/20/icon-editor-vertex-snap-point-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSurfaceSnapContact",
+      "displayName": "Editor Surface Snap Contact",
+      "class": "icon",
+      "source": "icons/20/icon-editor-surface-snap-contact-20-regular.svg",
       "variants": [
         {
           "atlas": "duct_editor_icons",

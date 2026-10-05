@@ -91,7 +91,7 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
                  .extension = ".ductmat",
                  .size = "256 KB",
                  .modified = "Visual Review",
-                 .icon = ui_theme::EditorIconRole::EditorMaterialTool,
+                 .icon = ui_theme::EditorIconRole::EditorMaterial,
                  .preview = asset_browser::PreviewKind::Material});
         }
     }

@@ -350,8 +350,8 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 [[nodiscard]] auto DrawCenteredText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                     const dgui::Rect& rect, std::string_view text,
                                     dgui::Color color) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
-    return canvas.AddText(font, font.sizePx,
+    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, text));
+    return canvas.AddText(font,
                           {.x = rect.min.x + (rect.Width() - size.x) * 0.5F,
                            .y = rect.min.y + (rect.Height() - size.y) * 0.5F},
                           color, text);
@@ -360,10 +360,10 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 [[nodiscard]] auto DrawLeftText(dgui::Canvas& canvas, const ui_theme::FontBinding& font,
                                 const dgui::Rect& rect, std::string_view text, dgui::Color color,
                                 float inset) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, text));
+    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, text));
     return canvas.AddText(
-        font, font.sizePx,
-        {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color, text);
+        font, {.x = rect.min.x + inset, .y = rect.min.y + (rect.Height() - size.y) * 0.5F}, color,
+        text);
 }
 
 [[nodiscard]] auto ResolveChromeInteractions(const dgui::Context& context, dgui::Canvas& canvas,
@@ -485,7 +485,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
     const float documentRight = geometry.project.min.x - 8.0F * uiScale;
     if (documentRight > documentLeft) {
         const auto& font = typography.chromeTitle;
-        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, font.sizePx, documentLabel));
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(font, documentLabel));
         const float centeredX = (geometry.origin.x + geometry.close.max.x - size.x) * 0.5F;
         // Keep the window-centered title within the space left by the measured menu and project.
         const float x =
@@ -495,8 +495,7 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                                .max = {documentRight, geometry.close.max.y},
                                                .intersect = true}));
         DUCT_TRY(canvas.AddText(
-            font, font.sizePx,
-            {.x = x, .y = (geometry.origin.y + geometry.close.max.y - size.y) * 0.5F},
+            font, {.x = x, .y = (geometry.origin.y + geometry.close.max.y - size.y) * 0.5F},
             palette.textSecondary, documentLabel));
         DUCT_TRY(clip.End());
     }

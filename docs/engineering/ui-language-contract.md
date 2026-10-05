@@ -282,6 +282,10 @@ Icon:    约 3
 具体数值由用户视觉审查确定。Agent 不得自行把 36.0F / 29.0F / 27.0F 收成“新档位”。
 档位不够：停下问。禁止几十档。
 
+字号同样是 Foundation：文字只通过 `FontRole` 对应的 `FontBinding` 取得实际字号，surface 与
+widget 不写 `kFontBody = 11` 一类本地字号，也不向 Canvas 传字号参数。半径、内距、间距若已有
+`Metrics` 档（`radiusSm`、`padSm`、`gapSm` 等），从 `Style().metrics` 读取，不再复制同值常量。
+
 `UiMetricRole::DockTabPadding` 在 Dock 解冻前不得被 UL 批次重新解释成普通 Tab padding。
 
 PanelHeader 的高度不是 Foundation 档，也不是把所有“看起来像头”的条子收成 27px。

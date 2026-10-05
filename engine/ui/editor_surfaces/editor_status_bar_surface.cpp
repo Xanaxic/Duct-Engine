@@ -14,9 +14,6 @@ namespace duct::editor {
 
 namespace {
 
-constexpr float kBodyFontSize = 11.0F;
-constexpr float kAnnotationFontSize = 10.0F;
-
 struct Rect {
     float x = 0.0F;
     float y = 0.0F;
@@ -93,10 +90,9 @@ struct Rect {
 [[nodiscard]] auto DrawLeftSegment(dgui::Canvas& canvas, float& logicalX,
                                    const StatusBarSegmentModel& segment, const Rect& logicalRect,
                                    const StatusBarDesc& desc) -> Result<void> {
-    const float drawSize = kAnnotationFontSize * desc.uiScale.Value();
-    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, drawSize, segment.label));
+    DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, segment.label));
     DUCT_TRY(canvas.AddText(
-        desc.fonts.annotation, drawSize,
+        desc.fonts.annotation,
         {.x = (logicalX + 8.0F) * desc.uiScale.Value(),
          .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale.Value()) * 0.5F) *
               desc.uiScale.Value()},
@@ -184,32 +180,29 @@ auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc) -> Result<vo
         DUCT_TRY(DrawLeftSegment(canvas, leftX, segment, logicalRect, desc));
     }
 
-    const float bodyDrawSize = kBodyFontSize * desc.uiScale.Value();
     float rightX = logicalRect.x + logicalRect.width;
     for (std::size_t reverseIndex = desc.model.rightSegments.size(); reverseIndex > 0;
          --reverseIndex) {
         const StatusBarSegmentModel& segment = desc.model.rightSegments[reverseIndex - 1U];
-        DUCT_TRY_ASSIGN(auto size,
-                        canvas.MeasureText(desc.fonts.body, bodyDrawSize, segment.label));
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.body, segment.label));
         rightX -= size.x / desc.uiScale.Value() + 16.0F;
         DUCT_TRY(DrawDivider(canvas, rightX, logicalRect, desc));
         DUCT_TRY(canvas.AddText(
-            desc.fonts.body, bodyDrawSize,
+            desc.fonts.body,
             {.x = (rightX + 8.0F) * desc.uiScale.Value(),
              .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale.Value()) * 0.5F) *
                   desc.uiScale.Value()},
             TextColor(desc.style, segment.tone), segment.label));
     }
 
-    DUCT_TRY_ASSIGN(auto readySize,
-                    canvas.MeasureText(desc.fonts.body, bodyDrawSize, desc.model.readinessLabel));
+    DUCT_TRY_ASSIGN(auto readySize, canvas.MeasureText(desc.fonts.body, desc.model.readinessLabel));
     const float readyX = rightX - readySize.x / desc.uiScale.Value() - 26.0F;
     DUCT_TRY(canvas.AddCircleFilled(
         {.x = (readyX + 9.0F) * desc.uiScale.Value(),
          .y = (logicalRect.y + logicalRect.height * 0.5F) * desc.uiScale.Value()},
         3.0F * desc.uiScale.Value(), ReadinessColor(desc.style, desc.model.readinessTone)));
     return canvas.AddText(
-        desc.fonts.body, bodyDrawSize,
+        desc.fonts.body,
         {.x = (readyX + 17.0F) * desc.uiScale.Value(),
          .y = (logicalRect.y + (logicalRect.height - readySize.y / desc.uiScale.Value()) * 0.5F) *
               desc.uiScale.Value()},

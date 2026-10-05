@@ -10,6 +10,7 @@
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
+#include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
 #include <array>
@@ -40,7 +41,6 @@ struct DrawContext {
     ui_runtime::LayoutScale scale;
 };
 
-constexpr float kPanelRounding = 4.0F;
 constexpr float kHeaderHeight = 27.0F;
 constexpr float kTabWidth = 62.0F;
 constexpr float kTabAdvance = 64.0F;
@@ -48,7 +48,6 @@ constexpr float kSearchTop = 32.0F;
 constexpr float kSearchHeight = 22.0F;
 constexpr float kRowsTop = 59.0F;
 constexpr float kRowHeight = 23.0F;
-constexpr float kFontBody = 11.0F;
 constexpr float kScrollbarReserve = 10.0F;
 
 constexpr std::array<std::string_view, 3> kTabLabels{"Scene", "Layers", "Sets"};
@@ -139,26 +138,18 @@ constexpr std::array<std::string_view, 3> kTabIds{
     return context.canvas.AddRectFilled(Min(rect), Max(rect), color, rounding);
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
-                           std::string_view text, float size) -> Result<dgui::Vec2> {
-    return context.canvas.MeasureText(font, Scaled(context, size), text);
-}
-
-[[nodiscard]] auto Text(DrawContext& context, const ui_theme::FontBinding& font,
-                        dgui::Vec2 position, std::string_view text, dgui::Color color, float size)
-    -> Result<void> {
-    return context.canvas.AddText(font, Scaled(context, size), position, color, text);
+[[nodiscard]] auto PanelRounding(const DrawContext& context) noexcept -> float {
+    return context.dguiContext.Style().metrics.radiusSm;
 }
 
 [[nodiscard]] auto TextVerticalCenter(DrawContext& context, const ui_theme::FontBinding& font,
                                       const Rect& rect, std::string_view text, dgui::Color color,
-                                      float leftInset, float size) -> Result<void> {
-    return Measure(context, font, text, size).AndThen([&](auto measured) {
-        return Text(context, font,
-                    {.x = rect.x + Scaled(context, leftInset),
-                     .y = rect.y + (rect.height - measured.y) * 0.5F},
-                    text, color, size);
-    });
+                                      float leftInset) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto measured, context.canvas.MeasureText(font, text));
+    return context.canvas.AddText(
+        font,
+        {.x = rect.x + Scaled(context, leftInset), .y = rect.y + (rect.height - measured.y) * 0.5F},
+        color, text);
 }
 
 [[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
@@ -175,8 +166,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
 [[nodiscard]] auto DrawHeader(DrawContext& context, const Rect& panel) -> Result<void> {
     const Rect header{panel.x, panel.y, panel.width, Scaled(context, kHeaderHeight)};
-    auto background =
-        Fill(context, header, context.desc.style.header, Scaled(context, kPanelRounding));
+    auto background = Fill(context, header, context.desc.style.header, PanelRounding(context));
     if (background.IsErr()) {
         return background;
     }
@@ -331,14 +321,31 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const dgui::Color rowForeground =
         hidden ? hiddenContent
                : (row.selected ? context.desc.style.text : context.desc.style.textSecondary);
+    dgui::Color iconTint = rowForeground;
+    // Type colors belong to data identities, not pane tabs or action buttons.
+    switch (row.kind) {
+    case RowKind::SceneRoot:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(168, 201, 232));
+        break;
+    case RowKind::Collection:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(163, 206, 196));
+        break;
+    case RowKind::Prefab:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(189, 179, 228));
+        break;
+    default:
+        break;
+    }
+    if (hidden) {
+        iconTint = dgui::WithAlpha(iconTint, 160);
+    }
     auto icon =
-        context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect), rowForeground);
+        context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect), iconTint);
     if (icon.IsErr()) {
         return icon;
     }
-    auto label =
-        TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label, rowForeground,
-                           (indent / context.scale.Value()) + 35.0F, kFontBody);
+    auto label = TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label,
+                                    rowForeground, (indent / context.scale.Value()) + 35.0F);
     if (label.IsErr()) {
         return label;
     }
@@ -619,7 +626,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         .result = {},
         .scale = layoutScale,
     };
-    DUCT_TRY(Fill(context, panel, desc.style.panel, Scaled(context, kPanelRounding)));
+    DUCT_TRY(Fill(context, panel, desc.style.panel, PanelRounding(context)));
     DUCT_TRY(DrawHeader(context, panel));
     DUCT_TRY(DrawSearch(context, panel));
     DUCT_TRY(DrawRows(context, panel, projected.Unwrap()));
