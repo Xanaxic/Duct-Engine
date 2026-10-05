@@ -492,4 +492,28 @@ TEST(EditorAssetBrowserModelContract, BeginRenameFollowsLiveSelectionEvenInTrash
     EXPECT_TRUE(asset_browser::BeginRenameEnabled(model));
 }
 
+TEST(EditorAssetBrowserLayoutContract, BreadcrumbCollapsesMiddleBeforeRoot) {
+    constexpr std::array segmentWidths{60.0F, 40.0F, 50.0F, 30.0F, 45.0F, 75.0F};
+    constexpr float separatorWidth = 12.0F;
+    constexpr float ellipsisWidth = 20.0F;
+
+    // All six segments total 300, plus five separators: 360.
+    const auto fits =
+        asset_browser::CollapseBreadcrumb(segmentWidths, separatorWidth, ellipsisWidth, 360.0F);
+    EXPECT_EQ(fits.hiddenBegin, 0U);
+    EXPECT_EQ(fits.hiddenEnd, 0U);
+
+    // Root + ellipsis + the last two segments: 60 + 20 + 45 + 75 + 3 * 12 = 236.
+    const auto middle =
+        asset_browser::CollapseBreadcrumb(segmentWidths, separatorWidth, ellipsisWidth, 236.0F);
+    EXPECT_EQ(middle.hiddenBegin, 1U);
+    EXPECT_EQ(middle.hiddenEnd, segmentWidths.size() - 2);
+
+    // Ellipsis + current directory: 20 + 75 + 12 = 107; retaining the root needs 179.
+    const auto root =
+        asset_browser::CollapseBreadcrumb(segmentWidths, separatorWidth, ellipsisWidth, 107.0F);
+    EXPECT_EQ(root.hiddenBegin, 0U);
+    EXPECT_EQ(root.hiddenEnd, segmentWidths.size() - 1);
+}
+
 } // namespace duct::editor::test

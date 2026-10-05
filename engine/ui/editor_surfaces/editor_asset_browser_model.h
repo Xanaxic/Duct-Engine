@@ -203,6 +203,14 @@ ComputeContentLayout(float availableWidth, float availableHeight, std::size_t it
                                        ui_runtime::LayoutScale uiScale) -> Result<SourceLayout>;
 [[nodiscard]] auto ComputeToolbarLayout(const dgui::Rect& toolbar, ui_runtime::LayoutScale uiScale)
     -> Result<ToolbarLayout>;
+struct BreadcrumbCollapse {
+    // [hiddenBegin, hiddenEnd) is replaced by one "…" segment; an empty range means no collapse.
+    std::size_t hiddenBegin = 0;
+    std::size_t hiddenEnd = 0;
+};
+[[nodiscard]] auto CollapseBreadcrumb(std::span<const float> segmentWidths, float separatorWidth,
+                                      float ellipsisWidth, float availableWidth) noexcept
+    -> BreadcrumbCollapse;
 [[nodiscard]] auto ComputeSplitLayout(float bodyWidth, float preferredSourcesWidth,
                                       bool sourcesOpen, ui_runtime::LayoutScale uiScale)
     -> Result<SplitLayout>;

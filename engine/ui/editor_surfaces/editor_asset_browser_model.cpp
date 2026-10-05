@@ -587,6 +587,31 @@ auto ComputeToolbarLayout(const dgui::Rect& toolbar, ui_runtime::LayoutScale uiS
     return Result<ToolbarLayout>::Ok(layout);
 }
 
+auto CollapseBreadcrumb(std::span<const float> segmentWidths, float separatorWidth,
+                        float ellipsisWidth, float availableWidth) noexcept -> BreadcrumbCollapse {
+    if (segmentWidths.size() <= 1) {
+        return {};
+    }
+    float width = separatorWidth * static_cast<float>(segmentWidths.size() - 1);
+    for (const float segmentWidth : segmentWidths) {
+        width += segmentWidth;
+    }
+    if (width <= availableWidth) {
+        return {};
+    }
+    BreadcrumbCollapse collapse{.hiddenBegin = 1, .hiddenEnd = 1};
+    width += ellipsisWidth + separatorWidth;
+    while (collapse.hiddenEnd < segmentWidths.size() - 1) {
+        width -= segmentWidths[collapse.hiddenEnd] + separatorWidth;
+        ++collapse.hiddenEnd;
+        if (width <= availableWidth) {
+            return collapse;
+        }
+    }
+    collapse.hiddenBegin = 0;
+    return collapse;
+}
+
 auto ComputeSplitLayout(float bodyWidth, float preferredSourcesWidth, bool sourcesOpen,
                         ui_runtime::LayoutScale uiScale) -> Result<SplitLayout> {
     if (!std::isfinite(bodyWidth) || !std::isfinite(preferredSourcesWidth) || bodyWidth <= 0.0F ||

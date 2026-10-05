@@ -257,41 +257,66 @@ namespace {
     }
     x += Scaled(context, 32.0F);
 
+    const Rect refreshRect{controls.search.min.x - Scaled(context, 32.0F), y,
+                           Scaled(context, 24.0F), buttonHeight};
     if (!controls.compact) {
         std::vector<std::size_t> breadcrumb;
         for (std::size_t folder = currentFolder; folder != kNoFolder;
              folder = context.desc.model.folders[folder].parentIndex) {
             breadcrumb.push_back(folder);
         }
-        for (auto iterator = breadcrumb.rbegin(); iterator != breadcrumb.rend(); ++iterator) {
-            const auto folder = *iterator;
+        std::ranges::reverse(breadcrumb);
+        std::vector<float> segmentWidths;
+        segmentWidths.reserve(breadcrumb.size());
+        for (const auto folder : breadcrumb) {
             const auto label = context.desc.model.folders[folder].label;
             DUCT_TRY_ASSIGN(auto labelSize, Measure(context, context.desc.fonts.body, label));
-            const Rect segment{x, y, labelSize.x + Scaled(context, 8.0F), buttonHeight};
-            const std::string id = "editor.asset_browser.breadcrumb." +
-                                   std::string(context.desc.model.folders[folder].stableId);
-            DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, segment));
-            if (interaction.pressed) {
-                context.result.intents.emplace_back(NavigateFolderIntent{
-                    .stableId = std::string(context.desc.model.folders[folder].stableId)});
+            segmentWidths.push_back(labelSize.x + Scaled(context, 8.0F));
+        }
+        DUCT_TRY_ASSIGN(auto ellipsisSize, Measure(context, context.desc.fonts.body, "…"));
+        const float ellipsisWidth = ellipsisSize.x + Scaled(context, 8.0F);
+        const float separatorWidth = Scaled(context, 12.0F);
+        const float availableWidth = refreshRect.x - Scaled(context, 8.0F) - x;
+        const auto collapse =
+            CollapseBreadcrumb(segmentWidths, separatorWidth, ellipsisWidth, availableWidth);
+        const Rect breadcrumbRect{x, y, availableWidth, buttonHeight};
+        DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope(
+                                       {.min = Min(breadcrumbRect), .max = Max(breadcrumbRect)}));
+        for (std::size_t i = 0; i < breadcrumb.size();) {
+            const bool hidden =
+                collapse.hiddenBegin != collapse.hiddenEnd && i == collapse.hiddenBegin;
+            const auto folder = breadcrumb[i];
+            const auto label = hidden ? "…" : context.desc.model.folders[folder].label;
+            const float segmentWidth = hidden ? ellipsisWidth : segmentWidths[i];
+            const Rect segment{x, y,
+                               std::min(segmentWidth, breadcrumbRect.x + breadcrumbRect.width - x),
+                               buttonHeight};
+            if (!hidden) {
+                const std::string id = "editor.asset_browser.breadcrumb." +
+                                       std::string(context.desc.model.folders[folder].stableId);
+                DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, segment));
+                if (interaction.pressed) {
+                    context.result.intents.emplace_back(NavigateFolderIntent{
+                        .stableId = std::string(context.desc.model.folders[folder].stableId)});
+                }
             }
             DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, segment, label,
                                         folder == currentFolder ? context.desc.style.text
                                                                 : context.desc.style.textSecondary,
                                         4.0F));
-            x += segment.width;
-            if (iterator + 1 != breadcrumb.rend()) {
+            x += segmentWidth;
+            i = hidden ? collapse.hiddenEnd : i + 1;
+            if (i < breadcrumb.size()) {
                 DUCT_TRY(Icon(
                     context, ui_theme::EditorIconRole::EditorBreadcrumbRight,
                     {x, y + Scaled(context, 7.0F), Scaled(context, 10.0F), Scaled(context, 10.0F)},
                     context.desc.style.textMuted));
-                x += Scaled(context, 12.0F);
+                x += separatorWidth;
             }
         }
+        DUCT_TRY(clip.End());
     }
 
-    const Rect refreshRect{controls.search.min.x - Scaled(context, 32.0F), y,
-                           Scaled(context, 24.0F), buttonHeight};
     DUCT_TRY_ASSIGN(auto refresh,
                     DrawNavigationButton(context, "editor.asset_browser.refresh", refreshRect,
                                          ui_theme::EditorIconRole::ProjectManagerScanFolder,
