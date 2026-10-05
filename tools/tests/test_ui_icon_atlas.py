@@ -551,7 +551,7 @@ def test_generator_allows_fragment_hrefs_and_rejects_embedded_png_hrefs() -> Non
 def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatch) -> None:
     binary = tmp_path / "resvg.exe"
     binary.write_bytes(b"not the pinned binary")
-    monkeypatch.setattr(atlas.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(atlas.sys, "platform", "win32")
 
     try:
         atlas.validate_resvg_binary(binary)
@@ -564,7 +564,7 @@ def test_generator_rejects_resvg_binary_hash_mismatch(tmp_path: Path, monkeypatc
 def test_generator_rejects_non_executable_linux_resvg(tmp_path: Path, monkeypatch) -> None:
     binary = tmp_path / "resvg"
     binary.write_bytes(b"not executable")
-    monkeypatch.setattr(atlas.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(atlas.sys, "platform", "linux")
     monkeypatch.setattr(atlas.os, "access", lambda path, mode: False)
 
     try:

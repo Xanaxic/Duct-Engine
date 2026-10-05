@@ -9,7 +9,6 @@ import hashlib
 import json
 import math
 import os
-import platform
 import re
 import struct
 import subprocess
@@ -51,8 +50,8 @@ CROP_TRANSPARENT_BRAND_EXCEPTIONS = {
 
 RESVG_VENDOR_DIR = Path(__file__).resolve().parent / "vendor" / "resvg"
 EXPECTED_RESVG_SHA256 = {
-    "Windows": "433a7c744cff561ed64fcf73c7c04e239d7a07ae5f0aadbf1ba8471d63707402",
-    "Linux": "a53a45eafcaf3c04ceefc0c150c3d10fdf582d143d1ca5e4a7a64e661c55f02e",
+    "win32": "433a7c744cff561ed64fcf73c7c04e239d7a07ae5f0aadbf1ba8471d63707402",
+    "linux": "a53a45eafcaf3c04ceefc0c150c3d10fdf582d143d1ca5e4a7a64e661c55f02e",
 }
 
 
@@ -252,22 +251,22 @@ def _paeth(a: int, b: int, c: int) -> int:
 
 
 def resvg_binary_path() -> Path:
-    system = platform.system()
-    if system == "Windows":
+    system = sys.platform
+    if system == "win32":
         return RESVG_VENDOR_DIR / "win64" / "resvg.exe"
-    if system == "Linux":
+    if system == "linux":
         return RESVG_VENDOR_DIR / "linux-x86_64" / "resvg"
     raise RuntimeError(f"unsupported platform for resvg: {system}")
 
 
 def validate_resvg_binary(binary: Path) -> None:
-    system = platform.system()
+    system = sys.platform
     expected = EXPECTED_RESVG_SHA256.get(system)
     if expected is None:
         raise RuntimeError(f"unsupported platform for resvg: {system}")
     if not binary.exists():
         raise RuntimeError(f"resvg binary not found at {binary}")
-    if system == "Linux" and not os.access(binary, os.X_OK):
+    if system == "linux" and not os.access(binary, os.X_OK):
         raise RuntimeError(
             f"resvg binary is not executable at {binary}; "
             "the vendored Linux binary must be tracked with Git mode 100755"

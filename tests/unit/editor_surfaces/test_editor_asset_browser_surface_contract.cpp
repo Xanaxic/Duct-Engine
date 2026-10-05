@@ -1485,4 +1485,54 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
     ASSERT_TRUE(
         DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {}, &model).IsOk());
 }
+
+TEST(EditorAssetBrowserSurfaceInteraction, RightClickUnselectedAssetKeepsTargetPopupOpen) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    auto initialized = fixture.Initialize();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    dgui::Runtime runtime;
+    std::array assets{kAssets[0], kAssets[0]};
+    assets[0].stableId = "asset.a";
+    assets[0].label = "A";
+    assets[1].stableId = "asset.b";
+    assets[1].label = "B";
+    asset_browser::Model model{.folders = kFolders,
+                               .assets = assets,
+                               .currentFolderId = "meshes",
+                               .selectedAssetId = "asset.a"};
+    for (auto& asset : assets) {
+        asset.parentFolderId = "meshes";
+    }
+    asset_browser::UiState uiState;
+    auto draw = [&] {
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, uiState,
+                                       {}, &model);
+        if (result.IsOk()) {
+            AbsorbAssetBrowserUiIntents(result.Unwrap(), uiState);
+            for (const auto& intent : result.Unwrap().intents) {
+                if (const auto* selection = std::get_if<asset_browser::SelectAssetIntent>(&intent)) {
+                    model.selectedAssetId = assets[1].stableId;
+                    EXPECT_EQ(selection->stableId, "asset.b");
+                }
+            }
+        }
+        return result;
+    };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(450, 150);
+    ASSERT_TRUE(draw().IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto clicked = draw();
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    EXPECT_EQ(model.selectedAssetId, "asset.b");
+    EXPECT_EQ(uiState.contextMenu.targetId, "asset.b");
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_EQ(uiState.contextMenu.kind, asset_browser::ContextMenuKind::Asset);
+    EXPECT_EQ(uiState.contextMenu.targetId, "asset.b");
+    EXPECT_FALSE(GImGui->OpenPopupStack.empty());
+}
+
 } // namespace duct::editor::test
