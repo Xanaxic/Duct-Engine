@@ -7,7 +7,9 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/create_mesh_entity_command.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -244,12 +246,55 @@ auto SceneEditCoordinator::AbortFrame(InteractionCancelReason reason) -> Result<
 }
 
 auto SceneEditCoordinator::RequestSelection(const SelectionRequest& request) -> Result<void> {
-    if (request.target.has_value() && editContext_->sceneWorld == nullptr) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorSceneEditCoordinator selection requires a SceneWorld",
+    return selection_->Apply(request, editContext_->sceneWorld, *editContext_, *interaction_);
+}
+
+auto SceneEditCoordinator::PrimarySceneEntity() const -> std::optional<core::SceneEntityId> {
+    const auto& primary = editContext_->selection.primary;
+    if (editContext_->sceneWorld == nullptr || !primary.has_value()) {
+        return std::nullopt;
+    }
+    return editContext_->sceneWorld->GetSceneId(*primary);
+}
+
+auto SceneEditCoordinator::CanSelectSceneEntities() const -> bool {
+    return editContext_->sceneWorld != nullptr &&
+           editContext_->sceneWorld->GetWorld().HasEntitiesWith<const scene::SceneId>();
+}
+
+auto SceneEditCoordinator::CanDeselectAll() const noexcept -> bool {
+    return editContext_->selection.HasSelection();
+}
+
+auto SceneEditCoordinator::SelectAll() -> Result<void> {
+    return SelectSceneEntities(false);
+}
+
+auto SceneEditCoordinator::InvertSelection() -> Result<void> {
+    return SelectSceneEntities(true);
+}
+
+auto SceneEditCoordinator::DeselectAll() -> Result<void> {
+    return RequestSelection({.source = SelectionSource::Command});
+}
+
+auto SceneEditCoordinator::SelectSceneEntities(bool invert) -> Result<void> {
+    if (editContext_->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Scene selection requires a SceneWorld",
                                  ErrorSubsystem::Editor);
     }
-    return selection_->Apply(request, editContext_->sceneWorld, *editContext_, *interaction_);
+    SelectionRequest request{.source = SelectionSource::Command};
+    const auto primary = PrimarySceneEntity();
+    editContext_->sceneWorld->GetWorld().ForEachEntityWith<const scene::SceneId>(
+        [&](ecs::EntityHandle handle, const scene::SceneId& identity) {
+            if (invert ? !editContext_->selection.Contains(handle) : primary != identity.value) {
+                request.targets.push_back(identity.value);
+            }
+        });
+    if (!invert && primary.has_value()) {
+        request.targets.push_back(*primary);
+    }
+    return RequestSelection(request);
 }
 
 auto SceneEditCoordinator::RequestTool(ToolId tool) -> Result<void> {
@@ -315,7 +360,7 @@ auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Res
     // step and its failure must not rewrite the completed placement as an error.
     if (auto selected = RequestSelection(SelectionRequest{
             .source = SelectionSource::Create,
-            .target = entityId,
+            .targets = {entityId},
         });
         selected.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, selected.GetError());

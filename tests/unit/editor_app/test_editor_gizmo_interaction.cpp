@@ -132,7 +132,7 @@ class GizmoDragFixture : public GizmoInteractionFixture {
             std::make_unique<dgui::test::ImGuiContextGuard>(800.0F, 600.0F, 0.0F, nullptr, nullptr);
         auto initialized = draw_.Initialize();
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-        ASSERT_TRUE(coordinator_.RequestSelection({.target = idA_}).IsOk());
+        ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idA_}}).IsOk());
         ASSERT_TRUE(tools_.Register(std::make_unique<RotateTool>()).IsOk());
     }
 
@@ -312,7 +312,7 @@ TEST_F(GizmoInteractionFixture, SelectingBWhileDraggingARestoresAAndLeavesB) {
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(coordinator_
                     .RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = idB_})
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .targets = {idB_}})
                     .IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, beforeA_.position.x);
@@ -342,7 +342,7 @@ TEST_F(GizmoInteractionFixture, NewPressAfterCancelCanBeginOnB) {
     ASSERT_TRUE(Observe(MakeObservation(idA_, beforeA_, preview, true, true)).IsOk());
     ASSERT_TRUE(coordinator_
                     .RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = idB_})
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .targets = {idB_}})
                     .IsOk());
     ASSERT_TRUE(Observe(MakeObservation(idB_, beforeB_, beforeB_, false, false)).IsOk());
     EXPECT_FALSE(interaction_.AwaitingPointerRelease());

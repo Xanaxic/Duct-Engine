@@ -287,6 +287,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
     } else if (row.selectable && rowInteraction.pressed) {
         context.result.intents.emplace_back(SelectRowIntent{
             .key = row.key,
+            .ctrl = context.desc.input.ctrlDown,
+            .shift = context.desc.input.shiftDown,
         });
     }
     if (eyeInteraction.Unwrap().pressed) {

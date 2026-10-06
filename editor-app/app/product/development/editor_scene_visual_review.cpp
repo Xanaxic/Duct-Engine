@@ -1,4 +1,5 @@
 #include "editor_scene_visual_review.h"
+#include "editor-app/app/product/interaction/editor_selection_controller.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -177,6 +178,11 @@ auto SceneVisualReview::Create() -> Result<SceneVisualReview> {
          .expanded = true},
         {.key = UiKey{116}, .label = "Ambience", .depth = 2, .kind = hierarchy::RowKind::Object},
     };
+    for (const auto& row : review.rows_) {
+        if (row.selected) {
+            review.primaryRow_ = row.key;
+        }
+    }
     review.inspectorSections_ = BuildInspectorSections();
     DUCT_TRY(hierarchy::ValidateModel(review.Model()));
     DUCT_TRY(inspector::ValidateModel(review.InspectorModel()));
@@ -283,10 +289,46 @@ auto SceneVisualReview::ApplyOne(const hierarchy::Intent& intent) -> Result<void
                                              "Scene visual review cannot select this hierarchy row",
                                              ErrorSubsystem::Editor);
                 }
-                for (auto& candidate : rows_) {
-                    candidate.selected = false;
+                const auto mode = SelectionModeFromModifiers(value.ctrl, value.shift);
+                if (mode == SelectionMode::Replace) {
+                    for (auto& candidate : rows_) {
+                        candidate.selected = false;
+                    }
+                } else if (mode == SelectionMode::Extend) {
+                    DUCT_TRY_ASSIGN(auto visible, hierarchy::ProjectRows(Model()));
+                    std::optional<std::size_t> anchor;
+                    std::optional<std::size_t> clicked;
+                    for (std::size_t index = 0; index < visible.size(); ++index) {
+                        if (rows_[visible[index]].key == primaryRow_) {
+                            anchor = index;
+                        }
+                        if (rows_[visible[index]].key == value.key) {
+                            clicked = index;
+                        }
+                    }
+                    if (anchor.has_value() && clicked.has_value()) {
+                        for (std::size_t index = std::min(*anchor, *clicked);
+                             index <= std::max(*anchor, *clicked); ++index) {
+                            auto& candidate = rows_[visible[index]];
+                            candidate.selected = candidate.selected || candidate.selectable;
+                        }
+                    }
                 }
-                row->selected = true;
+                if (mode == SelectionMode::Toggle && row->selected) {
+                    row->selected = false;
+                    if (primaryRow_ == row->key) {
+                        primaryRow_ = {};
+                        for (const auto& candidate : rows_) {
+                            if (candidate.selected) {
+                                primaryRow_ = candidate.key;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    row->selected = true;
+                    primaryRow_ = row->key;
+                }
             } else if constexpr (std::is_same_v<Intent, hierarchy::SetRowExpandedIntent>) {
                 auto* row = FindRow(rows_, value.key);
                 if (row == nullptr) {

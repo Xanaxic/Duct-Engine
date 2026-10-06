@@ -5,7 +5,9 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace duct::editor {
 
@@ -70,14 +72,45 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
 
         DUCT_TRY_ASSIGN(const HierarchyAddress address, projection.Resolve(key));
         if (const auto* selected = std::get_if<hierarchy::SelectRowIntent>(&intent)) {
-            (void)selected;
             if (address.kind != HierarchyAddressKind::Entity) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy scene root is not selectable",
                                          ErrorSubsystem::Editor);
             }
-            DUCT_TRY(sceneEdit.RequestSelection(
-                SelectionRequest{.source = SelectionSource::Hierarchy, .target = address.entity}));
+            SelectionRequest request{
+                .source = SelectionSource::Hierarchy,
+                .mode = SelectionModeFromModifiers(selected->ctrl, selected->shift),
+            };
+            if (request.mode == SelectionMode::Extend) {
+                DUCT_TRY_ASSIGN(auto visible, hierarchy::ProjectRows(projection.Model()));
+                const auto primary = sceneEdit.PrimarySceneEntity();
+                std::optional<std::size_t> anchor;
+                std::optional<std::size_t> clicked;
+                for (std::size_t position = 0; position < visible.size(); ++position) {
+                    const auto& row = projection.Model().rows[visible[position]];
+                    DUCT_TRY_ASSIGN(auto rowAddress, projection.Resolve(row.key));
+                    if (rowAddress.kind == HierarchyAddressKind::Entity &&
+                        primary == rowAddress.entity) {
+                        anchor = position;
+                    }
+                    if (row.key == selected->key) {
+                        clicked = position;
+                    }
+                }
+                if (anchor.has_value() && clicked.has_value()) {
+                    for (std::size_t position = std::min(*anchor, *clicked);
+                         position <= std::max(*anchor, *clicked); ++position) {
+                        const auto& row = projection.Model().rows[visible[position]];
+                        if (!row.selectable || row.key == selected->key) {
+                            continue;
+                        }
+                        DUCT_TRY_ASSIGN(auto rowAddress, projection.Resolve(row.key));
+                        request.targets.push_back(rowAddress.entity);
+                    }
+                }
+            }
+            request.targets.push_back(address.entity);
+            DUCT_TRY(sceneEdit.RequestSelection(request));
             continue;
         }
         if (const auto* expanded = std::get_if<hierarchy::SetRowExpandedIntent>(&intent)) {

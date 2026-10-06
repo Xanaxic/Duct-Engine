@@ -243,8 +243,8 @@ class InspectorInteractionFixture : public ::testing::Test {
         id_ = *sceneWorld_->GetSceneId(entity_);
         ASSERT_TRUE(world_->AddComponent<camera::CameraComponent>(entity_).IsOk());
         ASSERT_TRUE(coordinator_
-                        .RequestSelection(
-                            SelectionRequest{.source = SelectionSource::Hierarchy, .target = id_})
+                        .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                           .targets = {id_}})
                         .IsOk());
 
         ASSERT_TRUE(Reproject().IsOk());
@@ -498,10 +498,10 @@ TEST_F(InspectorInteractionFixture, SelectionChangeRestoresAAndDoesNotWriteB) {
                                       .phase = inspector::PropertyEditPhase::Update,
                                       .value = math::float3{9.0F, 8.0F, 7.0F}}}};
     ASSERT_TRUE(Dispatch(update, Owner(positionKey_)).IsOk());
-    ASSERT_TRUE(
-        coordinator_
-            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = idB})
-            .IsOk());
+    ASSERT_TRUE(coordinator_
+                    .RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .targets = {idB}})
+                    .IsOk());
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
               beforePosition_);

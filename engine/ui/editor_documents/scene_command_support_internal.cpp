@@ -4,6 +4,8 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -19,6 +21,20 @@ auto ResolveSceneWorld(editor_framework::ICommandContext& ctx, std::string_view 
                                           duct::ErrorSubsystem::Editor);
     }
     return Result<scene::World*>::Ok(&sceneContext->World());
+}
+
+auto FindSiblingIndex(const scene::World& world, ecs::EntityHandle parent, ecs::EntityHandle child,
+                      std::string_view commandName) -> Result<std::size_t> {
+    const auto children = world.GetChildren(parent);
+    const auto found = std::find(children.begin(), children.end(), child);
+    if (found == children.end()) {
+        return Result<std::size_t>::Err(ErrorCode::InvalidData,
+                                        std::string(commandName) +
+                                            ": Parent/Children hierarchy is inconsistent",
+                                        duct::ErrorSubsystem::Editor);
+    }
+    return Result<std::size_t>::Ok(
+        static_cast<std::size_t>(std::distance(children.begin(), found)));
 }
 
 auto RollbackCreatedEntity(scene::World& world, ecs::EntityHandle entity, Error error)

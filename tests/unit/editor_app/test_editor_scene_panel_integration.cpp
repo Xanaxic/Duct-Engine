@@ -616,5 +616,73 @@ TEST_F(EditorScenePanelIntegration, FailedToolboxBatchCommitsNeitherToolNorViewS
     EXPECT_FLOAT_EQ(state.contextDecks[kCreateDeckIndex].scrollOffset, 0.0F);
 }
 
+class HierarchySelectionTest : public EditorScenePanelIntegration {
+  protected:
+    void SetUp() override {
+        EditorScenePanelIntegration::SetUp();
+        editContext_.sceneWorld = &sceneWorld_;
+        for (auto& entity : entities_) {
+            auto created = sceneWorld_.CreateEntity();
+            ASSERT_TRUE(created.IsOk());
+            entity = created.Unwrap();
+        }
+        ASSERT_TRUE(sceneWorld_.SetName(entities_[1], "A").IsOk());
+        ASSERT_TRUE(sceneWorld_.SetName(entities_[2], "B").IsOk());
+        ASSERT_TRUE(sceneWorld_.SetName(entities_[4], "C").IsOk());
+        ASSERT_TRUE(sceneWorld_.SetParent(entities_[1], entities_[0]).IsOk());
+        ASSERT_TRUE(sceneWorld_.SetParent(entities_[2], entities_[0]).IsOk());
+        ASSERT_TRUE(sceneWorld_.SetParent(entities_[3], entities_[2]).IsOk());
+        ASSERT_TRUE(sceneWorld_.SetParent(entities_[4], entities_[0]).IsOk());
+        state_.collapsedEntities.insert(*sceneWorld_.GetSceneId(entities_[2]));
+        auto projected = HierarchyProjection::Project(
+            {.sceneWorld = &sceneWorld_, .frame = MakeFrame({}, std::nullopt), .uiState = &state_});
+        ASSERT_TRUE(projected.IsOk());
+        projection_.emplace(std::move(projected).Unwrap());
+        ASSERT_TRUE(
+            sceneEdit_.RequestSelection({.targets = {*sceneWorld_.GetSceneId(entities_[1])}})
+                .IsOk());
+    }
+    auto Click(std::string_view label, bool ctrl, bool shift) -> Result<void> {
+        const std::array<hierarchy::Intent, 1> intents{hierarchy::SelectRowIntent{
+            .key = FindHierarchyKey(projection_->Model(), label), .ctrl = ctrl, .shift = shift}};
+        return DispatchHierarchyIntents(state_, *projection_, intents, sceneEdit_);
+    }
+    ecs::World world_;
+    scene::World sceneWorld_{world_};
+    std::array<ecs::EntityHandle, 5> entities_{};
+    HierarchyUiState state_;
+    std::optional<HierarchyProjection> projection_;
+};
+
+class HierarchyShiftSelectionTest : public HierarchySelectionTest,
+                                    public ::testing::WithParamInterface<bool> {};
+
+TEST_P(HierarchyShiftSelectionTest, ExtendsVisibleRangeWithoutCollapsedChildren) {
+    ASSERT_TRUE(Click("C", GetParam(), true).IsOk());
+    EXPECT_EQ(editContext_.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[1], entities_[2], entities_[4]}));
+    EXPECT_EQ(editContext_.selection.primary, entities_[4]);
+    EXPECT_FALSE(editContext_.selection.Contains(entities_[3]));
+}
+
+INSTANTIATE_TEST_SUITE_P(Modifiers, HierarchyShiftSelectionTest, ::testing::Bool());
+
+TEST_F(HierarchySelectionTest, ShiftWithHiddenPrimaryExtendsOnlyClickedRow) {
+    ASSERT_TRUE(
+        sceneEdit_.RequestSelection({.targets = {*sceneWorld_.GetSceneId(entities_[3])}}).IsOk());
+    ASSERT_TRUE(Click("C", false, true).IsOk());
+    EXPECT_EQ(editContext_.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[3], entities_[4]}));
+    EXPECT_EQ(editContext_.selection.primary, entities_[4]);
+}
+
+TEST_F(HierarchySelectionTest, CtrlClickAddsAndThenRemovesRow) {
+    ASSERT_TRUE(Click("B", true, false).IsOk());
+    EXPECT_EQ(editContext_.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[1], entities_[2]}));
+    ASSERT_TRUE(Click("B", true, false).IsOk());
+    EXPECT_EQ(editContext_.selection.selected, (std::vector<ecs::EntityHandle>{entities_[1]}));
+}
+
 } // namespace
 } // namespace duct::editor

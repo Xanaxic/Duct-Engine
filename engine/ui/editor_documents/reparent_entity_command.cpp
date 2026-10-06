@@ -10,24 +10,6 @@
 
 namespace duct::editor_documents {
 
-namespace {
-
-[[nodiscard]] auto FindSiblingIndex(const scene::World& world, ecs::EntityHandle parent,
-                                    ecs::EntityHandle child) -> Result<std::size_t> {
-    const auto children = world.GetChildren(parent);
-    const auto found = std::find(children.begin(), children.end(), child);
-    if (found == children.end()) {
-        return Result<std::size_t>::Err(
-            ErrorCode::InvalidData,
-            "ReparentEntityCommand: Parent/Children hierarchy is inconsistent",
-            duct::ErrorSubsystem::Editor);
-    }
-    return Result<std::size_t>::Ok(
-        static_cast<std::size_t>(std::distance(children.begin(), found)));
-}
-
-} // namespace
-
 ReparentEntityCommand::ReparentEntityCommand(ConstructionToken, core::SceneEntityId childId,
                                              std::optional<core::SceneEntityId> beforeParentId,
                                              std::optional<core::SceneEntityId> afterParentId,
@@ -58,7 +40,8 @@ auto ReparentEntityCommand::Create(scene::World& world, core::SceneEntityId chil
                 "ReparentEntityCommand: current parent has no persistent SceneEntityId",
                 duct::ErrorSubsystem::Editor);
         }
-        auto index = FindSiblingIndex(world, *beforeParent, *child);
+        auto index =
+            detail::FindSiblingIndex(world, *beforeParent, *child, "ReparentEntityCommand");
         if (index.IsErr()) {
             return Result<std::unique_ptr<ReparentEntityCommand>>::Err(
                 std::move(index).TakeError());

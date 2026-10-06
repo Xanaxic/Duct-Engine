@@ -17,6 +17,20 @@ void detail::ContextAccess::RecordInputObservation(const Context& context,
     context.runtime_->inputObservations_.push_back(std::move(observation));
 }
 
+namespace {
+
+[[nodiscard]] auto PointerHovered(Rect rect) -> bool {
+    auto* window = ImGui::GetCurrentWindow();
+    ImRect clipped{{rect.min.x, rect.min.y}, {rect.max.x, rect.max.y}};
+    clipped.ClipWith(window->ClipRect);
+    return ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+                                  ImGuiHoveredFlags_NoPopupHierarchy |
+                                  ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+           clipped.Contains(ImGui::GetIO().MousePos);
+}
+
+} // namespace
+
 auto ObserveInputScope(const Context& context, const InputScope& scope) -> Result<void> {
     if (!context.IsActive() || !scope.id.IsValid() || !HasActiveWindow(context)) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -30,15 +44,22 @@ auto ObserveInputScope(const Context& context, const InputScope& scope) -> Resul
                          ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
                          ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
                          ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-    const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
-                                                ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
-                         rect.Contains(ImGui::GetIO().MousePos);
+    const bool hovered = PointerHovered(scope.rect);
     detail::ContextAccess::RecordInputObservation(
         context, {.scope = std::string(scope.id.value),
                   .viewport = PlatformViewportId{window->Viewport->ID},
                   .focusRequested = scope.enabled && pressed && hovered,
                   .rect = {{rect.Min.x, rect.Min.y}, {rect.Max.x, rect.Max.y}}});
     return Result<void>::Ok();
+}
+
+auto QueryPointerHover(const Context& context, Rect rect) -> Result<bool> {
+    if (!context.IsActive() || !HasActiveWindow(context)) {
+        return Result<bool>::Err(ErrorCode::InvalidState,
+                                 "DGUI pointer hover requires an active frame and window",
+                                 ErrorSubsystem::Editor);
+    }
+    return Result<bool>::Ok(PointerHovered(rect));
 }
 
 auto ConsumeItemKey(const Context& context, Key key, bool repeat) -> Result<KeyPressResult> {

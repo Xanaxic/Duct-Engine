@@ -96,6 +96,8 @@ struct SetFilterIntent {
 
 struct SelectRowIntent {
     UiKey key{};
+    bool ctrl = false;
+    bool shift = false;
 };
 
 struct SetRowExpandedIntent {

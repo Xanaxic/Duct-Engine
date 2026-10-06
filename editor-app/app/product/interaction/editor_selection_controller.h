@@ -4,7 +4,7 @@
 #include "engine/core/identity/scene_entity_id.h"
 
 #include <cstdint>
-#include <optional>
+#include <vector>
 
 namespace duct::editor_framework {
 struct EditContext;
@@ -24,11 +24,21 @@ enum class SelectionSource : std::uint8_t {
     Create,
     UndoReconcile,
     DocumentLifecycle,
+    Command,
 };
+
+enum class SelectionMode : std::uint8_t {
+    Replace,
+    Toggle,
+    Extend,
+};
+
+[[nodiscard]] auto SelectionModeFromModifiers(bool ctrl, bool shift) noexcept -> SelectionMode;
 
 struct SelectionRequest {
     SelectionSource source{};
-    std::optional<core::SceneEntityId> target{};
+    SelectionMode mode = SelectionMode::Replace;
+    std::vector<core::SceneEntityId> targets{};
 };
 
 class SelectionController final {

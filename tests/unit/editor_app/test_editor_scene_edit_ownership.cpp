@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -77,18 +78,18 @@ TEST(EditorSceneEditOwnership, HierarchySelectionWritesOnlyThroughTheController)
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
     harness.coordinator.BeginFrame();
-    ASSERT_TRUE(
-        harness.coordinator
-            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = id})
-            .IsOk());
+    ASSERT_TRUE(harness.coordinator
+                    .RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .targets = {id}})
+                    .IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, entity);
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
-    ASSERT_TRUE(
-        harness.coordinator
-            .RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy, .target = id})
-            .IsOk());
+    ASSERT_TRUE(harness.coordinator
+                    .RequestSelection(
+                        SelectionRequest{.source = SelectionSource::Hierarchy, .targets = {id}})
+                    .IsOk());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), 2U);
 
     ASSERT_TRUE(
@@ -105,7 +106,7 @@ TEST(EditorSceneEditOwnership, MissingTargetDoesNotLeaveAPartialSelection) {
     harness.editContext.sceneWorld = &sceneWorld;
     const auto missing = core::GenerateSceneEntityIdV4();
     const auto result = harness.coordinator.RequestSelection(
-        SelectionRequest{.source = SelectionSource::Viewport, .target = missing});
+        SelectionRequest{.source = SelectionSource::Viewport, .targets = {missing}});
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::EntityNotFound);
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
@@ -210,6 +211,96 @@ TEST(EditorSceneEditOwnership, DocumentLifecycleClearBumpsSelectionGeneration) {
             .IsOk());
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.coordinator.SelectionGeneration(), generation + 1U);
+}
+
+class SelectionControllerTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        harness_.editContext.sceneWorld = &sceneWorld_;
+        for (auto& entity : entities_) {
+            auto created = sceneWorld_.CreateEntity();
+            ASSERT_TRUE(created.IsOk());
+            entity = created.Unwrap();
+        }
+    }
+    auto Apply(SelectionMode mode, std::initializer_list<std::size_t> indices) -> Result<void> {
+        SelectionRequest request{.source = SelectionSource::Hierarchy, .mode = mode};
+        for (const auto index : indices) {
+            request.targets.push_back(*sceneWorld_.GetSceneId(entities_[index]));
+        }
+        return harness_.coordinator.RequestSelection(request);
+    }
+    ecs::World world_;
+    scene::World sceneWorld_{world_};
+    OwnershipHarness harness_;
+    std::array<ecs::EntityHandle, 3> entities_{};
+};
+
+TEST_F(SelectionControllerTest, ToggleAddsTargetAndMakesItPrimary) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0}).IsOk());
+    ASSERT_TRUE(Apply(SelectionMode::Toggle, {1}).IsOk());
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0], entities_[1]}));
+    EXPECT_EQ(harness_.editContext.selection.primary, entities_[1]);
+}
+
+TEST_F(SelectionControllerTest, ToggleRemovesPrimaryAndUsesFirstRemaining) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0, 1}).IsOk());
+    ASSERT_TRUE(Apply(SelectionMode::Toggle, {1}).IsOk());
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0]}));
+    EXPECT_EQ(harness_.editContext.selection.primary, entities_[0]);
+}
+
+TEST_F(SelectionControllerTest, ExtendKeepsExistingAndMakesLastTargetPrimary) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0}).IsOk());
+    ASSERT_TRUE(Apply(SelectionMode::Extend, {2, 1}).IsOk());
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0], entities_[2], entities_[1]}));
+    EXPECT_EQ(harness_.editContext.selection.primary, entities_[1]);
+}
+
+TEST_F(SelectionControllerTest, ReplaceEmptyClearsSelection) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0, 1}).IsOk());
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {}).IsOk());
+    EXPECT_FALSE(harness_.editContext.selection.HasSelection());
+}
+
+class EmptySelectionRequestTest : public SelectionControllerTest,
+                                  public ::testing::WithParamInterface<SelectionMode> {};
+
+TEST_P(EmptySelectionRequestTest, KeepsSelectionAndGeneration) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0, 1}).IsOk());
+    const auto generation = harness_.coordinator.SelectionGeneration();
+    ASSERT_TRUE(Apply(GetParam(), {}).IsOk());
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0], entities_[1]}));
+    EXPECT_EQ(harness_.coordinator.SelectionGeneration(), generation);
+}
+
+INSTANTIATE_TEST_SUITE_P(EmptyTargets, EmptySelectionRequestTest,
+                         ::testing::Values(SelectionMode::Toggle, SelectionMode::Extend));
+
+TEST_F(SelectionControllerTest, ReconcileRemovesDestroyedTargets) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0, 1}).IsOk());
+    ASSERT_TRUE(sceneWorld_.DestroyEntity(entities_[1]).IsOk());
+    ASSERT_TRUE(harness_.coordinator.ReconcileSelection().IsOk());
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0]}));
+    EXPECT_EQ(harness_.editContext.selection.primary, entities_[0]);
+}
+
+TEST_F(SelectionControllerTest, InvalidLastTargetDoesNotPartiallyChangeSelection) {
+    ASSERT_TRUE(Apply(SelectionMode::Replace, {0}).IsOk());
+    const auto generation = harness_.coordinator.SelectionGeneration();
+    const auto result = harness_.coordinator.RequestSelection(
+        {.mode = SelectionMode::Extend,
+         .targets = {*sceneWorld_.GetSceneId(entities_[1]), core::GenerateSceneEntityIdV4()}});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::EntityNotFound);
+    EXPECT_EQ(harness_.editContext.selection.selected,
+              (std::vector<ecs::EntityHandle>{entities_[0]}));
+    EXPECT_EQ(harness_.coordinator.SelectionGeneration(), generation);
 }
 
 } // namespace

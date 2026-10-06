@@ -13,44 +13,43 @@
 
 namespace duct::editor {
 
+auto SelectionModeFromModifiers(bool ctrl, bool shift) noexcept -> SelectionMode {
+    return shift ? SelectionMode::Extend : ctrl ? SelectionMode::Toggle : SelectionMode::Replace;
+}
+
 auto SelectionController::Apply(const SelectionRequest& request, scene::World* world,
                                 editor_framework::EditContext& editContext,
                                 SceneInteractionSession& interaction) -> Result<void> {
-    if (!request.target.has_value()) {
-        const bool alreadyEmpty = !editContext.selection.HasSelection();
-        if (alreadyEmpty && request.source != SelectionSource::DocumentLifecycle) {
-            return Result<void>::Ok();
-        }
-        DUCT_TRY(interaction.Cancel(InteractionCancelReason::SelectionChanging));
-        if (!alreadyEmpty) {
-            editContext.selection.Clear();
-        }
-        ++generation_;
-        return Result<void>::Ok();
-    }
-
-    if (world == nullptr) {
+    if (!request.targets.empty() && world == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SelectionController target lookup requires a SceneWorld",
                                  ErrorSubsystem::Editor);
     }
 
-    const auto handle = world->FindBySceneId(*request.target);
-    if (!handle.has_value()) {
-        return Result<void>::Err(ErrorCode::EntityNotFound,
-                                 "SelectionController target is not in the SceneWorld",
-                                 ErrorSubsystem::Editor);
+    auto next = editContext.selection;
+    if (request.mode == SelectionMode::Replace) {
+        next.Clear();
     }
-
-    const bool unchanged = editContext.selection.primary.has_value() &&
-                           *editContext.selection.primary == *handle &&
-                           editContext.selection.selected.size() == 1;
-    if (unchanged) {
+    for (const auto id : request.targets) {
+        const auto handle = world->FindBySceneId(id);
+        if (!handle.has_value()) {
+            return Result<void>::Err(ErrorCode::EntityNotFound,
+                                     "SelectionController target is not in the SceneWorld",
+                                     ErrorSubsystem::Editor);
+        }
+        if (request.mode == SelectionMode::Toggle && next.Contains(*handle)) {
+            next.Remove(*handle);
+        } else {
+            next.SetPrimary(*handle);
+        }
+    }
+    if (request.source != SelectionSource::DocumentLifecycle &&
+        next.primary == editContext.selection.primary &&
+        next.selected == editContext.selection.selected) {
         return Result<void>::Ok();
     }
-
     DUCT_TRY(interaction.Cancel(InteractionCancelReason::SelectionChanging));
-    editContext.selection.SelectSingle(*handle);
+    editContext.selection = std::move(next);
     ++generation_;
     return Result<void>::Ok();
 }

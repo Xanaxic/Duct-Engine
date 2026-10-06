@@ -44,7 +44,7 @@ constexpr Description kPaste{"Paste", "duct.command.edit.paste", true};
 constexpr Description kDuplicate{"Duplicate", "duct.command.edit.duplicate", true};
 constexpr Description kDelete{"Delete", "duct.command.edit.delete"};
 constexpr Description kRename{"Rename", "duct.command.edit.rename", true};
-constexpr Description kSelectAll{"Select All", "duct.command.edit.select_all", true};
+constexpr Description kSelectAll{"Select All", "duct.command.edit.select_all"};
 constexpr Description kEditItems[]{
     {"Undo", "duct.command.edit.undo"},
     {"Redo", "duct.command.edit.redo"},
@@ -58,8 +58,8 @@ constexpr Description kEditItems[]{
     kRename,
     kSeparator,
     kSelectAll,
-    {"Deselect All", "duct.command.edit.deselect_all", true},
-    {"Invert Selection", "duct.command.edit.invert_selection", true},
+    {"Deselect All", "duct.command.edit.deselect_all"},
+    {"Invert Selection", "duct.command.edit.invert_selection"},
     {"Select All of Type", {}, true, kSelectionTypes},
     {"Select Related", {}, true, kSelectionRelations},
     kSeparator,

@@ -13,9 +13,11 @@
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace duct::editor {
 
@@ -112,13 +114,12 @@ auto CommandRouter::CanDeleteSceneEdit() const noexcept -> bool {
         desc_.sceneEdit->HasActiveInteraction()) {
         return false;
     }
-    const auto& selection = desc_.editContext->selection;
-    if (!selection.primary.has_value()) {
-        return false;
-    }
-    const auto entity = *selection.primary;
-    return desc_.editContext->sceneWorld->GetWorld().IsEntityValid(entity) &&
-           desc_.editContext->sceneWorld->GetSceneId(entity).has_value();
+    const auto& world = *desc_.editContext->sceneWorld;
+    return std::any_of(desc_.editContext->selection.selected.begin(),
+                       desc_.editContext->selection.selected.end(), [&](ecs::EntityHandle entity) {
+                           return world.GetWorld().IsEntityValid(entity) &&
+                                  world.GetSceneId(entity).has_value();
+                       });
 }
 
 auto CommandRouter::DeleteSceneEdit() -> Result<void> {
@@ -131,22 +132,20 @@ auto CommandRouter::DeleteSceneEdit() -> Result<void> {
         return Result<void>::Ok();
     }
 
-    auto& selection = desc_.editContext->selection;
-    if (!selection.primary.has_value()) {
+    auto& world = *desc_.editContext->sceneWorld;
+    std::vector<core::SceneEntityId> selected;
+    for (const auto entity : desc_.editContext->selection.selected) {
+        if (const auto id = world.GetSceneId(entity);
+            world.GetWorld().IsEntityValid(entity) && id.has_value()) {
+            selected.push_back(*id);
+        }
+    }
+    if (selected.empty()) {
         return Result<void>::Ok();
     }
-    auto rootId = desc_.editContext->sceneWorld->GetSceneId(*selection.primary);
-    if (!rootId.has_value() || !desc_.editContext->sceneWorld->FindBySceneId(*rootId).has_value()) {
-        return Result<void>::Ok();
-    }
-
-    auto command =
-        editor_documents::DeleteEntityCommand::Create(*desc_.editContext->sceneWorld, *rootId);
-    if (command.IsErr()) {
-        return Result<void>::Err(std::move(command).TakeError());
-    }
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateDeleteEntitiesCommand(world, selected));
     editor_documents::SceneCommandContext cmdCtx(*desc_.editContext->sceneWorld);
-    auto executed = desc_.editContext->commandStack.Execute(std::move(command).Unwrap(), cmdCtx);
+    auto executed = desc_.editContext->commandStack.Execute(std::move(command), cmdCtx);
     if (executed.IsErr()) {
         return executed;
     }
@@ -263,6 +262,42 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                     {.executable = executable, .reason = executable ? "" : "Select an object"});
             },
             [this](editor_framework::CommandInvokeContext&) { return DeleteSceneEdit(); })));
+
+    struct SelectionCommand {
+        std::string_view stableName;
+        std::string_view displayName;
+        std::string_view actionName;
+        bool (SceneEditCoordinator::*available)() const;
+        Result<void> (SceneEditCoordinator::*execute)();
+        std::string_view unavailableReason;
+    };
+    const SelectionCommand selectionCommands[]{
+        {"duct.command.edit.select_all", "Select All", "duct.action.edit.select_all",
+         &SceneEditCoordinator::CanSelectSceneEntities, &SceneEditCoordinator::SelectAll,
+         "Scene is empty"},
+        {"duct.command.edit.deselect_all", "Deselect All", "duct.action.edit.deselect_all",
+         &SceneEditCoordinator::CanDeselectAll, &SceneEditCoordinator::DeselectAll,
+         "Nothing selected"},
+        {"duct.command.edit.invert_selection", "Invert Selection",
+         "duct.action.edit.invert_selection", &SceneEditCoordinator::CanSelectSceneEntities,
+         &SceneEditCoordinator::InvertSelection, "Scene is empty"},
+    };
+    for (const auto& command : selectionCommands) {
+        DUCT_TRY(
+            registerCommand({.stableName = command.stableName,
+                             .displayName = command.displayName,
+                             .defaultActionName = command.actionName},
+                            std::make_unique<LambdaCommandHandler>(
+                                [this, command](const editor_framework::CommandInvokeContext&) {
+                                    const bool executable = (desc_.sceneEdit->*command.available)();
+                                    return Result<CommandAvailability>::Ok(
+                                        {.executable = executable,
+                                         .reason = executable ? "" : command.unavailableReason});
+                                },
+                                [this, command](editor_framework::CommandInvokeContext&) {
+                                    return (desc_.sceneEdit->*command.execute)();
+                                })));
+    }
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {

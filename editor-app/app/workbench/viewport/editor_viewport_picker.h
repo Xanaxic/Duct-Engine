@@ -74,6 +74,8 @@ struct ViewportPointerSelectionRequest {
     float dpiScale = 1.0F;
     dgui::InputState input{};
     bool interactionEnabled = true;
+    // Native hover ownership of imageRect, supplied by the product input boundary.
+    bool pointerOwned = false;
     bool chromeClaimed = false;
     bool scenePreviewAvailable = true;
     // Surface-local overlay claim for this frame: real Gizmo hit-test results from the overlay

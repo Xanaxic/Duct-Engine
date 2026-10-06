@@ -60,9 +60,9 @@
 | Delete | Del | ✓ | `duct.command.edit.delete`；多选后删全部 |
 | Rename | F2 | ○ | |
 | — | | | |
-| Select All | Ctrl+A | ○ | 依赖多选 |
-| Deselect All | Alt+A | ○ | Esc 已绑 `interaction.cancel`，不复用 |
-| Invert Selection | Ctrl+I | ○ | |
+| Select All | Ctrl+A | ✓ | `duct.command.edit.select_all` |
+| Deselect All | Alt+A | ✓ | `duct.command.edit.deselect_all`；Esc 已绑 `interaction.cancel` |
+| Invert Selection | Ctrl+I | ✓ | `duct.command.edit.invert_selection` |
 | Select All of Type ▸ | | ○ | Mesh / Light / Camera / Empty |
 | Select Related ▸ | | ○ | Same Mesh / Same Material / Children / Parent |
 | — | | | |

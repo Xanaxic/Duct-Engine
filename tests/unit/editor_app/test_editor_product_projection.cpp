@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
+#include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_surface.h"
@@ -245,14 +246,18 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
                                                    .theme = &fixture.theme,
                                                    .scenePreview = TestScenePreview()});
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
-        if (selectionToInstall) {
-            const auto entity = sceneWorld.FindBySceneId(*selectionToInstall);
-            ASSERT_TRUE(entity);
+        if (!selectionToInstall.empty()) {
+            std::vector<ecs::EntityHandle> handles;
+            for (const auto id : selectionToInstall) {
+                const auto entity = sceneWorld.FindBySceneId(id);
+                ASSERT_TRUE(entity.has_value());
+                handles.push_back(*entity);
+            }
             auto services = workbench.Services();
             ASSERT_TRUE(services.IsOk());
-            services.Unwrap().editContext->selection.primary = *entity;
-            services.Unwrap().editContext->selection.selected = {*entity};
-            selectionToInstall.reset();
+            services.Unwrap().editContext->selection.primary = handles.back();
+            services.Unwrap().editContext->selection.selected = std::move(handles);
+            selectionToInstall.clear();
         }
         WorkbenchDrawContext draw{.scenePreview = TestScenePreview(),
                                   .managedWindows = &managedWindow};
@@ -332,7 +337,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
             RunFrame(true);
     }
 
-    std::optional<core::SceneEntityId> selectionToInstall;
+    std::vector<core::SceneEntityId> selectionToInstall;
     imgui_backend::ImGuiPlatformInput nativeInput;
     Workbench workbench;
     bool workbenchInitialized = false;
@@ -340,6 +345,18 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
 };
+
+TEST_F(EditorWorkbenchProductPathTest, OutlineSnapshotContainsWholeSelection) {
+    RunFrame(true);
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    selectionToInstall = {*sceneWorld.GetSceneId(a), *sceneWorld.GetSceneId(b)};
+    RunFrame(true);
+    const auto selected = workbench.SnapshotSelectedSceneEntities();
+    ASSERT_TRUE(selected.IsOk());
+    EXPECT_EQ(selected.Unwrap(), (std::vector<core::SceneEntityId>{*sceneWorld.GetSceneId(a),
+                                                                   *sceneWorld.GetSceneId(b)}));
+}
 
 TEST_F(EditorWorkbenchProductPathTest, DeleteAndPaneClickReachOnlyTheOriginalDomainInSourceOrder) {
     for (const bool clickFirst : {false, true}) {
@@ -361,7 +378,7 @@ TEST_F(EditorWorkbenchProductPathTest, DeleteAndPaneClickReachOnlyTheOriginalDom
         const auto entity = sceneWorld.CreateEntity().Unwrap();
         ASSERT_TRUE(sceneWorld.SetName(entity, "Input Cube").IsOk());
         const auto id = *sceneWorld.GetSceneId(entity);
-        selectionToInstall = id;
+        selectionToInstall = {id};
         RunFrame(true);
         RunFrame(true);
         const auto assets = ContentRect("scene.asset_browser");
@@ -422,6 +439,38 @@ TEST_F(EditorWorkbenchProductPathTest, DeleteAndPaneClickReachOnlyTheOriginalDom
             EXPECT_TRUE(std::filesystem::is_directory(project.contentRoot / "Meshes"));
         }
     }
+}
+
+TEST_F(EditorWorkbenchProductPathTest, NativeDeleteAndUndoRestoreTheEntireSelection) {
+    RunFrame(true);
+    const auto viewport = ContentRect("editor.viewport");
+    ASSERT_GT(viewport.Width(), 0);
+    Click({viewport.min.x + 20, viewport.min.y + 35});
+    SettleInput();
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    const auto aId = *sceneWorld.GetSceneId(a);
+    const auto bId = *sceneWorld.GetSceneId(b);
+    selectionToInstall = {aId, bId};
+    RunFrame(true);
+    RunFrame(true);
+    Key(platform::KeyCode::Delete, true);
+    Key(platform::KeyCode::Delete, false);
+    SettleInput();
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(aId).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(bId).has_value());
+    platform::Event undo;
+    undo.type = platform::EventType::KeyDown;
+    undo.data.key.key = static_cast<int>(platform::KeyCode::Z);
+    undo.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Ctrl;
+    Queue(undo);
+    undo.type = platform::EventType::KeyUp;
+    Queue(undo);
+    SettleInput();
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(aId).has_value());
+    EXPECT_TRUE(sceneWorld.FindBySceneId(bId).has_value());
 }
 
 TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndFrameAbort) {
@@ -496,7 +545,7 @@ TEST_F(EditorWorkbenchProductPathTest, PaneTabFocusBeforeDeleteRoutesToTheFolder
         RunFrame(true);
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto id = *sceneWorld.GetSceneId(entity);
-    selectionToInstall = id;
+    selectionToInstall = {id};
     RunFrame(true);
     RunFrame(true);
     dgui::Rect tab;
@@ -808,7 +857,11 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                                     .dguiFrame = &frame.Unwrap(),
                                     .style = &style.Unwrap().get(),
                                     .frame = snapshot.Unwrap().View(),
-                                    .frameDeltaSeconds = 1.0F / 60.0F});
+                                    .frameDeltaSeconds = 1.0F / 60.0F,
+                                    .viewportTexture = ui_runtime::UiTextureHandle::Unpack(
+                                        tests::ui_draw::kDefaultTextureHandleBase),
+                                    .viewportTextureAvailable = viewportTextureAvailable,
+                                    .inputSession = &inputSession});
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         if (!observeTarget.empty()) {
             auto target = frame.Unwrap().ObservedSemanticTarget();
@@ -824,6 +877,9 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                                           .services = &services,
                                           .settings = &settings});
         ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
+        auto published = surface->PublishInputFocus(inputSession, dguiRuntime.InputObservations(),
+                                                    managedWindow, window->Id());
+        ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
         ASSERT_TRUE(domain.EndFrame().IsOk());
         services.dguiFrame = nullptr;
     }
@@ -881,6 +937,8 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         return false;
     }
 
+    InputSession inputSession;
+    bool viewportTextureAvailable = false;
     DomainSession domain;
     editor_framework::Services services;
     ChromeController chrome;
@@ -934,7 +992,8 @@ TEST_F(EditorCommandMenusTest, UndoBecomesAvailableAfterUndoableDelete) {
     auto begun = domain.BeginFrame(sceneWorld);
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     const auto entity = sceneWorld.CreateEntity().Unwrap();
-    auto selected = domain.SceneEdit().RequestSelection({.target = sceneWorld.GetSceneId(entity)});
+    auto selected =
+        domain.SceneEdit().RequestSelection({.targets = {*sceneWorld.GetSceneId(entity)}});
     ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
     ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.delete", services).IsOk());
     auto after = Build("Edit");
@@ -979,6 +1038,48 @@ TEST_F(EditorCommandMenusTest, SaveRowClickCommitsOneAuthoredSceneSave) {
     const auto saves = domain.ProjectAssets().OperationReceipt().operationId - before;
     EXPECT_EQ(saves, 1U);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Main.ductscene"));
+}
+
+TEST_F(EditorCommandMenusTest, SelectAllDeleteAndUndoUseTheAuthoredScene) {
+    viewportTextureAvailable = true;
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    const auto aId = *sceneWorld.GetSceneId(a);
+    const auto bId = *sceneWorld.GetSceneId(b);
+    RunProductFrame();
+    const auto observations = dguiRuntime.InputObservations();
+    const auto hierarchy =
+        std::ranges::find(observations, paneKeys.hierarchy.value, &dgui::InputObservation::scope);
+    ASSERT_NE(hierarchy, observations.end());
+    const auto rect = hierarchy->rect;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent((rect.min.x + rect.max.x) * 0.5F, (rect.min.y + rect.max.y) * 0.5F);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    ASSERT_EQ(inputSession.FocusedPane(window->Id()), paneKeys.hierarchy);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.select_all");
+    EXPECT_EQ(inputSession.FocusedPane(window->Id()), paneKeys.hierarchy);
+    ASSERT_EQ(domain.EditContext().selection.selected.size(), 2U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 0U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.delete");
+    EXPECT_EQ(inputSession.FocusedPane(window->Id()), paneKeys.hierarchy);
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(aId).has_value());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(bId).has_value());
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(inputSession.FocusedPane(window->Id()), paneKeys.hierarchy);
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(aId).has_value());
+    EXPECT_TRUE(sceneWorld.FindBySceneId(bId).has_value());
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 0U);
 }
 
 TEST_F(EditorCommandMenusTest, HoveringAnotherChromeChipSwitchesTheOpenMenu) {

@@ -157,8 +157,8 @@ TEST(EditorScenePanelIntegration, DeleteReconcilesStalePrimarySelection) {
     const auto deleted = harness.sceneWorld.CreateEntity().Unwrap();
     const auto deletedId = harness.sceneWorld.GetSceneId(deleted).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = deletedId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {deletedId}})
                     .IsOk());
 
     auto services = harness.Services();
@@ -177,8 +177,8 @@ TEST(EditorScenePanelIntegration, DeleteFailurePreservesSelection) {
             .AddComponent<UnregisteredDeleteComponent>(entity, UnregisteredDeleteComponent{9})
             .IsOk());
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {entityId}})
                     .IsOk());
     const auto entityCountBefore = harness.world.GetEntityCount();
 
@@ -201,8 +201,8 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveMergeGestureDoesNotMutateSce
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {entityId}})
                     .IsOk());
     const editor_framework::CommandMergeKey mergeKey{.gestureId = 41};
     ASSERT_TRUE(harness.editContext.commandStack.BeginMergeGesture(mergeKey).IsOk());
@@ -221,8 +221,8 @@ TEST(EditorScenePanelIntegration, DeleteDuringActiveGizmoSessionDoesNotMutateSce
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {entityId}})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
@@ -250,8 +250,8 @@ TEST(EditorScenePanelIntegration, UndoDuringActiveGizmoPreviewWithEmptyHistoryCa
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {entityId}})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
@@ -291,8 +291,8 @@ TEST(EditorScenePanelIntegration, RedoDuringActiveGizmoPreviewWithEmptyHistoryCa
     const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
     const auto entityId = harness.sceneWorld.GetSceneId(entity).value();
     ASSERT_TRUE(harness.sceneEdit
-                    ->RequestSelection(
-                        SelectionRequest{.source = SelectionSource::Hierarchy, .target = entityId})
+                    ->RequestSelection(SelectionRequest{.source = SelectionSource::Hierarchy,
+                                                        .targets = {entityId}})
                     .IsOk());
     auto* document = harness.documents.GetActiveDocument();
     ASSERT_NE(document, nullptr);
@@ -321,6 +321,235 @@ TEST(EditorScenePanelIntegration, RedoDuringActiveGizmoPreviewWithEmptyHistoryCa
     ASSERT_NE(restored, nullptr);
     EXPECT_FLOAT_EQ(restored->position.x, before.position.x);
 }
+
+class SiblingDeleteTest : public ::testing::TestWithParam<bool> {};
+
+TEST_P(SiblingDeleteTest, DeleteUndoRedoKeepsSiblingIdentityOrder) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto parent = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto a = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto b = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto c = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.sceneWorld.SetParent(a, parent).IsOk());
+    ASSERT_TRUE(harness.sceneWorld.SetParent(b, parent).IsOk());
+    ASSERT_TRUE(harness.sceneWorld.SetParent(c, parent).IsOk());
+    const auto aId = *harness.sceneWorld.GetSceneId(a);
+    const auto bId = *harness.sceneWorld.GetSceneId(b);
+    const auto cId = *harness.sceneWorld.GetSceneId(c);
+    SelectionRequest request{.source = SelectionSource::Hierarchy,
+                             .targets = GetParam() ? std::vector{cId, aId} : std::vector{aId, cId}};
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection(request).IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 2U);
+    EXPECT_EQ(harness.sceneWorld.GetChildren(parent), (std::vector<ecs::EntityHandle>{b}));
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 4U);
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+    const auto children = harness.sceneWorld.GetChildren(parent);
+    ASSERT_EQ(children.size(), 3U);
+    EXPECT_EQ(harness.sceneWorld.GetSceneId(children[0]), aId);
+    EXPECT_EQ(harness.sceneWorld.GetSceneId(children[1]), bId);
+    EXPECT_EQ(harness.sceneWorld.GetSceneId(children[2]), cId);
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 2U);
+    EXPECT_EQ(harness.sceneWorld.GetChildren(parent), (std::vector<ecs::EntityHandle>{b}));
+}
+
+INSTANTIATE_TEST_SUITE_P(SelectionOrder, SiblingDeleteTest, ::testing::Bool());
+
+TEST(EditorScenePanelIntegration, SelectingParentAndChildDeletesOnlyAncestorInOneStep) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto parent = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto child = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto other = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.sceneWorld.SetParent(child, parent).IsOk());
+    const auto parentId = *harness.sceneWorld.GetSceneId(parent);
+    const auto childId = *harness.sceneWorld.GetSceneId(child);
+    const auto otherId = *harness.sceneWorld.GetSceneId(other);
+    ASSERT_TRUE(
+        harness.sceneEdit->RequestSelection({.targets = {childId, parentId, otherId}}).IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 0U);
+    const auto restored = harness.router.ExecuteByName("duct.command.edit.undo", services);
+    ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 3U);
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+    EXPECT_EQ(harness.sceneWorld.GetParent(*harness.sceneWorld.FindBySceneId(childId)),
+              harness.sceneWorld.FindBySceneId(parentId));
+    EXPECT_TRUE(harness.sceneWorld.FindBySceneId(otherId).has_value());
+}
+
+TEST(EditorScenePanelIntegration, DeleteAvailabilityUsesAnyValidSelectedEntity) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto valid = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto stale = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.sceneWorld.DestroyEntity(stale).IsOk());
+    harness.editContext.selection.selected = {stale, valid};
+    harness.editContext.selection.primary = stale;
+    auto command = harness.commandRegistry.Find("duct.command.edit.delete");
+    ASSERT_TRUE(command.IsOk());
+    auto availability = harness.commandRegistry.CanExecute(command.Unwrap(), {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_TRUE(availability.Unwrap().executable);
+}
+
+class SceneSelectionCommandTest : public ::testing::Test {
+  protected:
+    void SetUp() override { harness.SetUp(); }
+    RouterHarness harness;
+};
+
+TEST_F(SceneSelectionCommandTest, SelectAllKeepsPrimaryAndDoesNotAddUndoHistory) {
+    const auto a = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto b = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto c = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        harness.sceneEdit->RequestSelection({.targets = {*harness.sceneWorld.GetSceneId(b)}})
+            .IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.select_all", services).IsOk());
+    EXPECT_EQ(harness.editContext.selection.selected.size(), 3U);
+    EXPECT_TRUE(harness.editContext.selection.Contains(a));
+    EXPECT_TRUE(harness.editContext.selection.Contains(c));
+    EXPECT_EQ(harness.editContext.selection.primary, b);
+    EXPECT_EQ(harness.editContext.selection.selected.back(), b);
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+}
+
+TEST_F(SceneSelectionCommandTest, InvertSelectionUsesComplementAndLastTargetAsPrimary) {
+    const auto a = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto b = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto c = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        harness.sceneEdit->RequestSelection({.targets = {*harness.sceneWorld.GetSceneId(b)}})
+            .IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(
+        harness.router.ExecuteByName("duct.command.edit.invert_selection", services).IsOk());
+    EXPECT_EQ(harness.editContext.selection.selected.size(), 2U);
+    EXPECT_TRUE(harness.editContext.selection.Contains(a));
+    EXPECT_TRUE(harness.editContext.selection.Contains(c));
+    EXPECT_FALSE(harness.editContext.selection.Contains(b));
+    EXPECT_EQ(harness.editContext.selection.primary, harness.editContext.selection.selected.back());
+}
+
+TEST_F(SceneSelectionCommandTest, DeselectAllClearsThroughCommandRouter) {
+    const auto a = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        harness.sceneEdit->RequestSelection({.targets = {*harness.sceneWorld.GetSceneId(a)}})
+            .IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.deselect_all", services).IsOk());
+    EXPECT_FALSE(harness.editContext.selection.HasSelection());
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+}
+
+class EmptySelectionCommandTest
+    : public ::testing::TestWithParam<std::pair<std::string_view, std::string_view>> {};
+
+TEST_P(EmptySelectionCommandTest, GivesUnavailableReason) {
+    RouterHarness harness;
+    harness.SetUp();
+    auto command = harness.commandRegistry.Find(GetParam().first);
+    ASSERT_TRUE(command.IsOk());
+    auto availability = harness.commandRegistry.CanExecute(command.Unwrap(), {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_FALSE(availability.Unwrap().executable);
+    EXPECT_EQ(availability.Unwrap().reason, GetParam().second);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    EmptyScene, EmptySelectionCommandTest,
+    ::testing::Values(std::pair<std::string_view, std::string_view>{"duct.command.edit.select_all",
+                                                                    "Scene is empty"},
+                      std::pair<std::string_view, std::string_view>{
+                          "duct.command.edit.invert_selection", "Scene is empty"},
+                      std::pair<std::string_view, std::string_view>{
+                          "duct.command.edit.deselect_all", "Nothing selected"}));
+
+class SceneIdentitySelectionCommandTest : public ::testing::TestWithParam<std::string_view> {};
+
+TEST_P(SceneIdentitySelectionCommandTest, AvailabilityMatchesSelectableIdentities) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto unidentified = harness.world.CreateEntity();
+    ASSERT_TRUE(harness.world.AddComponent<scene::Transform>(unidentified).IsOk());
+    const auto command = harness.commandRegistry.Find(GetParam()).Unwrap();
+    auto availability = harness.commandRegistry.CanExecute(command, {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_FALSE(availability.Unwrap().executable);
+    EXPECT_EQ(availability.Unwrap().reason, "Scene is empty");
+
+    const auto identified = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.world.RemoveComponent<scene::Transform>(identified).IsOk());
+    availability = harness.commandRegistry.CanExecute(command, {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_TRUE(availability.Unwrap().executable);
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName(GetParam(), services).IsOk());
+    ASSERT_EQ(harness.editContext.selection.selected.size(), 1U);
+    EXPECT_EQ(harness.editContext.selection.primary, identified);
+}
+
+INSTANTIATE_TEST_SUITE_P(SceneIdentity, SceneIdentitySelectionCommandTest,
+                         ::testing::Values("duct.command.edit.select_all",
+                                           "duct.command.edit.invert_selection"));
+
+TEST(EditorScenePanelIntegration, CreatesAllDeleteSnapshotsBeforeApplyingAnyChild) {
+    RouterHarness harness;
+    harness.SetUp();
+    const auto good = harness.sceneWorld.CreateEntity().Unwrap();
+    const auto bad = harness.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(harness.world.AddComponent<UnregisteredDeleteComponent>(bad).IsOk());
+    ASSERT_TRUE(harness.sceneEdit
+                    ->RequestSelection({.targets = {*harness.sceneWorld.GetSceneId(good),
+                                                    *harness.sceneWorld.GetSceneId(bad)}})
+                    .IsOk());
+    auto services = harness.Services();
+    const auto result = harness.router.ExecuteByName("duct.command.edit.delete", services);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(harness.sceneWorld.EntityCount(), 2U);
+    EXPECT_TRUE(harness.world.IsEntityValid(good));
+    EXPECT_FALSE(harness.editContext.commandStack.CanUndo());
+}
+
+class TopLevelDeleteOrderTest : public ::testing::TestWithParam<int> {};
+
+TEST_P(TopLevelDeleteOrderTest, UndoPreservesProjectedRootOrderLikeSingleDelete) {
+    RouterHarness harness;
+    harness.SetUp();
+    const std::array<core::SceneEntityId, 3> ids{
+        core::SceneEntityId{1, 0}, core::SceneEntityId{2, 0}, core::SceneEntityId{3, 0}};
+    for (const auto id : ids) {
+        ASSERT_TRUE(harness.sceneWorld.CreateEntityWithId(id).IsOk());
+    }
+    SelectionRequest request;
+    request.targets.assign(ids.begin(), ids.begin() + GetParam());
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection(request).IsOk());
+    auto services = harness.Services();
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    ASSERT_TRUE(harness.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    HierarchyUiState state;
+    auto projected =
+        HierarchyProjection::Project({.sceneWorld = &harness.sceneWorld,
+                                      .frame = {.frameSerial = 17, .activeDocumentName = "Scene"},
+                                      .uiState = &state});
+    ASSERT_TRUE(projected.IsOk());
+    const auto& rows = projected.Unwrap().Model().rows;
+    ASSERT_EQ(rows.size(), 4U);
+    for (std::size_t index = 0; index < ids.size(); ++index) {
+        auto address = projected.Unwrap().Resolve(rows[index + 1].key);
+        ASSERT_TRUE(address.IsOk());
+        EXPECT_EQ(address.Unwrap().entity, ids[index]);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(RootCount, TopLevelDeleteOrderTest, ::testing::Values(1, 2));
 
 } // namespace
 } // namespace duct::editor

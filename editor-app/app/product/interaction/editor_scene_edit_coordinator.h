@@ -10,6 +10,7 @@
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -75,6 +76,12 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto AbortFrame(InteractionCancelReason reason) -> Result<void>;
 
     [[nodiscard]] auto RequestSelection(const SelectionRequest& request) -> Result<void>;
+    [[nodiscard]] auto PrimarySceneEntity() const -> std::optional<core::SceneEntityId>;
+    [[nodiscard]] auto CanSelectSceneEntities() const -> bool;
+    [[nodiscard]] auto CanDeselectAll() const noexcept -> bool;
+    [[nodiscard]] auto SelectAll() -> Result<void>;
+    [[nodiscard]] auto DeselectAll() -> Result<void>;
+    [[nodiscard]] auto InvertSelection() -> Result<void>;
     [[nodiscard]] auto RequestTool(ToolId tool) -> Result<void>;
     [[nodiscard]] auto PlaceMesh(const MeshPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto PlaceBox(const BoxPlacementRequest& request) -> Result<void>;
@@ -92,6 +99,8 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CancelActive(InteractionCancelReason reason) -> Result<void>;
 
   private:
+    [[nodiscard]] auto SelectSceneEntities(bool invert) -> Result<void>;
+
     editor_framework::EditContext* editContext_ = nullptr;
     SceneInteractionSession* interaction_ = nullptr;
     SelectionController* selection_ = nullptr;

@@ -133,6 +133,9 @@ class World {
     template <typename... T>
     [[nodiscard]] auto HasAllComponents(EntityHandle entity) const noexcept -> bool;
 
+    /// Whether the component query used by ForEachEntityWith contains any entity.
+    template <typename... Component> [[nodiscard]] auto HasEntitiesWith() const -> bool;
+
     template <typename... Component, typename Fn> void ForEachEntityWith(Fn&& func);
 
     template <typename... Component, typename Fn> void ForEachEntityWith(Fn&& func) const;
@@ -335,6 +338,11 @@ template <typename... T> auto World::HasAllComponents(EntityHandle entity) const
         return false;
     }
     return registry_.all_of<T...>(e);
+}
+
+template <typename... Component> auto World::HasEntitiesWith() const -> bool {
+    const auto view = registry_.view<Component...>();
+    return view.begin() != view.end();
 }
 
 template <typename... Component, typename Fn> void World::ForEachEntityWith(Fn&& func) {

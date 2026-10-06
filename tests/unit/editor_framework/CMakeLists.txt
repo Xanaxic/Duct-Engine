@@ -31,7 +31,7 @@ duct_add_gtest(duct_test_edit_context
 )
 
 duct_add_gtest(duct_test_editor_command_stack
-    SOURCES test_editor_command_stack.cpp
+    SOURCES test_editor_command_stack.cpp test_editor_composite_command.cpp
     LIBS
         duct_core
         duct_editor_framework

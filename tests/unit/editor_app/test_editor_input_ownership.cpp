@@ -315,4 +315,18 @@ TEST(EditorInputOwnership, TextAndModalDoNotSwitchTools) {
     EXPECT_TRUE(probe.ResolveTrigger(platform::KeyCode::Q, {}).claimed);
 }
 
+TEST(EditorInputOwnership, TextCaptureExcludesWorkspaceSelectAllTrigger) {
+    ActionProbe probe;
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::A);
+    event.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Ctrl;
+    const auto contexts = ActiveInputContexts({.textInputActive = true});
+    const auto result =
+        probe.inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().pressedAction.has_value());
+    EXPECT_FALSE(result.Unwrap().claimed);
+}
+
 } // namespace

@@ -51,6 +51,9 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.save", "Save", K::Trigger);
     REG("duct.action.undo", "Undo", K::Trigger);
     REG("duct.action.redo", "Redo", K::Trigger);
+    REG("duct.action.edit.select_all", "Select All", K::Trigger);
+    REG("duct.action.edit.deselect_all", "Deselect All", K::Trigger);
+    REG("duct.action.edit.invert_selection", "Invert Selection", K::Trigger);
     REG("duct.action.edit.delete", "Delete", K::Trigger);
     REG("duct.action.edit.rename", "Rename", K::Trigger);
     REG("duct.action.folder.create", "New Folder", K::Trigger);
@@ -133,6 +136,19 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         BIND("duct.action.interaction.cancel", CTX::Global, c);
         BIND("duct.action.interaction.cancel", CTX::Viewport, c);
         BIND("duct.action.interaction.cancel", CTX::Modal, c);
+    }
+
+    {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = KC::A;
+        chord.modifiers = F::Ctrl;
+        BIND("duct.action.edit.select_all", CTX::Workspace, chord);
+        chord.modifiers = F::Alt;
+        BIND("duct.action.edit.deselect_all", CTX::Workspace, chord);
+        chord.key = KC::I;
+        chord.modifiers = F::Ctrl;
+        BIND("duct.action.edit.invert_selection", CTX::Workspace, chord);
     }
 
     // Viewport — navigate: trigger = RMB press (no additional key, no gate).

@@ -25,6 +25,7 @@ class SceneVisualReview final {
     [[nodiscard]] auto ApplyOne(const hierarchy::Intent& intent) -> Result<void>;
     [[nodiscard]] auto ApplyInspectorOne(const inspector::Intent& intent) -> Result<void>;
 
+    UiKey primaryRow_{};
     std::vector<hierarchy::RowModel> rows_;
     std::vector<inspector::SectionModel> inspectorSections_;
     std::string filter_;

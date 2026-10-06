@@ -44,7 +44,7 @@ details, and scene/prefab persistent identity are split into smaller docs.
 | Entity | `EntityHandle` wraps EnTT runtime entity identity; it is not persistent scene identity. |
 | World | Owns an `entt::registry` and exposes entity/component operations. |
 | Components | Pure data. Component logic belongs in systems or higher-level modules. |
-| Queries | `ForEachEntityWith`, `HasAllComponents`, `TryGetComponent`, `ForEachComponentOnEntity`, and EnTT-backed views. The component enumeration exposes the existing `ComponentTypeId` domain without leaking EnTT. |
+| Queries | `ForEachEntityWith`, `HasEntitiesWith`, `HasAllComponents`, `TryGetComponent`, `ForEachComponentOnEntity`, and EnTT-backed views. The component enumeration exposes the existing `ComponentTypeId` domain without leaking EnTT. |
 | Snapshot codecs | `ComponentSnapshotRegistry` registers explicit fallible component codecs by the existing `ComponentTypeIdOf<T>()`; diagnostic identity is read-only and process-local, never a persistent format identity. |
 | Systems | `System::OnUpdate()` runs sequentially via the ECS Scheduler; each system declares access through `DeclareAccess()` and may surface deferred failure through `LastError()`. |
 | SimulationDomain | Fixed-step scheduler owner that publishes `SimulationStep.fixedDeltaSeconds/tick`, executes registered simulation systems, and returns the first scheduler/system error. |

@@ -123,7 +123,7 @@ TEST(EditorBoxPlacement, UndoReconcilesSelectionAndRedoDoesNotStealIt) {
     ASSERT_TRUE(harness.coordinator
                     .RequestSelection(SelectionRequest{
                         .source = SelectionSource::Hierarchy,
-                        .target = firstId,
+                        .targets = {firstId},
                     })
                     .IsOk());
     ASSERT_TRUE(harness.document.CommandStack().Redo(harness.document.CommandContext()).IsOk());

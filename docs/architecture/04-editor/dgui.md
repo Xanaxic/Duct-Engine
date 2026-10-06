@@ -90,7 +90,11 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   position/delta 与单帧 scroll delta；scroll delta 是 backend-neutral 输入量，不随 DPI 缩放。
   DGUI 不解释编辑器快捷键、拖拽或滚动行为，工具选择和命令分发由 Workbench 拥有。
 - `ObserveInputScope` 在实际 native window 的 clip / hover / pointer 状态下记录作用域身份、宿主与
-  焦点请求。被禁用的作用域仍记录位置，避免模态临时阻断丢失 Pane 记忆；它不授予产品动作权限。
+  焦点请求。`QueryPointerHover` 复用相同的 clip 与原生窗口/弹出层 hover 裁定，供视口拾取使用，
+  不创建会占用 active item 的 hit target。被禁用的作用域仍记录位置，避免模态临时阻断丢失
+  Pane 记忆；hover 事实不授予产品动作权限。
+  工作区 Pane 内容、Tab strip 和场景视口共用该观察合同：hover 按当前窗口 ClipRect 裁剪，
+  排除 popup hierarchy；点击菜单项不向底下的 Pane 发出焦点请求。
   `Runtime::InputObservations()` 只属于当前 UI runtime 和已结束帧，在下一帧、abort 或 reset 清空。
   作用域不认识 Pane 注册、Workspace topology、资产或场景业务。
 - `ConsumeItemKey` 使用刚提交控件的 native item identity 与 key owner，返回该控件的 Enter、

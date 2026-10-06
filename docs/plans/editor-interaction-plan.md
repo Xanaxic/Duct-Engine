@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: 待执行（2026-09-30）。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: 执行中：D0/I0/I1 已完成（I1 提交 c65dd827）；I2 交付待验收。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -54,12 +54,13 @@
 | `CommandMenuItem{kind, id, label, disabled, checked, children}` 没有快捷键和原因字段 | `engine/ui/editor_widgets/duct_command_menu.h` |
 | 顶栏 9 个标签来自常量数组，只有 `Window` 生成命中目标 | `editor-app/app/product/editor_product_surface.cpp` 约 L363–L476 |
 | Window 菜单模型与绘制 | `editor-app/app/product/composition/editor_product_main_menu.{h,cpp}` |
-| `Selection{primary, selected}` 支持多选；产品路径只调用 `SelectSingle`；`SelectionRequest` 只有 `target` | `engine/ui/editor_framework/edit_context.h`、`editor-app/app/product/interaction/editor_selection_controller.*` |
-| Delete 只删 `selection.primary` | `editor_command_router.cpp` L105–L150 |
+| `Selection{primary, selected}` 支持多选；`SelectionRequest{mode, targets}` 整体替换单目标字段，产品经 `SelectionController::Apply` 使用 Replace / Toggle / Extend | `engine/ui/editor_framework/edit_context.h`、`editor-app/app/product/interaction/editor_selection_controller.*` |
+| Delete 从整个选择集取稳定 ID，过滤已有选中祖先的项，只删根；文档工厂先排序并创建全部子命令，一个用户操作一个撤销步 | `editor_command_router.cpp`、`delete_entity_command.cpp` |
 | Context bar 的 space/pivot/grid/angle/snap 只存在于 UI 模型，全部 `Enabled=false`；dispatcher 拒绝全部 context bar intent | `engine/ui/editor_surfaces/editor_context_toolbar_surface.h`、`editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.cpp`、`.../projection/editor_scene_controls_projector.cpp` |
 | gizmo 支持 `GizmoMode{Local, World}` 与 `snapEnabled/snapValue`，但 `GizmoToolBase` 写死 `World`，不传 snap | `engine/ui/editor_tools/gizmo_tool_base.cpp` L117 |
 | 命令类：`CreateEntityCommand`、`ReparentEntityCommand::Create` 还没有产品消费者；`SetTransformCommand` 只被 gizmo 提交使用；`DeleteEntityCommand::Create` | `engine/ui/editor_documents/` |
-| `CommandStack::Execute` 一次压入一个命令，没有组合命令 | `engine/ui/editor_framework/editor_command_stack.h` |
+| `CommandStack::Execute` 一次压入一个命令；`CompositeCommand` 将多个子命令作为一个撤销项提交 | `engine/ui/editor_framework/editor_command_stack.h` |
+| 选中描边已遍历整个 `selection.selected`，`ProductFrameSnapshot` 也填入整个选择集；Hierarchy projector 按 `frame.selectedEntities` 标行 | `editor_workbench.cpp::SnapshotSelectedSceneEntities`、`editor_product_frame_snapshot.cpp`、`editor_hierarchy_projector.cpp` |
 | 已有右键菜单：Asset Browser（本地 `MenuCommand` 表）、Workspace Tab。Hierarchy 和视口没有 | `engine/ui/editor_surfaces/editor_asset_browser_surface.cpp` |
 | Tooltip 只有 ToolRail 私有实现（`ToolRailTooltipDesc{shortcut, hint}`） | `engine/ui/editor_widgets/duct_tool_rail.h` |
 
@@ -133,25 +134,66 @@
 
 ### I2 多选与组合命令
 
-1. **组合命令**：在 `engine/ui/editor_framework/` 新增 `CompositeCommand`，持有 `vector<unique_ptr<ICommand>>`。
-   - Apply 按顺序执行；Revert 按逆序执行。
-   - 中途失败时，逆序回滚已经执行的部分，然后返回原始错误。
-   - 单元测试覆盖：顺序执行、逆序撤销、中途失败后世界状态恢复。
-2. **选择请求**：`SelectionRequest` 增加 `mode{Replace, Toggle, Extend}`；Hierarchy 的范围选择以 `Extend` 加一组目标表达。`SelectionController::Apply` 按固定决定 5 实现，`Generation` 照旧递增。
-3. **输入**：
-   - Hierarchy 的 `SelectRowIntent` 带上修饰键。
-   - 视口点击拾取带上 Ctrl/Shift。
-   - Ctrl+A（Select All）、Alt+A（Deselect All）、Ctrl+I（Invert）注册为命令，并在 Workspace 上下文绑定按键。菜单里对应项去掉 reserved。
-4. **Delete**：删除全部选中的根对象，打包为一个 `CompositeCommand`。父子同时选中时只删祖先。Workbench 的选择一致性检查从只比较 primary 改为比较整个选择集。
-5. **显示**：
-   - Hierarchy 多行高亮，primary 用现有 selected 样式。
-   - 选中描边覆盖全部选中对象。如果描边管线只接受单个实体，停下报告，不自己扩展渲染接口。
-   - context deck 标题显示 `N objects`。
-   - 多选时 gizmo 仍只作用于 primary，直到 I3。
-6. **测试**：
-   - Toggle、Extend、Hierarchy 范围选择、失效实体被 Reconcile 清除，各测一个。
-   - 多选删除后撤销一次，全部恢复。
-   - 选中父子时只删祖先。
+范围：多选输入、选择命令、组合命令和多根 Delete。多选时 gizmo 仍只作用于 primary；不开始 I3。
+
+源码差异已核实：选中描边已消费 `ObjectMaskRequest.selectedSceneEntityIds` 全列表；Workbench 的
+Delete 路由一致性检查已比较整个 `selection.selected`；Hierarchy 已按 `frame.selectedEntities`
+逐行标 selected，frame snapshot 填整个选择集。`dgui::InputState` 已有 ctrlDown / shiftDown，
+`ViewportPointerSelectionRequest` 已带 input，不扩渲染或视口输入字段，不重写已满足的路由检查。
+
+本阶段裁定：
+
+1. context deck 的 `N objects` 标题**待目录条目**，本阶段不做。
+2. 所有选中行用现有 selected 样式，不区分 primary，不新增行样式。
+3. 修饰键映射只有产品层一处 `SelectionModeFromModifiers`：Shift（含 Ctrl+Shift）→ Extend；
+   其余 Ctrl → Toggle；否则 Replace。surface 只上报 ctrl/shift，Hierarchy 与视口共用映射。
+4. Extend 并入目标，不替换；最后目标成为 primary。Hierarchy Shift 范围从当前 primary 的
+   可见行到被点行，按 `ProjectRows` 现有可见顺序，被点行排最后；primary 不可见时只 Extend
+   被点行。视口 Shift Extend 单个拾取目标。
+5. Replace + 空目标清空；Toggle / Extend + 空目标不变。
+6. Toggle 掉 primary 沿用 `Selection::Remove` 规则。
+7. 选择变化不进 CommandStack。`SelectionRequest` 整体替换为 mode + targets；控制器先完成
+   所有实体查找，目标不存在返回 EntityNotFound，不产生部分选择；实际变化前先 Cancel 交互，
+   其他来源未变化不递增 Generation；DocumentLifecycle 无论选择是否变化，都先 Cancel
+   SelectionChanging 再递增 Generation，保留文档切换的失效通知合同。
+8. Select All / Deselect All / Invert Selection 经 coordinator 调用控制器的 Replace 请求。
+   Select All 将已有 primary 排最后以保留 primary；Invert 的 primary 是目标列表最后一个。
+   Select All / Invert 不可用原因 `Scene is empty`；Deselect All 为 `Nothing selected`。
+   命令与 action 注册，Workspace 绑定 Ctrl+A / Alt+A / Ctrl+I，菜单去掉 reserved。
+   SelectionSource 的 Command 不在 OVR-009 冻结清单内，未加宽冻结类型。
+9. CompositeCommand Apply 顺序、Revert 逆序。Apply 失败逆序 Revert 已执行部分；Revert 失败
+   顺序重新 Apply 已撤销部分，配合 CommandStack 的 Undo 失败不移游标。返回原始错误，次级
+   恢复失败用 WithRelated 附加。MergeWith 为 false；Label 由创建方传入；创建时拒绝空列表。
+10. Router 只将整个有效选择集映射为 SceneEntityId 并调用工厂，不处理祖先或兄弟顺序。
+    `CreateDeleteEntitiesCommand` 位于 editor_documents，紧邻 DeleteEntityCommand；接收任意
+    选择顺序及父子同选，在工厂内部先过滤选中祖先下的项，再排序。创建任何
+    快照前读取各根的兄弟位置，按位置降序稳定排序，无父根排最后且彼此保留选择顺序。
+    兄弟位置查找复用模块私有 `FindSiblingIndex`（Reparent 同用），不改变 DeleteEntityCommand
+    或 RestoreSubtree 的快照/恢复合同。1 个根返回 DeleteEntityCommand，≥2 个根返回
+    CompositeCommand；所有子命令在 Apply 前创建。router 只调用工厂，不知道排序规则。
+    CanDeleteSceneEdit 要求至少一个有效选中，原原因文案不变。
+11. 视口拾取通过 ViewportPointerSelectionRequest.pointerOwned 消费 QueryPointerHover 的
+    原生 hover 归属；ViewportLmbFacts.pointerInImage 直接取该值，不再重新做矩形包含判断，
+    interactionEnabled 只表达产品交互是否开启。菜单弹出层遮挡时不拾取，
+    不在 Delete 命令中绕过选择状态。Select All / Invert 的可用条件与执行遍历一致，
+    都查询带 SceneId 的实体，不使用统计 Transform 的 EntityCount。
+
+测试与验证：组合命令顺序/失败补偿；控制器 Toggle / Extend / 空请求 / Reconcile；dispatcher
+驱动的可见范围（折叠子树不进入范围）、Ctrl；ApplyViewportPointerSelection 的 Ctrl / Shift；
+三条 Workspace 绑定与文本 capture；P 下 [A,B,C] 选 A/C 的两种选择顺序，Delete 后 [B]，
+一次 Undo 恢复 [A,B,C]，Redo 后 [B]；父子同选只删祖先；描边 snapshot 包含全部 ID。
+现有菜单 reserved / registered 不变量复用，不增加同结构测试。
+
+翻转检查后必须还原：Revert 改正序、去祖先过滤、Extend 改 Replace、去掉删除工厂排序；
+每项至少一条测试变红。多个顶层根恢复顺序只对照单删的既有行为，若不同则报告，本轮不修。
+删除快照冲突已复现，判断者裁定按上述工厂排序解除，禁止改快照合同。
+
+现场验收尚未闭合：全选与反选曾显示预期的行高亮和轮廓，取消选择菜单清空选择；Alt+A
+被桌面取色工具截获。当前 UI 工具不能按住 Ctrl/Shift 点击；注入 Delete 未见删除，菜单
+Delete 点击后选择清空但对象仍在：已确认原生菜单点击穿透到视口 Replace 空目标，
+修复为原生 pointerOwned 归属并排除 popup hierarchy。真实菜单装配的删除/撤销与
+面板焦点保留回归覆盖此问题；修后现场复查被用户 Escape 中止，不能据自动测试替代
+上述现场复查与用户验收。
 
 ### I3 变换动作
 

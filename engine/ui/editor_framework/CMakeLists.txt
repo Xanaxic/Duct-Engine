@@ -14,6 +14,8 @@ add_library(duct_editor_framework STATIC
     editor_project_session.h
     editor_command_context.h
     editor_command.h
+    editor_composite_command.h
+    editor_composite_command.cpp
     editor_command_stack.h
     editor_command_stack.cpp
     editor_services.h
@@ -82,6 +84,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     editor_project_session.h
     editor_command_context.h
     editor_command.h
+    editor_composite_command.h
+    editor_composite_command.cpp
     editor_command_stack.h
     editor_command_stack.cpp
     editor_services.h

@@ -87,10 +87,11 @@ and app-private UI dispatchers.
   preview state 映射与 intent 执行，不再拥有这些区域的绘制算法。Hierarchy 投影仍不新增
   删除控件；正式 Delete 入口由 `Workbench::HandleEvent` 将精确 `Delete @ Workspace`
   binding 解析成 `duct.action.edit.delete`，再按 command 的 `defaultActionName` 反查
-  `CommandId`，通过 `CommandRouter` / `CommandStack` 执行
-  `DeleteEntityCommand`。文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效
-  primary 时，事件仍由 binding owner 消费，但 `CanExecute` 阻止命令执行；成功执行后才剪枝失效
-  selection。
+  `CommandId`，通过 `CommandRouter` 收集选中 ID，再由 `CreateDeleteEntitiesCommand` 过滤子孙、
+  排序并创建单个或组合删除命令，交给 `CommandStack`。Workbench 接受 Hierarchy 和
+  `ViewportFocus` 的场景 Delete；Asset Browser 的 Delete 转发给自身 Pane。
+  文本输入占用、Inspector merge gesture、活跃 gizmo session 或无有效选中对象时阻止场景
+  删除；成功执行后才剪枝失效 selection。
 - 旧 writable `InspectorPanel` 已随退役 panel library 删除；正式 Context Inspector 的 property
   Begin/Update/Commit/Cancel 由 `SceneEditCoordinator` / `SceneInteractionSession`
   拥有。row `editing` 由 session 的 active Inspector key 投影；Inspector UI state 只保留

@@ -282,6 +282,9 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
             dgui::ObserveInputScope(desc.frame->Context(), {.id = {"editor.viewport"},
                                                             .rect = viewport.geometry.imageRect,
                                                             .enabled = desc.interactionEnabled}));
+        DUCT_TRY_ASSIGN(
+            const auto pointerOwned,
+            dgui::QueryPointerHover(desc.frame->Context(), viewport.geometry.imageRect));
         DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(desc.engine->window->Id(),
                                                              viewport.geometry));
         DUCT_TRY(desc.domain->ApplyViewportPointerSelection(
@@ -289,6 +292,7 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
              .dpiScale = viewport.geometry.dpiScale,
              .input = desc.input,
              .interactionEnabled = desc.interactionEnabled,
+             .pointerOwned = pointerOwned,
              .chromeClaimed = viewport.chromePointerClaimed,
              .scenePreviewAvailable = viewport.scenePreviewAvailable,
              .gizmoClaim = viewport.overlayClaim}));

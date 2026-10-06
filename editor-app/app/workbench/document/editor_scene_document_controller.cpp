@@ -266,7 +266,6 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
     desc_.commandStack->MarkSavePoint();
     DUCT_TRY(desc_.sceneEdit->RequestSelection(SelectionRequest{
         .source = SelectionSource::DocumentLifecycle,
-        .target = std::nullopt,
     }));
     UpdateBindingFromSource(sourceValue, true, false);
     return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{

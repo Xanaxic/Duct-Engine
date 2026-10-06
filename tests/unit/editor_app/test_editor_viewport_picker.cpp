@@ -496,8 +496,11 @@ TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionContr
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_TRUE(session_.EditContext().selection.HasSelection());
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
@@ -510,8 +513,9 @@ TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslat
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     dgui::Runtime runtime;
     const auto entity = SpawnCube();
-    ASSERT_TRUE(
-        session_.SceneEdit().RequestSelection({.target = sceneWorld_.GetSceneId(entity)}).IsOk());
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
     ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Move).IsOk());
     session_.Viewport().Camera().horizontalFovRadians = math::DegreesToRadians(90.0F);
     const std::array<ContextToolbarIntent, 2> intents{
@@ -552,7 +556,7 @@ TEST_F(EditorViewportPointerSelectionTest, BlankClickClearsSelection) {
     ASSERT_TRUE(session_.SceneEdit()
                     .RequestSelection(SelectionRequest{
                         .source = SelectionSource::Hierarchy,
-                        .target = sceneWorld_.GetSceneId(entity),
+                        .targets = {*sceneWorld_.GetSceneId(entity)},
                     })
                     .IsOk());
     ASSERT_TRUE(session_.EditContext().selection.HasSelection());
@@ -561,8 +565,11 @@ TEST_F(EditorViewportPointerSelectionTest, BlankClickClearsSelection) {
         .primaryPointerPressed = true,
         .pointerPosition = {.x = 4.0F, .y = 4.0F},
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
 }
@@ -579,8 +586,11 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
 }
@@ -625,8 +635,11 @@ TEST_F(EditorViewportPointerSelectionTest, DisabledInteractionDoesNotPick) {
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = false});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = false,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
 }
@@ -642,6 +655,7 @@ TEST_F(EditorViewportPointerSelectionTest, ChromeClaimDoesNotPick) {
                                                            .dpiScale = 1.0F,
                                                            .input = input,
                                                            .interactionEnabled = true,
+                                                           .pointerOwned = true,
                                                            .chromeClaimed = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
@@ -658,6 +672,7 @@ TEST_F(EditorViewportPointerSelectionTest, UnavailablePreviewDoesNotPick) {
                                                            .dpiScale = 1.0F,
                                                            .input = input,
                                                            .interactionEnabled = true,
+                                                           .pointerOwned = true,
                                                            .scenePreviewAvailable = false});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
@@ -673,8 +688,11 @@ TEST_F(EditorViewportPointerSelectionTest, MoveToolClickStillSelects) {
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_TRUE(session_.EditContext().selection.HasSelection());
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
@@ -708,8 +726,11 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = imageRect_, .dpiScale = 1.0F, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = imageRect_,
+                                                           .dpiScale = 1.0F,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     EXPECT_FALSE(session_.EditContext().selection.HasSelection());
     ASSERT_TRUE(session_.SceneEdit().CancelActive(InteractionCancelReason::Escape).IsOk());
@@ -724,12 +745,60 @@ TEST_F(EditorViewportPointerSelectionTest, DpiScaleAndRectOffsetSelectTheSameMes
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
     };
-    auto applied = session_.ApplyViewportPointerSelection(
-        {.imageRect = offsetRect, .dpiScale = kDpi, .input = input, .interactionEnabled = true});
+    auto applied = session_.ApplyViewportPointerSelection({.imageRect = offsetRect,
+                                                           .dpiScale = kDpi,
+                                                           .input = input,
+                                                           .interactionEnabled = true,
+                                                           .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
     ASSERT_TRUE(session_.EditContext().selection.HasSelection());
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
 }
+
+TEST_F(EditorViewportPointerSelectionTest, CtrlClickTogglesPickedMesh) {
+    const auto entity = SpawnCube();
+    const dgui::InputState input{
+        .ctrlDown = true,
+        .primaryPointerPressed = true,
+        .pointerPosition = PointerForWorld(imageRect_, 1.0F, {}),
+    };
+    ASSERT_TRUE(session_
+                    .ApplyViewportPointerSelection(
+                        {.imageRect = imageRect_, .input = input, .pointerOwned = true})
+                    .IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, entity);
+    ASSERT_TRUE(session_
+                    .ApplyViewportPointerSelection(
+                        {.imageRect = imageRect_, .input = input, .pointerOwned = true})
+                    .IsOk());
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+}
+
+class ViewportShiftSelectionTest : public EditorViewportPointerSelectionTest,
+                                   public ::testing::WithParamInterface<bool> {};
+
+TEST_P(ViewportShiftSelectionTest, ExtendsPickedMeshAndMakesItPrimary) {
+    const auto existing = sceneWorld_.CreateEntity().Unwrap();
+    const auto picked = SpawnCube();
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(existing)}})
+                    .IsOk());
+    const dgui::InputState input{
+        .shiftDown = true,
+        .ctrlDown = GetParam(),
+        .primaryPointerPressed = true,
+        .pointerPosition = PointerForWorld(imageRect_, 1.0F, {}),
+    };
+    ASSERT_TRUE(session_
+                    .ApplyViewportPointerSelection(
+                        {.imageRect = imageRect_, .input = input, .pointerOwned = true})
+                    .IsOk());
+    EXPECT_EQ(session_.EditContext().selection.selected,
+              (std::vector<ecs::EntityHandle>{existing, picked}));
+    EXPECT_EQ(session_.EditContext().selection.primary, picked);
+}
+
+INSTANTIATE_TEST_SUITE_P(Modifiers, ViewportShiftSelectionTest, ::testing::Bool());
 
 } // namespace
 } // namespace duct::editor

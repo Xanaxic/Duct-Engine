@@ -5,6 +5,7 @@
 #include "engine/ui/editor_framework/editor_command.h"
 
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -34,5 +35,11 @@ class DeleteEntityCommand final : public editor_framework::ICommand {
     core::SceneEntityId rootId_{};
     scene::SubtreeSnapshot snapshot_;
 };
+
+// Filters selected descendants, then orders sibling deletions so reverse undo restores lower
+// sibling indices first, without changing the subtree snapshot contract.
+[[nodiscard]] auto CreateDeleteEntitiesCommand(scene::World& world,
+                                               std::span<const core::SceneEntityId> selected)
+    -> Result<std::unique_ptr<editor_framework::ICommand>>;
 
 } // namespace duct::editor_documents

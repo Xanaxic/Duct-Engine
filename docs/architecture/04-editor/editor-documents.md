@@ -24,12 +24,12 @@ standards:
 `DocumentType` 的 Material / Blueprint / Prefab / Animation / Graph / Timeline 没有对应实现类，不得把枚举成员写成已实现文档类型。
 
 本模块是 `duct_editor_framework` 之上的一层具体实现：framework 提供 document-agnostic 的
-`ICommand` / `ICommandContext` / `CommandStack` 抽象，documents 提供场景
+`ICommand` / `ICommandContext` / `CommandStack` / `CompositeCommand` 抽象，documents 提供场景
 相关的具体命令与上下文。依赖方向严格单向：`documents → framework`，不允许反向。
 
 ## 依赖
 
-- `duct_editor_framework`：`ICommand`、`ICommandContext`、`CommandStack`、
+- `duct_editor_framework`：`ICommand`、`ICommandContext`、`CommandStack`、`CompositeCommand`（顺序执行、逆序撤销与失败补偿）、
   `DocumentType`、`ReflectionContext`、`WriteReflectedProperty`。
 - `duct_scene`：`SceneWorld`（`SceneCommandContext` 借用引用，命令在 apply/revert 时解析实体）。
 - `duct_ecs`：`ComponentEditorRegistry`、`EntityHandle`。
@@ -62,6 +62,11 @@ standards:
 - `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
   `SubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
   `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。
+
+- `CreateDeleteEntitiesCommand`：接收完整的选中 ID，在内部过滤选中子孙；在捕获任何快照前，读取根的兄弟
+  位置并降序稳定排序，无父根排最后并保留输入顺序。单根直接返回 DeleteEntityCommand，多根
+  返回 CompositeCommand。逆序撤销因而先恢复较小兄弟位置；共享模块私有 FindSiblingIndex，
+  不改变 SceneWorld 快照恢复合同。
 
 递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件
 白名单，也不复制 `Serializer` 文件格式。`Serializer` 仍只负责 scene 文件的

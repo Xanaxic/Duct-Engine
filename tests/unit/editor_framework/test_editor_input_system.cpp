@@ -792,4 +792,48 @@ TEST(EditorBuiltinActions, RegisterTwiceFails) {
     EXPECT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsErr());
 }
 
+struct SelectionShortcut {
+    platform::KeyCode key;
+    ModifierFlag modifier;
+    std::string_view action;
+};
+class SelectionShortcutTest : public ::testing::TestWithParam<SelectionShortcut> {};
+
+TEST_P(SelectionShortcutTest, ResolvesWorkspaceActionWithoutConflict) {
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    const InputChord chord{
+        .kind = InputTriggerKind::Key, .key = GetParam().key, .modifiers = GetParam().modifier};
+    const auto action = bindings.Resolve(InputContext::Workspace, chord);
+    ASSERT_TRUE(action.has_value());
+    const auto expected = actions.Find(GetParam().action);
+    ASSERT_TRUE(expected.IsOk());
+    EXPECT_EQ(*action, expected.Unwrap());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Selection, SelectionShortcutTest,
+    ::testing::Values(
+        SelectionShortcut{platform::KeyCode::A, ModifierFlag::Ctrl, "duct.action.edit.select_all"},
+        SelectionShortcut{platform::KeyCode::A, ModifierFlag::Alt, "duct.action.edit.deselect_all"},
+        SelectionShortcut{platform::KeyCode::I, ModifierFlag::Ctrl,
+                          "duct.action.edit.invert_selection"}));
+
+TEST(EditorInputSystem, TextEditingCaptureDoesNotResolveSelectAllTrigger) {
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    InputSystem system(actions, bindings);
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.data.key.key = static_cast<std::int32_t>(platform::KeyCode::A);
+    event.data.key.modifiers = kCtrlModifiers;
+    const std::array contexts{InputContext::TextEditing};
+    const auto result = system.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+    ASSERT_TRUE(result.IsOk());
+    EXPECT_FALSE(result.Unwrap().claimed);
+    EXPECT_FALSE(result.Unwrap().pressedAction.has_value());
+}
+
 } // namespace

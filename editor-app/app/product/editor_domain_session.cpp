@@ -574,8 +574,6 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
     }
 
     const std::string_view toolName = impl_->toolManager.ActiveToolName();
-    const bool pointerInImage =
-        dgui::ContainsPoint(request.imageRect, request.input.pointerPosition);
     const ViewportLmbFacts facts{
         .interactionEnabled = request.interactionEnabled,
         .gizmoUsing = request.gizmoClaim.pointerActive || impl_->sceneEdit->HasActiveInteraction(),
@@ -586,7 +584,7 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
         .pickToolActive = ViewportToolPicksOnClick(toolName),
         .scenePreviewAvailable = request.scenePreviewAvailable,
         .primaryPointerPressed = request.input.primaryPointerPressed,
-        .pointerInImage = pointerInImage,
+        .pointerInImage = request.pointerOwned,
     };
     const auto owner = ResolveViewportLmbOwner(facts);
     if (owner != ViewportLmbOwner::Picker && owner != ViewportLmbOwner::Create) {
@@ -656,14 +654,14 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
         DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
     }
 
-    std::optional<core::SceneEntityId> target;
-    if (picked.hit.has_value()) {
-        target = picked.hit->entityId;
-    }
-    return impl_->sceneEdit->RequestSelection(SelectionRequest{
+    SelectionRequest selectionRequest{
         .source = SelectionSource::Viewport,
-        .target = target,
-    });
+        .mode = SelectionModeFromModifiers(request.input.ctrlDown, request.input.shiftDown),
+    };
+    if (picked.hit.has_value()) {
+        selectionRequest.targets.push_back(picked.hit->entityId);
+    }
+    return impl_->sceneEdit->RequestSelection(selectionRequest);
 }
 
 auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
