@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_transaction.h"
@@ -17,29 +18,15 @@ namespace {
 
 class TransformPreviewMutation final : public editor_framework::IPreviewMutation {
   public:
-    TransformPreviewMutation(scene::World& world, core::SceneEntityId entityId,
-                             const scene::Transform& before, const scene::Transform& preview)
-        : world_(&world), entityId_(entityId), before_(before), preview_(preview) {}
-
-    [[nodiscard]] auto Apply() -> Result<void> override { return Write(preview_); }
-
-    [[nodiscard]] auto Revert() -> Result<void> override { return Write(before_); }
+    TransformPreviewMutation(scene::World& world,
+                             std::unique_ptr<editor_framework::ICommand> command)
+        : context_(world), command_(std::move(command)) {}
+    [[nodiscard]] auto Apply() -> Result<void> override { return command_->Apply(context_); }
+    [[nodiscard]] auto Revert() -> Result<void> override { return command_->Revert(context_); }
 
   private:
-    [[nodiscard]] auto Write(const scene::Transform& transform) -> Result<void> {
-        const auto handle = world_->FindBySceneId(entityId_);
-        if (!handle.has_value()) {
-            return Result<void>::Err(ErrorCode::EntityNotFound,
-                                     "Gizmo preview target is not in the SceneWorld",
-                                     ErrorSubsystem::Editor);
-        }
-        return world_->SetTransform(*handle, transform);
-    }
-
-    scene::World* world_ = nullptr;
-    core::SceneEntityId entityId_{};
-    scene::Transform before_{};
-    scene::Transform preview_{};
+    editor_documents::SceneCommandContext context_;
+    std::unique_ptr<editor_framework::ICommand> command_;
 };
 
 [[nodiscard]] auto CancelContext(InteractionCancelReason reason) -> const char* {
@@ -117,6 +104,10 @@ auto SceneInteractionSession::OwnerObservedThisFrame() const noexcept -> bool {
     return observedThisFrame_;
 }
 
+auto SceneInteractionSession::GizmoPreview() const noexcept -> const scene::Transform* {
+    return gizmo_.has_value() ? &gizmo_->preview : nullptr;
+}
+
 auto SceneInteractionSession::GizmoBefore() const noexcept -> const scene::Transform* {
     return gizmo_.has_value() ? &gizmo_->before : nullptr;
 }
@@ -153,7 +144,9 @@ void SceneInteractionSession::NotePointerReleased() noexcept {
 auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
                                          editor_widgets::GizmoOperation operation,
                                          scene::Transform before,
-                                         editor_framework::IDocument& document) -> Result<void> {
+                                         editor_framework::IDocument& document, scene::World& world,
+                                         std::span<const core::SceneEntityId> selected,
+                                         PivotPoint pivotPoint) -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SceneInteractionSession already has an active interaction",
@@ -178,6 +171,13 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
     }
     state.identity = identity;
     state.operation = operation;
+    state.pivotPoint = pivotPoint;
+    DUCT_TRY_ASSIGN(state.targets, editor_documents::CaptureTransformTargets(world, selected));
+    if (state.targets.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Gizmo requires selected transform targets",
+                                 ErrorSubsystem::Editor);
+    }
     state.before = before;
     state.preview = before;
     auto begun = state.transaction.Begin(document, {.label = "Transform Entity"});
@@ -195,24 +195,34 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
                                  "SceneInteractionSession has no active gizmo to preview",
                                  ErrorSubsystem::Editor);
     }
-    auto previewed = gizmo_->transaction.Preview(std::make_unique<TransformPreviewMutation>(
-        world, gizmo_->identity.entityId, gizmo_->before, candidate));
+    const auto& before = gizmo_->before;
+    DUCT_TRY_ASSIGN(
+        auto inverse,
+        math::float4x4::TRS(before.position, before.rotation, before.scale).TryInverse());
+    const auto delta =
+        math::float4x4::TRS(candidate.position, candidate.rotation, candidate.scale) * inverse;
+    DUCT_TRY_ASSIGN(auto changes, editor_documents::TransformChangesFromWorldDelta(
+                                      gizmo_->targets, delta, before.position,
+                                      gizmo_->pivotPoint == PivotPoint::Individual));
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateSetTransformsCommand(changes));
+    auto previewed = gizmo_->transaction.Preview(
+        std::make_unique<TransformPreviewMutation>(world, std::move(command)));
     if (previewed.IsErr()) {
         return previewed;
     }
+    gizmo_->changes = std::move(changes);
     gizmo_->preview = candidate;
     gizmo_->changed = true;
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::CommitGizmo(const scene::Transform& after) -> Result<void> {
+auto SceneInteractionSession::CommitGizmo() -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SceneInteractionSession has no active gizmo to commit",
                                  ErrorSubsystem::Editor);
     }
-    auto command = std::make_unique<editor_documents::SetTransformCommand>(
-        gizmo_->identity.entityId, gizmo_->before, after);
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateSetTransformsCommand(gizmo_->changes));
     auto committed = gizmo_->transaction.Commit(std::move(command));
     gizmo_.reset();
     awaitingPointerRelease_ = false;

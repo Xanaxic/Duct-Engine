@@ -61,6 +61,14 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.folder.parent", "Parent Folder", K::Trigger);
     REG("duct.action.interaction.cancel", "Cancel Interaction", K::Trigger);
 
+    REG("duct.action.object.reset_position", "Reset Position", K::Trigger);
+    REG("duct.action.object.reset_rotation", "Reset Rotation", K::Trigger);
+    REG("duct.action.object.reset_scale", "Reset Scale", K::Trigger);
+    REG("duct.action.object.set_parent", "Set Parent", K::Trigger);
+    REG("duct.action.object.clear_parent", "Clear Parent", K::Trigger);
+    REG("duct.action.create.empty", "Empty Entity", K::Trigger);
+    REG("duct.action.create.empty_child", "Empty Child", K::Trigger);
+
     REG("duct.action.viewport.navigate", "Viewport Navigate", K::Continuous);
     REG("duct.action.viewport.move_forward", "Move Forward", K::Continuous);
     REG("duct.action.viewport.move_backward", "Move Backward", K::Continuous);
@@ -229,6 +237,28 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.kind = InputTriggerKind::Key;
         c.key = KC::R;
         BIND("duct.action.tool.scale", CTX::Workspace, c);
+    }
+
+    struct SceneBinding {
+        std::string_view action;
+        KC key;
+        ModifierFlag modifiers;
+    };
+    const SceneBinding sceneBindings[]{
+        {"duct.action.object.reset_position", KC::W, F::Alt},
+        {"duct.action.object.reset_rotation", KC::E, F::Alt},
+        {"duct.action.object.reset_scale", KC::R, F::Alt},
+        {"duct.action.object.set_parent", KC::P, F::None},
+        {"duct.action.object.clear_parent", KC::P, F::Alt},
+        {"duct.action.create.empty", KC::N, F::Ctrl | F::Shift},
+        {"duct.action.create.empty_child", KC::N, F::Alt | F::Shift},
+    };
+    for (const auto& binding : sceneBindings) {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = binding.key;
+        chord.modifiers = binding.modifiers;
+        BIND(binding.action, CTX::Workspace, chord);
     }
 
 #undef BIND

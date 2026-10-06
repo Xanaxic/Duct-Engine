@@ -5,9 +5,11 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/editor_command.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_transaction.h"
+#include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
 #include "engine/ui/editor_widgets/editor_gizmo.h"
 
@@ -68,6 +70,9 @@ struct GizmoInteractionState {
     editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
     scene::Transform before{};
     scene::Transform preview{};
+    std::vector<editor_documents::TransformTarget> targets;
+    std::vector<editor_documents::TransformChange> changes;
+    PivotPoint pivotPoint = PivotPoint::Median;
     editor_framework::Transaction transaction{};
     bool changed = false;
 };
@@ -87,6 +92,7 @@ class SceneInteractionSession final {
     [[nodiscard]] auto IsActive() const noexcept -> bool;
     [[nodiscard]] auto Identity() const noexcept -> const InteractionIdentity*;
     [[nodiscard]] auto OwnerObservedThisFrame() const noexcept -> bool;
+    [[nodiscard]] auto GizmoPreview() const noexcept -> const scene::Transform*;
     [[nodiscard]] auto GizmoBefore() const noexcept -> const scene::Transform*;
     [[nodiscard]] auto GizmoOperation() const noexcept -> const editor_widgets::GizmoOperation*;
     [[nodiscard]] auto InspectorKey() const noexcept -> const UiKey*;
@@ -99,10 +105,12 @@ class SceneInteractionSession final {
 
     [[nodiscard]] auto BeginGizmo(InteractionIdentity identity,
                                   editor_widgets::GizmoOperation operation, scene::Transform before,
-                                  editor_framework::IDocument& document) -> Result<void>;
+                                  editor_framework::IDocument& document, scene::World& world,
+                                  std::span<const core::SceneEntityId> selected,
+                                  PivotPoint pivotPoint) -> Result<void>;
     [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate)
         -> Result<void>;
-    [[nodiscard]] auto CommitGizmo(const scene::Transform& after) -> Result<void>;
+    [[nodiscard]] auto CommitGizmo() -> Result<void>;
     [[nodiscard]] auto FinishWithoutCommand() -> Result<void>;
 
     [[nodiscard]] auto BeginInspector(InteractionIdentity identity, UiKey key,

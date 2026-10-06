@@ -1,5 +1,8 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 
+#include "engine/ui/editor_documents/create_entity_command.h"
+#include "engine/ui/editor_documents/reparent_entity_command.h"
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -159,6 +162,8 @@ SceneEditCoordinator::SceneEditCoordinator(editor_framework::EditContext& editCo
 
 auto SceneEditCoordinator::SetToolSettings(const SceneToolSettings& settings) -> Result<void> {
     if ((settings.space != CoordinateSpace::World && settings.space != CoordinateSpace::Local) ||
+        (settings.pivotPoint != PivotPoint::Median && settings.pivotPoint != PivotPoint::Active &&
+         settings.pivotPoint != PivotPoint::Individual) ||
         settings.gridSizeIndex >= kSceneGridSizeOptions.size() ||
         settings.angleStepIndex >= kSceneAngleStepOptions.size()) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -368,6 +373,150 @@ auto SceneEditCoordinator::PlaceMesh(const MeshPlacementRequest& request) -> Res
     return Result<void>::Ok();
 }
 
+auto SceneEditCoordinator::SelectedSceneIds() const -> std::vector<core::SceneEntityId> {
+    std::vector<core::SceneEntityId> ids;
+    if (editContext_->sceneWorld != nullptr) {
+        for (const auto entity : editContext_->selection.selected) {
+            if (const auto id = editContext_->sceneWorld->GetSceneId(entity); id.has_value()) {
+                ids.push_back(*id);
+            }
+        }
+    }
+    return ids;
+}
+
+auto SceneEditCoordinator::CanEditScene() const -> bool {
+    return activeDocument_ != nullptr && editContext_->sceneWorld != nullptr &&
+           !HasActiveInteraction() && !activeDocument_->CommandStack().IsMergeGestureActive();
+}
+
+auto SceneEditCoordinator::CanCreateEmpty() const -> bool {
+    return CanEditScene();
+}
+
+auto SceneEditCoordinator::CanCreateEmptyChild() const -> bool {
+    return CanEditScene() && PrimarySceneEntity().has_value();
+}
+
+auto SceneEditCoordinator::CanCreateBox() const -> bool {
+    return CanEditScene();
+}
+
+auto SceneEditCoordinator::CanResetTransform() const -> bool {
+    return CanEditScene() && !SelectedSceneIds().empty();
+}
+
+auto SceneEditCoordinator::CanSetParent() const -> bool {
+    return CanEditScene() && !SelectedSceneIds().empty() && PrimarySceneEntity().has_value() &&
+           editor_documents::CanReparentEntities(*editContext_->sceneWorld, SelectedSceneIds(),
+                                                 PrimarySceneEntity());
+}
+
+auto SceneEditCoordinator::CanClearParent() const -> bool {
+    return CanEditScene() && !SelectedSceneIds().empty() &&
+           editor_documents::CanReparentEntities(*editContext_->sceneWorld, SelectedSceneIds(),
+                                                 std::nullopt);
+}
+
+auto SceneEditCoordinator::ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
+    -> Result<void> {
+    if (!command)
+        return Result<void>::Ok();
+    return activeDocument_->CommandStack().Execute(std::move(command),
+                                                   activeDocument_->CommandContext());
+}
+
+auto SceneEditCoordinator::ResetTransform(editor_documents::ResetTransformComponent component)
+    -> Result<void> {
+    if (!CanResetTransform())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateResetTransformsCommand(
+                                      *editContext_->sceneWorld, SelectedSceneIds(), component));
+    return ExecuteSceneCommand(std::move(command));
+}
+
+auto SceneEditCoordinator::ResetPosition() -> Result<void> {
+    return ResetTransform(editor_documents::ResetTransformComponent::Position);
+}
+auto SceneEditCoordinator::ResetRotation() -> Result<void> {
+    return ResetTransform(editor_documents::ResetTransformComponent::Rotation);
+}
+auto SceneEditCoordinator::ResetScale() -> Result<void> {
+    return ResetTransform(editor_documents::ResetTransformComponent::Scale);
+}
+
+auto SceneEditCoordinator::SetParent() -> Result<void> {
+    if (!CanSetParent())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto command,
+                    editor_documents::CreateReparentEntitiesCommand(
+                        *editContext_->sceneWorld, SelectedSceneIds(), PrimarySceneEntity()));
+    return ExecuteSceneCommand(std::move(command));
+}
+
+auto SceneEditCoordinator::ClearParent() -> Result<void> {
+    if (!CanClearParent())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateReparentEntitiesCommand(
+                                      *editContext_->sceneWorld, SelectedSceneIds(), std::nullopt));
+    return ExecuteSceneCommand(std::move(command));
+}
+
+auto SceneEditCoordinator::CreateEmptyEntity(std::optional<core::SceneEntityId> parent)
+    -> Result<void> {
+    auto command = std::make_unique<editor_documents::CreateEntityCommand>(parent, "Empty");
+    const auto id = command->EntityId();
+    DUCT_TRY(ExecuteSceneCommand(std::move(command)));
+    if (auto selected = RequestSelection({.source = SelectionSource::Create, .targets = {id}});
+        selected.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, selected.GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::CreateEmpty() -> Result<void> {
+    return CanCreateEmpty() ? CreateEmptyEntity(std::nullopt) : Result<void>::Ok();
+}
+auto SceneEditCoordinator::CreateEmptyChild() -> Result<void> {
+    return CanCreateEmptyChild() ? CreateEmptyEntity(PrimarySceneEntity()) : Result<void>::Ok();
+}
+auto SceneEditCoordinator::CreateBox() -> Result<void> {
+    return CanCreateBox() ? PlaceBox({.worldPosition = {0, 0, 0}}) : Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {
+    if (const auto* preview = interaction_->GizmoPreview(); preview != nullptr) {
+        return Result<scene::Transform>::Ok(*preview);
+    }
+    const auto primary = PrimarySceneEntity();
+    if (!primary.has_value() || editContext_->sceneWorld == nullptr) {
+        return Result<scene::Transform>::Ok({});
+    }
+    auto& world = *editContext_->sceneWorld;
+    DUCT_TRY_ASSIGN(auto targets,
+                    editor_documents::CaptureTransformTargets(world, SelectedSceneIds()));
+    const auto entity = *world.FindBySceneId(*primary);
+    const auto* resolved = world.GetWorld().TryGetComponent<scene::LocalToWorld>(entity);
+    if (resolved == nullptr || targets.empty()) {
+        return Result<scene::Transform>::Err(ErrorCode::ComponentTypeNotFound,
+                                             "Gizmo requires a world transform",
+                                             ErrorSubsystem::Editor);
+    }
+    scene::Transform gizmo;
+    gizmo.position = resolved->matrix.GetTranslation();
+    if (toolSettings_.pivotPoint == PivotPoint::Median) {
+        gizmo.position = {};
+        for (const auto& target : targets)
+            gizmo.position += target.beforeWorld.GetTranslation();
+        gizmo.position = gizmo.position / static_cast<float>(targets.size());
+    }
+    if (toolSettings_.space == CoordinateSpace::Local) {
+        DUCT_TRY_ASSIGN(auto decomposed, resolved->matrix.TryDecompose());
+        gizmo.rotation = decomposed.rotation;
+    }
+    return Result<scene::Transform>::Ok(gizmo);
+}
+
 auto SceneEditCoordinator::ReconcileSelection() -> Result<void> {
     if (editContext_->sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -398,6 +547,18 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
             interaction_->NotePointerReleased();
         }
         return cancelled;
+    };
+    const auto previewObserved = [&]() -> Result<void> {
+        auto previewed =
+            interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
+        if (previewed.IsOk())
+            return previewed;
+        auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);
+        if (cancelled.IsErr()) {
+            return Result<void>::Err(
+                std::move(previewed).TakeError().WithRelated(std::move(cancelled).TakeError()));
+        }
+        return previewed;
     };
 
     if (!observation.usingGizmo) {
@@ -437,20 +598,11 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
             .entityId = observation.entityId,
         };
         DUCT_TRY(interaction_->BeginGizmo(identity, observation.operation, observation.source,
-                                          *activeDocument_));
+                                          *activeDocument_, *editContext_->sceneWorld,
+                                          SelectedSceneIds(), toolSettings_.pivotPoint));
         interaction_->ObserveOwner();
-        if (observation.changed) {
-            auto previewed =
-                interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
-            if (previewed.IsErr()) {
-                auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);
-                if (cancelled.IsErr()) {
-                    return Result<void>::Err(std::move(previewed).TakeError().WithRelated(
-                        std::move(cancelled).TakeError()));
-                }
-                return previewed;
-            }
-        }
+        if (observation.changed)
+            return previewObserved();
         return Result<void>::Ok();
     }
 
@@ -485,17 +637,7 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
         if (!observation.changed) {
             return Result<void>::Ok();
         }
-        auto previewed =
-            interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
-        if (previewed.IsErr()) {
-            auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);
-            if (cancelled.IsErr()) {
-                return Result<void>::Err(
-                    std::move(previewed).TakeError().WithRelated(std::move(cancelled).TakeError()));
-            }
-            return previewed;
-        }
-        return Result<void>::Ok();
+        return previewObserved();
     }
 
     if (!observation.ended) {
@@ -509,7 +651,8 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
     if (TransformsNearlyEqual(*before, observation.candidate)) {
         return interaction_->FinishWithoutCommand();
     }
-    return interaction_->CommitGizmo(observation.candidate);
+    DUCT_TRY(previewObserved());
+    return interaction_->CommitGizmo();
 }
 
 auto SceneEditCoordinator::ActiveInspectorKey() const noexcept -> const UiKey* {

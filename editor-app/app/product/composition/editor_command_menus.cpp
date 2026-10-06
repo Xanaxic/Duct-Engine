@@ -70,7 +70,7 @@ constexpr Description kEditItems[]{
     {"Keyboard Shortcuts…", "duct.command.edit.keyboard_shortcuts", true},
 };
 constexpr Description kMeshes[]{
-    {"Box", "duct.command.create.mesh.box", true},
+    {"Box", "duct.command.create.mesh.box"},
     {"Sphere", "duct.command.create.mesh.sphere", true},
     {"Cylinder", "duct.command.create.mesh.cylinder", true},
     {"Plane", "duct.command.create.mesh.plane", true},
@@ -86,10 +86,10 @@ constexpr Description kEnvironment[]{
     {"Reflection Probe", "duct.command.create.environment.reflection_probe", true},
 };
 constexpr Description kCreateItems[]{
-    {"Empty Entity", "duct.command.create.empty", true},
-    {"Empty Child", "duct.command.create.empty_child", true},
+    {"Empty Entity", "duct.command.create.empty"},
+    {"Empty Child", "duct.command.create.empty_child"},
     kSeparator,
-    {"Mesh", {}, true, kMeshes},
+    {"Mesh", {}, false, kMeshes},
     {"Light", {}, true, kLights},
     {"Camera", "duct.command.create.camera", true},
     kSeparator,
@@ -98,9 +98,9 @@ constexpr Description kCreateItems[]{
     {"Prefab Instance…", "duct.command.create.prefab_instance", true},
 };
 constexpr Description kTransformItems[]{
-    {"Reset Position", "duct.command.object.reset_position", true},
-    {"Reset Rotation", "duct.command.object.reset_rotation", true},
-    {"Reset Scale", "duct.command.object.reset_scale", true},
+    {"Reset Position", "duct.command.object.reset_position"},
+    {"Reset Rotation", "duct.command.object.reset_rotation"},
+    {"Reset Scale", "duct.command.object.reset_scale"},
     {"To Floor", "duct.command.object.to_floor", true},
     {"Flip X", "duct.command.object.flip_x", true},
     {"Flip Y", "duct.command.object.flip_y", true},
@@ -133,19 +133,19 @@ constexpr Description kAlignItems[]{
     {"Distribute", {}, true, kDistribute},
 };
 constexpr Description kParentItems[]{
-    {"Set Parent", "duct.command.object.set_parent", true},
-    {"Clear Parent", "duct.command.object.clear_parent", true},
+    {"Set Parent", "duct.command.object.set_parent"},
+    {"Clear Parent", "duct.command.object.clear_parent"},
 };
 constexpr Description kPivotItems[]{
     {"Edit Pivot", "duct.command.object.edit_pivot", true},
     {"To Center", "duct.command.object.pivot_to_center", true},
     {"To Bottom", "duct.command.object.pivot_to_bottom", true},
 };
-constexpr Description kTransformGroup{"Transform", {}, true, kTransformItems};
+constexpr Description kTransformGroup{"Transform", {}, false, kTransformItems};
 constexpr Description kAlignGroup{"Align", {}, true, kAlignItems};
-constexpr Description kParentGroup{"Parent", {}, true, kParentItems};
+constexpr Description kParentGroup{"Parent", {}, false, kParentItems};
 constexpr Description kPivotGroup{"Pivot", {}, true, kPivotItems};
-constexpr Description kCreateGroup{"Create", {}, true, kCreateItems};
+constexpr Description kCreateGroup{"Create", {}, false, kCreateItems};
 constexpr Description kHide{"Hide", "duct.command.object.hide", true};
 constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all", true};
 constexpr Description kIsolate{"Isolate", "duct.command.object.isolate", true};

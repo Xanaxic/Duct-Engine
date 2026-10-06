@@ -4,7 +4,6 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/mat4.h"
 #include "engine/ecs/world.h"
-#include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/transform_utils.h"
@@ -94,20 +93,8 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
 
-    duct::math::float4x4 parentWorld = duct::math::float4x4::Identity();
-    {
-        const auto* parentComp = world.GetWorld().TryGetComponent<duct::scene::Parent>(entity);
-        if (parentComp != nullptr && !parentComp->entity.IsNull()) {
-            const auto* parentLtw =
-                world.GetWorld().TryGetComponent<duct::scene::LocalToWorld>(parentComp->entity);
-            if (parentLtw != nullptr) {
-                parentWorld = parentLtw->matrix;
-            }
-        }
-    }
-
-    const duct::math::float4x4 worldMatrix =
-        duct::scene::ComposeWorldMatrix(*localTransform, parentWorld);
+    const auto& pivot = desc.gizmoTransform;
+    const auto worldMatrix = math::float4x4::TRS(pivot.position, pivot.rotation, pivot.scale);
 
     duct::math::float4x4 viewMat{};
     duct::math::float4x4 projMat{};
@@ -157,7 +144,7 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
 
     GizmoObservation observation;
     observation.operation = operation_;
-    observation.source = *localTransform;
+    observation.source = pivot;
     observation.hovered = gr.hovered;
     observation.usingGizmo = gr.active;
     observation.changed = gr.changed;
@@ -168,7 +155,8 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
         observation.entityId = *sceneId;
     }
 
-    auto decomposeResult = duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, parentWorld);
+    auto decomposeResult =
+        duct::scene::DecomposeWorldMatrixToLocal(gr.objectMatrix, math::float4x4::Identity());
     if (decomposeResult.IsOk()) {
         observation.candidate = std::move(decomposeResult).Unwrap();
         observation.available = !observation.entityId.IsNull() &&

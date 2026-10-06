@@ -74,6 +74,7 @@ struct RouterHarness {
 
         sceneEdit.emplace(editContext, interaction, selection);
         sceneEdit->SetToolManager(&toolManager);
+        sceneEdit->SetActiveDocument(documents.GetActiveDocument());
         ASSERT_TRUE(documentController
                         .Initialize(DocumentControllerDesc{
                             .documents = &documents,
@@ -550,6 +551,119 @@ TEST_P(TopLevelDeleteOrderTest, UndoPreservesProjectedRootOrderLikeSingleDelete)
 }
 
 INSTANTIATE_TEST_SUITE_P(RootCount, TopLevelDeleteOrderTest, ::testing::Values(1, 2));
+
+TEST(EditorSceneCommands, RouterParentsInSelectionOrderAndUndoesTheWholeBatch) {
+    RouterHarness h;
+    h.SetUp();
+    const auto oldParent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto first = h.sceneWorld.CreateEntity().Unwrap();
+    const auto middle = h.sceneWorld.CreateEntity().Unwrap();
+    const auto last = h.sceneWorld.CreateEntity().Unwrap();
+    const auto descendant = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetParent(descendant, first).IsOk());
+    ASSERT_TRUE(
+        h.sceneWorld.SetTransform(parent, {.position = {10, 0, 0}, .scale = {2, 2, 2}}).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTransform(first, {.position = {4, 0, 0}}).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(first, oldParent).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(middle, oldParent).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(last, oldParent).IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit
+            ->RequestSelection(
+                {.targets = {*h.sceneWorld.GetSceneId(first), *h.sceneWorld.GetSceneId(descendant),
+                             *h.sceneWorld.GetSceneId(last), *h.sceneWorld.GetSceneId(parent)}})
+            .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.set_parent", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetParent(first), parent);
+    EXPECT_EQ(h.sceneWorld.GetParent(last), parent);
+    EXPECT_EQ(h.sceneWorld.GetParent(descendant), first);
+    ASSERT_EQ(h.sceneWorld.GetChildren(parent).size(), 2U);
+    EXPECT_EQ(h.sceneWorld.GetChildren(parent)[0], first);
+    EXPECT_EQ(h.sceneWorld.GetChildren(parent)[1], last);
+    EXPECT_FLOAT_EQ(h.world.TryGetComponent<scene::Transform>(first)->position.x, -3.0F);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetChildren(oldParent)[0], first);
+    EXPECT_EQ(h.sceneWorld.GetChildren(oldParent)[1], middle);
+    EXPECT_EQ(h.sceneWorld.GetChildren(oldParent)[2], last);
+    EXPECT_FLOAT_EQ(h.world.TryGetComponent<scene::Transform>(first)->position.x, 4.0F);
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(first),
+                                                    *h.sceneWorld.GetSceneId(last)}})
+                    .IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.clear_parent", services).IsOk());
+    EXPECT_FALSE(h.sceneWorld.GetParent(first).has_value());
+    EXPECT_FALSE(h.sceneWorld.GetParent(last).has_value());
+    EXPECT_FLOAT_EQ(h.world.TryGetComponent<scene::Transform>(first)->position.x, 4.0F);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetParent(first), parent);
+    EXPECT_EQ(h.sceneWorld.GetChildren(parent)[0], first);
+    EXPECT_EQ(h.sceneWorld.GetChildren(parent)[1], last);
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(parent),
+                                                    *h.sceneWorld.GetSceneId(first)}})
+                    .IsOk());
+    const auto command = h.commandRegistry.Find("duct.command.object.set_parent").Unwrap();
+    EXPECT_FALSE(h.commandRegistry.CanExecute(command, {}).Unwrap().executable);
+}
+
+TEST(EditorSceneCommands, ResetSkipsZeroValuesAndDoesNotRecordAnEmptyEdit) {
+    RouterHarness h;
+    h.SetUp();
+    const auto first = h.sceneWorld.CreateEntity().Unwrap();
+    const auto second = h.sceneWorld.CreateEntity().Unwrap();
+    const auto rotation = math::Quat::FromAxisAngle({0, 0, 1}, 0.5F);
+    ASSERT_TRUE(
+        h.sceneWorld
+            .SetTransform(second, {.position = {7, 8, 9}, .rotation = rotation, .scale = {2, 3, 4}})
+            .IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(first),
+                                                    *h.sceneWorld.GetSceneId(second)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.reset_position", services).IsOk());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->position, math::float3{});
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->rotation, rotation);
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->scale, (math::float3{2, 3, 4}));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.reset_position", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->position, (math::float3{7, 8, 9}));
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.reset_rotation", services).IsOk());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->rotation, math::Quat::Identity());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->position, (math::float3{7, 8, 9}));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.object.reset_scale", services).IsOk());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->scale, (math::float3{1, 1, 1}));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(second)->scale, (math::float3{2, 3, 4}));
+}
+
+TEST(EditorSceneCommands, RouterCreatesEmptyChildAndBoxAndSelectsTheirStableIdentity) {
+    RouterHarness h;
+    h.SetUp();
+    auto services = h.Services();
+    EXPECT_FALSE(h.sceneEdit->CanCreateEmptyChild());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.create.empty", services).IsOk());
+    const auto parent = *h.editContext.selection.primary;
+    EXPECT_EQ(h.sceneWorld.GetName(parent), "Empty");
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.create.empty_child", services).IsOk());
+    const auto child = *h.editContext.selection.primary;
+    EXPECT_NE(child, parent);
+    EXPECT_EQ(h.sceneWorld.GetParent(child), parent);
+    EXPECT_EQ(h.editContext.selection.selected.size(), 1U);
+    const auto childId = *h.sceneWorld.GetSceneId(child);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(h.sceneWorld.FindBySceneId(childId).has_value());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.create.mesh.box", services).IsOk());
+    const auto box = *h.editContext.selection.primary;
+    EXPECT_EQ(h.sceneWorld.GetName(box), "Box");
+    EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(box)->position, math::float3{});
+    EXPECT_EQ(h.editContext.selection.selected.size(), 1U);
+}
 
 } // namespace
 } // namespace duct::editor

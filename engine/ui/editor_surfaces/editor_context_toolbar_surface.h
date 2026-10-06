@@ -22,9 +22,10 @@ enum class CoordinateSpace : std::uint8_t {
     Local,
 };
 
-enum class PivotMode : std::uint8_t {
-    Pivot,
-    Center,
+enum class PivotPoint : std::uint8_t {
+    Median,
+    Active,
+    Individual,
 };
 
 enum class SceneContextOption : std::uint8_t {
@@ -79,7 +80,7 @@ struct ContextToolbarStyle {
 struct SceneContextToolbarModel {
     SceneTool selectedTool = SceneTool::Select;
     CoordinateSpace coordinateSpace = CoordinateSpace::World;
-    PivotMode pivotMode = PivotMode::Pivot;
+    PivotPoint pivotPoint = PivotPoint::Median;
     std::size_t gridSizeIndex = 1;
     std::size_t angleStepIndex = 3;
     bool objectModeActive = true;
@@ -90,7 +91,7 @@ struct SceneContextToolbarModel {
     bool lockSelection = false;
     bool objectModeEnabled = true;
     bool coordinateSpaceEnabled = true;
-    bool pivotModeEnabled = true;
+    bool pivotPointEnabled = true;
     bool gridSizeEnabled = true;
     bool angleStepEnabled = true;
     std::array<bool, 5> optionEnabled{true, true, true, true, true};
@@ -122,8 +123,8 @@ struct SelectCoordinateSpaceIntent {
     CoordinateSpace space = CoordinateSpace::World;
 };
 
-struct SelectPivotModeIntent {
-    PivotMode mode = PivotMode::Pivot;
+struct SelectPivotPointIntent {
+    PivotPoint point = PivotPoint::Median;
 };
 
 struct SetGridSizeIntent {
@@ -144,7 +145,7 @@ struct SelectPageModeIntent {
 };
 
 using ContextToolbarIntent =
-    std::variant<ActivateObjectModeIntent, SelectCoordinateSpaceIntent, SelectPivotModeIntent,
+    std::variant<ActivateObjectModeIntent, SelectCoordinateSpaceIntent, SelectPivotPointIntent,
                  SetGridSizeIntent, SetAngleStepIntent, ToggleSceneContextOptionIntent,
                  SelectPageModeIntent>;
 

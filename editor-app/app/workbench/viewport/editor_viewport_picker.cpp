@@ -131,6 +131,10 @@ auto ViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool {
     return toolName == "create";
 }
 
+auto ViewportToolDrawsGizmo(std::string_view toolName) noexcept -> bool {
+    return toolName == "translate" || toolName == "rotate" || toolName == "scale";
+}
+
 auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& world,
                           resource::AssetRegistry& assets, resource::Registry& resources)
     -> Result<ViewportPickResult> {

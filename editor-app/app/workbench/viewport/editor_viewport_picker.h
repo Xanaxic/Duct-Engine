@@ -88,6 +88,7 @@ struct ViewportPointerSelectionRequest {
 
 [[nodiscard]] auto ViewportToolPicksOnClick(std::string_view toolName) noexcept -> bool;
 [[nodiscard]] auto ViewportToolPlacesOnClick(std::string_view toolName) noexcept -> bool;
+[[nodiscard]] auto ViewportToolDrawsGizmo(std::string_view toolName) noexcept -> bool;
 
 class ViewportPicker final {
   public:

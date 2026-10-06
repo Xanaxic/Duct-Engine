@@ -79,22 +79,9 @@ auto CreateDeleteEntitiesCommand(scene::World& world, std::span<const core::Scen
     };
     std::vector<Root> ordered;
     ordered.reserve(selected.size());
-    for (const auto id : selected) {
+    DUCT_TRY_ASSIGN(auto roots, detail::FilterSelectedRoots(world, selected));
+    for (const auto id : roots) {
         DUCT_TRY_ASSIGN(auto handle, ResolveRoot(world, id, "CreateDeleteEntitiesCommand"));
-        auto ancestor = world.GetParent(handle);
-        bool hasSelectedAncestor = false;
-        while (ancestor.has_value()) {
-            const auto ancestorId = world.GetSceneId(*ancestor);
-            if (ancestorId.has_value() &&
-                std::find(selected.begin(), selected.end(), *ancestorId) != selected.end()) {
-                hasSelectedAncestor = true;
-                break;
-            }
-            ancestor = world.GetParent(*ancestor);
-        }
-        if (hasSelectedAncestor) {
-            continue;
-        }
         Root root{.id = id};
         if (const auto parent = world.GetParent(handle); parent.has_value()) {
             DUCT_TRY_ASSIGN(

@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: 执行中：D0/I0/I1 已完成（I1 提交 c65dd827）；I2 交付待验收。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行，Import 待接线裁决。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -58,7 +58,7 @@
 | Delete 从整个选择集取稳定 ID，过滤已有选中祖先的项，只删根；文档工厂先排序并创建全部子命令，一个用户操作一个撤销步 | `editor_command_router.cpp`、`delete_entity_command.cpp` |
 | Context bar 的 space/pivot/grid/angle/snap 只存在于 UI 模型，全部 `Enabled=false`；dispatcher 拒绝全部 context bar intent | `engine/ui/editor_surfaces/editor_context_toolbar_surface.h`、`editor-app/app/product/dispatch/editor_scene_controls_intent_dispatcher.cpp`、`.../projection/editor_scene_controls_projector.cpp` |
 | gizmo 支持 `GizmoMode{Local, World}` 与 `snapEnabled/snapValue`，但 `GizmoToolBase` 写死 `World`，不传 snap | `engine/ui/editor_tools/gizmo_tool_base.cpp` L117 |
-| 命令类：`CreateEntityCommand`、`ReparentEntityCommand::Create` 还没有产品消费者；`SetTransformCommand` 只被 gizmo 提交使用；`DeleteEntityCommand::Create` | `engine/ui/editor_documents/` |
+| 命令类：`CreateEntityCommand` 由 Create Empty / Empty Child 消费；`ReparentEntityCommand::Create` 由 Set Parent / Clear Parent 工厂消费；`SetTransformCommand` 由 Reset 和多对象 gizmo 消费；`DeleteEntityCommand::Create` | `engine/ui/editor_documents/` |
 | `CommandStack::Execute` 一次压入一个命令；`CompositeCommand` 将多个子命令作为一个撤销项提交 | `engine/ui/editor_framework/editor_command_stack.h` |
 | 选中描边已遍历整个 `selection.selected`，`ProductFrameSnapshot` 也填入整个选择集；Hierarchy projector 按 `frame.selectedEntities` 标行 | `editor_workbench.cpp::SnapshotSelectedSceneEntities`、`editor_product_frame_snapshot.cpp`、`editor_hierarchy_projector.cpp` |
 | 已有右键菜单：Asset Browser（本地 `MenuCommand` 表）、Workspace Tab。Hierarchy 和视口没有 | `engine/ui/editor_surfaces/editor_asset_browser_surface.cpp` |
@@ -197,26 +197,24 @@ Delete 点击后选择清空但对象仍在：已确认原生菜单点击穿透�
 
 ### I3 变换动作
 
-1. **轴心模式**：在 `SceneToolSettings` 增加 `pivotPoint{Median, Active, Individual}`。现有 `PivotMode{Pivot, Center}` 与设计不符，整体替换为这三项，同步改 surface 和目录条目（在 D0 中一并批准）。多对象 gizmo 拖动按轴心模式作用于全部选中对象，一次拖动算一个撤销步（Transaction commit 一个 `CompositeCommand`）。
-2. **注册命令**，并去掉菜单中的 reserved：
-   - Reset Position / Rotation / Scale（Alt+W/E/R）
-   - Set Parent（P）、Clear Parent（Alt+P）
-   - Create Empty（Ctrl+Shift+N，Workspace 上下文）
-   - Create Empty Child（Alt+Shift+N）
-   - Create ▸ Mesh ▸ Box：复用 `PlaceBox`，放在世界原点，放置后选中新对象
-   - Import Asset…（Ctrl+Shift+I）：复用 Asset Browser 现有的 Import 路径
+状态：T1–T4、T6、T7 及文档实现完成；701 个具名消费者测试通过，五次翻转均失败并逐字节恢复后通过。Import 待接线裁决。P / Alt+P 的视口和 Hierarchy 效果、三种轴心多选拖动手感留给用户人工验收；不提交，不开始 I4。
 
-   Ctrl+Shift+N 在 Panel 上下文已绑给 `folder.create`，两者上下文不同，可以共存。如果 `Bind` 拒绝，停下报告。
-3. **实现位置**：新动作放在 `SceneEditCoordinator` 上。router 的 handler 只调用 coordinator 并返回可用性，不在 lambda 里写业务逻辑。多对象版本统一经 `CompositeCommand` 提交。
-4. **Context deck**：Transform 工具的 Reset 组接到上述命令。To Floor、Flip、Align、Turn、Fit 保持 reserved，按目录画成 disabled。
-5. **测试**：
-   - Reset 对多对象只产生一个撤销步。
-   - Set Parent 后子对象的世界矩阵不变（手算）。
-   - Clear Parent 后世界矩阵不变。
-   - Median 轴心旋转两个对象后的位置（手算）。
-   - Create Empty Child 的父级是 primary。
+菜单现场复核发现 Mesh、Transform、Parent 和共享 Create 父项仍为 reserved，阻断已实现的子命令入口；已移除这四处标记。补真实 Create → Mesh → Box 点击、原点创建/选中/一次撤销及主菜单/右键菜单分组可达性测试，本次 product_projection 的 41 项通过。恢复 Mesh 的 reserved 后两条新增测试均失败，逐字节还原后复测通过。新 Editor 构建通过；Windows 桌面控制初始化失败，未声称新程序现场复验通过。
 
-   如果 `ReparentEntityCommand` 不保持世界变换，停下报告，不在调用方补偿。
+本次裁决 R1–R10：
+
+1. **R1 世界变换保持**：ReparentEntityCommand::Create 先 ComputeWorldTransforms，读 child 和 destination 的 LocalToWorld，DecomposeWorldMatrixToLocal 求 after-local，并记录 before-local。Apply 写 parent/index/after-local；Revert 写 parent/index/before-local。分解失败时不改 authored 状态，返回 Err；调用方不补偿 local。
+2. **R2 Set Parent（P）**：primary 作父，过滤选中祖先所覆盖的子孙，其余根按选择顺序追加。无非 primary 目标或成环时不可用。工厂为整个序列计算执行时的 sibling index，多对象作为一个 CompositeCommand。
+3. **R3 Clear Parent（Alt+P）**：过滤后的选中根解除父级，保持世界变换；根全部无父级时不可用。与 Delete / Set Parent / gizmo 共享 editor_documents 私有祖先过滤。
+4. **R4 Reset Position / Rotation / Scale（Alt+W/E/R）**：local translation=0 / rotation=identity / scale=1，保留其余分量。跳过目标值已相同的对象，空工作不进入历史；多对象一个 CompositeCommand。至少选中一个 SceneEntity 时可用，活动交互期间不执行。
+5. **R5 Empty / Empty Child**：CreateEntityCommand；命名沿用 PlaceBox 的直接领域名称，创建后 Replace 选中稳定 ID。Child 的 parent 为 primary，无 primary 时不可用。Ctrl+Shift+N 为 Workspace，Panel 的 folder.create 保留同键；Alt+Shift+N 为 Child。
+6. **R6 Mesh Box**：coordinator 复用 PlaceBox({worldPosition={0,0,0}})，由现有 PlaceMesh 路径选中新对象。
+7. **R7 Import**：复用 AssetBrowserSession 请求；当前 session 和浏览文件夹由 ProductSurface::Impl 持有，router/coordinator 没有到该 owner 的边。Import Asset… 保持 reserved / ◐，不绑 Ctrl+Shift+I，不新增指针、回调或 poll 标志；Import 待接线裁决。
+8. **R8 轴心**：surface 原位唯一枚举 PivotPoint{Median, Active, Individual}，SceneToolSettings 默认 Median。Median 取过滤根的世界原点平均；Active 取 primary 世界原点；Individual 平移一致，旋转/缩放各绕自己的原点。intent 为 SelectPivotPointIntent。
+9. **R9 多对象 gizmo**：gizmo 位于轴心，World 轴向 identity，Local 轴向 primary 朝向；只作用于过滤后的根。冻结 before-world 和 parent-world，每帧把总 delta 应用到 before-world 再分解为 local。一个 Transaction、一份覆盖全部对象的 preview mutation，Commit 一个 CompositeCommand（单对象 SetTransformCommand）。
+10. **R10 位置与接线**：动作归 SceneEditCoordinator；router handler 只查询 coordinator 可用性和调用动作；多对象规则归 editor_documents 工厂。Transform 类 deck 的 Reset 组接同一 Reset 动作，To Floor / Flip / Align / Turn / Fit 保持 disabled，Transform/Pivot 工具本身的既有 reserved 状态不扩张。
+
+验证：手算重父 TRS、Clear Parent 反过程、成环不可用、选择顺序和一撤销步、Reset 跳过/空操作、Median/Active/Individual 双对象 Z+90°、父子不重复叠加、创建后选中；至少四次错误实现翻转并恢复。仅跑具名消费者，门禁及交付遵守 §5/§7。不开始 I4，不提交。
 
 ### I4 右键菜单
 

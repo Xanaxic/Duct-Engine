@@ -103,6 +103,7 @@ struct SceneTransformDeckModel {
     bool vertexSnap = false;
     bool surfaceSnap = false;
     bool preserveOffset = true;
+    bool resetEnabled = false;
 };
 
 struct SceneCreateCapabilities {
@@ -234,9 +235,11 @@ struct SceneContextDeckDesc {
     // view state owned by the product session and stay operable even when the projected tool
     // backend does not yet own the deck's content controls. interactionEnabled only gates
     // content controls (choices, options, filters, Create type/category, pivot actions).
-    // Product-wide interaction freezes must disable both flags.
+    // Reset commands have a product backend while other transform options remain reserved.
+    // Product-wide interaction freezes must disable all three flags.
     bool chromeInteractionEnabled = true;
     bool interactionEnabled = true;
+    bool resetInteractionEnabled = true;
 };
 
 struct CollapseSceneContextDeckIntent {};
@@ -272,6 +275,10 @@ struct SelectSceneCreateTypeIntent {
     std::size_t type = 0;
 };
 
+struct ExecuteSceneResetIntent {
+    std::size_t component = 0;
+};
+
 struct ExecuteScenePivotActionIntent {
     ScenePivotAction action = ScenePivotAction::CenterToBounds;
 };
@@ -281,7 +288,7 @@ using SceneContextDeckIntent =
                  SetSceneContextDeckScrollIntent, SelectSceneContextDeckChoiceIntent,
                  SetSceneContextDeckOptionIntent, SetSceneSelectionFilterIntent,
                  SelectSceneCreateCategoryIntent, SelectSceneCreateTypeIntent,
-                 ExecuteScenePivotActionIntent>;
+                 ExecuteScenePivotActionIntent, ExecuteSceneResetIntent>;
 
 struct SceneContextDeckResult {
     std::vector<SceneContextDeckIntent> intents;

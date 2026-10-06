@@ -125,6 +125,7 @@ TEST(EditorSceneEditOwnership, AbortFrameRestoresGizmoPreview) {
 
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
+    ASSERT_TRUE(harness.coordinator.RequestSelection({.targets = {id}}).IsOk());
     harness.coordinator.BeginFrame();
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
@@ -150,6 +151,7 @@ TEST(EditorSceneEditOwnership, CancelErrorStillReleasesGizmoSession) {
 
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
+    ASSERT_TRUE(harness.coordinator.RequestSelection({.targets = {id}}).IsOk());
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
@@ -173,6 +175,7 @@ TEST(EditorSceneEditOwnership, RequestToolCancelsThenActivates) {
 
     OwnershipHarness harness;
     harness.editContext.sceneWorld = &sceneWorld;
+    ASSERT_TRUE(harness.coordinator.RequestSelection({.targets = {id}}).IsOk());
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, preview, true, true))
             .IsOk());
@@ -193,6 +196,7 @@ TEST(EditorSceneEditOwnership, RequestToolSameToolDoesNotCancelActiveGizmo) {
     const auto entity = created.Unwrap();
     const auto id = *sceneWorld.GetSceneId(entity);
     harness.editContext.sceneWorld = &sceneWorld;
+    ASSERT_TRUE(harness.coordinator.RequestSelection({.targets = {id}}).IsOk());
     const scene::Transform before = ReadTransform(sceneWorld, entity);
     ASSERT_TRUE(
         harness.coordinator.ObserveGizmo(MakeGizmoObservation(id, before, before, true, false))

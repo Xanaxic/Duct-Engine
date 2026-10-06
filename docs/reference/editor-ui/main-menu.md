@@ -38,7 +38,7 @@
 | Save As… | Ctrl+Shift+S | ✓ | `duct.command.file.save_as` |
 | Save All | Ctrl+Alt+S | ○ | |
 | — | | | |
-| Import Asset… | Ctrl+Shift+I | ◐ | `editor_project_assets.h` 的 `ImportSource` |
+| Import Asset… | Ctrl+Shift+I | ◐ | `duct.command.file.import_asset` reserved；Import 待接线裁决，快捷键未绑定 |
 | Export Selection… | | ○ | |
 | — | | | |
 | Project Settings… | | ○ | |
@@ -76,10 +76,10 @@
 
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
-| Empty Entity | Ctrl+Shift+N | ◐ | `CreateEntityCommand` |
-| Empty Child | Alt+Shift+N | ◐ | `CreateEntityCommand` + `ReparentEntityCommand` |
+| Empty Entity | Ctrl+Shift+N | ✓ | `duct.command.create.empty`；Workspace 与 Panel 的 folder.create 同键共存 |
+| Empty Child | Alt+Shift+N | ✓ | `duct.command.create.empty_child`；CreateEntityCommand 的 parent 为 primary |
 | — | | | |
-| Mesh ▸ Box | | ◐ | `CreateMeshEntityCommand` |
+| Mesh ▸ Box | | ✓ | `duct.command.create.mesh.box`；原点放置并选中新对象 |
 | Mesh ▸ Sphere / Cylinder / Plane / Capsule | | ○ | |
 | Light ▸ Directional / Point / Spot | | ○ | |
 | Camera | | ○ | |
@@ -92,13 +92,13 @@
 
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
-| Transform ▸ Reset Position / Rotation / Scale | Alt+W / Alt+E / Alt+R | ◐ | `SetTransformCommand` |
+| Transform ▸ Reset Position / Rotation / Scale | Alt+W / Alt+E / Alt+R | ✓ | `duct.command.object.reset_position` / `reset_rotation` / `reset_scale`；local 分量重置，整批一个撤销步 |
 | Transform ▸ To Floor | End | ○ | |
 | Transform ▸ Flip X / Y / Z | | ○ | |
 | Align ▸ Align Min / Center / Max ▸ X/Y/Z · Distribute ▸ X/Y/Z | | ○ | 依赖多选 |
 | — | | | |
-| Parent ▸ Set Parent | P | ◐ | `ReparentEntityCommand` |
-| Parent ▸ Clear Parent | Alt+P | ◐ | |
+| Parent ▸ Set Parent | P | ✓ | `duct.command.object.set_parent`；primary 作父，保持世界变换 |
+| Parent ▸ Clear Parent | Alt+P | ✓ | `duct.command.object.clear_parent`；保持世界变换 |
 | Group | Ctrl+G | ○ | 新空实体作父级 |
 | — | | | |
 | Pivot ▸ Edit Pivot / To Center / To Bottom | D | ○ | 待轴心存储决定 |

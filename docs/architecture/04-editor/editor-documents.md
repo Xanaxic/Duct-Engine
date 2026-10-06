@@ -42,7 +42,7 @@ standards:
 - `SceneCommandContext`：`ICommandContext` 的 Scene 文档实现，持有 `SceneWorld&` 借用引用，
   `DocumentType()` 返回 `DocumentType::Scene`，`World()` 访问器供 scene 命令解析实体。
 - `CreateEntityCommand`：构造时分配稳定 `SceneEntityId`，首次 Apply 与 Redo 都通过
-  `SceneWorld::CreateEntityWithId` 消费同一身份；可设置初始名称和父级，配置失败时回滚
+  `SceneWorld::CreateEntityWithId` 消费同一身份；Create Empty / Empty Child 经 coordinator 消费。可设置初始名称和父级，配置失败时回滚
   新实体。`EntityId()` 让调用方在提交命令前获得可用于 selection 的持久身份。
 - `CreateMeshEntityCommand`：工厂 `Create(CreateMeshEntityDesc)` 持有调用方分配的
   `SceneEntityId`、名称、Transform、可选 parent 与 mesh/material `AssetId`。`Apply` 按
@@ -50,22 +50,29 @@ standards:
   顺序执行，任一步失败销毁半成品；`Revert` 按持久身份销毁。命令不写 selection，也不识别
   产品 sample 或 builtin 目录；具体产品动作负责选择正式资源。
 - `ReparentEntityCommand`：创建命令时记录 before/after 父 `SceneEntityId` 与有父状态下的
-  sibling index；Apply/Revert 通过 `SceneWorld::SetParentAt` 恢复会话内精确兄弟序位，
-  不直接修改 `Parent` / `Children` 组件。
+  sibling index，以及 before/after local TRS。先 ComputeWorldTransforms 再由 child/destination
+  LocalToWorld 分解 after-local，失败不改 authored 状态。Apply 写 parent/index/after-local；
+  Revert 写 parent/index/before-local，保持世界矩阵；不直接修改 Parent / Children。
+  `CreateReparentEntitiesCommand` 过滤选中子孙，按选择顺序计算执行时兄弟位置并合成一个撤销步；
+  Set Parent / Clear Parent 由 coordinator 消费，`CanReparentEntities` 查询成环及可执行目标。
 - `SetTrivialReflectedPropertyCommand`：以 `SceneEntityId` 寻址，Apply/Revert 时通过
   `SceneCommandContext::World()` 重新解析实体，避免把 runtime handle 存成可撤销命令身份。
   Apply/Revert 接收 `ICommandContext&` 并 `dynamic_cast` 到 `SceneCommandContext*`；
   类型不匹配返回 `Err`，不静默 fallback。覆盖 v0 Inspector 的 trivial value 子集
   (`Bool`/`Int32`/`Float32`/`Float3`/`Enum`)；非平凡或引用型属性返回显式错误。
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
-  写回并进入统一 transform dirty queue。
+  写回并进入统一 transform dirty queue。`CreateSetTransformsCommand` 合成整批一个撤销步；
+  `CreateResetTransformsCommand` 保留其它 local 分量并跳过目标值相同的对象，空工作返回 null 命令。
+  `CaptureTransformTargets` 冻结选中根的 before-local/world/parent-world；
+  `TransformChangesFromWorldDelta` 从冻结矩阵求每帧候选 local，整批分解成功后才交给 preview mutation。
+  世界 delta 可绕共同轴心或各自原点；多对象 gizmo 的一个 Transaction 由产品 session 所有。
 - `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
   `SubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
   `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。
 
 - `CreateDeleteEntitiesCommand`：接收完整的选中 ID，在内部过滤选中子孙；在捕获任何快照前，读取根的兄弟
   位置并降序稳定排序，无父根排最后并保留输入顺序。单根直接返回 DeleteEntityCommand，多根
-  返回 CompositeCommand。逆序撤销因而先恢复较小兄弟位置；共享模块私有 FindSiblingIndex，
+  返回 CompositeCommand。逆序撤销因而先恢复较小兄弟位置；共享模块私有 FindSiblingIndex / FilterSelectedRoots，
   不改变 SceneWorld 快照恢复合同。
 
 递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件

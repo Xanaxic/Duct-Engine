@@ -222,7 +222,8 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
                  .input = desc.input,
                  .uiScale = desc.uiScale,
                  .chromeInteractionEnabled = deckChromeInteraction,
-                 .interactionEnabled = deckContentInteraction}));
+                 .interactionEnabled = deckContentInteraction,
+                 .resetInteractionEnabled = desc.interactionEnabled}));
         for (auto& intent : deck.intents) {
             result.intents.emplace_back(std::move(intent));
         }

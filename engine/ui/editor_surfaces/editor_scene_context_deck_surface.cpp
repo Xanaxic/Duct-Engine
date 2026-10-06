@@ -835,7 +835,41 @@ static_assert(kSectionIds.size() == kSceneContextDeckSectionCount);
                 return link;
             }
         }
-        context.y += Scaled(context, 4.0F);
+        if (model.tool != SceneTool::Pivot) {
+            constexpr std::array<std::string_view, 3> kResetIds{"editor.scene.deck.reset.position",
+                                                                "editor.scene.deck.reset.rotation",
+                                                                "editor.scene.deck.reset.scale"};
+            constexpr std::array<std::string_view, 3> kResetLabels{"Position", "Rotation", "Scale"};
+            DUCT_TRY(DrawRowLabel(context, "Reset"));
+            const float resetWidth = (context.deck.width - Scaled(context, 98.0F)) / 3.0F;
+            for (std::size_t index = 0; index < kResetLabels.size(); ++index) {
+                DUCT_TRY_ASSIGN(
+                    auto clicked,
+                    DrawTextButton(context, kResetIds[index],
+                                   {context.deck.x + Scaled(context, kDeckControlX) +
+                                        resetWidth * static_cast<float>(index),
+                                    context.y + Scaled(context, 2.0F),
+                                    resetWidth - Scaled(context, 2.0F), Scaled(context, 22.0F)},
+                                   kResetLabels[index], false, true,
+                                   context.desc.resetInteractionEnabled && model.resetEnabled));
+                if (clicked)
+                    context.result.intents.emplace_back(ExecuteSceneResetIntent{index});
+            }
+            context.y += Scaled(context, kDeckRowHeight);
+            constexpr std::array<std::string_view, 5> kReserved{"To Floor", "Flip", "Align", "Turn",
+                                                                "Fit"};
+            for (const auto label : kReserved) {
+                DUCT_TRY_ASSIGN(auto ignored,
+                                DrawTextButton(context, label,
+                                               {context.deck.x + Scaled(context, 9.0F), context.y,
+                                                context.deck.width - Scaled(context, 18.0F),
+                                                Scaled(context, 22.0F)},
+                                               label, false, true, false));
+                (void)ignored;
+                context.y += Scaled(context, kDeckRowHeight);
+            }
+            context.y += Scaled(context, 4.0F);
+        }
     }
 
     auto snapping = BeginSection(context, SceneContextDeckSection::Snapping, "SNAPPING");

@@ -6,6 +6,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
+#include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
@@ -29,6 +30,7 @@ class ToolManager;
 
 struct SceneToolSettings {
     CoordinateSpace space = CoordinateSpace::World;
+    PivotPoint pivotPoint = PivotPoint::Median;
     bool gridSnap = true;
     bool angleSnap = true;
     std::size_t gridSizeIndex = 1;
@@ -85,6 +87,21 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto RequestTool(ToolId tool) -> Result<void>;
     [[nodiscard]] auto PlaceMesh(const MeshPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto PlaceBox(const BoxPlacementRequest& request) -> Result<void>;
+    [[nodiscard]] auto CanResetTransform() const -> bool;
+    [[nodiscard]] auto CanSetParent() const -> bool;
+    [[nodiscard]] auto CanClearParent() const -> bool;
+    [[nodiscard]] auto CanCreateEmpty() const -> bool;
+    [[nodiscard]] auto CanCreateEmptyChild() const -> bool;
+    [[nodiscard]] auto CanCreateBox() const -> bool;
+    [[nodiscard]] auto ResetPosition() -> Result<void>;
+    [[nodiscard]] auto ResetRotation() -> Result<void>;
+    [[nodiscard]] auto ResetScale() -> Result<void>;
+    [[nodiscard]] auto SetParent() -> Result<void>;
+    [[nodiscard]] auto ClearParent() -> Result<void>;
+    [[nodiscard]] auto CreateEmpty() -> Result<void>;
+    [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
+    [[nodiscard]] auto CreateBox() -> Result<void>;
+    [[nodiscard]] auto GizmoTransform() -> Result<scene::Transform>;
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
     [[nodiscard]] auto NotifyDocumentChanging() -> Result<void>;
     [[nodiscard]] auto NotifyModalOpening() -> Result<void>;
@@ -99,6 +116,13 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CancelActive(InteractionCancelReason reason) -> Result<void>;
 
   private:
+    [[nodiscard]] auto CanEditScene() const -> bool;
+    [[nodiscard]] auto SelectedSceneIds() const -> std::vector<core::SceneEntityId>;
+    [[nodiscard]] auto ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
+        -> Result<void>;
+    [[nodiscard]] auto ResetTransform(editor_documents::ResetTransformComponent component)
+        -> Result<void>;
+    [[nodiscard]] auto CreateEmptyEntity(std::optional<core::SceneEntityId> parent) -> Result<void>;
     [[nodiscard]] auto SelectSceneEntities(bool invert) -> Result<void>;
 
     editor_framework::EditContext* editContext_ = nullptr;

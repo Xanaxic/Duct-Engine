@@ -25,6 +25,7 @@
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
@@ -1038,6 +1039,58 @@ TEST_F(EditorCommandMenusTest, SaveRowClickCommitsOneAuthoredSceneSave) {
     const auto saves = domain.ProjectAssets().OperationReceipt().operationId - before;
     EXPECT_EQ(saves, 1U);
     EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "Main.ductscene"));
+}
+
+TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMenus) {
+    const std::array cases{std::pair{"Create", "Mesh"},
+                           std::pair{"Object", "Transform"},
+                           std::pair{"Object", "Parent"},
+                           std::pair{"Viewport Empty", "Create"},
+                           std::pair{"Viewport Selected", "Transform"},
+                           std::pair{"Viewport Selected", "Parent"},
+                           std::pair{"Hierarchy Row", "Create"},
+                           std::pair{"Hierarchy Row", "Parent"},
+                           std::pair{"Hierarchy Empty", "Create"}};
+    for (const auto& [menuLabel, groupLabel] : cases) {
+        SCOPED_TRACE(menuLabel);
+        SCOPED_TRACE(groupLabel);
+        const CommandMenuDescription* menu = nullptr;
+        for (const auto menus : {kMainCommandMenus, kContextCommandMenus}) {
+            const auto found = std::ranges::find(menus, menuLabel, &CommandMenuDescription::label);
+            if (found != menus.end())
+                menu = &*found;
+        }
+        ASSERT_NE(menu, nullptr);
+        auto tree = BuildCommandMenu(menu->children, domain.Commands(), domain.Bindings(),
+                                     {.services = &services});
+        ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
+        const auto* group = Find(tree.Unwrap(), groupLabel);
+        ASSERT_NE(group, nullptr);
+        EXPECT_FALSE(group->disabled);
+        EXPECT_EQ(group->kind, editor_widgets::CommandMenuItemKind::Group);
+    }
+}
+
+TEST_F(EditorCommandMenusTest, CreateMeshBoxMenuSelectsOriginBoxAndUndoesOnce) {
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Mesh");
+    ClickProductTarget(
+        "editor.product.main_menu.Create.popup.group.Mesh.item.duct.command.create.mesh.box");
+    ASSERT_EQ(sceneWorld.EntityCount(), 1U);
+    const auto& selection = domain.EditContext().selection;
+    ASSERT_TRUE(selection.primary.has_value());
+    ASSERT_EQ(selection.selected.size(), 1U);
+    EXPECT_EQ(selection.selected.front(), *selection.primary);
+    const auto* transform = world.TryGetComponent<scene::Transform>(*selection.primary);
+    ASSERT_NE(transform, nullptr);
+    EXPECT_EQ(transform->position, (math::float3{0.0F, 0.0F, 0.0F}));
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 0U);
 }
 
 TEST_F(EditorCommandMenusTest, SelectAllDeleteAndUndoUseTheAuthoredScene) {

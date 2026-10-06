@@ -13,6 +13,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
@@ -94,6 +95,7 @@ class GizmoInteractionFixture : public ::testing::Test {
         idB_ = *sceneWorld_->GetSceneId(entityB_);
         beforeA_ = ReadTransform(*sceneWorld_, entityA_);
         beforeB_ = ReadTransform(*sceneWorld_, entityB_);
+        ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idA_}}).IsOk());
     }
 
     auto Observe(const GizmoObservation& observation) -> Result<void> {
@@ -153,6 +155,7 @@ class GizmoDragFixture : public GizmoInteractionFixture {
                            .dguiContext = &frame.Context(),
                            .activationAllowed = true,
                            .gizmoSettings = coordinator_.GizmoToolSettings()};
+        DUCT_TRY_ASSIGN(desc.gizmoTransform, coordinator_.GizmoTransform());
         auto tick = tools_.Tick(desc);
         auto ended = frame.End();
         DUCT_TRY(std::move(tick));
@@ -550,6 +553,7 @@ TEST(EditorGizmoInteraction, CommitExecuteFailureLeavesSessionIdle) {
     SceneEditCoordinator coordinator{editContext, interaction, selection};
     tests::StubSceneDocument document;
     coordinator.SetActiveDocument(&document);
+    ASSERT_TRUE(coordinator.RequestSelection({.targets = {id}}).IsOk());
 
     ASSERT_TRUE(coordinator.ObserveGizmo(MakeObservation(id, before, after, true, true)).IsOk());
     EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, 11.0F);
@@ -559,6 +563,140 @@ TEST(EditorGizmoInteraction, CommitExecuteFailureLeavesSessionIdle) {
     EXPECT_FALSE(coordinator.HasActiveInteraction());
     EXPECT_FLOAT_EQ(ReadTransform(sceneWorld, entity).position.x, before.position.x);
 }
+
+struct PivotRotationCase {
+    PivotPoint point;
+    float firstX;
+    float firstY;
+    float secondX;
+    float secondY;
+};
+
+TEST_F(GizmoInteractionFixture, LocalAxesUsePrimaryWorldRotationAndWorldAxesStayIdentity) {
+    const float half = std::sqrt(0.5F);
+    ASSERT_TRUE(SceneWorld()
+                    .SetTransform(entityA_, {.position = {1, 0, 0}, .rotation = {0, 0, half, half}})
+                    .IsOk());
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, {.position = {2, 0, 0}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetParent(entityB_, entityA_).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idB_}}).IsOk());
+    auto pivot = coordinator_.GizmoTransform().Unwrap();
+    EXPECT_EQ(pivot.rotation, math::Quat::Identity());
+    EXPECT_NEAR(pivot.position.x, 1.0F, 0.00001F);
+    EXPECT_NEAR(pivot.position.y, 2.0F, 0.00001F);
+    auto settings = coordinator_.ToolSettings();
+    settings.space = CoordinateSpace::Local;
+    ASSERT_TRUE(coordinator_.SetToolSettings(settings).IsOk());
+    pivot = coordinator_.GizmoTransform().Unwrap();
+    EXPECT_NEAR(pivot.rotation.x, 0.0F, 0.00001F);
+    EXPECT_NEAR(pivot.rotation.y, 0.0F, 0.00001F);
+    EXPECT_NEAR(pivot.rotation.z, half, 0.00001F);
+    EXPECT_NEAR(pivot.rotation.w, half, 0.00001F);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
+class MultiObjectPivotRotation : public GizmoInteractionFixture,
+                                 public ::testing::WithParamInterface<PivotRotationCase> {};
+TEST_P(MultiObjectPivotRotation, HandComputedQuarterTurnIsOneUndoStep) {
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.position = {1, 0, 0}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, {.position = {3, 0, 0}}).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idB_, idA_}}).IsOk());
+    auto settings = coordinator_.ToolSettings();
+    settings.pivotPoint = GetParam().point;
+    ASSERT_TRUE(coordinator_.SetToolSettings(settings).IsOk());
+    auto pivot = coordinator_.GizmoTransform();
+    ASSERT_TRUE(pivot.IsOk()) << pivot.GetError().Message();
+    EXPECT_FLOAT_EQ(pivot.Unwrap().position.x,
+                    GetParam().point == PivotPoint::Median ? 2.0F : 1.0F);
+    const auto source = pivot.Unwrap();
+    auto candidate = source;
+    candidate.rotation = math::Quat::FromAxisAngle({0, 0, 1}, math::DegreesToRadians(90.0F));
+    auto observation = MakeObservation(idA_, source, candidate, true, true);
+    observation.operation = editor_widgets::GizmoOperation::Rotate;
+    ASSERT_TRUE(Observe(observation).IsOk());
+    // A second identical observation must not apply the same delta to the preview again.
+    ASSERT_TRUE(Observe(observation).IsOk());
+    observation.usingGizmo = false;
+    observation.ended = true;
+    ASSERT_TRUE(Observe(observation).IsOk());
+    const auto first = ReadTransform(SceneWorld(), entityA_);
+    const auto second = ReadTransform(SceneWorld(), entityB_);
+    EXPECT_NEAR(first.position.x, GetParam().firstX, 0.00001F);
+    EXPECT_NEAR(first.position.y, GetParam().firstY, 0.00001F);
+    EXPECT_NEAR(second.position.x, GetParam().secondX, 0.00001F);
+    EXPECT_NEAR(second.position.y, GetParam().secondY, 0.00001F);
+    EXPECT_NEAR(first.rotation.z, std::sqrt(0.5F), 0.00001F);
+    EXPECT_NEAR(first.rotation.w, std::sqrt(0.5F), 0.00001F);
+    EXPECT_NEAR(second.rotation.z, std::sqrt(0.5F), 0.00001F);
+    EXPECT_NEAR(second.rotation.w, std::sqrt(0.5F), 0.00001F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).position, (math::float3{1, 0, 0}));
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityB_).position, (math::float3{3, 0, 0}));
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).rotation, math::Quat::Identity());
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_NEAR(ReadTransform(SceneWorld(), entityB_).position.y, GetParam().secondY, 0.00001F);
+}
+INSTANTIATE_TEST_SUITE_P(PivotPoints, MultiObjectPivotRotation,
+                         ::testing::Values(PivotRotationCase{PivotPoint::Median, 2, -1, 2, 1},
+                                           PivotRotationCase{PivotPoint::Individual, 1, 0, 3, 0},
+                                           PivotRotationCase{PivotPoint::Active, 1, 0, 1, 2}));
+
+TEST_F(GizmoInteractionFixture, SelectedChildInheritsParentDeltaExactlyOnce) {
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.position = {1, 0, 0}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, {.position = {2, 0, 0}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetParent(entityB_, entityA_).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idA_, idB_}}).IsOk());
+    const auto source = coordinator_.GizmoTransform().Unwrap();
+    EXPECT_FLOAT_EQ(source.position.x, 1.0F);
+    auto candidate = source;
+    candidate.position.x += 5.0F;
+    ASSERT_TRUE(Observe(MakeObservation(idB_, source, candidate, true, true)).IsOk());
+    ASSERT_TRUE(Observe(MakeObservation(idB_, source, candidate, false, true)).IsOk());
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, 6.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, 2.0F);
+    scene::ComputeWorldTransforms(World()).OnUpdate();
+    EXPECT_FLOAT_EQ(
+        World().TryGetComponent<scene::LocalToWorld>(entityB_)->matrix.GetTranslation().x, 8.0F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, 1.0F);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
+class IndividualGizmoDelta : public GizmoInteractionFixture,
+                             public ::testing::WithParamInterface<bool> {};
+TEST_P(IndividualGizmoDelta, TranslationIsSharedAndScalingKeepsEachOrigin) {
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.position = {1, 0, 0}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, {.position = {3, 0, 0}}).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idA_, idB_}}).IsOk());
+    auto settings = coordinator_.ToolSettings();
+    settings.pivotPoint = PivotPoint::Individual;
+    ASSERT_TRUE(coordinator_.SetToolSettings(settings).IsOk());
+    const auto source = coordinator_.GizmoTransform().Unwrap();
+    auto candidate = source;
+    const bool scale = GetParam();
+    if (scale)
+        candidate.scale = {2, 2, 2};
+    else
+        candidate.position.x += 5;
+    auto observation = MakeObservation(idB_, source, candidate, true, true);
+    observation.operation =
+        scale ? editor_widgets::GizmoOperation::Scale : editor_widgets::GizmoOperation::Translate;
+    ASSERT_TRUE(Observe(observation).IsOk());
+    observation.usingGizmo = false;
+    observation.ended = true;
+    ASSERT_TRUE(Observe(observation).IsOk());
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, scale ? 1.0F : 6.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, scale ? 3.0F : 8.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).scale.x, scale ? 2.0F : 1.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).scale.x, scale ? 2.0F : 1.0F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).position.x, 1.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityB_).position.x, 3.0F);
+    EXPECT_FLOAT_EQ(ReadTransform(SceneWorld(), entityA_).scale.x, 1.0F);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+INSTANTIATE_TEST_SUITE_P(TranslateAndScale, IndividualGizmoDelta, ::testing::Bool());
 
 } // namespace
 } // namespace duct::editor

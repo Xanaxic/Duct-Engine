@@ -93,7 +93,7 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 #### Scene Context Bar 接通状态（2026-09-30 裁定）
 
 - World / Local、Grid Snap、Angle Snap、Grid Size、Angle Step 接通产品 owner 后改为可用，沿用现有 ToolbarItem / Select 画法，不改像素；
-- 轴心组由 `Pivot` / `Center` 两项替换为 `Median` / `Active` / `Individual` 三个 `ContextText` 项，语义同 Blender 的 Median Point / Active Element / Individual Origins；暂不加图标；
+- 轴心组由 `Pivot` / `Center` 两项替换为 `Median` / `Active` / `Individual` 三个 `ContextText` 项，语义同 Blender 的 Median Point / Active Element / Individual Origins；暂不加图标；Median 为选中根世界原点平均，Active 为 primary 原点，Individual 旋转/缩放绕各自原点，平移一致；
 - Vertex Snap、Surface Snap、Lock Selection 在无 backend 期间保持 disabled。
 
 ## 标准 Checkbox

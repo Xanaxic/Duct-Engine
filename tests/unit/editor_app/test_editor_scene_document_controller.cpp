@@ -880,6 +880,7 @@ TEST(EditorSceneDocumentController, SaveCancelsActiveGizmoAndWritesPreDragValue)
     harness.documents.SetActiveDocument(handle.Unwrap());
     harness.BindActiveDocument();
 
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection({.targets = {id}}).IsOk());
     duct::scene::Transform preview = before;
     preview.position.x = 7.0F;
     ASSERT_TRUE(
@@ -910,6 +911,7 @@ TEST(EditorSceneDocumentController, SaveAsCancelsActiveGizmo) {
     const auto handle = harness.RegisterUnsaved();
     ASSERT_TRUE(handle.IsValid());
 
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection({.targets = {id}}).IsOk());
     duct::scene::Transform preview = before;
     preview.position.x = 7.0F;
     ASSERT_TRUE(
@@ -946,6 +948,7 @@ TEST(EditorSceneDocumentController, SaveAbortsWhenCancelFails) {
     harness.documents.SetActiveDocument(handle.Unwrap());
     harness.BindActiveDocument();
 
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection({.targets = {id}}).IsOk());
     duct::scene::Transform preview = before;
     preview.position.x = 7.0F;
     ASSERT_TRUE(
@@ -983,6 +986,7 @@ TEST(EditorDocumentController, SaveAndCloseCancelsActiveGizmo) {
     harness.binding.requiresInitialSave = true;
     harness.BindActiveDocument();
 
+    ASSERT_TRUE(harness.sceneEdit->RequestSelection({.targets = {id}}).IsOk());
     duct::scene::Transform preview = before;
     preview.position.x = 7.0F;
     ASSERT_TRUE(

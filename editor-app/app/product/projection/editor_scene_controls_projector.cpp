@@ -81,6 +81,13 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
         contextDecks[index].sections = uiState.contextDecks[index].sections;
         contextDecks[index].scrollOffset = uiState.contextDecks[index].scrollOffset;
     }
+    DUCT_TRY_ASSIGN(auto resetId, commands.Find("duct.command.object.reset_position"));
+    DUCT_TRY_ASSIGN(auto reset, commands.CanExecute(resetId, context));
+    for (auto& deck : contextDecks) {
+        if (auto* transform = std::get_if<SceneTransformDeckModel>(&deck.content)) {
+            transform->resetEnabled = reset.executable;
+        }
+    }
     projection.toolbox = {
         .selectedTool = tool,
         .contextDeckOpen = toolStation.contextDeckExpanded,
@@ -110,6 +117,7 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
     projection.contextToolbar = {
         .selectedTool = tool,
         .coordinateSpace = toolSettings.space,
+        .pivotPoint = toolSettings.pivotPoint,
         .gridSizeIndex = toolSettings.gridSizeIndex,
         .angleStepIndex = toolSettings.angleStepIndex,
         .objectModeActive = true,
@@ -117,7 +125,7 @@ auto ProjectSceneControls(ProductFrameView frame, const workspace::ToolStationSt
         .angleSnap = toolSettings.angleSnap,
         .objectModeEnabled = false,
         .coordinateSpaceEnabled = true,
-        .pivotModeEnabled = false,
+        .pivotPointEnabled = true,
         .gridSizeEnabled = true,
         .angleStepEnabled = true,
         .optionEnabled = {true, true, false, false, false},

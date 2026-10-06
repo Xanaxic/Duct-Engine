@@ -10,8 +10,8 @@ namespace duct::editor_documents {
 
 /// Creates one scene entity through SceneWorld using an identity allocated when
 /// the command is constructed. Apply and redo consume the same persistent id;
-/// runtime EntityHandle values never enter command history. No product path
-/// constructs this command today; unit tests cover it directly.
+/// runtime EntityHandle values never enter command history. Create Empty and
+/// Create Empty Child use this command through the scene edit coordinator.
 class CreateEntityCommand final : public editor_framework::ICommand {
   public:
     explicit CreateEntityCommand(std::optional<core::SceneEntityId> parentId = std::nullopt,

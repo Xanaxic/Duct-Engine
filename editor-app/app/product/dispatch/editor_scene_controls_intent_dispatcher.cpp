@@ -122,7 +122,21 @@ auto DispatchToolboxIntents(SceneControlsUiState& state, std::span<const Toolbox
                 "Tool Station layout controls are unavailable in the current product contract",
                 ErrorSubsystem::Editor);
         }
-        DUCT_TRY(ApplyDeckIntent(*deck, deckTool, next));
+        if (const auto* reset = std::get_if<ExecuteSceneResetIntent>(deck)) {
+            DUCT_TRY_ASSIGN(auto owner, DeckOwnerIndex(deckTool));
+            (void)owner;
+            constexpr auto kResets =
+                std::array{&SceneEditCoordinator::ResetPosition,
+                           &SceneEditCoordinator::ResetRotation, &SceneEditCoordinator::ResetScale};
+            if (reset->component >= kResets.size()) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Unknown transform reset component",
+                                         ErrorSubsystem::Editor);
+            }
+            DUCT_TRY((sceneEdit.*kResets[reset->component])());
+        } else {
+            DUCT_TRY(ApplyDeckIntent(*deck, deckTool, next));
+        }
     }
 
     DUCT_TRY(ValidateSceneControlsUiState(next));
@@ -149,10 +163,8 @@ auto DispatchContextToolbarIntents(std::span<const ContextToolbarIntent> intents
             bool& enabled =
                 toggle->option == SceneContextOption::GridSnap ? next.gridSnap : next.angleSnap;
             enabled = !enabled;
-        } else if (std::holds_alternative<SelectPivotModeIntent>(intent)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene Context Bar pivot mode is not available yet",
-                                     ErrorSubsystem::Editor);
+        } else if (const auto* pivot = std::get_if<SelectPivotPointIntent>(&intent)) {
+            next.pivotPoint = pivot->point;
         } else {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Scene Context Bar option is not available yet",

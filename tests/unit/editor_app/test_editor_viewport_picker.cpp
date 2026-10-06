@@ -506,6 +506,38 @@ TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionContr
     EXPECT_EQ(*session_.EditContext().selection.primary, entity);
 }
 
+TEST_F(EditorViewportPointerSelectionTest, OnlyGizmoOverlayRequiresSelectedTransform) {
+    dgui::test::ImGuiContextGuard guard{640.0F, 480.0F, 0.0F, nullptr, nullptr};
+    tests::ui_draw::Context draw;
+    auto initialized = draw.Initialize();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    dgui::Runtime runtime;
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+    ASSERT_TRUE(world_.RemoveComponent<scene::Transform>(entity).IsOk());
+    ASSERT_EQ(session_.EditContext().selection.primary, entity);
+    ASSERT_FALSE(world_.HasComponent<scene::Transform>(entity));
+    const editor_widgets::ViewportRect viewport{0.0F, 0.0F, 640.0F, 480.0F};
+    const auto drawOverlay = [&]() -> Result<void> {
+        dgui::test::ImGuiWindowScope window{"Scene viewport", 640.0F, 480.0F};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime, draw.ui));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        auto overlay = session_.DrawViewportOverlay(canvas, frame.Context(), viewport, 1.0F,
+                                                    1.0F / 60.0F, {.activationAllowed = true});
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto drawData, frame.End());
+        return overlay;
+    };
+    ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Select).IsOk());
+    const auto selected = drawOverlay();
+    ASSERT_TRUE(selected.IsOk()) << selected.GetError().Message();
+    ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Move).IsOk());
+    const auto translated = drawOverlay();
+    ASSERT_TRUE(translated.IsErr());
+    EXPECT_EQ(translated.GetError().Code(), ErrorCode::ComponentTypeNotFound);
+}
+
 TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslationSnap) {
     dgui::test::ImGuiContextGuard guard{640.0F, 480.0F, 0.0F, nullptr, nullptr};
     tests::ui_draw::Context draw;
@@ -702,6 +734,7 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
     const auto entity = SpawnCube();
     const auto id = sceneWorld_.GetSceneId(entity);
     ASSERT_TRUE(id.has_value());
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {*id}}).IsOk());
     auto* document = session_.Documents().GetActiveDocument();
     ASSERT_NE(document, nullptr);
     session_.SceneEdit().SetActiveDocument(document);
@@ -721,7 +754,7 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     EXPECT_TRUE(session_.SceneEdit().HasActiveInteraction());
 
-    const auto pointer = PointerForWorld(imageRect_, 1.0F, {});
+    const auto pointer = dgui::Vec2{imageRect_.max.x - 4.0F, imageRect_.min.y + 4.0F};
     const dgui::InputState input{
         .primaryPointerPressed = true,
         .pointerPosition = pointer,
@@ -732,7 +765,8 @@ TEST_F(EditorViewportPointerSelectionTest, ActiveGizmoGestureDoesNotPick) {
                                                            .interactionEnabled = true,
                                                            .pointerOwned = true});
     ASSERT_TRUE(applied.IsOk()) << applied.GetError().Message();
-    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+    ASSERT_EQ(session_.EditContext().selection.selected.size(), 1U);
+    EXPECT_EQ(session_.EditContext().selection.primary, entity);
     ASSERT_TRUE(session_.SceneEdit().CancelActive(InteractionCancelReason::Escape).IsOk());
 }
 

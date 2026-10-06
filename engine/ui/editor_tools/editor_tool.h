@@ -34,7 +34,8 @@ struct ViewportGizmoClaim {
     bool active = false;
 };
 
-/// This-tick gizmo observation. Tools fill this; they do not mutate Scene.
+/// This-tick gizmo observation. Source/candidate are world-space pivot TRS, not entity local TRS.
+/// Tools fill this; they do not mutate Scene.
 struct GizmoObservation {
     core::SceneEntityId entityId{};
     editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
@@ -74,6 +75,8 @@ struct ToolFrameDesc {
     /// Duct activation ownership for this frame, decided by the editor viewport input arbiter.
     bool activationAllowed = false;
     GizmoSettings gizmoSettings{};
+    // World-space pivot transform, projected by the scene interaction owner.
+    scene::Transform gizmoTransform{};
     /// Borrowed this-tick gizmo claim. ToolManager clears it before Tick.
     ViewportGizmoClaim* gizmoClaim = nullptr;
     /// Borrowed this-tick gizmo observation. ToolManager clears it before Tick.

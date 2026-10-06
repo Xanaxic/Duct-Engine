@@ -12,7 +12,7 @@ TEST(EditorContextToolbarContract, DefaultsToTheSceneSelectModel) {
 
     EXPECT_EQ(model.selectedTool, SceneTool::Select);
     EXPECT_EQ(model.coordinateSpace, CoordinateSpace::World);
-    EXPECT_EQ(model.pivotMode, PivotMode::Pivot);
+    EXPECT_EQ(model.pivotPoint, PivotPoint::Median);
     EXPECT_EQ(model.gridSizeIndex, 1U);
     EXPECT_EQ(model.angleStepIndex, 3U);
     EXPECT_TRUE(model.objectModeActive);
@@ -39,7 +39,7 @@ TEST(EditorContextToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
             {
                 ActivateObjectModeIntent{},
                 SelectCoordinateSpaceIntent{CoordinateSpace::Local},
-                SelectPivotModeIntent{PivotMode::Center},
+                SelectPivotPointIntent{PivotPoint::Active},
                 SetGridSizeIntent{2U},
                 SetAngleStepIntent{4U},
                 ToggleSceneContextOptionIntent{SceneContextOption::SurfaceSnap},
@@ -50,7 +50,7 @@ TEST(EditorContextToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     ASSERT_EQ(result.intents.size(), 7U);
     EXPECT_TRUE(std::holds_alternative<ActivateObjectModeIntent>(result.intents[0]));
     EXPECT_TRUE(std::holds_alternative<SelectCoordinateSpaceIntent>(result.intents[1]));
-    EXPECT_TRUE(std::holds_alternative<SelectPivotModeIntent>(result.intents[2]));
+    EXPECT_TRUE(std::holds_alternative<SelectPivotPointIntent>(result.intents[2]));
     EXPECT_TRUE(std::holds_alternative<SetGridSizeIntent>(result.intents[3]));
     EXPECT_TRUE(std::holds_alternative<SetAngleStepIntent>(result.intents[4]));
     EXPECT_TRUE(std::holds_alternative<ToggleSceneContextOptionIntent>(result.intents[5]));

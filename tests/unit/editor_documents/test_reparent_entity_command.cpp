@@ -2,6 +2,7 @@
 
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 
@@ -179,6 +180,87 @@ TEST(ReparentEntityCommand, CreatingNoOpCommandReturnsExplicitError) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
+TEST(ReparentEntityCommand, LostTransformFailsBeforeHierarchyAndHistoryMutation) {
+    duct::ecs::World ecs;
+    duct::scene::World world{ecs};
+    SceneCommandContext context{world};
+    CommandStack stack;
+    const auto beforeParent = world.CreateEntity().Unwrap();
+    const auto afterParent = world.CreateEntity().Unwrap();
+    const auto child = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetParent(child, beforeParent).IsOk());
+    auto command = ReparentEntityCommand::Create(world, *world.GetSceneId(child),
+                                                 world.GetSceneId(afterParent));
+    ASSERT_TRUE(command.IsOk());
+    ASSERT_TRUE(ecs.RemoveComponent<duct::scene::Transform>(child).IsOk());
+    auto applied = stack.Execute(std::move(command).Unwrap(), context);
+    ASSERT_TRUE(applied.IsErr());
+    EXPECT_EQ(applied.GetError().Code(), duct::ErrorCode::ComponentRequired);
+    EXPECT_EQ(world.GetParent(child), beforeParent);
+    ExpectChildren(world, beforeParent, {child});
+    ExpectChildren(world, afterParent, {});
+    EXPECT_FALSE(stack.CanUndo());
+}
+
+class PreserveReparentWorld : public ::testing::TestWithParam<bool> {};
+TEST_P(PreserveReparentWorld, KeepsWorldMatrixAndUndoRestoresLocal) {
+    duct::ecs::World ecs;
+    duct::scene::World world{ecs};
+    SceneCommandContext context{world};
+    CommandStack stack;
+    const auto parent = world.CreateEntity().Unwrap();
+    const auto child = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetTransform(parent, {.position = {10, 0, 0}, .scale = {2, 2, 2}}).IsOk());
+    const bool clear = GetParam();
+    const duct::scene::Transform before =
+        clear ? duct::scene::Transform{.position = {-3, 0, 0}, .scale = {0.5F, 0.5F, 0.5F}}
+              : duct::scene::Transform{.position = {4, 0, 0}};
+    ASSERT_TRUE(world.SetTransform(child, before).IsOk());
+    if (clear)
+        ASSERT_TRUE(world.SetParent(child, parent).IsOk());
+    duct::scene::ComputeWorldTransforms(ecs).OnUpdate();
+    const auto beforeWorld = ecs.TryGetComponent<duct::scene::LocalToWorld>(child)->matrix;
+    auto command = ReparentEntityCommand::Create(world, *world.GetSceneId(child),
+                                                 clear ? std::nullopt : world.GetSceneId(parent));
+    ASSERT_TRUE(command.IsOk()) << command.GetError().Message();
+    ASSERT_TRUE(stack.Execute(std::move(command).Unwrap(), context).IsOk());
+    const auto* after = ecs.TryGetComponent<duct::scene::Transform>(child);
+    EXPECT_FLOAT_EQ(after->position.x, clear ? 4.0F : -3.0F);
+    EXPECT_FLOAT_EQ(after->scale.x, clear ? 1.0F : 0.5F);
+    duct::scene::ComputeWorldTransforms(ecs).OnUpdate();
+    const auto afterWorld = ecs.TryGetComponent<duct::scene::LocalToWorld>(child)->matrix;
+    for (int col = 0; col < 4; ++col)
+        for (int row = 0; row < 4; ++row)
+            EXPECT_NEAR(afterWorld.m[col][row], beforeWorld.m[col][row], 0.00001F);
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    after = ecs.TryGetComponent<duct::scene::Transform>(child);
+    EXPECT_EQ(after->position, before.position);
+    EXPECT_EQ(after->scale, before.scale);
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    EXPECT_FLOAT_EQ(ecs.TryGetComponent<duct::scene::Transform>(child)->position.x,
+                    clear ? 4.0F : -3.0F);
+}
+INSTANTIATE_TEST_SUITE_P(SetAndClear, PreserveReparentWorld, ::testing::Bool());
+
+TEST(ReparentEntityCommand, ShearedDestinationRejectsCreationBeforeAuthoredMutation) {
+    duct::ecs::World ecs;
+    duct::scene::World world{ecs};
+    const auto parent = world.CreateEntity().Unwrap();
+    const auto child = world.CreateEntity().Unwrap();
+    const auto rotated = duct::math::Quat::FromAxisAngle({0, 0, 1}, 0.785398163F);
+    ASSERT_TRUE(world.SetTransform(parent, {.rotation = rotated, .scale = {2, 1, 1}}).IsOk());
+    auto command =
+        ReparentEntityCommand::Create(world, *world.GetSceneId(child), world.GetSceneId(parent));
+    ASSERT_TRUE(command.IsErr());
+    EXPECT_EQ(command.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_FALSE(world.GetParent(child).has_value());
+    EXPECT_TRUE(world.GetChildren(parent).empty());
+    const auto* local = ecs.TryGetComponent<duct::scene::Transform>(child);
+    EXPECT_EQ(local->position, duct::math::float3{});
+    EXPECT_EQ(local->rotation, duct::math::Quat::Identity());
+    EXPECT_EQ(local->scale, (duct::math::float3{1, 1, 1}));
 }
 
 } // namespace

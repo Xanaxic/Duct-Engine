@@ -278,48 +278,36 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         auto group = editor_widgets::Toolbar(
             dguiContext, canvas,
             {.id = {.value = "editor.context.scene.pivot.group"},
-             .rect = ToDguiRect({x, y + scaled(3.0F), scaled(97.0F), scaled(22.0F)}),
+             .rect = ToDguiRect({x, y + scaled(3.0F), scaled(173.0F), scaled(22.0F)}),
              .kind = editor_widgets::ToolbarKind::ContextSegmentedGroup,
              .scale = desc.uiScale});
         if (group.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(group).TakeError());
         }
-        const Rect pivotButton{x + scaled(1.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)};
-        auto pivot = editor_widgets::ToolbarItem(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.pivot.pivot"},
-             .rect = ToDguiRect(pivotButton),
-             .kind = editor_widgets::ToolbarItemKind::ContextLeadingIconText,
-             .iconRole = ui_theme::EditorIconRole::EditorPivot,
-             .label = "Pivot",
-             .selected = model.pivotMode == PivotMode::Pivot,
-             .disabled = !desc.interactionEnabled || !model.pivotModeEnabled,
-             .scale = desc.uiScale});
-        if (pivot.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(pivot).TakeError());
+        constexpr std::array<std::string_view, 3> kLabels{"Median", "Active", "Individual"};
+        constexpr std::array<std::string_view, 3> kIds{"editor.context.scene.pivot.median",
+                                                       "editor.context.scene.pivot.active",
+                                                       "editor.context.scene.pivot.individual"};
+        constexpr std::array<float, 3> kWidths{53.0F, 49.0F, 67.0F};
+        float buttonX = x + scaled(1.0F);
+        for (std::size_t index = 0; index < kLabels.size(); ++index) {
+            const auto point = static_cast<PivotPoint>(index);
+            DUCT_TRY_ASSIGN(auto item,
+                            editor_widgets::ToolbarItem(
+                                dguiContext, canvas,
+                                {.id = {.value = kIds[index]},
+                                 .rect = ToDguiRect({buttonX, y + scaled(4.0F),
+                                                     scaled(kWidths[index]), scaled(20.0F)}),
+                                 .kind = editor_widgets::ToolbarItemKind::ContextText,
+                                 .label = kLabels[index],
+                                 .selected = model.pivotPoint == point,
+                                 .disabled = !desc.interactionEnabled || !model.pivotPointEnabled,
+                                 .scale = desc.uiScale}));
+            if (item.clicked)
+                result.intents.emplace_back(SelectPivotPointIntent{point});
+            buttonX += scaled(kWidths[index] + 1.0F);
         }
-        if (pivot.Unwrap().clicked) {
-            model.pivotMode = PivotMode::Pivot;
-            result.intents.emplace_back(SelectPivotModeIntent{PivotMode::Pivot});
-        }
-        auto center = editor_widgets::ToolbarItem(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.pivot.center"},
-             .rect =
-                 ToDguiRect({x + scaled(49.0F), y + scaled(4.0F), scaled(47.0F), scaled(20.0F)}),
-             .kind = editor_widgets::ToolbarItemKind::ContextText,
-             .label = "Center",
-             .selected = model.pivotMode == PivotMode::Center,
-             .disabled = !desc.interactionEnabled || !model.pivotModeEnabled,
-             .scale = desc.uiScale});
-        if (center.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(center).TakeError());
-        }
-        if (center.Unwrap().clicked) {
-            model.pivotMode = PivotMode::Center;
-            result.intents.emplace_back(SelectPivotModeIntent{PivotMode::Center});
-        }
-        x += scaled(105.0F);
+        x += scaled(181.0F);
     }
     if (availability.space || availability.pivot) {
         separate();

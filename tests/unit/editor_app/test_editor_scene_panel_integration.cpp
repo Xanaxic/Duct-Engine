@@ -121,6 +121,7 @@ TEST_P(SceneToolSettingIntegration, DispatchUpdatesOnlyTheRequestedSetting) {
     ASSERT_TRUE(DispatchContextToolbarIntents(std::span{&test.intent, 1}, sceneEdit_).IsOk());
     const auto& actual = sceneEdit_.ToolSettings();
     EXPECT_EQ(actual.space, test.expected.space);
+    EXPECT_EQ(actual.pivotPoint, test.expected.pivotPoint);
     EXPECT_EQ(actual.gridSnap, test.expected.gridSnap);
     EXPECT_EQ(actual.angleSnap, test.expected.angleSnap);
     EXPECT_EQ(actual.gridSizeIndex, test.expected.gridSizeIndex);
@@ -136,6 +137,7 @@ TEST_P(SceneToolSettingIntegration, ProjectionReflectsTheOwnerSetting) {
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     const auto& toolbar = projected.Unwrap().contextToolbar;
     EXPECT_EQ(toolbar.coordinateSpace, test.expected.space);
+    EXPECT_EQ(toolbar.pivotPoint, test.expected.pivotPoint);
     EXPECT_EQ(toolbar.gridSnap, test.expected.gridSnap);
     EXPECT_EQ(toolbar.angleSnap, test.expected.angleSnap);
     EXPECT_EQ(toolbar.gridSizeIndex, test.expected.gridSizeIndex);
@@ -145,7 +147,7 @@ TEST_P(SceneToolSettingIntegration, ProjectionReflectsTheOwnerSetting) {
     EXPECT_TRUE(toolbar.angleStepEnabled);
     EXPECT_TRUE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::GridSnap)]);
     EXPECT_TRUE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::AngleSnap)]);
-    EXPECT_FALSE(toolbar.pivotModeEnabled);
+    EXPECT_TRUE(toolbar.pivotPointEnabled);
     EXPECT_FALSE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::VertexSnap)]);
     EXPECT_FALSE(toolbar.optionEnabled[static_cast<std::size_t>(SceneContextOption::SurfaceSnap)]);
     EXPECT_FALSE(
@@ -161,7 +163,11 @@ INSTANTIATE_TEST_SUITE_P(
                       ToolSettingCase{ToggleSceneContextOptionIntent{SceneContextOption::AngleSnap},
                                       {.angleSnap = false}},
                       ToolSettingCase{SetGridSizeIntent{2}, {.gridSizeIndex = 2}},
-                      ToolSettingCase{SetAngleStepIntent{5}, {.angleStepIndex = 5}}));
+                      ToolSettingCase{SetAngleStepIntent{5}, {.angleStepIndex = 5}},
+                      ToolSettingCase{SelectPivotPointIntent{PivotPoint::Active},
+                                      {.pivotPoint = PivotPoint::Active}},
+                      ToolSettingCase{SelectPivotPointIntent{PivotPoint::Individual},
+                                      {.pivotPoint = PivotPoint::Individual}}));
 
 class InvalidSceneToolSettings : public EditorScenePanelIntegration,
                                  public ::testing::WithParamInterface<SceneToolSettings> {};
@@ -212,7 +218,7 @@ TEST_P(RejectedSceneToolSetting, RejectedIntentLeavesTheEntireBatchUnapplied) {
 INSTANTIATE_TEST_SUITE_P(
     ContextBar, RejectedSceneToolSetting,
     ::testing::Values(
-        ContextToolbarIntent{SelectPivotModeIntent{PivotMode::Center}},
+        ContextToolbarIntent{SelectPivotPointIntent{static_cast<PivotPoint>(255)}},
         ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::VertexSnap}},
         ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::SurfaceSnap}},
         ContextToolbarIntent{ToggleSceneContextOptionIntent{SceneContextOption::LockSelection}},
@@ -516,6 +522,39 @@ TEST_F(EditorScenePanelIntegration, SelectingBoxTypeKeepsCreateToolActive) {
         SceneContextDeckIntent{SelectSceneCreateTypeIntent{0}}};
     EXPECT_TRUE(DispatchToolboxIntents(state, boxType, sceneEdit_, std::nullopt).IsOk());
     EXPECT_EQ(tools_.ActiveToolName(), "create");
+}
+
+TEST_F(EditorScenePanelIntegration, ResetDeckProjectsAvailabilityAndDispatchesUndoableEdit) {
+    ecs::World ecs;
+    scene::World world{ecs};
+    editContext_.sceneWorld = &world;
+    const auto entity = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetTransform(entity, {.position = {4, 5, 6}}).IsOk());
+    auto reflection = editor_framework::ReflectionContext::Create().Unwrap();
+    scene::Serializer serializer(reflection.Types());
+    auto document =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Reset.ductscene"), world, serializer,
+                              editContext_.commandStack, std::nullopt, 1, false)
+            .Unwrap();
+    sceneEdit_.SetActiveDocument(document.get());
+    const auto id = *world.GetSceneId(entity);
+    ASSERT_TRUE(sceneEdit_.RequestSelection({.targets = {id}}).IsOk());
+    const std::array selected{id};
+    auto projection = ProjectSceneControls(MakeFrame(selected, id, "translate"), {}, {},
+                                           sceneEdit_.ToolSettings(), commands_, bindings_, {});
+    ASSERT_TRUE(projection.IsOk());
+    const auto& moveDeck =
+        projection.Unwrap().toolbox.contextDecks[SceneToolIndex(SceneTool::Move)];
+    EXPECT_TRUE(std::get<SceneTransformDeckModel>(moveDeck.content).resetEnabled);
+    SceneControlsUiState state;
+    const std::array<ToolboxIntent, 1> reset{SceneContextDeckIntent{ExecuteSceneResetIntent{0}}};
+    ASSERT_TRUE(DispatchToolboxIntents(state, reset, sceneEdit_, SceneTool::Move).IsOk());
+    EXPECT_EQ(ecs.TryGetComponent<scene::Transform>(entity)->position, math::float3{});
+    ASSERT_TRUE(editContext_.commandStack.Undo(document->CommandContext()).IsOk());
+    EXPECT_EQ(ecs.TryGetComponent<scene::Transform>(entity)->position, (math::float3{4, 5, 6}));
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    sceneEdit_.SetActiveDocument(nullptr);
+    editContext_.sceneWorld = nullptr;
 }
 
 struct RejectedDeckCase {

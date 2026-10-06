@@ -836,4 +836,23 @@ TEST(EditorInputSystem, TextEditingCaptureDoesNotResolveSelectAllTrigger) {
     EXPECT_FALSE(result.Unwrap().pressedAction.has_value());
 }
 
+TEST(EditorBuiltinActions,
+     SceneCreationChordCoexistsWithPanelFolderCreationAndImportStaysReserved) {
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    const InputChord create{.kind = InputTriggerKind::Key,
+                            .key = platform::KeyCode::N,
+                            .modifiers = ModifierFlag::Ctrl | ModifierFlag::Shift};
+    const auto workspace = bindings.Resolve(InputContext::Workspace, create);
+    const auto panel = bindings.Resolve(InputContext::Panel, create);
+    ASSERT_TRUE(workspace.has_value());
+    ASSERT_TRUE(panel.has_value());
+    EXPECT_EQ(*workspace, actions.Find("duct.action.create.empty").Unwrap());
+    EXPECT_EQ(*panel, actions.Find("duct.action.folder.create").Unwrap());
+    auto import = create;
+    import.key = platform::KeyCode::I;
+    EXPECT_FALSE(bindings.Resolve(InputContext::Workspace, import).has_value());
+}
+
 } // namespace
