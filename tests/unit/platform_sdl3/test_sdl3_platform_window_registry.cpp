@@ -68,7 +68,11 @@ struct WindowFrameTransitionCounter {
 };
 
 LRESULT CALLBACK ChainedWindowSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
-                                           UINT_PTR, DWORD_PTR) {
+                                           UINT_PTR, DWORD_PTR referenceData) {
+    if (message == WM_NCACTIVATE && referenceData != 0) {
+        auto* messages = reinterpret_cast<std::vector<std::pair<WPARAM, LPARAM>>*>(referenceData);
+        messages->emplace_back(wParam, lParam);
+    }
     return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
@@ -694,6 +698,37 @@ TEST(SdlPlatformWindowRegistry, CustomChromeRegionMatchesFirstShowAndRestore) {
     checkRegion();
 }
 
+TEST(SdlPlatformWindowRegistry, CustomChromeForwardsActivationWithoutNativeCaptionPainting) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+    auto created = CreateWindow(*platform, "Custom chrome activation forwarding");
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto window = std::move(created).Unwrap();
+    auto native = window.GetNativeHandle();
+    ASSERT_TRUE(native.IsOk());
+    auto* sdlWindow = static_cast<SDL_Window*>(native.Unwrap());
+    const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
+        SDL_GetWindowProperties(sdlWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    ASSERT_NE(hwnd, nullptr);
+
+    std::vector<std::pair<WPARAM, LPARAM>> messages;
+    ASSERT_TRUE(SetWindowSubclass(hwnd, ChainedWindowSubclassProc, kChainedWindowSubclassId,
+                                  reinterpret_cast<DWORD_PTR>(&messages)));
+    ASSERT_TRUE(window.SetChromeMode(WindowChromeMode::CustomEditorChrome).IsOk());
+    messages.clear();
+    SendMessageW(hwnd, WM_NCACTIVATE, TRUE, 0);
+    SendMessageW(hwnd, WM_NCACTIVATE, FALSE, 0);
+    EXPECT_TRUE(RemoveWindowSubclass(hwnd, ChainedWindowSubclassProc, kChainedWindowSubclassId));
+
+    ASSERT_EQ(messages.size(), 2u);
+    EXPECT_EQ(messages[0].first, static_cast<WPARAM>(TRUE));
+    EXPECT_EQ(messages[1].first, static_cast<WPARAM>(FALSE));
+    EXPECT_EQ(messages[0].second, static_cast<LPARAM>(-1));
+    EXPECT_EQ(messages[1].second, static_cast<LPARAM>(-1));
+}
+
 TEST(SdlPlatformWindowRegistry, DeferredCustomEditorChromeCoexistsWithChainedSubclass) {
     std::optional<Platform> platform;
     if (!TryCreatePlatform(platform)) {
@@ -1216,6 +1251,58 @@ TEST(SdlPlatformWindowRegistry, UnownedPointerMotionDoesNotDegradeEventPolling) 
 
     ASSERT_TRUE(poll.IsOk()) << poll.GetError().Message();
     EXPECT_EQ(std::ranges::count(platform->GetEvents(), EventType::MouseMove, &Event::type), 0);
+}
+
+TEST(SdlPlatformWindowRegistry, UnownedKeyboardDoesNotFaultPollingOrDelayOwnedKeys) {
+    std::optional<Platform> platform;
+    if (!TryCreatePlatform(platform)) {
+        GTEST_SKIP() << "No display server; cannot create SDL windows";
+    }
+    auto created = CreateWindow(*platform, "Keyboard ownership");
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    Window window = std::move(created).Unwrap();
+    auto native = window.GetNativeHandle();
+    ASSERT_TRUE(native.IsOk()) << native.GetError().Message();
+    const auto nativeId = SDL_GetWindowID(static_cast<SDL_Window*>(native.Unwrap()));
+    ASSERT_NE(nativeId, 0U);
+    ASSERT_TRUE(platform->PollEvents().IsOk());
+
+    const auto queueKey = [](SDL_EventType type, SDL_WindowID owner) {
+        SDL_Event event{};
+        event.key.type = type;
+        event.key.timestamp = SDL_GetTicksNS();
+        event.key.windowID = owner;
+        event.key.key = SDLK_P;
+        return SDL_PushEvent(&event);
+    };
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_DOWN, 0));
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_UP, 0));
+    auto unownedPoll = platform->PollEvents();
+    ASSERT_TRUE(unownedPoll.IsOk()) << unownedPoll.GetError().Message();
+    EXPECT_EQ(std::ranges::count(platform->GetEvents(), EventType::KeyDown, &Event::type), 0);
+    EXPECT_EQ(std::ranges::count(platform->GetEvents(), EventType::KeyUp, &Event::type), 0);
+
+    SDL_Event focus{};
+    focus.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    focus.window.timestamp = SDL_GetTicksNS();
+    focus.window.windowID = nativeId;
+    ASSERT_TRUE(SDL_PushEvent(&focus));
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_DOWN, nativeId));
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_UP, nativeId));
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_DOWN, 0));
+    ASSERT_TRUE(queueKey(SDL_EVENT_KEY_UP, 0));
+    auto focusedPoll = platform->PollEvents();
+    ASSERT_TRUE(focusedPoll.IsOk()) << focusedPoll.GetError().Message();
+    const auto& events = platform->GetEvents();
+    ASSERT_EQ(events.size(), 3U);
+    EXPECT_EQ(events[0].type, EventType::WindowFocus);
+    EXPECT_TRUE(events[0].data.windowFocus.gained);
+    EXPECT_EQ(events[1].type, EventType::KeyDown);
+    EXPECT_EQ(events[2].type, EventType::KeyUp);
+    for (const auto& event : events)
+        EXPECT_EQ(event.windowId, window.Id());
+    EXPECT_EQ(events[1].data.key.key, SDLK_P);
+    EXPECT_EQ(events[2].data.key.key, SDLK_P);
 }
 
 TEST(SdlPlatformWindowRegistry, TwoLiveWindowsHaveDistinctTypedIdentitiesAndMoveKeepsLease) {

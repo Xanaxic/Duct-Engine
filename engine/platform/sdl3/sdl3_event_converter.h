@@ -35,9 +35,9 @@ struct EventWindowContext {
 /// registry before conversion.
 [[nodiscard]] auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID;
 
-/// SDL pointer events identify the window with mouse focus "if any". A zero ID for these event
-/// families is therefore an expected unowned event, not a broken typed-window route.
-[[nodiscard]] auto IsUnownedPointerEvent(const SDL_Event& sdlEvent) noexcept -> bool;
+/// SDL key and pointer events identify the window with keyboard/mouse focus "if any". A zero ID
+/// for these families is an expected unowned event, not a broken typed-window route.
+[[nodiscard]] auto IsUnownedInputEvent(const SDL_Event& sdlEvent) noexcept -> bool;
 
 /// Stable backend-private name used in event-pump diagnostics.
 [[nodiscard]] auto EventTypeName(Uint32 type) noexcept -> const char*;

@@ -1029,8 +1029,8 @@ auto Platform::PollEvents() -> Result<void> {
         converted.clear();
         Result<void> convertResult = Result<void>::Ok();
         const bool customResizeEvent = sdlEvent.type == impl_->interactiveResizeEventType_;
-        if (!customResizeEvent && sdl3::IsUnownedPointerEvent(sdlEvent)) {
-            // SDL documents pointer windowID as "the window with mouse focus, if any". There is
+        if (!customResizeEvent && sdl3::IsUnownedInputEvent(sdlEvent)) {
+            // SDL key/pointer windowID names the window with keyboard/mouse focus, if any. There is
             // no typed Duct target to receive this event, so discard it without degrading the
             // whole poll or manufacturing a primary-window route.
             continue;

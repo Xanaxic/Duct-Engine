@@ -490,7 +490,8 @@ LRESULT CALLBACK Window::Impl::WindowSubclassProc(HWND hwnd, UINT message, WPARA
         }
         return DefSubclassProc(hwnd, message, wParam, lParam);
     case WM_NCACTIVATE:
-        return TRUE;
+        // SDL reconciles keyboard focus here; -1 suppresses native caption painting.
+        return DefSubclassProc(hwnd, message, wParam, -1);
     case WM_NCPAINT:
         return 0;
     case WM_SIZE: {

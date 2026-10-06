@@ -247,11 +247,11 @@ auto NativeWindowIdForEvent(const SDL_Event& sdlEvent) noexcept -> SDL_WindowID 
     return 0;
 }
 
-auto IsUnownedPointerEvent(const SDL_Event& sdlEvent) noexcept -> bool {
+auto IsUnownedInputEvent(const SDL_Event& sdlEvent) noexcept -> bool {
     const auto source = WindowIdSourceForEvent(sdlEvent.type);
-    const bool pointerSource = source == WindowIdSource::Motion ||
-                               source == WindowIdSource::Button || source == WindowIdSource::Wheel;
-    return pointerSource && NativeWindowIdForEvent(sdlEvent) == 0;
+    const bool focusInput = source == WindowIdSource::Key || source == WindowIdSource::Motion ||
+                            source == WindowIdSource::Button || source == WindowIdSource::Wheel;
+    return focusInput && NativeWindowIdForEvent(sdlEvent) == 0;
 }
 
 auto EventTypeName(Uint32 type) noexcept -> const char* {

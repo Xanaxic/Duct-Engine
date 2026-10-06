@@ -130,6 +130,9 @@ Retiring 后才允许 parent retirement。正常 owner 必须按 child-before-pa
 Win32 custom chrome 在 `WM_GETMINMAXINFO` 按当前 DPI 换算约束，并在 `WM_EXITSIZEMOVE`、DPI 变化及显示器/
 工作区变化后归一化到最近显示器工作区；跨屏拖拽过程中不钳制位置。
 
+Win32 custom chrome 将 `WM_NCACTIVATE` 转发给 SDL 窗口过程，以保留原生前台切换的输入焦点同步；
+转发时 `lParam = -1` 禁止原生标题栏绘制，不得为隐藏标题栏吞掉激活消息。
+
 `WindowHitTestProvider::maximizeButtonPaintPolicy` 只声明 maximize button 的绘制 owner，不改变
 命中语义。默认 `PlatformRendered` 保持既有窗口行为；Project Manager 使用 `ClientDrawn`，由 DGUI
 绘制 maximize button，同时 Win32 仍将 `MaximizeButton` 映射为 `HTMAXBUTTON`，保留 Windows Snap Layout 和
@@ -321,8 +324,8 @@ backend 边界。
 mouse、wheel、text 与 display-scale event 先经 registry 解析，再携有效 `WindowId` 进入 public
 `Event`；unknown/stale/retired native target 只做有界诊断并丢弃。process `Quit` 的 typed ID 无效，且
 只有 process `Quit` 设置 `Platform::ShouldQuit()`；`WindowClose` 只产生 targeted event，由上层 owner
-决定 primary/auxiliary close policy。SDL 明确允许 mouse motion/button/wheel 的 `windowID` 在没有 mouse
-focus 时为零；这类 unowned pointer event 没有合法 Duct target，Platform 直接丢弃且不把正常的无焦点
+决定 primary/auxiliary close policy。SDL 明确允许 key down/up 与 mouse motion/button/wheel 的 `windowID`
+在没有对应 keyboard/mouse focus 时为零；这类 unowned input 没有合法 Duct target，Platform 直接丢弃且不把正常的无焦点
 输入升级为 poll failure。其它 targeted event 的零 ID 仍返回包含 SDL event type 的显式错误。
 
 多窗口 lifecycle facts 同样经过 registry：`WindowMoved` 携 virtual-desktop logical position（负值合法），

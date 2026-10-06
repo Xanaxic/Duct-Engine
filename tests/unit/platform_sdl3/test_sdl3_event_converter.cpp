@@ -529,25 +529,33 @@ TEST(Sdl3EventConverter, MouseWheelEvent) {
     EXPECT_FLOAT_EQ(out[0].data.mouseWheel.position.desktop.y, 52.5F);
 }
 
-TEST(Sdl3EventConverter, ZeroWindowPointerEventsAreClassifiedAsExpectedUnownedInput) {
+TEST(Sdl3EventConverter, ZeroWindowFocusInputsAreClassifiedAsExpectedUnownedInput) {
     SDL_Event motion{};
     motion.type = SDL_EVENT_MOUSE_MOTION;
-    EXPECT_TRUE(IsUnownedPointerEvent(motion));
+    EXPECT_TRUE(IsUnownedInputEvent(motion));
 
     SDL_Event button{};
     button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    EXPECT_TRUE(IsUnownedPointerEvent(button));
+    EXPECT_TRUE(IsUnownedInputEvent(button));
 
     SDL_Event wheel{};
     wheel.type = SDL_EVENT_MOUSE_WHEEL;
-    EXPECT_TRUE(IsUnownedPointerEvent(wheel));
+    EXPECT_TRUE(IsUnownedInputEvent(wheel));
 
     motion.motion.windowID = 7;
-    EXPECT_FALSE(IsUnownedPointerEvent(motion));
+    EXPECT_FALSE(IsUnownedInputEvent(motion));
 
     SDL_Event key{};
     key.type = SDL_EVENT_KEY_DOWN;
-    EXPECT_FALSE(IsUnownedPointerEvent(key));
+    EXPECT_TRUE(IsUnownedInputEvent(key));
+    key.type = SDL_EVENT_KEY_UP;
+    EXPECT_TRUE(IsUnownedInputEvent(key));
+    key.key.windowID = 7;
+    EXPECT_FALSE(IsUnownedInputEvent(key));
+
+    SDL_Event resize{};
+    resize.type = SDL_EVENT_WINDOW_RESIZED;
+    EXPECT_FALSE(IsUnownedInputEvent(resize));
 }
 
 TEST(Sdl3EventConverter, UnexpectedZeroWindowTargetIncludesEventTypeDiagnostic) {
