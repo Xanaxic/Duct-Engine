@@ -35,12 +35,14 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
 
 下拉选择框用于从一组有限候选项中选择一个当前值。用户点击 trigger 后展开候选项，提交某个候选项后更新产品 owner 持有的当前值。
 
+带 chevron 的 trigger 视觉由普通下拉、资源选择器和保留中的选择字段共用；尚未接通产品选择语义的字段以 disabled trigger 绘制，不建立交互；不得为保留字段去掉 chevron 或改画成输入字段。
+
 以下控件不属于下拉选择框：
 
 - 点击后执行命令的菜单，例如 Asset Browser Add；
 - 资源或对象选择器，例如 Inspector Asset Property；
 - 项目切换等包含独立产品工作流的入口；
-- 只有下拉外观、尚未定义产品选择语义的展示字段。
+- 只有下拉外观、尚未定义产品选择语义的展示字段。视觉见上条。
 
 ### 默认规则
 
@@ -52,7 +54,12 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
   或明显可见的大圆角；
 - trigger 显示当前值，右侧显示向下 chevron；
 - 使用普通控件的背景、边框、文字、hover、pressed、open、focus、disabled 与 selection 主题语义，不使用功能专属颜色；
-- popup 与 option row 使用统一的普通浮层和选择状态；
+- popup 外壳与 option row 由 `editor_widgets::SelectPopup` 统一绘制，普通 Select 与候选项入口共用；
+- 外壳使用 SurfacePopup 底色、SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
+- popup 宽度取 trigger（或锚点）宽度与最长标签宽度加两侧各 8 的行边距、两侧各 4 的外壳内边距中的较大值；
+- option row 高 24，文字左右边距 8，字体沿用调用方的 fontRole，文字使用 TextPrimary；
+- 选中、hover、按下分别使用 SurfaceSelected、SurfaceRaisedHover、SurfaceActive；高亮位于外壳内边距以内，上下各缩 1，圆角 2；
+- 所有尺寸随 UI Scale 缩放；选项行使用 canvas 绘制与 HitTarget 命中，不继承 ImGui 默认 Header 色；
 - 宽度可以由所在布局决定，但不得因调用位置不同重新发明圆角、颜色、option row 或 popup shell。
 
 普通下拉选择框适用于：
@@ -517,7 +524,7 @@ Settings 齿轮图标作为临时入口：
 
 Asset Browser 的 F2、Ctrl+Shift+N、Enter、Backspace 和文件夹 Delete 由 Workbench 按已确认的
 Pane 焦点分发，表面不查询全局业务按键。菜单绑定打开时的真实文件夹 / 资产身份；目标消失即取消。
-Filter 保留现有绘制样式并使用原生 Popup 输入占用；菜单关闭键不继续触发下层动作。Delete Folder
+Filter 共用普通下拉的 popup 绘制并使用原生 Popup 输入占用；菜单关闭键不继续触发下层动作。Delete Folder
 仍须点击明确的 Delete 按钮，默认场景删除保护继续有效，失败摘要显示在对话框、完整错误进入日志。
 Console 命令框的 Enter、Tab 与上下历史键使用该原生控件的按键结果，搜索框不触发 Console 命令。
 Inspector、Console 与 Output Log 中的 Delete 不向场景删除透传。
@@ -546,6 +553,8 @@ Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输�
 ## Asset Browser Filter 入口
 
 Asset Browser Filter 是带状态的过滤命令入口，不是普通下拉选择框：
+
+popup 外壳与选项行同普通下拉，入口仍保持图标按钮。
 
 - trigger 使用现有 Asset Filter 图标；过滤生效时由同一图标入口表达 active 状态；
 - 点击图标展开过滤菜单，候选项为 All assets、Static Mesh、Scene、Material、Texture；

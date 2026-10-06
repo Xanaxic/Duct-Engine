@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -102,6 +103,57 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
 } // namespace
 
 namespace duct::editor::test {
+
+TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeAndBodyFont) {
+    dgui::test::ImGuiContextGuard guard(460.0F, 480.0F);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    constexpr std::array options{inspector::EnumOptionModel{.label = "VALUE", .rawValue = 0}};
+    const std::array rows{
+        inspector::RowModel{inspector::AssetRowModel{.label = "Resource", .value = "VALUE"}},
+        inspector::RowModel{inspector::EnumRowModel{
+            .key = UiKey{2}, .label = "Enum", .options = options, .rawValue = 0}},
+    };
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "PROPERTIES", .bodySurfaceHeight = 130.0F, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Static"},
+        .sections = sections};
+    dgui::test::ImGuiWindowScope window{"trigger inspector", 460.0F, 480.0F};
+    auto frameResult = dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk());
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = dgui::Canvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk());
+    auto canvas = std::move(canvasResult).Unwrap();
+    const auto drawn = inspector::Draw(canvas, frame.Context(),
+                                       {.rect = {.min = {10.0F, 10.0F}, .max = {450.0F, 470.0F}},
+                                        .model = model,
+                                        .fonts = fixture.fonts,
+                                        .style = MakeStyle()});
+    const auto records =
+        dgui::test::RecordWindowLabelDrawCommands("VALUE", fixture.fonts.body.sizePx);
+    const auto background =
+        frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceControl).Unwrap();
+    const auto border = frame.Context().ResolveColor(ui_theme::ColorRole::Border).Unwrap();
+    const auto text = frame.Context().ResolveColor(ui_theme::ColorRole::TextPrimary).Unwrap();
+    const auto icon = frame.Context().ResolveColor(ui_theme::ColorRole::TextSecondary).Unwrap();
+    const auto disabled = frame.Context().ResolveColor(ui_theme::ColorRole::TextDisabled).Unwrap();
+    ASSERT_TRUE(frame.End().IsOk());
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    ASSERT_EQ(records.size(), 2U);
+    for (const auto& record : records) {
+        EXPECT_NE(std::ranges::find(record.precedingColors, background),
+                  record.precedingColors.end());
+        EXPECT_NE(std::ranges::find(record.precedingColors, border), record.precedingColors.end());
+    }
+    EXPECT_EQ(records[0].textColor, disabled);
+    EXPECT_EQ(records[0].followingIconColor, disabled);
+    EXPECT_EQ(records[1].textColor, text);
+    EXPECT_EQ(records[1].followingIconColor, icon);
+    EXPECT_TRUE(drawn.Unwrap().intents.empty());
+}
 
 TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {
     constexpr std::array rows{

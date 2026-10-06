@@ -294,7 +294,6 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY(editor_widgets::DrawHeaderDropShadow(
         context.dguiContext, context.canvas,
         {.headerRect = ToDguiRect(toolbar), .scale = context.scale}));
-    DUCT_TRY(DrawFilterMenu(context, toolbar));
     return Result<DrawResult>::Ok(std::move(context.result));
 }
 

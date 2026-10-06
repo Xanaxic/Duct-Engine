@@ -30,44 +30,36 @@ struct ResolvedSelectStyle {
     dgui::Color text = 0;
     dgui::Color textSecondary = 0;
     dgui::Color textDisabled = 0;
-    dgui::Color popup = 0;
-    dgui::Color popupBorder = 0;
 };
 
-[[nodiscard]] auto ValidateDesc(const SelectDesc& desc) -> Result<void> {
-    if (!desc.id.IsValid()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Select requires a stable control id",
-                                 ErrorSubsystem::Editor);
-    }
-    if (!dgui::IsFiniteNonEmptyRect(desc.rect)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Select requires finite ordered geometry",
-                                 ErrorSubsystem::Editor);
-    }
-    if (desc.options.empty()) {
+[[nodiscard]] auto ValidateOptions(std::span<const SelectOptionDesc> options,
+                                   dgui::Id selectedOption, ui_theme::FontRole fontRole)
+    -> Result<void> {
+    if (options.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "Select requires at least one option",
                                  ErrorSubsystem::Editor);
     }
-    if (!desc.selectedOption.IsValid()) {
+    if (!selectedOption.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Select requires a selected option identity",
                                  ErrorSubsystem::Editor);
     }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
+    if (static_cast<std::size_t>(fontRole) >= ui_theme::kFontRoleCount) {
         return Result<void>::Err(ErrorCode::InvalidData, "Select font role is out of range",
                                  ErrorSubsystem::Editor);
     }
 
     bool selectedFound = false;
-    for (std::size_t index = 0; index < desc.options.size(); ++index) {
-        const auto& option = desc.options[index];
+    for (std::size_t index = 0; index < options.size(); ++index) {
+        const auto& option = options[index];
         if (!option.id.IsValid() || option.label.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Select options require stable identities and labels",
                                      ErrorSubsystem::Editor);
         }
-        selectedFound = selectedFound || option.id.value == desc.selectedOption.value;
-        for (std::size_t other = index + 1; other < desc.options.size(); ++other) {
-            if (option.id.value == desc.options[other].id.value) {
+        selectedFound = selectedFound || option.id.value == selectedOption.value;
+        for (std::size_t other = index + 1; other < options.size(); ++other) {
+            if (option.id.value == options[other].id.value) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Select option identities must be unique",
                                          ErrorSubsystem::Editor);
@@ -80,6 +72,15 @@ struct ResolvedSelectStyle {
                                  ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
+}
+
+[[nodiscard]] auto ValidateDesc(const SelectDesc& desc) -> Result<void> {
+    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Select requires a stable id and finite ordered geometry",
+                                 ErrorSubsystem::Editor);
+    }
+    return ValidateOptions(desc.options, desc.selectedOption, desc.fontRole);
 }
 
 [[nodiscard]] auto ResolveColor(const dgui::Context& context, ui_theme::ColorRole role)
@@ -101,9 +102,6 @@ struct ResolvedSelectStyle {
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(context, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto textDisabled, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
-    DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::ColorRole::SurfacePopup));
-    DUCT_TRY_ASSIGN(auto popupBorder,
-                    ResolveColor(context, ui_theme::ColorRole::SurfacePopupBorder));
     return Result<ResolvedSelectStyle>::Ok({
         .font = font,
         .surface = surface,
@@ -113,8 +111,6 @@ struct ResolvedSelectStyle {
         .text = text,
         .textSecondary = textSecondary,
         .textDisabled = textDisabled,
-        .popup = popup,
-        .popupBorder = popupBorder,
     });
 }
 
@@ -124,15 +120,22 @@ struct ResolvedSelectStyle {
     return selected->label;
 }
 
-[[nodiscard]] auto DrawTrigger(dgui::Canvas& canvas, const dgui::Context& context,
-                               const SelectDesc& desc, const ResolvedSelectStyle& style, bool open)
-    -> Result<dgui::InteractionResult> {
-    DUCT_TRY_ASSIGN(
-        auto interaction,
-        canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
-    const bool highlighted = !desc.disabled && (interaction.hovered || interaction.active || open);
+} // namespace
+
+auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
+                       const SelectTriggerDesc& desc) -> Result<void> {
+    if (!dgui::IsFiniteNonEmptyRect(desc.rect) ||
+        static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Select trigger requires valid geometry and font role",
+                                 ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto style, ResolveStyle(context, desc.fontRole));
+    const auto& interaction = desc.interaction;
+    const bool highlighted =
+        !desc.disabled && (interaction.hovered || interaction.active || desc.open);
     const auto fill = highlighted ? style.surfaceHover : style.surface;
-    const auto stroke = interaction.focused || open ? style.borderStrong : style.border;
+    const auto stroke = interaction.focused || desc.open ? style.borderStrong : style.border;
     const float radius = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio;
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
     DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius,
@@ -156,14 +159,11 @@ struct ResolvedSelectStyle {
                              .y = desc.rect.max.y};
     const auto textColor = desc.disabled ? style.textDisabled : style.text;
     const auto iconColor = desc.disabled ? style.textDisabled : style.textSecondary;
-    DUCT_TRY(canvas.AddTextClipped(style.font, textMin, textColor, SelectedLabel(desc), textMin,
-                                   textMax));
+    DUCT_TRY(canvas.AddTextClipped(style.font, textMin, textColor, desc.label, textMin, textMax));
     DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, iconRect.min, iconRect.max,
                             iconColor));
-    return Result<dgui::InteractionResult>::Ok(interaction);
+    return Result<void>::Ok();
 }
-
-} // namespace
 
 auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc& desc)
     -> Result<SelectResult> {
@@ -173,55 +173,144 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
                                          "Select requires a canvas from the active DGUI frame",
                                          ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(auto style, ResolveStyle(context, desc.fontRole));
 
     const std::string popupId = std::string(desc.id.value) + ".popup";
     DUCT_TRY_ASSIGN(const bool wasOpen, dgui::IsPopupOpen(context, popupId));
-    DUCT_TRY_ASSIGN(auto trigger, DrawTrigger(canvas, context, desc, style, wasOpen));
-    const bool closeRequested = !desc.disabled && wasOpen && trigger.pressed;
-    if (!desc.disabled && !wasOpen && trigger.pressed) {
-        DUCT_TRY(dgui::OpenPopup(context, popupId));
+    DUCT_TRY_ASSIGN(
+        auto trigger,
+        canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
+    DUCT_TRY(DrawSelectTrigger(context, canvas,
+                               {.rect = desc.rect,
+                                .label = SelectedLabel(desc),
+                                .fontRole = desc.fontRole,
+                                .interaction = trigger,
+                                .open = wasOpen,
+                                .disabled = desc.disabled}));
+    DUCT_TRY_ASSIGN(auto popup,
+                    SelectPopup(context, canvas,
+                                {.id = {.value = popupId},
+                                 .anchor = desc.rect,
+                                 .options = desc.options,
+                                 .selectedOption = desc.selectedOption,
+                                 .fontRole = desc.fontRole,
+                                 .openRequested = !desc.disabled && !wasOpen && trigger.pressed,
+                                 .closeRequested = desc.disabled || (wasOpen && trigger.pressed),
+                                 .interactionEnabled = !desc.disabled}));
+    return Result<SelectResult>::Ok({.trigger = trigger,
+                                     .committedOption = popup.committedOption,
+                                     .popupVisible = popup.visible});
+}
+
+auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
+                 const SelectPopupDesc& desc) -> Result<SelectPopupResult> {
+    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.anchor) ||
+        hostCanvas.HostFrameSerial() == 0 ||
+        hostCanvas.HostFrameSerial() != context.HostFrameSerial()) {
+        return Result<SelectPopupResult>::Err(
+            ErrorCode::InvalidData, "Select popup requires a stable id, anchor and active canvas",
+            ErrorSubsystem::Editor);
+    }
+    DUCT_TRY(ValidateOptions(desc.options, desc.selectedOption, desc.fontRole));
+    DUCT_TRY_ASSIGN(const bool wasOpen, dgui::IsPopupOpen(context, desc.id.value));
+    if (desc.openRequested && desc.interactionEnabled && !desc.closeRequested && !wasOpen) {
+        DUCT_TRY(dgui::OpenPopup(context, desc.id.value));
+    } else if (!wasOpen) {
+        return Result<SelectPopupResult>::Ok({});
     }
 
-    SelectResult result{.trigger = trigger, .popupVisible = wasOpen || trigger.pressed};
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
+    DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::SurfacePopupBorder));
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto disabledText, context.ResolveColor(ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto selected, context.ResolveColor(ui_theme::ColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto hovered, context.ResolveColor(ui_theme::ColorRole::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(auto active, context.ResolveColor(ui_theme::ColorRole::SurfaceActive));
+    DUCT_TRY_ASSIGN(auto transparent,
+                    context.ResolveColor(ui_theme::ColorRole::OverlayTransparent));
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
+    const float scale = layoutScale.Value();
+    const float shellPad = 4.0F * scale;
+    const float rowPad = 8.0F * scale;
+    const float rowHeight = 24.0F * scale;
+    const float rounding = 2.0F * scale;
+    float labelWidth = 0.0F;
+    for (const auto& option : desc.options) {
+        DUCT_TRY_ASSIGN(auto measured, hostCanvas.MeasureText(font, option.label));
+        labelWidth = std::max(labelWidth, measured.x);
+    }
+    const float width =
+        std::ceil(std::max(desc.anchor.Width(), labelWidth + 2.0F * (rowPad + shellPad)));
+    const float height =
+        std::ceil(rowHeight * static_cast<float>(desc.options.size()) + 2.0F * shellPad);
     DUCT_TRY(dgui::SetNextWindowPosition(
-        context, {.x = desc.rect.min.x, .y = desc.rect.max.y + context.Style().metrics.gapXs}));
-    DUCT_TRY(dgui::SetNextWindowSize(context, {.x = desc.rect.Width(), .y = 0.0F}));
-    DUCT_TRY_ASSIGN(
-        auto popupStyle,
-        dgui::StyleScope::Begin(
-            context,
-            {.preset = dgui::StylePreset::Popup,
-             .padding = {.x = context.Style().metrics.padXs, .y = context.Style().metrics.padXs},
-             .firstColor = style.popup,
-             .secondColor = style.popupBorder,
-             .popupRounding = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio}));
-    DUCT_TRY_ASSIGN(auto popup,
-                    dgui::PopupScope::Begin(context, {.stableId = popupId, .autoResize = true}));
+        context, {.x = desc.anchor.min.x, .y = desc.anchor.max.y + context.Style().metrics.gapXs}));
+    DUCT_TRY(dgui::SetNextWindowSize(context, {.x = width, .y = height}));
+    // The native popup owns input and placement; all shell pixels belong to this recipe.
+    DUCT_TRY_ASSIGN(auto popupStyle,
+                    dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::Popup,
+                                                      .padding = {shellPad, shellPad},
+                                                      .firstColor = transparent,
+                                                      .secondColor = transparent,
+                                                      .popupRounding = rounding}));
+    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(context, {.stableId = desc.id.value,
+                                                                  .noResize = true,
+                                                                  .noMove = true,
+                                                                  .noScrollbar = true,
+                                                                  .noScrollWithMouse = true}));
+    SelectPopupResult result{.visible = popup.IsVisible()};
     if (popup.IsVisible()) {
-        result.popupVisible = !closeRequested && !desc.disabled;
-        if (closeRequested || desc.disabled) {
+        if (desc.closeRequested) {
+            result.visible = false;
             DUCT_TRY(dgui::CloseCurrentPopup(context));
         } else {
+            DUCT_TRY_ASSIGN(auto canvas, hostCanvas.CreateForActiveWindow());
+            const auto origin = canvas.WindowPosition();
+            const auto size = canvas.WindowSize();
+            const dgui::Vec2 maximum{origin.x + size.x, origin.y + size.y};
+            // Native content clipping excludes its border; this recipe paints the whole shell.
+            DUCT_TRY_ASSIGN(
+                auto shellClip,
+                canvas.BeginClipScope({.min = origin, .max = maximum, .intersect = false}));
+            DUCT_TRY(canvas.AddRectFilled(origin, maximum, surface, rounding));
+            const float halfBorder = scale * 0.5F;
+            DUCT_TRY(canvas.AddRect({origin.x + halfBorder, origin.y + halfBorder},
+                                    {maximum.x - halfBorder, maximum.y - halfBorder}, border,
+                                    rounding, scale));
+            float y = origin.y + shellPad;
             for (const auto& option : desc.options) {
-                const std::string optionId = popupId + ".option." + std::string(option.id.value);
-                DUCT_TRY_ASSIGN(auto drawn,
-                                dgui::SelectOption(context, {.id = {.value = optionId},
-                                                             .label = option.label,
-                                                             .selected = option.id.value ==
-                                                                         desc.selectedOption.value,
-                                                             .fontRole = desc.fontRole}));
-                if (drawn.interaction.pressed) {
+                const dgui::Rect row{{origin.x + shellPad, y},
+                                     {maximum.x - shellPad, y + rowHeight}};
+                const std::string optionId =
+                    std::string(desc.id.value) + ".option." + std::string(option.id.value);
+                const bool disabled = !desc.interactionEnabled;
+                DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget({.id = {.value = optionId},
+                                                                    .rect = row,
+                                                                    .disabled = disabled}));
+                const bool isSelected = option.id.value == desc.selectedOption.value;
+                if (isSelected || interaction.hovered || interaction.active) {
+                    const auto fill = interaction.active    ? active
+                                      : interaction.hovered ? hovered
+                                                            : selected;
+                    DUCT_TRY(canvas.AddRectFilled({row.min.x, row.min.y + scale},
+                                                  {row.max.x, row.max.y - scale}, fill, rounding));
+                }
+                DUCT_TRY(canvas.AddTextClipped(
+                    font, {row.min.x + rowPad, row.min.y + (rowHeight - font.sizePx) * 0.5F},
+                    disabled ? disabledText : text, option.label, row.min, row.max));
+                if (interaction.pressed && !disabled) {
                     result.committedOption = option.id;
-                    result.popupVisible = false;
+                    result.visible = false;
                     DUCT_TRY(dgui::CloseCurrentPopup(context));
                 }
+                y += rowHeight;
             }
+            DUCT_TRY(shellClip.End());
         }
         DUCT_TRY(popup.End());
     }
     DUCT_TRY(popupStyle.End());
-    return Result<SelectResult>::Ok(result);
+    return Result<SelectPopupResult>::Ok(result);
 }
 
 } // namespace duct::editor_widgets

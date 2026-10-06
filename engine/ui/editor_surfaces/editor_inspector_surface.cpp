@@ -262,23 +262,6 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
                               context.desc.style.text, 7.0F);
 }
 
-[[nodiscard]] auto DrawDropdownField(DrawContext& context, const Rect& rect, std::string_view value)
-    -> Result<void> {
-    auto field = DrawField(context, rect, value);
-    if (field.IsErr()) {
-        return field;
-    }
-    const float chevronSize = Scaled(context, 11.0F);
-    const dgui::Vec2 chevronMin{
-        .x = rect.x + rect.width - Scaled(context, 6.0F) - chevronSize,
-        .y = rect.y + (rect.height - chevronSize) * 0.5F,
-    };
-    return context.canvas.AddIcon(
-        ui_theme::EditorIconRole::EditorChevronDown, chevronMin,
-        {.x = chevronMin.x + chevronSize, .y = chevronMin.y + chevronSize},
-        context.desc.style.textMuted);
-}
-
 [[nodiscard]] auto DrawUtilityButton(DrawContext& context, const Rect& rect, std::string_view glyph)
     -> Result<void> {
     auto surface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
@@ -438,13 +421,16 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         return thumbnailDrawn;
     }
     const float fieldX = thumbnail.x + thumbnail.width + Scaled(context, 8.0F);
-    auto field =
-        DrawDropdownField(context,
-                          {.x = fieldX,
-                           .y = y + Scaled(context, 8.0F),
-                           .width = section.x + section.width - fieldX - Scaled(context, 9.0F),
-                           .height = Scaled(context, 23.0F)},
-                          row.value);
+    auto field = editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect =
+             ToDguiRect(Rect{.x = fieldX,
+                             .y = y + Scaled(context, 8.0F),
+                             .width = section.x + section.width - fieldX - Scaled(context, 9.0F),
+                             .height = Scaled(context, 23.0F)}),
+         .label = row.value,
+         .fontRole = ui_theme::FontRole::Body,
+         .disabled = true});
     if (field.IsErr()) {
         return field;
     }
@@ -902,12 +888,15 @@ template <typename Row>
     if (type.IsErr()) {
         return type;
     }
-    auto status = DrawDropdownField(context,
-                                    {.x = panel.x + panel.width - Scaled(context, 91.0F),
-                                     .y = y + Scaled(context, 10.0F),
-                                     .width = Scaled(context, 61.0F),
-                                     .height = Scaled(context, 23.0F)},
-                                    identity.status);
+    auto status = editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(Rect{.x = panel.x + panel.width - Scaled(context, 91.0F),
+                                 .y = y + Scaled(context, 10.0F),
+                                 .width = Scaled(context, 61.0F),
+                                 .height = Scaled(context, 23.0F)}),
+         .label = identity.status,
+         .fontRole = ui_theme::FontRole::Body,
+         .disabled = true});
     if (status.IsErr()) {
         return status;
     }

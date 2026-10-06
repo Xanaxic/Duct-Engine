@@ -693,7 +693,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, AddMenuExposesTwoLiveCommandsAndImpor
     EXPECT_EQ(action->action, asset_browser::Action::Import);
 }
 
-TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
+TEST(EditorAssetBrowserSurfaceInteraction, FilterAndSortSharePopupChromeAndCommitOneSceneIntent) {
     dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
     AssetBrowserFixture fixture;
     auto fixtureInitialized = fixture.Initialize();
@@ -722,8 +722,28 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
     ASSERT_TRUE(draw().IsOk());
     ASSERT_TRUE(draw().IsOk());
     ASSERT_FALSE(GImGui->OpenPopupStack.empty());
-    const float itemX = filter.min.x + 60.0F;
-    const float itemY = 39.0F + 2.0F + 3.0F + 23.0F * 2.0F + 11.5F;
+    const auto* filterPopup = GImGui->OpenPopupStack.back().Window;
+    ASSERT_NE(filterPopup, nullptr);
+    const auto filterRows = dgui::test::RecordWindowLabelDrawCommands(
+        "All assets", fixture.fonts.body.sizePx, filterPopup->Name);
+    ASSERT_EQ(filterRows.size(), 1U);
+    const auto& filterRow = filterRows[0];
+    const auto color = [&](ui_theme::ColorRole role) {
+        return dgui::PackColor(fixture.theme.Current()->colors[static_cast<std::size_t>(role)]);
+    };
+    EXPECT_NE(
+        std::ranges::find(filterRow.precedingColors, color(ui_theme::ColorRole::SurfaceSelected)),
+        filterRow.precedingColors.end());
+    EXPECT_NE(std::ranges::find(filterRow.precedingColors,
+                                color(ui_theme::ColorRole::SurfacePopupBorder)),
+              filterRow.precedingColors.end());
+    EXPECT_EQ(filterRow.textColor, color(ui_theme::ColorRole::TextPrimary));
+    EXPECT_FLOAT_EQ(filterRow.clipRect[3] - filterRow.clipRect[1], 24.0F);
+    const auto sceneRows = dgui::test::RecordWindowLabelDrawCommands(
+        "Scene", fixture.fonts.body.sizePx, filterPopup->Name);
+    ASSERT_EQ(sceneRows.size(), 1U);
+    const float itemX = (sceneRows[0].clipRect[0] + sceneRows[0].clipRect[2]) * 0.5F;
+    const float itemY = (sceneRows[0].clipRect[1] + sceneRows[0].clipRect[3]) * 0.5F;
     dgui::test::QueueMousePosition(itemX, itemY);
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueuePrimaryMouseButton(true);
@@ -743,6 +763,33 @@ TEST(EditorAssetBrowserSurfaceInteraction, FilterMenuSelectsScene) {
     EXPECT_TRUE(selectedScene) << "intents=" << committed.Unwrap().intents.size() << " click=("
                                << itemX << ", " << itemY << ") filter=[" << filter.min.x << ", "
                                << filter.min.y << "]";
+    EXPECT_EQ(committed.Unwrap().intents.size(), 1U);
+    auto following = draw();
+    ASSERT_TRUE(following.IsOk());
+    EXPECT_TRUE(following.Unwrap().intents.empty());
+    const auto& sort = toolbar.Unwrap().sort;
+    dgui::test::QueueMousePosition(sort.min.x + 10.0F, sort.min.y + 10.0F);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_FALSE(GImGui->OpenPopupStack.empty());
+    const auto* sortPopup = GImGui->OpenPopupStack.back().Window;
+    ASSERT_NE(sortPopup, nullptr);
+    const auto sortRows = dgui::test::RecordWindowLabelDrawCommands(
+        "Sort: Name", fixture.fonts.body.sizePx, sortPopup->Name);
+    ASSERT_EQ(sortRows.size(), 1U);
+    EXPECT_NE(
+        std::ranges::find(sortRows[0].precedingColors, color(ui_theme::ColorRole::SurfaceSelected)),
+        sortRows[0].precedingColors.end());
+    EXPECT_NE(std::ranges::find(sortRows[0].precedingColors,
+                                color(ui_theme::ColorRole::SurfacePopupBorder)),
+              sortRows[0].precedingColors.end());
+    EXPECT_EQ(sortRows[0].textColor, filterRow.textColor);
+    EXPECT_FLOAT_EQ(sortRows[0].clipRect[3] - sortRows[0].clipRect[1],
+                    filterRow.clipRect[3] - filterRow.clipRect[1]);
 }
 
 TEST(EditorAssetBrowserSurfaceContract, ContentHeaderOmitsGroupCaption) {

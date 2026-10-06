@@ -1384,37 +1384,6 @@ auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
     return Result<TextInputResult>::Ok(interaction);
 }
 
-auto SelectOption(const Context& context, const SelectOptionDesc& desc)
-    -> Result<SelectOptionResult> {
-    DUCT_TRY(ValidateId(desc.id, "DGUI select option"));
-    if (desc.label.empty()) {
-        return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
-                                               "DGUI select option requires a display label",
-                                               duct::ErrorSubsystem::Editor);
-    }
-    if (static_cast<std::size_t>(desc.fontRole) >= ui_theme::kFontRoleCount) {
-        return Result<SelectOptionResult>::Err(ErrorCode::InvalidData,
-                                               "DGUI select option font role is out of range",
-                                               duct::ErrorSubsystem::Editor);
-    }
-    DUCT_TRY(ValidateContext(context, true));
-    DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
-    auto font = ResolveControlFont(context, desc.fontRole, "DGUI select option");
-    if (font.IsErr()) {
-        return Result<SelectOptionResult>::Err(std::move(font).TakeError());
-    }
-    const auto resolvedFont = font.Unwrap();
-    ScopedControlFont scopedFont(resolvedFont.nativeFont, resolvedFont.binding.sizePx);
-    const std::string nativeLabel = NativeLabel(desc.label, "dgui.select_option");
-    const bool pressed = ImGui::Selectable(nativeLabel.c_str(), desc.selected);
-    const InteractionResult interaction = detail::CaptureNativeInteraction(pressed);
-    DUCT_TRY(activeIdScope.End());
-    return Result<SelectOptionResult>::Ok(SelectOptionResult{
-        .interaction = interaction,
-        .selected = desc.selected,
-    });
-}
-
 auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPressResult> {
     DUCT_TRY(ValidateContext(context, true));
     ImGuiKey nativeKey = ImGuiKey_None;

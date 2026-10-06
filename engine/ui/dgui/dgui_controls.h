@@ -91,18 +91,6 @@ struct DynamicTextInputDesc {
 
 using TextInputResult = InteractionResult;
 
-struct SelectOptionDesc {
-    Id id{};
-    std::string_view label{};
-    bool selected = false;
-    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
-};
-
-struct SelectOptionResult {
-    InteractionResult interaction{};
-    bool selected = false;
-};
-
 enum class Key : std::uint8_t {
     Escape,
     A,
@@ -392,8 +380,6 @@ class MenuScope final {
     -> Result<TextInputResult>;
 [[nodiscard]] auto TextInput(const Context& context, const DynamicTextInputDesc& desc)
     -> Result<TextInputResult>;
-[[nodiscard]] auto SelectOption(const Context& context, const SelectOptionDesc& desc)
-    -> Result<SelectOptionResult>;
 [[nodiscard]] auto KeyPressed(const Context& context, Key key, bool repeat = true)
     -> Result<KeyPressResult>;
 [[nodiscard]] auto QueryInputState(const Context& context) -> Result<InputState>;

@@ -31,7 +31,6 @@ struct DrawContext {
     DrawResult result;
     ui_runtime::LayoutScale scale;
     std::optional<ContextMenuSession> menuRequest{};
-    bool filterMenuRequested = false;
     bool filterMenuOpen = false;
     bool renameFieldDrawn = false;
     std::vector<SourceTreeRow> sourceTreeRows{};
@@ -131,6 +130,5 @@ void RequestContextMenu(DrawContext& context, ContextMenuKind kind, RenamePresen
 [[nodiscard]] auto IsUnfiltered(const Model& model) noexcept -> bool;
 [[nodiscard]] auto DrawContent(DrawContext& context, const Rect& content,
                                std::span<const std::size_t> assets) -> Result<void>;
-[[nodiscard]] auto DrawFilterMenu(DrawContext& parent, const Rect& toolbar) -> Result<void>;
 
 } // namespace duct::editor::asset_browser

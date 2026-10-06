@@ -31,6 +31,40 @@ struct SelectResult {
     bool popupVisible = false;
 };
 
+struct SelectTriggerDesc {
+    dgui::Rect rect{};
+    std::string_view label{};
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
+    dgui::InteractionResult interaction{};
+    bool open = false;
+    bool disabled = false;
+};
+
+struct SelectPopupDesc {
+    dgui::Id id{};
+    dgui::Rect anchor{};
+    std::span<const SelectOptionDesc> options{};
+    dgui::Id selectedOption{};
+    ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
+    bool openRequested = false;
+    bool closeRequested = false;
+    bool interactionEnabled = true;
+};
+
+struct SelectPopupResult {
+    std::optional<dgui::Id> committedOption{};
+    bool visible = false;
+};
+
+/// Draws the shared candidate popup below its anchor. Option identities and labels are borrowed
+/// for the frame; the caller owns the selected value and consumes a committed identity once.
+[[nodiscard]] auto SelectPopup(const dgui::Context& context, dgui::Canvas& canvas,
+                               const SelectPopupDesc& desc) -> Result<SelectPopupResult>;
+
+/// Draws ordinary Select trigger chrome from the supplied state, without hit-testing or popup.
+[[nodiscard]] auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
+                                     const SelectTriggerDesc& desc) -> Result<void>;
+
 /// Draws the catalog-approved ordinary dropdown selection control.
 ///
 /// The widget borrows option identities and labels for the current frame. It owns only popup

@@ -1505,7 +1505,7 @@ TEST(DguiDrawContracts, ModalPopupReportsEscapeAndEnterInteractions) {
     EndTestWindow();
 }
 
-TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
+TEST(DguiDrawContracts, ControlsInputValidatePublicDesc) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
     duct::tests::ui_draw::Context support;
@@ -1551,36 +1551,11 @@ TEST(DguiDrawContracts, ControlsInputAndSelectValidatePublicDesc) {
                     .sizePx = 11.0F,
                 },
         });
-    auto missingId = duct::dgui::SelectOption(frame.Context(), duct::dgui::SelectOptionDesc{
-                                                                   .label = "Option",
-                                                               });
-    auto missingLabel =
-        duct::dgui::SelectOption(frame.Context(), duct::dgui::SelectOptionDesc{
-                                                      .id = duct::dgui::Id{.value = "test.option"},
-                                                  });
-    auto invalidFont = duct::dgui::SelectOption(
-        frame.Context(), duct::dgui::SelectOptionDesc{
-                             .id = duct::dgui::Id{.value = "test.option.invalid_font"},
-                             .label = "Option",
-                             .fontRole = static_cast<duct::ui_theme::FontRole>(255),
-                         });
-    auto selectedOption = duct::dgui::SelectOption(
-        frame.Context(), duct::dgui::SelectOptionDesc{
-                             .id = duct::dgui::Id{.value = "test.option.selected"},
-                             .label = "Selected option",
-                             .selected = true,
-                         });
-
     EXPECT_TRUE(missingBuffer.IsErr());
     EXPECT_TRUE(missingDynamicValue.IsErr());
     EXPECT_TRUE(invalidInputRole.IsErr());
     EXPECT_TRUE(invalidInputBinding.IsErr());
     EXPECT_TRUE(staleDynamicBinding.IsErr());
-    EXPECT_TRUE(missingId.IsErr());
-    EXPECT_TRUE(missingLabel.IsErr());
-    EXPECT_TRUE(invalidFont.IsErr());
-    ASSERT_TRUE(selectedOption.IsOk()) << selectedOption.GetError().Message();
-    EXPECT_TRUE(selectedOption.Unwrap().selected);
 
     auto ended = frame.End();
     EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();

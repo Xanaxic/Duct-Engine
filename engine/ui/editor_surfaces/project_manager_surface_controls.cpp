@@ -293,7 +293,7 @@ auto DrawSelect(const CanvasContext& context, const char* stableId,
          .rect = {.min = min, .max = max},
          .options = options,
          .selectedOption = options[static_cast<std::size_t>(selectedIndex)].id,
-         .fontRole = ui_theme::FontRole::Ui});
+         .fontRole = ui_theme::FontRole::Body});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }

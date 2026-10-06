@@ -1,11 +1,15 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cfloat>
+#include <cmath>
 #include <cstddef>
 #include <utility>
 
@@ -221,4 +225,56 @@ TEST(DuctSelect, DisabledTriggerNeverOpensOrCommits) {
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
     EXPECT_FALSE(released.Unwrap().popupVisible);
     EXPECT_FALSE(released.Unwrap().committedOption.has_value());
+}
+
+TEST(DuctSelect, PopupUsesThemeSelectionBorderTextAndScaledRowsWithoutNativeHeaderColors) {
+    for (const float scale : {1.0F, 1.25F}) {
+        duct::dgui::test::ImGuiContextGuard guard(640.0F, 480.0F);
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture
+                        .Initialize({.themeUserScale = scale,
+                                     .drawScale = {.userScale = scale, .fontRasterScale = scale}})
+                        .IsOk());
+        duct::dgui::Runtime runtime;
+        auto desc = MakeDesc();
+        desc.rect = {{20.0F * scale, 30.0F * scale}, {50.0F * scale, 62.0F * scale}};
+        desc.fontRole = duct::ui_theme::FontRole::Body;
+        ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+        duct::dgui::test::QueueMousePosition(35.0F * scale, 46.0F * scale);
+        duct::dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+        duct::dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+        ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+        const auto* popup = FindOpenPopup();
+        ASSERT_NE(popup, nullptr);
+        const auto& theme = *fixture.theme.Current();
+        const auto color = [&](duct::ui_theme::ColorRole role) {
+            return duct::dgui::PackColor(theme.colors[static_cast<std::size_t>(role)]);
+        };
+        const float fontSize = theme.fonts[static_cast<std::size_t>(desc.fontRole)].sizePx;
+        const auto colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+        for (const auto role : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive}) {
+            EXPECT_EQ(std::ranges::find(colors, ImGui::GetColorU32(role)), colors.end());
+        }
+        const auto records =
+            duct::dgui::test::RecordWindowLabelDrawCommands("Debug", fontSize, popup->Name);
+        ASSERT_EQ(records.size(), 1U);
+        const auto& record = records[0];
+        EXPECT_NE(std::ranges::find(record.precedingColors,
+                                    color(duct::ui_theme::ColorRole::SurfaceSelected)),
+                  record.precedingColors.end());
+        EXPECT_NE(std::ranges::find(record.precedingColors,
+                                    color(duct::ui_theme::ColorRole::SurfacePopupBorder)),
+                  record.precedingColors.end());
+        EXPECT_EQ(record.textColor, color(duct::ui_theme::ColorRole::TextPrimary));
+        EXPECT_FLOAT_EQ(record.clipRect[3] - record.clipRect[1], 24.0F * scale);
+        auto* nativeFont = ImGui::GetIO().Fonts->Fonts[0];
+        const float labelWidth =
+            nativeFont->CalcTextSizeA(nativeFont->LegacySize, FLT_MAX, 0.0F, "Release").x *
+            fontSize / nativeFont->LegacySize;
+        EXPECT_FLOAT_EQ(popup->Size.x,
+                        std::ceil(std::max(desc.rect.Width(), labelWidth + 24.0F * scale)));
+        EXPECT_FLOAT_EQ(popup->Size.y, 56.0F * scale);
+    }
 }

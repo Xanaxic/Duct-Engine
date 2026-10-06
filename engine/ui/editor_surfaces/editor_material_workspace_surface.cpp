@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
+#include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_tool_rail.h"
 
 #include <algorithm>
@@ -263,19 +264,6 @@ constexpr std::array kTools{
                               context.desc.style.text, 7.0F);
 }
 
-[[nodiscard]] auto DrawDropDownField(DrawContext& context, const Rect& rect, std::string_view value)
-    -> Result<void> {
-    auto field = DrawField(context, rect, value);
-    if (field.IsErr()) {
-        return field;
-    }
-    return Icon(context, ui_theme::EditorIconRole::EditorChevronDown,
-                {rect.x + rect.width - Scaled(context, 18.0F),
-                 rect.y + (rect.height - Scaled(context, 12.0F)) * 0.5F, Scaled(context, 12.0F),
-                 Scaled(context, 12.0F)},
-                context.desc.style.textSecondary);
-}
-
 [[nodiscard]] auto DrawDeckRowLabel(DrawContext& context, float x, float y, std::string_view label)
     -> Result<void> {
     return TextVerticalCenter(context, context.desc.fonts.body,
@@ -432,10 +420,13 @@ constexpr std::array kTools{
     if (domainLabel.IsErr()) {
         return domainLabel;
     }
-    auto domain = DrawDropDownField(context,
-                                    {deck.x + Scaled(context, 88.0F), y + Scaled(context, 2.0F),
-                                     deck.width - Scaled(context, 98.0F), Scaled(context, 22.0F)},
-                                    context.desc.model.domain);
+    auto domain = editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(Rect{deck.x + Scaled(context, 88.0F), y + Scaled(context, 2.0F),
+                                 deck.width - Scaled(context, 98.0F), Scaled(context, 22.0F)}),
+         .label = context.desc.model.domain,
+         .fontRole = ui_theme::FontRole::Body,
+         .disabled = true});
     if (domain.IsErr()) {
         return domain;
     }
@@ -444,10 +435,13 @@ constexpr std::array kTools{
     if (blendLabel.IsErr()) {
         return blendLabel;
     }
-    auto blend = DrawDropDownField(context,
-                                   {deck.x + Scaled(context, 88.0F), y + Scaled(context, 2.0F),
-                                    deck.width - Scaled(context, 98.0F), Scaled(context, 22.0F)},
-                                   context.desc.model.blendMode);
+    auto blend = editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(Rect{deck.x + Scaled(context, 88.0F), y + Scaled(context, 2.0F),
+                                 deck.width - Scaled(context, 98.0F), Scaled(context, 22.0F)}),
+         .label = context.desc.model.blendMode,
+         .fontRole = ui_theme::FontRole::Body,
+         .disabled = true});
     if (blend.IsErr()) {
         return blend;
     }
@@ -815,11 +809,13 @@ constexpr std::array kTools{
     if (typeLabel.IsErr()) {
         return typeLabel;
     }
-    auto type =
-        DrawDropDownField(context,
-                          {inspector.x + Scaled(context, 84.0F), y + Scaled(context, 2.0F),
-                           inspector.width - Scaled(context, 94.0F), Scaled(context, 23.0F)},
-                          node->type);
+    auto type = editor_widgets::DrawSelectTrigger(
+        context.dguiContext, context.canvas,
+        {.rect = ToDguiRect(Rect{inspector.x + Scaled(context, 84.0F), y + Scaled(context, 2.0F),
+                                 inspector.width - Scaled(context, 94.0F), Scaled(context, 23.0F)}),
+         .label = node->type,
+         .fontRole = ui_theme::FontRole::Body,
+         .disabled = true});
     if (type.IsErr()) {
         return type;
     }

@@ -5,6 +5,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -14,6 +15,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace duct::ui_runtime::detail {
 
@@ -106,6 +109,103 @@ class ImGuiWindowScope {
     ImGuiWindowScope(const ImGuiWindowScope&) = delete;
     auto operator=(const ImGuiWindowScope&) -> ImGuiWindowScope& = delete;
 };
+
+struct LabelDrawCommandRecord {
+    std::uint32_t textColor = 0;
+    std::uint32_t followingIconColor = 0;
+    std::vector<std::uint32_t> precedingColors;
+    std::array<float, 4> clipRect{};
+};
+
+// Identify clipped text commands by glyph UVs at the requested font size, not screen pixels.
+// The adjacent command records retain the trigger chrome and following icon colors.
+inline auto RecordWindowLabelDrawCommands(std::string_view label, float fontSize,
+                                          const char* windowName = nullptr)
+    -> std::vector<LabelDrawCommandRecord> {
+    std::vector<LabelDrawCommandRecord> records;
+    const auto* window =
+        windowName == nullptr ? ImGui::GetCurrentWindow() : ImGui::FindWindowByName(windowName);
+    if (window == nullptr)
+        return records;
+    const auto& list = *window->DrawList;
+    // Canvas text uses the guard's logical font. A static atlas uses its preloaded size while
+    // locked during drawing; asking for another size after Render would bake different UVs.
+    const auto key = ui_theme::FontHandleKey({.slot = 1, .generation = 1});
+    const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    ImFont* logicalFont = nullptr;
+    for (auto* candidate : fonts) {
+        if (key == candidate->GetDebugName()) {
+            logicalFont = candidate;
+            break;
+        }
+    }
+    if (logicalFont == nullptr)
+        return records;
+    auto* font = logicalFont->GetFontBaked(
+        ImGui::GetIO().Fonts->RendererHasTextures ? fontSize : logicalFont->LegacySize);
+    unsigned int glyphCount = 0;
+    for (const auto character : label) {
+        if (font->FindGlyph(static_cast<ImWchar>(character))->Visible)
+            ++glyphCount;
+    }
+    for (int commandIndex = 1; commandIndex < list.CmdBuffer.Size; ++commandIndex) {
+        const auto& command = list.CmdBuffer[commandIndex];
+        if (command.ElemCount != glyphCount * 6U)
+            continue;
+        bool matches = true;
+        unsigned int glyphIndex = 0;
+        for (const auto character : label) {
+            const auto* glyph = font->FindGlyph(static_cast<ImWchar>(character));
+            if (!glyph->Visible)
+                continue;
+            const auto index = command.IdxOffset + glyphIndex * 6U;
+            const auto& first = list.VtxBuffer[command.VtxOffset + list.IdxBuffer[index]];
+            const auto& third = list.VtxBuffer[command.VtxOffset + list.IdxBuffer[index + 2U]];
+            if (first.uv.x != glyph->U0 || first.uv.y != glyph->V0 || third.uv.x != glyph->U1 ||
+                third.uv.y != glyph->V1) {
+                matches = false;
+                break;
+            }
+            ++glyphIndex;
+        }
+        if (!matches)
+            continue;
+        const auto& before = list.CmdBuffer[commandIndex - 1];
+        LabelDrawCommandRecord record{
+            .textColor = list.VtxBuffer[command.VtxOffset + list.IdxBuffer[command.IdxOffset]].col,
+            .clipRect = {command.ClipRect.x, command.ClipRect.y, command.ClipRect.z,
+                         command.ClipRect.w},
+        };
+        if (commandIndex + 1 < list.CmdBuffer.Size) {
+            const auto& after = list.CmdBuffer[commandIndex + 1];
+            if (after.ElemCount == 6U && after.GetTexID() != command.GetTexID()) {
+                record.followingIconColor =
+                    list.VtxBuffer[after.VtxOffset + list.IdxBuffer[after.IdxOffset]].col;
+            }
+        }
+        for (unsigned int index = before.IdxOffset; index < before.IdxOffset + before.ElemCount;
+             ++index) {
+            record.precedingColors.push_back(
+                list.VtxBuffer[before.VtxOffset + list.IdxBuffer[index]].col);
+        }
+        records.push_back(std::move(record));
+    }
+    return records;
+}
+
+inline auto WindowDrawListColors(const char* windowName) -> std::vector<std::uint32_t> {
+    std::vector<std::uint32_t> colors;
+    const auto* window = ImGui::FindWindowByName(windowName);
+    if (window == nullptr)
+        return colors;
+    for (const auto& vertex : window->DrawList->VtxBuffer)
+        colors.push_back(vertex.col);
+    return colors;
+}
+
+inline auto HasOpenPopup() -> bool {
+    return !GImGui->OpenPopupStack.empty();
+}
 
 struct DrawListPositionSnapshot {
     float x = 0.0F;

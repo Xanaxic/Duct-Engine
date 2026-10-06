@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -284,73 +283,6 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
     ApplyActivatedAssetCommand(context, commands, menu.activatedId);
     DUCT_TRY(ClearClosedContextMenu(context, popupId, ContextMenuKind::Asset, openRequested));
     return Result<void>::Ok();
-}
-
-[[nodiscard]] auto DrawFilterMenu(DrawContext& parent, const Rect& toolbar) -> Result<void> {
-    if (parent.filterMenuRequested)
-        DUCT_TRY(dgui::OpenPopup(parent.dguiContext, kFilterMenuPopupId));
-    DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(parent.dguiContext, kFilterMenuPopupId));
-    if (!open) {
-        return Result<void>::Ok();
-    }
-    DUCT_TRY_ASSIGN(auto controls, ComputeToolbarLayout(ToDguiRect(toolbar), parent.scale));
-    constexpr std::array<std::string_view, 5> kLabels{"All assets", "Static Mesh", "Scene",
-                                                      "Material", "Texture"};
-    const float itemHeight = Scaled(parent, 23.0F);
-    const Rect filterControl = ToRect(controls.filter);
-    const Rect menu{filterControl.x, toolbar.y + toolbar.height + Scaled(parent, 2.0F),
-                    Scaled(parent, 120.0F),
-                    Scaled(parent, 6.0F) + itemHeight * static_cast<float>(kLabels.size())};
-    DUCT_TRY(dgui::SetNextWindowPosition(parent.dguiContext, {menu.x, menu.y}));
-    DUCT_TRY(dgui::SetNextWindowSize(parent.dguiContext, {menu.width, menu.height}));
-    DUCT_TRY_ASSIGN(
-        auto style,
-        dgui::StyleScope::Begin(parent.dguiContext, {.preset = dgui::StylePreset::Popup,
-                                                     .padding = {0, 0},
-                                                     .firstColor = parent.desc.style.popup,
-                                                     .secondColor = parent.desc.style.borderStrong,
-                                                     .popupRounding = Scaled(parent, 2.0F)}));
-    DUCT_TRY_ASSIGN(auto popup,
-                    dgui::PopupScope::Begin(parent.dguiContext, {.stableId = kFilterMenuPopupId,
-                                                                 .noResize = true,
-                                                                 .noMove = true,
-                                                                 .noScrollbar = true,
-                                                                 .noScrollWithMouse = true,
-                                                                 .autoResize = false}));
-    if (!popup.IsVisible())
-        return Result<void>::Ok();
-    DUCT_TRY_ASSIGN(auto canvas, parent.canvas.CreateForActiveWindow());
-    DrawContext context{canvas, parent.dguiContext, parent.desc, {}, parent.scale};
-    DUCT_TRY(Fill(context, menu, context.desc.style.popup, Scaled(context, 2.0F)));
-    DUCT_TRY(Stroke(context, menu, context.desc.style.borderStrong, Scaled(context, 2.0F),
-                    context.scale.Value()));
-    for (std::size_t index = 0; index < kLabels.size(); ++index) {
-        const Rect item{menu.x + Scaled(context, 3.0F),
-                        menu.y + Scaled(context, 3.0F) + static_cast<float>(index) * itemHeight,
-                        menu.width - Scaled(context, 6.0F), itemHeight};
-        const std::string id = "editor.asset_browser.filter_menu." + std::to_string(index);
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, id, item));
-        const bool selected = static_cast<std::size_t>(context.desc.model.filter) == index;
-        if (selected || interaction.hovered) {
-            DUCT_TRY(
-                Fill(context, item,
-                     selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover,
-                     context.scale.Value()));
-        }
-        DUCT_TRY(TextVerticalCenter(
-            context, context.desc.fonts.body, item, kLabels[index],
-            selected ? context.desc.style.text : context.desc.style.textSecondary, 7.0F));
-        if (interaction.pressed) {
-            context.result.intents.emplace_back(
-                SetFilterIntent{.filter = static_cast<Filter>(index)});
-            DUCT_TRY(dgui::CloseCurrentPopup(context.dguiContext));
-        }
-    }
-    parent.result.intents.insert(parent.result.intents.end(),
-                                 std::make_move_iterator(context.result.intents.begin()),
-                                 std::make_move_iterator(context.result.intents.end()));
-    DUCT_TRY(popup.End());
-    return style.End();
 }
 
 } // namespace duct::editor::asset_browser

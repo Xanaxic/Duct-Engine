@@ -331,7 +331,37 @@ namespace {
                     DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
                                    ui_theme::EditorIconRole::EditorAssetFilter, filterActive,
                                    kUtilityAction));
-    context.filterMenuRequested = filter;
+    struct FilterChoice {
+        editor_widgets::SelectOptionDesc option;
+        Filter filter;
+    };
+    constexpr std::array kFilterChoices{
+        FilterChoice{{{.value = "all-assets"}, "All assets"}, Filter::All},
+        FilterChoice{{{.value = "static-mesh"}, "Static Mesh"}, Filter::StaticMesh},
+        FilterChoice{{{.value = "scene"}, "Scene"}, Filter::Scene},
+        FilterChoice{{{.value = "material"}, "Material"}, Filter::Material},
+        FilterChoice{{{.value = "texture"}, "Texture"}, Filter::Texture},
+    };
+    std::array<editor_widgets::SelectOptionDesc, kFilterChoices.size()> filterOptions{};
+    std::ranges::transform(kFilterChoices, filterOptions.begin(),
+                           [](const auto& choice) { return choice.option; });
+    const auto selectedFilter =
+        std::ranges::find(kFilterChoices, context.desc.model.filter, &FilterChoice::filter);
+    DUCT_TRY_ASSIGN(auto filterPopup, editor_widgets::SelectPopup(
+                                          context.dguiContext, context.canvas,
+                                          {.id = {.value = kFilterMenuPopupId},
+                                           .anchor = controls.filter,
+                                           .options = filterOptions,
+                                           .selectedOption = selectedFilter->option.id,
+                                           .fontRole = ui_theme::FontRole::Body,
+                                           .openRequested = filter,
+                                           .interactionEnabled = context.desc.interactionEnabled}));
+    if (filterPopup.committedOption.has_value()) {
+        const auto choice =
+            std::ranges::find(kFilterChoices, filterPopup.committedOption->value,
+                              [](const auto& candidate) { return candidate.option.id.value; });
+        context.result.intents.emplace_back(SetFilterIntent{.filter = choice->filter});
+    }
     constexpr std::array<editor_widgets::SelectOptionDesc, 2> kSortOptions{{
         {{.value = "name"}, "Sort: Name"},
         {{.value = "asset-type"}, "Sort: Type"},
