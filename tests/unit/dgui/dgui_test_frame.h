@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_frame.h"
 
 #include <imgui.h>
@@ -205,6 +206,26 @@ inline auto WindowDrawListColors(const char* windowName) -> std::vector<std::uin
 
 inline auto HasOpenPopup() -> bool {
     return !GImGui->OpenPopupStack.empty();
+}
+
+inline auto OpenPopupWindowName() -> std::optional<std::string> {
+    if (GImGui->OpenPopupStack.empty() || GImGui->OpenPopupStack.back().Window == nullptr)
+        return std::nullopt;
+    return GImGui->OpenPopupStack.back().Window->Name;
+}
+
+inline auto FindWindowIconRect(const char* windowName, UvRect uv) -> std::optional<Rect> {
+    const auto* window = ImGui::FindWindowByName(windowName);
+    if (window == nullptr)
+        return std::nullopt;
+    const auto& vertices = window->DrawList->VtxBuffer;
+    for (int index = 0; index + 3 < vertices.Size; ++index) {
+        const auto& first = vertices[index];
+        const auto& last = vertices[index + 2];
+        if (first.uv.x == uv.u0 && first.uv.y == uv.v0 && last.uv.x == uv.u1 && last.uv.y == uv.v1)
+            return Rect{{first.pos.x, first.pos.y}, {last.pos.x, last.pos.y}};
+    }
+    return std::nullopt;
 }
 
 struct DrawListPositionSnapshot {

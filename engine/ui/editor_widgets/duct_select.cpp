@@ -234,10 +234,15 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     const float rowPad = 8.0F * scale;
     const float rowHeight = 24.0F * scale;
     const float rounding = 2.0F * scale;
+    const float iconSize = 18.0F * scale;
+    const float iconGap = 8.0F * scale;
     float labelWidth = 0.0F;
     for (const auto& option : desc.options) {
+        if (option.iconRole)
+            DUCT_TRY(detail::ValidateIconRole(context, *option.iconRole, "Select option"));
         DUCT_TRY_ASSIGN(auto measured, hostCanvas.MeasureText(font, option.label));
-        labelWidth = std::max(labelWidth, measured.x);
+        labelWidth =
+            std::max(labelWidth, measured.x + (option.iconRole ? iconSize + iconGap : 0.0F));
     }
     const float width =
         std::ceil(std::max(desc.anchor.Width(), labelWidth + 2.0F * (rowPad + shellPad)));
@@ -295,8 +300,16 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                     DUCT_TRY(canvas.AddRectFilled({row.min.x, row.min.y + scale},
                                                   {row.max.x, row.max.y - scale}, fill, rounding));
                 }
+                float textX = row.min.x + rowPad;
+                if (option.iconRole) {
+                    const float iconY = row.min.y + (rowHeight - iconSize) * 0.5F;
+                    DUCT_TRY(canvas.AddIcon(*option.iconRole, {textX, iconY},
+                                            {textX + iconSize, iconY + iconSize},
+                                            disabled ? disabledText : text));
+                    textX += iconSize + iconGap;
+                }
                 DUCT_TRY(canvas.AddTextClipped(
-                    font, {row.min.x + rowPad, row.min.y + (rowHeight - font.sizePx) * 0.5F},
+                    font, {textX, row.min.y + (rowHeight - font.sizePx) * 0.5F},
                     disabled ? disabledText : text, option.label, row.min, row.max));
                 if (interaction.pressed && !disabled) {
                     result.committedOption = option.id;

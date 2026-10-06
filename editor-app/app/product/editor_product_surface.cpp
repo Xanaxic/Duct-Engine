@@ -1223,6 +1223,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     if (impl_->state.activePage == WorkspacePage::Scene) {
         const auto contextToolbarRect = ToDguiRect(layout.contextToolbar);
         if (dgui::IsFiniteNonEmptyRect(contextToolbarRect)) {
+            DUCT_TRY_ASSIGN(auto tooltipCanvas,
+                            dgui::Canvas::Create(*desc.dguiFrame, dgui::CanvasLayer::Foreground));
             DUCT_TRY_ASSIGN(
                 auto context,
                 DrawSceneContextToolbar(canvas, desc.dguiFrame->Context(),
@@ -1231,6 +1233,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                          .fonts = {.body = desc.style->typography.body,
                                                    .annotation = desc.style->typography.annotation},
                                          .style = BuildContextToolbarStyle(palette),
+                                         .tooltipCanvas = &tooltipCanvas,
                                          .uiScale = layoutScale,
                                          .interactionEnabled = productInteractionEnabled}));
             next.contextIntents = std::move(context.intents);

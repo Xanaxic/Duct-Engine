@@ -19,7 +19,6 @@ enum class ToolbarKind : std::uint8_t {
     OutputLog,
     Global,
     Context,
-    ContextSegmentedGroup,
 };
 
 enum class ToolbarItemKind : std::uint8_t {
@@ -30,6 +29,7 @@ enum class ToolbarItemKind : std::uint8_t {
     ContextText,
     ContextLeadingIconText,
     ContextToggleIcon,
+    ContextIconDropdown,
 };
 
 enum class ToolbarItemIconTone : std::uint8_t {

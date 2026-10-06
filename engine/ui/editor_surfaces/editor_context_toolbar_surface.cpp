@@ -8,6 +8,7 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -156,6 +157,56 @@ constexpr std::array<Availability, 7> kAvailability{
         ErrorSubsystem::Editor);
 }
 
+struct PivotChoice {
+    PivotPoint point;
+    editor_widgets::SelectOptionDesc option;
+};
+
+constexpr std::array<PivotChoice, 3> kPivotChoices{{
+    {PivotPoint::Median,
+     {.id = {.value = "median"},
+      .label = "Median Point",
+      .iconRole = ui_theme::EditorIconRole::EditorPivotMedian}},
+    {PivotPoint::Active,
+     {.id = {.value = "active"},
+      .label = "Active Element",
+      .iconRole = ui_theme::EditorIconRole::EditorPivotActive}},
+    {PivotPoint::Individual,
+     {.id = {.value = "individual"},
+      .label = "Individual Origins",
+      .iconRole = ui_theme::EditorIconRole::EditorPivotIndividual}},
+}};
+
+[[nodiscard]] auto DrawContextTooltip(const dgui::Context& context,
+                                      const SceneContextToolbarDesc& desc, dgui::Rect anchor,
+                                      std::string_view title, std::string_view hint)
+    -> Result<void> {
+    if (desc.tooltipCanvas == nullptr)
+        return Result<void>::Ok();
+    auto& canvas = *desc.tooltipCanvas;
+    DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto secondary, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    const editor_widgets::TooltipStyle style{.bodyFont = desc.fonts.body,
+                                             .annotationFont = desc.fonts.annotation,
+                                             .surface = dgui::WithAlpha(surface, 248),
+                                             .border = dgui::WithAlpha(border, 210),
+                                             .title = text,
+                                             .hint = secondary};
+    const editor_widgets::TooltipMetrics metrics;
+    editor_widgets::TooltipDesc tooltip{.title = title, .hint = hint};
+    const auto origin = canvas.WindowPosition();
+    const auto size = canvas.WindowSize();
+    const dgui::Rect bounds{origin, {origin.x + size.x, origin.y + size.y}};
+    DUCT_TRY_ASSIGN(tooltip.rect, editor_widgets::PositionTooltip(canvas, tooltip, anchor, bounds,
+                                                                  style, metrics, desc.uiScale));
+    DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
+                                   {.min = bounds.min, .max = bounds.max, .intersect = false}));
+    DUCT_TRY(editor_widgets::Tooltip(canvas, tooltip, style, metrics, desc.uiScale));
+    return clip.End();
+}
+
 } // namespace
 
 auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
@@ -164,6 +215,10 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
     if (valid.IsErr() ||
         static_cast<std::uint8_t>(desc.model.selectedTool) >
             static_cast<std::uint8_t>(SceneTool::Create) ||
+        static_cast<std::uint8_t>(desc.model.coordinateSpace) >
+            static_cast<std::uint8_t>(CoordinateSpace::Local) ||
+        static_cast<std::uint8_t>(desc.model.pivotPoint) >
+            static_cast<std::uint8_t>(PivotPoint::Individual) ||
         desc.model.gridSizeIndex >= kSceneGridSizeOptions.size() ||
         desc.model.angleStepIndex >= kSceneAngleStepOptions.size()) {
         if (valid.IsErr()) {
@@ -228,86 +283,69 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
 
     if (availability.space) {
         DUCT_TRY(flushDivider());
-        auto group = editor_widgets::Toolbar(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.space.group"},
-             .rect = ToDguiRect({x, y + scaled(3.0F), scaled(91.0F), scaled(22.0F)}),
-             .kind = editor_widgets::ToolbarKind::ContextSegmentedGroup,
-             .scale = desc.uiScale});
-        if (group.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(group).TakeError());
-        }
-        auto world = editor_widgets::ToolbarItem(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.space.world"},
-             .rect = ToDguiRect({x + scaled(1.0F), y + scaled(4.0F), scaled(43.0F), scaled(20.0F)}),
-             .kind = editor_widgets::ToolbarItemKind::ContextText,
-             .label = "World",
-             .selected = model.coordinateSpace == CoordinateSpace::World,
-             .disabled = !desc.interactionEnabled || !model.coordinateSpaceEnabled,
-             .scale = desc.uiScale});
-        if (world.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(world).TakeError());
-        }
-        if (world.Unwrap().clicked) {
-            model.coordinateSpace = CoordinateSpace::World;
-            result.intents.emplace_back(SelectCoordinateSpaceIntent{CoordinateSpace::World});
-        }
-        auto local = editor_widgets::ToolbarItem(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.space.local"},
-             .rect =
-                 ToDguiRect({x + scaled(45.0F), y + scaled(4.0F), scaled(45.0F), scaled(20.0F)}),
-             .kind = editor_widgets::ToolbarItemKind::ContextText,
-             .label = "Local",
-             .selected = model.coordinateSpace == CoordinateSpace::Local,
-             .disabled = !desc.interactionEnabled || !model.coordinateSpaceEnabled,
-             .scale = desc.uiScale});
-        if (local.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(local).TakeError());
-        }
-        if (local.Unwrap().clicked) {
-            model.coordinateSpace = CoordinateSpace::Local;
-            result.intents.emplace_back(SelectCoordinateSpaceIntent{CoordinateSpace::Local});
-        }
-        x += scaled(97.0F);
+        const bool local = model.coordinateSpace == CoordinateSpace::Local;
+        const auto rect = ToDguiRect({x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)});
+        DUCT_TRY_ASSIGN(auto item,
+                        editor_widgets::ToolbarItem(
+                            dguiContext, canvas,
+                            {.id = {.value = "editor.context.scene.space"},
+                             .rect = rect,
+                             .kind = editor_widgets::ToolbarItemKind::ContextToggleIcon,
+                             .iconRole = local ? ui_theme::EditorIconRole::EditorLocal
+                                               : ui_theme::EditorIconRole::EditorWorld,
+                             .selected = local,
+                             .disabled = !desc.interactionEnabled || !model.coordinateSpaceEnabled,
+                             .scale = desc.uiScale}));
+        if (item.clicked)
+            result.intents.emplace_back(SelectCoordinateSpaceIntent{
+                local ? CoordinateSpace::World : CoordinateSpace::Local});
+        if (item.interaction.hovered)
+            DUCT_TRY(
+                DrawContextTooltip(dguiContext, desc, rect, local ? "Local space" : "World space",
+                                   local ? "Gizmo uses object axes" : "Gizmo uses world axes"));
+        x += scaled(29.0F);
     }
 
     if (availability.pivot) {
         DUCT_TRY(flushDivider());
-        auto group = editor_widgets::Toolbar(
-            dguiContext, canvas,
-            {.id = {.value = "editor.context.scene.pivot.group"},
-             .rect = ToDguiRect({x, y + scaled(3.0F), scaled(173.0F), scaled(22.0F)}),
-             .kind = editor_widgets::ToolbarKind::ContextSegmentedGroup,
-             .scale = desc.uiScale});
-        if (group.IsErr()) {
-            return Result<ContextToolbarResult>::Err(std::move(group).TakeError());
+        const auto current =
+            std::ranges::find(kPivotChoices, model.pivotPoint, &PivotChoice::point);
+        std::array<editor_widgets::SelectOptionDesc, kPivotChoices.size()> options{};
+        std::ranges::transform(kPivotChoices, options.begin(), &PivotChoice::option);
+        const auto rect = ToDguiRect({x, y + scaled(2.0F), scaled(40.0F), scaled(25.0F)});
+        constexpr std::string_view kPopupId = "editor.context.scene.pivot.popup";
+        DUCT_TRY_ASSIGN(const bool wasOpen, dgui::IsPopupOpen(dguiContext, kPopupId));
+        const bool enabled = desc.interactionEnabled && model.pivotPointEnabled;
+        DUCT_TRY_ASSIGN(auto item,
+                        editor_widgets::ToolbarItem(
+                            dguiContext, canvas,
+                            {.id = {.value = "editor.context.scene.pivot"},
+                             .rect = rect,
+                             .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                             .iconRole = *current->option.iconRole,
+                             .selected = wasOpen,
+                             .disabled = !enabled,
+                             .scale = desc.uiScale}));
+        if (item.interaction.hovered && !wasOpen && !item.clicked)
+            DUCT_TRY(DrawContextTooltip(dguiContext, desc, rect, current->option.label,
+                                        "Choose the transform pivot"));
+        DUCT_TRY_ASSIGN(auto popup, editor_widgets::SelectPopup(
+                                        dguiContext, canvas,
+                                        {.id = {.value = kPopupId},
+                                         .anchor = rect,
+                                         .options = options,
+                                         .selectedOption = current->option.id,
+                                         .fontRole = ui_theme::FontRole::Body,
+                                         .openRequested = enabled && !wasOpen && item.clicked,
+                                         .closeRequested = !enabled || (wasOpen && item.clicked),
+                                         .interactionEnabled = enabled}));
+        if (popup.committedOption) {
+            const auto selected =
+                std::ranges::find(kPivotChoices, popup.committedOption->value,
+                                  [](const PivotChoice& choice) { return choice.option.id.value; });
+            result.intents.emplace_back(SelectPivotPointIntent{selected->point});
         }
-        constexpr std::array<std::string_view, 3> kLabels{"Median", "Active", "Individual"};
-        constexpr std::array<std::string_view, 3> kIds{"editor.context.scene.pivot.median",
-                                                       "editor.context.scene.pivot.active",
-                                                       "editor.context.scene.pivot.individual"};
-        constexpr std::array<float, 3> kWidths{53.0F, 49.0F, 67.0F};
-        float buttonX = x + scaled(1.0F);
-        for (std::size_t index = 0; index < kLabels.size(); ++index) {
-            const auto point = static_cast<PivotPoint>(index);
-            DUCT_TRY_ASSIGN(auto item,
-                            editor_widgets::ToolbarItem(
-                                dguiContext, canvas,
-                                {.id = {.value = kIds[index]},
-                                 .rect = ToDguiRect({buttonX, y + scaled(4.0F),
-                                                     scaled(kWidths[index]), scaled(20.0F)}),
-                                 .kind = editor_widgets::ToolbarItemKind::ContextText,
-                                 .label = kLabels[index],
-                                 .selected = model.pivotPoint == point,
-                                 .disabled = !desc.interactionEnabled || !model.pivotPointEnabled,
-                                 .scale = desc.uiScale}));
-            if (item.clicked)
-                result.intents.emplace_back(SelectPivotPointIntent{point});
-            buttonX += scaled(kWidths[index] + 1.0F);
-        }
-        x += scaled(181.0F);
+        x += scaled(42.0F);
     }
     if (availability.space || availability.pivot) {
         separate();

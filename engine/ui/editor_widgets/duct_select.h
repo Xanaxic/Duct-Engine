@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_id.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <optional>
@@ -14,6 +15,7 @@ namespace duct::editor_widgets {
 struct SelectOptionDesc {
     dgui::Id id{};
     std::string_view label{};
+    std::optional<ui_theme::EditorIconRole> iconRole;
 };
 
 struct SelectDesc {

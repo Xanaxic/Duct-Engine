@@ -37,11 +37,8 @@ constexpr std::uint8_t kContextMutedIconAlpha = 96;
 struct ResolvedToolbarChrome {
     dgui::Color fill = 0;
     dgui::Color divider = 0;
-    dgui::Color border = 0;
     float rounding = 0.0F;
-    float borderThickness = 0.0F;
     bool drawsBottomDivider = false;
-    bool drawsBorder = false;
 };
 
 struct ResolvedToolbarItemStyle {
@@ -64,7 +61,6 @@ struct ResolvedToolbarItemStyle {
     case ToolbarKind::OutputLog:
     case ToolbarKind::Global:
     case ToolbarKind::Context:
-    case ToolbarKind::ContextSegmentedGroup:
         return true;
     }
     return false;
@@ -79,6 +75,7 @@ struct ResolvedToolbarItemStyle {
     case ToolbarItemKind::ContextText:
     case ToolbarItemKind::ContextLeadingIconText:
     case ToolbarItemKind::ContextToggleIcon:
+    case ToolbarItemKind::ContextIconDropdown:
         return true;
     }
     return false;
@@ -107,6 +104,7 @@ struct ResolvedToolbarItemStyle {
     case ToolbarItemKind::GlobalHistoryCommand:
     case ToolbarItemKind::GlobalDebugSession:
     case ToolbarItemKind::ContextToggleIcon:
+    case ToolbarItemKind::ContextIconDropdown:
         return false;
     }
     return false;
@@ -203,16 +201,6 @@ struct ResolvedToolbarItemStyle {
     case ToolbarKind::Context: {
         DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceMetadata));
         return Result<ResolvedToolbarChrome>::Ok({.fill = fill});
-    }
-    case ToolbarKind::ContextSegmentedGroup: {
-        DUCT_TRY_ASSIGN(auto fill, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
-        DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
-        return Result<ResolvedToolbarChrome>::Ok(
-            {.fill = fill,
-             .border = dgui::WithAlpha(border, 96),
-             .rounding = kContextPressedRounding * desc.scale.Value(),
-             .borderThickness = desc.scale.Value(),
-             .drawsBorder = true});
     }
     }
     return Result<ResolvedToolbarChrome>::Err(
@@ -385,7 +373,11 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
             : (desc.disabled ? dgui::WithAlpha(style.textMuted, kContextDisabledToggleIconAlpha)
                              : restingColor);
     const float iconSize = Scale(desc, kContextToggleIconSize);
-    const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
+    const bool dropdown = desc.kind == ToolbarItemKind::ContextIconDropdown;
+    const float chevronSize = Scale(desc, 7.0F);
+    const float chevronGap = Scale(desc, 6.0F);
+    const float contentWidth = iconSize + (dropdown ? chevronGap + chevronSize : 0.0F);
+    const float iconX = desc.rect.min.x + (desc.rect.Width() - contentWidth) * 0.5F;
     const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
     const dgui::Vec2 iconMin{.x = iconX, .y = iconY};
     const dgui::Vec2 iconMax{.x = iconX + iconSize, .y = iconY + iconSize};
@@ -399,6 +391,12 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
                           : desc.iconDetail->tint;
         DUCT_TRY(canvas.AddIcon(desc.iconDetail->role, iconMin, iconMax, detailTint));
     }
+    if (dropdown) {
+        const float chevronX = iconX + iconSize + chevronGap;
+        const float chevronY = desc.rect.min.y + (desc.rect.Height() - chevronSize) * 0.5F;
+        DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, {chevronX, chevronY},
+                                {chevronX + chevronSize, chevronY + chevronSize}, iconColor));
+    }
     return Result<void>::Ok();
 }
 
@@ -409,10 +407,6 @@ auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas, const ToolbarDe
     DUCT_TRY(ValidateDesc(desc));
     DUCT_TRY_ASSIGN(auto chrome, ResolveChrome(context, desc));
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, chrome.fill, chrome.rounding));
-    if (chrome.drawsBorder) {
-        DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, chrome.border, chrome.rounding,
-                                chrome.borderThickness));
-    }
     if (chrome.drawsBottomDivider) {
         const float y = std::floor((desc.rect.max.y - desc.scale.Value()) / desc.scale.Value()) *
                         desc.scale.Value();
@@ -432,6 +426,9 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
     if (desc.iconDetail) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconDetail->role, "Toolbar icon detail"));
     }
+    if (desc.kind == ToolbarItemKind::ContextIconDropdown)
+        DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown,
+                                          "Toolbar dropdown"));
     DUCT_TRY_ASSIGN(
         auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
 
@@ -479,6 +476,7 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
         DUCT_TRY(DrawContextLeadingIconText(canvas, desc, hit, style));
         break;
     case ToolbarItemKind::ContextToggleIcon:
+    case ToolbarItemKind::ContextIconDropdown:
         DUCT_TRY(DrawContextToggleIcon(canvas, desc, hit, style));
         break;
     }

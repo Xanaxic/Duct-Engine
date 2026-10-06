@@ -102,6 +102,8 @@ struct SceneContextToolbarDesc {
     SceneContextToolbarModel model{};
     ContextToolbarFonts fonts{};
     ContextToolbarStyle style{};
+    // Borrowed foreground canvas from the same frame; the host owns tooltip layering.
+    dgui::Canvas* tooltipCanvas = nullptr;
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
 };

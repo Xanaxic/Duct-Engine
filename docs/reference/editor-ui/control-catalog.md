@@ -27,10 +27,10 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
   禁用时两层同步降至既有 toggle 图标 alpha；选中仍由现有背景和橙色底线表达。
 - 颜色在绘制时赋予；双色细节使用独立中性白 SVG 蒙版，不把主题色烘焙进源文件。
 - Local、Median Point、Active Element、Individual Origins 的中性图标已批准入库，分别登记为
-  `EditorLocal`、`EditorPivotMedian`、`EditorPivotActive`、`EditorPivotIndividual`。当前仅登记
-  SVG、role 与图集，作为后续接线资产；World 沿用 `EditorWorld`，不改变工具栏布局或交互。
+  `EditorLocal`、`EditorPivotMedian`、`EditorPivotActive`、`EditorPivotIndividual`。
+  Scene Context Bar 使用这些图标投影当前空间与轴心；World 沿用 `EditorWorld`。
 - Create 的 Box、Plane、Sphere、Cylinder 保留原图；本次不增加创建、吸附、XRay 或模板行为。
-  World 与尚无产品入口的模板图标只更新资产，不新增控件接线。
+  尚无产品入口的模板图标只更新资产，不新增控件接线。
 
 ## 下拉选择框
 
@@ -61,6 +61,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
 - 外壳使用 SurfacePopup 底色、SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
 - popup 宽度取 trigger（或锚点）宽度与最长标签宽度加两侧各 8 的行边距、两侧各 4 的外壳内边距中的较大值；
 - option row 高 24，文字左右边距 8，字体沿用调用方的 fontRole，文字使用 TextPrimary；
+- 带图标的候选项在文字左侧绘制 18 logical px 图标，图标与文字相隔 8；颜色沿用行的文字语义，宽度计算包含图标与间距；
 - 选中、hover、按下分别使用 SurfaceSelected、SurfaceRaisedHover、SurfaceActive；高亮位于外壳内边距以内，上下各缩 1，圆角 2；
 - 所有尺寸随 UI Scale 缩放；选项行使用 canvas 绘制与 HitTarget 命中，不继承 ImGui 默认 Header 色；
 - 宽度可以由所在布局决定，但不得因调用位置不同重新发明圆角、颜色、option row 或 popup shell。
@@ -100,10 +101,13 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 产品 backend 拒绝选择时，保留原值并走现有显式错误路径；不得伪装成功、吞掉错误或静默 fallback。
 - Scene Context Bar 与 Scene Context Deck 在产品 backend 尚未接通期间，选择候选项触发现有显式错误属于预期行为；打开、浏览和取消 popup 不应触发该错误。
 
-#### Scene Context Bar 接通状态（2026-09-30 裁定）
+#### Scene Context Bar（2026-10-07 图标裁定，替换空间与轴心的文字组画法）
 
-- World / Local、Grid Snap、Angle Snap、Grid Size、Angle Step 接通产品 owner 后改为可用，沿用现有 ToolbarItem / Select 画法，不改像素；
-- 轴心组由 `Pivot` / `Center` 两项替换为 `Median` / `Active` / `Individual` 三个 `ContextText` 项，语义同 Blender 的 Median Point / Active Element / Individual Origins；暂不加图标；Median 为选中根世界原点平均，Active 为 primary 原点，Individual 旋转/缩放绕各自原点，平移一致；
+- World / Local 使用一个 `27 x 25` logical px 的 `ContextToggleIcon`。图标显示当前状态：World 使用 `EditorWorld`，Local 使用 `EditorLocal`；点击提交另一种空间。Local 为选中态；tooltip 显示完整名称和 Gizmo 坐标轴说明；
+- 轴心使用一个 `40 x 25` logical px 的 `ContextIconDropdown`，只显示当前图标和向下 chevron；图标为 18，chevron 为 7，间距为 6 logical px。关闭时透明，打开时 selected，hover 与 pressed 沿用吸附按钮的画法；不显示常驻文字，不套描边容器；
+- 轴心 popup 复用 `SelectPopup` 外壳与选项行，每行显示当前已批准的图标和完整名称：Median Point / Active Element / Individual Origins。当前没有登记快捷键，本轮留空，不新增绑定；
+- 两个按钮相邻，步进宽度分别为 29 与 42 logical px，组后使用现有分隔线与吸附组分开；所有尺寸随 UI Scale 缩放。Grid Snap、Angle Snap、Grid Size、Angle Step 保留现有画法；
+- 轴心语义不变：Median 为选中根世界原点平均，Active 为 primary 原点，Individual 旋转/缩放绕各自原点，平移一致。控件只提交既有 typed intent，不直接改写 model；
 - Vertex Snap、Surface Snap、Lock Selection 在无 backend 期间保持 disabled。
 
 ## 标准 Checkbox
