@@ -1,6 +1,7 @@
 #include "editor_command_menus.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include <utility>
 
@@ -19,7 +20,7 @@ constexpr Description kFileItems[]{
     {"Save As…", "duct.command.file.save_as"},
     {"Save All", "duct.command.file.save_all", true},
     kSeparator,
-    {"Import Asset…", "duct.command.file.import_asset", true},
+    {.label = "Import Asset…", .slot = CommandMenuSlot::ImportAsset},
     {"Export Selection…", "duct.command.file.export_selection", true},
     kSeparator,
     {"Project Settings…", "duct.command.file.project_settings", true},
@@ -311,6 +312,20 @@ constexpr Description kContextMenus[]{
     {"Hierarchy Empty", {}, false, kHierarchyEmpty},
 };
 
+auto SetMenuShortcut(editor_widgets::CommandMenuItem& item, CommandMenuTree& tree,
+                     const editor_framework::BindingRegistry& bindings, std::string_view action)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto chord, bindings.FindChord(action),
+                    "finding menu binding " + std::string(action));
+    if (chord) {
+        DUCT_TRY_ASSIGN(auto shortcut, editor_framework::FormatChord(*chord),
+                        "formatting menu binding " + std::string(action));
+        tree.shortcuts.push_back(std::move(shortcut));
+        item.shortcut = tree.shortcuts.back();
+    }
+    return Result<void>::Ok();
+}
+
 auto AppendMenuEntries(std::span<const Description> source,
                        std::vector<editor_widgets::CommandMenuItem>& destination,
                        CommandMenuTree& tree, const editor_framework::CommandRegistry& commands,
@@ -328,7 +343,8 @@ auto AppendMenuEntries(std::span<const Description> source,
         if (entry.label.empty()) {
             item.kind = editor_widgets::CommandMenuItemKind::Separator;
         } else if (entry.slot != CommandMenuSlot::None) {
-            item.kind = entry.slot == CommandMenuSlot::ResetWorkspace
+            item.kind = entry.slot == CommandMenuSlot::ResetWorkspace ||
+                                entry.slot == CommandMenuSlot::ImportAsset
                             ? editor_widgets::CommandMenuItemKind::Command
                             : editor_widgets::CommandMenuItemKind::Group;
         } else if (entry.stableName.empty()) {
@@ -338,6 +354,11 @@ auto AppendMenuEntries(std::span<const Description> source,
         if (entry.slot != CommandMenuSlot::None) {
             // The product surface fills availability and children for its slots.
             item.disabled = true;
+            if (entry.slot == CommandMenuSlot::ImportAsset) {
+                item.disabledReason = "Open a Content folder in the Asset Browser";
+                DUCT_TRY(
+                    SetMenuShortcut(item, tree, bindings, editor_framework::kImportAssetAction));
+            }
         } else if (entry.reserved) {
             item.disabled = true;
             item.disabledReason = "Not available yet";
@@ -350,14 +371,7 @@ auto AppendMenuEntries(std::span<const Description> source,
             item.disabledReason = availability.reason;
             const auto& command = *commands.Get(id);
             if (!command.defaultActionName.empty()) {
-                DUCT_TRY_ASSIGN(auto chord, bindings.FindChord(command.defaultActionName),
-                                "finding menu binding " + std::string(entry.stableName));
-                if (chord.has_value()) {
-                    DUCT_TRY_ASSIGN(auto shortcut, editor_framework::FormatChord(*chord),
-                                    "formatting menu binding " + std::string(entry.stableName));
-                    tree.shortcuts.push_back(std::move(shortcut));
-                    item.shortcut = tree.shortcuts.back();
-                }
+                DUCT_TRY(SetMenuShortcut(item, tree, bindings, command.defaultActionName));
             }
         }
         if (!entry.children.empty()) {

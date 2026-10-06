@@ -46,6 +46,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
@@ -1152,6 +1153,14 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             mainMenuModel,
             BuildMainMenuModel(*impl_->paneRegistry, impl_->workspaceSession->AcceptedState()));
     }
+    if (next.assetBrowser && !HasModal() && productInteractionEnabled) {
+        const auto capabilities = OverlayAssetBrowserSessionCapabilities(
+            next.assetBrowser->Capabilities(), !desc.domain->ProjectAssets().IsScanning(),
+            desc.domain->ProjectAssets().CanImport(),
+            impl_->assetBrowserSession.NameEdit().has_value());
+        if (impl_->assetBrowserSession.CanImport(*next.assetBrowser, capabilities))
+            mainMenuModel.importAsset = {.executable = true};
+    }
     for (const auto& chip : chromeInteractions.menus) {
         DUCT_TRY_ASSIGN(auto mainMenu,
                         DrawMainMenu(desc.dguiFrame->Context(), canvas, mainMenuModel,
@@ -1495,6 +1504,12 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     }
     DUCT_TRY(root.End());
     impl_->pending.emplace(std::move(next));
+    for (const auto& intent : impl_->pending->mainMenuIntents) {
+        if (std::holds_alternative<ImportAssetIntent>(intent)) {
+            DUCT_TRY(QueuePaneAction(impl_->paneKeys.assetBrowser,
+                                     editor_framework::kImportAssetAction, *desc.domain));
+        }
+    }
     return Result<void>::Ok();
 }
 

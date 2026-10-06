@@ -9,10 +9,14 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/input.h"
 
+#include <string_view>
+
 namespace duct::editor_framework {
 
 class ActionRegistry;
 class BindingRegistry;
+
+inline constexpr std::string_view kImportAssetAction = "duct.action.file.import_asset";
 
 /// The mouse button that starts viewport navigation, matching the
 /// "duct.action.viewport.navigate" binding and the RMB-gated fly-camera chords. The viewport input

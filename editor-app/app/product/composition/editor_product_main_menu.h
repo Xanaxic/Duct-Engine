@@ -29,6 +29,8 @@ struct WorkspaceMenuModel {
 
 struct MainMenuModel {
     std::optional<WorkspaceMenuModel> workspace{};
+    editor_framework::CommandAvailability importAsset{
+        .executable = false, .reason = "Open a Content folder in the Asset Browser"};
 };
 
 struct ShowWorkspacePaneIntent {
@@ -44,9 +46,11 @@ struct ExecuteMenuCommandIntent {
 };
 
 struct ResetWorkspaceIntent {};
+struct ImportAssetIntent {};
 
-using MainMenuIntent = std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent,
-                                    ExecuteMenuCommandIntent, ResetWorkspaceIntent>;
+using MainMenuIntent =
+    std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ExecuteMenuCommandIntent,
+                 ResetWorkspaceIntent, ImportAssetIntent>;
 
 struct MainMenuDrawDesc {
     const CommandMenuDescription* menu = nullptr;
@@ -68,6 +72,13 @@ struct MainMenuResult {
 [[nodiscard]] auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
                                       const workspace::AcceptedState& acceptedState)
     -> Result<MainMenuModel>;
+
+[[nodiscard]] auto
+BuildMainMenuCommands(const CommandMenuDescription& menu, const MainMenuModel& model,
+                      const editor_framework::CommandRegistry& commands,
+                      const editor_framework::BindingRegistry& bindings,
+                      const editor_framework::CommandInvokeContext& invokeContext,
+                      bool interactionEnabled) -> Result<CommandMenuTree>;
 
 [[nodiscard]] auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas,
                                 const MainMenuModel& model, const MainMenuDrawDesc& desc)

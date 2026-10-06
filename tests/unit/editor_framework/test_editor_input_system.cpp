@@ -836,8 +836,7 @@ TEST(EditorInputSystem, TextEditingCaptureDoesNotResolveSelectAllTrigger) {
     EXPECT_FALSE(result.Unwrap().pressedAction.has_value());
 }
 
-TEST(EditorBuiltinActions,
-     SceneCreationChordCoexistsWithPanelFolderCreationAndImportStaysReserved) {
+TEST(EditorBuiltinActions, SceneCreationChordCoexistsWithPanelFolderCreationAndWorkspaceImport) {
     ActionRegistry actions;
     BindingRegistry bindings(actions);
     ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
@@ -852,7 +851,9 @@ TEST(EditorBuiltinActions,
     EXPECT_EQ(*panel, actions.Find("duct.action.folder.create").Unwrap());
     auto import = create;
     import.key = platform::KeyCode::I;
-    EXPECT_FALSE(bindings.Resolve(InputContext::Workspace, import).has_value());
+    const auto importAction = bindings.Resolve(InputContext::Workspace, import);
+    ASSERT_TRUE(importAction.has_value());
+    EXPECT_EQ(*importAction, actions.Find("duct.action.file.import_asset").Unwrap());
 }
 
 } // namespace

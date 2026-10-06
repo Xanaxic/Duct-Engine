@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行，Import 待接线裁决。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -197,7 +197,7 @@ Delete 点击后选择清空但对象仍在：已确认原生菜单点击穿透�
 
 ### I3 变换动作
 
-状态：T1–T4、T6、T7 及文档实现完成；701 个具名消费者测试通过，五次翻转均失败并逐字节恢复后通过。Import 待接线裁决。P / Alt+P 的视口和 Hierarchy 效果、三种轴心多选拖动手感留给用户人工验收；不提交，不开始 I4。
+状态：T1–T7 及文档实现完成；701 个具名消费者测试通过，五次翻转均失败并逐字节恢复后通过。T5：Import 由 ProductSurface 负责，经 QueuePaneAction 进入 Apply；本次自动验证覆盖 Session 的 Import intent、纯函数路由类别和菜单投影 / slot intent；Workbench 在 Hierarchy、Viewport、Asset Browser 三种焦点下的实际转发，以及对话框弹出与导入落点留给人工验收。不新增 pending 读取入口，不拆分路由与 Commit。P / Alt+P 的视口和 Hierarchy 效果、三种轴心多选拖动手感留给用户人工验收；不提交，不开始 I4。
 
 菜单现场复核发现 Mesh、Transform、Parent 和共享 Create 父项仍为 reserved，阻断已实现的子命令入口；已移除这四处标记。补真实 Create → Mesh → Box 点击、原点创建/选中/一次撤销及主菜单/右键菜单分组可达性测试，本次 product_projection 的 41 项通过。恢复 Mesh 的 reserved 后两条新增测试均失败，逐字节还原后复测通过。新 Editor 构建通过；Windows 桌面控制初始化失败，未声称新程序现场复验通过。
 
@@ -209,7 +209,7 @@ Delete 点击后选择清空但对象仍在：已确认原生菜单点击穿透�
 4. **R4 Reset Position / Rotation / Scale（Alt+W/E/R）**：local translation=0 / rotation=identity / scale=1，保留其余分量。跳过目标值已相同的对象，空工作不进入历史；多对象一个 CompositeCommand。至少选中一个 SceneEntity 时可用，活动交互期间不执行。
 5. **R5 Empty / Empty Child**：CreateEntityCommand；命名沿用 PlaceBox 的直接领域名称，创建后 Replace 选中稳定 ID。Child 的 parent 为 primary，无 primary 时不可用。Ctrl+Shift+N 为 Workspace，Panel 的 folder.create 保留同键；Alt+Shift+N 为 Child。
 6. **R6 Mesh Box**：coordinator 复用 PlaceBox({worldPosition={0,0,0}})，由现有 PlaceMesh 路径选中新对象。
-7. **R7 Import**：复用 AssetBrowserSession 请求；当前 session 和浏览文件夹由 ProductSurface::Impl 持有，router/coordinator 没有到该 owner 的边。Import Asset… 保持 reserved / ◐，不绑 Ctrl+Shift+I，不新增指针、回调或 poll 标志；Import 待接线裁决。
+7. **R7 Import**：Import 由 ProductSurface 负责，经 QueuePaneAction 进入 Apply；菜单 ImportAsset command slot 与 Workspace 的 duct.action.file.import_asset（Ctrl+Shift+I）共用 AssetBrowserSession::QueuePaneAction，不论焦点在哪都送到 Asset Browser。当前 Content 文件夹存在、importAssets 可用、没有 modal / NameEdit 时产生与工具栏相同的 RequestActionIntent{Import}；否则禁用或不追加。session 和当前目录仍归 ProductSurface::Impl，router/coordinator 不新增指针、回调或 poll 标志；Apply 的单操作互斥、Content 校验与 BeginImportDialog 保持现有路径。
 8. **R8 轴心**：surface 原位唯一枚举 PivotPoint{Median, Active, Individual}，SceneToolSettings 默认 Median。Median 取过滤根的世界原点平均；Active 取 primary 世界原点；Individual 平移一致，旋转/缩放各绕自己的原点。intent 为 SelectPivotPointIntent。
 9. **R9 多对象 gizmo**：gizmo 位于轴心，World 轴向 identity，Local 轴向 primary 朝向；只作用于过滤后的根。冻结 before-world 和 parent-world，每帧把总 delta 应用到 before-world 再分解为 local。一个 Transaction、一份覆盖全部对象的 preview mutation，Commit 一个 CompositeCommand（单对象 SetTransformCommand）。
 10. **R10 位置与接线**：动作归 SceneEditCoordinator；router handler 只查询 coordinator 可用性和调用动作；多对象规则归 editor_documents 工厂。Transform 类 deck 的 Reset 组接同一 Reset 动作，To Floor / Flip / Align / Turn / Fit 保持 disabled，Transform/Pivot 工具本身的既有 reserved 状态不扩张。

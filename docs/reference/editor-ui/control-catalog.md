@@ -26,6 +26,9 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
   面接触点使用 `#9CCDDD`；主体使用既有主题 tint。两层共用同一图标画布、尺寸与像素吸附，
   禁用时两层同步降至既有 toggle 图标 alpha；选中仍由现有背景和橙色底线表达。
 - 颜色在绘制时赋予；双色细节使用独立中性白 SVG 蒙版，不把主题色烘焙进源文件。
+- Local、Median Point、Active Element、Individual Origins 的中性图标已批准入库，分别登记为
+  `EditorLocal`、`EditorPivotMedian`、`EditorPivotActive`、`EditorPivotIndividual`。当前仅登记
+  SVG、role 与图集，作为后续接线资产；World 沿用 `EditorWorld`，不改变工具栏布局或交互。
 - Create 的 Box、Plane、Sphere、Cylinder 保留原图；本次不增加创建、吸附、XRay 或模板行为。
   World 与尚无产品入口的模板图标只更新资产，不新增控件接线。
 
@@ -524,6 +527,8 @@ Settings 齿轮图标作为临时入口：
 
 Asset Browser 的 F2、Ctrl+Shift+N、Enter、Backspace 和文件夹 Delete 由 Workbench 按已确认的
 Pane 焦点分发，表面不查询全局业务按键。菜单绑定打开时的真实文件夹 / 资产身份；目标消失即取消。
+Import Asset… 与 Ctrl+Shift+I 不依赖 Pane 焦点，统一经 ProductSurface::QueuePaneAction 送到
+AssetBrowserSession；当前目录须在 Content 内且 importAssets 可用，modal / NameEdit 阻断。
 Filter 共用普通下拉的 popup 绘制并使用原生 Popup 输入占用；菜单关闭键不继续触发下层动作。Delete Folder
 仍须点击明确的 Delete 按钮，默认场景删除保护继续有效，失败摘要显示在对话框、完整错误进入日志。
 Console 命令框的 Enter、Tab 与上下历史键使用该原生控件的按键结果，搜索框不触发 Console 命令。

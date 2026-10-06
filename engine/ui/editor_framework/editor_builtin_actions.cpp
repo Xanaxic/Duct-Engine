@@ -49,6 +49,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     } while (false)
 
     REG("duct.action.save", "Save", K::Trigger);
+    REG(kImportAssetAction, "Import Asset", K::Trigger);
     REG("duct.action.undo", "Undo", K::Trigger);
     REG("duct.action.redo", "Redo", K::Trigger);
     REG("duct.action.edit.select_all", "Select All", K::Trigger);
@@ -203,6 +204,14 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.hasHeldMouseButton = true;
         c.heldMouseButton = kViewportNavigationButton;
         BIND("duct.action.viewport.adjust_speed", CTX::Viewport, c);
+    }
+
+    {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = KC::I;
+        chord.modifiers = F::Ctrl | F::Shift;
+        BIND(kImportAssetAction, CTX::Workspace, chord);
     }
 
     // Toolbox / Tool Station tool switching lives on Workspace. Bare Q/W/E/R and

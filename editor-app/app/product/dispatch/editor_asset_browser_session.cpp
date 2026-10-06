@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include "tools/asset_database/asset_database.h"
 #include <algorithm>
@@ -863,6 +864,15 @@ void AssetBrowserSession::CommitPathForm(bool submitted, bool cancelled,
     }
 }
 
+auto AssetBrowserSession::CanImport(const AssetBrowserProjection& projection,
+                                    asset_browser::Capabilities capabilities) const -> bool {
+    const auto& model = projection.Model();
+    const auto current = std::ranges::find(model.folders, model.currentFolderId,
+                                           &asset_browser::FolderModel::stableId);
+    return !nameEdit_ && !pathForm_ && capabilities.importAssets &&
+           current != model.folders.end() && current->contentFolder;
+}
+
 void AssetBrowserSession::QueuePaneAction(std::string_view action,
                                           const AssetBrowserProjection& projection,
                                           asset_browser::Capabilities capabilities,
@@ -876,7 +886,11 @@ void AssetBrowserSession::QueuePaneAction(std::string_view action,
                                            &asset_browser::FolderModel::stableId);
     const bool editable = selected != model.folders.end() && selected->contentFolder &&
                           selected->parentIndex != asset_browser::kNoFolder;
-    if (action == "duct.action.edit.delete") {
+    if (action == editor_framework::kImportAssetAction) {
+        if (CanImport(projection, capabilities))
+            intents.emplace_back(
+                asset_browser::RequestActionIntent{.action = asset_browser::Action::Import});
+    } else if (action == "duct.action.edit.delete") {
         if (editable && capabilities.trashAssets)
             intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
     } else if (action == "duct.action.edit.rename") {

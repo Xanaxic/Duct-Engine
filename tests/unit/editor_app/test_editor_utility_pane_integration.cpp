@@ -154,6 +154,41 @@ TEST_F(AssetBrowserSessionTest, EscapeDiscardsDraftAndDoesNotWrite) {
     EXPECT_FALSE(std::filesystem::exists(project_.contentRoot / "Models"));
 }
 
+TEST_F(AssetBrowserSessionTest, PaneImportRequiresContentFolderAndImportCapability) {
+    for (const auto folder : {"content:/Meshes", "trash:/"}) {
+        ASSERT_TRUE(Apply({asset_browser::NavigateFolderIntent{folder}}).IsOk());
+        for (const bool enabled : {false, true}) {
+            auto capabilities = Capabilities();
+            // Isolate the folder guard from the projector's own Content capability gate.
+            capabilities.importAssets = enabled;
+            std::vector<asset_browser::Intent> intents;
+            session_.QueuePaneAction("duct.action.file.import_asset", *projection_, capabilities,
+                                     intents);
+            if (std::string_view(folder) == "content:/Meshes" && enabled) {
+                ASSERT_EQ(intents.size(), 1U);
+                const auto* request =
+                    std::get_if<asset_browser::RequestActionIntent>(&intents.front());
+                ASSERT_NE(request, nullptr);
+                EXPECT_EQ(request->action, asset_browser::Action::Import);
+            } else {
+                EXPECT_TRUE(intents.empty()) << folder << ", import enabled=" << enabled;
+            }
+        }
+    }
+}
+
+TEST_F(AssetBrowserSessionTest, PaneImportDoesNotInterruptNameEdit) {
+    ASSERT_TRUE(Apply({asset_browser::NavigateFolderIntent{"content:/Meshes"},
+                       asset_browser::BeginRenameIntent{.stableId = "content:/Meshes"}})
+                    .IsOk());
+    ASSERT_TRUE(session_.NameEdit());
+    auto capabilities = Capabilities();
+    capabilities.importAssets = true;
+    std::vector<asset_browser::Intent> intents;
+    session_.QueuePaneAction("duct.action.file.import_asset", *projection_, capabilities, intents);
+    EXPECT_TRUE(intents.empty());
+}
+
 TEST_F(AssetBrowserSessionTest, NewFolderRevealsParentAndRenamesAfterCatalogPublication) {
     ASSERT_TRUE(Apply({asset_browser::NewFolderIntent{"content:/Meshes"}}).IsOk());
     EXPECT_EQ(state_.currentFolderId, "content:/Meshes");

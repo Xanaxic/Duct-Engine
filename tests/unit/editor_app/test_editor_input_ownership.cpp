@@ -37,6 +37,17 @@ TEST(EditorInputOwnership, CaptureExcludesToolShortcutContext) {
     EXPECT_FALSE(Contains(contexts, InputContext::Panel));
 }
 
+TEST(EditorInputOwnership, ImportTargetsAssetBrowserWhileFolderActionsRetainPanelRouting) {
+    EXPECT_EQ(ResolveActionHandler("duct.action.file.import_asset"), ActionHandler::AssetBrowser);
+    for (const auto action : {"duct.action.folder.create", "duct.action.edit.rename",
+                              "duct.action.folder.open", "duct.action.folder.parent"})
+        EXPECT_EQ(ResolveActionHandler(action), ActionHandler::Panel) << action;
+    EXPECT_EQ(ResolveActionHandler("duct.action.interaction.cancel"), ActionHandler::Cancel);
+    for (const auto action : {"duct.action.save", "duct.action.create.empty",
+                              "duct.action.edit.delete", "duct.action.edit.select_all"})
+        EXPECT_EQ(ResolveActionHandler(action), ActionHandler::Command) << action;
+}
+
 TEST(EditorInputOwnership, AcceptedFocusSurvivesHoverLayoutChangesAndWindowLoss) {
     InputSession focus;
     const platform::WindowId window{1, 1};

@@ -66,6 +66,8 @@ class AssetBrowserSession {
     void QueuePaneAction(std::string_view action, const AssetBrowserProjection& projection,
                          asset_browser::Capabilities capabilities,
                          std::vector<asset_browser::Intent>& intents) const;
+    [[nodiscard]] auto CanImport(const AssetBrowserProjection& projection,
+                                 asset_browser::Capabilities capabilities) const -> bool;
 
     [[nodiscard]] auto NameEdit() const noexcept -> const std::optional<AssetBrowserNameEdit>& {
         return nameEdit_;

@@ -90,6 +90,62 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
     return Result<MainMenuModel>::Ok(std::move(model));
 }
 
+auto BuildMainMenuCommands(const CommandMenuDescription& menu, const MainMenuModel& model,
+                           const editor_framework::CommandRegistry& commands,
+                           const editor_framework::BindingRegistry& bindings,
+                           const editor_framework::CommandInvokeContext& invokeContext,
+                           bool interactionEnabled) -> Result<CommandMenuTree> {
+    const auto entries = menu.children;
+    const bool windowMenu = std::ranges::any_of(entries, [](const auto& entry) {
+        return entry.slot == CommandMenuSlot::Panels || entry.slot == CommandMenuSlot::Utilities ||
+               entry.slot == CommandMenuSlot::ResetWorkspace;
+    });
+    DUCT_TRY_ASSIGN(auto tree, BuildCommandMenu(entries, commands, bindings, invokeContext));
+    tree.childLevels.emplace_back();
+    auto& panelItems = tree.childLevels.back();
+    tree.childLevels.emplace_back();
+    auto& utilityItems = tree.childLevels.back();
+    if (windowMenu && model.workspace.has_value()) {
+        AppendPaneCommands(model.workspace->panels, interactionEnabled, panelItems);
+        AppendPaneCommands(model.workspace->utilities, interactionEnabled, utilityItems);
+    }
+    for (const auto& entry : entries) {
+        if (entry.slot == CommandMenuSlot::None) {
+            continue;
+        }
+        auto item = std::ranges::find(tree.items, CommandMenuSlotId(entry.slot),
+                                      &editor_widgets::CommandMenuItem::id);
+        if (entry.slot == CommandMenuSlot::ImportAsset) {
+            item->disabled = !interactionEnabled || !model.importAsset.executable;
+            item->disabledReason = interactionEnabled ? model.importAsset.reason
+                                                      : "Finish the current interaction first";
+            continue;
+        }
+        if (!model.workspace.has_value()) {
+            item->disabled = true;
+            item->disabledReason = "No workspace is open";
+            continue;
+        }
+        switch (entry.slot) {
+        case CommandMenuSlot::Panels:
+            item->children = panelItems;
+            break;
+        case CommandMenuSlot::Utilities:
+            item->children = utilityItems;
+            break;
+        case CommandMenuSlot::ResetWorkspace:
+        case CommandMenuSlot::ImportAsset:
+        case CommandMenuSlot::None:
+            break;
+        }
+        item->disabled =
+            !interactionEnabled ||
+            (item->kind == editor_widgets::CommandMenuItemKind::Group && item->children.empty());
+    }
+
+    return Result<CommandMenuTree>::Ok(std::move(tree));
+}
+
 auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const MainMenuModel& model,
                   const MainMenuDrawDesc& desc) -> Result<MainMenuResult> {
     MainMenuResult result;
@@ -108,43 +164,9 @@ auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const Main
     if (!open && !desc.openRequested) {
         return Result<MainMenuResult>::Ok(std::move(result));
     }
-    const auto entries = desc.menu->children;
-    const bool windowMenu = std::ranges::any_of(
-        entries, [](const auto& entry) { return entry.slot != CommandMenuSlot::None; });
     DUCT_TRY_ASSIGN(auto tree,
-                    BuildCommandMenu(entries, *desc.commands, *desc.bindings, desc.invokeContext));
-    std::vector<editor_widgets::CommandMenuItem> panelItems;
-    std::vector<editor_widgets::CommandMenuItem> utilityItems;
-    if (windowMenu && model.workspace.has_value()) {
-        AppendPaneCommands(model.workspace->panels, desc.interactionEnabled, panelItems);
-        AppendPaneCommands(model.workspace->utilities, desc.interactionEnabled, utilityItems);
-    }
-    for (const auto& entry : entries) {
-        if (entry.slot == CommandMenuSlot::None) {
-            continue;
-        }
-        auto item = std::ranges::find(tree.items, CommandMenuSlotId(entry.slot),
-                                      &editor_widgets::CommandMenuItem::id);
-        if (!model.workspace.has_value()) {
-            item->disabled = true;
-            item->disabledReason = "No workspace is open";
-            continue;
-        }
-        switch (entry.slot) {
-        case CommandMenuSlot::Panels:
-            item->children = panelItems;
-            break;
-        case CommandMenuSlot::Utilities:
-            item->children = utilityItems;
-            break;
-        case CommandMenuSlot::ResetWorkspace:
-        case CommandMenuSlot::None:
-            break;
-        }
-        item->disabled =
-            !desc.interactionEnabled ||
-            (item->kind == editor_widgets::CommandMenuItemKind::Group && item->children.empty());
-    }
+                    BuildMainMenuCommands(*desc.menu, model, *desc.commands, *desc.bindings,
+                                          desc.invokeContext, desc.interactionEnabled));
 
     const auto origin = std::isfinite(desc.popupOrigin.x) && std::isfinite(desc.popupOrigin.y)
                             ? desc.popupOrigin
@@ -159,7 +181,11 @@ auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const Main
     if (!menu.activatedId.has_value()) {
         return Result<MainMenuResult>::Ok(std::move(result));
     }
-    if (windowMenu && model.workspace.has_value()) {
+    if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ImportAsset)) {
+        result.intents.emplace_back(ImportAssetIntent{});
+        return Result<MainMenuResult>::Ok(std::move(result));
+    }
+    if (model.workspace.has_value()) {
         if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ResetWorkspace)) {
             result.intents.emplace_back(ResetWorkspaceIntent{});
             return Result<MainMenuResult>::Ok(std::move(result));

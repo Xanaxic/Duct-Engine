@@ -1,4 +1,5 @@
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include <algorithm>
 #include <utility>
@@ -6,6 +7,8 @@
 namespace duct::editor {
 
 auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
+    if (action == editor_framework::kImportAssetAction)
+        return ActionHandler::AssetBrowser;
     if (action == "duct.action.interaction.cancel")
         return ActionHandler::Cancel;
     if (action == "duct.action.folder.create" || action == "duct.action.edit.rename" ||

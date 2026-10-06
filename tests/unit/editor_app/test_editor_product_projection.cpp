@@ -3,6 +3,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
+#include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
@@ -926,6 +927,32 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         return Result<editor_widgets::CommandMenuResult>::Ok(result);
     }
 
+    auto DrawImportMenu(bool open, std::string_view observeTarget = {}) -> Result<MainMenuResult> {
+        dgui::test::ImGuiWindowScope host{"import menu product test", 1280, 720};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(dguiRuntime, fixture.ui));
+        if (!observeTarget.empty())
+            DUCT_TRY(frame.ObserveSemanticTarget(observeTarget));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        const auto file =
+            std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
+        const MainMenuModel model{.importAsset = {.executable = true}};
+        DUCT_TRY_ASSIGN(auto result, DrawMainMenu(frame.Context(), canvas, model,
+                                                  {.menu = &*file,
+                                                   .commands = &domain.Commands(),
+                                                   .bindings = &domain.Bindings(),
+                                                   .invokeContext = {.services = &services},
+                                                   .popupId = "test.product.import_menu",
+                                                   .popupOrigin = {80, 80},
+                                                   .uiScale = test::MakeLayoutScale(),
+                                                   .openRequested = open}));
+        if (!observeTarget.empty()) {
+            DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());
+            observedTarget = target.logicalRect;
+        }
+        DUCT_TRY(frame.End().Map([](auto) {}));
+        return Result<MainMenuResult>::Ok(std::move(result));
+    }
+
     static auto IsProductPopupOpen(const char* id) -> bool {
         auto* root = ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
         if (root == nullptr)
@@ -973,6 +1000,63 @@ TEST_F(EditorCommandMenusTest, SaveRowShowsCtrlS) {
     const auto* save = Find(tree.Unwrap(), "duct.command.file.save");
     ASSERT_NE(save, nullptr);
     EXPECT_EQ(save->shortcut, "Ctrl+S");
+}
+
+TEST_F(EditorCommandMenusTest, ImportSlotShowsWorkspaceChordAndUnavailableReasonWithoutProjection) {
+    const auto file = std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
+    ASSERT_NE(file, kMainCommandMenus.end());
+    auto tree = BuildMainMenuCommands(*file, {}, domain.Commands(), domain.Bindings(),
+                                      {.services = &services}, true);
+    ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
+    const auto* item = Find(tree.Unwrap(), CommandMenuSlotId(CommandMenuSlot::ImportAsset));
+    ASSERT_NE(item, nullptr);
+    EXPECT_EQ(item->kind, editor_widgets::CommandMenuItemKind::Command);
+    EXPECT_EQ(item->shortcut, "Ctrl+Shift+I");
+    EXPECT_TRUE(item->disabled);
+    EXPECT_EQ(item->disabledReason, "Open a Content folder in the Asset Browser");
+}
+
+TEST_F(EditorCommandMenusTest, ImportSlotProjectsAvailabilityAndWorkspaceChord) {
+    const auto file = std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
+    ASSERT_NE(file, kMainCommandMenus.end());
+    for (const bool canImport : {false, true}) {
+        const MainMenuModel model{
+            .importAsset = {.executable = canImport,
+                            .reason =
+                                canImport ? "" : "Open a Content folder in the Asset Browser"}};
+        for (const bool interactionEnabled : {false, true}) {
+            auto tree = BuildMainMenuCommands(*file, model, domain.Commands(), domain.Bindings(),
+                                              {.services = &services}, interactionEnabled);
+            ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
+            const auto* item = Find(tree.Unwrap(), CommandMenuSlotId(CommandMenuSlot::ImportAsset));
+            ASSERT_NE(item, nullptr);
+            EXPECT_EQ(item->disabled, !canImport || !interactionEnabled);
+            EXPECT_EQ(item->shortcut, "Ctrl+Shift+I");
+            if (item->disabled)
+                EXPECT_FALSE(item->disabledReason.empty());
+        }
+    }
+}
+
+TEST_F(EditorCommandMenusTest, ImportSlotClickProducesOneProductSlotIntent) {
+    ASSERT_TRUE(DrawImportMenu(true, "test.product.import_menu.item.file.import_asset").IsOk());
+    ASSERT_TRUE(observedTarget);
+    const auto rect = *observedTarget;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent((rect.min.x + rect.max.x) * 0.5F, (rect.min.y + rect.max.y) * 0.5F);
+    ASSERT_TRUE(DrawImportMenu(false).IsOk());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    auto pressed = DrawImportMenu(false);
+    ASSERT_TRUE(pressed.IsOk());
+    EXPECT_TRUE(pressed.Unwrap().intents.empty());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    auto clicked = DrawImportMenu(false);
+    ASSERT_TRUE(clicked.IsOk()) << clicked.GetError().Message();
+    ASSERT_EQ(clicked.Unwrap().intents.size(), 1U);
+    EXPECT_TRUE(std::holds_alternative<ImportAssetIntent>(clicked.Unwrap().intents.front()));
+    auto following = DrawImportMenu(false);
+    ASSERT_TRUE(following.IsOk());
+    EXPECT_TRUE(following.Unwrap().intents.empty());
 }
 
 TEST_F(EditorCommandMenusTest, UndoRowShowsCtrlZ) {

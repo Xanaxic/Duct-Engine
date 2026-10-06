@@ -4,13 +4,14 @@
 > 参考：Unreal（File/Edit/Window/Tools/Build/Select/Actor/Help）、Unity（File/Edit/Assets/GameObject/Component/Window/Help）、
 > Godot（Scene/Project/Debug/Editor/Help）、Blender（File/Edit/Add/Object/View）。
 > 与 [scene-tool-panels.md](scene-tool-panels.md) 共用命令：菜单、工具箱、快捷键、右键菜单引用同一个命令 id。
+> Import Asset… 由 ProductSurface 持有，菜单 slot 与快捷键共用 Asset Browser intent。
 > 可交互原型：[scene-tool-panels.html](scene-tool-panels.html) 的顶栏菜单与视口右键菜单（样式取自 v3 `shell.css` 的 `.menus` / `.menu`）。
 
 ## 1. 规则
 
 - **完整预留**：按成熟引擎的位置列出全部项目；没接的也放，用于标出以后要补的能力。
 - **三种状态**：
-  - `✓` 已注册命令，直接可用。
+  - `✓` 已接通命令或 surface-owned intent，直接可用。
   - `◐` 后端已有（command 类或 controller 方法），未注册成命令。
   - `○` 预留，后端不存在。
 - **预留项的外观**：禁用（文字 `TextDisabled`），悬停 tooltip 写 `Not available yet`；不隐藏、不弹错误。
@@ -38,7 +39,7 @@
 | Save As… | Ctrl+Shift+S | ✓ | `duct.command.file.save_as` |
 | Save All | Ctrl+Alt+S | ○ | |
 | — | | | |
-| Import Asset… | Ctrl+Shift+I | ◐ | `duct.command.file.import_asset` reserved；Import 待接线裁决，快捷键未绑定 |
+| Import Asset… | Ctrl+Shift+I | ✓ | `ImportAsset` 菜单 slot；`duct.action.file.import_asset` 经 ProductSurface / AssetBrowserSession 进入当前 Content 目录的导入 intent，与工具栏共用 Apply 路径 |
 | Export Selection… | | ○ | |
 | — | | | |
 | Project Settings… | | ○ | |
@@ -230,3 +231,5 @@ BindingRegistry 的 InputChord 经 FormatChord 格式化为快捷键文字。Com
 生成与显示/隐藏意图。Window 的 Panels、Utilities、Reset Workspace Layout 通过描述表的
 surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打开现有确认窗口，确认后才重置；
 不注册 DomainSession 命令。没有 Workspace owner 时，三个插槽均禁用并显示无工作区原因。
+
+File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrowserSession::QueuePaneAction。
