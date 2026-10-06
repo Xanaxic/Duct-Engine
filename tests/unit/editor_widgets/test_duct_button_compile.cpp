@@ -334,6 +334,70 @@ TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     EXPECT_EQ(result.GetError().Message().find("live ImGui context"), std::string_view::npos);
 }
 
+TEST(DuctButton, AssetToggleIconsStayCenteredAtNormalAndCompactWidthsAcrossScales) {
+    struct ToggleCase {
+        std::string_view id;
+        float width;
+        duct::ui_theme::EditorIconRole icon;
+        float centerYAt150;
+    };
+    constexpr std::array cases{
+        ToggleCase{"filter", 30.0F, duct::ui_theme::EditorIconRole::EditorAssetFilter, 78.5F},
+        ToggleCase{"grid", 28.0F, duct::ui_theme::EditorIconRole::EditorAssetTile, 78.0F},
+        ToggleCase{"list", 28.0F, duct::ui_theme::EditorIconRole::EditorAssetList, 78.0F},
+        ToggleCase{"compact-grid", 26.0F, duct::ui_theme::EditorIconRole::EditorAssetTile, 78.5F},
+        ToggleCase{"compact-list", 26.0F, duct::ui_theme::EditorIconRole::EditorAssetList, 78.5F},
+    };
+    for (const float scale : {1.0F, 1.25F, 1.5F}) {
+        duct::dgui::test::ImGuiContextGuard guard(400.0F, 240.0F);
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture
+                        .Initialize({.themeUserScale = scale,
+                                     .drawScale = {.userScale = scale, .fontRasterScale = scale}})
+                        .IsOk());
+        duct::dgui::Runtime runtime;
+        duct::dgui::test::ImGuiWindowScope window{"asset-toggle-centering", 400.0F, 240.0F};
+        auto started = BeginFrame(runtime, fixture);
+        ASSERT_TRUE(started.IsOk());
+        auto frame = std::move(started).Unwrap();
+        auto created = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(created.IsOk());
+        auto canvas = std::move(created).Unwrap();
+        auto layoutScale = frame.Context().LayoutScale();
+        ASSERT_TRUE(layoutScale.IsOk());
+        for (const auto& entry : cases) {
+            SCOPED_TRACE(entry.id);
+            SCOPED_TRACE(scale);
+            auto drawn = duct::editor_widgets::Button(
+                frame.Context(), canvas,
+                {.id = {.value = entry.id},
+                 .rect = {{40.0F * scale, 40.0F * scale},
+                          {(40.0F + entry.width) * scale, 64.0F * scale}},
+                 .kind = duct::editor_widgets::ButtonKind::AssetToolbar,
+                 .semantics = {.role = duct::editor_widgets::ActionRole::Utility},
+                 .presentation = duct::editor_widgets::ButtonPresentation::Icon,
+                 .assetTreatment = duct::editor_widgets::ButtonAssetTreatment::Toggle,
+                 .iconRole = entry.icon,
+                 .scale = layoutScale.Unwrap()});
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            const auto count =
+                duct::dgui::test::WindowDrawListVertexCount("asset-toggle-centering");
+            ASSERT_TRUE(count.has_value());
+            ASSERT_GE(*count, 4U);
+            const auto quad =
+                duct::dgui::test::WindowDrawListQuadAt("asset-toggle-centering", *count - 4U);
+            ASSERT_TRUE(quad.has_value());
+            // At 150%, odd icon extents have two half-pixel edges. DGUI rounds both upward.
+            const float expectedCenterY = scale == 1.5F ? entry.centerYAt150 : 52.0F * scale;
+            EXPECT_FLOAT_EQ((quad->topLeft.y + quad->bottomRight.y) * 0.5F, expectedCenterY);
+            // Horizontal centers may land between pixels after the canvas snaps both edges.
+            EXPECT_NEAR((quad->topLeft.x + quad->bottomRight.x) * 0.5F,
+                        (40.0F + entry.width * 0.5F) * scale, 0.5F);
+        }
+        ASSERT_TRUE(frame.End().IsOk());
+    }
+}
+
 namespace {
 TEST(DuctButton, AssetTextActionCentersItsLabelWithinTheHitRectangle) {
     duct::dgui::test::ImGuiContextGuard guard(400, 240);

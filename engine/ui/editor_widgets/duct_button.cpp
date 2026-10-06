@@ -553,9 +553,7 @@ struct ContentPlacement {
             const float iconX = toggleIcon
                                     ? desc.rect.min.x + Scale(desc, kAssetToggleInset)
                                     : desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
-            const float iconY = toggleIcon
-                                    ? desc.rect.min.y + Scale(desc, kAssetToggleInset)
-                                    : desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
+            const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
             placed.icon = {.min = {.x = iconX, .y = iconY},
                            .max = {.x = iconX + iconSize, .y = iconY + iconSize}};
         } else {
