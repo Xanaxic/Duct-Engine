@@ -46,6 +46,7 @@ struct SceneProductUnitsDesc {
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
     bool viewportFocused = false;
+    std::optional<dgui::Vec2> viewportContextMenuAt{};
 };
 
 struct SceneProductUnitsResult {
@@ -54,6 +55,7 @@ struct SceneProductUnitsResult {
     float nextToolRailScrollOffset = 0.0F;
     // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
     std::optional<SceneTool> contextDeckTool{std::nullopt};
+    std::optional<dgui::Vec2> viewportContextMenuAt{};
 };
 
 [[nodiscard]] auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)

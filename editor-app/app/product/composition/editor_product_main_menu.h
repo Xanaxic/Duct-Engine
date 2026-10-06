@@ -27,7 +27,7 @@ struct WorkspaceMenuModel {
     std::vector<MainMenuPaneItem> utilities;
 };
 
-struct MainMenuModel {
+struct ProductMenuModel {
     std::optional<WorkspaceMenuModel> workspace{};
     editor_framework::CommandAvailability importAsset{
         .executable = false, .reason = "Open a Content folder in the Asset Browser"};
@@ -48,16 +48,17 @@ struct ExecuteMenuCommandIntent {
 struct ResetWorkspaceIntent {};
 struct ImportAssetIntent {};
 
-using MainMenuIntent =
+using ProductMenuIntent =
     std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ExecuteMenuCommandIntent,
                  ResetWorkspaceIntent, ImportAssetIntent>;
 
-struct MainMenuDrawDesc {
+struct ProductCommandMenuDesc {
     const CommandMenuDescription* menu = nullptr;
     const editor_framework::CommandRegistry* commands = nullptr;
     const editor_framework::BindingRegistry* bindings = nullptr;
     editor_framework::CommandInvokeContext invokeContext;
     std::string_view popupId;
+    std::string_view title{};
     dgui::Rect triggerRect{};
     dgui::Vec2 popupOrigin{};
     ui_runtime::LayoutScale uiScale;
@@ -65,23 +66,24 @@ struct MainMenuDrawDesc {
     bool interactionEnabled = true;
 };
 
-struct MainMenuResult {
-    std::vector<MainMenuIntent> intents;
+struct ProductCommandMenuResult {
+    std::vector<ProductMenuIntent> intents;
 };
 
-[[nodiscard]] auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
-                                      const workspace::AcceptedState& acceptedState)
-    -> Result<MainMenuModel>;
+[[nodiscard]] auto BuildProductMenuModel(const FrozenPaneRegistry& paneRegistry,
+                                         const workspace::AcceptedState& acceptedState)
+    -> Result<ProductMenuModel>;
 
 [[nodiscard]] auto
-BuildMainMenuCommands(const CommandMenuDescription& menu, const MainMenuModel& model,
-                      const editor_framework::CommandRegistry& commands,
-                      const editor_framework::BindingRegistry& bindings,
-                      const editor_framework::CommandInvokeContext& invokeContext,
-                      bool interactionEnabled) -> Result<CommandMenuTree>;
+BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductMenuModel& model,
+                         const editor_framework::CommandRegistry& commands,
+                         const editor_framework::BindingRegistry& bindings,
+                         const editor_framework::CommandInvokeContext& invokeContext,
+                         bool interactionEnabled) -> Result<CommandMenuTree>;
 
-[[nodiscard]] auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas,
-                                const MainMenuModel& model, const MainMenuDrawDesc& desc)
-    -> Result<MainMenuResult>;
+[[nodiscard]] auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
+                                          const ProductMenuModel& model,
+                                          const ProductCommandMenuDesc& desc)
+    -> Result<ProductCommandMenuResult>;
 
 } // namespace duct::editor

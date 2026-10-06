@@ -87,6 +87,8 @@ class DomainSession final {
                                            GizmoOwnerFacts ownerFacts) -> Result<void>;
     [[nodiscard]] auto ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
+    [[nodiscard]] auto ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
+        -> Result<void>;
 
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;
@@ -125,6 +127,8 @@ class DomainSession final {
     [[nodiscard]] auto SceneWorld() const noexcept -> const scene::World*;
 
   private:
+    [[nodiscard]] auto BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
+        -> Result<ViewportPickRequest>;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

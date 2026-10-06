@@ -147,6 +147,8 @@ constexpr Description kAlignGroup{"Align", {}, true, kAlignItems};
 constexpr Description kParentGroup{"Parent", {}, false, kParentItems};
 constexpr Description kPivotGroup{"Pivot", {}, true, kPivotItems};
 constexpr Description kCreateGroup{"Create", {}, false, kCreateItems};
+constexpr Description kCreateChildItems[]{{"Empty", "duct.command.create.empty_child"}};
+constexpr Description kCreateChildGroup{"Create", {}, false, kCreateChildItems};
 constexpr Description kHide{"Hide", "duct.command.object.hide", true};
 constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all", true};
 constexpr Description kIsolate{"Isolate", "duct.command.object.isolate", true};
@@ -301,15 +303,20 @@ constexpr Description kViewportSelected[]{
     kSeparator,  kDelete,
 };
 constexpr Description kHierarchyRow[]{
-    kCreateGroup, kSeparator, kCut,  kCopy, kPaste,         kDuplicate, kRename, kSeparator,
-    kParentGroup, kSeparator, kHide, kLock, kFrameSelected, kSeparator, kDelete,
+    kCreateChildGroup, kSeparator, kCut,  kCopy, kPaste,         kDuplicate, kRename, kSeparator,
+    kParentGroup,      kSeparator, kHide, kLock, kFrameSelected, kSeparator, kDelete,
 };
 constexpr Description kHierarchyEmpty[]{kCreateGroup, kPaste, kSelectAll};
-constexpr Description kContextMenus[]{
-    {"Viewport Empty", {}, false, kViewportEmpty},
-    {"Viewport Selected", {}, false, kViewportSelected},
-    {"Hierarchy Row", {}, false, kHierarchyRow},
-    {"Hierarchy Empty", {}, false, kHierarchyEmpty},
+constexpr Description kViewportEmptyDescription{"Viewport Empty", {}, false, kViewportEmpty};
+constexpr Description kViewportSelectedDescription{
+    "Viewport Selected", {}, false, kViewportSelected};
+constexpr Description kHierarchyRowDescription{"Hierarchy Row", {}, false, kHierarchyRow};
+constexpr Description kHierarchyEmptyDescription{"Hierarchy Empty", {}, false, kHierarchyEmpty};
+constexpr const Description* kContextMenus[]{
+    &kViewportEmptyDescription,
+    &kViewportSelectedDescription,
+    &kHierarchyRowDescription,
+    &kHierarchyEmptyDescription,
 };
 
 auto SetMenuShortcut(editor_widgets::CommandMenuItem& item, CommandMenuTree& tree,
@@ -389,7 +396,11 @@ auto AppendMenuEntries(std::span<const Description> source,
 } // namespace
 
 const std::span<const Description> kMainCommandMenus = kMainMenuDescriptions;
-const std::span<const Description> kContextCommandMenus = kContextMenus;
+const std::span<const Description* const> kContextCommandMenus = kContextMenus;
+const Description& kViewportEmptyMenu = kViewportEmptyDescription;
+const Description& kViewportSelectedMenu = kViewportSelectedDescription;
+const Description& kHierarchyRowMenu = kHierarchyRowDescription;
+const Description& kHierarchyEmptyMenu = kHierarchyEmptyDescription;
 
 auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,
                       const editor_framework::CommandRegistry& commands,

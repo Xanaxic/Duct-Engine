@@ -31,6 +31,7 @@ struct CommandMenuDesc {
     std::string_view popupId{};
     dgui::Vec2 origin{};
     std::span<const CommandMenuItem> items{};
+    std::string_view title{};
     bool openRequested = false;
     bool interactionEnabled = true;
 };

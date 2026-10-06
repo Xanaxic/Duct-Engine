@@ -296,6 +296,15 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
              .chromeClaimed = viewport.chromePointerClaimed,
              .scenePreviewAvailable = viewport.scenePreviewAvailable,
              .gizmoClaim = viewport.overlayClaim}));
+        if (desc.viewportContextMenuAt) {
+            auto contextInput = desc.input;
+            contextInput.pointerPosition = *desc.viewportContextMenuAt;
+            DUCT_TRY(desc.domain->ApplyViewportContextSelection(
+                {.imageRect = viewport.geometry.imageRect,
+                 .dpiScale = viewport.geometry.dpiScale,
+                 .input = contextInput}));
+            result.viewportContextMenuAt = desc.viewportContextMenuAt;
+        }
     }
     return Result<SceneProductUnitsResult>::Ok(std::move(result));
 }

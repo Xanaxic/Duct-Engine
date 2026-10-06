@@ -100,6 +100,15 @@ struct SelectRowIntent {
     bool shift = false;
 };
 
+struct OpenRowContextMenuIntent {
+    UiKey key{};
+    dgui::Vec2 position{};
+};
+
+struct OpenEmptyContextMenuIntent {
+    dgui::Vec2 position{};
+};
+
 struct SetRowExpandedIntent {
     UiKey key{};
     bool expanded = false;
@@ -120,7 +129,8 @@ struct SetScrollIntent {
 };
 
 using Intent = std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
-                            SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent>;
+                            SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent,
+                            OpenRowContextMenuIntent, OpenEmptyContextMenuIntent>;
 
 struct DrawResult {
     std::vector<Intent> intents;

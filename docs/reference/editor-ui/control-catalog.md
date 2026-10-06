@@ -144,7 +144,7 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-Owner 是 `editor_widgets::CommandMenu`。当前正式消费者是 Editor 主 Chrome 的 11 个顶栏菜单、视口右键、Hierarchy 行 / 空白右键、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。顶栏与视口 / Hierarchy 右键的条目以 [main-menu.md](main-menu.md) 为准。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
+Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次绘制的对象名或 `N objects`，为空时省略标题行；标题不建立命中。当前正式消费者是 Editor 主 Chrome 的 11 个顶栏菜单、视口右键、Hierarchy 行 / 空白右键、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。顶栏与视口 / Hierarchy 右键的条目以 [main-menu.md](main-menu.md) 为准。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 

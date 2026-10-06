@@ -152,7 +152,7 @@ struct PendingProductFrame {
     std::optional<InspectorProjection> inspector{};
     std::optional<AssetBrowserProjection> assetBrowser{};
     const OutputLogProjection* outputLog = nullptr;
-    std::vector<MainMenuIntent> mainMenuIntents{};
+    std::vector<ProductMenuIntent> menuIntents{};
     WorkspacePage mainMenuPage = WorkspacePage::Scene;
     std::vector<GlobalToolbarIntent> globalIntents{};
     std::vector<ContextToolbarIntent> contextIntents{};
@@ -1038,6 +1038,91 @@ auto ProductSurface::Create(const ProductSurfaceCreateDesc& desc) -> Result<Prod
     return Result<ProductSurface>::Ok(ProductSurface{std::move(impl)});
 }
 
+namespace {
+
+auto DrawSceneContextMenus(const ProductSurfaceDrawDesc& desc, dgui::Canvas& canvas,
+                           const ProductMenuModel& menuModel, ProductUiState& state,
+                           PendingProductFrame& next, ui_runtime::LayoutScale layoutScale,
+                           bool productInteractionEnabled) -> Result<void> {
+    std::optional<dgui::Vec2> hierarchyMenuAt;
+    bool hierarchyRowMenu = false;
+    std::vector<hierarchy::Intent> remainingHierarchyIntents;
+    for (const auto& intent : next.paneIntents.hierarchy) {
+        const auto* row = std::get_if<hierarchy::OpenRowContextMenuIntent>(&intent);
+        const auto* empty = std::get_if<hierarchy::OpenEmptyContextMenuIntent>(&intent);
+        if (!row && !empty) {
+            remainingHierarchyIntents.push_back(intent);
+            continue;
+        }
+        if (!productInteractionEnabled || desc.domain->SceneEdit().HasActiveInteraction() ||
+            !next.hierarchy || state.sceneVisualReview)
+            continue;
+        DUCT_TRY(DispatchHierarchyIntents(state.hierarchy, *next.hierarchy, std::span{&intent, 1},
+                                          desc.domain->SceneEdit()));
+        hierarchyMenuAt = row ? row->position : empty->position;
+        hierarchyRowMenu = row != nullptr;
+    }
+    next.paneIntents.hierarchy = std::move(remainingHierarchyIntents);
+    const auto& selection = desc.domain->EditContext().selection;
+    struct ContextMenu {
+        std::string_view popupId;
+        const CommandMenuDescription& description;
+        std::optional<dgui::Vec2> origin;
+    };
+    constexpr std::string_view kViewportPopupId = "editor.product.viewport.context_menu";
+    constexpr std::string_view kHierarchyPopupId = "editor.product.hierarchy.context_menu";
+    // Row and empty menus use distinct popup IDs, so their identity survives later frames.
+    constexpr std::string_view kHierarchyEmptyPopupId =
+        "editor.product.hierarchy.empty_context_menu";
+    const ContextMenu contextMenus[]{
+        {kViewportPopupId, selection.HasSelection() ? kViewportSelectedMenu : kViewportEmptyMenu,
+         next.sceneUnits->viewportContextMenuAt},
+        {kHierarchyPopupId, kHierarchyRowMenu, hierarchyRowMenu ? hierarchyMenuAt : std::nullopt},
+        {kHierarchyEmptyPopupId, kHierarchyEmptyMenu,
+         !hierarchyRowMenu ? hierarchyMenuAt : std::nullopt},
+    };
+    for (const auto& menu : contextMenus) {
+        std::string contextTitle;
+        if (&menu.description == &kViewportSelectedMenu ||
+            &menu.description == &kHierarchyRowMenu) {
+            DUCT_TRY_ASSIGN(const bool open,
+                            dgui::IsPopupOpen(desc.dguiFrame->Context(), menu.popupId));
+            if (open || menu.origin) {
+                if (selection.selected.size() > 1)
+                    contextTitle = std::to_string(selection.selected.size()) + " objects";
+                else if (const auto primary = desc.domain->SceneEdit().PrimarySceneEntity();
+                         primary && next.hierarchy) {
+                    for (const auto& row : next.hierarchy->Model().rows) {
+                        DUCT_TRY_ASSIGN(auto address, next.hierarchy->Resolve(row.key));
+                        if (address.kind == HierarchyAddressKind::Entity &&
+                            address.entity == *primary) {
+                            contextTitle = row.label;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        DUCT_TRY_ASSIGN(auto drawn,
+                        DrawProductCommandMenu(desc.dguiFrame->Context(), canvas, menuModel,
+                                               {.menu = &menu.description,
+                                                .commands = &desc.domain->Commands(),
+                                                .bindings = &desc.domain->Bindings(),
+                                                .invokeContext = {.services = desc.services},
+                                                .popupId = menu.popupId,
+                                                .title = contextTitle,
+                                                .popupOrigin = menu.origin.value_or(dgui::Vec2{}),
+                                                .uiScale = layoutScale,
+                                                .openRequested = menu.origin.has_value(),
+                                                .interactionEnabled = productInteractionEnabled}));
+        for (auto& intent : drawn.intents)
+            next.menuIntents.push_back(std::move(intent));
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
 auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
@@ -1147,11 +1232,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                       chromeInteractions, palette, desc.style->typography,
                                       documentLabel, projectLabel, maximized, layoutScale,
                                       productInteractionEnabled));
-    MainMenuModel mainMenuModel;
+    ProductMenuModel menuModel;
     if (impl_->state.activePage == WorkspacePage::Scene) {
-        DUCT_TRY_ASSIGN(
-            mainMenuModel,
-            BuildMainMenuModel(*impl_->paneRegistry, impl_->workspaceSession->AcceptedState()));
+        DUCT_TRY_ASSIGN(menuModel, BuildProductMenuModel(*impl_->paneRegistry,
+                                                         impl_->workspaceSession->AcceptedState()));
     }
     if (next.assetBrowser && !HasModal() && productInteractionEnabled) {
         const auto capabilities = OverlayAssetBrowserSessionCapabilities(
@@ -1159,23 +1243,23 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             desc.domain->ProjectAssets().CanImport(),
             impl_->assetBrowserSession.NameEdit().has_value());
         if (impl_->assetBrowserSession.CanImport(*next.assetBrowser, capabilities))
-            mainMenuModel.importAsset = {.executable = true};
+            menuModel.importAsset = {.executable = true};
     }
     for (const auto& chip : chromeInteractions.menus) {
         DUCT_TRY_ASSIGN(auto mainMenu,
-                        DrawMainMenu(desc.dguiFrame->Context(), canvas, mainMenuModel,
-                                     {.menu = chip.menu,
-                                      .commands = &desc.domain->Commands(),
-                                      .bindings = &desc.domain->Bindings(),
-                                      .invokeContext = {.services = desc.services},
-                                      .popupId = chip.popupId,
-                                      .triggerRect = chip.rect,
-                                      .popupOrigin = {chip.rect.min.x, chip.rect.max.y},
-                                      .uiScale = layoutScale,
-                                      .openRequested = chip.openRequested,
-                                      .interactionEnabled = productInteractionEnabled}));
+                        DrawProductCommandMenu(desc.dguiFrame->Context(), canvas, menuModel,
+                                               {.menu = chip.menu,
+                                                .commands = &desc.domain->Commands(),
+                                                .bindings = &desc.domain->Bindings(),
+                                                .invokeContext = {.services = desc.services},
+                                                .popupId = chip.popupId,
+                                                .triggerRect = chip.rect,
+                                                .popupOrigin = {chip.rect.min.x, chip.rect.max.y},
+                                                .uiScale = layoutScale,
+                                                .openRequested = chip.openRequested,
+                                                .interactionEnabled = productInteractionEnabled}));
         for (auto& intent : mainMenu.intents) {
-            next.mainMenuIntents.push_back(std::move(intent));
+            next.menuIntents.push_back(std::move(intent));
         }
     }
     next.mainMenuPage = impl_->state.activePage;
@@ -1451,7 +1535,18 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                      .interactionEnabled = productInteractionEnabled,
                      .viewportFocused =
                          desc.inputSession &&
-                         desc.inputSession->Owns(ViewportFocus{}, desc.engine->window->Id())}));
+                         desc.inputSession->Owns(ViewportFocus{}, desc.engine->window->Id()),
+                     .viewportContextMenuAt =
+                         desc.viewportContextMenu && productInteractionEnabled &&
+                                 !desc.domain->SceneEdit().HasActiveInteraction() &&
+                                 desc.viewportContextMenu->window == desc.engine->window->Id() &&
+                                 std::ranges::none_of(chromeInteractions.menus,
+                                                      [](const auto& chip) { return chip.open; })
+                             ? std::optional<dgui::Vec2>{{rootOrigin.x +
+                                                              desc.viewportContextMenu->position.x,
+                                                          rootOrigin.y +
+                                                              desc.viewportContextMenu->position.y}}
+                             : std::nullopt}));
             composedUnits.emplace(std::move(units));
             return Result<void>::Ok();
         }();
@@ -1478,6 +1573,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         unitsResult.toolboxIntents = std::move(remainingToolboxIntents);
         next.workspaceIntents = workspaceIntents.Finish();
         next.sceneUnits.emplace(std::move(unitsResult));
+        DUCT_TRY(DrawSceneContextMenus(desc, canvas, menuModel, impl_->state, next, layoutScale,
+                                       productInteractionEnabled));
     } else {
         DUCT_TRY_ASSIGN(auto reason, UnavailablePageReason(impl_->state.activePage));
         DUCT_TRY(DrawUnavailable(canvas, ToDguiRect(layout.workspace), reason,
@@ -1507,7 +1604,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     }
     DUCT_TRY(root.End());
     impl_->pending.emplace(std::move(next));
-    for (const auto& intent : impl_->pending->mainMenuIntents) {
+    for (const auto& intent : impl_->pending->menuIntents) {
         if (std::holds_alternative<ImportAssetIntent>(intent)) {
             DUCT_TRY(QueuePaneAction(impl_->paneKeys.assetBrowser,
                                      editor_framework::kImportAssetAction, *desc.domain));
@@ -1547,7 +1644,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
 
     const bool workspaceGeometryRequired =
         !pending.workspaceIntents.empty() || pending.resetConfirmed ||
-        std::ranges::any_of(pending.mainMenuIntents, [](const auto& intent) {
+        std::ranges::any_of(pending.menuIntents, [](const auto& intent) {
             return std::holds_alternative<ShowWorkspacePaneIntent>(intent) ||
                    std::holds_alternative<HideWorkspacePaneIntent>(intent);
         });
@@ -1718,7 +1815,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
 
     const bool mainMenuOwnerRemainsActive = next.activePage == pending.mainMenuPage;
-    for (const auto& intent : pending.mainMenuIntents) {
+    for (const auto& intent : pending.menuIntents) {
         if (!mainMenuOwnerRemainsActive) {
             break;
         }

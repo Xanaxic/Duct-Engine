@@ -11,6 +11,8 @@ namespace {
 
 constexpr auto kNavigationButtonValue =
     static_cast<std::uint8_t>(editor_framework::kViewportNavigationButton);
+// Logical pixels, matching the Dock drag threshold and ImGui's default drag threshold.
+constexpr float kContextClickMaxTravel = 6.0F;
 
 [[nodiscard]] auto IsMouseEvent(platform::EventType type) noexcept -> bool {
     switch (type) {
@@ -92,6 +94,9 @@ auto ViewportInputRouter::ReleaseControl(const platform::Event& event) noexcept
 
 void ViewportInputRouter::EndCapture() noexcept {
     captureWindow_ = {};
+    contextPressPosition_.reset();
+    contextTravelX_ = contextTravelY_ = 0.0F;
+    contextPending_ = false;
 }
 
 void ViewportInputRouter::Reset() noexcept {
@@ -126,25 +131,14 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     }
 
     const auto releaseRoute = ReleaseControl(event);
-    if (releaseRoute) {
-        if (event.type == platform::EventType::MouseButtonUp &&
-            event.data.mouseButton.button == kNavigationButtonValue && IsCaptured() &&
-            event.windowId == captureWindow_) {
-            EndCapture();
-        }
-        return Result<ViewportInputDecision>::Ok({.route = *releaseRoute,
-                                                  .desiredPointerMode = DesiredPointerMode(),
-                                                  .captured = IsCaptured()});
-    }
-
-    if (event.type == platform::EventType::KeyDown) {
+    std::optional<ViewportInputRoute> repeatRoute;
+    if (!releaseRoute && event.type == platform::EventType::KeyDown) {
         const auto held = std::ranges::find(ownedControls_, *PressedControl(event));
         if (held != ownedControls_.end())
-            return Result<ViewportInputDecision>::Ok(
-                {held->route, DesiredPointerMode(), IsCaptured()});
+            repeatRoute = held->route;
     }
 
-    if (IsCaptured() && event.windowId != captureWindow_) {
+    if (!releaseRoute && !repeatRoute && IsCaptured() && event.windowId != captureWindow_) {
         RememberPress(event, ViewportInputRoute::Editor);
         // A gesture confines the pointer to its own window, so input reported against a different
         // window is not part of it and must follow the normal UI rules.
@@ -153,7 +147,7 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
                                                   .captured = true});
     }
 
-    if (event.type == platform::EventType::MouseButtonDown &&
+    if (!releaseRoute && !repeatRoute && event.type == platform::EventType::MouseButtonDown &&
         event.data.mouseButton.button == kNavigationButtonValue &&
         facts.target == SceneViewportEventTarget::Pointer) {
         if (!event.windowId.IsValid()) {
@@ -163,11 +157,18 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
                 ErrorSubsystem::Editor);
         }
         captureWindow_ = event.windowId;
+        contextPressPosition_ = event.data.mouseButton.position.hasLocal
+                                    ? std::optional{event.data.mouseButton.position.local}
+                                    : std::nullopt;
+        contextTravelX_ = contextTravelY_ = 0.0F;
+        contextPending_ = true;
     }
 
     const bool capturedNow = IsCaptured();
     ViewportInputRoute route = ViewportInputRoute::Editor;
-    if (capturedNow) {
+    if (releaseRoute || repeatRoute) {
+        route = releaseRoute ? *releaseRoute : *repeatRoute;
+    } else if (capturedNow) {
         // Everything belongs to the gesture while it is running, including keyboard: the WASDQE
         // fly chords are gated on the navigation button being held.
         route = ViewportInputRoute::Engine;
@@ -184,9 +185,34 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     }
 
     RememberPress(event, route);
+    if (capturedNow && event.windowId == captureWindow_ && contextPending_) {
+        if (event.type == platform::EventType::MouseMove) {
+            contextTravelX_ += event.data.mouseMove.dx;
+            contextTravelY_ += event.data.mouseMove.dy;
+        }
+        const bool navigationKey =
+            route == ViewportInputRoute::Engine && (event.type == platform::EventType::KeyDown ||
+                                                    event.type == platform::EventType::KeyUp);
+        if (contextTravelX_ * contextTravelX_ + contextTravelY_ * contextTravelY_ >
+                kContextClickMaxTravel * kContextClickMaxTravel ||
+            navigationKey || event.type == platform::EventType::MouseWheel)
+            contextPending_ = false;
+        else if (event.type == platform::EventType::MouseMove)
+            route = ViewportInputRoute::Editor;
+    }
 
-    return Result<ViewportInputDecision>::Ok(
-        {.route = route, .desiredPointerMode = DesiredPointerMode(), .captured = capturedNow});
+    std::optional<platform::WindowLocalLogicalPosition> contextMenuAt;
+    if (releaseRoute && event.type == platform::EventType::MouseButtonUp &&
+        event.data.mouseButton.button == kNavigationButtonValue && capturedNow &&
+        event.windowId == captureWindow_) {
+        if (contextPending_)
+            contextMenuAt = contextPressPosition_;
+        EndCapture();
+    }
+    return Result<ViewportInputDecision>::Ok({.route = route,
+                                              .desiredPointerMode = DesiredPointerMode(),
+                                              .captured = IsCaptured(),
+                                              .contextMenuAt = contextMenuAt});
 }
 
 } // namespace duct::editor

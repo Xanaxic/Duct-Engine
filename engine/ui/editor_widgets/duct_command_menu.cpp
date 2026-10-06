@@ -243,9 +243,14 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    const CommandMenuStyle& style, const CommandMenuMetrics& metrics,
                    std::string_view popupId, dgui::Vec2 origin,
                    std::span<const CommandMenuItem> items, bool interactionEnabled,
-                   float parentOuterWidth, bool placeOrigin, dgui::Rect hostBounds)
-    -> Result<LevelDrawResult> {
+                   float parentOuterWidth, bool placeOrigin, dgui::Rect hostBounds,
+                   std::string_view title = {}) -> Result<LevelDrawResult> {
     DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style, metrics));
+    if (!title.empty()) {
+        DUCT_TRY_ASSIGN(auto titleSize, dgui::MeasureText(style.shortcutFont, title));
+        layout.contentWidth = std::max(layout.contentWidth, titleSize.x + metrics.rowPad * 2.0F);
+        layout.contentHeight += metrics.rowHeight + metrics.separatorHeight;
+    }
     const float chrome = metrics.shellPad * 2.0F + metrics.border * 2.0F;
     const float outerWidth = std::max(
         {std::ceil(layout.contentWidth + chrome), parentOuterWidth, metrics.minOuterWidth});
@@ -287,6 +292,22 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
     std::vector<LaidOutEntry> entries;
     entries.reserve(items.size());
     float layoutY = contentOrigin.y;
+    if (!title.empty()) {
+        DUCT_TRY(canvas.AddTextClipped(
+            style.shortcutFont,
+            {contentOrigin.x + metrics.rowPad,
+             layoutY + (metrics.rowHeight - style.shortcutFont.sizePx) * 0.5F},
+            style.textDisabled, title, {contentOrigin.x, layoutY},
+            {contentOrigin.x + layout.contentWidth, layoutY + metrics.rowHeight}));
+        layoutY += metrics.rowHeight;
+        DUCT_TRY(canvas.AddLine(
+            {contentOrigin.x, layoutY + metrics.separatorHeight * 0.5F},
+            {contentOrigin.x + layout.contentWidth, layoutY + metrics.separatorHeight * 0.5F},
+            style.divider, metrics.border));
+        layoutY += metrics.separatorHeight;
+        DUCT_TRY(dgui::Dummy(context,
+                             {layout.contentWidth, metrics.rowHeight + metrics.separatorHeight}));
+    }
     for (const auto& item : items) {
         if (item.kind == CommandMenuItemKind::Separator) {
             entries.push_back({
@@ -490,9 +511,9 @@ auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas, const Comma
     const auto hostSize = canvas.WindowSize();
     const dgui::Rect hostBounds{.min = hostPosition,
                                 .max = {hostPosition.x + hostSize.x, hostPosition.y + hostSize.y}};
-    DUCT_TRY_ASSIGN(auto drawn,
-                    DrawMenuLevel(context, canvas, style, metrics, desc.popupId, desc.origin,
-                                  desc.items, desc.interactionEnabled, 0.0F, !wasOpen, hostBounds));
+    DUCT_TRY_ASSIGN(auto drawn, DrawMenuLevel(context, canvas, style, metrics, desc.popupId,
+                                              desc.origin, desc.items, desc.interactionEnabled,
+                                              0.0F, !wasOpen, hostBounds, desc.title));
     return Result<CommandMenuResult>::Ok({
         .visible = drawn.visible,
         .activatedId = drawn.activatedId,

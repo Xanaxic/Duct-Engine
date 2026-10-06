@@ -40,7 +40,11 @@ struct CommandMenuDescription {
 };
 
 extern const std::span<const CommandMenuDescription> kMainCommandMenus;
-extern const std::span<const CommandMenuDescription> kContextCommandMenus;
+extern const std::span<const CommandMenuDescription* const> kContextCommandMenus;
+extern const CommandMenuDescription& kViewportEmptyMenu;
+extern const CommandMenuDescription& kViewportSelectedMenu;
+extern const CommandMenuDescription& kHierarchyRowMenu;
+extern const CommandMenuDescription& kHierarchyEmptyMenu;
 
 struct CommandMenuTree {
     CommandMenuTree() = default;

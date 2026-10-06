@@ -10,6 +10,7 @@
 #include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/editor_workbench.h"
@@ -21,6 +22,7 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
+#include "engine/core/math/projection.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/input.h"
@@ -28,6 +30,7 @@
 #include "engine/platform/window.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
@@ -40,6 +43,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -347,6 +351,28 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
 };
+
+TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPitch) {
+    RunFrame(true);
+    const auto before = workbench.SubmitScenePreviewCamera().Unwrap();
+    Navigate(true);
+    SettleInput();
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 1.8F;
+    motion.data.mouseMove.dy = 2.4F; // Length is 3 logical px.
+    Queue(motion);
+    SettleInput();
+    Navigate(false);
+    SettleInput();
+    const auto after = workbench.SubmitScenePreviewCamera().Unwrap();
+    for (const auto& camera : {before, after}) {
+        // Recover yaw/pitch from the public camera view; the default camera faces -Z.
+        const auto inverse = camera.viewMatrix.TryInverse().Unwrap();
+        EXPECT_NEAR(std::atan2(inverse.m[0][2], inverse.m[2][2]), 0.0F, 1.0e-6F);
+        EXPECT_NEAR(std::asin(-inverse.m[1][2]), 0.0F, 1.0e-6F);
+    }
+}
 
 TEST_F(EditorWorkbenchProductPathTest, OutlineSnapshotContainsWholeSelection) {
     RunFrame(true);
@@ -851,19 +877,21 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                                 .dpiGeneration = frame.Unwrap().Context().RuntimeGeneration()});
         ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
         services.dguiFrame = &frame.Unwrap();
-        auto drawn = surface->Draw({.engine = &engine,
-                                    .domain = &domain,
-                                    .services = &services,
-                                    .chrome = &chrome,
-                                    .managedWindows = &managedWindow,
-                                    .dguiFrame = &frame.Unwrap(),
-                                    .style = &style.Unwrap().get(),
-                                    .frame = snapshot.Unwrap().View(),
-                                    .frameDeltaSeconds = 1.0F / 60.0F,
-                                    .viewportTexture = ui_runtime::UiTextureHandle::Unpack(
-                                        tests::ui_draw::kDefaultTextureHandleBase),
-                                    .viewportTextureAvailable = viewportTextureAvailable,
-                                    .inputSession = &inputSession});
+        auto drawn =
+            surface->Draw({.engine = &engine,
+                           .domain = &domain,
+                           .services = &services,
+                           .chrome = &chrome,
+                           .managedWindows = &managedWindow,
+                           .dguiFrame = &frame.Unwrap(),
+                           .style = &style.Unwrap().get(),
+                           .frame = snapshot.Unwrap().View(),
+                           .frameDeltaSeconds = 1.0F / 60.0F,
+                           .viewportTexture = ui_runtime::UiTextureHandle::Unpack(
+                               tests::ui_draw::kDefaultTextureHandleBase),
+                           .viewportTextureAvailable = viewportTextureAvailable,
+                           .viewportContextMenu = std::exchange(contextRequest, std::nullopt),
+                           .inputSession = &inputSession});
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         if (!observeTarget.empty()) {
             auto target = frame.Unwrap().ObservedSemanticTarget();
@@ -884,6 +912,73 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
         ASSERT_TRUE(domain.EndFrame().IsOk());
         services.dguiFrame = nullptr;
+    }
+
+    auto SpawnContextBox(math::float3 position, std::string_view name) -> ecs::EntityHandle {
+        EXPECT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+        EXPECT_TRUE(domain.SceneEdit().CreateBox().IsOk());
+        const auto entity = *domain.EditContext().selection.primary;
+        EXPECT_TRUE(sceneWorld.SetTransform(entity, {.position = position}).IsOk());
+        EXPECT_TRUE(sceneWorld.SetName(entity, std::string(name)).IsOk());
+        scene::ComputeWorldTransforms compute(world);
+        compute.OnUpdate();
+        EXPECT_TRUE(domain.EndFrame().IsOk());
+        return entity;
+    }
+
+    void SelectContextEntities(std::span<const ecs::EntityHandle> entities) {
+        EXPECT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+        SelectionRequest request{.source = SelectionSource::Command};
+        for (const auto entity : entities)
+            request.targets.push_back(*sceneWorld.GetSceneId(entity));
+        EXPECT_TRUE(domain.SceneEdit().RequestSelection(request).IsOk());
+        EXPECT_TRUE(domain.EndFrame().IsOk());
+    }
+
+    auto ContextPointer(math::float3 point) -> dgui::Vec2 {
+        const auto& geometry = domain.Viewport().CurrentPane()->geometry;
+        const auto size =
+            ViewportController::MakeRenderSize(geometry.imageRect.Width(),
+                                               geometry.imageRect.Height(), geometry.dpiScale)
+                .Unwrap();
+        const auto camera = domain.Viewport().BuildCameraView(size).Unwrap();
+        const auto pixel = math::TryProjectWorldToScreen(point, camera.viewProjectionMatrix,
+                                                         static_cast<float>(size.width),
+                                                         static_cast<float>(size.height))
+                               .Unwrap();
+        return {geometry.imageRect.min.x + pixel.x * geometry.imageRect.Width() / size.width,
+                geometry.imageRect.min.y + pixel.y * geometry.imageRect.Height() / size.height};
+    }
+
+    void OpenViewportContext(dgui::Vec2 position, std::string_view target = {}) {
+        const auto origin = ImGui::GetMainViewport()->Pos;
+        contextRequest = ViewportContextMenuRequest{
+            .window = window->Id(), .position = {position.x - origin.x, position.y - origin.y}};
+        RunProductFrame(target);
+    }
+
+    auto HierarchyTarget(ecs::EntityHandle entity) -> std::string {
+        auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+        const HierarchyUiState state;
+        auto projection =
+            HierarchyProjection::Project(
+                {.sceneWorld = &sceneWorld, .frame = snapshot.View(), .uiState = &state})
+                .Unwrap();
+        for (const auto& row : projection.Model().rows) {
+            const auto address = projection.Resolve(row.key).Unwrap();
+            if (address.entity == *sceneWorld.GetSceneId(entity))
+                return "editor.scene.hierarchy.row." + std::to_string(row.key.Value());
+        }
+        ADD_FAILURE() << "Entity missing from hierarchy projection";
+        return {};
+    }
+
+    void RightClickHierarchy(ecs::EntityHandle entity) {
+        HoverProductTarget(HierarchyTarget(entity));
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+        RunProductFrame();
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+        RunProductFrame();
     }
 
     void ClickProductTarget(std::string_view id) {
@@ -927,7 +1022,8 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         return Result<editor_widgets::CommandMenuResult>::Ok(result);
     }
 
-    auto DrawImportMenu(bool open, std::string_view observeTarget = {}) -> Result<MainMenuResult> {
+    auto DrawImportMenu(bool open, std::string_view observeTarget = {})
+        -> Result<ProductCommandMenuResult> {
         dgui::test::ImGuiWindowScope host{"import menu product test", 1280, 720};
         DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(dguiRuntime, fixture.ui));
         if (!observeTarget.empty())
@@ -935,22 +1031,23 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
         const auto file =
             std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
-        const MainMenuModel model{.importAsset = {.executable = true}};
-        DUCT_TRY_ASSIGN(auto result, DrawMainMenu(frame.Context(), canvas, model,
-                                                  {.menu = &*file,
-                                                   .commands = &domain.Commands(),
-                                                   .bindings = &domain.Bindings(),
-                                                   .invokeContext = {.services = &services},
-                                                   .popupId = "test.product.import_menu",
-                                                   .popupOrigin = {80, 80},
-                                                   .uiScale = test::MakeLayoutScale(),
-                                                   .openRequested = open}));
+        const ProductMenuModel model{.importAsset = {.executable = true}};
+        DUCT_TRY_ASSIGN(auto result,
+                        DrawProductCommandMenu(frame.Context(), canvas, model,
+                                               {.menu = &*file,
+                                                .commands = &domain.Commands(),
+                                                .bindings = &domain.Bindings(),
+                                                .invokeContext = {.services = &services},
+                                                .popupId = "test.product.import_menu",
+                                                .popupOrigin = {80, 80},
+                                                .uiScale = test::MakeLayoutScale(),
+                                                .openRequested = open}));
         if (!observeTarget.empty()) {
             DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());
             observedTarget = target.logicalRect;
         }
         DUCT_TRY(frame.End().Map([](auto) {}));
-        return Result<MainMenuResult>::Ok(std::move(result));
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
 
     static auto IsProductPopupOpen(const char* id) -> bool {
@@ -965,6 +1062,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         return false;
     }
 
+    std::optional<ViewportContextMenuRequest> contextRequest;
     InputSession inputSession;
     bool viewportTextureAvailable = false;
     DomainSession domain;
@@ -979,6 +1077,127 @@ class EditorCommandMenusTest : public EditorProductPathTest {
     std::optional<dgui::Rect> observedTarget;
 };
 
+TEST_F(EditorCommandMenusTest, ViewportContextOnUnselectedObjectReplacesSelection) {
+    viewportTextureAvailable = true;
+    domain.Viewport().Camera().position = {0, 0, 8};
+    const auto a = SpawnContextBox({-1.5F, 0, 0}, "A");
+    const auto b = SpawnContextBox({1.5F, 0, 0}, "B");
+    SelectContextEntities(std::array{a});
+    RunProductFrame();
+    OpenViewportContext(ContextPointer({1.5F, 0, 0}),
+                        "editor.product.viewport.context_menu.item.duct.command.edit.delete");
+    ASSERT_EQ(domain.EditContext().selection.selected, (std::vector{b}));
+    EXPECT_EQ(domain.EditContext().selection.primary, b);
+    EXPECT_TRUE(observedTarget.has_value());
+}
+
+TEST_F(EditorCommandMenusTest, HierarchyEmptyContextOmitsSelectedObjectTitle) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(entity, "Selected object").IsOk());
+    SelectContextEntities(std::array{entity});
+    HoverProductTarget("editor.scene.hierarchy.empty");
+    auto& io = ImGui::GetIO();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    RunProductFrame();
+    EXPECT_EQ(domain.EditContext().selection.primary, entity);
+    ASSERT_TRUE(IsProductPopupOpen("editor.product.hierarchy.empty_context_menu"));
+    const auto popup = dgui::test::OpenPopupWindowName();
+    ASSERT_TRUE(popup.has_value());
+    const auto labels =
+        dgui::test::RecordWindowLabelDrawCommands("Selected object", 11.0F, popup->c_str());
+    EXPECT_EQ(labels.size(), 0U);
+}
+
+TEST_F(EditorCommandMenusTest, ViewportBlankContextPreservesMultipleSelectionAndTitle) {
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    SelectContextEntities(std::array{a, b});
+    RunProductFrame();
+    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    OpenViewportContext({rect.min.x + 4, rect.min.y + 4},
+                        "editor.product.viewport.context_menu.item.duct.command.edit.delete");
+    EXPECT_EQ(domain.EditContext().selection.selected, (std::vector{a, b}));
+    ASSERT_TRUE(observedTarget.has_value());
+    const auto popup = dgui::test::OpenPopupWindowName();
+    ASSERT_TRUE(popup.has_value());
+    const auto labels =
+        dgui::test::RecordWindowLabelDrawCommands("2 objects", 11.0F, popup->c_str());
+    ASSERT_EQ(labels.size(), 1U);
+}
+
+TEST_F(EditorCommandMenusTest, ViewportBlankWithoutSelectionUsesEmptyMenu) {
+    RunProductFrame();
+    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    OpenViewportContext({rect.min.x + 4, rect.min.y + 4},
+                        "editor.product.viewport.context_menu.item.Create");
+    ASSERT_TRUE(observedTarget.has_value());
+    EXPECT_TRUE(domain.EditContext().selection.selected.empty());
+    auto availability = domain.Commands().CanExecute(
+        domain.Commands().Find("duct.command.edit.delete").Unwrap(), {.services = &services});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_FALSE(availability.Unwrap().executable);
+}
+
+TEST_F(EditorCommandMenusTest, HierarchyContextOnUnselectedRowReplacesSelection) {
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    SelectContextEntities(std::array{a});
+    RunProductFrame();
+    RightClickHierarchy(b);
+    EXPECT_EQ(domain.EditContext().selection.selected, (std::vector{b}));
+    EXPECT_EQ(domain.EditContext().selection.primary, b);
+}
+
+TEST_F(EditorCommandMenusTest, HierarchyContextOnSelectedRowMakesItPrimary) {
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    SelectContextEntities(std::array{a, b});
+    RunProductFrame();
+    RightClickHierarchy(a);
+    EXPECT_EQ(domain.EditContext().selection.selected, (std::vector{a, b}));
+    EXPECT_EQ(domain.EditContext().selection.primary, a);
+}
+
+TEST_F(EditorCommandMenusTest, HierarchyContextCreatesChildOfClickedRowAndUndoesOnce) {
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto parentId = *sceneWorld.GetSceneId(parent);
+    RunProductFrame();
+    RightClickHierarchy(parent);
+    HoverProductTarget("editor.product.hierarchy.context_menu.item.Create");
+    ClickProductTarget(
+        "editor.product.hierarchy.context_menu.group.Create.item.duct.command.create.empty_child");
+    ASSERT_EQ(sceneWorld.EntityCount(), 2U);
+    const auto child = *domain.EditContext().selection.primary;
+    ASSERT_TRUE(sceneWorld.GetParent(child).has_value());
+    EXPECT_EQ(*sceneWorld.GetParent(child), parent);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(parentId).has_value());
+}
+
+TEST_F(EditorCommandMenusTest, ViewportContextDeleteRemovesAllSelectedInOneUndoStep) {
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    const auto aId = *sceneWorld.GetSceneId(a);
+    const auto bId = *sceneWorld.GetSceneId(b);
+    SelectContextEntities(std::array{a, b});
+    RunProductFrame();
+    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    OpenViewportContext({rect.min.x + 4, rect.min.y + 4});
+    ClickProductTarget("editor.product.viewport.context_menu.item.duct.command.edit.delete");
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(aId).has_value());
+    EXPECT_TRUE(sceneWorld.FindBySceneId(bId).has_value());
+}
+
 TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries) {
     std::function<void(std::span<const CommandMenuDescription>)> check;
     check = [&](std::span<const CommandMenuDescription> entries) {
@@ -991,7 +1210,8 @@ TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries)
         }
     };
     check(kMainCommandMenus);
-    check(kContextCommandMenus);
+    for (const auto* menu : kContextCommandMenus)
+        check(std::span{menu, 1});
 }
 
 TEST_F(EditorCommandMenusTest, SaveRowShowsCtrlS) {
@@ -1005,8 +1225,8 @@ TEST_F(EditorCommandMenusTest, SaveRowShowsCtrlS) {
 TEST_F(EditorCommandMenusTest, ImportSlotShowsWorkspaceChordAndUnavailableReasonWithoutProjection) {
     const auto file = std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
     ASSERT_NE(file, kMainCommandMenus.end());
-    auto tree = BuildMainMenuCommands(*file, {}, domain.Commands(), domain.Bindings(),
-                                      {.services = &services}, true);
+    auto tree = BuildProductMenuCommands(*file, {}, domain.Commands(), domain.Bindings(),
+                                         {.services = &services}, true);
     ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
     const auto* item = Find(tree.Unwrap(), CommandMenuSlotId(CommandMenuSlot::ImportAsset));
     ASSERT_NE(item, nullptr);
@@ -1020,13 +1240,13 @@ TEST_F(EditorCommandMenusTest, ImportSlotProjectsAvailabilityAndWorkspaceChord) 
     const auto file = std::ranges::find(kMainCommandMenus, "File", &CommandMenuDescription::label);
     ASSERT_NE(file, kMainCommandMenus.end());
     for (const bool canImport : {false, true}) {
-        const MainMenuModel model{
+        const ProductMenuModel model{
             .importAsset = {.executable = canImport,
                             .reason =
                                 canImport ? "" : "Open a Content folder in the Asset Browser"}};
         for (const bool interactionEnabled : {false, true}) {
-            auto tree = BuildMainMenuCommands(*file, model, domain.Commands(), domain.Bindings(),
-                                              {.services = &services}, interactionEnabled);
+            auto tree = BuildProductMenuCommands(*file, model, domain.Commands(), domain.Bindings(),
+                                                 {.services = &services}, interactionEnabled);
             ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
             const auto* item = Find(tree.Unwrap(), CommandMenuSlotId(CommandMenuSlot::ImportAsset));
             ASSERT_NE(item, nullptr);
@@ -1139,11 +1359,13 @@ TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMen
         SCOPED_TRACE(menuLabel);
         SCOPED_TRACE(groupLabel);
         const CommandMenuDescription* menu = nullptr;
-        for (const auto menus : {kMainCommandMenus, kContextCommandMenus}) {
-            const auto found = std::ranges::find(menus, menuLabel, &CommandMenuDescription::label);
-            if (found != menus.end())
-                menu = &*found;
-        }
+        const auto found =
+            std::ranges::find(kMainCommandMenus, menuLabel, &CommandMenuDescription::label);
+        if (found != kMainCommandMenus.end())
+            menu = &*found;
+        for (const auto* contextMenu : kContextCommandMenus)
+            if (contextMenu->label == menuLabel)
+                menu = contextMenu;
         ASSERT_NE(menu, nullptr);
         auto tree = BuildCommandMenu(menu->children, domain.Commands(), domain.Bindings(),
                                      {.services = &services});

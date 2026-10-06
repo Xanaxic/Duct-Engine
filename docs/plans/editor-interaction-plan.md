@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -218,14 +218,63 @@ Delete 点击后选择清空但对象仍在：已确认原生菜单点击穿透�
 
 ### I4 右键菜单
 
-1. 视口右键：没有选中时用「视口·无选中」描述，有选中时用「视口·有选中」描述，标题行显示对象名或 `N objects`。右键如果落在未选中的对象上，先把选择替换为该对象，再打开菜单。
-2. Hierarchy 行右键与空白处右键按 main-menu.md §4。Hierarchy 行上的 Create ▸ 以该行作父级。
-3. 右键菜单复用 I1 的描述表条目和构建函数，打开状态走各 surface 现有的 UiState 模式（参照 Asset Browser 的 `contextMenu` 写法），不另造一套弹层状态机。
-4. 右键与相机导航（RMB 按住拖动）的冲突：只有按下后移动距离低于阈值、且按键时长短的 RMB 才打开菜单，阈值用现有输入常量。如果找不到现成的阈值，停下询问，不自己拍数值。
-5. 测试：
-   - 有选中时菜单构建出的 Delete 可执行，无选中时不可执行。
-   - 右键未选中的对象会先替换选择。
-   - RMB 拖动导航不会打开菜单。
+本阶段裁决 R1–R7（2026-10-07），实现与验证记录对应以下合同：
+
+1. **R1 点击判定由 ViewportInputRouter 持有**。视口 Pointer 上 RMB 按下开始 capture，
+   记录按下时窗口 local 逻辑位置，进入待定状态且指针保持 Absolute。待定期间累计
+   MouseMove 的 dx/dy，路由给 Editor，位移不交给相机；累计位移平方超过 `6.0F²`、
+   路由给 Engine 的键或滚轮在同一处结束待定，触发事件及后续移动恢复 Engine 路由；
+   该事件处理后由既有 SyncPointerMode 切到 Relative。capture 不变，抬起后恢复 Absolute。
+   阈值内位移丢弃，不补发。RMB 抬起仍待定时输出一次 `contextMenuAt`。不判时长。
+   EndCapture / Reset / lifecycle 失效清除候选。
+2. **R2 视口打开请求由 Workbench 持有**。Impl 内一个 optional 保存位置和窗口，下一帧
+   Draw 一次消费；ProductSurface 在一处检查 modal、popup、pending interaction，
+   CancelInput 清除请求；不在事件或 blocked 分支重复清除。产品绘制经与 LMB 共用的
+   坐标换算和 ViewportPicker 拾取：未选中命中对象 Replace，已选中命中对象或空白保留
+   选择。随后按当前选择使用 Viewport Selected / Empty 描述。
+3. **R3 Hierarchy 只提交右键 intent**。行发送稳定 UiKey 与屏幕位置，空白发送屏幕位置。
+   产品通过 SelectionController 处理：未选中行 Replace；已选中行 Extend，使其为 primary
+   且选择集不变；空白不改选择。选择不进入 CommandStack。
+4. **R4 行 Create 只含 Empty Child**，显示文字 Empty，引用
+   `duct.command.create.empty_child`，由 primary 确定父级。行菜单专用 Create 描述组与
+   kCreateGroup 并列；视口 / Hierarchy 空白仍使用 kCreateGroup。Box 子级没有命令，不加入。
+5. **R5 标题由 CommandMenuDesc::title 借用**。只有 Viewport Selected 和 Hierarchy Row
+   带标题，仅在菜单已打开或本帧请求打开时计算：单选取 Hierarchy 投影行 label（含后备名称），
+   多选为 `N objects`，关闭菜单时不遍历投影；两个 Empty 菜单不带标题。调用方字符串活过绘制。
+   Body 11 / TextDisabled / 24px 不可命中标题行下接分隔线，空标题不画；顶栏不使用标题。
+6. **R6 顶栏与右键共用 DrawProductCommandMenu**：构建描述 → CommandMenu → activatedId →
+   ExecuteMenuCommandIntent → Commit 的 ExecuteByName。每种右键一个稳定 popupId；打开状态
+   只由 dgui popup 持有，不增加 UiState 或另一套右键状态机。四份描述以具名 const 引用
+   导出，ProductSurface 直接引用；右键 intent 抽取、标题与绘制放在 Draw 旁的文件内函数。
+7. **R7 不扩范围**：Asset Browser / Workspace Tab 右键不改；不加宽 InputContext 或
+   EditorPaneKind；Frame Selected / Hide 等预留项不注册命令。
+
+初次实现（本次返工前）的自动验证：router 的按下位置、5/7px 累计移动、导航键、非视口与取消；
+产品视口和 Hierarchy
+右键选择、标题、菜单类型、Empty Child 与多选 Delete 的一步撤销；标题绘制不建立命中。
+翻转项：去位移阈值、去未选中 Replace、交换 Selected/Empty、行 Create 改回 kCreateGroup；
+四项均使对应测试失败，已逐字节恢复。受影响消费者共 664 条测试通过（其中新增 16 条），
+clang-format 22.1.4、UI 边界、test edits 和 diff check 已执行。Editor 已链接并在隔离的
+InteractionCheck 项目复验：视口对象 / 空白、Hierarchy 行 / 空白菜单、Delete 后 Ctrl+Z
+恢复对象、Empty Child 创建到被点行下面且一次 Ctrl+Z 撤销。操作工具不支持持续按住右键，
+RMB 拖动 / RMB+W 的现场操作留待人工；视觉验收仍由用户决定。本轮未提交。
+
+本次 I4-fix（2026-10-07）：按 F1/F2 加 RMB 待定死区与滚轮导航；按修订后的 F3 保留
+投影行 label，只有 Selected / Row 在 popup 打开或请求打开时计算标题，Empty 不传标题。
+“直接 GetName”和“折叠子对象”要求已撤回：投影递归包含全部子对象，折叠仅影响绘制。
+F4 删除事件/blocked 分支的请求清理，将消费检查集中在 ProductSurface；F5 四份描述具名
+引用，右键块移到 Draw 旁文件内函数，删除 Empty Child 用例的描述表断言，行为断言保留。
+
+限定消费者 266 条测试全部通过（router 26、product_projection 53、editor_widgets 113、
+scene_panel_integration 49、delete_integration 25），其中本次新增 4 条。真实 Workbench
+入口 RMB + 3px 移动不改变 yaw/pitch；Hierarchy 空白右键在有选择时不画对象标题。
+三次翻转：移动直接路由 Engine、去滚轮判断、所有菜单传标题，均使对应测试失败，
+已逐字节恢复后复测通过。Editor 和五个限定测试目标构建通过；clang-format 22.1.4、
+UI 边界、test edits、diff check 已通过。证据见 build/verification/I4-fix/delivery.md。
+隔离 InteractionCheck 项目现场复验：Hierarchy 行和 Viewport Selected 显示 Empty 标题；
+保持选择后 Hierarchy 空白菜单从 Create 开始，不显示对象标题。未保存场景修改；
+持续 RMB 拖动手感仍留给人工。本次不提交，不开始下一阶段。
+
 
 ## 4. 执行者可自行决定
 

@@ -120,6 +120,7 @@ struct Workbench::Impl {
     InputCaptureState inputCapture{};
     InputSession inputSession{};
     ViewportInputRouter viewportInputRouter{};
+    std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     platform::Input navigationInput;
     bool relativePointerDegraded = false;
     float frameDeltaSeconds = 1.0F / 60.0F;
@@ -181,6 +182,7 @@ struct Workbench::Impl {
     void CancelInput(app::EngineContext& engine) noexcept {
         inputSession.Suspend();
         viewportInputRouter.Reset();
+        viewportContextMenu.reset();
         navigationInput.ReleaseAllForFocusLoss();
         domainSession.Viewport().ClearPaneHover();
         if (workspaceSession)
@@ -735,6 +737,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
          .viewportTexture = drawContext.viewportTexture,
          .viewportTextureAvailable = drawContext.viewportTextureAvailable,
          .interactionEnabled = !impl_->HasPendingInteraction(),
+         .viewportContextMenu = std::exchange(impl_->viewportContextMenu, std::nullopt),
          .inputSession = &impl_->inputSession});
     if (drawResult.IsErr()) {
         return drawResult;
@@ -952,13 +955,17 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
     const bool blocked = source.popupOpen || !source.primaryWindowFocused ||
                          impl_->HasPendingInteraction() ||
                          (impl_->productSurface && impl_->productSurface->HasModal());
-    if (blocked)
+    if (blocked) {
         impl_->viewportInputRouter.EndCapture();
+    }
     ViewportInputFacts facts;
     if (!blocked) {
         DUCT_TRY_ASSIGN(facts, impl_->ResolveViewportInputFacts(event));
     }
     DUCT_TRY_ASSIGN(const auto route, impl_->viewportInputRouter.Observe(event, facts));
+    if (route.contextMenuAt)
+        impl_->viewportContextMenu =
+            ViewportContextMenuRequest{.window = event.windowId, .position = *route.contextMenuAt};
     impl_->SyncPointerMode(engine.window);
     if (route.route == ViewportInputRoute::Engine) {
         impl_->navigationInput.ApplyEvent(event);

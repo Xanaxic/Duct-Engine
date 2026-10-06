@@ -277,6 +277,10 @@ constexpr std::array<std::string_view, 3> kTabIds{
     }
 
     const auto& rowInteraction = rowDrawn.Unwrap().interaction;
+    if (row.selectable && rowInteraction.contextPressed) {
+        context.result.intents.emplace_back(OpenRowContextMenuIntent{
+            .key = row.key, .position = context.desc.input.pointerPosition});
+    }
     const bool chevronClicked = row.expandable && rowInteraction.pressed &&
                                 Contains(chevronRect, context.desc.input.pointerPosition);
     if (chevronClicked || (row.expandable && rowInteraction.doublePressed)) {
@@ -427,6 +431,18 @@ constexpr std::array<std::string_view, 3> kTabIds{
             }
         }
         y += Scaled(context, kRowHeight);
+    }
+    if (y < viewport.y + viewport.height) {
+        DUCT_TRY_ASSIGN(
+            auto empty,
+            context.canvas.HitTarget(
+                {.id = {.value = "editor.scene.hierarchy.empty"},
+                 .rect = ToDguiRect({viewport.x, std::max(y, viewport.y), viewport.width,
+                                     viewport.y + viewport.height - std::max(y, viewport.y)}),
+                 .disabled = !context.desc.interactionEnabled}));
+        if (empty.contextPressed)
+            context.result.intents.emplace_back(
+                OpenEmptyContextMenuIntent{.position = context.desc.input.pointerPosition});
     }
     auto closedClip = activeClip.End();
     if (closedClip.IsErr()) {

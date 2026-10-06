@@ -12,6 +12,7 @@
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <memory>
+#include <optional>
 
 namespace duct::app {
 struct EngineContext;
@@ -48,6 +49,11 @@ struct ProductSurfaceCreateDesc {
     SceneWorkspacePaneKeys paneKeys{};
 };
 
+struct ViewportContextMenuRequest {
+    platform::WindowId window{};
+    platform::WindowLocalLogicalPosition position{};
+};
+
 struct ProductSurfaceDrawDesc {
     app::EngineContext* engine = nullptr;
     DomainSession* domain = nullptr;
@@ -61,6 +67,7 @@ struct ProductSurfaceDrawDesc {
     ui_runtime::UiTextureHandle viewportTexture{};
     bool viewportTextureAvailable = false;
     bool interactionEnabled = true;
+    std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     const InputSession* inputSession = nullptr;
 };
 

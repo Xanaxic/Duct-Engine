@@ -109,6 +109,41 @@ namespace {
 
 } // namespace
 
+TEST(DuctCommandMenu, ContextTitleUsesDisabledBodyAndCannotActivate) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    constexpr std::array<duct::editor_widgets::CommandMenuItem, 1> items{{
+        {.id = "delete", .label = "Delete"},
+    }};
+    duct::editor_widgets::CommandMenuDesc desc{.popupId = "test.context.title",
+                                               .origin = {8, 8},
+                                               .items = items,
+                                               .title = "2 objects",
+                                               .openRequested = true};
+    ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    desc.openRequested = false;
+    ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    const auto* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const auto title =
+        duct::dgui::test::RecordWindowLabelDrawCommands("2 objects", 11.0F, popup->Name);
+    ASSERT_EQ(title.size(), 1U);
+    EXPECT_EQ(title.front().textColor,
+              PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::TextDisabled));
+    // Two 24px rows, an 8px separator, and 4+1px shell on each side.
+    EXPECT_FLOAT_EQ(popup->Size.y, 66.0F);
+    ImGui::GetIO().AddMousePosEvent(popup->Pos.x + 20, popup->Pos.y + 15);
+    ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    const auto clicked = DrawMenu(runtime, fixture, desc);
+    ASSERT_TRUE(clicked.IsOk());
+    EXPECT_FALSE(clicked.Unwrap().activatedId.has_value());
+}
+
 TEST(DuctTooltip, FlipsLeftWhenTheHostRightEdgeCannotFitIt) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
     duct::tests::ui_draw::Context fixture;

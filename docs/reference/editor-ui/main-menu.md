@@ -209,15 +209,21 @@
 
 ## 4. 右键菜单
 
-标题行写对象名或 `N objects`（v3 `menus.js`）。每一项引用命令 id，状态规则同主菜单。
+只有视口 · 有选中和 Hierarchy · 行带标题；单选取 Hierarchy 投影行 label（含后备名称），
+多选写 `N objects`。标题仅在菜单已打开或请求打开时计算，两个空白菜单不带标题。
+每一项引用命令 id，状态规则同主菜单。
 
 | 位置 | 项 |
 |---|---|
 | 视口 · 无选中 | Create ▸ · — · Paste · Select All · Unhide All · — · Frame All |
 | 视口 · 有选中 | Cut · Copy · Paste · Duplicate · Rename · — · Transform ▸ · Align ▸ · Parent ▸ · Pivot ▸ · — · Hide · Isolate · Frame Selected · — · Delete |
-| Hierarchy · 行 | Create ▸（作子级）· — · Cut · Copy · Paste · Duplicate · Rename · — · Parent ▸ · — · Hide · Lock · Frame Selected · — · Delete |
+| Hierarchy · 行 | Create ▸（只含 Empty Child，显示 Empty，作子级）· — · Cut · Copy · Paste · Duplicate · Rename · — · Parent ▸ · — · Hide · Lock · Frame Selected · — · Delete |
 | Hierarchy · 空白 | Create ▸ · Paste · Select All |
 | Asset Browser | 保持现有菜单；另加预留 Reimport · Show in Explorer |
+
+视口右键未选中的对象先 Replace，右键已选中的对象或空白保留选择，再按当前选择决定
+Selected / Empty 菜单。Hierarchy 右键未选中行 Replace；已选中行成为 primary，选择集不变；
+空白不改选择。行 Create 的 Empty Child 以被点行（primary）作父级，其他创建项不加入。
 
 ## 5. 命令菜单接线
 
@@ -227,7 +233,8 @@ BindingRegistry 的 InputChord 经 FormatChord 格式化为快捷键文字。Com
 描述表、静态原因文案和构建结果所拥有的快捷键字符串；构建结果必须活过当次绘制。
 
 预留项不注册命令，显示禁用状态和未开放原因；只有实际可用的命令返回 activatedId，
-由 ProductSurface 在帧提交时调用 ExecuteByName。Window 的 Panels/Utilities 保留动态 Pane
+由 ProductSurface 在帧提交时调用 ExecuteByName。顶栏、视口和 Hierarchy 右键共用
+DrawProductCommandMenu 的构建、绘制与 typed intent 分发路径；右键标题借用当帧调用方持有的字符串。Window 的 Panels/Utilities 保留动态 Pane
 生成与显示/隐藏意图。Window 的 Panels、Utilities、Reset Workspace Layout 通过描述表的
 surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打开现有确认窗口，确认后才重置；
 不注册 DomainSession 命令。没有 Workspace owner 时，三个插槽均禁用并显示无工作区原因。

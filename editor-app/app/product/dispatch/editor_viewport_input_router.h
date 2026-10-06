@@ -40,17 +40,21 @@ struct ViewportInputDecision {
     ViewportPointerMode desiredPointerMode = ViewportPointerMode::Absolute;
     /// True while a navigation gesture owns the pointer, including the event that started it.
     bool captured = false;
+    std::optional<platform::WindowLocalLogicalPosition> contextMenuAt{};
 };
 
 /// Decides who owns viewport-adjacent input, and whether the pointer should be in relative mode.
 ///
 /// Capture ownership is a state machine, not a per-event predicate. Pressing the navigation button
-/// over the viewport image starts a gesture. That gesture owns subsequent mouse and keyboard input
-/// in its window regardless of UI claims or pointer position. Every pressed control retains its
+/// over the viewport image starts a gesture. That gesture captures subsequent input in its window
+/// regardless of UI claims or pointer position. Every pressed control retains its
 /// original Editor or Engine owner through the matching release, including after capture changes.
 ///
-/// The router owns immediate navigation and paired releases. Ordinary keyboard input stays with
-/// the Editor until the backend receipt identifies native consumption and Workbench routes it.
+/// While the context click is pending, the pointer stays absolute and captured motion remains with
+/// the Editor inside the dead zone. Crossing it or using a navigation key or wheel starts
+/// navigation and requests relative pointer mode. The router owns paired releases. Ordinary
+/// keyboard input stays with the Editor until the backend receipt identifies native consumption and
+/// Workbench routes it.
 ///
 /// The router only reports the pointer mode it wants; applying it is the caller's single,
 /// idempotent side effect.
@@ -80,7 +84,8 @@ class ViewportInputRouter final {
         return captureWindow_;
     }
     [[nodiscard]] auto DesiredPointerMode() const noexcept -> ViewportPointerMode {
-        return IsCaptured() ? ViewportPointerMode::Relative : ViewportPointerMode::Absolute;
+        return IsCaptured() && !contextPending_ ? ViewportPointerMode::Relative
+                                                : ViewportPointerMode::Absolute;
     }
 
     /// Resolves the UI keyboard claim against the active navigation gesture. The gesture is the
@@ -113,6 +118,10 @@ class ViewportInputRouter final {
         -> std::optional<ViewportInputRoute>;
 
     platform::WindowId captureWindow_{};
+    std::optional<platform::WindowLocalLogicalPosition> contextPressPosition_{};
+    float contextTravelX_ = 0.0F;
+    float contextTravelY_ = 0.0F;
+    bool contextPending_ = false;
     std::vector<OwnedControl> ownedControls_;
 };
 

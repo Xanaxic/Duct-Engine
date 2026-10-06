@@ -41,7 +41,7 @@ void AppendPaneCommands(const std::vector<MainMenuPaneItem>& source, bool intera
     return nullptr;
 }
 
-void EmitPaneToggle(const MainMenuPaneItem& pane, MainMenuResult& result) {
+void EmitPaneToggle(const MainMenuPaneItem& pane, ProductCommandMenuResult& result) {
     if (pane.open) {
         result.intents.emplace_back(HideWorkspacePaneIntent{.pane = pane.pane});
     } else {
@@ -51,8 +51,9 @@ void EmitPaneToggle(const MainMenuPaneItem& pane, MainMenuResult& result) {
 
 } // namespace
 
-auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
-                        const workspace::AcceptedState& acceptedState) -> Result<MainMenuModel> {
+auto BuildProductMenuModel(const FrozenPaneRegistry& paneRegistry,
+                           const workspace::AcceptedState& acceptedState)
+    -> Result<ProductMenuModel> {
     DUCT_TRY(workspace::ValidateAcceptedState(acceptedState, paneRegistry));
     std::unordered_set<std::string> visiblePanes;
     for (const auto& node : acceptedState.layout.nodes.Nodes()) {
@@ -69,12 +70,12 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
         hiddenPanes.insert(pane.pane.value);
     }
 
-    MainMenuModel model;
+    ProductMenuModel model;
     model.workspace.emplace();
     for (const auto& descriptor : paneRegistry.Descriptors()) {
         const bool visible = visiblePanes.contains(descriptor.stableKey.value);
         if (!visible && !hiddenPanes.contains(descriptor.stableKey.value)) {
-            return Result<MainMenuModel>::Err(
+            return Result<ProductMenuModel>::Err(
                 ErrorCode::InvalidState,
                 "Workspace menu requires every registered Pane to be visible or hidden",
                 ErrorSubsystem::Editor);
@@ -87,14 +88,14 @@ auto BuildMainMenuModel(const FrozenPaneRegistry& paneRegistry,
             .open = visible,
         });
     }
-    return Result<MainMenuModel>::Ok(std::move(model));
+    return Result<ProductMenuModel>::Ok(std::move(model));
 }
 
-auto BuildMainMenuCommands(const CommandMenuDescription& menu, const MainMenuModel& model,
-                           const editor_framework::CommandRegistry& commands,
-                           const editor_framework::BindingRegistry& bindings,
-                           const editor_framework::CommandInvokeContext& invokeContext,
-                           bool interactionEnabled) -> Result<CommandMenuTree> {
+auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductMenuModel& model,
+                              const editor_framework::CommandRegistry& commands,
+                              const editor_framework::BindingRegistry& bindings,
+                              const editor_framework::CommandInvokeContext& invokeContext,
+                              bool interactionEnabled) -> Result<CommandMenuTree> {
     const auto entries = menu.children;
     const bool windowMenu = std::ranges::any_of(entries, [](const auto& entry) {
         return entry.slot == CommandMenuSlot::Panels || entry.slot == CommandMenuSlot::Utilities ||
@@ -146,27 +147,28 @@ auto BuildMainMenuCommands(const CommandMenuDescription& menu, const MainMenuMod
     return Result<CommandMenuTree>::Ok(std::move(tree));
 }
 
-auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const MainMenuModel& model,
-                  const MainMenuDrawDesc& desc) -> Result<MainMenuResult> {
-    MainMenuResult result;
+auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
+                            const ProductMenuModel& model, const ProductCommandMenuDesc& desc)
+    -> Result<ProductCommandMenuResult> {
+    ProductCommandMenuResult result;
     if (desc.menu == nullptr || desc.commands == nullptr || desc.bindings == nullptr) {
-        return Result<MainMenuResult>::Err(ErrorCode::InvalidData,
-                                           "Main menu requires a description and live registries",
-                                           ErrorSubsystem::Editor);
+        return Result<ProductCommandMenuResult>::Err(
+            ErrorCode::InvalidData, "Main menu requires a description and live registries",
+            ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F) {
-        return Result<MainMenuResult>::Err(ErrorCode::InvalidState,
-                                           "Product main menu requires a positive finite UI scale",
-                                           ErrorSubsystem::Editor);
+        return Result<ProductCommandMenuResult>::Err(
+            ErrorCode::InvalidState, "Product main menu requires a positive finite UI scale",
+            ErrorSubsystem::Editor);
     }
 
     DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context, desc.popupId));
     if (!open && !desc.openRequested) {
-        return Result<MainMenuResult>::Ok(std::move(result));
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     DUCT_TRY_ASSIGN(auto tree,
-                    BuildMainMenuCommands(*desc.menu, model, *desc.commands, *desc.bindings,
-                                          desc.invokeContext, desc.interactionEnabled));
+                    BuildProductMenuCommands(*desc.menu, model, *desc.commands, *desc.bindings,
+                                             desc.invokeContext, desc.interactionEnabled));
 
     const auto origin = std::isfinite(desc.popupOrigin.x) && std::isfinite(desc.popupOrigin.y)
                             ? desc.popupOrigin
@@ -176,34 +178,35 @@ auto DrawMainMenu(const dgui::Context& context, dgui::Canvas& canvas, const Main
                                                 {.popupId = desc.popupId,
                                                  .origin = origin,
                                                  .items = tree.items,
+                                                 .title = desc.title,
                                                  .openRequested = desc.openRequested,
                                                  .interactionEnabled = desc.interactionEnabled}));
     if (!menu.activatedId.has_value()) {
-        return Result<MainMenuResult>::Ok(std::move(result));
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ImportAsset)) {
         result.intents.emplace_back(ImportAssetIntent{});
-        return Result<MainMenuResult>::Ok(std::move(result));
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     if (model.workspace.has_value()) {
         if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ResetWorkspace)) {
             result.intents.emplace_back(ResetWorkspaceIntent{});
-            return Result<MainMenuResult>::Ok(std::move(result));
+            return Result<ProductCommandMenuResult>::Ok(std::move(result));
         }
         if (const auto* pane = FindPane(model.workspace->panels, *menu.activatedId);
             pane != nullptr) {
             EmitPaneToggle(*pane, result);
-            return Result<MainMenuResult>::Ok(std::move(result));
+            return Result<ProductCommandMenuResult>::Ok(std::move(result));
         }
         if (const auto* pane = FindPane(model.workspace->utilities, *menu.activatedId);
             pane != nullptr) {
             EmitPaneToggle(*pane, result);
-            return Result<MainMenuResult>::Ok(std::move(result));
+            return Result<ProductCommandMenuResult>::Ok(std::move(result));
         }
     }
     result.intents.emplace_back(
         ExecuteMenuCommandIntent{.stableName = std::string(*menu.activatedId)});
-    return Result<MainMenuResult>::Ok(std::move(result));
+    return Result<ProductCommandMenuResult>::Ok(std::move(result));
 }
 
 } // namespace duct::editor

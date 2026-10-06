@@ -25,6 +25,25 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
     }
 
     for (const hierarchy::Intent& intent : intents) {
+        if (const auto* context = std::get_if<hierarchy::OpenRowContextMenuIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(context->key));
+            if (address.kind != HierarchyAddressKind::Entity)
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Hierarchy scene root has no object context menu",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY(sceneEdit.RequestSelection(
+                {.source = SelectionSource::Hierarchy,
+                 .mode = std::ranges::any_of(projection.Model().rows,
+                                             [&](const auto& row) {
+                                                 return row.key == context->key && row.selected;
+                                             })
+                             ? SelectionMode::Extend
+                             : SelectionMode::Replace,
+                 .targets = {address.entity}}));
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::OpenEmptyContextMenuIntent>(intent))
+            continue;
         if (const auto* tab = std::get_if<hierarchy::SelectTabIntent>(&intent)) {
             const bool supported = tab->tab == hierarchy::Tab::Scene;
             if (!supported) {

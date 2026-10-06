@@ -599,34 +599,7 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
                                  ErrorSubsystem::Editor);
     }
 
-    const float logicalWidth = request.imageRect.Width();
-    const float logicalHeight = request.imageRect.Height();
-    DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(logicalWidth, logicalHeight,
-                                                                        request.dpiScale));
-    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
-    auto inverseViewProjection = view.viewProjectionMatrix.TryInverse();
-    if (inverseViewProjection.IsErr()) {
-        return Result<void>::Err(std::move(inverseViewProjection)
-                                     .TakeError()
-                                     .WithContext("Viewport pick inverse view-projection"));
-    }
-
-    const float scaleX = static_cast<float>(renderSize.width) / logicalWidth;
-    const float scaleY = static_cast<float>(renderSize.height) / logicalHeight;
-    const ViewportPickRequest pickRequest{
-        .pointerScreen =
-            {
-                .x = (request.input.pointerPosition.x - request.imageRect.min.x) * scaleX,
-                .y = (request.input.pointerPosition.y - request.imageRect.min.y) * scaleY,
-            },
-        .imageRect =
-            {
-                .min = {},
-                .max = {.x = static_cast<float>(renderSize.width),
-                        .y = static_cast<float>(renderSize.height)},
-            },
-        .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
-    };
+    DUCT_TRY_ASSIGN(auto pickRequest, BuildViewportPickRequest(request));
     if (owner == ViewportLmbOwner::Create) {
         if (!impl_->resources->IsValid(impl_->editorBoxMesh) ||
             !impl_->resources->IsValid(impl_->editorBoxMaterial)) {
@@ -665,6 +638,61 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
         selectionRequest.targets.push_back(picked.hit->entityId);
     }
     return impl_->sceneEdit->RequestSelection(selectionRequest);
+}
+
+auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
+    -> Result<ViewportPickRequest> {
+    const float logicalWidth = request.imageRect.Width();
+    const float logicalHeight = request.imageRect.Height();
+    DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(logicalWidth, logicalHeight,
+                                                                        request.dpiScale));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
+    auto inverseViewProjection = view.viewProjectionMatrix.TryInverse();
+    if (inverseViewProjection.IsErr()) {
+        return Result<ViewportPickRequest>::Err(
+            std::move(inverseViewProjection)
+                .TakeError()
+                .WithContext("Viewport pick inverse view-projection"));
+    }
+
+    const float scaleX = static_cast<float>(renderSize.width) / logicalWidth;
+    const float scaleY = static_cast<float>(renderSize.height) / logicalHeight;
+    return Result<ViewportPickRequest>::Ok({
+        .pointerScreen =
+            {
+                .x = (request.input.pointerPosition.x - request.imageRect.min.x) * scaleX,
+                .y = (request.input.pointerPosition.y - request.imageRect.min.y) * scaleY,
+            },
+        .imageRect =
+            {
+                .min = {},
+                .max = {.x = static_cast<float>(renderSize.width),
+                        .y = static_cast<float>(renderSize.height)},
+            },
+        .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
+    });
+}
+
+auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
+    -> Result<void> {
+    if (!impl_ || !impl_->frameActive || impl_->sceneWorld == nullptr || impl_->assets == nullptr ||
+        impl_->resources == nullptr)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Viewport context picking requires an active scene frame",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto pickRequest, BuildViewportPickRequest(request));
+    DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
+                                                            *impl_->assets, *impl_->resources));
+    if (picked.unresolvedMesh)
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
+    if (!picked.hit)
+        return Result<void>::Ok();
+    const auto selected = impl_->sceneWorld->FindBySceneId(picked.hit->entityId);
+    if (selected && impl_->editContext.selection.Contains(*selected))
+        return Result<void>::Ok();
+    return impl_->sceneEdit->RequestSelection({.source = SelectionSource::Viewport,
+                                               .mode = SelectionMode::Replace,
+                                               .targets = {picked.hit->entityId}});
 }
 
 auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)

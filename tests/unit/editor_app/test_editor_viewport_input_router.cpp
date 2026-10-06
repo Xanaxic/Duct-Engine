@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -69,6 +70,121 @@ auto OverPanel() -> ViewportInputFacts {
     return {.target = SceneViewportEventTarget::None};
 }
 
+class ViewportContextClickTest : public ::testing::Test {
+  protected:
+    ViewportInputRouter router;
+    void Press(const ViewportInputFacts& facts = OverViewport()) {
+        auto event = MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1),
+                                      kNavigationButton);
+        event.data.mouseButton.position = {.local = {73.0F, 91.0F}, .hasLocal = true};
+        ASSERT_TRUE(router.Observe(event, facts).IsOk());
+    }
+    auto Release() -> ViewportInputDecision {
+        return router
+            .Observe(MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1),
+                                      kNavigationButton),
+                     OverViewport())
+            .Unwrap();
+    }
+};
+
+TEST_F(ViewportContextClickTest, StationaryReleaseRequestsThePressPositionOnce) {
+    Press();
+    const auto released = Release();
+    EXPECT_EQ(released.desiredPointerMode, ViewportPointerMode::Absolute);
+    EXPECT_FALSE(released.captured);
+    ASSERT_TRUE(released.contextMenuAt.has_value());
+    EXPECT_FLOAT_EQ(released.contextMenuAt->x, 73.0F);
+    EXPECT_FLOAT_EQ(released.contextMenuAt->y, 91.0F);
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+class ViewportContextTravelTest : public ViewportContextClickTest,
+                                  public ::testing::WithParamInterface<std::pair<float, bool>> {};
+
+TEST_P(ViewportContextTravelTest, AccumulatedMotionSeparatesClickFromNavigation) {
+    Press();
+    const auto first = router.Observe(MouseMoveEvent(Window(1), 2.0F, 0.0F), OverViewport());
+    ASSERT_TRUE(first.IsOk());
+    EXPECT_EQ(first.Unwrap().route, ViewportInputRoute::Editor);
+    EXPECT_EQ(first.Unwrap().desiredPointerMode, ViewportPointerMode::Absolute);
+    EXPECT_TRUE(first.Unwrap().captured);
+    const auto second =
+        router.Observe(MouseMoveEvent(Window(1), GetParam().first - 2.0F, 0.0F), OverViewport());
+    ASSERT_TRUE(second.IsOk());
+    EXPECT_EQ(second.Unwrap().route,
+              GetParam().second ? ViewportInputRoute::Editor : ViewportInputRoute::Engine);
+    EXPECT_EQ(second.Unwrap().desiredPointerMode,
+              GetParam().second ? ViewportPointerMode::Absolute : ViewportPointerMode::Relative);
+    EXPECT_TRUE(second.Unwrap().captured);
+    EXPECT_EQ(Release().contextMenuAt.has_value(), GetParam().second);
+}
+
+TEST_F(ViewportContextClickTest, MotionAfterCrossingDeadZoneStaysWithEngine) {
+    Press();
+    EXPECT_EQ(router.Observe(MouseMoveEvent(Window(1), 7.0F, 0.0F), OverViewport()).Unwrap().route,
+              ViewportInputRoute::Engine);
+    EXPECT_EQ(router.Observe(MouseMoveEvent(Window(1), -7.0F, 0.0F), OverViewport()).Unwrap().route,
+              ViewportInputRoute::Engine);
+    EXPECT_EQ(router.Observe(MouseMoveEvent(Window(1), 1.0F, 0.0F), OverViewport()).Unwrap().route,
+              ViewportInputRoute::Engine);
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+TEST_F(ViewportContextClickTest, WheelStartsNavigationAndSuppressesContextRequest) {
+    Press();
+    duct::platform::Event wheel;
+    wheel.windowId = Window(1);
+    wheel.type = duct::platform::EventType::MouseWheel;
+    wheel.data.mouseWheel.dy = 1.0F;
+    const auto decision = router.Observe(wheel, OverViewport()).Unwrap();
+    EXPECT_EQ(decision.route, ViewportInputRoute::Engine);
+    EXPECT_EQ(decision.desiredPointerMode, ViewportPointerMode::Relative);
+    EXPECT_TRUE(decision.captured);
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+INSTANTIATE_TEST_SUITE_P(LogicalPixels, ViewportContextTravelTest,
+                         ::testing::Values(std::pair{5.0F, true}, std::pair{7.0F, false}));
+
+TEST_F(ViewportContextClickTest, NavigationKeySuppressesContextRequest) {
+    Press();
+    const auto decision = router.Observe(
+        KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W),
+        OverViewport());
+    ASSERT_TRUE(decision.IsOk());
+    EXPECT_EQ(decision.Unwrap().desiredPointerMode, ViewportPointerMode::Relative);
+    EXPECT_TRUE(decision.Unwrap().captured);
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+TEST_F(ViewportContextClickTest, PanelPressNeverRequestsViewportContext) {
+    Press(OverPanel());
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+class ViewportContextCancellationTest : public ViewportContextClickTest,
+                                        public ::testing::WithParamInterface<int> {};
+
+TEST_P(ViewportContextCancellationTest, CancellationDiscardsTheContextClick) {
+    Press();
+    if (GetParam() == 0)
+        router.EndCapture();
+    else if (GetParam() == 1)
+        router.Reset();
+    else {
+        duct::platform::Event event;
+        event.type = duct::platform::EventType::WindowFocus;
+        event.windowId = Window(1);
+        event.data.windowFocus.gained = false;
+        router.ObserveLifecycleEvent(event);
+    }
+    EXPECT_FALSE(Release().contextMenuAt.has_value());
+}
+
+INSTANTIATE_TEST_SUITE_P(CaptureInvalidation, ViewportContextCancellationTest,
+                         ::testing::Values(0, 1, 2));
+
 TEST(EditorViewportInputRouter, EditorKeyRepeatAndReleaseKeepTheirOwnerDuringNavigation) {
     ViewportInputRouter router;
     const auto press =
@@ -100,7 +216,7 @@ TEST(EditorViewportInputRouter, NavigationPressOverTheImageStartsCapture) {
     ASSERT_TRUE(press.IsOk()) << press.GetError().Message();
     EXPECT_EQ(press.Unwrap().route, ViewportInputRoute::Engine);
     EXPECT_TRUE(press.Unwrap().captured);
-    EXPECT_EQ(press.Unwrap().desiredPointerMode, ViewportPointerMode::Relative);
+    EXPECT_EQ(press.Unwrap().desiredPointerMode, ViewportPointerMode::Absolute);
     EXPECT_EQ(router.CaptureWindow(), Window(1));
 }
 
