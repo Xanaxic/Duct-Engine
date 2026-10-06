@@ -183,6 +183,70 @@ TEST(DguiGizmo, ValidGizmoUsesTheBoundCanvasDrawList) {
     EXPECT_FALSE(result.Unwrap().changed);
 }
 
+TEST(DguiGizmo, CulledGizmoPreservesViewportAndFollowingChromeClips) {
+    ImGuiContextGuard guard;
+    duct::tests::ui_draw::Context fixture;
+    auto fixtureInitialized = fixture.Initialize();
+    ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
+    duct::dgui::Runtime runtime;
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+    auto frame = std::move(frameResult).Unwrap();
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
+    ImGui::SetNextWindowSize(ImVec2{320.0F, 240.0F});
+    ImGui::Begin("DGUI gizmo clips", nullptr, ImGuiWindowFlags_NoTitleBar);
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk()) << canvasResult.GetError().Message();
+    auto canvas = std::move(canvasResult).Unwrap();
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const auto clipCoordinates = [](const ImVec4& rect) {
+        return std::array{rect.x, rect.y, rect.z, rect.w};
+    };
+    const int originalClipDepth = drawList->_ClipRectStack.Size;
+    const auto originalClip = clipCoordinates(drawList->_CmdHeader.ClipRect);
+
+    auto desc = ValidGizmoDesc();
+    desc.projection = duct::math::float4x4::TryPerspective(duct::math::DegreesToRadians(60.0F),
+                                                           4.0F / 3.0F, 0.1F, 100.0F)
+                          .Unwrap();
+    // The identity view looks down -Z, so +Z places the selected object behind the camera.
+    desc.objectMatrix.m[3][2] = 4.0F;
+    desc.viewportRect = {.min = {.x = 20.0F, .y = 20.0F}, .max = {.x = 300.0F, .y = 180.0F}};
+    auto clipResult =
+        canvas.BeginClipScope({.min = desc.viewportRect.min, .max = desc.viewportRect.max});
+    ASSERT_TRUE(clipResult.IsOk()) << clipResult.GetError().Message();
+    auto clip = std::move(clipResult).Unwrap();
+    const auto viewportClip = clipCoordinates(drawList->_CmdHeader.ClipRect);
+    const int firstGizmoVertex = drawList->VtxBuffer.Size;
+
+    auto result = duct::dgui::DrawGizmo(canvas, frame.Context(), desc);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_FALSE(result.Unwrap().changed);
+    EXPECT_FALSE(result.Unwrap().active);
+    EXPECT_EQ(drawList->VtxBuffer.Size, firstGizmoVertex);
+    EXPECT_EQ(drawList->_ClipRectStack.Size, originalClipDepth + 1);
+    EXPECT_EQ(clipCoordinates(drawList->_CmdHeader.ClipRect), viewportClip);
+
+    auto clipEnded = clip.End();
+    EXPECT_TRUE(clipEnded.IsOk()) << clipEnded.GetError().Message();
+    EXPECT_EQ(drawList->_ClipRectStack.Size, originalClipDepth);
+    EXPECT_EQ(clipCoordinates(drawList->_CmdHeader.ClipRect), originalClip);
+
+    // Chrome below the viewport must use the restored window clip, like the product status bar.
+    auto chromeDrawn =
+        canvas.AddRectFilled({.x = 20.0F, .y = 200.0F}, {.x = 300.0F, .y = 220.0F}, 0xFFFFFFFFU);
+    EXPECT_TRUE(chromeDrawn.IsOk()) << chromeDrawn.GetError().Message();
+    EXPECT_GT(drawList->CmdBuffer.back().ElemCount, 0U);
+    EXPECT_EQ(clipCoordinates(drawList->CmdBuffer.back().ClipRect), originalClip);
+
+    ImGui::End();
+    auto ended = frame.End();
+    EXPECT_TRUE(ended.IsOk()) << ended.GetError().Message();
+    ImGui::Render();
+}
+
 TEST(DguiGizmo, VulkanProjectionPlacesTheGizmoAtTheRenderedScreenAnchor) {
     ImGuiContextGuard guard;
     duct::tests::ui_draw::Context fixture;

@@ -2703,7 +2703,6 @@ namespace IMGUIZMO_NAMESPACE
       // via SetDrawlist). Without this reset a single hovered frame would suppress all later
       // hover detection and activation permanently.
       gContext.mbOverGizmoHotspot = false;
-      gContext.mDrawList->PushClipRect (ImVec2 (gContext.mX, gContext.mY), ImVec2 (gContext.mX + gContext.mWidth, gContext.mY + gContext.mHeight), false);
 
       // Scale is always local or matrix will be skewed when applying world scale or oriented matrix
       ComputeContext(view, projection, matrix, (operation & SCALE) ? LOCAL : mode);
@@ -2722,6 +2721,9 @@ namespace IMGUIZMO_NAMESPACE
       {
          return false;
       }
+
+      // Duct: culling must leave the caller's clip stack intact.
+      gContext.mDrawList->PushClipRect (ImVec2 (gContext.mX, gContext.mY), ImVec2 (gContext.mX + gContext.mWidth, gContext.mY + gContext.mHeight), false);
 
       // --
       MOVETYPE type = MT_NONE;
