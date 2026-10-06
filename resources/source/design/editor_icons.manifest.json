@@ -1972,6 +1972,70 @@
           "scale": 2
         }
       ]
+    },
+    {
+      "role": "EditorLocal",
+      "displayName": "Editor Local",
+      "class": "icon",
+      "source": "icons/20/icon-editor-local-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPivotMedian",
+      "displayName": "Editor Pivot Median",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pivot-median-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPivotActive",
+      "displayName": "Editor Pivot Active",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pivot-active-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorPivotIndividual",
+      "displayName": "Editor Pivot Individual",
+      "class": "icon",
+      "source": "icons/20/icon-editor-pivot-individual-20-regular.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
     }
   ]
 }

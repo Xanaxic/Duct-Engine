@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `121`
-- Packed variants: `242`
+- Semantic roles: `125`
+- Packed variants: `250`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x186` | `e1479e6cc0c6f179fc2e0c9f5a83dcfecf16f45063feaeb4bda3c03d76fdb43f` |
-| `duct_editor_icons_2x` | `1024x372` | `006adbddbcae583b540048c4967a8f7c6496a2df034bb10f4c867223daa60a4b` |
+| `duct_editor_icons` | `512x186` | `6a70a7e0246725b8b38c8c83ea8785822251300cd7cc175ab097b4f74978edbb` |
+| `duct_editor_icons_2x` | `1024x372` | `64f6d30e0e82adbeb6dce291379b11276b874e411d3555e78112f49eaa564c9a` |
 
 ## Role Mapping
 
@@ -145,6 +145,10 @@
 | `EditorAngleSnapArc` | `1x` | `duct_editor_icons` | Editor Angle Snap Arc | `icon` | `resources/source/design/icons/20/icon-editor-angle-snap-arc-20-regular.svg` | `701d60fa93ceb822d19789ce7c205cf4106f7e0a79c4a9dd6e507727c508f075` | `154,166,20,20` |
 | `EditorVertexSnapPoint` | `1x` | `duct_editor_icons` | Editor Vertex Snap Point | `icon` | `resources/source/design/icons/20/icon-editor-vertex-snap-point-20-regular.svg` | `9211f8f1bf9a239d2c9f36f704b1142d8bd2950399e6c693266cd5590eea5c78` | `176,166,20,20` |
 | `EditorSurfaceSnapContact` | `1x` | `duct_editor_icons` | Editor Surface Snap Contact | `icon` | `resources/source/design/icons/20/icon-editor-surface-snap-contact-20-regular.svg` | `e21412171272e848f884d0f754e078066079bd9d302442d4d73e3c3a97601d43` | `198,166,20,20` |
+| `EditorLocal` | `1x` | `duct_editor_icons` | Editor Local | `icon` | `resources/source/design/icons/20/icon-editor-local-20-regular.svg` | `4fb3935f89548704037f97dd761f135a287962ed30f8553788a8a87388cc1c44` | `220,166,20,20` |
+| `EditorPivotMedian` | `1x` | `duct_editor_icons` | Editor Pivot Median | `icon` | `resources/source/design/icons/20/icon-editor-pivot-median-20-regular.svg` | `dfbf5fadea9ec27b807251896e730413ee984d1a75cf51d841ad7992cd4bbf2c` | `242,166,20,20` |
+| `EditorPivotActive` | `1x` | `duct_editor_icons` | Editor Pivot Active | `icon` | `resources/source/design/icons/20/icon-editor-pivot-active-20-regular.svg` | `2bea073d99b000e26cdc323edbe6a8b673658885753cf4e5c6f46c01266e5802` | `264,166,20,20` |
+| `EditorPivotIndividual` | `1x` | `duct_editor_icons` | Editor Pivot Individual | `icon` | `resources/source/design/icons/20/icon-editor-pivot-individual-20-regular.svg` | `0dcf7e283616eafd9f64320a931deeabe331cbe0592475d3d61ad5055ead6122` | `286,166,20,20` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -263,3 +267,7 @@
 | `EditorAngleSnapArc` | `2x` | `duct_editor_icons_2x` | Editor Angle Snap Arc | `icon` | `resources/source/design/icons/20/icon-editor-angle-snap-arc-20-regular.svg` | `701d60fa93ceb822d19789ce7c205cf4106f7e0a79c4a9dd6e507727c508f075` | `308,332,40,40` |
 | `EditorVertexSnapPoint` | `2x` | `duct_editor_icons_2x` | Editor Vertex Snap Point | `icon` | `resources/source/design/icons/20/icon-editor-vertex-snap-point-20-regular.svg` | `9211f8f1bf9a239d2c9f36f704b1142d8bd2950399e6c693266cd5590eea5c78` | `352,332,40,40` |
 | `EditorSurfaceSnapContact` | `2x` | `duct_editor_icons_2x` | Editor Surface Snap Contact | `icon` | `resources/source/design/icons/20/icon-editor-surface-snap-contact-20-regular.svg` | `e21412171272e848f884d0f754e078066079bd9d302442d4d73e3c3a97601d43` | `396,332,40,40` |
+| `EditorLocal` | `2x` | `duct_editor_icons_2x` | Editor Local | `icon` | `resources/source/design/icons/20/icon-editor-local-20-regular.svg` | `4fb3935f89548704037f97dd761f135a287962ed30f8553788a8a87388cc1c44` | `440,332,40,40` |
+| `EditorPivotMedian` | `2x` | `duct_editor_icons_2x` | Editor Pivot Median | `icon` | `resources/source/design/icons/20/icon-editor-pivot-median-20-regular.svg` | `dfbf5fadea9ec27b807251896e730413ee984d1a75cf51d841ad7992cd4bbf2c` | `484,332,40,40` |
+| `EditorPivotActive` | `2x` | `duct_editor_icons_2x` | Editor Pivot Active | `icon` | `resources/source/design/icons/20/icon-editor-pivot-active-20-regular.svg` | `2bea073d99b000e26cdc323edbe6a8b673658885753cf4e5c6f46c01266e5802` | `528,332,40,40` |
+| `EditorPivotIndividual` | `2x` | `duct_editor_icons_2x` | Editor Pivot Individual | `icon` | `resources/source/design/icons/20/icon-editor-pivot-individual-20-regular.svg` | `0dcf7e283616eafd9f64320a931deeabe331cbe0592475d3d61ad5055ead6122` | `572,332,40,40` |

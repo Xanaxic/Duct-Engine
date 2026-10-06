@@ -131,10 +131,14 @@ enum class EditorIconRole {
     EditorAngleSnapArc,
     EditorVertexSnapPoint,
     EditorSurfaceSnapContact,
+    EditorLocal,
+    EditorPivotMedian,
+    EditorPivotActive,
+    EditorPivotIndividual,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::EditorSurfaceSnapContact) + 1;
+    static_cast<std::size_t>(EditorIconRole::EditorPivotIndividual) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -265,6 +269,10 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::EditorAngleSnapArc, "EditorAngleSnapArc", "Editor Angle Snap Arc", "icon"},
     {EditorIconRole::EditorVertexSnapPoint, "EditorVertexSnapPoint", "Editor Vertex Snap Point", "icon"},
     {EditorIconRole::EditorSurfaceSnapContact, "EditorSurfaceSnapContact", "Editor Surface Snap Contact", "icon"},
+    {EditorIconRole::EditorLocal, "EditorLocal", "Editor Local", "icon"},
+    {EditorIconRole::EditorPivotMedian, "EditorPivotMedian", "Editor Pivot Median", "icon"},
+    {EditorIconRole::EditorPivotActive, "EditorPivotActive", "Editor Pivot Active", "icon"},
+    {EditorIconRole::EditorPivotIndividual, "EditorPivotIndividual", "Editor Pivot Individual", "icon"},
 }};
 
 } // namespace duct::ui_theme

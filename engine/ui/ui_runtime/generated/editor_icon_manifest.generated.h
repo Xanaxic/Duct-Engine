@@ -27,7 +27,7 @@ inline constexpr std::array<GeneratedEditorIconAtlasLayout, 4>
         GeneratedEditorIconAtlasLayout{"duct_editor_icons_2x", "/engine/ui/icons/duct_editor_icons_2x.png", 1024, 372},
     }};
 
-inline constexpr std::array<IconManifestEntry, 242>
+inline constexpr std::array<IconManifestEntry, 250>
     kGeneratedEditorIconManifestEntries{{
         {::duct::ui_theme::EditorIconRole::DuctLogo, 0, IconPixelRect{0, 0, 48, 48}, 1.0F},
         {::duct::ui_theme::EditorIconRole::DuctWordmark, 0, IconPixelRect{52, 0, 112, 20}, 1.0F},
@@ -153,6 +153,10 @@ inline constexpr std::array<IconManifestEntry, 242>
         {::duct::ui_theme::EditorIconRole::EditorAngleSnapArc, 2, IconPixelRect{154, 166, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorVertexSnapPoint, 2, IconPixelRect{176, 166, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::EditorSurfaceSnapContact, 2, IconPixelRect{198, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorLocal, 2, IconPixelRect{220, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotMedian, 2, IconPixelRect{242, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotActive, 2, IconPixelRect{264, 166, 20, 20}, 1.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotIndividual, 2, IconPixelRect{286, 166, 20, 20}, 1.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMinimize, 3, IconPixelRect{0, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeMaximize, 3, IconPixelRect{44, 0, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::ChromeUnmaximize, 3, IconPixelRect{88, 0, 40, 40}, 2.0F},
@@ -271,6 +275,10 @@ inline constexpr std::array<IconManifestEntry, 242>
         {::duct::ui_theme::EditorIconRole::EditorAngleSnapArc, 3, IconPixelRect{308, 332, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorVertexSnapPoint, 3, IconPixelRect{352, 332, 40, 40}, 2.0F},
         {::duct::ui_theme::EditorIconRole::EditorSurfaceSnapContact, 3, IconPixelRect{396, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorLocal, 3, IconPixelRect{440, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotMedian, 3, IconPixelRect{484, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotActive, 3, IconPixelRect{528, 332, 40, 40}, 2.0F},
+        {::duct::ui_theme::EditorIconRole::EditorPivotIndividual, 3, IconPixelRect{572, 332, 40, 40}, 2.0F},
     }};
 
 [[nodiscard]] constexpr auto GeneratedEditorIconManifest() noexcept -> IconManifestDesc {
