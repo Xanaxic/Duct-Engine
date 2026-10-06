@@ -1,10 +1,11 @@
-if(WIN32)
-    find_package(directx-dxc CONFIG REQUIRED)
-endif()
-
 function(duct_copy_dxc_runtime target)
     if(NOT WIN32 OR NOT TARGET duct_rhi_d3d12)
         return()
+    endif()
+
+    # The package config recreates imported targets when loaded more than once.
+    if(NOT TARGET Microsoft::DirectXShaderCompiler)
+        find_package(directx-dxc CONFIG REQUIRED)
     endif()
 
     # The pinned port misspells DXIL's Release location. Both DLLs come from
