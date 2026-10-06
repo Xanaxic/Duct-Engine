@@ -84,6 +84,14 @@ TEST(ParseChord, SingleKey) {
     EXPECT_EQ(r.Unwrap().key, KeyCode::A);
 }
 
+TEST(ParseChord, HomeNavigationKey) {
+    auto result = ParseChord("Home");
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap().kind, InputTriggerKind::Key);
+    EXPECT_EQ(result.Unwrap().key, KeyCode::Home);
+    EXPECT_EQ(result.Unwrap().modifiers, ModifierFlag::None);
+}
+
 TEST(ParseChord, CtrlS) {
     auto r = ParseChord("Ctrl+S");
     ASSERT_TRUE(r.IsOk()) << r.GetError().Message();

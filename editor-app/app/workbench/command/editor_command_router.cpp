@@ -2,6 +2,8 @@
 
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -322,6 +324,22 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                 })));
     }
 
+    for (const bool selectedOnly : {true, false}) {
+        DUCT_TRY(registerCommand(
+            {.stableName =
+                 selectedOnly ? "duct.command.view.frame_selected" : "duct.command.view.frame_all",
+             .displayName = selectedOnly ? "Frame Selected" : "Frame All",
+             .defaultActionName =
+                 selectedOnly ? "duct.action.view.frame_selected" : "duct.action.view.frame_all"},
+            std::make_unique<LambdaCommandHandler>(
+                [this, selectedOnly](const editor_framework::CommandInvokeContext&) {
+                    return Result<CommandAvailability>::Ok(CanFrameScene(selectedOnly));
+                },
+                [this, selectedOnly](editor_framework::CommandInvokeContext&) {
+                    return FrameScene(selectedOnly);
+                })));
+    }
+
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {
         return registerCommand(
@@ -346,6 +364,31 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                  ToolId::Scale));
 
     return Result<void>::Ok();
+}
+
+auto CommandRouter::CanFrameScene(bool selectedOnly) const -> CommandAvailability {
+    if (selectedOnly && desc_.sceneEdit->SelectedSceneIds().empty()) {
+        return {.executable = false, .reason = "Select an object"};
+    }
+    if (!selectedOnly && !desc_.sceneEdit->CanSelectSceneEntities()) {
+        return {.executable = false, .reason = "Scene is empty"};
+    }
+    if (desc_.navigationCaptured != nullptr && *desc_.navigationCaptured) {
+        return {.executable = false, .reason = "Finish viewport navigation first"};
+    }
+    if (desc_.viewport == nullptr || desc_.assets == nullptr || desc_.resources == nullptr ||
+        !desc_.viewport->LastValidCameraSize().has_value()) {
+        return {.executable = false, .reason = "Viewport is unavailable"};
+    }
+    return {.executable = true};
+}
+
+auto CommandRouter::FrameScene(bool selectedOnly) -> Result<void> {
+    const auto scope = selectedOnly ? ViewportFrameScope::Selected : ViewportFrameScope::All;
+    const auto selected =
+        selectedOnly ? desc_.sceneEdit->SelectedSceneIds() : std::vector<core::SceneEntityId>{};
+    return FrameViewportScene(*desc_.viewport, *desc_.editContext->sceneWorld, *desc_.assets,
+                              *desc_.resources, scope, selected);
 }
 
 auto CommandRouter::ResolveDefaultCommand(std::string_view actionName) const

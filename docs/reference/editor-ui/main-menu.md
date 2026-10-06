@@ -116,8 +116,8 @@
 
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
-| Frame Selected | F | ○ | |
-| Frame All | Home | ○ | |
+| Frame Selected | F | ✓ | `duct.command.view.frame_selected`；定位选中根及其子树，保持相机朝向；无有效选择不可用 |
+| Frame All | Home | ✓ | `duct.command.view.frame_all`；定位全部场景实体，保持相机朝向；空场景不可用；两项在导航捕获中均不执行 |
 | — | | | |
 | Tool ▸ Select | Q | ✓ | `duct.command.tool.select` |
 | Tool ▸ Move | W | ✓ | `duct.command.tool.translate` |

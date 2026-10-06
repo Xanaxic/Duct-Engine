@@ -11,19 +11,13 @@
 #include "engine/ui/editor_framework/editor_command_context.h"
 
 #include <cstddef>
-#include <span>
 #include <string_view>
-#include <vector>
 
 namespace duct::scene {
 class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents::detail {
-
-[[nodiscard]] auto FilterSelectedRoots(const scene::World& world,
-                                       std::span<const core::SceneEntityId> selected)
-    -> Result<std::vector<core::SceneEntityId>>;
 
 /// Resolves the SceneWorld behind a SceneCommandContext. `commandName` prefixes
 /// the diagnostic so each command keeps its own message identity.

@@ -6,6 +6,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/scene/transform_utils.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
+#include "engine/ui/editor_documents/scene_entity_selection.h"
 #include "engine/ui/editor_framework/editor_composite_command.h"
 
 #include <algorithm>
@@ -168,7 +169,7 @@ auto ReparentEntityCommand::Label() const -> std::string_view {
 
 auto CanReparentEntities(const scene::World& world, std::span<const core::SceneEntityId> selected,
                          std::optional<core::SceneEntityId> parent) -> bool {
-    const auto filtered = detail::FilterSelectedRoots(world, selected);
+    const auto filtered = FilterSelectedRoots(world, selected);
     if (filtered.IsErr())
         return false;
     if (parent.has_value()) {
@@ -193,7 +194,7 @@ auto CreateReparentEntitiesCommand(scene::World& world,
                                    std::span<const core::SceneEntityId> selected,
                                    std::optional<core::SceneEntityId> parent)
     -> Result<std::unique_ptr<editor_framework::ICommand>> {
-    DUCT_TRY_ASSIGN(auto roots, detail::FilterSelectedRoots(world, selected));
+    DUCT_TRY_ASSIGN(auto roots, FilterSelectedRoots(world, selected));
     struct RemovedSibling {
         std::optional<core::SceneEntityId> parent;
         std::optional<std::size_t> index;

@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace duct::resource {
@@ -22,6 +23,8 @@ class World;
 } // namespace duct::scene
 
 namespace duct::editor {
+
+class ViewportController;
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -96,5 +99,17 @@ class ViewportPicker final {
                             resource::AssetRegistry& assets, resource::Registry& resources)
         -> Result<ViewportPickResult>;
 };
+
+enum class ViewportFrameScope : std::uint8_t {
+    Selected,
+    All,
+};
+
+/// Selected includes root subtrees; an empty selection leaves the camera unchanged.
+[[nodiscard]] auto FrameViewportScene(ViewportController& viewport, scene::World& world,
+                                      resource::AssetRegistry& assets,
+                                      resource::Registry& resources, ViewportFrameScope scope,
+                                      std::span<const core::SceneEntityId> selected)
+    -> Result<void>;
 
 } // namespace duct::editor

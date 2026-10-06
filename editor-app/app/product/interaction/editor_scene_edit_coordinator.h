@@ -79,6 +79,7 @@ class SceneEditCoordinator final {
 
     [[nodiscard]] auto RequestSelection(const SelectionRequest& request) -> Result<void>;
     [[nodiscard]] auto PrimarySceneEntity() const -> std::optional<core::SceneEntityId>;
+    [[nodiscard]] auto SelectedSceneIds() const -> std::vector<core::SceneEntityId>;
     [[nodiscard]] auto CanSelectSceneEntities() const -> bool;
     [[nodiscard]] auto CanDeselectAll() const noexcept -> bool;
     [[nodiscard]] auto SelectAll() -> Result<void>;
@@ -117,7 +118,6 @@ class SceneEditCoordinator final {
 
   private:
     [[nodiscard]] auto CanEditScene() const -> bool;
-    [[nodiscard]] auto SelectedSceneIds() const -> std::vector<core::SceneEntityId>;
     [[nodiscard]] auto ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;
     [[nodiscard]] auto ResetTransform(editor_documents::ResetTransformComponent component)

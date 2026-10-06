@@ -72,8 +72,12 @@ standards:
 
 - `CreateDeleteEntitiesCommand`：接收完整的选中 ID，在内部过滤选中子孙；在捕获任何快照前，读取根的兄弟
   位置并降序稳定排序，无父根排最后并保留输入顺序。单根直接返回 DeleteEntityCommand，多根
-  返回 CompositeCommand。逆序撤销因而先恢复较小兄弟位置；共享模块私有 FindSiblingIndex / FilterSelectedRoots，
+  返回 CompositeCommand。逆序撤销因而先恢复较小兄弟位置；共享模块私有 FindSiblingIndex 和公共 FilterSelectedRoots，
   不改变 SceneWorld 快照恢复合同。
+
+- `FilterSelectedRoots`：按输入顺序保留没有选中祖先的对象，解析失败返回错误，不改场景。
+  删除、重父、多对象变换及 editor-app 的 Frame Selected 共用这份祖先过滤；视图定位随后
+  遍历根的子树，与文档命令共享选择语义，但不进入 CommandStack。
 
 递归删除的组件枚举、快照、恢复和层级事务由 ECS/SceneWorld 所有，documents 不维护固定组件
 白名单，也不复制 `Serializer` 文件格式。`Serializer` 仍只负责 scene 文件的

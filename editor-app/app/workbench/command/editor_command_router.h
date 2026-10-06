@@ -11,11 +11,17 @@ struct EditContext;
 struct Services;
 } // namespace duct::editor_framework
 
+namespace duct::resource {
+class AssetRegistry;
+class Registry;
+} // namespace duct::resource
+
 namespace duct::editor {
 
 class DocumentController;
 class SceneEditCoordinator;
 class ToolManager;
+class ViewportController;
 
 struct CommandRouterDesc {
     editor_framework::CommandRegistry* commands = nullptr;
@@ -23,6 +29,11 @@ struct CommandRouterDesc {
     DocumentController* documents = nullptr;
     ToolManager* tools = nullptr;
     SceneEditCoordinator* sceneEdit = nullptr;
+    // Borrowed from the domain session; optional in hosts without a scene viewport.
+    ViewportController* viewport = nullptr;
+    resource::AssetRegistry* assets = nullptr;
+    resource::Registry* resources = nullptr;
+    const bool* navigationCaptured = nullptr;
 };
 
 class CommandRouter {
@@ -46,6 +57,9 @@ class CommandRouter {
     [[nodiscard]] auto DeleteSceneEdit() -> Result<void>;
     [[nodiscard]] auto UndoSceneEdit() -> Result<void>;
     [[nodiscard]] auto RedoSceneEdit() -> Result<void>;
+    [[nodiscard]] auto CanFrameScene(bool selectedOnly) const
+        -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto FrameScene(bool selectedOnly) -> Result<void>;
 
     CommandRouterDesc desc_{};
 };

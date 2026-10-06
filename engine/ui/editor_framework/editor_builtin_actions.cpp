@@ -56,6 +56,8 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.edit.deselect_all", "Deselect All", K::Trigger);
     REG("duct.action.edit.invert_selection", "Invert Selection", K::Trigger);
     REG("duct.action.edit.delete", "Delete", K::Trigger);
+    REG("duct.action.view.frame_selected", "Frame Selected", K::Trigger);
+    REG("duct.action.view.frame_all", "Frame All", K::Trigger);
     REG("duct.action.edit.rename", "Rename", K::Trigger);
     REG("duct.action.folder.create", "New Folder", K::Trigger);
     REG("duct.action.folder.open", "Open Folder", K::Trigger);
@@ -158,6 +160,15 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         chord.key = KC::I;
         chord.modifiers = F::Ctrl;
         BIND("duct.action.edit.invert_selection", CTX::Workspace, chord);
+    }
+
+    {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = KC::F;
+        BIND("duct.action.view.frame_selected", CTX::Workspace, chord);
+        chord.key = KC::Home;
+        BIND("duct.action.view.frame_all", CTX::Workspace, chord);
     }
 
     // Viewport — navigate: trigger = RMB press (no additional key, no gate).

@@ -1,19 +1,24 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/intersections.h"
 #include "engine/core/math/picking.h"
+#include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_documents/scene_entity_selection.h"
 
 #include <cmath>
 #include <cstdint>
@@ -22,6 +27,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace duct::editor {
 
@@ -74,8 +80,8 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
         if (scene_renderer::IsOptionalResourceMissing(error.Code())) {
             return;
         }
-        RecordUnresolved(unresolvedMesh, std::move(error).WithContext(
-                                             "Viewport pick skipped an unresolved mesh asset"));
+        RecordUnresolved(unresolvedMesh,
+                         std::move(error).WithContext("Viewport skipped an unresolved mesh asset"));
     };
 
     auto handle = scene_renderer::FindLoadedResourceRef(meshRenderer.meshRef, assets, resources);
@@ -93,6 +99,82 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
 }
 
 } // namespace
+
+auto FrameViewportScene(ViewportController& viewport, scene::World& world,
+                        resource::AssetRegistry& assets, resource::Registry& resources,
+                        ViewportFrameScope scope, std::span<const core::SceneEntityId> selected)
+    -> Result<void> {
+    auto cameraView = viewport.BuildCurrentCameraView();
+    if (cameraView.IsErr()) {
+        return Result<void>::Err(std::move(cameraView).TakeError());
+    }
+    std::vector<ecs::EntityHandle> entities;
+    if (scope == ViewportFrameScope::All) {
+        world.GetWorld().ForEachEntityWith<scene::SceneId>(
+            [&](ecs::EntityHandle entity, const scene::SceneId&) { entities.push_back(entity); });
+    } else {
+        DUCT_TRY_ASSIGN(const auto roots, editor_documents::FilterSelectedRoots(world, selected));
+        for (const auto id : roots) {
+            entities.push_back(*world.FindBySceneId(id));
+        }
+    }
+    scene::ComputeWorldTransforms(world.GetWorld()).OnUpdate();
+
+    std::optional<math::AABB> bounds;
+    while (!entities.empty()) {
+        const auto entity = entities.back();
+        entities.pop_back();
+        if (scope == ViewportFrameScope::Selected) {
+            const auto children = world.GetChildren(entity);
+            entities.insert(entities.end(), children.begin(), children.end());
+        }
+        const auto id = world.GetSceneId(entity);
+        if (!id.has_value() || id->IsNull()) {
+            continue;
+        }
+        const auto* transform = world.GetWorld().TryGetComponent<scene::LocalToWorld>(entity);
+        if (transform == nullptr) {
+            return Result<void>::Err(ErrorCode::ComponentTypeNotFound,
+                                     "Frame target has no world transform", ErrorSubsystem::Editor);
+        }
+        const math::float3 position{transform->matrix.m[3][0], transform->matrix.m[3][1],
+                                    transform->matrix.m[3][2]};
+        math::AABB entityBounds{position, position};
+        if (const auto* renderer = world.GetWorld().TryGetComponent<scene::MeshRenderer>(entity)) {
+            std::optional<Error> unresolvedMesh;
+            const auto mesh = ResolveLoadedMesh(*renderer, assets, resources, unresolvedMesh);
+            if (unresolvedMesh.has_value()) {
+                return Result<void>::Err(std::move(*unresolvedMesh));
+            }
+            if (mesh.has_value()) {
+                entityBounds = math::TransformAABB(transform->matrix, mesh->get().GetBoundingBox());
+            }
+        }
+        bounds = bounds.has_value() ? math::Union(*bounds, entityBounds) : entityBounds;
+    }
+    if (!bounds.has_value()) {
+        return Result<void>::Ok();
+    }
+
+    const auto& camera = viewport.Camera();
+    const auto& size = *viewport.LastValidCameraSize();
+    const float aspectRatio = static_cast<float>(size.width) / static_cast<float>(size.height);
+    const float verticalFov = VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
+    // Bounds and distance are in metres; 1.0F is the minimum radius.
+    const float radius = std::max(math::Length(math::Extents(*bounds)), 1.0F);
+    const float distance =
+        radius / std::sin(std::min(camera.horizontalFovRadians, verticalFov) * 0.5F);
+    const auto rotation = math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
+    const auto forward = rotation.RotateVector(math::float3{0.0F, 0.0F, -1.0F});
+    const auto position = math::Center(*bounds) - forward * distance;
+    if (!math::IsFinite(position)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Frame target produced a non-finite camera position",
+                                 ErrorSubsystem::Editor);
+    }
+    viewport.Camera().position = position;
+    return Result<void>::Ok();
+}
 
 auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept -> ViewportLmbOwner {
     if (!facts.interactionEnabled) {

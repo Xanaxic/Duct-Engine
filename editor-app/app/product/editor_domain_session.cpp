@@ -341,6 +341,10 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
         .documents = &next->documentController,
         .tools = &next->toolManager,
         .sceneEdit = &*next->sceneEdit,
+        .viewport = &next->viewportController,
+        .assets = next->assets,
+        .resources = next->resources,
+        .navigationCaptured = &next->navigationCaptured,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
     DUCT_TRY(ValidateTriggerCommandRoutes(next->actionRegistry, *next->bindingRegistry,

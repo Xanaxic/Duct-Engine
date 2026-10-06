@@ -253,6 +253,14 @@ L0 平台
 
 ---
 
+Editor 的 Frame Selected / Frame All 已经通过 CommandRouter 的独立 LambdaCommandHandler
+接入菜单、右键和 Workspace 的 F / Home。包围盒计算位于 ViewportPicker 同文件，复用网格解析，
+Selected 与文档命令共用公共 FilterSelectedRoots 后纳入子树；没有网格的对象以其 LocalToWorld 平移作为点并入包围盒。
+FrameViewportScene 显式接收 ViewportFrameScope::Selected / All；Selected 的空列表不移动相机。
+Router 的 Frame 可用性与执行复用 SceneEditCoordinator::SelectedSceneIds，不再各自转换选择身份。
+ViewportController 保持 yaw / pitch，按当前视口 FOV 定位，最小半径为 1 米；导航捕获时不执行。
+Hide / Unhide All / Isolate / Lock 的会话可见性尚未实现，等待 I5a 验收后进入 I5b。
+
 ## 第三部分：仍是 planned 的主要 feature 面
 
 这些不是当前可以直接依赖的 runtime 实现。写计划时如果需要它们，必须显式拆出前置 foundation。

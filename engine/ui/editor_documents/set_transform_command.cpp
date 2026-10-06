@@ -9,6 +9,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/scene/transform_utils.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
+#include "engine/ui/editor_documents/scene_entity_selection.h"
 #include "engine/ui/editor_framework/editor_composite_command.h"
 
 #include <string>
@@ -66,7 +67,7 @@ auto SetTransformCommand::Label() const -> std::string_view {
 
 auto CaptureTransformTargets(scene::World& world, std::span<const core::SceneEntityId> selected)
     -> Result<std::vector<TransformTarget>> {
-    DUCT_TRY_ASSIGN(auto roots, detail::FilterSelectedRoots(world, selected));
+    DUCT_TRY_ASSIGN(auto roots, FilterSelectedRoots(world, selected));
     scene::ComputeWorldTransforms(world.GetWorld()).OnUpdate();
     std::vector<TransformTarget> targets;
     for (const auto id : roots) {

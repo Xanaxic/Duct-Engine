@@ -74,6 +74,8 @@ namespace {
         return "Space";
     case platform::KeyCode::Delete:
         return "Delete";
+    case platform::KeyCode::Home:
+        return "Home";
     case platform::KeyCode::LShift:
         return "LShift";
     case platform::KeyCode::RShift:
@@ -151,6 +153,8 @@ namespace {
         return platform::KeyCode::Space;
     if (lower == "delete")
         return platform::KeyCode::Delete;
+    if (lower == "home")
+        return platform::KeyCode::Home;
     if (lower == "lshift")
         return platform::KeyCode::LShift;
     if (lower == "rshift")

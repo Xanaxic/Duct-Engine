@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 未开始。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -275,6 +275,51 @@ UI 边界、test edits、diff check 已通过。证据见 build/verification/I4-
 保持选择后 Hierarchy 空白菜单从 Create 开始，不显示对象标题。未保存场景修改；
 持续 RMB 拖动手感仍留给人工。本次不提交，不开始下一阶段。
 
+
+### I5 视图定位与会话可见性
+
+本阶段分 I5a / I5b；I5a 交付后停下，验收后才执行 I5b。不提交。
+
+#### I5a Frame Selected / Frame All
+
+1. `duct.command.view.frame_selected` / `duct.command.view.frame_all` 由独立的
+   LambdaCommandHandler 注册，Workspace 绑定 F / Home；菜单及右键共用命令可用性。
+   无有效选择时 Selected 返回 `Select an object`；没有 SceneId 实体时 All 返回
+   `Scene is empty`。RMB 导航捕获中均不执行，不产生撤销步。
+2. 包围盒计算紧挨 ViewportPicker，复用其网格解析。Selected 共用 documents 的
+   `FilterSelectedRoots`，遍历根及其子树；All 遍历全部 SceneId 实体。
+   合并可解析网格的世界 AABB；没有网格的对象以 LocalToWorld 平移作为点。
+   FrameViewportScene 以 ViewportFrameScope::Selected / All 显式区分范围，Selected 空列表
+   保持空操作；Router 经 coordinator 的公共 SelectedSceneIds 读取选择，复用原身份转换。
+3. 保持 yaw / pitch；半径 `r = max(包围盒半对角线, 1.0F)`，单位米，1.0F 是最小半径。
+   当前视口宽高比用于从 hfov 计算 vfov；`d = r / sin(min(hfov, vfov) / 2)`，
+   `position = center - forward * d`。只有 camera position 改变。
+4. Platform 补齐 SDL 标准 Home 键码，Chord 支持 Home 的解析和格式化；BindingRegistry
+   校验 Workspace 的两个裸键绑定，保留既有 RMB 门控 F 导航绑定。
+5. 从 ExecuteByName 验证 Box / 点对象 / 子树 / 世界缩放与非零朝向、空选择、空场景及
+   导航捕获。翻转最小半径与 yaw，确认对应手算期望失败后逐字节恢复。
+
+状态：I5a 实现与自动验证完成：13 个具名消费者共 473 条通过（新增 10 条），最小半径 / yaw 两次翻转变红并逐字节恢复。四项门禁与 archmap 检查通过，archmap 的 13 条工具测试通过。现场 F 将 Box 定位到中央，菜单 Frame All 显示全部三个 Box；自动化发送 Home 未观察到变化；用户随后用物理键盘确认 Home 正常显示全部对象，现场证据已补齐。证据见 build/verification/I5a/delivery.md。I5b 未开始，等待 I5a 验收；本轮不提交。
+
+#### I5b Hide / Unhide All / Isolate / Lock（待执行裁决）
+
+1. SceneEditCoordinator 在现有 interaction 文件中持有 hidden / locked SceneEntityId 集合，
+   不写场景、不进 CommandStack。DocumentLifecycle 清空；删除后保留 ID，Undo 恢复状态。
+2. Hide（H）直接隐藏选中对象，不过滤祖先、不连带子级，经 SelectionController Replace
+   移出选择。Unhide All（Alt+H）清空 hidden。Isolate（/）隐藏全部 SceneId 实体减去
+   选中根及其子树。Lock 不绑定按键，全部已锁则解锁，否则全部加锁。
+   Hide / Isolate / Lock 无选择时返回 `Select an object`；Unhide All 返回 `Nothing hidden`。
+3. ViewRequest 增加 hiddenSceneEntityIds，经 RenderSceneCaptureRequest 传入；在
+   CollectCandidates / SceneRenderer 的 MeshRenderer::visible 检查位置过滤，沿用
+   HiddenByAuthoring。EditorRenderPath 读 coordinator 状态；描边随 preparedGeometry 消失。
+   若请求结构或分类属于 OVR 冻结范围，或破坏既有 render 测试，停下报告。
+4. ViewportPickRequest 借用 excluded span（hidden ∪ locked），拾取时跳过；Create 放置不变。
+   Select All / Invert 跳过 hidden；Hierarchy 点击隐藏或锁定行仍可选中。
+5. 打开 Hierarchy visibility / locking 能力，投影读集合，行 intent 转发 coordinator 同一组
+   单对象动作；删除无后端拒绝。隐藏行只降低图标透明度，文字、选中背景不变；锁定只换图标。
+6. 覆盖隐藏后选择 / 拾取 / ViewRequest、恢复、Isolate 子树、Lock 层级选择、Select All、
+   文档切换及 render HiddenByAuthoring；翻转拾取过滤、Isolate 子树、Hide 移出选择。
+   修改既有拒绝测试时逐条说明合同变化；同步 rendering 合同和隐藏 / 锁定视觉目录。
 
 ## 4. 执行者可自行决定
 

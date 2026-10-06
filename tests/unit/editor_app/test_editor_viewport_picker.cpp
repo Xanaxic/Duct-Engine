@@ -43,6 +43,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -486,6 +487,163 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
     core::AssetId cubeAsset_{1, 0};
     dgui::Rect imageRect_{.min = {}, .max = {.x = 640.0F, .y = 480.0F}};
 };
+
+class EditorViewportFrameTest : public EditorViewportPointerSelectionTest {
+  protected:
+    void SetUp() override {
+        EditorViewportPointerSelectionTest::SetUp();
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_TRUE(session_.Viewport().ApplyViewportRenderSize(640, 480).IsOk());
+    }
+
+    auto SpawnPoint(math::float3 position) -> ecs::EntityHandle {
+        auto created = sceneWorld_.CreateEntity();
+        EXPECT_TRUE(created.IsOk()) << created.GetError().Message();
+        const auto entity = created.Unwrap();
+        EXPECT_TRUE(sceneWorld_.SetTransform(entity, {.position = position}).IsOk());
+        return entity;
+    }
+
+    auto ExecuteFrame(std::string_view command) -> Result<void> {
+        editor_framework::Services services{.editContext = &session_.EditContext()};
+        return session_.CommandRouter().ExecuteByName(command, services);
+    }
+};
+
+TEST_F(EditorViewportFrameTest, FrameSelectedBoxPreservesOrientationAndCentersInFront) {
+    const auto entity = SpawnCube({.position = {4.0F, 0.0F, 0.0F}});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+
+    const auto framed = ExecuteFrame("duct.command.view.frame_selected");
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_FLOAT_EQ(camera.yawRadians, 0.0F);
+    EXPECT_FLOAT_EQ(camera.pitchRadians, 0.0F);
+    EXPECT_NEAR(camera.position.x, 4.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
+    // 90-degree horizontal FOV at 4:3 gives sin(vertical FOV / 2) = 3/5.
+    EXPECT_NEAR(camera.position.z, 5.0F / 3.0F, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
+    const auto entity = SpawnPoint({2.0F, 3.0F, 4.0F});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+
+    const auto framed = ExecuteFrame("duct.command.view.frame_selected");
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_NEAR(camera.position.x, 2.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.y, 3.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.z, 17.0F / 3.0F, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, EmptySelectedScopeDoesNotFrameEntireScene) {
+    SpawnPoint({10.0F, 0.0F, 0.0F});
+
+    const auto framed = FrameViewportScene(session_.Viewport(), sceneWorld_, assets_, resources_,
+                                           ViewportFrameScope::Selected, {});
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_FLOAT_EQ(camera.position.x, 0.0F);
+    EXPECT_FLOAT_EQ(camera.position.y, 0.0F);
+    EXPECT_FLOAT_EQ(camera.position.z, 4.0F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameAllCentersTwoPointEntities) {
+    SpawnPoint({0.0F, 0.0F, 0.0F});
+    SpawnPoint({10.0F, 0.0F, 0.0F});
+
+    const auto framed = ExecuteFrame("duct.command.view.frame_all");
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_NEAR(camera.position.x, 5.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.z, 25.0F / 3.0F, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameSelectedUnavailableWithoutSelection) {
+    const auto command = session_.Commands().Find("duct.command.view.frame_selected");
+    ASSERT_TRUE(command.IsOk());
+    const auto available = session_.Commands().CanExecute(command.Unwrap(), {});
+    ASSERT_TRUE(available.IsOk());
+    EXPECT_FALSE(available.Unwrap().executable);
+    EXPECT_EQ(available.Unwrap().reason, "Select an object");
+    ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_selected").IsOk());
+    EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameAllUnavailableInEmptyScene) {
+    const auto command = session_.Commands().Find("duct.command.view.frame_all");
+    ASSERT_TRUE(command.IsOk());
+    const auto available = session_.Commands().CanExecute(command.Unwrap(), {});
+    ASSERT_TRUE(available.IsOk());
+    EXPECT_FALSE(available.Unwrap().executable);
+    EXPECT_EQ(available.Unwrap().reason, "Scene is empty");
+    ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_all").IsOk());
+    EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+}
+
+TEST_F(EditorViewportFrameTest, NavigationCaptureSuppressesFrameCommands) {
+    const auto entity = SpawnPoint({10.0F, 0.0F, 0.0F});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+    const platform::Input input;
+    ASSERT_TRUE(session_.ResolveInput(input, {.navigationCaptured = true}, true, false).IsOk());
+    for (const auto command : {"duct.command.view.frame_selected", "duct.command.view.frame_all"}) {
+        ASSERT_TRUE(ExecuteFrame(command).IsOk());
+        EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.x, 0.0F);
+        EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+    }
+}
+
+TEST_F(EditorViewportFrameTest, FrameSelectedIncludesSubtreeAndOmitsUnselectedRoots) {
+    const auto parent = SpawnPoint({});
+    const auto child = SpawnCube({.position = {10.0F, 0.0F, 0.0F}});
+    ASSERT_TRUE(sceneWorld_.SetParent(child, parent).IsOk());
+    SpawnPoint({1000.0F, 0.0F, 0.0F});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(parent),
+                                                   *sceneWorld_.GetSceneId(child)}})
+                    .IsOk());
+
+    const auto framed = ExecuteFrame("duct.command.view.frame_selected");
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_NEAR(camera.position.x, 5.25F, 1e-5F);
+    EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
+    // Bounds are [0,10.5] x [-0.5,0.5] x [-0.5,0.5]; radius = sqrt(449)/4.
+    EXPECT_NEAR(camera.position.z, std::sqrt(449.0F) * 5.0F / 12.0F, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameSelectedUsesWorldBoundsAndExistingNonzeroYaw) {
+    ASSERT_TRUE(session_.Viewport().ApplyViewportRenderSize(512, 512).IsOk());
+    session_.Viewport().Camera().yawRadians = math::DegreesToRadians(90.0F);
+    const auto entity = SpawnCube({.position = {4.0F, 0.0F, 0.0F}, .scale = {4.0F, 2.0F, 2.0F}});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+
+    const auto framed = ExecuteFrame("duct.command.view.frame_selected");
+
+    ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
+    const auto& camera = session_.Viewport().Camera();
+    EXPECT_FLOAT_EQ(camera.yawRadians, math::DegreesToRadians(90.0F));
+    EXPECT_FLOAT_EQ(camera.pitchRadians, 0.0F);
+    // Half-extents (2,1,1), radius sqrt(6), 90-degree FOV: distance sqrt(12).
+    EXPECT_NEAR(camera.position.x, 4.0F + std::sqrt(12.0F), 1e-5F);
+    EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
+    EXPECT_NEAR(camera.position.z, 0.0F, 1e-5F);
+}
 
 TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionController) {
     const auto entity = SpawnCube();

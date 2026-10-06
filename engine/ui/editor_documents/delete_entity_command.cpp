@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
+#include "engine/ui/editor_documents/scene_entity_selection.h"
 #include "engine/ui/editor_framework/editor_composite_command.h"
 
 #include <algorithm>
@@ -79,7 +80,7 @@ auto CreateDeleteEntitiesCommand(scene::World& world, std::span<const core::Scen
     };
     std::vector<Root> ordered;
     ordered.reserve(selected.size());
-    DUCT_TRY_ASSIGN(auto roots, detail::FilterSelectedRoots(world, selected));
+    DUCT_TRY_ASSIGN(auto roots, FilterSelectedRoots(world, selected));
     for (const auto id : roots) {
         DUCT_TRY_ASSIGN(auto handle, ResolveRoot(world, id, "CreateDeleteEntitiesCommand"));
         Root root{.id = id};

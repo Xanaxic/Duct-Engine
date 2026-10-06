@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <utility>
 
 namespace {
 
@@ -657,6 +658,40 @@ TEST(EditorBuiltinActions, CreateShortcutBindsShiftCOnlyToWorkspace) {
     shiftC.modifiers = ModifierFlag::None;
     auto bareC = bindings.Resolve(InputContext::Workspace, shiftC);
     EXPECT_FALSE(bareC.has_value());
+}
+
+TEST(EditorBuiltinActions, FrameShortcutsBindBareKeysOnlyToWorkspace) {
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
+    ASSERT_TRUE(RegisterBuiltinActionsAndBindings(actions, bindings).IsOk());
+    InputSystem inputSystem(actions, bindings);
+    const std::array contexts{InputContext::Panel, InputContext::Workspace};
+    for (const auto [key, name] :
+         {std::pair{platform::KeyCode::F, "duct.action.view.frame_selected"},
+          std::pair{platform::KeyCode::Home, "duct.action.view.frame_all"}}) {
+        InputChord chord;
+        chord.kind = InputTriggerKind::Key;
+        chord.key = key;
+        const auto binding = bindings.Resolve(InputContext::Workspace, chord);
+        ASSERT_TRUE(binding.has_value());
+        const auto action = actions.Find(name);
+        ASSERT_TRUE(action.IsOk());
+        EXPECT_EQ(binding->value, action.Unwrap().value);
+        const auto formatted = FormatChord(chord);
+        ASSERT_TRUE(formatted.IsOk());
+        EXPECT_EQ(formatted.Unwrap(), key == platform::KeyCode::F ? "F" : "Home");
+        EXPECT_FALSE(bindings.Resolve(InputContext::Panel, chord).has_value());
+        EXPECT_FALSE(bindings.Resolve(InputContext::Viewport, chord).has_value());
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<std::int32_t>(key);
+        const auto routed =
+            inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+        ASSERT_TRUE(routed.IsOk());
+        EXPECT_TRUE(routed.Unwrap().claimed);
+        EXPECT_EQ(routed.Unwrap().context, InputContext::Workspace);
+        EXPECT_EQ(routed.Unwrap().pressedAction, action.Unwrap());
+    }
 }
 
 TEST(EditorBuiltinActions, ShiftADoesNotBindCreate) {

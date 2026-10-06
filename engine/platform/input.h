@@ -75,7 +75,8 @@ enum class KeyCode : std::int32_t {
     F11 = 0x40000044,
     F12 = 0x40000045,
 
-    // Arrow keys
+    // Navigation keys
+    Home = 0x4000004A,
     Left = 0x40000050,
     Right = 0x4000004F,
     Up = 0x40000052,

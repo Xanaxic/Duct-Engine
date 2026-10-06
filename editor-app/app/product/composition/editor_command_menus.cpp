@@ -153,8 +153,8 @@ constexpr Description kHide{"Hide", "duct.command.object.hide", true};
 constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all", true};
 constexpr Description kIsolate{"Isolate", "duct.command.object.isolate", true};
 constexpr Description kLock{"Lock", "duct.command.object.lock", true};
-constexpr Description kFrameSelected{"Frame Selected", "duct.command.view.frame_selected", true};
-constexpr Description kFrameAll{"Frame All", "duct.command.view.frame_all", true};
+constexpr Description kFrameSelected{"Frame Selected", "duct.command.view.frame_selected"};
+constexpr Description kFrameAll{"Frame All", "duct.command.view.frame_all"};
 constexpr Description kObjectItems[]{
     kTransformGroup,
     kAlignGroup,
