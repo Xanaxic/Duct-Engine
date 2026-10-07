@@ -21,6 +21,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
   Texture、GPU、Frame、Math 使用各自角色，保留这些位置已有的形象。
 - SceneRoot、Collection、Prefab 数据身份分别使用 `#A8C9E8`、`#A3CEC4`、`#BDB3E4`。
   隐藏行降低图标 alpha；文字、选中背景和操作入口保持既有控件状态表达。
+  锁定行只将锁按钮图标切换为锁定状态，不改变整行背景、文字或数据图标。
 - Pane tab 和普通工具动作使用既有中性主题 tint。Project 入口沿用当前 Accent 配色。
 - Angle Snap、Vertex Snap、Surface Snap 使用无磁铁的主体形象。角度圆弧与刻度、顶点方块、
   面接触点使用 `#9CCDDD`；主体使用既有主题 tint。两层共用同一图标画布、尺寸与像素吸附，

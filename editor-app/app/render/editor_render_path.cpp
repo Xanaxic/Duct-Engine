@@ -1153,6 +1153,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     render::ObjectMaskRequest objectMask{
         .selectedSceneEntityIds = selectedEntities.Unwrap(),
     };
+    auto hiddenEntities = impl_->workbench->SnapshotHiddenSceneEntities();
+    if (hiddenEntities.IsErr()) {
+        return discardFinalizedError(std::move(hiddenEntities).TakeError());
+    }
 
     auto previewPrepare = impl_->workbench->PrepareScenePreviewFrame(
         impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height);
@@ -1182,6 +1186,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             .clearColor = impl_->previewClearColor,
             .environmentFallback = impl_->previewEnvironment,
             .objectMask = std::move(objectMask),
+            .hiddenSceneEntityIds = std::move(hiddenEntities).Unwrap(),
         });
     if (sceneResult.IsErr()) {
         return discardFinalizedError(std::move(sceneResult).TakeError());

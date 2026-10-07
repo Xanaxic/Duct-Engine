@@ -58,6 +58,7 @@ namespace {
     capture.outputId = request.outputId;
     capture.frameKind = request.frameKind;
     capture.extent = request.extent;
+    capture.hiddenSceneEntityIds = request.hiddenSceneEntityIds;
     if (cameraSource == CameraSource::EcsWorldCamera) {
         if (!std::holds_alternative<ViewEcsCamera>(request.camera)) {
             return Result<scene_renderer::RenderSceneCaptureRequest>::Err(

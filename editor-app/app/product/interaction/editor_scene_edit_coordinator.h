@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace duct::editor_framework {
@@ -85,6 +86,18 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto SelectAll() -> Result<void>;
     [[nodiscard]] auto DeselectAll() -> Result<void>;
     [[nodiscard]] auto InvertSelection() -> Result<void>;
+    [[nodiscard]] auto HiddenSceneIds() const noexcept
+        -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto LockedSceneIds() const noexcept
+        -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&;
+    [[nodiscard]] auto HasSelectedSceneEntities() const -> bool;
+    [[nodiscard]] auto CanUnhideAll() const -> bool;
+    [[nodiscard]] auto Hide() -> Result<void>;
+    [[nodiscard]] auto UnhideAll() -> Result<void>;
+    [[nodiscard]] auto Isolate() -> Result<void>;
+    [[nodiscard]] auto ToggleLock() -> Result<void>;
+    [[nodiscard]] auto SetEntityVisible(core::SceneEntityId id, bool visible) -> Result<void>;
+    [[nodiscard]] auto SetEntityLocked(core::SceneEntityId id, bool locked) -> Result<void>;
     [[nodiscard]] auto RequestTool(ToolId tool) -> Result<void>;
     [[nodiscard]] auto PlaceMesh(const MeshPlacementRequest& request) -> Result<void>;
     [[nodiscard]] auto PlaceBox(const BoxPlacementRequest& request) -> Result<void>;
@@ -124,6 +137,8 @@ class SceneEditCoordinator final {
         -> Result<void>;
     [[nodiscard]] auto CreateEmptyEntity(std::optional<core::SceneEntityId> parent) -> Result<void>;
     [[nodiscard]] auto SelectSceneEntities(bool invert) -> Result<void>;
+    [[nodiscard]] auto SetEntitiesVisible(std::span<const core::SceneEntityId> ids, bool visible)
+        -> Result<void>;
 
     editor_framework::EditContext* editContext_ = nullptr;
     SceneInteractionSession* interaction_ = nullptr;
@@ -131,6 +146,8 @@ class SceneEditCoordinator final {
     ToolManager* tools_ = nullptr;
     editor_framework::IDocument* activeDocument_ = nullptr;
     SceneToolSettings toolSettings_{};
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hidden_{};
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked_{};
     GizmoOwnerFacts lastOwnerFacts_{};
     bool ownerFactsObserved_ = false;
     std::uint64_t documentGeneration_ = 1;

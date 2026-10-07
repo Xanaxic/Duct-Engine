@@ -165,6 +165,8 @@ class Workbench {
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
     [[nodiscard]] auto SnapshotSelectedSceneEntities() const
         -> Result<std::vector<core::SceneEntityId>>;
+    [[nodiscard]] auto SnapshotHiddenSceneEntities() const
+        -> Result<std::vector<core::SceneEntityId>>;
 
     void RecordPreviewDeviceLost(std::string_view message) noexcept;
 

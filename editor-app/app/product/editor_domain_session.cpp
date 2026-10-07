@@ -628,6 +628,8 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
         return impl_->sceneEdit->PlaceBox(BoxPlacementRequest{.worldPosition = worldPosition});
     }
 
+    pickRequest.hidden = &impl_->sceneEdit->HiddenSceneIds();
+    pickRequest.locked = &impl_->sceneEdit->LockedSceneIds();
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
                                                             *impl_->assets, *impl_->resources));
     if (picked.unresolvedMesh.has_value()) {

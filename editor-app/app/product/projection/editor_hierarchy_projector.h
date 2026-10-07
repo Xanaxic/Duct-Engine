@@ -48,6 +48,8 @@ struct HierarchyProjectorInput {
     ProductFrameView frame{};
     const HierarchyUiState* uiState = nullptr;
     HierarchyCapabilities capabilities{};
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden = nullptr;
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked = nullptr;
 };
 
 class HierarchyProjection final {
@@ -73,6 +75,8 @@ class HierarchyProjection final {
         bool expandable = false;
         bool expanded = false;
         bool selected = false;
+        bool visible = true;
+        bool locked = false;
         bool selectable = true;
         bool visibilityActionEnabled = false;
         bool lockActionEnabled = false;

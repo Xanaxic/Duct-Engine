@@ -723,3 +723,13 @@ View-local culling 使用拥有数据的连续分类数组；构造时按完整 
 Source 在 InvalidateFrame 撤销本帧借用后回收 candidate 和 RenderItemBatch 的容量，
 下一次 Capture 独占使用；复制出的 frozen frame 拥有独立数组，不随回收改变。
 内部 culling 输入 scratch 仅在 Run/Wait 的同步范围内借用。
+
+`RenderSceneCaptureRequest.hiddenSceneEntityIds` 是仅在同步 Capture 期间借用的会话隐藏
+SceneEntityId span。CollectCandidates 保留这些实体的身份，将 authoringVisible 设为 false，
+并跳过资源和包围盒解析。SceneRenderer::OnUpdate 使用同一组排除项，输出
+HiddenByAuthoring 分类及原因，不生成 render item。ECS 的 visible 标志和持久场景数据不变；
+发布帧拥有生成的记录，不持有排除项的借用。
+
+Capture 每次将隐藏列表构建到 Impl 持有的 unordered_set scratch，清空元素后复用桶容量；
+CollectCandidates 和 SceneRenderer::OnUpdate 同步借用同一个集合，以 contains 查询身份。
+SceneRenderer 的集合指针默认为空，表示没有会话隐藏排除项。

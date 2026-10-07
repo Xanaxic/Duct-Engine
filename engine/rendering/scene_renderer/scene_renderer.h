@@ -6,8 +6,10 @@
 #include "render_metrics.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/scene_entity_id.h"
 
 #include <cstdint>
+#include <unordered_set>
 
 namespace duct::ecs {
 class World;
@@ -23,8 +25,9 @@ class SceneRenderer {
     SceneRenderer(duct::ecs::World& world, duct::resource::Registry& resourceRegistry,
                   const duct::resource::AssetRegistry& assetRegistry);
 
-    auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling)
-        -> duct::Result<void>;
+    auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling,
+                  const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>*
+                      hiddenSceneEntityIds = nullptr) -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;

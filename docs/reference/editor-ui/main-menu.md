@@ -104,10 +104,10 @@
 | — | | | |
 | Pivot ▸ Edit Pivot / To Center / To Bottom | D | ○ | 待轴心存储决定 |
 | — | | | |
-| Hide | H | ○ | 会话状态，不写场景 |
-| Unhide All | Alt+H | ○ | |
-| Isolate | / | ○ | |
-| Lock | | ○ | |
+| Hide | H | ✓ | `duct.command.object.hide`；直接隐藏选中项并移出选择，不连带子级；会话状态，不写场景或撤销栈 |
+| Unhide All | Alt+H | ✓ | `duct.command.object.unhide_all`；清空本场景会话的隐藏集合；没有隐藏项时不可用 |
+| Isolate | / | ✓ | `duct.command.object.isolate`；保留选中根及其子树，隐藏其余实体 |
+| Lock | | ✓ | `duct.command.object.lock`；全部选中项已锁则解锁，否则全部加锁；仅阻止视口拾取，层级仍可选择 |
 | — | | | |
 | Add Component ▸ | | ○ | Inspector 同入口 |
 | Convert to Prefab | | ○ | |

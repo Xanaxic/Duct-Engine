@@ -510,6 +510,160 @@ class EditorViewportFrameTest : public EditorViewportPointerSelectionTest {
     }
 };
 
+TEST_F(EditorViewportFrameTest, HideRemovesSelectionAndExcludesViewportPickUntilUnhidden) {
+    const auto entity = SpawnCube();
+    const auto id = *sceneWorld_.GetSceneId(entity);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {id}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.hide").IsOk());
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().contains(id));
+    EXPECT_FALSE(session_.EditContext().commandStack.CanUndo());
+    EXPECT_TRUE(world_.GetComponent<scene::MeshRenderer>(entity).Unwrap().get().visible);
+    const ViewportPointerSelectionRequest click{
+        .imageRect = imageRect_,
+        .input = {.primaryPointerPressed = true,
+                  .pointerPosition = PointerForWorld(imageRect_, 1.0F, {})},
+        .pointerOwned = true,
+    };
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.unhide_all").IsOk());
+    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().empty());
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    ASSERT_TRUE(session_.EditContext().selection.primary.has_value());
+    EXPECT_EQ(*session_.EditContext().selection.primary, entity);
+}
+
+TEST_F(EditorViewportFrameTest, LockedEntityIsExcludedFromViewportPickUntilUnlocked) {
+    const auto entity = SpawnCube();
+    const auto id = *sceneWorld_.GetSceneId(entity);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {id}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(id));
+    ASSERT_TRUE(session_.SceneEdit().DeselectAll().IsOk());
+    const ViewportPointerSelectionRequest click{
+        .imageRect = imageRect_,
+        .input = {.primaryPointerPressed = true,
+                  .pointerPosition = PointerForWorld(imageRect_, 1.0F, {})},
+        .pointerOwned = true,
+    };
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.source = SelectionSource::Hierarchy, .targets = {id}})
+                    .IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().empty());
+    EXPECT_FALSE(session_.EditContext().commandStack.CanUndo());
+}
+
+TEST_F(EditorViewportFrameTest, IsolateKeepsSelectedRootAndItsSubtree) {
+    const auto parent = SpawnPoint({});
+    const auto child = SpawnPoint({1.0F, 0.0F, 0.0F});
+    const auto other = SpawnPoint({10.0F, 0.0F, 0.0F});
+    ASSERT_TRUE(sceneWorld_.SetParent(child, parent).IsOk());
+    const auto parentId = *sceneWorld_.GetSceneId(parent);
+    const auto childId = *sceneWorld_.GetSceneId(child);
+    const auto otherId = *sceneWorld_.GetSceneId(other);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {parentId}}).IsOk());
+
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.isolate").IsOk());
+
+    ASSERT_EQ(session_.SceneEdit().HiddenSceneIds().size(), 1U);
+    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().contains(otherId));
+    EXPECT_FALSE(session_.SceneEdit().HiddenSceneIds().contains(parentId));
+    EXPECT_FALSE(session_.SceneEdit().HiddenSceneIds().contains(childId));
+    EXPECT_FALSE(session_.EditContext().commandStack.CanUndo());
+}
+
+TEST_F(EditorViewportFrameTest, HideSelectedParentDoesNotHideItsChild) {
+    const auto parent = SpawnPoint({});
+    const auto child = SpawnPoint({});
+    ASSERT_TRUE(sceneWorld_.SetParent(child, parent).IsOk());
+    const auto parentId = *sceneWorld_.GetSceneId(parent);
+    const auto childId = *sceneWorld_.GetSceneId(child);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {parentId}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.hide").IsOk());
+    ASSERT_EQ(session_.SceneEdit().HiddenSceneIds().size(), 1U);
+    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().contains(parentId));
+    EXPECT_FALSE(session_.SceneEdit().HiddenSceneIds().contains(childId));
+}
+
+TEST_F(EditorViewportFrameTest, SelectAllAndInvertSkipHiddenEntitiesEvenWhenPrimaryIsHidden) {
+    const auto hidden = SpawnPoint({});
+    const auto visible = SpawnPoint({1.0F, 0.0F, 0.0F});
+    const auto hiddenId = *sceneWorld_.GetSceneId(hidden);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {hiddenId}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.hide").IsOk());
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.source = SelectionSource::Hierarchy, .targets = {hiddenId}})
+                    .IsOk());
+
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.select_all").IsOk());
+    ASSERT_EQ(session_.EditContext().selection.selected.size(), 1U);
+    EXPECT_EQ(session_.EditContext().selection.selected.front(), visible);
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.invert_selection").IsOk());
+    EXPECT_TRUE(session_.EditContext().selection.selected.empty());
+}
+
+TEST_F(EditorViewportFrameTest, LockMixedSelectionLocksAllAndSecondInvocationUnlocksAll) {
+    const auto first = SpawnPoint({});
+    const auto second = SpawnPoint({});
+    const auto firstId = *sceneWorld_.GetSceneId(first);
+    const auto secondId = *sceneWorld_.GetSceneId(second);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {firstId}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {firstId, secondId}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    EXPECT_EQ(session_.SceneEdit().LockedSceneIds().size(), 2U);
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(firstId));
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(secondId));
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().empty());
+}
+
+TEST_F(EditorViewportFrameTest, DeleteUndoPreservesHiddenAndLockedIdentityState) {
+    const auto entity = SpawnPoint({});
+    const auto id = *sceneWorld_.GetSceneId(entity);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {id}}).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.lock").IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.hide").IsOk());
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.source = SelectionSource::Hierarchy, .targets = {id}})
+                    .IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.delete").IsOk());
+    EXPECT_FALSE(sceneWorld_.FindBySceneId(id).has_value());
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
+    EXPECT_TRUE(sceneWorld_.FindBySceneId(id).has_value());
+    EXPECT_TRUE(session_.SceneEdit().HiddenSceneIds().contains(id));
+    EXPECT_TRUE(session_.SceneEdit().LockedSceneIds().contains(id));
+}
+
+class SessionVisibilityAvailabilityTest
+    : public EditorViewportFrameTest,
+      public ::testing::WithParamInterface<std::pair<std::string_view, std::string_view>> {};
+
+TEST_P(SessionVisibilityAvailabilityTest, EmptySessionReportsTheContractReason) {
+    const auto command = session_.Commands().Find(GetParam().first);
+    ASSERT_TRUE(command.IsOk());
+    const auto availability = session_.Commands().CanExecute(command.Unwrap(), {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_FALSE(availability.Unwrap().executable);
+    EXPECT_EQ(availability.Unwrap().reason, GetParam().second);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ObjectMenu, SessionVisibilityAvailabilityTest,
+    ::testing::Values(std::pair<std::string_view, std::string_view>{"duct.command.object.hide",
+                                                                    "Select an object"},
+                      std::pair<std::string_view, std::string_view>{"duct.command.object.isolate",
+                                                                    "Select an object"},
+                      std::pair<std::string_view, std::string_view>{"duct.command.object.lock",
+                                                                    "Select an object"},
+                      std::pair<std::string_view, std::string_view>{
+                          "duct.command.object.unhide_all", "Nothing hidden"}));
+
 TEST_F(EditorViewportFrameTest, FrameSelectedBoxPreservesOrientationAndCentersInFront) {
     const auto entity = SpawnCube({.position = {4.0F, 0.0F, 0.0F}});
     ASSERT_TRUE(session_.SceneEdit()

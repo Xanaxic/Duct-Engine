@@ -1514,6 +1514,42 @@ struct SceneRuntimeHarness {
     }
 };
 
+TEST(RenderRuntimeInstance, HiddenSceneIdsClassifyCandidatesWithoutChangingAuthoringVisibility) {
+    SceneRuntimeHarness harness;
+    ASSERT_TRUE(
+        harness.CreateRuntime(duct::render_runtime::CameraSource::ExternalSceneCameraView, false));
+    const auto created = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    const auto entity = created.Unwrap();
+    const auto id = *harness.sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(harness.world.AddComponent<duct::scene::MeshRenderer>(entity).IsOk());
+    auto begun = harness.BeginSceneFrame();
+    ASSERT_TRUE(begun.IsOk());
+    auto [token, snapshot] = std::move(begun).Unwrap();
+    ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+    auto request = MakeExternalViewRequest();
+    request.hiddenSceneEntityIds = {id};
+    duct::render::FrameContext context;
+    ASSERT_TRUE(harness.runtime->Extract(snapshot, context, request).IsOk());
+    const auto published = harness.runtime->ReadPublishedFrame(snapshot.serial);
+    ASSERT_TRUE(published.IsOk());
+    const auto& frame = published.Unwrap().get();
+    ASSERT_EQ(frame.scene.candidates.size(), 1U);
+    EXPECT_EQ(frame.scene.candidates.front().sourceSceneEntity, id);
+    EXPECT_FALSE(frame.scene.candidates.front().authoringVisible);
+    const auto entries = frame.visibility.items.GetVisibilitySet().GetEntries();
+    ASSERT_EQ(entries.size(), 1U);
+    EXPECT_EQ(entries.front().sourceSceneEntity, id);
+    EXPECT_EQ(entries.front().classification,
+              duct::scene_renderer::VisibilityClassification::HiddenByAuthoring);
+    EXPECT_EQ(entries.front().reason, duct::scene_renderer::VisibilityReason::HiddenByAuthoring);
+    EXPECT_TRUE(frame.visibility.items.GetItems().empty());
+    EXPECT_TRUE(
+        harness.world.GetComponent<duct::scene::MeshRenderer>(entity).Unwrap().get().visible);
+    harness.runtime->InvalidateFrameInputs();
+    harness.Shutdown();
+}
+
 TEST(RenderRuntimeInstance, ExtractBeforeBeginFrameDoesNotUpdateWorldOrPublish) {
     SceneRuntimeHarness harness;
     ASSERT_TRUE(harness.CreateRuntime(duct::render_runtime::CameraSource::EcsWorldCamera, false));

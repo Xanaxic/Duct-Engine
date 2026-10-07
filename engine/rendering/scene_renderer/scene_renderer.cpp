@@ -41,7 +41,9 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world, duct::resource::Registry& 
                              const duct::resource::AssetRegistry& assetRegistry)
     : world_(&world), resourceRegistry_(&resourceRegistry), assetRegistry_(&assetRegistry) {}
 
-auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult& culling)
+auto SceneRenderer::OnUpdate(
+    const RenderViewData& view, const ViewCullingResult& culling,
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds)
     -> duct::Result<void> {
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
@@ -111,7 +113,8 @@ auto SceneRenderer::OnUpdate(const RenderViewData& view, const ViewCullingResult
             });
         };
 
-        if (!meshRenderer.visible) {
+        if (!meshRenderer.visible || (hiddenSceneEntityIds != nullptr &&
+                                      hiddenSceneEntityIds->contains(sourceSceneEntity))) {
             ++metrics_.hiddenEntityCount;
             addVisibility(VisibilityClassification::HiddenByAuthoring,
                           VisibilityReason::HiddenByAuthoring);

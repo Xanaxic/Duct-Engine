@@ -401,9 +401,12 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Ru
     auto regResult = assetRegistry.RegisterAsset(
         assetId, vfsPath, duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash());
     EXPECT_TRUE(regResult.IsOk());
-    const duct::core::AssetId materialAssetId{102, 0};
-    RegisterDefaultMaterial(loaded.registry, assetRegistry, materialAssetId,
+    const duct::core::AssetId material0AssetId{102, 0};
+    const duct::core::AssetId material1AssetId{103, 0};
+    RegisterDefaultMaterial(loaded.registry, assetRegistry, material0AssetId,
                             "/test/c3_default.ductmat");
+    RegisterDefaultMaterial(loaded.registry, assetRegistry, material1AssetId,
+                            "/test/c3_second.ductmat");
 
     // Create ECS World.
     duct::ecs::World world;
@@ -429,8 +432,9 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Ru
     {
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = assetId;
-        meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
-        meshRenderer.materials.back().assetId = materialAssetId;
+        meshRenderer.materials = {
+            duct::resource::Ref<duct::resource::MaterialResource>{.assetId = material0AssetId},
+            duct::resource::Ref<duct::resource::MaterialResource>{.assetId = material1AssetId}};
         meshRenderer.visible = true;
         auto addResult =
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer);
@@ -490,13 +494,14 @@ void TestRenderItemMaterialSlot(duct::rhi::Device& device, duct::gpu_runtime::Ru
 
     // Verify render items.
     const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
-    EXPECT_TRUE(renderItems.size() == 2);
+    ASSERT_EQ(renderItems.size(), 2U);
 
     // First render item should have materialSlot 0.
     EXPECT_TRUE(renderItems[0].materialSlot == 0);
 
     // Second render item should have materialSlot 1.
     EXPECT_TRUE(renderItems[1].materialSlot == 1);
+    EXPECT_EQ(renderItems[1].materialAssetId, material1AssetId);
 
     // Both render items should resolve scene resources and indexed geometry.
     for (const auto& item : renderItems) {

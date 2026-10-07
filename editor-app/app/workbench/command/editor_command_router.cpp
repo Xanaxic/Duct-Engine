@@ -274,6 +274,16 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
         std::string_view unavailableReason;
     };
     const SelectionCommand selectionCommands[]{
+        {"duct.command.object.hide", "Hide", "duct.action.object.hide",
+         &SceneEditCoordinator::HasSelectedSceneEntities, &SceneEditCoordinator::Hide,
+         "Select an object"},
+        {"duct.command.object.unhide_all", "Unhide All", "duct.action.object.unhide_all",
+         &SceneEditCoordinator::CanUnhideAll, &SceneEditCoordinator::UnhideAll, "Nothing hidden"},
+        {"duct.command.object.isolate", "Isolate", "duct.action.object.isolate",
+         &SceneEditCoordinator::HasSelectedSceneEntities, &SceneEditCoordinator::Isolate,
+         "Select an object"},
+        {"duct.command.object.lock", "Lock", "", &SceneEditCoordinator::HasSelectedSceneEntities,
+         &SceneEditCoordinator::ToggleLock, "Select an object"},
         {"duct.command.edit.select_all", "Select All", "duct.action.edit.select_all",
          &SceneEditCoordinator::CanSelectSceneEntities, &SceneEditCoordinator::SelectAll,
          "Scene is empty"},

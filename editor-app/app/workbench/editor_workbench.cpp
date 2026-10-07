@@ -1176,6 +1176,16 @@ auto Workbench::SnapshotSelectedSceneEntities() const -> Result<std::vector<core
     return Result<std::vector<core::SceneEntityId>>::Ok(std::move(selectedEntities));
 }
 
+auto Workbench::SnapshotHiddenSceneEntities() const -> Result<std::vector<core::SceneEntityId>> {
+    if (!impl_ || !impl_->initialized) {
+        return Result<std::vector<core::SceneEntityId>>::Err(ErrorCode::NotInitialized,
+                                                             "EditorWorkbench is not initialized",
+                                                             ErrorSubsystem::Editor);
+    }
+    const auto& hidden = impl_->domainSession.SceneEdit().HiddenSceneIds();
+    return Result<std::vector<core::SceneEntityId>>::Ok({hidden.begin(), hidden.end()});
+}
+
 void Workbench::RecordPreviewDeviceLost(std::string_view message) noexcept {
     if (!impl_) {
         return;

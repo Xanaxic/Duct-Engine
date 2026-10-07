@@ -853,7 +853,11 @@ INSTANTIATE_TEST_SUITE_P(
         SelectionShortcut{platform::KeyCode::A, ModifierFlag::Ctrl, "duct.action.edit.select_all"},
         SelectionShortcut{platform::KeyCode::A, ModifierFlag::Alt, "duct.action.edit.deselect_all"},
         SelectionShortcut{platform::KeyCode::I, ModifierFlag::Ctrl,
-                          "duct.action.edit.invert_selection"}));
+                          "duct.action.edit.invert_selection"},
+        SelectionShortcut{platform::KeyCode::H, ModifierFlag::None, "duct.action.object.hide"},
+        SelectionShortcut{platform::KeyCode::H, ModifierFlag::Alt, "duct.action.object.unhide_all"},
+        SelectionShortcut{platform::KeyCode::Slash, ModifierFlag::None,
+                          "duct.action.object.isolate"}));
 
 TEST(EditorInputSystem, TextEditingCaptureDoesNotResolveSelectAllTrigger) {
     ActionRegistry actions;

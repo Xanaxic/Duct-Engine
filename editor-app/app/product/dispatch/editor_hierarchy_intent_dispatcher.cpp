@@ -16,8 +16,7 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                               SceneEditCoordinator& sceneEdit, HierarchyCapabilities capabilities)
     -> Result<void> {
     HierarchyUiState next = state;
-    if (capabilities.layers || capabilities.selectionSets || capabilities.visibility ||
-        capabilities.locking) {
+    if (capabilities.layers || capabilities.selectionSets) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Hierarchy dispatcher received an unimplemented product capability",
@@ -142,10 +141,16 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
             }
             continue;
         }
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "Enabled hierarchy visibility or lock behavior has no dispatcher implementation",
-            ErrorSubsystem::Editor);
+        if (address.kind != HierarchyAddressKind::Entity) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Hierarchy scene root has no visibility or lock action",
+                                     ErrorSubsystem::Editor);
+        }
+        if (const auto* visible = std::get_if<hierarchy::SetRowVisibleIntent>(&intent)) {
+            DUCT_TRY(sceneEdit.SetEntityVisible(address.entity, visible->visible));
+        } else if (const auto* locked = std::get_if<hierarchy::SetRowLockedIntent>(&intent)) {
+            DUCT_TRY(sceneEdit.SetEntityLocked(address.entity, locked->locked));
+        }
     }
 
     DUCT_TRY(ValidateHierarchyUiState(next));

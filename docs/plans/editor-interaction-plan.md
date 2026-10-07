@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 未开始。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -299,12 +299,14 @@ UI 边界、test edits、diff check 已通过。证据见 build/verification/I4-
 5. 从 ExecuteByName 验证 Box / 点对象 / 子树 / 世界缩放与非零朝向、空选择、空场景及
    导航捕获。翻转最小半径与 yaw，确认对应手算期望失败后逐字节恢复。
 
-状态：I5a 实现与自动验证完成：13 个具名消费者共 473 条通过（新增 10 条），最小半径 / yaw 两次翻转变红并逐字节恢复。四项门禁与 archmap 检查通过，archmap 的 13 条工具测试通过。现场 F 将 Box 定位到中央，菜单 Frame All 显示全部三个 Box；自动化发送 Home 未观察到变化；用户随后用物理键盘确认 Home 正常显示全部对象，现场证据已补齐。证据见 build/verification/I5a/delivery.md。I5b 未开始，等待 I5a 验收；本轮不提交。
+状态：I5a 实现与自动验证完成：13 个具名消费者共 473 条通过（新增 10 条），最小半径 / yaw 两次翻转变红并逐字节恢复。四项门禁与 archmap 检查通过，archmap 的 13 条工具测试通过。现场 F 将 Box 定位到中央，菜单 Frame All 显示全部三个 Box；自动化发送 Home 未观察到变化；用户随后用物理键盘确认 Home 正常显示全部对象，现场证据已补齐。证据见 build/verification/I5a/delivery.md。Frame 显式范围和 SelectedSceneIds 复用已包含在提交 62689d32；本轮按用户授权执行 I5b，不提交。
 
-#### I5b Hide / Unhide All / Isolate / Lock（待执行裁决）
+#### I5b Hide / Unhide All / Isolate / Lock
 
 1. SceneEditCoordinator 在现有 interaction 文件中持有 hidden / locked SceneEntityId 集合，
    不写场景、不进 CommandStack。DocumentLifecycle 清空；删除后保留 ID，Undo 恢复状态。
+   Hide / Isolate / Lock 共用现有 SelectedSceneIds 读取身份；Frame Selected / All 的显式
+   ViewportFrameScope 和 Router 身份复用已包含在起点 62689d32，不重复实现或修改原测试断言。
 2. Hide（H）直接隐藏选中对象，不过滤祖先、不连带子级，经 SelectionController Replace
    移出选择。Unhide All（Alt+H）清空 hidden。Isolate（/）隐藏全部 SceneId 实体减去
    选中根及其子树。Lock 不绑定按键，全部已锁则解锁，否则全部加锁。
@@ -313,13 +315,28 @@ UI 边界、test edits、diff check 已通过。证据见 build/verification/I4-
    CollectCandidates / SceneRenderer 的 MeshRenderer::visible 检查位置过滤，沿用
    HiddenByAuthoring。EditorRenderPath 读 coordinator 状态；描边随 preparedGeometry 消失。
    若请求结构或分类属于 OVR 冻结范围，或破坏既有 render 测试，停下报告。
-4. ViewportPickRequest 借用 excluded span（hidden ∪ locked），拾取时跳过；Create 放置不变。
+4. ViewportPickRequest 直接借用 hidden / locked 两个集合，拾取时以 contains 跳过；
+   Create 放置不变。Capture 将隐藏列表构建到 Impl 持有、跨帧复用容量的集合，
+   每次只构建一次，候选收集与 SceneRenderer 同步借用；ViewRequest 仍拥有 vector。
    Select All / Invert 跳过 hidden；Hierarchy 点击隐藏或锁定行仍可选中。
 5. 打开 Hierarchy visibility / locking 能力，投影读集合，行 intent 转发 coordinator 同一组
    单对象动作；删除无后端拒绝。隐藏行只降低图标透明度，文字、选中背景不变；锁定只换图标。
 6. 覆盖隐藏后选择 / 拾取 / ViewRequest、恢复、Isolate 子树、Lock 层级选择、Select All、
    文档切换及 render HiddenByAuthoring；翻转拾取过滤、Isolate 子树、Hide 移出选择。
    修改既有拒绝测试时逐条说明合同变化；同步 rendering 合同和隐藏 / 锁定视觉目录。
+
+I5b 实现及验收返工的自动验证完成。原实现的 26 个 CPU 消费者共 1,048 条通过，三次翻转
+均变红并逐字节恢复。返工后重跑 21 个受影响 CPU 消费者，813/813 通过；GPU 专用树的
+四个消费者共 7 条通过、1 条因缺少模型资源跳过。其余 235 条 CPU 用例未受本次返工影响，
+沿用原实现的有效结果；累计 I5b 1,055 条通过、1 条跳过。本次四项门禁通过。
+
+此前 GPU 的 C3 失败由 8a73175e 的严格材质槽合同与旧夹具不一致引起，与 I5b 修改无关：
+两个 submesh 使用 slot 0/1，夹具却只有一个材质。夹具现已注册并提供两个不同身份的材质，
+保留原行为断言，数量检查改为索引前的 ASSERT_EQ，并补第二个 item 的材质身份断言；
+严格槽规则未放宽，SceneRendererE2EIntegration.BuildsSceneRendererResources 已复验通过。
+证据见 build/verification/I5b-fix/delivery.md；原翻转记录见 build/verification/I5b/delivery.md。
+本轮不提交，停下等待现场验收：H / Alt+H / / / Lock、层级眼睛和锁按钮、隐藏行图标透明度、
+锁按钮状态浓淡。未将现场或视觉验收标为完成。
 
 ## 4. 执行者可自行决定
 

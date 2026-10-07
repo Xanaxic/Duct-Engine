@@ -260,7 +260,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                          .primaryActionRect = ToDguiRect(rowContent),
                                          .kind = editor_widgets::RowKind::Tree,
                                          .selected = row.selected,
-                                         .dimmed = !row.visible,
                                          .disabled = !row.selectable && !row.expandable,
                                          .interactionEnabled = context.desc.interactionEnabled,
                                          .scale = context.scale});
@@ -312,11 +311,10 @@ constexpr std::array<std::string_view, 3> kTabIds{
 
     const dgui::Color hiddenContent = dgui::WithAlpha(context.desc.style.textMuted, 160);
     if (row.expandable) {
-        auto chevron =
-            context.canvas.AddIcon(row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
-                                                : ui_theme::EditorIconRole::EditorChevronRight,
-                                   Min(chevronRect), Max(chevronRect),
-                                   hidden ? hiddenContent : context.desc.style.textMuted);
+        auto chevron = context.canvas.AddIcon(
+            row.expanded ? ui_theme::EditorIconRole::EditorChevronDown
+                         : ui_theme::EditorIconRole::EditorChevronRight,
+            Min(chevronRect), Max(chevronRect), context.desc.style.textMuted);
         if (chevron.IsErr()) {
             return chevron;
         }
@@ -325,8 +323,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
                         rowRect.y + Scaled(context, 4.0F), Scaled(context, 15.0F),
                         Scaled(context, 15.0F)};
     const dgui::Color rowForeground =
-        hidden ? hiddenContent
-               : (row.selected ? context.desc.style.text : context.desc.style.textSecondary);
+        row.selected ? context.desc.style.text : context.desc.style.textSecondary;
     dgui::Color iconTint = rowForeground;
     // Type colors belong to data identities, not pane tabs or action buttons.
     switch (row.kind) {
@@ -372,11 +369,10 @@ constexpr std::array<std::string_view, 3> kTabIds{
         Min(lockRect), Max(lockRect),
         !row.lockActionEnabled ? dgui::WithAlpha(context.desc.style.textMuted, 48)
         : row.locked ? (lockInteraction.Unwrap().hovered ? context.desc.style.text
-                        : hidden                         ? hiddenContent
                                                          : context.desc.style.textSecondary)
-                     : (lockInteraction.Unwrap().hovered ? context.desc.style.textSecondary
-                        : hidden ? hiddenContent
-                                 : dgui::WithAlpha(context.desc.style.textMuted, 72)));
+                     : (lockInteraction.Unwrap().hovered
+                            ? context.desc.style.textSecondary
+                            : dgui::WithAlpha(context.desc.style.textMuted, 72)));
 }
 
 [[nodiscard]] auto DrawRows(DrawContext& context, const Rect& panel,

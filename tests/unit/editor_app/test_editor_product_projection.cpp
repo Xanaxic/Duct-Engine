@@ -386,6 +386,27 @@ TEST_F(EditorWorkbenchProductPathTest, OutlineSnapshotContainsWholeSelection) {
                                                                    *sceneWorld.GetSceneId(b)}));
 }
 
+TEST_F(EditorWorkbenchProductPathTest, HideShortcutPublishesHiddenIdentityForRenderRequest) {
+    RunFrame(true);
+    const auto viewport = ContentRect("editor.viewport");
+    ASSERT_GT(viewport.Width(), 0);
+    Click({viewport.min.x + 20, viewport.min.y + 35});
+    SettleInput();
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    selectionToInstall = {id};
+    RunFrame(true);
+    Key(platform::KeyCode::H, true);
+    Key(platform::KeyCode::H, false);
+    SettleInput();
+    const auto hidden = workbench.SnapshotHiddenSceneEntities();
+    ASSERT_TRUE(hidden.IsOk());
+    EXPECT_EQ(hidden.Unwrap(), (std::vector<core::SceneEntityId>{id}));
+    const auto selected = workbench.SnapshotSelectedSceneEntities();
+    ASSERT_TRUE(selected.IsOk());
+    EXPECT_TRUE(selected.Unwrap().empty());
+}
+
 TEST_F(EditorWorkbenchProductPathTest, DeleteAndPaneClickReachOnlyTheOriginalDomainInSourceOrder) {
     for (const bool clickFirst : {false, true}) {
         SCOPED_TRACE(clickFirst);

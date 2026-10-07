@@ -65,7 +65,9 @@
     相机导航输入归属（右键捕获 + Platform 相对指针模式）均已进入产品路径；Workspace Viewport 点选由 editor-app `ViewportPicker` 经 `RequestSelection` 写入，GPU selection silhouette 只读 selection snapshot，不参与 picking。`CreateEntityCommand` / `ReparentEntityCommand` 已由 Empty / Empty Child / Set Parent / Clear Parent 消费；Reset 和三种轴心的多对象 gizmo 作为整批一个撤销步。顶栏 Import slot 与 Ctrl+Shift+I 已经 ProductSurface 接入 AssetBrowserSession 的现有 Import intent 路径，快捷键不依赖面板焦点；对话框与导入落点待人工验收；这些新增变换的交互手感待用户人工验收。视口与 Hierarchy 的右键已接共用命令菜单路径：router 用 RMB 待定死区区分点击和导航，阈值内移动不交给相机，滚轮算导航，产品按右键目标更新选择，行 Create 只含 Empty Child；Selected / Row 菜单打开时标题取 Hierarchy 投影行 label 或显示 N objects。右键实际操作待验收。仍未实现：多场景 tab、dirty document switch UX、editor world、Play Mode、viewport box selection、keymap.json IO，以及 AlphaTest/Transparent/Skinned selection silhouette；相对指针模式在 X11/Wayland fail-closed，Linux 相机导航降级为光标可见且在边缘停住；Asset Browser 已接通目录、导入、文件操作、多材质 Scene 放置、重导入换绑和保存重开，最终人工验收待执行。
     Frame Selected / Frame All 已由菜单、右键和 Workspace 的 F / Home 接通：选中根包含子树，
     网格采用世界 AABB、无网格对象作为点，最小半径 1 米，保持相机 yaw / pitch；导航捕获时不执行。
-    I5b 的 Hide / Unhide All / Isolate / Lock 尚未开始，等待 I5a 验收。
+    Hide / Unhide All / Isolate / Lock 已接入会话状态，coordinator 持有隐藏和锁定的稳定 ID 集合；
+    不写场景或撤销栈，成功文档切换清空，删除 / Undo 保留状态。渲染请求过滤 hidden，
+    视口拾取过滤 hidden ∪ locked，层级仍可选择；层级眼睛 / 锁按钮接入同一组动作。
 
 13. **Project manifest / Manager workflow 是 v0 闭环**：`.ductproj` v1、项目内 `engine.toml`、`/project` VFS mount、runtime/editor `--project` / `--engine-resource-root`、editor 默认场景保存和真实 Project Manager workflow 已落地；Manager 支持 recent index、Create/Open/Import/Scan/Browse/Reveal/Remove/reset，并在完整 teardown 与 project revalidation 后启动 Workspace。Workspace 内运行时项目热切换、per-project registry 隔离、完整模板管理和 Favorite/Refresh surface contract 仍是后续工作。
 14. **Networking 只是地基切片**：N0+N1 不代表多人游戏功能；真实 transport、session、RPC、prediction/interpolation/reconciliation、interest management 都是后续批次。Replication 已有独立 N2 pilot，但仍是 full snapshot + loopback 验证，不是完整多人游戏栈。

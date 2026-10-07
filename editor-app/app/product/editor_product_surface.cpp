@@ -85,6 +85,7 @@ namespace {
 constexpr log::Category kLogCategory{"EditorProductSurface"};
 constexpr float kPrimaryDividerX = 167.0F;
 constexpr float kPrimaryContentX = 177.0F;
+constexpr HierarchyCapabilities kHierarchyCapabilities{.visibility = true, .locking = true};
 
 enum class ProductWindowAction : std::uint8_t {
     None,
@@ -950,10 +951,13 @@ struct ProductSurface::Impl {
                                  {.services = desc.services}));
         if (!state.sceneVisualReview.has_value()) {
             DUCT_TRY_ASSIGN(auto hierarchy,
-                            HierarchyProjection::Project({.sceneWorld = desc.engine->sceneWorld,
-                                                          .frame = desc.frame,
-                                                          .uiState = &state.hierarchy,
-                                                          .capabilities = {}}));
+                            HierarchyProjection::Project(
+                                {.sceneWorld = desc.engine->sceneWorld,
+                                 .frame = desc.frame,
+                                 .uiState = &state.hierarchy,
+                                 .capabilities = kHierarchyCapabilities,
+                                 .hidden = &desc.domain->SceneEdit().HiddenSceneIds(),
+                                 .locked = &desc.domain->SceneEdit().LockedSceneIds()}));
             next.hierarchy.emplace(std::move(hierarchy));
         }
         std::optional<UiKey> editingProperty;
@@ -1706,9 +1710,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                              "Hierarchy intents lost their product projection",
                                              ErrorSubsystem::Editor);
                 }
-                DUCT_TRY(DispatchHierarchyIntents(next.hierarchy, *pending.hierarchy,
-                                                  pending.paneIntents.hierarchy,
-                                                  desc.domain->SceneEdit()));
+                DUCT_TRY(DispatchHierarchyIntents(
+                    next.hierarchy, *pending.hierarchy, pending.paneIntents.hierarchy,
+                    desc.domain->SceneEdit(), kHierarchyCapabilities));
             }
         }
         if (!pending.paneIntents.inspector.empty() ||

@@ -60,8 +60,7 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             "Hierarchy projection requires a live scene, frame, document, and UI state",
             ErrorSubsystem::Editor);
     }
-    if (input.capabilities.layers || input.capabilities.selectionSets ||
-        input.capabilities.visibility || input.capabilities.locking) {
+    if (input.capabilities.layers || input.capabilities.selectionSets) {
         return Result<HierarchyProjection>::Err(
             ErrorCode::InvalidData,
             "Hierarchy capability was enabled without a product backend implementation",
@@ -162,6 +161,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .selected =
                 std::find(input.frame.selectedEntities.begin(), input.frame.selectedEntities.end(),
                           record.id) != input.frame.selectedEntities.end(),
+            .visible = input.hidden == nullptr || !input.hidden->contains(record.id),
+            .locked = input.locked != nullptr && input.locked->contains(record.id),
             .selectable = true,
             .visibilityActionEnabled = input.capabilities.visibility,
             .lockActionEnabled = input.capabilities.locking,
@@ -219,8 +220,8 @@ void HierarchyProjection::RebuildViews() {
             .expandable = row.expandable,
             .expanded = row.expanded,
             .selected = row.selected,
-            .visible = true,
-            .locked = false,
+            .visible = row.visible,
+            .locked = row.locked,
             .selectable = row.selectable,
             .visibilityActionEnabled = row.visibilityActionEnabled,
             .lockActionEnabled = row.lockActionEnabled,

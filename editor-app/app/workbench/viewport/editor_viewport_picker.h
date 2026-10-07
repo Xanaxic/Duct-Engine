@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_set>
 
 namespace duct::resource {
 class AssetRegistry;
@@ -34,6 +35,8 @@ struct ViewportPickRequest {
     dgui::Vec2 pointerScreen{};
     dgui::Rect imageRect{};
     math::float4x4 inverseViewProjection{};
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden = nullptr;
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked = nullptr;
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)

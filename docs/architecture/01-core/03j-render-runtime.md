@@ -61,9 +61,14 @@ missing package/layout data remains an explicit creation error.
 | 文件 | 职责 |
 |---|---|
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
-| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, and `ObjectMaskRequest`. |
+| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, `ObjectMaskRequest`, and `hiddenSceneEntityIds`. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
 | `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `CreateOptions` and is not sent to the selected pipeline. |
+
+`ViewRequest.hiddenSceneEntityIds` 以持久 SceneEntityId 列表拥有本视图的会话隐藏排除项。
+空列表不改变场景自身的可见性。Extract 经 `RenderSceneCaptureRequest` 将列表借给同步
+Capture，Extract 结束后不保留该借用。候选收集和 SceneRenderer 将排除实体分类为
+HiddenByAuthoring，不写入 `MeshRenderer::visible`；这些实体不产生几何或选择描边。
 
 ## 接口
 

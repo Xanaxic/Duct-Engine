@@ -26,6 +26,7 @@
 
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -92,6 +93,7 @@ struct RenderSceneSource::Impl {
     std::optional<RenderSceneFrame> publishedFrame;
     std::vector<RenderSceneCandidate> candidateStorage;
     std::vector<CullingCandidate> cullingScratch;
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hiddenSceneIdScratch;
 
     [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label,
                                             std::unique_ptr<EnvironmentLease>& pendingLease)
@@ -128,8 +130,9 @@ struct RenderSceneSource::Impl {
         return Result<resource::Handle<resource::EnvironmentResource>>::Ok(handle);
     }
 
-    auto CollectCandidates(std::vector<RenderSceneCandidate>& candidates, bool resolveBounds)
-        -> Result<void> {
+    auto CollectCandidates(std::vector<RenderSceneCandidate>& candidates, bool resolveBounds,
+                           const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&
+                               hiddenSceneEntityIds) -> Result<void> {
         Result<void> gatherError = Result<void>::Ok();
         world->ForEachEntityWith<scene::MeshRenderer, scene::LocalToWorld>(
             [&](ecs::EntityHandle entity, const scene::MeshRenderer& meshRenderer,
@@ -144,8 +147,11 @@ struct RenderSceneSource::Impl {
                 candidate.sourceRuntimeEntity = entity;
                 candidate.worldFromLocal = ltw.matrix;
                 candidate.meshRef = meshRenderer.meshRef;
-                candidate.authoringVisible = meshRenderer.visible;
-                if (!resolveBounds || meshRenderer.meshRef.IsNull()) {
+                candidate.authoringVisible =
+                    meshRenderer.visible &&
+                    !hiddenSceneEntityIds.contains(candidate.sourceSceneEntity);
+                if (!candidate.authoringVisible || !resolveBounds ||
+                    meshRenderer.meshRef.IsNull()) {
                     candidates.push_back(std::move(candidate));
                     return;
                 }
@@ -355,6 +361,10 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
 
     InvalidateFrame();
 
+    auto& hiddenSceneIds = impl_->hiddenSceneIdScratch;
+    hiddenSceneIds.clear();
+    hiddenSceneIds.insert(request.hiddenSceneEntityIds.begin(), request.hiddenSceneEntityIds.end());
+
     if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
         impl_->world->SetSingleton<scene::Viewport>(
             scene::Viewport{AspectFromExtent(request.extent)});
@@ -376,7 +386,7 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     }
 
     auto candidates = std::move(impl_->candidateStorage);
-    auto collect = impl_->CollectCandidates(candidates, viewData.hasActiveCamera);
+    auto collect = impl_->CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
     if (collect.IsErr()) {
         return collect;
     }
@@ -394,7 +404,7 @@ auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Res
     }
     DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
 
-    auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility);
+    auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
     const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();
     if (extract.IsErr()) {
         return extract;

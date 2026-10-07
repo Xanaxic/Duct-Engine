@@ -213,3 +213,13 @@ TEST(ChordRoundTrip, F1) {
     ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     EXPECT_EQ(parsed.Unwrap(), original);
 }
+
+TEST(ChordRoundTrip, IsolateSlash) {
+    const InputChord original{.kind = InputTriggerKind::Key, .key = KeyCode::Slash};
+    const auto formatted = FormatChord(original);
+    ASSERT_TRUE(formatted.IsOk());
+    EXPECT_EQ(formatted.Unwrap(), "/");
+    const auto parsed = ParseChord("/");
+    ASSERT_TRUE(parsed.IsOk());
+    EXPECT_EQ(parsed.Unwrap(), original);
+}

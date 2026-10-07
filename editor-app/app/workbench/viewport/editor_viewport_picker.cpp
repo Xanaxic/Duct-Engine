@@ -20,6 +20,7 @@
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_documents/scene_entity_selection.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -250,7 +251,9 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
             if (!sceneId.has_value() || sceneId->IsNull()) {
                 return;
             }
-            if (!meshRenderer.visible) {
+            if (!meshRenderer.visible ||
+                (request.hidden != nullptr && request.hidden->contains(*sceneId)) ||
+                (request.locked != nullptr && request.locked->contains(*sceneId))) {
                 return;
             }
             if (!math::IsFinite(localToWorld.matrix)) {

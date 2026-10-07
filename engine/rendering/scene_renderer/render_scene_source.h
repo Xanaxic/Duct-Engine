@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_output_surface.h"
 #include "engine/rendering/render_core/render_runtime_contract.h"
@@ -12,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <variant>
 
 namespace duct::ecs {
@@ -76,6 +78,7 @@ struct RenderSceneCaptureRequest {
     render::Extent2D extent{};
     RenderSceneCameraInput camera{};
     std::optional<RenderSceneEnvironmentFallback> environmentFallback{};
+    std::span<const core::SceneEntityId> hiddenSceneEntityIds{};
 };
 
 class RenderSceneSource {

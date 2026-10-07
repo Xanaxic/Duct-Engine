@@ -14,6 +14,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/create_mesh_entity_command.h"
+#include "engine/ui/editor_documents/scene_entity_selection.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document.h"
@@ -251,7 +252,12 @@ auto SceneEditCoordinator::AbortFrame(InteractionCancelReason reason) -> Result<
 }
 
 auto SceneEditCoordinator::RequestSelection(const SelectionRequest& request) -> Result<void> {
-    return selection_->Apply(request, editContext_->sceneWorld, *editContext_, *interaction_);
+    DUCT_TRY(selection_->Apply(request, editContext_->sceneWorld, *editContext_, *interaction_));
+    if (request.source == SelectionSource::DocumentLifecycle) {
+        hidden_.clear();
+        locked_.clear();
+    }
+    return Result<void>::Ok();
 }
 
 auto SceneEditCoordinator::PrimarySceneEntity() const -> std::optional<core::SceneEntityId> {
@@ -292,14 +298,135 @@ auto SceneEditCoordinator::SelectSceneEntities(bool invert) -> Result<void> {
     const auto primary = PrimarySceneEntity();
     editContext_->sceneWorld->GetWorld().ForEachEntityWith<const scene::SceneId>(
         [&](ecs::EntityHandle handle, const scene::SceneId& identity) {
+            if (hidden_.contains(identity.value)) {
+                return;
+            }
             if (invert ? !editContext_->selection.Contains(handle) : primary != identity.value) {
                 request.targets.push_back(identity.value);
             }
         });
-    if (!invert && primary.has_value()) {
+    if (!invert && primary.has_value() && !hidden_.contains(*primary)) {
         request.targets.push_back(*primary);
     }
     return RequestSelection(request);
+}
+
+auto SceneEditCoordinator::HiddenSceneIds() const noexcept
+    -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>& {
+    return hidden_;
+}
+
+auto SceneEditCoordinator::LockedSceneIds() const noexcept
+    -> const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>& {
+    return locked_;
+}
+
+auto SceneEditCoordinator::HasSelectedSceneEntities() const -> bool {
+    return !SelectedSceneIds().empty();
+}
+
+auto SceneEditCoordinator::CanUnhideAll() const -> bool {
+    return !hidden_.empty();
+}
+
+auto SceneEditCoordinator::SetEntitiesVisible(std::span<const core::SceneEntityId> ids,
+                                              bool visible) -> Result<void> {
+    if (editContext_->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Visibility requires a SceneWorld",
+                                 ErrorSubsystem::Editor);
+    }
+    for (const auto id : ids) {
+        if (!editContext_->sceneWorld->FindBySceneId(id).has_value()) {
+            return Result<void>::Err(ErrorCode::EntityNotFound, "Visibility target is missing",
+                                     ErrorSubsystem::Editor);
+        }
+    }
+    if (!visible) {
+        auto remaining = SelectedSceneIds();
+        std::erase_if(remaining,
+                      [&](const auto id) { return std::ranges::find(ids, id) != ids.end(); });
+        DUCT_TRY(RequestSelection({.source = SelectionSource::Command, .targets = remaining}));
+    }
+    for (const auto id : ids) {
+        if (visible) {
+            hidden_.erase(id);
+        } else {
+            hidden_.insert(id);
+        }
+    }
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::SetEntityVisible(core::SceneEntityId id, bool visible) -> Result<void> {
+    return SetEntitiesVisible(std::span{&id, 1}, visible);
+}
+
+auto SceneEditCoordinator::Hide() -> Result<void> {
+    return SetEntitiesVisible(SelectedSceneIds(), false);
+}
+
+auto SceneEditCoordinator::UnhideAll() -> Result<void> {
+    hidden_.clear();
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::Isolate() -> Result<void> {
+    if (editContext_->sceneWorld == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Isolate requires a SceneWorld",
+                                 ErrorSubsystem::Editor);
+    }
+    auto& world = *editContext_->sceneWorld;
+    DUCT_TRY_ASSIGN(const auto roots,
+                    editor_documents::FilterSelectedRoots(world, SelectedSceneIds()));
+    if (roots.empty()) {
+        return Result<void>::Ok();
+    }
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> kept;
+    std::vector<ecs::EntityHandle> pending;
+    for (const auto id : roots) {
+        pending.push_back(*world.FindBySceneId(id));
+    }
+    while (!pending.empty()) {
+        const auto entity = pending.back();
+        pending.pop_back();
+        if (const auto id = world.GetSceneId(entity)) {
+            kept.insert(*id);
+        }
+        const auto children = world.GetChildren(entity);
+        pending.insert(pending.end(), children.begin(), children.end());
+    }
+    hidden_.clear();
+    world.GetWorld().ForEachEntityWith<const scene::SceneId>(
+        [&](ecs::EntityHandle, const scene::SceneId& identity) {
+            if (!kept.contains(identity.value)) {
+                hidden_.insert(identity.value);
+            }
+        });
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::SetEntityLocked(core::SceneEntityId id, bool locked) -> Result<void> {
+    if (editContext_->sceneWorld == nullptr ||
+        !editContext_->sceneWorld->FindBySceneId(id).has_value()) {
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Lock target is missing",
+                                 ErrorSubsystem::Editor);
+    }
+    if (locked) {
+        locked_.insert(id);
+    } else {
+        locked_.erase(id);
+    }
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::ToggleLock() -> Result<void> {
+    const auto ids = SelectedSceneIds();
+    const bool allLocked =
+        std::ranges::all_of(ids, [&](const auto id) { return locked_.contains(id); });
+    for (const auto id : ids) {
+        DUCT_TRY(SetEntityLocked(id, !allLocked));
+    }
+    return Result<void>::Ok();
 }
 
 auto SceneEditCoordinator::RequestTool(ToolId tool) -> Result<void> {

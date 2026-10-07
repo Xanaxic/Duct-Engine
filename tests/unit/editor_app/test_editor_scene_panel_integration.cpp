@@ -255,8 +255,11 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     const core::SceneEntityId childId = *sceneWorld.GetSceneId(child.Unwrap());
     const std::array selected{parentId};
     HierarchyUiState state;
-    auto projected = HierarchyProjection::Project(
-        {.sceneWorld = &sceneWorld, .frame = MakeFrame(selected, parentId), .uiState = &state});
+    const HierarchyCapabilities capabilities{.visibility = true, .locking = true};
+    auto projected = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
+                                                   .frame = MakeFrame(selected, parentId),
+                                                   .uiState = &state,
+                                                   .capabilities = capabilities});
     ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
     auto projection = std::move(projected).Unwrap();
 
@@ -264,7 +267,7 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     EXPECT_EQ(projection.Model().rows[0].kind, hierarchy::RowKind::SceneRoot);
     EXPECT_FALSE(projection.Model().rows[0].selectable);
     EXPECT_TRUE(projection.Model().rows[1].selected);
-    EXPECT_FALSE(projection.Model().rows[1].visibilityActionEnabled);
+    EXPECT_TRUE(projection.Model().rows[1].visibilityActionEnabled);
     EXPECT_EQ(projection.Model().rows[2].depth, 2U);
 
     editor_framework::EditContext editContext{.sceneWorld = &sceneWorld};
@@ -291,10 +294,31 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     ASSERT_TRUE(visibleRows.IsOk()) << visibleRows.GetError().Message();
     EXPECT_EQ(visibleRows.Unwrap().size(), 2U);
 
-    const std::array<hierarchy::Intent, 1> unsupportedVisibility{
+    const std::array<hierarchy::Intent, 1> hideParent{
         hierarchy::SetRowVisibleIntent{.key = parentKey, .visible = false}};
-    EXPECT_TRUE(
-        DispatchHierarchyIntents(state, projection, unsupportedVisibility, sceneEdit).IsErr());
+    ASSERT_TRUE(
+        DispatchHierarchyIntents(state, projection, hideParent, sceneEdit, capabilities).IsOk());
+    EXPECT_TRUE(sceneEdit.HiddenSceneIds().contains(parentId));
+    EXPECT_FALSE(sceneEdit.HiddenSceneIds().contains(childId));
+    const std::array<hierarchy::Intent, 1> lockChild{
+        hierarchy::SetRowLockedIntent{.key = childKey, .locked = true}};
+    ASSERT_TRUE(
+        DispatchHierarchyIntents(state, projection, lockChild, sceneEdit, capabilities).IsOk());
+    EXPECT_TRUE(sceneEdit.LockedSceneIds().contains(childId));
+    ASSERT_TRUE(sceneEdit.DeselectAll().IsOk());
+    ASSERT_TRUE(
+        DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit, capabilities).IsOk());
+    EXPECT_EQ(editContext.selection.primary, child.Unwrap());
+    auto withState = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
+                                                   .frame = MakeFrame(selectedChild, childId),
+                                                   .uiState = &state,
+                                                   .capabilities = capabilities,
+                                                   .hidden = &sceneEdit.HiddenSceneIds(),
+                                                   .locked = &sceneEdit.LockedSceneIds()});
+    ASSERT_TRUE(withState.IsOk());
+    EXPECT_FALSE(withState.Unwrap().Model().rows[1].visible);
+    EXPECT_TRUE(withState.Unwrap().Model().rows[2].locked);
+    EXPECT_TRUE(withState.Unwrap().Model().rows[2].selectable);
 }
 
 TEST_F(EditorScenePanelIntegration, InspectorProjectsTypedReflectionAndCommitsOrCancelsEdits) {

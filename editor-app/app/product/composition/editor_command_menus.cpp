@@ -149,10 +149,10 @@ constexpr Description kPivotGroup{"Pivot", {}, true, kPivotItems};
 constexpr Description kCreateGroup{"Create", {}, false, kCreateItems};
 constexpr Description kCreateChildItems[]{{"Empty", "duct.command.create.empty_child"}};
 constexpr Description kCreateChildGroup{"Create", {}, false, kCreateChildItems};
-constexpr Description kHide{"Hide", "duct.command.object.hide", true};
-constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all", true};
-constexpr Description kIsolate{"Isolate", "duct.command.object.isolate", true};
-constexpr Description kLock{"Lock", "duct.command.object.lock", true};
+constexpr Description kHide{"Hide", "duct.command.object.hide"};
+constexpr Description kUnhideAll{"Unhide All", "duct.command.object.unhide_all"};
+constexpr Description kIsolate{"Isolate", "duct.command.object.isolate"};
+constexpr Description kLock{"Lock", "duct.command.object.lock"};
 constexpr Description kFrameSelected{"Frame Selected", "duct.command.view.frame_selected"};
 constexpr Description kFrameAll{"Frame All", "duct.command.view.frame_all"};
 constexpr Description kObjectItems[]{

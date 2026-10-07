@@ -541,7 +541,7 @@ TEST(EditorSceneDocumentController, OpenSceneLoadsIntoTempWorldThenReplacesDocum
     EXPECT_FALSE(harness.binding.requiresInitialSave);
 }
 
-TEST(EditorSceneDocumentController, OpenSceneClearsSelectionThroughCoordinator) {
+TEST(EditorSceneDocumentController, OpenSceneClearsSelectionVisibilityAndLocksThroughCoordinator) {
     auto temp = duct::tests::TempDir::Create("editor_scene_doc_controller_open_selection").Unwrap();
     const auto contentRoot = temp.Subpath("Project/Content");
     const auto currentPath = contentRoot / "Scenes" / "Current.ductscene";
@@ -553,6 +553,16 @@ TEST(EditorSceneDocumentController, OpenSceneClearsSelectionThroughCoordinator) 
     auto created = harness.sceneWorld.CreateEntity();
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     harness.editContext.selection.SelectSingle(created.Unwrap());
+    ASSERT_TRUE(
+        harness.sceneEdit->SetEntityLocked(*harness.sceneWorld.GetSceneId(created.Unwrap()), true)
+            .IsOk());
+    const auto hidden = harness.sceneWorld.CreateEntity();
+    ASSERT_TRUE(hidden.IsOk());
+    ASSERT_TRUE(
+        harness.sceneEdit->SetEntityVisible(*harness.sceneWorld.GetSceneId(hidden.Unwrap()), false)
+            .IsOk());
+    ASSERT_EQ(harness.sceneEdit->HiddenSceneIds().size(), 1U);
+    ASSERT_EQ(harness.sceneEdit->LockedSceneIds().size(), 1U);
     const auto generation = harness.sceneEdit->SelectionGeneration();
     ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, target, 1).IsOk());
     auto controller = harness.Controller();
@@ -562,6 +572,8 @@ TEST(EditorSceneDocumentController, OpenSceneClearsSelectionThroughCoordinator) 
     ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_FALSE(harness.editContext.selection.HasSelection());
     EXPECT_EQ(harness.sceneEdit->SelectionGeneration(), generation + 1U);
+    EXPECT_TRUE(harness.sceneEdit->HiddenSceneIds().empty());
+    EXPECT_TRUE(harness.sceneEdit->LockedSceneIds().empty());
 }
 
 TEST(EditorDocumentController, UnsavedDocumentScanIncludesInactiveDocuments) {
