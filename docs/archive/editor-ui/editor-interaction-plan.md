@@ -1,12 +1,22 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。I6 实体就地重命名与滚动定位实现完成，615 条自动测试通过，两次翻转逐字节恢复；F2、三个菜单入口、Esc、空白名与 Undo 已现场复验，输入框视觉待用户验收。I7 粘贴已收敛为原位顶层与视口落点两种，Copy / Cut 均可重复粘贴；本轮验证见 §I7，未提交。负责判断与验收：当前判断者；执行：GPT-6.1。
-> 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
-> 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
+> Status: 已完成并归档（2026-10-07）。D0/I0–I7 主线已收口；I7 提交 `2826e56b`，F/E 修复与整理提交 `5c3d59b5`，V1/X 本地验证说明与原型退休提交 `4d727fd0`。本文件不再作为活跃执行入口。
+> 设计来源：[main-menu.md](../../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../../reference/editor-ui/scene-tool-panels.html)。
+> 以下分阶段指令、立项事实和当时的验收状态仅保留为执行历史，不再要求继续施工；归档不把未单独观察的现场或视觉项改写为已验证。当前行为以现行模块合同和源码为准。
+
+## 收口与退休记录
+
+- 用户已裁定本任务收口，D0/I0–I7、F/E、V1/X 不再保留为本计划的活跃阶段；正文中的“本轮未提交”“不开始下一阶段”等是当时的执行约束。
+- Material / Animation / Profiler 三套早期 workspace surface 及对应测试已整体退休；顶部 Workspace Tab、全部图标资产、角色注册、manifest 和 provenance 保留。功能仍未实现，将来需要时重新设计，不复活本计划的原型。
+- I7 撤回的 Paste as Child、粘贴回原父级、Cut 一次性剪贴板、独立 Paste Here 均不再是待办；保留原位顶层 Paste 与视口右键带可选落点 Paste 两种合同。
+- A5 保持暂缓至命令表有实际改动时；B2 / B4 有理由保留，B1 / B3 / B5 / D2 / D4 已解决或不存在。Profiler 字体问题不单独修早期原型；报告“不建议改”项不动。
+- Scene Context Deck 多选标题仍按控件目录登记为待接线；7 个失去消费者的图标角色继续保留。这些记录不是本计划的继续执行入口。
+- 原阶段的单项人工观察缺口保留在正文和交付记录里，归档不补造验收证据；本次文档收口不改变产品行为。
+- 当前入口与行为见 [main-menu.md](../../reference/editor-ui/main-menu.md)、视觉见 [control-catalog.md](../../reference/editor-ui/control-catalog.md)、命令合同见 [editor-documents.md](../../architecture/04-editor/editor-documents.md)，实现现状见 [CODEBASE_REALITY](../../architecture/CODEBASE_REALITY.md) 和 [IMPLEMENTATION_STATUS](../../architecture/IMPLEMENTATION_STATUS.md)。
 
 ## 0. 执行者先读
 
-必读：根 `AGENTS.md`、[code-maintenance.md](../engineering/code-maintenance.md) §1–§3、[error-policy](../architecture/01-core/error-policy.md)、OVR-004/006/007/008/009、[ui-language-contract.md](../engineering/ui-language-contract.md) §7 与 §11、[control-catalog.md](../reference/editor-ui/control-catalog.md) 的「Editor 命令菜单」。
+必读：根 `AGENTS.md`、[code-maintenance.md](../../engineering/code-maintenance.md) §1–§3、[error-policy](../../architecture/01-core/error-policy.md)、OVR-004/006/007/008/009、[ui-language-contract.md](../../engineering/ui-language-contract.md) §7 与 §11、[control-catalog.md](../../reference/editor-ui/control-catalog.md) 的「Editor 命令菜单」。
 
 起点：分支 `main`。工作区中 `docs/reference/editor-ui/` 下三个未跟踪文件是设计稿，只读。发现其他人的未提交修改时保留原样，不回滚、不覆盖。
 
@@ -33,7 +43,7 @@
 - 从用户操作（点击菜单项、按键、点击 Hierarchy 行）出发，最多经过 surface → intent → 产品 owner → 文档命令几跳，就能找到真正改数据的函数。不为一次性逻辑加一层转发。
 - 函数按真实阶段划分，不按行数切碎；私有 helper 放在唯一调用处附近。
 - 注释只写原因、单位、所有权；不复述下一行，不写批次号、I1/I2 之类标签。
-- 命名遵守 [naming-contract.md](../engineering/naming-contract.md)，不出现 `New`/`Legacy`/`V2`/`Temp`。
+- 命名遵守 [naming-contract.md](../../engineering/naming-contract.md)，不出现 `New`/`Legacy`/`V2`/`Temp`。
 
 **测试测行为，不测答案**
 
@@ -44,7 +54,7 @@
 - 遵守 OVR-006：一个 `TEST` 只测一个可命名的行为；比较用 `EXPECT_EQ` / `EXPECT_NEAR`，不写 `EXPECT_TRUE(a == b)`。
 - 新测试加进已有的对应 target（§5 表）。只有找不到职责匹配的 target 时才新建，并在交付里说明理由。
 
-## 1. 已确认的现状
+## 1. 执行期现状记录（历史）
 
 | 事实 | 位置 |
 |---|---|
@@ -85,7 +95,7 @@
 
 ### D0 目录条目（已批准 2026-09-30）
 
-已写入 [control-catalog.md](../reference/editor-ui/control-catalog.md)：「Editor 命令菜单」扩展、新增「Tooltip」、「Scene Context Bar 接通状态」。执行者按目录实现，目录没写的画法仍然停下询问。Tooltip 家族卡已加入 [ui-language-contract.md](../engineering/ui-language-contract.md) §7.2。批准内容：
+已写入 [control-catalog.md](../../reference/editor-ui/control-catalog.md)：「Editor 命令菜单」扩展、新增「Tooltip」、「Scene Context Bar 接通状态」。执行者按目录实现，目录没写的画法仍然停下询问。Tooltip 家族卡已加入 [ui-language-contract.md](../../engineering/ui-language-contract.md) §7.2。批准内容：
 
 - 「Editor 命令菜单」扩展以下三项：
   - 快捷键列：右对齐，使用 `TextDisabled`。
@@ -401,14 +411,14 @@ Esc、空白名和 Ctrl+Z；改名已撤销恢复且未保存，Editor 保持打
 去掉中位点平移的翻转变红，逐字节恢复后通过。追加 viewport 焦点原位 Ctrl+V 断言后，
 product projection 69 条再次全部通过。四项门禁通过；现场复验 Ctrl+C/V、Ctrl+X/V 重复粘贴、
 视口地面 / 表面 Paste、Ctrl+D 与 Undo/Redo，本轮操作已撤销且未保存。完整证据见
-build/verification/I7-paste/delivery.md。不提交，交付后停下。
+build/verification/I7-paste/delivery.md。已随 `2826e56b` 提交。
 
 ### F 快照恢复、右键拾取与 Deck 快捷键修复
 
 - 快照内部 sibling order 校验仅依赖快照；原 ID 恢复保留外部父级、兄弟位置、身份冲突与回滚预检，新 ID placement 不受源层级当前状态约束。
 - BuildViewportPickRequest 统一借用 hidden / locked，左右键共用过滤；构造平面求交不使用这些集合。
 - 展开 Deck 标题读取本帧 sceneTools 的绑定投影快捷键。
-- 状态与验证：实现完成，新增 6 条回归；与 E 共 16 个具名消费者、761 条测试通过，旧快照校验两条用例变红、旧 Deck 标题读取一条变红，逐字节恢复。现场已复验源层级删除后的粘贴、隐藏 / 锁定右键过滤、后方表面落点与 Deck 快捷键。具名消费者、门禁及现场记录见 `build/verification/F/delivery.md`，未提交。
+- 状态与验证：实现完成，新增 6 条回归；与 E 共 16 个具名消费者、761 条测试通过，旧快照校验两条用例变红、旧 Deck 标题读取一条变红，逐字节恢复。现场已复验源层级删除后的粘贴、隐藏 / 锁定右键过滤、后方表面落点与 Deck 快捷键。具名消费者、门禁及现场记录见 `build/verification/F/delivery.md`，已随 `5c3d59b5` 提交。
 
 ### E 收尾整理
 
@@ -416,7 +426,21 @@ build/verification/I7-paste/delivery.md。不提交，交付后停下。
 - World::RestoreSubtree 直接读取实体构造恒等映射；glTF 深度错误传播使用 Result 宏，错误文案与限值不变。
 - 两个顶层粘贴测试只改名；13 种非法输入增加 SCOPED_TRACE，删除重叠断言与无调用者 MakeEntry；其余既有断言不变。
 - 目录登记 Deck 多选标题为待接线；状态与配置签名文档同步当前合同。B2 / B4 保留，A5 暂缓。
-- 状态与验证：整理完成，未新增测试；按公共头 include 映射具名消费者，与 F 共 761 条通过，input ownership / input system 原样通过。四门禁通过，现场 Ctrl+C/V/X/D、F2、Q/W/E/R、Ctrl+Z/Y、菜单 Delete 与视口 Paste 已复验；自动化发送 Delete 未观察到删除，保留现场缺口。证据见 `build/verification/E/delivery.md`，未提交。
+- 状态与验证：整理完成，未新增测试；按公共头 include 映射具名消费者，与 F 共 761 条通过，input ownership / input system 原样通过。四门禁通过，现场 Ctrl+C/V/X/D、F2、Q/W/E/R、Ctrl+Z/Y、菜单 Delete 与视口 Paste 已复验；自动化发送 Delete 未观察到删除，保留现场缺口。证据见 `build/verification/E/delivery.md`，已随 `5c3d59b5` 提交。
+
+### V1 本地 startup builder 验证说明
+
+- 在既有 startup assets README 写明 8 个 builder 用例需要本地 Pillow 12.1.1；CI 缺包时跳过，未改 CI。
+- 本地命令 `python -m pytest tools/tests/test_editor_startup_assets.py -q -rs` 实际执行 16 条（8 builder + 8 checker），全部通过，0 跳过。
+- 说明已随 `4d727fd0` 提交，证据见 `build/verification/X/startup-assets.log`。
+
+### X 未接入产品的 workspace 原型退休
+
+- 删除 Material / Animation / Profiler 三套 .h/.cpp、3 份合同测试及 CMake 源条目；清单外没有产品调用者。顶部入口、图标与来源记录不删除。
+- 现行 control inventory、UI 合同、模块现状同步移除原型已实现的声明，保留功能未实现的事实。
+- `duct_editor_surfaces`、`duct_test_editor_surfaces`、`duct_editor` 构建通过；surfaces 181 条全过，startup 16 条全过，UI 边界、测试编辑、格式版本与 diff 检查完成。
+- 删除后无调用消费者的 `EditorGpu`、`EditorMaterialMath`、`EditorMaterialNode`、`EditorMaterialTexture`、`EditorMemory`、`EditorParameter`、`EditorProfilerFrame` 均按裁定保留。
+- 已随 `4d727fd0` 提交，完整证据及逐项保留/暂缓理由见 `build/verification/X/delivery.md`。
 
 ## 4. 执行者可自行决定
 
