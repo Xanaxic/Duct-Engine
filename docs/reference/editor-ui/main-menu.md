@@ -59,7 +59,7 @@
 | Paste | Ctrl+V | ○ | |
 | Duplicate | Ctrl+D | ○ | |
 | Delete | Del | ✓ | `duct.command.edit.delete`；多选后删全部 |
-| Rename | F2 | ○ | |
+| Rename | F2 | ✓ | surface slot `edit.rename_entity`；恰好一个有效选中实体，在 Hierarchy 就地改名。首尾去空白，空名或名称不变不产生撤销步。 |
 | — | | | |
 | Select All | Ctrl+A | ✓ | `duct.command.edit.select_all` |
 | Deselect All | Alt+A | ✓ | `duct.command.edit.deselect_all`；Esc 已绑 `interaction.cancel` |
@@ -224,6 +224,10 @@
 视口右键未选中的对象先 Replace，右键已选中的对象或空白保留选择，再按当前选择决定
 Selected / Empty 菜单。Hierarchy 右键未选中行 Replace；已选中行成为 primary，选择集不变；
 空白不改选择。行 Create 的 Empty Child 以被点行（primary）作父级，其他创建项不加入。
+
+Rename 在 Edit、视口 Selected 和 Hierarchy Row 菜单共用同一 surface slot；多选时禁用，原因是
+`Select one object`。F2 在 Hierarchy 有焦点时编辑主选中行，Asset Browser 的 F2 仍编辑资产或文件夹。
+开始编辑会展开目标祖先与场景根，并滚动到输入行；双击仍切换折叠。
 
 ## 5. 命令菜单接线
 

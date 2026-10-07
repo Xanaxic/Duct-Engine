@@ -17,6 +17,7 @@ class ActionRegistry;
 class BindingRegistry;
 
 inline constexpr std::string_view kImportAssetAction = "duct.action.file.import_asset";
+inline constexpr std::string_view kRenameAction = "duct.action.edit.rename";
 
 /// The mouse button that starts viewport navigation, matching the
 /// "duct.action.viewport.navigate" binding and the RMB-gated fly-camera chords. The viewport input

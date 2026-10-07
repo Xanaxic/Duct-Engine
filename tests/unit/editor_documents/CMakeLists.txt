@@ -22,6 +22,12 @@ duct_add_gtest(duct_test_create_entity_command
     LABELS unit
 )
 
+duct_add_gtest(duct_test_rename_entity_command
+    SOURCES test_rename_entity_command.cpp
+    LIBS duct_editor_documents
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_create_mesh_entity_command
     SOURCES test_create_mesh_entity_command.cpp
     LIBS

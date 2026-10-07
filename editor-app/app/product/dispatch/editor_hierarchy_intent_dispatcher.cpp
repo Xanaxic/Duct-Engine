@@ -4,6 +4,8 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/log/log.h"
+#include "engine/scene/scene_world.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,10 +13,23 @@
 
 namespace duct::editor {
 
+namespace {
+constexpr log::Category kLogCategory{"HierarchyRename"};
+} // namespace
+
+void ReconcileHierarchyRename(HierarchyUiState& state, const scene::World& world,
+                              std::uint64_t documentGeneration) {
+    if (state.nameEdit && (state.nameEdit->documentGeneration != documentGeneration ||
+                           !world.FindBySceneId(state.nameEdit->entity))) {
+        state.nameEdit.reset();
+    }
+}
+
 auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection& projection,
                               std::span<const hierarchy::Intent> intents,
-                              SceneEditCoordinator& sceneEdit, HierarchyCapabilities capabilities)
-    -> Result<void> {
+                              SceneEditCoordinator& sceneEdit, const scene::World& world,
+                              HierarchyCapabilities capabilities) -> Result<void> {
+    ReconcileHierarchyRename(state, world, sceneEdit.DocumentGeneration());
     HierarchyUiState next = state;
     if (capabilities.layers || capabilities.selectionSets) {
         return Result<void>::Err(
@@ -24,12 +39,57 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
     }
 
     for (const hierarchy::Intent& intent : intents) {
+        if (const auto* begin = std::get_if<hierarchy::BeginRenameIntent>(&intent)) {
+            DUCT_TRY_ASSIGN(auto address, projection.Resolve(begin->key));
+            if (address.kind != HierarchyAddressKind::Entity) {
+                continue;
+            }
+            const auto entity = world.FindBySceneId(address.entity);
+            if (!entity) {
+                continue;
+            }
+            next.nameEdit = HierarchyNameEdit{.entity = address.entity,
+                                              .draft = world.GetName(*entity),
+                                              .focusRequested = true,
+                                              .documentGeneration = sceneEdit.DocumentGeneration()};
+            next.sceneRootExpanded = true;
+            for (auto parent = world.GetParent(*entity); parent;
+                 parent = world.GetParent(*parent)) {
+                if (const auto id = world.GetSceneId(*parent)) {
+                    next.collapsedEntities.erase(*id);
+                }
+            }
+            continue;
+        }
+        if (const auto* draft = std::get_if<hierarchy::SetRenameDraftIntent>(&intent)) {
+            if (next.nameEdit) {
+                next.nameEdit->draft = draft->name;
+            }
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::CancelRenameIntent>(intent)) {
+            next.nameEdit.reset();
+            continue;
+        }
+        if (std::holds_alternative<hierarchy::CommitRenameIntent>(intent)) {
+            if (next.nameEdit) {
+                auto renamed = sceneEdit.RenameEntity(next.nameEdit->entity, next.nameEdit->draft);
+                if (renamed.IsErr()) {
+                    DUCT_LOG_ERROR_OBJECT(kLogCategory, renamed.GetError());
+                    next.nameEdit->focusRequested = true;
+                } else {
+                    next.nameEdit.reset();
+                }
+            }
+            continue;
+        }
         if (const auto* context = std::get_if<hierarchy::OpenRowContextMenuIntent>(&intent)) {
             DUCT_TRY_ASSIGN(auto address, projection.Resolve(context->key));
-            if (address.kind != HierarchyAddressKind::Entity)
+            if (address.kind != HierarchyAddressKind::Entity) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Hierarchy scene root has no object context menu",
                                          ErrorSubsystem::Editor);
+            }
             DUCT_TRY(sceneEdit.RequestSelection(
                 {.source = SelectionSource::Hierarchy,
                  .mode = std::ranges::any_of(projection.Model().rows,
@@ -41,8 +101,9 @@ auto DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection
                  .targets = {address.entity}}));
             continue;
         }
-        if (std::holds_alternative<hierarchy::OpenEmptyContextMenuIntent>(intent))
+        if (std::holds_alternative<hierarchy::OpenEmptyContextMenuIntent>(intent)) {
             continue;
+        }
         if (const auto* tab = std::get_if<hierarchy::SelectTabIntent>(&intent)) {
             const bool supported = tab->tab == hierarchy::Tab::Scene;
             if (!supported) {

@@ -11,7 +11,7 @@ auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
         return ActionHandler::AssetBrowser;
     if (action == "duct.action.interaction.cancel")
         return ActionHandler::Cancel;
-    if (action == "duct.action.folder.create" || action == "duct.action.edit.rename" ||
+    if (action == "duct.action.folder.create" || action == editor_framework::kRenameAction ||
         action == "duct.action.folder.open" || action == "duct.action.folder.parent")
         return ActionHandler::Panel;
     return ActionHandler::Command;

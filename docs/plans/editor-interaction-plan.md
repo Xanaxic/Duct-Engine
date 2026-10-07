@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。I6 实体就地重命名与滚动定位实现完成，615 条自动测试通过，两次翻转逐字节恢复；F2、三个菜单入口、Esc、空白名与 Undo 已现场复验，输入框视觉待用户验收。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -337,6 +337,26 @@ I5b 实现及验收返工的自动验证完成。原实现的 26 个 CPU 消费�
 证据见 build/verification/I5b-fix/delivery.md；原翻转记录见 build/verification/I5b/delivery.md。
 本轮不提交，停下等待现场验收：H / Alt+H / / / Lock、层级眼睛和锁按钮、隐藏行图标透明度、
 锁按钮状态浓淡。未将现场或视觉验收标为完成。
+
+### I6 Hierarchy 实体重命名
+
+- 命令：RenameEntityCommand 记录稳定 ID 与 before/after 名称，Apply/Revert 调用 SetName；
+  coordinator 检查可编辑状态并去掉首尾空白，允许重名且不限长度，空名或名称不变不提交，无 merge key。
+- 状态：HierarchyUiState 持有目标、草稿、聚焦请求与文档代次；目标删除或文档切换静默结束。
+  行输入框复用 Asset Browser recipe：Esc 取消，Enter / 失焦提交，失败保留草稿并重新聚焦，
+  完整错误进入 Output Log，分发返回 Ok 并继续本帧的其他意图。
+- 入口：F2 在 Hierarchy 编辑主选中行；Edit / 视口 Selected / Hierarchy Row 的 Rename slot
+  只允许恰好一个有效选中实体，否则原因是 Select one object。Asset Browser F2 不变。
+  开始编辑展开祖先与场景根；用户追加授权滚动能力，使用现有滚动偏移把输入行滚进可见区域。
+- 输入：Hierarchy 聚焦请求加入 HasPendingInputActivation，排队的文本等原生焦点就绪；
+  编辑期间沿用 imguiWantsTextInput 抑制快捷键，不改变双击折叠。
+- 验证：产品入口覆盖 F2、三个菜单、空白 / 未改名 / Esc 无撤销步、Undo/Redo、折叠子行，
+  并覆盖目标删除、文档切换、失败保留草稿、无名命令往返和滚动定位。翻转 trim 与未改名判断。
+
+状态：实现完成，12 个具名测试消费者共 615 条通过（新增 15 条）；trim 与未改名判断两次翻转
+均按预期失败并逐字节恢复。四项门禁通过。现场复验 F2、Edit / 视口 / Hierarchy Rename、
+Esc、空白名和 Ctrl+Z；改名已撤销恢复且未保存，Editor 保持打开，输入框视觉待用户验收。
+证据见 build/verification/I6/delivery.md；不提交，不开始下一阶段。
 
 ## 4. 执行者可自行决定
 

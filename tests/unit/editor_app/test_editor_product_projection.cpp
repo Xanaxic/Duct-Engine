@@ -252,6 +252,9 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
                                                    .theme = &fixture.theme,
                                                    .scenePreview = TestScenePreview()});
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        const auto frameServices = workbench.Services();
+        ASSERT_TRUE(frameServices.IsOk());
+        canUndo = frameServices.Unwrap().editContext->commandStack.CanUndo();
         if (!selectionToInstall.empty()) {
             std::vector<ecs::EntityHandle> handles;
             for (const auto id : selectionToInstall) {
@@ -343,10 +346,47 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
             RunFrame(true);
     }
 
+    auto BeginHierarchyRename() -> ecs::EntityHandle {
+        RunFrame(true);
+        const auto panel = ContentRect("scene.hierarchy");
+        EXPECT_GT(panel.Width(), 0);
+        Click({panel.min.x + 20, panel.min.y + 130});
+        SettleInput();
+        const auto entity = sceneWorld.CreateEntity().Unwrap();
+        EXPECT_TRUE(sceneWorld.SetName(entity, "Original").IsOk());
+        selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+        RunFrame(true);
+        RunFrame(true);
+        Key(platform::KeyCode::F2, true);
+        Key(platform::KeyCode::F2, false);
+        return entity;
+    }
+
+    void Text(std::string_view text) {
+        platform::Event event;
+        event.type = platform::EventType::TextInput;
+        ASSERT_LE(text.size(), platform::TextInputData::kMaxUtf8Bytes);
+        std::ranges::copy(text, event.data.textInput.utf8);
+        event.data.textInput.length = static_cast<std::uint8_t>(text.size());
+        Queue(event);
+    }
+
+    void HistoryShortcut(platform::KeyCode key) {
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<int>(key);
+        event.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Ctrl;
+        Queue(event);
+        event.type = platform::EventType::KeyUp;
+        Queue(event);
+        SettleInput();
+    }
+
     std::vector<core::SceneEntityId> selectionToInstall;
     imgui_backend::ImGuiPlatformInput nativeInput;
     Workbench workbench;
     bool workbenchInitialized = false;
+    bool canUndo = false;
     // Native platform focus seam; logical Pane focus still comes from actual DGUI interactions.
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
@@ -373,6 +413,43 @@ TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPi
         EXPECT_NEAR(std::asin(-inverse.m[1][2]), 0.0F, 1.0e-6F);
     }
 }
+
+TEST_F(EditorWorkbenchProductPathTest, HierarchyF2DefersQueuedTextAndCommitsUndoableTrimmedName) {
+    const auto entity = BeginHierarchyRename();
+    Text("  Lamp  ");
+    SettleInput();
+    ASSERT_NE(GImGui->ActiveId, 0U);
+    EXPECT_EQ(GImGui->InputTextState.ID, GImGui->ActiveId);
+    EXPECT_EQ(sceneWorld.GetName(entity), "Original");
+    Key(platform::KeyCode::Return, true);
+    Key(platform::KeyCode::Return, false);
+    SettleInput();
+    EXPECT_EQ(sceneWorld.GetName(entity), "Lamp");
+    HistoryShortcut(platform::KeyCode::Z);
+    EXPECT_EQ(sceneWorld.GetName(entity), "Original");
+    HistoryShortcut(platform::KeyCode::Y);
+    EXPECT_EQ(sceneWorld.GetName(entity), "Lamp");
+}
+
+class HierarchyNativeNoChangeTest
+    : public EditorWorkbenchProductPathTest,
+      public ::testing::WithParamInterface<std::pair<std::string, bool>> {};
+TEST_P(HierarchyNativeNoChangeTest, NativeFinishDoesNotRenameOrCreateUndoStep) {
+    const auto entity = BeginHierarchyRename();
+    const auto& [draft, cancel] = GetParam();
+    Text(draft);
+    SettleInput();
+    const auto finish = cancel ? platform::KeyCode::Escape : platform::KeyCode::Return;
+    Key(finish, true);
+    Key(finish, false);
+    SettleInput();
+    EXPECT_EQ(sceneWorld.GetName(entity), "Original");
+    EXPECT_FALSE(canUndo);
+}
+INSTANTIATE_TEST_SUITE_P(Drafts, HierarchyNativeNoChangeTest,
+                         ::testing::Values(std::pair<std::string, bool>{"Changed", true},
+                                           std::pair<std::string, bool>{"   ", false},
+                                           std::pair<std::string, bool>{"Original", false}));
 
 TEST_F(EditorWorkbenchProductPathTest, OutlineSnapshotContainsWholeSelection) {
     RunFrame(true);
@@ -1306,6 +1383,88 @@ TEST_F(EditorCommandMenusTest, UndoRowShowsCtrlZ) {
     const auto* undo = Find(tree.Unwrap(), "duct.command.edit.undo");
     ASSERT_NE(undo, nullptr);
     EXPECT_EQ(undo->shortcut, "Ctrl+Z");
+}
+
+TEST_F(EditorCommandMenusTest, RenameRequiresOneSelectionAndDisplaysF2) {
+    const auto a = sceneWorld.CreateEntity().Unwrap();
+    const auto b = sceneWorld.CreateEntity().Unwrap();
+    const std::array entities{a, b};
+    SelectContextEntities(entities);
+    const auto ids = domain.SceneEdit().SelectedSceneIds();
+    auto model = BuildProductMenuModel(*paneRegistry, workspaceSession->AcceptedState(), ids);
+    ASSERT_TRUE(model.IsOk());
+    const auto menu = std::ranges::find(kMainCommandMenus, "Edit", &CommandMenuDescription::label);
+    ASSERT_NE(menu, kMainCommandMenus.end());
+    auto tree = BuildProductMenuCommands(*menu, model.Unwrap(), domain.Commands(),
+                                         domain.Bindings(), {.services = &services}, true);
+    ASSERT_TRUE(tree.IsOk());
+    const auto* rename = Find(tree.Unwrap(), "edit.rename_entity");
+    ASSERT_NE(rename, nullptr);
+    EXPECT_TRUE(rename->disabled);
+    EXPECT_EQ(rename->disabledReason, "Select one object");
+    EXPECT_EQ(rename->shortcut, "F2");
+}
+
+class HierarchyRenameMenuTest : public EditorCommandMenusTest,
+                                public ::testing::WithParamInterface<std::string_view> {};
+TEST_P(HierarchyRenameMenuTest, StartsNativeHierarchyEditorThroughProductSurface) {
+    viewportTextureAvailable = true;
+    const auto entity = SpawnContextBox({}, "Original");
+    const std::array selected{entity};
+    SelectContextEntities(selected);
+    RunProductFrame();
+    std::string target;
+    if (GetParam() == "Edit") {
+        ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+        target = "editor.product.main_menu.Edit.popup.item.edit.rename_entity";
+    } else if (GetParam() == "Viewport") {
+        OpenViewportContext(ContextPointer({}));
+        target = "editor.product.viewport.context_menu.item.edit.rename_entity";
+    } else {
+        RightClickHierarchy(entity);
+        target = "editor.product.hierarchy.context_menu.item.edit.rename_entity";
+    }
+    ClickProductTarget(target);
+    EXPECT_TRUE(surface->HasPendingInputActivation());
+    RunProductFrame();
+    RunProductFrame();
+    ASSERT_NE(GImGui->ActiveId, 0U);
+    EXPECT_EQ(GImGui->InputTextState.ID, GImGui->ActiveId);
+    EXPECT_EQ(GImGui->InputTextState.TextLen, 8);
+    EXPECT_EQ(sceneWorld.GetName(entity), "Original");
+}
+INSTANTIATE_TEST_SUITE_P(Entries, HierarchyRenameMenuTest,
+                         ::testing::Values(std::string_view{"Edit"}, std::string_view{"Viewport"},
+                                           std::string_view{"Hierarchy"}));
+
+TEST_F(EditorCommandMenusTest, RenameFromEditMenuRevealsSelectedChildOfCollapsedParent) {
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(parent, "Parent").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(child, "Child").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, parent).IsOk());
+    RunProductFrame();
+    const auto parentTarget = HierarchyTarget(parent);
+    RunProductFrame(parentTarget);
+    ASSERT_TRUE(observedTarget);
+    const auto parentRect = *observedTarget;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(parentRect.min.x + 28, (parentRect.min.y + parentRect.max.y) * 0.5F);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    const std::array selected{child};
+    SelectContextEntities(selected);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.edit.rename_entity");
+    RunProductFrame();
+    RunProductFrame();
+    ASSERT_NE(GImGui->ActiveId, 0U);
+    EXPECT_EQ(GImGui->InputTextState.ID, GImGui->ActiveId);
+    EXPECT_EQ(GImGui->InputTextState.TextLen, 5);
+    EXPECT_EQ(sceneWorld.GetName(child), "Child");
 }
 
 TEST_F(EditorCommandMenusTest, UndoBecomesAvailableAfterUndoableDelete) {

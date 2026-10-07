@@ -9,6 +9,8 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/camera/camera_component.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
@@ -278,14 +280,16 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     ASSERT_TRUE(childKey.IsValid());
     const std::array<hierarchy::Intent, 1> selectIntent{
         hierarchy::SelectRowIntent{.key = childKey}};
-    ASSERT_TRUE(DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit).IsOk());
+    ASSERT_TRUE(
+        DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit, sceneWorld).IsOk());
     ASSERT_TRUE(editContext.selection.primary.has_value());
     EXPECT_EQ(*editContext.selection.primary, child.Unwrap());
 
     const UiKey parentKey = FindHierarchyKey(projection.Model(), "Architecture");
     const std::array<hierarchy::Intent, 1> collapseIntent{
         hierarchy::SetRowExpandedIntent{.key = parentKey, .expanded = false}};
-    ASSERT_TRUE(DispatchHierarchyIntents(state, projection, collapseIntent, sceneEdit).IsOk());
+    ASSERT_TRUE(
+        DispatchHierarchyIntents(state, projection, collapseIntent, sceneEdit, sceneWorld).IsOk());
     const std::array selectedChild{childId};
     auto collapsed = HierarchyProjection::Project(
         {.sceneWorld = &sceneWorld, .frame = MakeFrame(selectedChild, childId), .uiState = &state});
@@ -297,17 +301,20 @@ TEST_F(EditorScenePanelIntegration, HierarchyProjectsDurableTreeAndDispatchesRea
     const std::array<hierarchy::Intent, 1> hideParent{
         hierarchy::SetRowVisibleIntent{.key = parentKey, .visible = false}};
     ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection, hideParent, sceneEdit, capabilities).IsOk());
+        DispatchHierarchyIntents(state, projection, hideParent, sceneEdit, sceneWorld, capabilities)
+            .IsOk());
     EXPECT_TRUE(sceneEdit.HiddenSceneIds().contains(parentId));
     EXPECT_FALSE(sceneEdit.HiddenSceneIds().contains(childId));
     const std::array<hierarchy::Intent, 1> lockChild{
         hierarchy::SetRowLockedIntent{.key = childKey, .locked = true}};
     ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection, lockChild, sceneEdit, capabilities).IsOk());
+        DispatchHierarchyIntents(state, projection, lockChild, sceneEdit, sceneWorld, capabilities)
+            .IsOk());
     EXPECT_TRUE(sceneEdit.LockedSceneIds().contains(childId));
     ASSERT_TRUE(sceneEdit.DeselectAll().IsOk());
-    ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit, capabilities).IsOk());
+    ASSERT_TRUE(DispatchHierarchyIntents(state, projection, selectIntent, sceneEdit, sceneWorld,
+                                         capabilities)
+                    .IsOk());
     EXPECT_EQ(editContext.selection.primary, child.Unwrap());
     auto withState = HierarchyProjection::Project({.sceneWorld = &sceneWorld,
                                                    .frame = MakeFrame(selectedChild, childId),
@@ -708,7 +715,7 @@ class HierarchySelectionTest : public EditorScenePanelIntegration {
     auto Click(std::string_view label, bool ctrl, bool shift) -> Result<void> {
         const std::array<hierarchy::Intent, 1> intents{hierarchy::SelectRowIntent{
             .key = FindHierarchyKey(projection_->Model(), label), .ctrl = ctrl, .shift = shift}};
-        return DispatchHierarchyIntents(state_, *projection_, intents, sceneEdit_);
+        return DispatchHierarchyIntents(state_, *projection_, intents, sceneEdit_, sceneWorld_);
     }
     ecs::World world_;
     scene::World sceneWorld_{world_};
@@ -745,6 +752,111 @@ TEST_F(HierarchySelectionTest, CtrlClickAddsAndThenRemovesRow) {
               (std::vector<ecs::EntityHandle>{entities_[1], entities_[2]}));
     ASSERT_TRUE(Click("B", true, false).IsOk());
     EXPECT_EQ(editContext_.selection.selected, (std::vector<ecs::EntityHandle>{entities_[1]}));
+}
+
+class HierarchyRenameTest : public EditorScenePanelIntegration {
+  protected:
+    void SetUp() override {
+        EditorScenePanelIntegration::SetUp();
+        editContext_.sceneWorld = &world_;
+        reflection_.emplace(editor_framework::ReflectionContext::Create().Unwrap());
+        serializer_ = std::make_unique<scene::Serializer>(reflection_->Types());
+        document_ =
+            SceneDocument::Create(SceneDocumentSource::Unsaved("Rename.ductscene"), world_,
+                                  *serializer_, editContext_.commandStack, std::nullopt, 1, false)
+                .Unwrap();
+        sceneEdit_.SetActiveDocument(document_.get());
+        entity_ = world_.CreateEntity().Unwrap();
+        ASSERT_TRUE(world_.SetName(entity_, "Original").IsOk());
+        id_ = *world_.GetSceneId(entity_);
+        ASSERT_TRUE(sceneEdit_.RequestSelection({.targets = {id_}}).IsOk());
+    }
+    void TearDown() override {
+        sceneEdit_.SetActiveDocument(nullptr);
+        editContext_.sceneWorld = nullptr;
+    }
+    auto Dispatch(std::span<const hierarchy::Intent> intents) -> Result<void> {
+        const auto selected = sceneEdit_.SelectedSceneIds();
+        DUCT_TRY_ASSIGN(
+            auto projection,
+            HierarchyProjection::Project(
+                {.sceneWorld = &world_, .frame = MakeFrame(selected, id_), .uiState = &state_}));
+        return DispatchHierarchyIntents(state_, projection, intents, sceneEdit_, world_);
+    }
+    void BeginEdit() {
+        const std::array selected{id_};
+        auto projection = HierarchyProjection::Project(
+            {.sceneWorld = &world_, .frame = MakeFrame(selected, id_), .uiState = &state_});
+        ASSERT_TRUE(projection.IsOk());
+        const std::array<hierarchy::Intent, 1> begin{hierarchy::BeginRenameIntent{
+            .key = FindHierarchyKey(projection.Unwrap().Model(), "Original")}};
+        ASSERT_TRUE(Dispatch(begin).IsOk());
+    }
+    ecs::World ecs_;
+    scene::World world_{ecs_};
+    std::optional<editor_framework::ReflectionContext> reflection_;
+    std::unique_ptr<scene::Serializer> serializer_;
+    std::unique_ptr<SceneDocument> document_;
+    ecs::EntityHandle entity_{};
+    core::SceneEntityId id_{};
+    HierarchyUiState state_;
+};
+
+TEST_F(HierarchyRenameTest, BeginExpandsCollapsedAncestorsAndSceneRoot) {
+    const auto parent = world_.CreateEntity().Unwrap();
+    ASSERT_TRUE(world_.SetName(parent, "Parent").IsOk());
+    ASSERT_TRUE(world_.SetParent(entity_, parent).IsOk());
+    const auto parentId = *world_.GetSceneId(parent);
+    state_.sceneRootExpanded = false;
+    state_.collapsedEntities.insert(parentId);
+    BeginEdit();
+    EXPECT_TRUE(state_.sceneRootExpanded);
+    EXPECT_FALSE(state_.collapsedEntities.contains(parentId));
+    ASSERT_TRUE(state_.nameEdit);
+    EXPECT_EQ(state_.nameEdit->entity, id_);
+    EXPECT_TRUE(state_.nameEdit->focusRequested);
+}
+
+TEST_F(HierarchyRenameTest, DeletedTargetSilentlyEndsEditing) {
+    BeginEdit();
+    ASSERT_TRUE(world_.DestroyEntity(entity_).IsOk());
+    ASSERT_TRUE(Dispatch({}).IsOk());
+    EXPECT_FALSE(state_.nameEdit.has_value());
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
+TEST_F(HierarchyRenameTest, DocumentChangeSilentlyEndsEditing) {
+    BeginEdit();
+    ASSERT_TRUE(sceneEdit_.NotifyDocumentChanging().IsOk());
+    ASSERT_TRUE(Dispatch({}).IsOk());
+    EXPECT_FALSE(state_.nameEdit.has_value());
+    EXPECT_EQ(world_.GetName(entity_), "Original");
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
+TEST_F(HierarchyRenameTest, FailedCommitReportsErrorAndPreservesDraftWithoutStoppingDispatch) {
+    BeginEdit();
+    sceneEdit_.SetActiveDocument(nullptr);
+    const auto before = log::SnapshotRecentEntries().nextSequence;
+    const std::array<hierarchy::Intent, 3> commit{hierarchy::SetRenameDraftIntent{.name = "Lamp"},
+                                                  hierarchy::CommitRenameIntent{},
+                                                  hierarchy::SetFilterIntent{.filter = "Original"}};
+    const auto renamed = Dispatch(commit);
+    ASSERT_TRUE(renamed.IsOk());
+    const auto messages = log::ReadRecentDelta(before - 1);
+    const auto diagnostic = std::ranges::find_if(messages.entries, [](const auto& entry) {
+        return entry.entry.category == "HierarchyRename";
+    });
+    ASSERT_NE(diagnostic, messages.entries.end());
+    EXPECT_EQ(diagnostic->entry.level, log::Level::Error);
+    EXPECT_NE(diagnostic->entry.message.find("Rename requires an editable scene"),
+              std::string::npos);
+    ASSERT_TRUE(state_.nameEdit);
+    EXPECT_EQ(state_.nameEdit->draft, "Lamp");
+    EXPECT_TRUE(state_.nameEdit->focusRequested);
+    EXPECT_EQ(world_.GetName(entity_), "Original");
+    EXPECT_EQ(state_.filter, "Original");
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
 }
 
 } // namespace

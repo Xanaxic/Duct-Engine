@@ -138,7 +138,7 @@ TEST(EditorProductMainMenu, ProjectsStablePaneKeysFromRegistryAndAcceptedState) 
                 geometry)
             .IsOk());
 
-    auto model = BuildProductMenuModel(*fixture.paneRegistry, fixture.session->AcceptedState());
+    auto model = BuildProductMenuModel(*fixture.paneRegistry, fixture.session->AcceptedState(), {});
 
     ASSERT_TRUE(model.IsOk()) << model.GetError().Message();
     ASSERT_TRUE(model.Unwrap().workspace.has_value());

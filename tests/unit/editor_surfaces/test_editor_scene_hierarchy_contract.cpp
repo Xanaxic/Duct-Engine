@@ -1,11 +1,13 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
@@ -64,7 +66,8 @@ struct HierarchyFixture : duct::tests::ui_draw::Context {
 [[nodiscard]] auto DrawHierarchy(duct::dgui::Runtime& runtime, HierarchyFixture& fixture,
                                  duct::dgui::Rect rect = {.min = {.x = 10.0F, .y = 10.0F},
                                                           .max = {.x = 344.0F, .y = 350.0F}},
-                                 float uiScale = 1.0F)
+                                 float uiScale = 1.0F,
+                                 const duct::editor::hierarchy::Model* model = nullptr)
     -> duct::Result<duct::editor::hierarchy::DrawResult> {
     duct::dgui::test::ImGuiWindowScope window{"hierarchy", 420.0F, 380.0F};
     auto ui = fixture.ui;
@@ -90,22 +93,23 @@ struct HierarchyFixture : duct::tests::ui_draw::Context {
     if (input.IsErr()) {
         return duct::Result<duct::editor::hierarchy::DrawResult>::Err(std::move(input).TakeError());
     }
-    auto result = duct::editor::hierarchy::Draw(canvas, frame.Context(),
-                                                {.rect = rect,
-                                                 .model = {.rows = kSceneRows},
-                                                 .fonts = fixture.fonts,
-                                                 .style = {.panel = 0xFF181818U,
-                                                           .header = 0xFF202020U,
-                                                           .headerShadow = 0xFF000000U,
-                                                           .border = 0xFF303030U,
-                                                           .raisedHover = 0xFF282828U,
-                                                           .tabSelected = 0xFF202020U,
-                                                           .surfaceSelected = 0xFF3F3833U,
-                                                           .accent = 0xFF0080FFU,
-                                                           .text = 0xFFFFFFFFU,
-                                                           .textSecondary = 0xFFB0B0B0U,
-                                                           .textMuted = 0xFF707070U},
-                                                 .input = input.Unwrap()});
+    auto result = duct::editor::hierarchy::Draw(
+        canvas, frame.Context(),
+        {.rect = rect,
+         .model = model ? *model : duct::editor::hierarchy::Model{.rows = kSceneRows},
+         .fonts = fixture.fonts,
+         .style = {.panel = 0xFF181818U,
+                   .header = 0xFF202020U,
+                   .headerShadow = 0xFF000000U,
+                   .border = 0xFF303030U,
+                   .raisedHover = 0xFF282828U,
+                   .tabSelected = 0xFF202020U,
+                   .surfaceSelected = 0xFF3F3833U,
+                   .accent = 0xFF0080FFU,
+                   .text = 0xFFFFFFFFU,
+                   .textSecondary = 0xFFB0B0B0U,
+                   .textMuted = 0xFF707070U},
+         .input = input.Unwrap()});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -222,5 +226,70 @@ TEST(EditorSceneHierarchyInteraction, ReturnsSelectionWithoutOwningSessionState)
     ASSERT_NE(selected, nullptr);
     EXPECT_EQ(selected->key, UiKey{1});
 }
+
+TEST(EditorSceneHierarchyInteraction, RenameFocusScrollsOffscreenRowIntoView) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    std::vector<hierarchy::RowModel> rows;
+    rows.push_back({.key = UiKey{1},
+                    .label = "Scene",
+                    .kind = hierarchy::RowKind::SceneRoot,
+                    .expandable = true,
+                    .expanded = true});
+    for (std::uint64_t key = 2; key <= 20; ++key)
+        rows.push_back({.key = UiKey{key}, .label = "Object", .depth = 1});
+    rows.back().editing = true;
+    rows.back().editingName = "Lamp";
+    rows.back().editingFocus = true;
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 250}};
+    auto drawn = DrawHierarchy(runtime, fixture, rect, 1.0F, &model);
+    ASSERT_TRUE(drawn.IsOk());
+    const auto scroll = std::ranges::find_if(drawn.Unwrap().intents, [](const auto& intent) {
+        return std::holds_alternative<hierarchy::SetScrollIntent>(intent);
+    });
+    ASSERT_NE(scroll, drawn.Unwrap().intents.end());
+    // 20 rows at 23 px, minus a 181 px viewport (240 px panel minus 59 px header).
+    EXPECT_FLOAT_EQ(std::get<hierarchy::SetScrollIntent>(*scroll).offset, 279.0F);
+    ASSERT_TRUE(DrawHierarchy(runtime, fixture, rect, 1.0F, &model).IsOk());
+    ASSERT_NE(GImGui->ActiveId, 0U);
+    EXPECT_EQ(GImGui->InputTextState.ID, GImGui->ActiveId);
+    EXPECT_EQ(GImGui->InputTextState.TextLen, 4);
+}
+
+class HierarchyRenameAlignment : public ::testing::TestWithParam<float> {};
+
+TEST_P(HierarchyRenameAlignment, EditingPreservesLabelPositionAndSelectedRowBackground) {
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize(GetParam()).IsOk());
+    dgui::Runtime runtime;
+    std::array rows{hierarchy::RowModel{.key = UiKey{1}, .label = "Qx", .selected = true}};
+    const hierarchy::Model model{.rows = rows};
+    const dgui::Rect rect{{10, 10}, {344, 350}};
+    ASSERT_TRUE(DrawHierarchy(runtime, fixture, rect, GetParam(), &model).IsOk());
+    const auto label = dgui::test::FindWindowGlyphRect("hierarchy", 'Q', fixture.fonts.body.sizePx);
+    ASSERT_TRUE(label);
+    rows[0].editing = true;
+    rows[0].editingName = "Qx";
+    rows[0].editingFocus = true;
+    ASSERT_TRUE(DrawHierarchy(runtime, fixture, rect, GetParam(), &model).IsOk());
+    const auto input = dgui::test::FindWindowGlyphRect("hierarchy", 'Q', fixture.fonts.body.sizePx);
+    ASSERT_TRUE(input);
+    // Native input snaps text to pixels; the canvas label may retain a fractional position.
+    EXPECT_NEAR(input->min.x, label->min.x, 1.0F);
+    EXPECT_NEAR(input->min.y, label->min.y, 1.0F);
+    const auto colors = dgui::test::WindowDrawListColors("hierarchy");
+    const auto selected = dgui::PackColor(
+        fixture.theme.Current()
+            ->colors[static_cast<std::size_t>(ui_theme::ColorRole::SurfaceSelected)]);
+    EXPECT_NE(std::ranges::find(colors, selected), colors.end());
+    for (const auto color : dgui::test::InputBackgroundColors())
+        EXPECT_EQ(std::ranges::find(colors, color), colors.end());
+}
+
+INSTANTIATE_TEST_SUITE_P(UiScale, HierarchyRenameAlignment, ::testing::Values(1.0F, 1.25F, 1.5F));
 
 } // namespace duct::editor::test

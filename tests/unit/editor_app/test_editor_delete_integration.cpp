@@ -134,8 +134,9 @@ TEST(EditorScenePanelIntegration, HierarchySelectionDeleteRemovesSubtreeAndUndoR
     const auto rootKey = FindHierarchyKey(projection.Unwrap(), "Root");
     ASSERT_TRUE(rootKey.IsValid());
     const std::array<hierarchy::Intent, 1> intents{hierarchy::SelectRowIntent{.key = rootKey}};
-    ASSERT_TRUE(
-        DispatchHierarchyIntents(state, projection.Unwrap(), intents, *harness.sceneEdit).IsOk());
+    ASSERT_TRUE(DispatchHierarchyIntents(state, projection.Unwrap(), intents, *harness.sceneEdit,
+                                         harness.sceneWorld)
+                    .IsOk());
     ASSERT_TRUE(harness.editContext.selection.primary.has_value());
     EXPECT_EQ(*harness.editContext.selection.primary, root);
 

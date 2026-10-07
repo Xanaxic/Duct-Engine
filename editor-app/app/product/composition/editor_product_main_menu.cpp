@@ -52,7 +52,8 @@ void EmitPaneToggle(const MainMenuPaneItem& pane, ProductCommandMenuResult& resu
 } // namespace
 
 auto BuildProductMenuModel(const FrozenPaneRegistry& paneRegistry,
-                           const workspace::AcceptedState& acceptedState)
+                           const workspace::AcceptedState& acceptedState,
+                           std::span<const core::SceneEntityId> selectedEntities)
     -> Result<ProductMenuModel> {
     DUCT_TRY(workspace::ValidateAcceptedState(acceptedState, paneRegistry));
     std::unordered_set<std::string> visiblePanes;
@@ -71,6 +72,9 @@ auto BuildProductMenuModel(const FrozenPaneRegistry& paneRegistry,
     }
 
     ProductMenuModel model;
+    if (selectedEntities.size() == 1) {
+        model.renameEntity = {.executable = true};
+    }
     model.workspace.emplace();
     for (const auto& descriptor : paneRegistry.Descriptors()) {
         const bool visible = visiblePanes.contains(descriptor.stableKey.value);
@@ -122,6 +126,12 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                                                       : "Finish the current interaction first";
             continue;
         }
+        if (entry.slot == CommandMenuSlot::RenameEntity) {
+            item->disabled = !interactionEnabled || !model.renameEntity.executable;
+            item->disabledReason = interactionEnabled ? model.renameEntity.reason
+                                                      : "Finish the current interaction first";
+            continue;
+        }
         if (!model.workspace.has_value()) {
             item->disabled = true;
             item->disabledReason = "No workspace is open";
@@ -136,6 +146,7 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
             break;
         case CommandMenuSlot::ResetWorkspace:
         case CommandMenuSlot::ImportAsset:
+        case CommandMenuSlot::RenameEntity:
         case CommandMenuSlot::None:
             break;
         }
@@ -186,6 +197,10 @@ auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
     }
     if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ImportAsset)) {
         result.intents.emplace_back(ImportAssetIntent{});
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
+    }
+    if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::RenameEntity)) {
+        result.intents.emplace_back(RenameEntityIntent{});
         return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     if (model.workspace.has_value()) {

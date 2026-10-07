@@ -322,6 +322,16 @@ Create 放置路径不受影响。Select All / Invert 跳过 hidden；Hierarchy
 
 ---
 
+### Hierarchy 实体重命名
+
+Hierarchy 的 F2 与 Edit / 视口 Selected / Hierarchy Row 菜单通过 ProductSurface 开始就地编辑。
+编辑目标使用 SceneEntityId，草稿、聚焦请求和文档代次由 HierarchyUiState 持有；投影将字段借给
+行输入框。开始编辑展开祖先和场景根，并消费现有滚动偏移定位到行。Enter / 失焦提交，Esc 取消；
+目标删除或文档切换静默结束，失败保留草稿并重新聚焦，完整错误进入 Output Log，
+Hierarchy 意图分发继续本帧并返回 Ok。SceneEditCoordinator 去掉首尾空白，
+空名或名称不变不产生撤销步；RenameEntityCommand 保存 before/after 名称，支持 Undo/Redo，
+无名对象可往返，不使用 merge key。
+
 ## 第五部分：数据快照（客观，可复核）
 
 > **LOC 统计口径（agent 复核前必读）**：本文件所有 LOC 一律采用 **LF 口径**，等价于 Unix

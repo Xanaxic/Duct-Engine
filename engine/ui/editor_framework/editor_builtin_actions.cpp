@@ -61,7 +61,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.object.hide", "Hide", K::Trigger);
     REG("duct.action.object.unhide_all", "Unhide All", K::Trigger);
     REG("duct.action.object.isolate", "Isolate", K::Trigger);
-    REG("duct.action.edit.rename", "Rename", K::Trigger);
+    REG(kRenameAction, "Rename", K::Trigger);
     REG("duct.action.folder.create", "New Folder", K::Trigger);
     REG("duct.action.folder.open", "Open Folder", K::Trigger);
     REG("duct.action.folder.parent", "Parent Folder", K::Trigger);
@@ -105,7 +105,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         InputChord chord;
         chord.kind = InputTriggerKind::Key;
         chord.key = KC::F2;
-        BIND("duct.action.edit.rename", CTX::Panel, chord);
+        BIND(kRenameAction, CTX::Panel, chord);
         chord.key = KC::Return;
         BIND("duct.action.folder.open", CTX::Panel, chord);
         chord.key = KC::Backspace;

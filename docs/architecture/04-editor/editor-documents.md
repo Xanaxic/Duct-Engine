@@ -49,6 +49,9 @@ standards:
   CreateEntityWithId → SetName → SetTransform → 可选 SetParent → Add `MeshRenderer`
   顺序执行，任一步失败销毁半成品；`Revert` 按持久身份销毁。命令不写 selection，也不识别
   产品 sample 或 builtin 目录；具体产品动作负责选择正式资源。
+- `RenameEntityCommand`：记录稳定 `SceneEntityId` 及 before/after 名称；Apply/Revert 重新解析实体
+  并调用 `SceneWorld::SetName`，无名对象也可往返。coordinator 在创建命令前去掉首尾空白，
+  空名或名称不变时不提交，不使用 merge key。Hierarchy 编辑目标、草稿与聚焦属于产品 UI 状态。
 - `ReparentEntityCommand`：创建命令时记录 before/after 父 `SceneEntityId` 与有父状态下的
   sibling index，以及 before/after local TRS。先 ComputeWorldTransforms 再由 child/destination
   LocalToWorld 分解 after-local，失败不改 authored 状态。Apply 写 parent/index/after-local；

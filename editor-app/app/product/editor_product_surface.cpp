@@ -930,6 +930,8 @@ struct ProductSurface::Impl {
         -> Result<std::pair<PendingProductFrame, SceneControlsProjection>> {
         PendingProductFrame next;
         next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
+        ReconcileHierarchyRename(state.hierarchy, *desc.engine->sceneWorld,
+                                 next.sceneDocumentGeneration);
         scene_viewport::TextureSlot texture;
         if (desc.viewportTextureAvailable && desc.viewportTexture.IsValid()) {
             texture.state = scene_viewport::TextureState::Valid;
@@ -1062,7 +1064,7 @@ auto DrawSceneContextMenus(const ProductSurfaceDrawDesc& desc, dgui::Canvas& can
             !next.hierarchy || state.sceneVisualReview)
             continue;
         DUCT_TRY(DispatchHierarchyIntents(state.hierarchy, *next.hierarchy, std::span{&intent, 1},
-                                          desc.domain->SceneEdit()));
+                                          desc.domain->SceneEdit(), *desc.engine->sceneWorld));
         hierarchyMenuAt = row ? row->position : empty->position;
         hierarchyRowMenu = row != nullptr;
     }
@@ -1238,8 +1240,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                       productInteractionEnabled));
     ProductMenuModel menuModel;
     if (impl_->state.activePage == WorkspacePage::Scene) {
-        DUCT_TRY_ASSIGN(menuModel, BuildProductMenuModel(*impl_->paneRegistry,
-                                                         impl_->workspaceSession->AcceptedState()));
+        DUCT_TRY_ASSIGN(menuModel,
+                        BuildProductMenuModel(*impl_->paneRegistry,
+                                              impl_->workspaceSession->AcceptedState(),
+                                              desc.domain->SceneEdit().SelectedSceneIds()));
     }
     if (next.assetBrowser && !HasModal() && productInteractionEnabled) {
         const auto capabilities = OverlayAssetBrowserSessionCapabilities(
@@ -1612,6 +1616,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         if (std::holds_alternative<ImportAssetIntent>(intent)) {
             DUCT_TRY(QueuePaneAction(impl_->paneKeys.assetBrowser,
                                      editor_framework::kImportAssetAction, *desc.domain));
+        } else if (std::holds_alternative<RenameEntityIntent>(intent)) {
+            DUCT_TRY(QueuePaneAction(impl_->paneKeys.hierarchy, editor_framework::kRenameAction,
+                                     *desc.domain));
         }
     }
     return Result<void>::Ok();
@@ -1658,6 +1665,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                  ErrorSubsystem::Editor);
     }
     ProductUiState next = impl_->state;
+    if (next.hierarchy.nameEdit) {
+        next.hierarchy.nameEdit->focusRequested = false;
+    }
     for (const auto& intent : pending.globalIntents) {
         if (const auto* page = std::get_if<SelectWorkspacePageIntent>(&intent)) {
             next.activePage = page->page;
@@ -1712,7 +1722,7 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 }
                 DUCT_TRY(DispatchHierarchyIntents(
                     next.hierarchy, *pending.hierarchy, pending.paneIntents.hierarchy,
-                    desc.domain->SceneEdit(), kHierarchyCapabilities));
+                    desc.domain->SceneEdit(), *desc.engine->sceneWorld, kHierarchyCapabilities));
             }
         }
         if (!pending.paneIntents.inspector.empty() ||
@@ -1937,6 +1947,25 @@ auto ProductSurface::PublishInputFocus(InputSession& session,
 
 auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view action,
                                      const DomainSession& domain) -> Result<void> {
+    if (pane == impl_->paneKeys.hierarchy) {
+        if (action != editor_framework::kRenameAction || !impl_->pending ||
+            !impl_->pending->hierarchy || HasModal() || impl_->state.sceneVisualReview) {
+            return Result<void>::Ok();
+        }
+        const auto primary = domain.SceneEdit().PrimarySceneEntity();
+        if (!primary) {
+            return Result<void>::Ok();
+        }
+        for (const auto& row : impl_->pending->hierarchy->Model().rows) {
+            DUCT_TRY_ASSIGN(auto address, impl_->pending->hierarchy->Resolve(row.key));
+            if (address.kind == HierarchyAddressKind::Entity && address.entity == *primary) {
+                impl_->pending->paneIntents.hierarchy.emplace_back(
+                    hierarchy::BeginRenameIntent{.key = row.key});
+                break;
+            }
+        }
+        return Result<void>::Ok();
+    }
     if (pane != impl_->paneKeys.assetBrowser || !impl_->pending || !impl_->pending->assetBrowser ||
         impl_->assetBrowserSession.NameEdit() || HasModal()) {
         return Result<void>::Ok();
@@ -1950,8 +1979,9 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
 }
 
 auto ProductSurface::HasPendingInputActivation() const -> bool {
-    return impl_->assetBrowserSession.NameEdit() &&
-           impl_->assetBrowserSession.NameEdit()->focusRequested;
+    return (impl_->state.hierarchy.nameEdit && impl_->state.hierarchy.nameEdit->focusRequested) ||
+           (impl_->assetBrowserSession.NameEdit() &&
+            impl_->assetBrowserSession.NameEdit()->focusRequested);
 }
 
 auto ProductSurface::HasModal() const -> bool {

@@ -115,6 +115,7 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateEmpty() -> Result<void>;
     [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
     [[nodiscard]] auto CreateBox() -> Result<void>;
+    [[nodiscard]] auto RenameEntity(core::SceneEntityId id, std::string name) -> Result<void>;
     [[nodiscard]] auto GizmoTransform() -> Result<scene::Transform>;
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
     [[nodiscard]] auto NotifyDocumentChanging() -> Result<void>;

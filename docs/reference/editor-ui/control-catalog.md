@@ -550,9 +550,19 @@ Asset Browser 文件夹创建与重命名使用现有 `dgui_controls` 文本输�
 - Enter 或失焦提交到 `ProjectAssets::RenameFolder`（含非空目录，一次事务更新 locator）。
   Esc 取消编辑：首次创建编辑保留磁盘上的 `New Folder`；已有文件夹还原为提交前名称。
 - 空名 / `.` / `..` / 分隔符 / 冲突：留在编辑、底部诊断说明原因、磁盘保持提交前名称。
-- 扫描中不提交；提交进行中禁用文件夹命令。资产 Rename / Move 仍走现有对话框。
+- 扫描中不提交；提交进行中禁用文件夹命令。资产 Rename 已使用同一就地输入框，Move 仍走现有路径表单。
 - 同一文件夹在树和内容区同时可见时，只提交一个原生编辑框，另一处展示草稿；Delete / Ctrl+Z
   归原生文本编辑，Escape 只提交一次取消。F2 后排队的编辑键等待原生焦点完成再处理。
+
+## Hierarchy 实体就地命名
+
+Hierarchy 行复用 Asset Browser 的 `dgui::TextInput` / `DynamicTextInputDesc` recipe，在 label 区域
+绘制 Body 输入框。F2 编辑主选中行；Edit / 视口 Selected / Hierarchy Row 菜单仅在单选时可用。
+输入框使用透明背景，延续行的选中底色；文字与普通 label 垂直居中对齐，内边距随 UI Scale 缩放。
+开始编辑展开祖先与场景根，并按现有滚动偏移把行置于可见区域，聚焦且全选草稿。
+Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整错误进入 Output Log，不中止整帧；
+目标删除或文档切换静默结束编辑。
+首尾去空白，允许重名且不限长度；空名或名称不变不新增撤销步。
 
 ## Viewport 变换读数
 

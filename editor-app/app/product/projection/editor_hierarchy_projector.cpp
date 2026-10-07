@@ -150,6 +150,9 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
         if (label.empty()) {
             label = FallbackEntityLabel(record.id);
         }
+        const auto* edit = input.uiState->nameEdit && input.uiState->nameEdit->entity == record.id
+                               ? &*input.uiState->nameEdit
+                               : nullptr;
         projection.rowStorage_.push_back({
             .key = UiKey{nextKey++},
             .address = {.kind = HierarchyAddressKind::Entity, .entity = record.id},
@@ -166,6 +169,9 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .selectable = true,
             .visibilityActionEnabled = input.capabilities.visibility,
             .lockActionEnabled = input.capabilities.locking,
+            .editing = edit != nullptr,
+            .editingName = edit ? edit->draft : std::string{},
+            .editingFocus = edit && edit->focusRequested,
         });
         for (const EntityRecord& child : children) {
             DUCT_TRY(appendEntity(child, depth + 1));
@@ -225,6 +231,9 @@ void HierarchyProjection::RebuildViews() {
             .selectable = row.selectable,
             .visibilityActionEnabled = row.visibilityActionEnabled,
             .lockActionEnabled = row.lockActionEnabled,
+            .editing = row.editing,
+            .editingName = row.editingName,
+            .editingFocus = row.editingFocus,
         });
     }
     model_ = {.activeTab = activeTab_,

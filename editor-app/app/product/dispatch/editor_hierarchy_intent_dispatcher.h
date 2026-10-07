@@ -9,10 +9,13 @@ namespace duct::editor {
 
 class SceneEditCoordinator;
 
+void ReconcileHierarchyRename(HierarchyUiState& state, const scene::World& world,
+                              std::uint64_t documentGeneration);
+
 [[nodiscard]] auto
 DispatchHierarchyIntents(HierarchyUiState& state, const HierarchyProjection& projection,
                          std::span<const hierarchy::Intent> intents,
-                         SceneEditCoordinator& sceneEdit, HierarchyCapabilities capabilities = {})
-    -> Result<void>;
+                         SceneEditCoordinator& sceneEdit, const scene::World& world,
+                         HierarchyCapabilities capabilities = {}) -> Result<void>;
 
 } // namespace duct::editor

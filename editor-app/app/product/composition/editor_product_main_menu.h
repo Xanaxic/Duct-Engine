@@ -3,6 +3,7 @@
 
 #include "editor-app/app/workspace/editor_workspace_accepted_state.h"
 #include "editor_command_menus.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 
@@ -31,6 +32,8 @@ struct ProductMenuModel {
     std::optional<WorkspaceMenuModel> workspace{};
     editor_framework::CommandAvailability importAsset{
         .executable = false, .reason = "Open a Content folder in the Asset Browser"};
+    editor_framework::CommandAvailability renameEntity{.executable = false,
+                                                       .reason = "Select one object"};
 };
 
 struct ShowWorkspacePaneIntent {
@@ -47,10 +50,11 @@ struct ExecuteMenuCommandIntent {
 
 struct ResetWorkspaceIntent {};
 struct ImportAssetIntent {};
+struct RenameEntityIntent {};
 
 using ProductMenuIntent =
     std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ExecuteMenuCommandIntent,
-                 ResetWorkspaceIntent, ImportAssetIntent>;
+                 ResetWorkspaceIntent, ImportAssetIntent, RenameEntityIntent>;
 
 struct ProductCommandMenuDesc {
     const CommandMenuDescription* menu = nullptr;
@@ -71,7 +75,8 @@ struct ProductCommandMenuResult {
 };
 
 [[nodiscard]] auto BuildProductMenuModel(const FrozenPaneRegistry& paneRegistry,
-                                         const workspace::AcceptedState& acceptedState)
+                                         const workspace::AcceptedState& acceptedState,
+                                         std::span<const core::SceneEntityId> selectedEntities)
     -> Result<ProductMenuModel>;
 
 [[nodiscard]] auto

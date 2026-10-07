@@ -6,6 +6,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -28,12 +29,20 @@ struct HierarchyAddress {
     bool operator==(const HierarchyAddress&) const = default;
 };
 
+struct HierarchyNameEdit {
+    core::SceneEntityId entity{};
+    std::string draft{};
+    bool focusRequested = false;
+    std::uint64_t documentGeneration = 0;
+};
+
 struct HierarchyUiState {
     hierarchy::Tab activeTab = hierarchy::Tab::Scene;
     std::string filter{};
     float scrollOffset = 0.0F;
     bool sceneRootExpanded = true;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> collapsedEntities{};
+    std::optional<HierarchyNameEdit> nameEdit{};
 };
 
 struct HierarchyCapabilities {
@@ -80,6 +89,9 @@ class HierarchyProjection final {
         bool selectable = true;
         bool visibilityActionEnabled = false;
         bool lockActionEnabled = false;
+        bool editing = false;
+        std::string editingName{};
+        bool editingFocus = false;
     };
 
     HierarchyProjection() = default;

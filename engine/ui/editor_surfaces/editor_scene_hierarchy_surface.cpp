@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_row.h"
@@ -254,15 +255,16 @@ constexpr std::array<std::string_view, 3> kTabIds{
     const std::string eyeId = "editor.scene.hierarchy.visible." + key;
     const std::string lockId = "editor.scene.hierarchy.locked." + key;
 
-    auto rowDrawn = editor_widgets::Row(context.dguiContext, context.canvas,
-                                        {.id = {.value = rowId},
-                                         .rect = ToDguiRect(rowRect),
-                                         .primaryActionRect = ToDguiRect(rowContent),
-                                         .kind = editor_widgets::RowKind::Tree,
-                                         .selected = row.selected,
-                                         .disabled = !row.selectable && !row.expandable,
-                                         .interactionEnabled = context.desc.interactionEnabled,
-                                         .scale = context.scale});
+    auto rowDrawn =
+        editor_widgets::Row(context.dguiContext, context.canvas,
+                            {.id = {.value = rowId},
+                             .rect = ToDguiRect(rowRect),
+                             .primaryActionRect = ToDguiRect(rowContent),
+                             .kind = editor_widgets::RowKind::Tree,
+                             .selected = row.selected,
+                             .disabled = !row.selectable && !row.expandable,
+                             .interactionEnabled = context.desc.interactionEnabled && !row.editing,
+                             .scale = context.scale});
     if (rowDrawn.IsErr()) {
         return Result<void>::Err(std::move(rowDrawn).TakeError());
     }
@@ -347,8 +349,47 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (icon.IsErr()) {
         return icon;
     }
-    auto label = TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label,
-                                    rowForeground, (indent / context.scale.Value()) + 35.0F);
+    auto label = Result<void>::Ok();
+    if (row.editing) {
+        const float labelX = rowRect.x + indent + Scaled(context, 35.0F);
+        const dgui::Rect inputRect{{labelX, rowRect.y},
+                                   {rowContent.x + rowContent.width, rowRect.y + rowRect.height}};
+        const auto textRect =
+            dgui::AlignInRect(inputRect, {inputRect.Width(), context.desc.fonts.body.sizePx},
+                              dgui::Align::Start, dgui::Align::Center);
+        DUCT_TRY(dgui::SetCursorScreenPosition(context.dguiContext, inputRect.min));
+        DUCT_TRY_ASSIGN(auto inputStyle,
+                        dgui::StyleScope::Begin(
+                            context.dguiContext,
+                            {.preset = dgui::StylePreset::TransparentInput,
+                             .padding = {0.0F, std::max(0.0F, textRect.min.y - inputRect.min.y)},
+                             .secondColor = rowForeground,
+                             .thirdColor = context.desc.style.textMuted}));
+        std::string draft{row.editingName};
+        const std::string fieldId = "editor.scene.hierarchy.rename." + key;
+        DUCT_TRY_ASSIGN(auto field, dgui::TextInput(context.dguiContext,
+                                                    dgui::DynamicTextInputDesc{
+                                                        .id = {.value = fieldId},
+                                                        .value = &draft,
+                                                        .font = context.desc.fonts.body,
+                                                        .width = std::max(0.0F, inputRect.Width()),
+                                                        .focus = row.editingFocus,
+                                                        .selectAll = row.editingFocus}));
+        DUCT_TRY(inputStyle.End());
+        if (field.edited && draft != row.editingName) {
+            context.result.intents.emplace_back(SetRenameDraftIntent{.name = draft});
+        }
+        DUCT_TRY_ASSIGN(auto escape,
+                        dgui::ConsumeItemKey(context.dguiContext, dgui::Key::Escape, false));
+        if (escape.pressed) {
+            context.result.intents.emplace_back(CancelRenameIntent{});
+        } else if (field.deactivated) {
+            context.result.intents.emplace_back(CommitRenameIntent{});
+        }
+    } else {
+        label = TextVerticalCenter(context, context.desc.fonts.body, rowRect, row.label,
+                                   rowForeground, (indent / context.scale.Value()) + 35.0F);
+    }
     if (label.IsErr()) {
         return label;
     }
@@ -383,6 +424,19 @@ constexpr std::array<std::string_view, 3> kTabIds{
         static_cast<float>(projectedRows.size()) * Scaled(context, kRowHeight);
     const float maxScroll = std::max(0.0F, contentHeight - viewportHeight);
     float scrollOffset = std::clamp(context.desc.model.scrollOffset, 0.0F, maxScroll);
+    for (std::size_t position = 0; position < projectedRows.size(); ++position) {
+        if (!context.desc.model.rows[projectedRows[position]].editingFocus) {
+            continue;
+        }
+        const float rowTop = static_cast<float>(position) * Scaled(context, kRowHeight);
+        const float rowBottom = rowTop + Scaled(context, kRowHeight);
+        if (rowTop < scrollOffset) {
+            scrollOffset = rowTop;
+        } else if (rowBottom > scrollOffset + viewportHeight) {
+            scrollOffset = rowBottom - viewportHeight;
+        }
+        break;
+    }
     const Rect fullWidthViewport{panel.x, rowsTop, panel.width, viewportHeight};
 
     if (context.desc.interactionEnabled && maxScroll > 0.0F &&

@@ -1,8 +1,5 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 
-#include "engine/ui/editor_documents/create_entity_command.h"
-#include "engine/ui/editor_documents/reparent_entity_command.h"
-
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -13,7 +10,10 @@
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/create_entity_command.h"
 #include "engine/ui/editor_documents/create_mesh_entity_command.h"
+#include "engine/ui/editor_documents/rename_entity_command.h"
+#include "engine/ui/editor_documents/reparent_entity_command.h"
 #include "engine/ui/editor_documents/scene_entity_selection.h"
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -35,6 +35,7 @@ namespace duct::editor {
 namespace {
 
 constexpr log::Category kLogCategory{"SceneEditCoordinator"};
+constexpr std::string_view kNameWhitespace = " \t\r\n\f\v";
 
 [[nodiscard]] auto ToolName(ToolId tool) -> std::string_view {
     switch (tool) {
@@ -609,6 +610,28 @@ auto SceneEditCoordinator::CreateEmptyChild() -> Result<void> {
 }
 auto SceneEditCoordinator::CreateBox() -> Result<void> {
     return CanCreateBox() ? PlaceBox({.worldPosition = {0, 0, 0}}) : Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name) -> Result<void> {
+    if (!CanEditScene()) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Rename requires an editable scene",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto entity = editContext_->sceneWorld->FindBySceneId(id);
+    if (!entity) {
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Rename target no longer exists",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto first = name.find_first_not_of(kNameWhitespace);
+    name = first == std::string::npos
+               ? std::string{}
+               : name.substr(first, name.find_last_not_of(kNameWhitespace) - first + 1);
+    const auto before = editContext_->sceneWorld->GetName(*entity);
+    if (name.empty() || name == before) {
+        return Result<void>::Ok();
+    }
+    return ExecuteSceneCommand(
+        std::make_unique<editor_documents::RenameEntityCommand>(id, before, std::move(name)));
 }
 
 auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {

@@ -228,6 +228,20 @@ inline auto FindWindowIconRect(const char* windowName, UvRect uv) -> std::option
     return std::nullopt;
 }
 
+inline auto FindWindowGlyphRect(const char* windowName, char character, float fontSize)
+    -> std::optional<Rect> {
+    auto* logicalFont = ImGui::GetIO().Fonts->Fonts[0];
+    auto* font = logicalFont->GetFontBaked(
+        ImGui::GetIO().Fonts->RendererHasTextures ? fontSize : logicalFont->LegacySize);
+    const auto* glyph = font->FindGlyph(static_cast<ImWchar>(character));
+    return FindWindowIconRect(windowName, {glyph->U0, glyph->V0, glyph->U1, glyph->V1});
+}
+
+inline auto InputBackgroundColors() -> std::array<std::uint32_t, 3> {
+    return {ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetColorU32(ImGuiCol_FrameBgHovered),
+            ImGui::GetColorU32(ImGuiCol_FrameBgActive)};
+}
+
 struct DrawListPositionSnapshot {
     float x = 0.0F;
     float y = 0.0F;

@@ -44,7 +44,7 @@ constexpr Description kCopy{"Copy", "duct.command.edit.copy", true};
 constexpr Description kPaste{"Paste", "duct.command.edit.paste", true};
 constexpr Description kDuplicate{"Duplicate", "duct.command.edit.duplicate", true};
 constexpr Description kDelete{"Delete", "duct.command.edit.delete"};
-constexpr Description kRename{"Rename", "duct.command.edit.rename", true};
+constexpr Description kRename{.label = "Rename", .slot = CommandMenuSlot::RenameEntity};
 constexpr Description kSelectAll{"Select All", "duct.command.edit.select_all"};
 constexpr Description kEditItems[]{
     {"Undo", "duct.command.edit.undo"},
@@ -351,7 +351,8 @@ auto AppendMenuEntries(std::span<const Description> source,
             item.kind = editor_widgets::CommandMenuItemKind::Separator;
         } else if (entry.slot != CommandMenuSlot::None) {
             item.kind = entry.slot == CommandMenuSlot::ResetWorkspace ||
-                                entry.slot == CommandMenuSlot::ImportAsset
+                                entry.slot == CommandMenuSlot::ImportAsset ||
+                                entry.slot == CommandMenuSlot::RenameEntity
                             ? editor_widgets::CommandMenuItemKind::Command
                             : editor_widgets::CommandMenuItemKind::Group;
         } else if (entry.stableName.empty()) {
@@ -365,6 +366,9 @@ auto AppendMenuEntries(std::span<const Description> source,
                 item.disabledReason = "Open a Content folder in the Asset Browser";
                 DUCT_TRY(
                     SetMenuShortcut(item, tree, bindings, editor_framework::kImportAssetAction));
+            } else if (entry.slot == CommandMenuSlot::RenameEntity) {
+                item.disabledReason = "Select one object";
+                DUCT_TRY(SetMenuShortcut(item, tree, bindings, editor_framework::kRenameAction));
             }
         } else if (entry.reserved) {
             item.disabled = true;

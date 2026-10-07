@@ -893,7 +893,7 @@ void AssetBrowserSession::QueuePaneAction(std::string_view action,
     } else if (action == "duct.action.edit.delete") {
         if (editable && capabilities.trashAssets)
             intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
-    } else if (action == "duct.action.edit.rename") {
+    } else if (action == editor_framework::kRenameAction) {
         if (editable && capabilities.beginRename) {
             intents.emplace_back(asset_browser::BeginRenameIntent{
                 .stableId = std::string(selected->stableId),

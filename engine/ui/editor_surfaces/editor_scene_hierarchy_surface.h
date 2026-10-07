@@ -48,6 +48,9 @@ struct RowModel {
     bool selectable = true;
     bool visibilityActionEnabled = true;
     bool lockActionEnabled = true;
+    bool editing = false;
+    std::string_view editingName{};
+    bool editingFocus = false;
 };
 
 struct Model {
@@ -128,9 +131,19 @@ struct SetScrollIntent {
     float offset = 0.0F;
 };
 
+struct BeginRenameIntent {
+    UiKey key{};
+};
+struct SetRenameDraftIntent {
+    std::string name;
+};
+struct CommitRenameIntent {};
+struct CancelRenameIntent {};
+
 using Intent = std::variant<SelectTabIntent, SetFilterIntent, SelectRowIntent, SetRowExpandedIntent,
                             SetRowVisibleIntent, SetRowLockedIntent, SetScrollIntent,
-                            OpenRowContextMenuIntent, OpenEmptyContextMenuIntent>;
+                            OpenRowContextMenuIntent, OpenEmptyContextMenuIntent, BeginRenameIntent,
+                            SetRenameDraftIntent, CommitRenameIntent, CancelRenameIntent>;
 
 struct DrawResult {
     std::vector<Intent> intents;
