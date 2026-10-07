@@ -66,7 +66,7 @@ and app-private UI dispatchers.
   bootstrap revalidation 后顺序进入 workspace，不是 workspace 内运行时项目热切换。
 - workspace 的 shell、viewport、hierarchy、inspector、project panel 和 chrome 通过
   DGUI frame/canvas/widgets 绘制；viewport texture 使用 opaque
-  `ui_runtime::UiTextureHandle`。Global Toolbar 与 Scene/Materials/Animation/Profiler Context
+  `ui_runtime::UiTextureHandle`。Global Toolbar 与 Scene Context
   Toolbar、Scene Viewport、Scene Context Deck、Scene Hierarchy 以及 Context Inspector 已作为无状态
   `duct_editor_surfaces` surface 接收；Workspace Status Bar 同样接收稳定 segment ID、借用 label、
   readiness tone、font/style/layout，并通过 `DuctCompactDivider` 仅绘制短小 segment 分隔。它不伪造
@@ -96,13 +96,14 @@ and app-private UI dispatchers.
   Begin/Update/Commit/Cancel 由 `SceneEditCoordinator` / `SceneInteractionSession`
   拥有。row `editing` 由 session 的 active Inspector key 投影；Inspector UI state 只保留
   scroll/collapse。section/scroll 仍走 app-private dispatcher。
-- Asset Browser、Materials、Animation、Profiler、Console 与 Output Log 已分别成为无状态 shared surface：
-  Asset Browser 接收稳定 folder/asset identity 与目录投影，Materials 接收稳定 node/parameter graph，
-  Animation 接收稳定 track/keyframe timeline，Profiler 接收稳定 frame/sample/lane/metric snapshot；
+- Asset Browser、Console 与 Output Log 已分别成为无状态 shared surface：
+  Asset Browser 接收稳定 folder/asset identity 与目录投影；
   Console 接收 context/transcript/draft/history 状态，Output Log 接收
   channel/severity/entry/status 状态；各
   surface 通过 DGUI 单点绘制其 toolbar、deck、主内容和附属面板，只返回 owning typed intents。
-  app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。Materials / Animation / Profiler surfaces 不在正式产品路径上。正式 Asset Database、Material Graph、Animation
+  app-private dev-only visual-review fixture 仅提供显式人工审查数据，不进入正式产品路径。
+  Materials / Animation / Profiler 工作区未实现，早期 workspace surface 原型已删除；顶部 Workspace Tab
+  保留既定视觉和产品入口。正式 Asset Database、Material Graph、Animation
   document/command 与 Profiler
   sample-query/capture owner、Console backend 均尚未接通。Output Log 由
   `ProductSurface` 上的 `OutputLogStore` 拥有：core `GetRecentRevision` /

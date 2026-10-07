@@ -139,7 +139,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 
 | 当前符号 | 基线事实 | 家族 batch 怎么处理 |
 |----------|----------|---------------------|
-| `PanelHeader` | canvas-rect §2.1；Inspector / Workspace kind。生产消费者：Inspector + Material/Animation/Profiler | 已改形状并接上消费者；零消费者 cursor `DuctEmptyState` 已在 UL-13 删除 |
+| `PanelHeader` | canvas-rect §2.1；Inspector / Workspace kind。生产消费者：Inspector | 已改形状并接上消费者；零消费者 cursor `DuctEmptyState` 已在 UL-13 删除 |
 | `Button` | canvas-rect §2.1；按目录区域 kind 分皮。生产消费者：PM / Asset / Console·Output / Workspace Empty / modal close | 已改形状并接上消费者。cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。`dgui::Button` 只服务 ImGui-layout recipe |
 | `DuctCheckbox` | canvas-rect 纯视觉 recipe。生产消费者：Inspector / Project Manager | 已统一 18px inset、正式 check icon 与 indeterminate 状态；行交互仍由 Surface 拥有 |
 | `dgui::SearchBox` | 已删除；产品 Search 走 `SearchField` | UL-13 已删除零消费者 API 与对应单测 |
@@ -360,7 +360,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Button 交互 + 视觉 | `Button`（§2.1，按目录区域 kind） | PM / dialog / Asset / Console·Output / Workspace Empty / modal close 已迁。ToolRail hit geometry 仍专用 |
 | 标准 Checkbox 视觉 | `DuctCheckbox` | Inspector / Project Manager 已迁；两处局部线段对勾与 `CheckboxOnFill` 专属颜色已删除 |
 | 标准 Search | `SearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
-| 标准 PanelHeader | `PanelHeader`（§2.1） | Inspector `DrawPanelChrome`；Material / Animation / Profiler 的 header 底板与标题。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
+| 标准 PanelHeader | `PanelHeader`（§2.1） | Inspector `DrawPanelChrome`。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
 | 标准 Toolbar | `Toolbar` + `ToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
 | Tab 视觉核心 | `editor_widgets::Tab`；`PaneTabStrip` 拥有 Pane strip；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、Pane tab strip、`WorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除 |
 | 普通 Row chrome | `editor_widgets::Row` canvas foundation | Hierarchy / Inspector / Console / Output Log / PM Projects 已迁；零消费者 cursor `dgui::DenseRow` 已删除 |
@@ -387,14 +387,12 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 | Console `DrawHeader`（toolbar 底板 fill） | `editor_console_surface.cpp` | **Toolbar** chrome | PanelHeader |
 | Inspector `DrawPanelChrome`（标题 + more） | `editor_inspector_surface.cpp` | **PanelHeader**（`PanelHeader` Inspector kind） | Toolbar / Tab |
 | Asset Browser 29px 条（Add/Import/Filter/Sort） | [editor_asset_browser_surface_toolbar.cpp](../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | **Toolbar**（目录已有 Asset toolbar 视觉族） | PanelHeader |
-| Material / Animation / Profiler 面板头 | 各 workspace surface | **PanelHeader**（`PanelHeader` Workspace kind） | 领域图 / timeline |
 | Work Tray `DrawHeaderSurface` + tab strip | `editor_work_tray_surface.cpp`（已删除，历史条目） | Tab + 可选 PanelHeader 底板 | 万能 Header |
 | Hierarchy / Asset Browser / PM `DrawSearch` | 各 surface | **SearchField**（`SearchField`） | Console 命令行 |
 | PM project row / template card | `project_manager_surface_controls_*.cpp` | **Row / Card**（区域 recipe） | PM surface 自绘标准 hit/chrome；万能 selectable item |
 | Console 工具条搜索 / Output Log 搜索 | `editor_console_surface.cpp` / `editor_output_log_surface.cpp` | **SearchField**（WorkTray kind） | Console 命令行 |
 | Console 命令输入 | `editor_console_surface.cpp` | TextField primitive | SearchField |
 | `Select` 已迁调用 | PM / Asset Sort / Console Context / Output Channel / Inspector enum / Context Toolbar·Deck | **Select** | — |
-| `DrawDropDownField`（只绘、无命中） | Material / Animation / Profiler mock workspace | **展示字段**（2026-08-14 裁定）。产品路径画 Unavailable | 不得默认为 Select，也不得当 PanelHeader |
 | Debug Configuration | `editor_global_toolbar_surface.cpp` | 目录 **Select 特例** | 普通 Select |
 | Settings 齿轮 / UI Scale popup | 同上 | 目录临时入口 | 普通 Select |
 | Asset Filter | [editor_asset_browser_surface_menus.cpp](../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | 目录 **命令型 Filter** | Select |

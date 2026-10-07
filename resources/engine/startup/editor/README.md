@@ -39,7 +39,9 @@ Both font binaries are byte-identical copies of the source files under `resource
 ```powershell
 python tools/startup_assets/build_editor_startup_assets.py --repo-root .
 python tools/startup_assets/check_editor_startup_assets.py --repo-root .
-python -m pytest tools/tests/test_editor_startup_assets.py -q
+python -m pytest tools/tests/test_editor_startup_assets.py -q -rs
 ```
 
 The builder requires the exact Pillow version recorded in `editor_startup_assets.json`. The checker intentionally uses only the Python standard library so the asset gate runs in the default CI tools environment.
+
+The eight builder tests require Pillow 12.1.1 installed locally. CI skips those tests when Pillow is absent; run the pytest command above for local validation.
