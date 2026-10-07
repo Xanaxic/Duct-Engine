@@ -15,6 +15,7 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_visibility.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_layout.h"
@@ -251,8 +252,7 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
             if (!sceneId.has_value() || sceneId->IsNull()) {
                 return;
             }
-            if (!meshRenderer.visible ||
-                (request.hidden != nullptr && request.hidden->contains(*sceneId)) ||
+            if (!scene::IsMeshVisible(meshRenderer, *sceneId, request.hidden) ||
                 (request.locked != nullptr && request.locked->contains(*sceneId))) {
                 return;
             }

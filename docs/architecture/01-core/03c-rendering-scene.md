@@ -731,5 +731,6 @@ HiddenByAuthoring 分类及原因，不生成 render item。ECS 的 visible 标�
 发布帧拥有生成的记录，不持有排除项的借用。
 
 Capture 每次将隐藏列表构建到 Impl 持有的 unordered_set scratch，清空元素后复用桶容量；
-CollectCandidates 和 SceneRenderer::OnUpdate 同步借用同一个集合，以 contains 查询身份。
+CollectCandidates 和 SceneRenderer::OnUpdate 同步借用同一个集合，调用 scene::IsMeshVisible
+组合场景数据可见标志与隐藏身份过滤；ViewportPicker 共用该判定，锁定过滤独立保留。
 SceneRenderer 的集合指针默认为空，表示没有会话隐藏排除项。

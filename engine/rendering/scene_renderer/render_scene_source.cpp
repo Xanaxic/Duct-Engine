@@ -21,6 +21,7 @@
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
+#include "engine/scene/scene_visibility.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
@@ -147,9 +148,8 @@ struct RenderSceneSource::Impl {
                 candidate.sourceRuntimeEntity = entity;
                 candidate.worldFromLocal = ltw.matrix;
                 candidate.meshRef = meshRenderer.meshRef;
-                candidate.authoringVisible =
-                    meshRenderer.visible &&
-                    !hiddenSceneEntityIds.contains(candidate.sourceSceneEntity);
+                candidate.authoringVisible = scene::IsMeshVisible(
+                    meshRenderer, candidate.sourceSceneEntity, &hiddenSceneEntityIds);
                 if (!candidate.authoringVisible || !resolveBounds ||
                     meshRenderer.meshRef.IsNull()) {
                     candidates.push_back(std::move(candidate));

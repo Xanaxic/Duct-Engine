@@ -264,7 +264,8 @@ Hide / Isolate / Lock 复用 SelectedSceneIds。coordinator 持有 hidden / lock
 不写场景、不进撤销栈，DocumentLifecycle 清空；删除后保留 ID，Undo 恢复同一 ID 时仍保留状态。
 Hide 只隐藏直接选中项并经 SelectionController 移出选择；Isolate 保留选中根及其子树。
 EditorRenderPath 经 Workbench 读取 hidden，填入 ViewRequest.hiddenSceneEntityIds；Capture 将其
-构建到可跨帧复用容量的隐藏集合，候选收集与 SceneRenderer 借用该集合，以 contains 查询，
+构建到可跨帧复用容量的隐藏集合，候选收集与 SceneRenderer 借用该集合，
+与 ViewportPicker 共用 scene::IsMeshVisible，统一组合 MeshRenderer::visible 与隐藏过滤，
 沿用 HiddenByAuthoring。ViewportPicker 直接借用 coordinator 的 hidden 和 locked 两个集合，
 Create 放置路径不受影响。Select All / Invert 跳过 hidden；Hierarchy
 投影读取集合，眼睛 / 锁 intent 转发 coordinator，隐藏或锁定的行仍可从层级选择。

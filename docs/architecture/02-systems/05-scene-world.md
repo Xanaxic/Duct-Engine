@@ -34,6 +34,10 @@ standards:
 
 > **Scene 不依赖任何渲染模块。** Scene 负责空间管理、可见性判定、LOD 选择，以及定义渲染输入所需的纯数据 Component（如 MeshRenderer）。渲染执行仍由 Scene Renderer（L5, `03c-rendering-scene.md`）通过 ECS Query 读取。
 
+`scene_visibility.h` 的 `IsMeshVisible` 统一组合 `MeshRenderer::visible` 与按视图借用的隐藏
+`SceneEntityId` 集合，不拥有会话状态、不写组件。候选收集、SceneRenderer 和 ViewportPicker
+共用此判定；锁定仅影响拾取，由 ViewportPicker 额外过滤，不参与渲染可见性。
+
 ---
 
 ## 当前事实与计划身份边界

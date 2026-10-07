@@ -1,5 +1,6 @@
 add_library(duct_scene STATIC
     scene.cpp
+    scene_visibility.h
     transform_utils.h
     transform_utils.cpp
     components/transform.h
@@ -63,6 +64,7 @@ duct_target_precompiled_headers(duct_scene)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     scene.cpp
+    scene_visibility.h
     transform_utils.h
     transform_utils.cpp
     components/transform.h

@@ -13,6 +13,7 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_visibility.h"
 
 #include <optional>
 #include <string>
@@ -113,8 +114,7 @@ auto SceneRenderer::OnUpdate(
             });
         };
 
-        if (!meshRenderer.visible || (hiddenSceneEntityIds != nullptr &&
-                                      hiddenSceneEntityIds->contains(sourceSceneEntity))) {
+        if (!scene::IsMeshVisible(meshRenderer, sourceSceneEntity, hiddenSceneEntityIds)) {
             ++metrics_.hiddenEntityCount;
             addVisibility(VisibilityClassification::HiddenByAuthoring,
                           VisibilityReason::HiddenByAuthoring);
