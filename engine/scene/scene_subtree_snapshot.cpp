@@ -145,10 +145,10 @@ class SceneSnapshotOperations final {
     static auto ValidateSnapshotComponents(const World& scene,
                                            const SubtreeSnapshot::EntitySnapshot& entity)
         -> duct::Result<void>;
-    static auto ValidateSnapshotHierarchy(const World& scene, const SubtreeSnapshot& snapshot,
+    static auto ValidateSnapshotHierarchy(const SubtreeSnapshot& snapshot,
                                           const SnapshotValidationContext& context)
         -> duct::Result<void>;
-    static auto ValidateSnapshotParentGroups(const World& scene, const SubtreeSnapshot& snapshot,
+    static auto ValidateSnapshotParentGroups(const SubtreeSnapshot& snapshot,
                                              const SnapshotValidationContext& context)
         -> duct::Result<void>;
     static auto ValidateSnapshotParentChains(const SubtreeSnapshot& snapshot,
@@ -709,8 +709,7 @@ auto SceneSnapshotOperations::ValidateSnapshotEntities(const World& scene,
     return duct::Result<void>::Ok();
 }
 
-auto SceneSnapshotOperations::ValidateSnapshotParentGroups(const World& scene,
-                                                           const SubtreeSnapshot& snapshot,
+auto SceneSnapshotOperations::ValidateSnapshotParentGroups(const SubtreeSnapshot& snapshot,
                                                            const SnapshotValidationContext& context)
     -> duct::Result<void> {
     std::unordered_map<SceneId, std::vector<std::size_t>, duct::core::SceneEntityIdHash>
@@ -725,6 +724,7 @@ auto SceneSnapshotOperations::ValidateSnapshotParentGroups(const World& scene,
                     "Scene subtree snapshot root cannot have an internal parent",
                     duct::ErrorSubsystem::Application);
             }
+            continue;
         } else if (!entity.parentId.has_value()) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "Non-root scene subtree snapshot entity has no parent",
@@ -749,21 +749,6 @@ auto SceneSnapshotOperations::ValidateSnapshotParentGroups(const World& scene,
     }
 
     for (const auto& [parentId, childIndices] : childrenByParent) {
-        const auto currentParent = scene.FindBySceneId(parentId);
-        if (currentParent.has_value()) {
-            const auto* children = scene.world_->TryGetComponent<Children>(*currentParent);
-            const std::size_t childCount = children != nullptr ? children->entities.size() : 0U;
-            for (const auto childIndex : childIndices) {
-                if (*snapshot.entities[childIndex].siblingIndex > childCount) {
-                    return duct::Result<void>::Err(
-                        duct::ErrorCode::InvalidData,
-                        "Snapshot sibling index exceeds the external parent child list",
-                        duct::ErrorSubsystem::Application);
-                }
-            }
-            continue;
-        }
-
         std::vector<bool> occupied(childIndices.size(), false);
         for (const auto childIndex : childIndices) {
             const auto siblingIndex = *snapshot.entities[childIndex].siblingIndex;
@@ -814,11 +799,10 @@ auto SceneSnapshotOperations::ValidateSnapshotParentChains(const SubtreeSnapshot
     return duct::Result<void>::Ok();
 }
 
-auto SceneSnapshotOperations::ValidateSnapshotHierarchy(const World& scene,
-                                                        const SubtreeSnapshot& snapshot,
+auto SceneSnapshotOperations::ValidateSnapshotHierarchy(const SubtreeSnapshot& snapshot,
                                                         const SnapshotValidationContext& context)
     -> duct::Result<void> {
-    DUCT_TRY(ValidateSnapshotParentGroups(scene, snapshot, context));
+    DUCT_TRY(ValidateSnapshotParentGroups(snapshot, context));
     return ValidateSnapshotParentChains(snapshot, context);
 }
 
@@ -826,7 +810,7 @@ auto SceneSnapshotOperations::ValidateSnapshot(const World& scene, const Subtree
     -> duct::Result<void> {
     SnapshotValidationContext context;
     DUCT_TRY(ValidateSnapshotEntities(scene, snapshot, context));
-    return ValidateSnapshotHierarchy(scene, snapshot, context);
+    return ValidateSnapshotHierarchy(snapshot, context);
 }
 
 auto SceneSnapshotOperations::VisitSubtree(const World& scene, Entity entity,
@@ -1478,7 +1462,7 @@ auto World::CaptureSubtree(duct::ecs::EntityHandle root) -> duct::Result<Subtree
 
 auto World::RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void> {
     SubtreeIdentityMap ids;
-    for (const auto& entity : snapshot.EntityMetadata()) {
+    for (const auto& entity : snapshot.entities) {
         ids.emplace(entity.id, SubtreeEntityIdentity{entity.id, true});
     }
     return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, nullptr);

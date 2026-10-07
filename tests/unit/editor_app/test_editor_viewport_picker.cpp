@@ -811,6 +811,47 @@ TEST_F(EditorViewportPointerSelectionTest, ContextPointUsesPickedBoxSurface) {
     EXPECT_NEAR(result.Unwrap()->z, 0.5F, 1e-5F);
 }
 
+TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectHiddenBox) {
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(
+        session_.SceneEdit().SetEntityVisible(*sceneWorld_.GetSceneId(entity), false).IsOk());
+
+    const auto result = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(session_.EditContext().selection.selected.empty());
+    EXPECT_FALSE(result.Unwrap());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectLockedBox) {
+    const auto entity = SpawnCube();
+    ASSERT_TRUE(session_.SceneEdit().SetEntityLocked(*sceneWorld_.GetSceneId(entity), true).IsOk());
+
+    const auto result = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(session_.EditContext().selection.selected.empty());
+    EXPECT_FALSE(result.Unwrap());
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ContextClickPassesHiddenBoxAndReturnsVisibleBoxSurface) {
+    const auto near = SpawnCube();
+    const auto far = SpawnCube({.position = {0, 0, -2}});
+    ASSERT_TRUE(session_.SceneEdit().SetEntityVisible(*sceneWorld_.GetSceneId(near), false).IsOk());
+
+    const auto result = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(session_.EditContext().selection.selected, (std::vector<ecs::EntityHandle>{far}));
+    ASSERT_TRUE(result.Unwrap());
+    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->z, -1.5F, 1e-5F);
+}
+
 TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPlaneOrIsAbsent) {
     session_.Viewport().Camera().position = {0, 2, 4};
     session_.Viewport().Camera().pitchRadians = -0.7853981634F;

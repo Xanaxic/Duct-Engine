@@ -1872,6 +1872,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             DUCT_TRY(
                 desc.domain->CommandRouter().ExecuteByName(command->stableName, *desc.services));
         } else if (const auto* paste = std::get_if<PasteIntent>(&intent)) {
+            if (!desc.domain->SceneEdit().PasteAvailability().executable) {
+                continue;
+            }
             DUCT_TRY(paste->worldPosition ? desc.domain->SceneEdit().Paste(*paste->worldPosition)
                                           : desc.domain->SceneEdit().Paste());
         }

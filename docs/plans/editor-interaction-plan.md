@@ -403,6 +403,21 @@ product projection 69 条再次全部通过。四项门禁通过；现场复验 
 视口地面 / 表面 Paste、Ctrl+D 与 Undo/Redo，本轮操作已撤销且未保存。完整证据见
 build/verification/I7-paste/delivery.md。不提交，交付后停下。
 
+### F 快照恢复、右键拾取与 Deck 快捷键修复
+
+- 快照内部 sibling order 校验仅依赖快照；原 ID 恢复保留外部父级、兄弟位置、身份冲突与回滚预检，新 ID placement 不受源层级当前状态约束。
+- BuildViewportPickRequest 统一借用 hidden / locked，左右键共用过滤；构造平面求交不使用这些集合。
+- 展开 Deck 标题读取本帧 sceneTools 的绑定投影快捷键。
+- 状态与验证：实现完成，新增 6 条回归；与 E 共 16 个具名消费者、761 条测试通过，旧快照校验两条用例变红、旧 Deck 标题读取一条变红，逐字节恢复。现场已复验源层级删除后的粘贴、隐藏 / 锁定右键过滤、后方表面落点与 Deck 快捷键。具名消费者、门禁及现场记录见 `build/verification/F/delivery.md`，未提交。
+
+### E 收尾整理
+
+- 完成构造平面有限性收敛、Paste intent 提交前可用性检查、Delete action 常量、37 行普通 Trigger 绑定表、共享后备实体名称、指定括号与单次选择读取整理；特殊导航绑定和注册顺序保留。
+- World::RestoreSubtree 直接读取实体构造恒等映射；glTF 深度错误传播使用 Result 宏，错误文案与限值不变。
+- 两个顶层粘贴测试只改名；13 种非法输入增加 SCOPED_TRACE，删除重叠断言与无调用者 MakeEntry；其余既有断言不变。
+- 目录登记 Deck 多选标题为待接线；状态与配置签名文档同步当前合同。B2 / B4 保留，A5 暂缓。
+- 状态与验证：整理完成，未新增测试；按公共头 include 映射具名消费者，与 F 共 761 条通过，input ownership / input system 原样通过。四门禁通过，现场 Ctrl+C/V/X/D、F2、Q/W/E/R、Ctrl+Z/Y、菜单 Delete 与视口 Paste 已复验；自动化发送 Delete 未观察到删除，保留现场缺口。证据见 `build/verification/E/delivery.md`，未提交。
+
 ## 4. 执行者可自行决定
 
 - 私有 helper、局部变量命名、同一文件内的代码组织。

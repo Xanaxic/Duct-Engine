@@ -22,6 +22,7 @@
 #include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
 #include "editor-app/app/workspace/editor_workspace_codec.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 
@@ -362,8 +363,9 @@ struct Workbench::Impl {
             return productSurface->QueuePaneAction(paneKeys.assetBrowser, action.stableName,
                                                    domainSession);
         }
-        if (handler == ActionHandler::Panel || (action.stableName == "duct.action.edit.delete" &&
-                                                pane && *pane == paneKeys.assetBrowser)) {
+        if (handler == ActionHandler::Panel ||
+            (action.stableName == editor_framework::kDeleteAction && pane &&
+             *pane == paneKeys.assetBrowser)) {
             if (pane)
                 DUCT_TRY(productSurface->QueuePaneAction(*pane, action.stableName, domainSession));
             return Result<void>::Ok();

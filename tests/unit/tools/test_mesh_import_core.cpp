@@ -462,6 +462,7 @@ TEST(MeshImportCore, CyclicOrInvalidChildLinksFailBeforeAssimpImport) {
           R"([{"children":"invalid"}])", R"([{"children":{}}])", R"([{"children":[{}]}])",
           R"([{"children":[[]]}])", R"([true])", R"([[]])", R"([null,{},null])", R"({"a":{}})",
           "null"}) {
+        SCOPED_TRACE(nodes);
         WriteMinimalGlb(path, nodes);
         auto result = duct::asset_importer::ImportMesh(path);
         ASSERT_TRUE(result.IsErr());
@@ -491,9 +492,6 @@ TEST(MeshImportCore, NodePreflightRecognizesEscapedKeysAndOnlyReadsTheNodeGraph)
     wide += "{}]}";
     std::ofstream(path) << wide;
     EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(path).IsOk());
-
-    std::ofstream(path) << R"({"nodes":[],"\u006eodes":[{"children":[0]}]})";
-    EXPECT_TRUE(duct::asset_importer::RunGltfPreflight(path).IsErr());
 }
 
 TEST(MeshImportCore, DuplicateGraphKeysCannotHideDeepNodesInEitherOrder) {

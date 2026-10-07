@@ -257,7 +257,7 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
     DUCT_TRY(registerCommand(
         editor_framework::CommandDesc{.stableName = "duct.command.edit.delete",
                                       .displayName = "Delete",
-                                      .defaultActionName = "duct.action.edit.delete"},
+                                      .defaultActionName = editor_framework::kDeleteAction},
         std::make_unique<LambdaCommandHandler>(
             [this](const editor_framework::CommandInvokeContext&) {
                 const bool executable = CanDeleteSceneEdit();

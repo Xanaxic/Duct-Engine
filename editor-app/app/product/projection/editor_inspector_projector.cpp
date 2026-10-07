@@ -166,8 +166,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
 
     projection.identityName_ = input.sceneWorld->GetName(*selected);
     if (projection.identityName_.empty()) {
-        const std::string guid = core::FormatGuid(selectedId);
-        projection.identityName_ = "Entity " + guid.substr(0, 8);
+        projection.identityName_ = FallbackEntityLabel(selectedId);
     }
     projection.identityType_ = "Scene Entity";
     // Minimal marker: only the identity status string is reused.

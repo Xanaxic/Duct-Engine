@@ -1,5 +1,7 @@
 #include "gltf_preflight.h"
 
+#include "engine/core/error/result_macros.h"
+
 #include "engine/resource/resource_types/resource_binary_io.h"
 #include "source_path_internal.h"
 #include "tools/asset_manifest_io/gltf_source_description.h"
@@ -688,15 +690,12 @@ auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPre
 
     auto report = ScanGltfJsonForDraco(jsonContent);
     if (!report.malformedContainer) {
-        auto hierarchy = asset_manifest_io::MeasureGltfNodeDepth(jsonContent);
-        if (hierarchy.IsErr()) {
-            return duct::Result<GltfPreflightReport>::Err(std::move(hierarchy).TakeError());
-        }
-        if (hierarchy.Unwrap() > kMaxGltfNodeDepth) {
+        DUCT_TRY_ASSIGN(auto nodeDepth, asset_manifest_io::MeasureGltfNodeDepth(jsonContent));
+        if (nodeDepth > kMaxGltfNodeDepth) {
             return duct::Result<GltfPreflightReport>::Err(
                 duct::ErrorCode::InvalidData,
                 "glTF node depth exceeds limit " + std::to_string(kMaxGltfNodeDepth) + ", actual " +
-                    std::to_string(hierarchy.Unwrap()),
+                    std::to_string(nodeDepth),
                 duct::ErrorSubsystem::Tooling);
         }
     }

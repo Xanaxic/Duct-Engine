@@ -201,7 +201,7 @@ auto DrawToolbox(dgui::Canvas& canvas, dgui::Canvas& foregroundCanvas,
     if (desc.model.contextDeckOpen && contextDeckMaterialized) {
         const std::size_t toolIndex = SceneToolIndex(effectiveTool);
         result.contextDeckTool = effectiveTool;
-        const auto& tool = kSceneTools[toolIndex];
+        const auto& tool = sceneTools[toolIndex];
         const bool deckChromeInteraction = desc.interactionEnabled;
         const bool deckContentInteraction =
             desc.interactionEnabled && desc.model.contextDeckControlsEnabled;

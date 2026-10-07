@@ -27,11 +27,6 @@ struct EntityRecord {
     return left.hi < right.hi || (left.hi == right.hi && left.lo < right.lo);
 }
 
-[[nodiscard]] auto FallbackEntityLabel(core::SceneEntityId id) -> std::string {
-    const std::string guid = core::FormatGuid(id);
-    return "Entity " + guid.substr(0, 8);
-}
-
 } // namespace
 
 auto ValidateHierarchyUiState(const HierarchyUiState& state) -> Result<void> {

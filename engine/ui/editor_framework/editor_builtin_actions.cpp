@@ -39,8 +39,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     using CTX = InputContext;
     using F = ModifierFlag;
 
-    // Register action names before binding chords so invalid bindings fail explicitly.
-
 #define REG(name, display, kind)                                                                   \
     do {                                                                                           \
         auto _res = RegAction(actions, name, display, kind);                                       \
@@ -55,7 +53,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.edit.select_all", "Select All", K::Trigger);
     REG("duct.action.edit.deselect_all", "Deselect All", K::Trigger);
     REG("duct.action.edit.invert_selection", "Invert Selection", K::Trigger);
-    REG("duct.action.edit.delete", "Delete", K::Trigger);
+    REG(kDeleteAction, "Delete", K::Trigger);
     REG(kCopyAction, "Copy", K::Trigger);
     REG(kCutAction, "Cut", K::Trigger);
     REG(kPasteAction, "Paste", K::Trigger);
@@ -96,8 +94,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
 
 #undef REG
 
-    // Bind default input chords after the action registry is complete.
-
 #define BIND(name, ctx, chord)                                                                     \
     do {                                                                                           \
         auto _res = BindChord(bindings, name, ctx, chord);                                         \
@@ -105,92 +101,60 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
             return _res;                                                                           \
     } while (false)
 
-    {
+    struct TriggerBinding {
+        std::string_view action;
+        CTX context;
+        KC key;
+        ModifierFlag modifiers;
+    };
+    const TriggerBinding triggerBindings[]{
+        {kRenameAction, CTX::Panel, KC::F2, F::None},
+        {"duct.action.folder.open", CTX::Panel, KC::Return, F::None},
+        {"duct.action.folder.parent", CTX::Panel, KC::Backspace, F::None},
+        {"duct.action.folder.create", CTX::Panel, KC::N, F::Ctrl | F::Shift},
+        {"duct.action.save", CTX::Global, KC::S, F::Ctrl},
+        {"duct.action.save", CTX::TextEditing, KC::S, F::Ctrl},
+        {"duct.action.undo", CTX::Global, KC::Z, F::Ctrl},
+        {"duct.action.redo", CTX::Global, KC::Y, F::Ctrl},
+        {kDeleteAction, CTX::Workspace, KC::Delete, F::None},
+        {"duct.action.interaction.cancel", CTX::Global, KC::Escape, F::None},
+        {"duct.action.interaction.cancel", CTX::Viewport, KC::Escape, F::None},
+        {"duct.action.interaction.cancel", CTX::Modal, KC::Escape, F::None},
+        {"duct.action.edit.select_all", CTX::Workspace, KC::A, F::Ctrl},
+        {"duct.action.edit.deselect_all", CTX::Workspace, KC::A, F::Alt},
+        {"duct.action.edit.invert_selection", CTX::Workspace, KC::I, F::Ctrl},
+        {"duct.action.view.frame_selected", CTX::Workspace, KC::F, F::None},
+        {"duct.action.view.frame_all", CTX::Workspace, KC::Home, F::None},
+        {"duct.action.object.hide", CTX::Workspace, KC::H, F::None},
+        {"duct.action.object.unhide_all", CTX::Workspace, KC::H, F::Alt},
+        {"duct.action.object.isolate", CTX::Workspace, KC::Slash, F::None},
+        {kImportAssetAction, CTX::Workspace, KC::I, F::Ctrl | F::Shift},
+        // Workspace Q/W/E/R and Shift+C differ from RMB-gated Viewport navigation chords.
+        {"duct.action.tool.select", CTX::Workspace, KC::Q, F::None},
+        {"duct.action.tool.create", CTX::Workspace, KC::C, F::Shift},
+        {"duct.action.tool.translate", CTX::Workspace, KC::W, F::None},
+        {"duct.action.tool.rotate", CTX::Workspace, KC::E, F::None},
+        {"duct.action.tool.scale", CTX::Workspace, KC::R, F::None},
+        {kCopyAction, CTX::Workspace, KC::C, F::Ctrl},
+        {kCutAction, CTX::Workspace, KC::X, F::Ctrl},
+        {kPasteAction, CTX::Workspace, KC::V, F::Ctrl},
+        {kDuplicateAction, CTX::Workspace, KC::D, F::Ctrl},
+        {"duct.action.object.reset_position", CTX::Workspace, KC::W, F::Alt},
+        {"duct.action.object.reset_rotation", CTX::Workspace, KC::E, F::Alt},
+        {"duct.action.object.reset_scale", CTX::Workspace, KC::R, F::Alt},
+        {"duct.action.object.set_parent", CTX::Workspace, KC::P, F::None},
+        {"duct.action.object.clear_parent", CTX::Workspace, KC::P, F::Alt},
+        {"duct.action.create.empty", CTX::Workspace, KC::N, F::Ctrl | F::Shift},
+        {"duct.action.create.empty_child", CTX::Workspace, KC::N, F::Alt | F::Shift},
+    };
+    for (const auto& binding : triggerBindings) {
         InputChord chord;
         chord.kind = InputTriggerKind::Key;
-        chord.key = KC::F2;
-        BIND(kRenameAction, CTX::Panel, chord);
-        chord.key = KC::Return;
-        BIND("duct.action.folder.open", CTX::Panel, chord);
-        chord.key = KC::Backspace;
-        BIND("duct.action.folder.parent", CTX::Panel, chord);
-        chord.key = KC::N;
-        chord.modifiers = F::Ctrl | F::Shift;
-        BIND("duct.action.folder.create", CTX::Panel, chord);
-    }
-    // Global bindings (each chord built inline as a local var).
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::S;
-        c.modifiers = F::Ctrl;
-        BIND("duct.action.save", CTX::Global, c);
-        BIND("duct.action.save", CTX::TextEditing, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::Z;
-        c.modifiers = F::Ctrl;
-        BIND("duct.action.undo", CTX::Global, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::Y;
-        c.modifiers = F::Ctrl;
-        BIND("duct.action.redo", CTX::Global, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::Delete;
-        BIND("duct.action.edit.delete", CTX::Workspace, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::Escape;
-        BIND("duct.action.interaction.cancel", CTX::Global, c);
-        BIND("duct.action.interaction.cancel", CTX::Viewport, c);
-        BIND("duct.action.interaction.cancel", CTX::Modal, c);
+        chord.key = binding.key;
+        chord.modifiers = binding.modifiers;
+        BIND(binding.action, binding.context, chord);
     }
 
-    {
-        InputChord chord;
-        chord.kind = InputTriggerKind::Key;
-        chord.key = KC::A;
-        chord.modifiers = F::Ctrl;
-        BIND("duct.action.edit.select_all", CTX::Workspace, chord);
-        chord.modifiers = F::Alt;
-        BIND("duct.action.edit.deselect_all", CTX::Workspace, chord);
-        chord.key = KC::I;
-        chord.modifiers = F::Ctrl;
-        BIND("duct.action.edit.invert_selection", CTX::Workspace, chord);
-    }
-
-    {
-        InputChord chord;
-        chord.kind = InputTriggerKind::Key;
-        chord.key = KC::F;
-        BIND("duct.action.view.frame_selected", CTX::Workspace, chord);
-        chord.key = KC::Home;
-        BIND("duct.action.view.frame_all", CTX::Workspace, chord);
-    }
-
-    {
-        InputChord chord;
-        chord.kind = InputTriggerKind::Key;
-        chord.key = KC::H;
-        BIND("duct.action.object.hide", CTX::Workspace, chord);
-        chord.modifiers = F::Alt;
-        BIND("duct.action.object.unhide_all", CTX::Workspace, chord);
-        chord.key = KC::Slash;
-        chord.modifiers = F::None;
-        BIND("duct.action.object.isolate", CTX::Workspace, chord);
-    }
-
-    // Viewport — navigate: trigger = RMB press (no additional key, no gate).
     {
         InputChord c;
         c.kind = InputTriggerKind::MouseButton;
@@ -198,7 +162,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         BIND("duct.action.viewport.navigate", CTX::Viewport, c);
     }
 
-    // Helper: build a Viewport chord with RMB gate + key trigger.
     const auto rmbKey = [&](KC key) -> InputChord {
         InputChord c;
         c.kind = InputTriggerKind::Key;
@@ -215,7 +178,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     BIND("duct.action.viewport.move_down", CTX::Viewport, rmbKey(KC::Q));
     BIND("duct.action.viewport.move_up", CTX::Viewport, rmbKey(KC::E));
 
-    // speed_boost: spec §5.2 — Continuous, trigger=LShift, gate=RMB.
     {
         InputChord c;
         c.kind = InputTriggerKind::Key;
@@ -226,7 +188,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         BIND("duct.action.viewport.speed_boost", CTX::Viewport, c);
     }
 
-    // adjust_speed: Axis (WheelY), gate=RMB.
     {
         InputChord c;
         c.kind = InputTriggerKind::Axis;
@@ -234,74 +195,6 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         c.hasHeldMouseButton = true;
         c.heldMouseButton = kViewportNavigationButton;
         BIND("duct.action.viewport.adjust_speed", CTX::Viewport, c);
-    }
-
-    {
-        InputChord chord;
-        chord.kind = InputTriggerKind::Key;
-        chord.key = KC::I;
-        chord.modifiers = F::Ctrl | F::Shift;
-        BIND(kImportAssetAction, CTX::Workspace, chord);
-    }
-
-    // Toolbox / Tool Station tool switching lives on Workspace. Bare Q/W/E/R and
-    // Shift+C are different chords from RMB-gated Viewport navigation inputs.
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::Q;
-        BIND("duct.action.tool.select", CTX::Workspace, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::C;
-        c.modifiers = F::Shift;
-        BIND("duct.action.tool.create", CTX::Workspace, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::W;
-        BIND("duct.action.tool.translate", CTX::Workspace, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::E;
-        BIND("duct.action.tool.rotate", CTX::Workspace, c);
-    }
-    {
-        InputChord c;
-        c.kind = InputTriggerKind::Key;
-        c.key = KC::R;
-        BIND("duct.action.tool.scale", CTX::Workspace, c);
-    }
-
-    struct SceneBinding {
-        std::string_view action;
-        KC key;
-        ModifierFlag modifiers;
-    };
-    const SceneBinding sceneBindings[]{
-        {kCopyAction, KC::C, F::Ctrl},
-        {kCutAction, KC::X, F::Ctrl},
-        {kPasteAction, KC::V, F::Ctrl},
-        {kDuplicateAction, KC::D, F::Ctrl},
-        {"duct.action.object.reset_position", KC::W, F::Alt},
-        {"duct.action.object.reset_rotation", KC::E, F::Alt},
-        {"duct.action.object.reset_scale", KC::R, F::Alt},
-        {"duct.action.object.set_parent", KC::P, F::None},
-        {"duct.action.object.clear_parent", KC::P, F::Alt},
-        {"duct.action.create.empty", KC::N, F::Ctrl | F::Shift},
-        {"duct.action.create.empty_child", KC::N, F::Alt | F::Shift},
-    };
-    for (const auto& binding : sceneBindings) {
-        InputChord chord;
-        chord.kind = InputTriggerKind::Key;
-        chord.key = binding.key;
-        chord.modifiers = binding.modifiers;
-        BIND(binding.action, CTX::Workspace, chord);
     }
 
 #undef BIND

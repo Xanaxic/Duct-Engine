@@ -7,7 +7,7 @@
 namespace duct::editor {
 
 auto IsSceneSelectionAction(std::string_view action) noexcept -> bool {
-    return action == "duct.action.edit.delete" || action == editor_framework::kCopyAction ||
+    return action == editor_framework::kDeleteAction || action == editor_framework::kCopyAction ||
            action == editor_framework::kCutAction || action == editor_framework::kPasteAction ||
            action == editor_framework::kDuplicateAction;
 }

@@ -890,7 +890,7 @@ void AssetBrowserSession::QueuePaneAction(std::string_view action,
         if (CanImport(projection, capabilities))
             intents.emplace_back(
                 asset_browser::RequestActionIntent{.action = asset_browser::Action::Import});
-    } else if (action == "duct.action.edit.delete") {
+    } else if (action == editor_framework::kDeleteAction) {
         if (editable && capabilities.trashAssets)
             intents.emplace_back(asset_browser::TrashFolderIntent{std::string(selected->stableId)});
     } else if (action == editor_framework::kRenameAction) {

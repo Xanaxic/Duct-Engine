@@ -536,15 +536,22 @@ auto SceneEditCoordinator::CanResetTransform() const -> bool {
 }
 
 auto SceneEditCoordinator::CanSetParent() const -> bool {
-    return CanEditScene() && !SelectedSceneIds().empty() && PrimarySceneEntity().has_value() &&
-           editor_documents::CanReparentEntities(*editContext_->sceneWorld, SelectedSceneIds(),
-                                                 PrimarySceneEntity());
+    if (!CanEditScene()) {
+        return false;
+    }
+    const auto ids = SelectedSceneIds();
+    const auto primary = PrimarySceneEntity();
+    return !ids.empty() && primary.has_value() &&
+           editor_documents::CanReparentEntities(*editContext_->sceneWorld, ids, primary);
 }
 
 auto SceneEditCoordinator::CanClearParent() const -> bool {
-    return CanEditScene() && !SelectedSceneIds().empty() &&
-           editor_documents::CanReparentEntities(*editContext_->sceneWorld, SelectedSceneIds(),
-                                                 std::nullopt);
+    if (!CanEditScene()) {
+        return false;
+    }
+    const auto ids = SelectedSceneIds();
+    return !ids.empty() &&
+           editor_documents::CanReparentEntities(*editContext_->sceneWorld, ids, std::nullopt);
 }
 
 auto SceneEditCoordinator::ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
@@ -635,10 +642,11 @@ auto SceneEditCoordinator::Copy() -> Result<void> {
 }
 
 auto SceneEditCoordinator::Cut() -> Result<void> {
-    DUCT_TRY_ASSIGN(auto clipboard, editor_documents::CaptureSceneClipboard(
-                                        *editContext_->sceneWorld, SelectedSceneIds()));
-    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateDeleteEntitiesCommand(
-                                      *editContext_->sceneWorld, SelectedSceneIds()));
+    const auto ids = SelectedSceneIds();
+    DUCT_TRY_ASSIGN(auto clipboard,
+                    editor_documents::CaptureSceneClipboard(*editContext_->sceneWorld, ids));
+    DUCT_TRY_ASSIGN(auto command,
+                    editor_documents::CreateDeleteEntitiesCommand(*editContext_->sceneWorld, ids));
     DUCT_TRY(ExecuteSceneCommand(std::move(command)));
     clipboard_ = std::move(clipboard);
     return ReconcileSelection();
@@ -669,9 +677,6 @@ auto SceneEditCoordinator::Paste() -> Result<void> {
 }
 
 auto SceneEditCoordinator::Paste(math::float3 at) -> Result<void> {
-    if (!PasteAvailability().executable) {
-        return Result<void>::Ok();
-    }
     const auto median = editor_documents::MedianWorldOrigins(
         std::span<const editor_documents::ClipboardSubtree>{clipboard_},
         [](const auto& subtree) -> const math::float4x4& { return subtree.worldTransform; });

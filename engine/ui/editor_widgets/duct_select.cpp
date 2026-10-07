@@ -238,8 +238,9 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     const float iconGap = 8.0F * scale;
     float labelWidth = 0.0F;
     for (const auto& option : desc.options) {
-        if (option.iconRole)
+        if (option.iconRole) {
             DUCT_TRY(detail::ValidateIconRole(context, *option.iconRole, "Select option"));
+        }
         DUCT_TRY_ASSIGN(auto measured, hostCanvas.MeasureText(font, option.label));
         labelWidth =
             std::max(labelWidth, measured.x + (option.iconRole ? iconSize + iconGap : 0.0F));

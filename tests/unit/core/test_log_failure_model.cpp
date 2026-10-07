@@ -2,7 +2,6 @@
 #include "engine/core/log/log_sinks.h"
 #include "engine/core/log/recent_log.h"
 
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -45,17 +44,6 @@ class CapturingSink final : public duct::log::Sink {
 
     std::string message;
 };
-
-[[nodiscard]] duct::log::Entry MakeEntry(const char* category, const char* message) {
-    return duct::log::Entry{
-        .level = duct::log::Level::Info,
-        .category = category,
-        .message = message,
-        .timestamp = std::chrono::system_clock::now(),
-        .file = "test.cpp",
-        .line = 1,
-    };
-}
 
 } // namespace
 

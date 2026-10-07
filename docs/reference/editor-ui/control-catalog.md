@@ -564,6 +564,10 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
 目标删除或文档切换静默结束编辑。
 首尾去空白，允许重名且不限长度；空名或名称不变不新增撤销步。
 
+## Scene Context Deck 多选标题
+
+- 状态：待接线。Scene Context Deck 的多选标题尚未接通，当前仍显示工具标题；本条仅登记目录，不改变产品。
+
 ## Viewport 变换读数
 
 移动、旋转和缩放的实时读数由 DGUI 的 gizmo 适配层绑定 Body 字体与 TextSecondary 颜色，

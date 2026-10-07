@@ -18,6 +18,8 @@ namespace duct::editor {
 
 class DomainSession;
 
+[[nodiscard]] auto FallbackEntityLabel(core::SceneEntityId id) -> std::string;
+
 struct ProductFrameInput {
     std::uint64_t frameSerial = 0;
     std::string_view activeDocumentName{};

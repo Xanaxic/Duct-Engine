@@ -611,14 +611,12 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
                                      "Editor Box resources are not ready", ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
-        if (!position || !math::IsFinite(*position)) {
+        if (!position) {
             return Result<void>::Ok();
         }
         return impl_->sceneEdit->PlaceBox(BoxPlacementRequest{.worldPosition = *position});
     }
 
-    pickRequest.hidden = &impl_->sceneEdit->HiddenSceneIds();
-    pickRequest.locked = &impl_->sceneEdit->LockedSceneIds();
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
                                                             *impl_->assets, *impl_->resources));
     if (picked.unresolvedMesh.has_value()) {
@@ -665,6 +663,8 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
                         .y = static_cast<float>(renderSize.height)},
             },
         .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
+        .hidden = &impl_->sceneEdit->HiddenSceneIds(),
+        .locked = &impl_->sceneEdit->LockedSceneIds(),
     });
 }
 
@@ -679,7 +679,9 @@ auto DomainSession::ViewportConstructionPoint(const ViewportPickRequest& request
     if (!math::IntersectRayPlane(ray, kConstructionPlane, distance) || !std::isfinite(distance)) {
         return Result<std::optional<math::float3>>::Ok(std::nullopt);
     }
-    return Result<std::optional<math::float3>>::Ok(ray.origin + ray.direction * distance);
+    const auto point = ray.origin + ray.direction * distance;
+    return Result<std::optional<math::float3>>::Ok(math::IsFinite(point) ? std::optional{point}
+                                                                         : std::nullopt);
 }
 
 auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
@@ -698,9 +700,6 @@ auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelection
     }
     if (!picked.hit) {
         DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
-        if (position && !math::IsFinite(*position)) {
-            position.reset();
-        }
         return Result<std::optional<math::float3>>::Ok(position);
     }
     const auto selected = impl_->sceneWorld->FindBySceneId(picked.hit->entityId);

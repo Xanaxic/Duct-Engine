@@ -371,8 +371,6 @@ auto AppendMenuEntries(std::span<const Description> source,
             } else if (entry.slot == CommandMenuSlot::RenameEntity) {
                 item.disabledReason = "Select one object";
                 DUCT_TRY(SetMenuShortcut(item, tree, bindings, editor_framework::kRenameAction));
-            } else if (entry.slot == CommandMenuSlot::Paste) {
-                item.disabledReason = "Clipboard is empty";
             }
         } else if (entry.reserved) {
             item.disabled = true;

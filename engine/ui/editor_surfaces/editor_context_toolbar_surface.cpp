@@ -181,8 +181,9 @@ constexpr std::array<PivotChoice, 3> kPivotChoices{{
                                       const SceneContextToolbarDesc& desc, dgui::Rect anchor,
                                       std::string_view title, std::string_view hint)
     -> Result<void> {
-    if (desc.tooltipCanvas == nullptr)
+    if (desc.tooltipCanvas == nullptr) {
         return Result<void>::Ok();
+    }
     auto& canvas = *desc.tooltipCanvas;
     DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
@@ -296,13 +297,15 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
                              .selected = local,
                              .disabled = !desc.interactionEnabled || !model.coordinateSpaceEnabled,
                              .scale = desc.uiScale}));
-        if (item.clicked)
+        if (item.clicked) {
             result.intents.emplace_back(SelectCoordinateSpaceIntent{
                 local ? CoordinateSpace::World : CoordinateSpace::Local});
-        if (item.interaction.hovered)
+        }
+        if (item.interaction.hovered) {
             DUCT_TRY(
                 DrawContextTooltip(dguiContext, desc, rect, local ? "Local space" : "World space",
                                    local ? "Gizmo uses object axes" : "Gizmo uses world axes"));
+        }
         x += scaled(29.0F);
     }
 
@@ -326,9 +329,10 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
                              .selected = wasOpen,
                              .disabled = !enabled,
                              .scale = desc.uiScale}));
-        if (item.interaction.hovered && !wasOpen && !item.clicked)
+        if (item.interaction.hovered && !wasOpen && !item.clicked) {
             DUCT_TRY(DrawContextTooltip(dguiContext, desc, rect, current->option.label,
                                         "Choose the transform pivot"));
+        }
         DUCT_TRY_ASSIGN(auto popup, editor_widgets::SelectPopup(
                                         dguiContext, canvas,
                                         {.id = {.value = kPopupId},

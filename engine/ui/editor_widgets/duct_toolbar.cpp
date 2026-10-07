@@ -426,9 +426,10 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
     if (desc.iconDetail) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconDetail->role, "Toolbar icon detail"));
     }
-    if (desc.kind == ToolbarItemKind::ContextIconDropdown)
+    if (desc.kind == ToolbarItemKind::ContextIconDropdown) {
         DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronDown,
                                           "Toolbar dropdown"));
+    }
     DUCT_TRY_ASSIGN(
         auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
 

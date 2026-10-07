@@ -35,8 +35,7 @@ struct ProductMenuModel {
         .executable = false, .reason = "Open a Content folder in the Asset Browser"};
     editor_framework::CommandAvailability renameEntity{.executable = false,
                                                        .reason = "Select one object"};
-    editor_framework::CommandAvailability paste{.executable = false,
-                                                .reason = "Clipboard is empty"};
+    editor_framework::CommandAvailability paste{.executable = false};
     std::optional<math::float3> pastePosition{};
 };
 

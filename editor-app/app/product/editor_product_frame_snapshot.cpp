@@ -20,6 +20,10 @@
 
 namespace duct::editor {
 
+auto FallbackEntityLabel(core::SceneEntityId id) -> std::string {
+    return "Entity " + core::FormatGuid(id).substr(0, 8);
+}
+
 namespace {
 
 [[nodiscard]] auto IsValidDocumentType(editor_framework::DocumentType type) noexcept -> bool {

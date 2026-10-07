@@ -257,7 +257,7 @@ TEST(InstantiateSubtreeCommand, PasteAllocatesEachTagOnceWithinBatchAndRedoCheck
     EXPECT_FALSE(sceneWorld.FindBySceneId(copies[1]));
 }
 
-TEST(InstantiateSubtreeCommand, ClipboardPastesIntoDifferentSceneWithoutOriginalParent) {
+TEST(InstantiateSubtreeCommand, ClipboardPastesIntoDifferentSceneAtTopLevel) {
     duct::ecs::World sourceWorld;
     duct::scene::World source(sourceWorld);
     ASSERT_TRUE(source.InitializeSnapshotCodecs().IsOk());

@@ -765,6 +765,84 @@ TEST(EditorScenePanelIntegration,
     EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(first)), "Lamp");
 }
 
+TEST(EditorScenePanelIntegration, PasteThirdChildAfterDeletingParentKeepsCopiedWorldPosition) {
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetTransform(parent, {.position = {10, 0, 0}}).IsOk());
+    const auto first = h.sceneWorld.CreateEntity().Unwrap();
+    const auto second = h.sceneWorld.CreateEntity().Unwrap();
+    const auto third = h.sceneWorld.CreateEntity().Unwrap();
+    for (const auto child : {first, second, third}) {
+        ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    }
+    ASSERT_TRUE(h.sceneWorld.SetTransform(third, {.position = {3, 0, 0}}).IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(third)}}).IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(parent)}}).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    ASSERT_EQ(h.sceneWorld.EntityCount(), 0U);
+
+    const auto pasted = h.router.ExecuteByName("duct.command.edit.paste", services);
+
+    ASSERT_TRUE(pasted.IsOk()) << pasted.GetError().Message();
+    ASSERT_EQ(h.sceneWorld.EntityCount(), 1U);
+    const auto copy = *h.editContext.selection.primary;
+    EXPECT_FALSE(h.sceneWorld.GetParent(copy));
+    scene::ComputeWorldTransforms(h.world).OnUpdate();
+    const auto position =
+        h.world.TryGetComponent<scene::LocalToWorld>(copy)->matrix.GetTranslation();
+    EXPECT_NEAR(position.x, 13, 1e-5F);
+    EXPECT_NEAR(position.y, 0, 1e-5F);
+    EXPECT_NEAR(position.z, 0, 1e-5F);
+}
+
+TEST(EditorScenePanelIntegration, PasteSubtreePreservesSnapshotChildOrderAfterSourceChildDeletion) {
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto first = h.sceneWorld.CreateEntity().Unwrap();
+    const auto second = h.sceneWorld.CreateEntity().Unwrap();
+    const auto third = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(first, "A").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(second, "B").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(third, "C").IsOk());
+    for (const auto child : {first, second, third}) {
+        ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    }
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(parent)}}).IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(second)}}).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto initialChildren = h.sceneWorld.GetChildren(*h.editContext.selection.primary);
+    ASSERT_EQ(initialChildren.size(), 3U);
+    EXPECT_EQ(h.sceneWorld.GetName(initialChildren[0]), "A");
+    EXPECT_EQ(h.sceneWorld.GetName(initialChildren[1]), "B");
+    EXPECT_EQ(h.sceneWorld.GetName(initialChildren[2]), "C");
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    // Leave fewer children than the last captured sibling index.
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.targets = {*h.sceneWorld.GetSceneId(third)}}).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+
+    const auto pasted = h.router.ExecuteByName("duct.command.edit.paste", services);
+
+    ASSERT_TRUE(pasted.IsOk()) << pasted.GetError().Message();
+    const auto children = h.sceneWorld.GetChildren(*h.editContext.selection.primary);
+    ASSERT_EQ(children.size(), 3U);
+    EXPECT_EQ(h.sceneWorld.GetName(children[0]), "A");
+    EXPECT_EQ(h.sceneWorld.GetName(children[1]), "B");
+    EXPECT_EQ(h.sceneWorld.GetName(children[2]), "C");
+    EXPECT_EQ(h.sceneWorld.GetChildren(parent).size(), 1U);
+}
+
 TEST(EditorScenePanelIntegration, CutPasteRetainsFreeTagsAndUndoCutRestoresOriginalIdentityAndTag) {
     RouterHarness h;
     h.SetUp();
@@ -867,7 +945,7 @@ TEST(EditorScenePanelIntegration, CopyPastesRepeatedlyWhileSourceNameRemainsOccu
     EXPECT_EQ(h.sceneWorld.GetName(source), "Lamp");
 }
 
-TEST(EditorScenePanelIntegration, CutPastesIntoAnotherSceneWithoutOriginalParent) {
+TEST(EditorScenePanelIntegration, CutPastesIntoAnotherSceneAtTopLevel) {
     ecs::World destinationWorld;
     scene::World destination(destinationWorld);
     RouterHarness h;

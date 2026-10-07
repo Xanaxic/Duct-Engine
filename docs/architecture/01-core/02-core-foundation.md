@@ -253,12 +253,10 @@ Both `LoadProject` and `ParseProjectManifest` accept at most 1 MiB and return `F
 before field parsing when the manifest exceeds that budget. The file entry opens once and reads
 at most the limit plus one byte; the byte-span entry checks its size before copying.
 
-`LoadProject(const std::filesystem::path&)` is the authoritative native-path entry. The retained
-`const char*` overload is a UTF-8 compatibility adapter and delegates through `duct::io::PathFromUtf8`;
-invalid UTF-8 is an explicit `InvalidPath`. Manifest v1 path fields are decoded from UTF-8 and written
-with `PathToGenericUtf8` so persisted separators remain forward slashes without changing the v1 schema.
-`LoadEngineConfig(const std::filesystem::path&)` follows the same native-path ownership rule; its
-narrow overload is also a UTF-8 compatibility adapter.
+`LoadProject(const std::filesystem::path&)` and
+`LoadEngineConfig(const std::filesystem::path&)` accept native filesystem paths. Manifest v1 path
+fields are decoded from UTF-8 and written with `PathToGenericUtf8` so persisted separators remain
+forward slashes without changing the v1 schema.
 
 The `.ductproj` grammar is intentionally **not full TOML**. V1 accepts exactly one `[project]`
 section, `key = value` assignments, quoted string values for text/path fields, integer `version`,

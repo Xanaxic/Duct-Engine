@@ -332,6 +332,8 @@ Duplicate 追加到原父级且保留 local；Ctrl+V、Edit 和 Hierarchy 的 Pa
 构造平面交点，无落点则原位粘贴。复制时根的世界原点平均值与 gizmo Median 共用计算，
 整批平移到落点并放到顶层，保留旋转、缩放与相对位置，复用同一 Paste 工厂。
 Box、资产拖放及视口 Paste 的构造平面落点在 DomainSession 内共用一处私有函数。
+左键点选与右键上下文拾取共用 BuildViewportPickRequest，统一排除会话隐藏与锁定对象；
+近处隐藏对象不挡住后方可见对象的选择和表面落点。构造平面求交不读取隐藏或锁定集合。
 Duplicate / Paste 共用 InstantiateSubtreeCommand 与
 SceneWorld 原有的原子恢复路径，Redo 保持创建时的 ID / 名称 / Tag 决定；根名称从快照读取，
 在目标场景及本批名称中空闲则保留，冲突才取最小空闲 `.NNN` 编号，

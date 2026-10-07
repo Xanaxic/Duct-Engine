@@ -87,7 +87,10 @@ SceneViewport singleton 不进入实体快照。
 `RestoreSubtreeWithIds` 与原 ID 的 `RestoreSubtree` 共用 PreflightRestore / ApplyRestore /
 Rollback。调用方提供覆盖快照的旧→新 ID 映射及逐实体 Tag 保留决定，根以指定 parent 追加，
 可覆盖根 local Transform 与名称；内部 parent 和 unknown payload 的 owner ID 使用同一映射。
-原 ID 恢复使用恒等映射，保留原 Tag 与 sibling index 合同。新 ID 的工厂只在目标场景和本批
+快照内部父子组只按快照检查完整、唯一的 sibling index，不读取目标世界同 ID 实体的当前子数量。
+新 ID 放置的根父级与位置由 placement 决定，不校验根的旧外部父级或旧 sibling index。
+原 ID 恢复使用恒等映射，保留原 Tag 与 sibling index 合同；只有此路径预检外部父级是否存在、
+原兄弟序号是否可插入。两条入口仍共用完整快照校验、身份冲突检查和失败回滚。新 ID 的工厂只在目标场景和本批
 尚未占用 Tag 时决定保留，Redo 复现同一决定；恢复入口不重算占用策略，Tag 冲突仍预检报错，
 提交失败恢复原世界。`SubtreeSnapshot::EntityMetadata` 导出身份、名称与 Tag 元数据，不增加快照复制能力。
 Duplicate / Paste 工厂从快照读取根名称：在目标场景及本批名称中空闲则保留，冲突才编号；

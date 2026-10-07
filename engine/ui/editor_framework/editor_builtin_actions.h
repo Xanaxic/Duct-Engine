@@ -18,6 +18,7 @@ class BindingRegistry;
 
 inline constexpr std::string_view kImportAssetAction = "duct.action.file.import_asset";
 inline constexpr std::string_view kRenameAction = "duct.action.edit.rename";
+inline constexpr std::string_view kDeleteAction = "duct.action.edit.delete";
 inline constexpr std::string_view kCopyAction = "duct.action.edit.copy";
 inline constexpr std::string_view kCutAction = "duct.action.edit.cut";
 inline constexpr std::string_view kPasteAction = "duct.action.edit.paste";

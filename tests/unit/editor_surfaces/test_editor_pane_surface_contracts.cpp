@@ -1,6 +1,8 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/support/ui_layout_scale_test_support.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -71,6 +73,53 @@ TEST(EditorPaneSurfaceContracts, ToolboxRailColumnStaysPutWhenTheContextDeckOpen
     const auto scaledRail = ToolboxToolRailRect(desc);
     EXPECT_FLOAT_EQ(scaledRail.min.x, 12.0F);
     EXPECT_FLOAT_EQ(scaledRail.max.x, 72.0F);
+}
+
+TEST(EditorPaneSurfaceContracts, ExpandedDeckUsesProjectedToolShortcut) {
+    duct::dgui::test::ImGuiContextGuard native{800, 700};
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::test::ImGuiWindowScope window{"toolbox shortcut", 800, 700};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk());
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk());
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto foregroundResult = duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
+    ASSERT_TRUE(foregroundResult.IsOk());
+    auto foreground = std::move(foregroundResult).Unwrap();
+    const auto& fonts = fixture.theme.Current()->fonts;
+    const auto font = [&](duct::ui_theme::FontRole role) {
+        return fonts[static_cast<std::size_t>(role)];
+    };
+    ToolboxSurfaceDesc desc{
+        .contentRect = {{0, 0}, {320, 700}},
+        .model = {.selectedTool = SceneTool::Move,
+                  .contextDeckOpen = true,
+                  .contextDecks = MakeDefaultSceneContextDeckModels()},
+        .fonts = {.panelTitle = font(duct::ui_theme::FontRole::PanelTitle),
+                  .deckSectionTitle = font(duct::ui_theme::FontRole::PanelTitle),
+                  .body = font(duct::ui_theme::FontRole::Body),
+                  .annotation = font(duct::ui_theme::FontRole::Annotation)},
+        .uiScale = duct::test::MakeLayoutScale(),
+    };
+    desc.model.toolShortcuts[SceneToolIndex(SceneTool::Move)] = "Ctrl+M";
+    const auto text = frame.Context().ResolveColor(duct::ui_theme::ColorRole::TextSecondary);
+    ASSERT_TRUE(text.IsOk());
+    desc.style.contextDeck.textMuted = text.Unwrap();
+
+    const auto drawn = DrawToolbox(canvas, foreground, frame.Context(), desc);
+
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    for (const char glyph : {'C', 't', 'r', 'l', '+', 'M'}) {
+        EXPECT_TRUE(duct::dgui::test::FindWindowGlyphRect("toolbox shortcut", glyph,
+                                                          desc.fonts.annotation.sizePx)
+                        .has_value())
+            << glyph;
+    }
+    EXPECT_TRUE(frame.End().IsOk());
 }
 
 TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect) {
