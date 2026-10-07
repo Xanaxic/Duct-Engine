@@ -1,6 +1,6 @@
 # Editor 交互接线计划（菜单 · 多选 · 变换动作 · 右键）
 
-> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。I6 实体就地重命名与滚动定位实现完成，615 条自动测试通过，两次翻转逐字节恢复；F2、三个菜单入口、Esc、空白名与 Undo 已现场复验，输入框视觉待用户验收。负责判断与验收：当前判断者；执行：GPT-6.1。
+> Status: D0/I0/I1 已完成（I1 提交 c65dd827）；I2 已完成（提交 61e78a13）；I3 本轮实现与自动验证完成，人工验收待执行；Import 菜单与 Workspace 快捷键已接通现有 intent 路径；I4 右键菜单实现与自动验证完成，现场菜单操作已复验，RMB 拖动 / RMB+W 和视觉验收待人工确认。I5a 的 Frame 实现与自动验证完成，F / 菜单 Frame All 已现场复验，Home 已由用户物理按键确认正常；I5b 实现、验收返工及自动验证完成，C3 夹具已修，现场验收待用户执行。I6 实体就地重命名与滚动定位实现完成，615 条自动测试通过，两次翻转逐字节恢复；F2、三个菜单入口、Esc、空白名与 Undo 已现场复验，输入框视觉待用户验收。I7 粘贴已收敛为原位顶层与视口落点两种，Copy / Cut 均可重复粘贴；本轮验证见 §I7，未提交。负责判断与验收：当前判断者；执行：GPT-6.1。
 > 设计来源：[main-menu.md](../reference/editor-ui/main-menu.md)、[scene-tool-panels.md](../reference/editor-ui/scene-tool-panels.md)、原型 [scene-tool-panels.html](../reference/editor-ui/scene-tool-panels.html)。
 > 每个阶段结束停下交付，经验收后才开下一阶段。提交、推送未授权。
 
@@ -357,6 +357,51 @@ I5b 实现及验收返工的自动验证完成。原实现的 26 个 CPU 消费�
 均按预期失败并逐字节恢复。四项门禁通过。现场复验 F2、Edit / 视口 / Hierarchy Rename、
 Esc、空白名和 Ctrl+Z；改名已撤销恢复且未保存，Editor 保持打开，输入框视觉待用户验收。
 证据见 build/verification/I6/delivery.md；不提交，不开始下一阶段。
+
+### I7 Duplicate / Copy / Paste / Cut
+
+基线 main @ ca95147c，不提交，交付后停下。
+
+1. SceneEditCoordinator 持有进程内共享只读子树快照、复制时根的世界矩阵；
+   名称与 Tag 同源于快照元数据，不在剪贴板重复存根名；文档切换保留。
+2. SceneWorld 新 ID 恢复参数化原有 PreflightRestore / ApplyRestore / Rollback；原 ID 恢复
+   使用恒等映射，保留 sibling index / Tag。新 ID 根追加到指定父级，可覆盖 local 与名称，
+   内部父级及 unknown owner ID 按映射恢复；失败世界不变。
+3. InstantiateSubtreeCommand 供 Duplicate / Paste 共用，创建时保存新 ID，Redo 复用；
+   Undo 按新根销毁。多根 CompositeCommand 只占一个撤销步，命令不写选择。
+4. Duplicate（Ctrl+D）抓过滤根的快照，原父级末尾追加、local 不变，不经过剪贴板。
+   选择集为原选择每个实体的副本，含随子树复制的选中子级；primary 为原 primary 副本。
+5. Copy（Ctrl+C）捕获后替换剪贴板，不改场景 / dirty / 历史，只要求场景与有效选择。
+6. Paste（Ctrl+V / Edit / Hierarchy）全部根放到顶层，把复制时世界矩阵相对 identity
+   分解成根 local，保持世界位置；分解失败不提交。选择全部新根，primary 最后一个根。
+   工厂不接收目标父级参数；coordinator 保留 Paste() 与 Paste(at) 两个入口和一个可用性函数。
+7. Cut（Ctrl+X）先捕获，再用 CreateDeleteEntitiesCommand 删除，删除成功才写剪贴板；
+   一撤销步，Undo 恢复原 ID / 名称 / Tag。Copy / Cut 剪贴板均可重复粘贴，不记录来源或父级。
+8. 副本根名称在场景现有及本批已分配名称中空闲则保留并记录，冲突才编号：冲突时去掉
+   末尾点加恰好三位数字，取最小空闲编号，从 001 到 999 后继续 1000。
+   工厂一次 ForEachEntityWith<const Name> 收集名称，名称创建时固定，Redo 不重算；
+   无名根及子级名称不变。Duplicate / Paste 共用命名函数，工厂不区分 Copy / Cut 来源。
+9. 新 ID 每个实体的 Tag，仅在目标场景 FindByTag 未占用且本批尚未分配时保留；
+   工厂用局部集合判断，保存于 ID 映射，Redo 不重算。恢复入口照映射执行，Tag 冲突预检 Err。
+10. 可用性由 handler 返回：Copy / Cut / Duplicate 无选择为 Select an object，Paste 空
+    剪贴板为 Clipboard is empty，场景不可编辑为 Scene action is unavailable。
+11. Workspace Ctrl+C/V/X/D 与 Delete 共用 Hierarchy / Viewport 焦点和 receipt 校验；
+    Asset Browser 不触发，文本输入抑制。四项菜单去 reserved，描述表结构不变。
+12. 已登记快照组件无跨实体引用；若新增引用需另裁定映射。不得复制恢复路径或改冻结 InputContext。
+13. 视口两种右键菜单只有一项 Paste，打开时冻结拾取表面点，未命中则用射线与 y=0
+    构造平面交点；仍无落点则原位粘贴，不禁用。菜单模型构建时写入可选落点，绘制只读；
+    surface slot 发出带可选落点的 typed intent，不进 Registry 或 coordinator 全局状态。
+    根世界原点平均值复用 Pivot Median 计算，整体平移到落点、全部顶层，旋转 / 缩放 /
+    相对位置不变；同一 Paste 工厂仅接收可选世界平移。DomainSession 内统一 Box、资产拖放
+    与视口 Paste 的屏幕点到构造平面计算，原失败行为不变。
+
+验证：撤回原父级、子级粘贴及 Cut 一次消费测试；保留名称、Tag、Duplicate、Undo/Redo、
+原位世界位置与菜单落点冻结测试，覆盖无落点原位粘贴、Cut 重复粘贴原名 / .001、第二批无 Tag。
+状态：粘贴合同已按最新裁决收敛；14 个具名消费者 563 条全部通过，无失败 / 跳过 / 禁用；
+去掉中位点平移的翻转变红，逐字节恢复后通过。追加 viewport 焦点原位 Ctrl+V 断言后，
+product projection 69 条再次全部通过。四项门禁通过；现场复验 Ctrl+C/V、Ctrl+X/V 重复粘贴、
+视口地面 / 表面 Paste、Ctrl+D 与 Undo/Redo，本轮操作已撤销且未保存。完整证据见
+build/verification/I7-paste/delivery.md。不提交，交付后停下。
 
 ## 4. 执行者可自行决定
 

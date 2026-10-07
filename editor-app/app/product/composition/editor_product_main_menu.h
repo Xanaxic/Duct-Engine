@@ -4,6 +4,7 @@
 #include "editor-app/app/workspace/editor_workspace_accepted_state.h"
 #include "editor_command_menus.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 
@@ -34,6 +35,9 @@ struct ProductMenuModel {
         .executable = false, .reason = "Open a Content folder in the Asset Browser"};
     editor_framework::CommandAvailability renameEntity{.executable = false,
                                                        .reason = "Select one object"};
+    editor_framework::CommandAvailability paste{.executable = false,
+                                                .reason = "Clipboard is empty"};
+    std::optional<math::float3> pastePosition{};
 };
 
 struct ShowWorkspacePaneIntent {
@@ -51,10 +55,13 @@ struct ExecuteMenuCommandIntent {
 struct ResetWorkspaceIntent {};
 struct ImportAssetIntent {};
 struct RenameEntityIntent {};
+struct PasteIntent {
+    std::optional<math::float3> worldPosition;
+};
 
 using ProductMenuIntent =
     std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ExecuteMenuCommandIntent,
-                 ResetWorkspaceIntent, ImportAssetIntent, RenameEntityIntent>;
+                 ResetWorkspaceIntent, ImportAssetIntent, RenameEntityIntent, PasteIntent>;
 
 struct ProductCommandMenuDesc {
     const CommandMenuDescription* menu = nullptr;

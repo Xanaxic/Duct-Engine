@@ -54,10 +54,10 @@
 | Redo | Ctrl+Y | ✓ | |
 | Undo History… | | ○ | |
 | — | | | |
-| Cut | Ctrl+X | ○ | |
-| Copy | Ctrl+C | ○ | |
-| Paste | Ctrl+V | ○ | |
-| Duplicate | Ctrl+D | ○ | |
+| Cut | Ctrl+X | ✓ | `duct.command.edit.cut`；先捕获会话剪贴板，删除成功后才替换，剪贴板可重复粘贴。一次撤销，撤销 Cut 恢复原 ID、原名称与 Tag。 |
+| Copy | Ctrl+C | ✓ | `duct.command.edit.copy`；复制选中根的子树与复制时世界矩阵，不修改场景或撤销栈；进程内剪贴板跨文档保留，可重复粘贴。 |
+| Paste | Ctrl+V | ✓ | `duct.command.edit.paste`；Edit、Hierarchy 与 Ctrl+V 将全部根放到顶层，保持复制时世界位置，分解失败不提交。视口右键 Paste 使用菜单打开时的落点，无落点则原位粘贴。一次撤销，选中全部新根，primary 为最后一个根。根名称空闲则保留，冲突才编号；Tag 仅在目标场景及本批尚未占用时保留。Copy / Cut 剪贴板均可重复使用。 |
+| Duplicate | Ctrl+D | ✓ | `duct.command.edit.duplicate`；选中根子树追加到原父级末尾，local 不变；一次撤销，不改变剪贴板。按旧→新 ID 映射选择原选中项的副本（含选中子级），primary 同样映射。根名称空闲则保留，冲突才编号（源名称仍在场景中，必然冲突）；已有 Tag 占用时副本不带 Tag。 |
 | Delete | Del | ✓ | `duct.command.edit.delete`；多选后删全部 |
 | Rename | F2 | ✓ | surface slot `edit.rename_entity`；恰好一个有效选中实体，在 Hierarchy 就地改名。首尾去空白，空名或名称不变不产生撤销步。 |
 | — | | | |
@@ -72,6 +72,14 @@
 | — | | | |
 | Preferences… | Ctrl+, | ○ | `EditorSettingsSession` 已持有偏好，缺界面 |
 | Keyboard Shortcuts… | | ○ | |
+
+副本命名只改根，子级名称不变，无名根保持无名。根原名在场景现有名称及本批已分配名称中
+空闲则保留并记入本批；冲突时去掉末尾的点加恰好三位数字，再取最小空闲编号，
+从 `.001` 开始，超过 999 使用 `.1000` 等。
+名称及逐实体 Tag 保留决定在命令创建时固定，Redo 不重算；Redo 的 Tag 若被占用，预检报错且场景不变。
+Tag 查询使用 SceneWorld 现有索引，本批占用只用工厂局部集合；Cut 的原 ID 撤销恢复不编号。
+Ctrl+C/V/X/D 的场景快捷键与 Delete 共用焦点合同：Hierarchy / Viewport 生效，
+Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截。
 
 ### Create
 
@@ -220,6 +228,20 @@
 | Hierarchy · 行 | Create ▸（只含 Empty Child，显示 Empty，作子级）· — · Cut · Copy · Paste · Duplicate · Rename · — · Parent ▸ · — · Hide · Lock · Frame Selected · — · Delete |
 | Hierarchy · 空白 | Create ▸ · Paste · Select All |
 | Asset Browser | 保持现有菜单；另加预留 Reimport · Show in Explorer |
+
+| 入口 | 落点 | 父级 |
+|---|---|---|
+| Ctrl+V / Edit 菜单 / Hierarchy 菜单 Paste | 复制或剪切时的世界位置；视口焦点、悬停和鼠标位置不改变落点 | 顶层 |
+| 视口右键菜单 Paste | 打开菜单时的拾取表面点，否则 y=0 构造平面交点；无交点则原位 | 顶层 |
+| Cut → Ctrl+V | 剪切时的世界位置；名称与 Tag 空闲则保留，新 ID；撤销 Cut 恢复原 ID 与原父级 | 顶层 |
+
+视口两种右键菜单只有一项 Paste，以 surface slot 发出带可选落点的产品 intent，
+不经 CommandRegistry 参数通道。打开菜单时冻结落点：优先使用拾取表面命中点，
+没有命中则取射线与 y=0 构造平面的交点；仍无交点时按复制时世界位置粘贴。
+菜单存续期间不重新拾取，也不因缺少落点禁用；空剪贴板提示 `Clipboard is empty`。
+全部根放到顶层，有落点时以复制时世界原点平均值（与 Pivot Median 相同）为整体轴心
+平移到落点，保持旋转、缩放和根间相对位置。共用 Paste 工厂与命名 / Tag 规则，
+一次撤销，选中全部新根。Ctrl+V、Edit、Hierarchy 的 Paste 均为原位顶层粘贴。
 
 视口右键未选中的对象先 Replace，右键已选中的对象或空白保留选择，再按当前选择决定
 Selected / Empty 菜单。Hierarchy 右键未选中行 Replace；已选中行成为 primary，选择集不变；

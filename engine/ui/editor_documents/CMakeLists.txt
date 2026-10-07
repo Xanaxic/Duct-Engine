@@ -5,6 +5,8 @@ add_library(duct_editor_documents STATIC
     create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
+    instantiate_subtree_command.h
+    instantiate_subtree_command.cpp
     rename_entity_command.h
     rename_entity_command.cpp
     reparent_entity_command.h
@@ -43,6 +45,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     create_mesh_entity_command.cpp
     delete_entity_command.h
     delete_entity_command.cpp
+    instantiate_subtree_command.h
+    instantiate_subtree_command.cpp
     rename_entity_command.h
     rename_entity_command.cpp
     reparent_entity_command.h

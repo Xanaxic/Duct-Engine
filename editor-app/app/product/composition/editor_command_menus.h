@@ -12,7 +12,15 @@
 
 namespace duct::editor {
 
-enum class CommandMenuSlot { None, Panels, Utilities, ResetWorkspace, ImportAsset, RenameEntity };
+enum class CommandMenuSlot {
+    None,
+    Panels,
+    Utilities,
+    ResetWorkspace,
+    ImportAsset,
+    RenameEntity,
+    Paste
+};
 
 // Row id of a surface-owned slot; independent of the display label.
 [[nodiscard]] constexpr auto CommandMenuSlotId(CommandMenuSlot slot) -> std::string_view {
@@ -21,6 +29,8 @@ enum class CommandMenuSlot { None, Panels, Utilities, ResetWorkspace, ImportAsse
         return "file.import_asset";
     case CommandMenuSlot::RenameEntity:
         return "edit.rename_entity";
+    case CommandMenuSlot::Paste:
+        return "edit.paste";
     case CommandMenuSlot::Panels:
         return "window.panels";
     case CommandMenuSlot::Utilities:

@@ -340,4 +340,29 @@ TEST(EditorInputOwnership, TextCaptureExcludesWorkspaceSelectAllTrigger) {
     EXPECT_FALSE(result.Unwrap().claimed);
 }
 
+TEST(EditorInputOwnership, ClipboardBindingsAreDistinctWorkspaceCommandsAndShareDeleteOwnership) {
+    ActionRegistry actions;
+    BindingRegistry bindings(actions);
+    const auto registered = RegisterBuiltinActionsAndBindings(actions, bindings);
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    const std::array<std::pair<std::string_view, platform::KeyCode>, 4> expected{
+        {{kCopyAction, platform::KeyCode::C},
+         {kCutAction, platform::KeyCode::X},
+         {kPasteAction, platform::KeyCode::V},
+         {kDuplicateAction, platform::KeyCode::D}}};
+    for (const auto& [action, key] : expected) {
+        const auto chord = bindings.FindChord(action).Unwrap();
+        ASSERT_TRUE(chord);
+        EXPECT_EQ(chord->key, key);
+        EXPECT_EQ(chord->modifiers, ModifierFlag::Ctrl);
+        EXPECT_EQ(ResolveActionHandler(action), ActionHandler::Command);
+        EXPECT_TRUE(IsSceneSelectionAction(action));
+    }
+    EXPECT_TRUE(IsSceneSelectionAction("duct.action.edit.delete"));
+    EXPECT_FALSE(IsSceneSelectionAction(kRenameAction));
+    EXPECT_FALSE(IsSceneSelectionAction(kImportAssetAction));
+    const auto textContexts = ActiveInputContexts({.textInputActive = true});
+    EXPECT_FALSE(Contains(textContexts, InputContext::Workspace));
+}
+
 } // namespace

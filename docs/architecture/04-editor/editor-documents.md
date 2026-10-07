@@ -69,6 +69,20 @@ standards:
   `CaptureTransformTargets` 冻结选中根的 before-local/world/parent-world；
   `TransformChangesFromWorldDelta` 从冻结矩阵求每帧候选 local，整批分解成功后才交给 preview mutation。
   世界 delta 可绕共同轴心或各自原点；多对象 gizmo 的一个 Transaction 由产品 session 所有。
+- `InstantiateSubtreeCommand`：共享只读 move-only SubtreeSnapshot，保存创建时生成的旧→新
+  ID / Tag 保留映射与根放置、名称。Apply 调用 SceneWorld::RestoreSubtreeWithIds；Revert
+  经新根 ID 销毁整棵子树，Redo 使用同一 ID、名称与 Tag 决定，不写选择。
+  `CreateDuplicateEntitiesCommand` 现抓选中根快照并追加到原父级，返回原选择的副本 ID；
+  `CreatePasteEntitiesCommand` 共享剪贴板快照与复制时根的世界矩阵；无父级参数，全部根
+  放到顶层。可选世界平移用于视口菜单落点粘贴，整批平移世界矩阵后相对 identity 分解
+  成根 local，保持旋转、缩放与相对位置。分解失败不提交，整批成功
+  才提交。多根合成一个 CompositeCommand。两工厂一次收集 Name 到局部集合，从快照元数据
+  读取根名，空闲则保留，冲突才编号；仅冲突时去掉末尾 `.NNN`（恰好三位数字），
+  从 `.001` 起取最小空闲编号，超过 999 继续 `.1000`，无名根及子级名称不变。
+  使用现有 FindByTag 与局部集合决定逐实体 Tag 保留；不建立索引或跨帧缓存。
+  `CaptureSceneClipboard` 捕获选中根快照与世界矩阵，名称与 Tag 同源于快照元数据；
+  coordinator 不记录复制来源或父级，Copy / Cut 剪贴板均可重复粘贴，文档切换保留。
+  `MedianWorldOrigins` 计算非空目标列表的世界原点平均值，由 gizmo Median 和视口 Paste 共用。
 - `DeleteEntityCommand`：只保存 root `SceneEntityId` 与 move-only
   `SubtreeSnapshot`。`Create` 在同一 SceneWorld 上完成捕获，`Apply` 销毁，`Revert` 恢复，
   `Redo` 通过持久 ID 再次销毁；未登记组件或任一 SceneWorld 预检失败时不产生命令或不增加历史。

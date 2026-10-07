@@ -1,6 +1,8 @@
 #include "engine/ui/editor_documents/create_entity_command.h"
+#include "engine/ui/editor_documents/instantiate_subtree_command.h"
 
 #include "engine/ecs/world.h"
+#include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
@@ -9,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -168,6 +171,180 @@ TEST(CreateEntityCommand, IdentityCollisionFailsWithoutMutatingCommandHistory) {
     EXPECT_EQ(sceneWorld.EntityCount(), 1U);
     EXPECT_FALSE(stack.CanUndo());
     EXPECT_FALSE(stack.IsDirty());
+}
+
+TEST(InstantiateSubtreeCommand, UndoRedoRetainsIdsAndNamesForFollowingCommands) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(root, "Root").IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(child, "Child").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
+    const std::array selected{*sceneWorld.GetSceneId(root)};
+    auto entities =
+        duct::editor_documents::CreateDuplicateEntitiesCommand(sceneWorld, selected, selected[0])
+            .Unwrap();
+    const auto copyId = entities.selection[0];
+    SceneCommandContext context(sceneWorld);
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(entities.command), context).IsOk());
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    const auto copy = *sceneWorld.FindBySceneId(copyId);
+    const auto childId = *sceneWorld.GetSceneId(sceneWorld.GetChildren(copy)[0]);
+    EXPECT_EQ(sceneWorld.GetName(copy), "Root.001");
+    EXPECT_EQ(sceneWorld.GetName(*sceneWorld.FindBySceneId(childId)), "Child");
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_FALSE(stack.CanUndo());
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    EXPECT_TRUE(sceneWorld.FindBySceneId(copyId));
+    EXPECT_TRUE(sceneWorld.FindBySceneId(childId));
+    duct::scene::Transform after;
+    after.position = {8, 0, 0};
+    ASSERT_TRUE(
+        stack
+            .Execute(std::make_unique<SetTransformCommand>(copyId, duct::scene::Transform{}, after),
+                     context)
+            .IsOk());
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    EXPECT_EQ(world.TryGetComponent<duct::scene::Transform>(*sceneWorld.FindBySceneId(copyId))
+                  ->position.x,
+              8);
+}
+
+TEST(InstantiateSubtreeCommand, PasteAllocatesEachTagOnceWithinBatchAndRedoChecksNewOccupation) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTag(first, "SharedTag").IsOk());
+    const std::array firstSelection{*sceneWorld.GetSceneId(first)};
+    auto clipboard =
+        duct::editor_documents::CaptureSceneClipboard(sceneWorld, firstSelection).Unwrap();
+    ASSERT_TRUE(sceneWorld.RemoveTag(first).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTag(second, "SharedTag").IsOk());
+    const std::array secondSelection{*sceneWorld.GetSceneId(second)};
+    auto secondClipboard =
+        duct::editor_documents::CaptureSceneClipboard(sceneWorld, secondSelection).Unwrap();
+    clipboard.push_back(std::move(secondClipboard[0]));
+    ASSERT_TRUE(sceneWorld.RemoveTag(second).IsOk());
+    auto entities =
+        duct::editor_documents::CreatePasteEntitiesCommand(sceneWorld, clipboard, std::nullopt)
+            .Unwrap();
+    const auto copies = entities.selection;
+    SceneCommandContext context(sceneWorld);
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(entities.command), context).IsOk());
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    EXPECT_EQ(sceneWorld.GetSceneId(*sceneWorld.FindByTag("SharedTag")), copies[0]);
+    EXPECT_FALSE(world.TryGetComponent<duct::scene::Tag>(*sceneWorld.FindBySceneId(copies[1])));
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_FALSE(sceneWorld.FindByTag("SharedTag"));
+    ASSERT_TRUE(sceneWorld.SetTag(first, "SharedTag").IsOk());
+    const auto redo = stack.Redo(context);
+    ASSERT_TRUE(redo.IsErr());
+    EXPECT_EQ(redo.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_EQ(sceneWorld.FindByTag("SharedTag"), first);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(copies[0]));
+    EXPECT_FALSE(sceneWorld.FindBySceneId(copies[1]));
+}
+
+TEST(InstantiateSubtreeCommand, ClipboardPastesIntoDifferentSceneWithoutOriginalParent) {
+    duct::ecs::World sourceWorld;
+    duct::scene::World source(sourceWorld);
+    ASSERT_TRUE(source.InitializeSnapshotCodecs().IsOk());
+    const auto parent = source.CreateEntity().Unwrap();
+    const auto child = source.CreateEntity().Unwrap();
+    ASSERT_TRUE(source.SetName(child, "Lamp").IsOk());
+    ASSERT_TRUE(source.SetTag(child, "LampTag").IsOk());
+    ASSERT_TRUE(source.SetParent(child, parent).IsOk());
+    const std::array selected{*source.GetSceneId(child)};
+    const auto clipboard = duct::editor_documents::CaptureSceneClipboard(source, selected).Unwrap();
+    duct::ecs::World destinationWorld;
+    duct::scene::World destination(destinationWorld);
+    ASSERT_TRUE(destination.InitializeSnapshotCodecs().IsOk());
+    auto entities =
+        duct::editor_documents::CreatePasteEntitiesCommand(destination, clipboard, std::nullopt)
+            .Unwrap();
+    const auto copyId = entities.selection[0];
+    SceneCommandContext context(destination);
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(entities.command), context).IsOk());
+    const auto copy = *destination.FindBySceneId(copyId);
+    EXPECT_FALSE(destination.GetParent(copy));
+    EXPECT_EQ(destination.GetName(copy), "Lamp");
+    EXPECT_EQ(destination.FindByTag("LampTag"), copy);
+    EXPECT_EQ(source.FindByTag("LampTag"), child);
+    EXPECT_EQ(source.EntityCount(), 2U);
+    EXPECT_EQ(destination.EntityCount(), 1U);
+}
+
+TEST(InstantiateSubtreeCommand, CopySuffixGrowsBeyond999AndStripsExactlyThreeDigits) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(source, "Box.999").IsOk());
+    for (int number = 1; number < 999; ++number) {
+        const auto entity = sceneWorld.CreateEntity().Unwrap();
+        auto digits = std::to_string(number);
+        digits.insert(0, 3 - digits.size(), '0');
+        ASSERT_TRUE(sceneWorld.SetName(entity, "Box." + digits).IsOk());
+    }
+    const std::array selected{*sceneWorld.GetSceneId(source)};
+    auto entities =
+        duct::editor_documents::CreateDuplicateEntitiesCommand(sceneWorld, selected, selected[0])
+            .Unwrap();
+    const auto copyId = entities.selection[0];
+    SceneCommandContext context(sceneWorld);
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(entities.command), context).IsOk());
+    EXPECT_EQ(sceneWorld.GetName(*sceneWorld.FindBySceneId(copyId)), "Box.1000");
+    const std::array copySelected{copyId};
+    auto second =
+        duct::editor_documents::CreateDuplicateEntitiesCommand(sceneWorld, copySelected, copyId)
+            .Unwrap();
+    const auto secondId = second.selection[0];
+    ASSERT_TRUE(stack.Execute(std::move(second.command), context).IsOk());
+    EXPECT_EQ(sceneWorld.GetName(*sceneWorld.FindBySceneId(secondId)), "Box.1000.001");
+}
+
+TEST(InstantiateSubtreeCommand, DuplicateAppendsToOriginalParentAndPreservesLocalTransform) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto last = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetParent(first, parent).IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(last, parent).IsOk());
+    duct::scene::Transform local;
+    local.position = {1, 2, 3};
+    local.scale = {2, 3, 4};
+    ASSERT_TRUE(sceneWorld.SetTransform(first, local).IsOk());
+    const std::array selected{*sceneWorld.GetSceneId(first)};
+    auto entities =
+        duct::editor_documents::CreateDuplicateEntitiesCommand(sceneWorld, selected, selected[0])
+            .Unwrap();
+    const auto copyId = entities.selection[0];
+    SceneCommandContext context(sceneWorld);
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(entities.command), context).IsOk());
+    const auto copy = *sceneWorld.FindBySceneId(copyId);
+    EXPECT_EQ(sceneWorld.GetChildren(parent),
+              (std::vector<duct::ecs::EntityHandle>{first, last, copy}));
+    const auto* transform = world.TryGetComponent<duct::scene::Transform>(copy);
+    ASSERT_NE(transform, nullptr);
+    EXPECT_EQ(transform->position, (duct::math::float3{1, 2, 3}));
+    EXPECT_EQ(transform->scale, (duct::math::float3{2, 3, 4}));
 }
 
 } // namespace

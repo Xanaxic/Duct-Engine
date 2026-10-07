@@ -610,22 +610,11 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
             return Result<void>::Err(ErrorCode::ResourceNotLoaded,
                                      "Editor Box resources are not ready", ErrorSubsystem::Editor);
         }
-        DUCT_TRY_ASSIGN(auto ray, math::TryBuildPickingRay(pickRequest.pointerScreen.x,
-                                                           pickRequest.pointerScreen.y,
-                                                           pickRequest.inverseViewProjection,
-                                                           pickRequest.imageRect.Width(),
-                                                           pickRequest.imageRect.Height()));
-        constexpr math::Plane kConstructionPlane{.normal = {0.0F, 1.0F, 0.0F}, .distance = 0.0F};
-        float hitDistance = 0.0F;
-        if (!math::IntersectRayPlane(ray, kConstructionPlane, hitDistance) ||
-            !std::isfinite(hitDistance)) {
+        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
+        if (!position || !math::IsFinite(*position)) {
             return Result<void>::Ok();
         }
-        const math::float3 worldPosition = ray.origin + ray.direction * hitDistance;
-        if (!math::IsFinite(worldPosition)) {
-            return Result<void>::Ok();
-        }
-        return impl_->sceneEdit->PlaceBox(BoxPlacementRequest{.worldPosition = worldPosition});
+        return impl_->sceneEdit->PlaceBox(BoxPlacementRequest{.worldPosition = *position});
     }
 
     pickRequest.hidden = &impl_->sceneEdit->HiddenSceneIds();
@@ -679,26 +668,48 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
     });
 }
 
+auto DomainSession::ViewportConstructionPoint(const ViewportPickRequest& request)
+    -> Result<std::optional<math::float3>> {
+    DUCT_TRY_ASSIGN(
+        auto ray, math::TryBuildPickingRay(request.pointerScreen.x, request.pointerScreen.y,
+                                           request.inverseViewProjection, request.imageRect.Width(),
+                                           request.imageRect.Height()));
+    constexpr math::Plane kConstructionPlane{.normal = {0, 1, 0}, .distance = 0};
+    float distance = 0;
+    if (!math::IntersectRayPlane(ray, kConstructionPlane, distance) || !std::isfinite(distance)) {
+        return Result<std::optional<math::float3>>::Ok(std::nullopt);
+    }
+    return Result<std::optional<math::float3>>::Ok(ray.origin + ray.direction * distance);
+}
+
 auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
-    -> Result<void> {
+    -> Result<std::optional<math::float3>> {
     if (!impl_ || !impl_->frameActive || impl_->sceneWorld == nullptr || impl_->assets == nullptr ||
-        impl_->resources == nullptr)
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Viewport context picking requires an active scene frame",
-                                 ErrorSubsystem::Editor);
+        impl_->resources == nullptr) {
+        return Result<std::optional<math::float3>>::Err(
+            ErrorCode::InvalidState, "Viewport context picking requires an active scene frame",
+            ErrorSubsystem::Editor);
+    }
     DUCT_TRY_ASSIGN(auto pickRequest, BuildViewportPickRequest(request));
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
                                                             *impl_->assets, *impl_->resources));
-    if (picked.unresolvedMesh)
+    if (picked.unresolvedMesh) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
-    if (!picked.hit)
-        return Result<void>::Ok();
+    }
+    if (!picked.hit) {
+        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
+        if (position && !math::IsFinite(*position)) {
+            position.reset();
+        }
+        return Result<std::optional<math::float3>>::Ok(position);
+    }
     const auto selected = impl_->sceneWorld->FindBySceneId(picked.hit->entityId);
-    if (selected && impl_->editContext.selection.Contains(*selected))
-        return Result<void>::Ok();
-    return impl_->sceneEdit->RequestSelection({.source = SelectionSource::Viewport,
-                                               .mode = SelectionMode::Replace,
-                                               .targets = {picked.hit->entityId}});
+    if (!selected || !impl_->editContext.selection.Contains(*selected)) {
+        DUCT_TRY(impl_->sceneEdit->RequestSelection({.source = SelectionSource::Viewport,
+                                                     .mode = SelectionMode::Replace,
+                                                     .targets = {picked.hit->entityId}}));
+    }
+    return Result<std::optional<math::float3>>::Ok(picked.hit->worldPosition);
 }
 
 auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
@@ -726,24 +737,17 @@ auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoScen
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset drop is outside the active viewport",
                                  ErrorSubsystem::Editor);
-    DUCT_TRY_ASSIGN(auto size, ViewportController::MakeRenderSize(
-                                   drop.imageRect.Width(), drop.imageRect.Height(), drop.dpiScale));
-    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(size));
-    DUCT_TRY_ASSIGN(auto inverse, view.viewProjectionMatrix.TryInverse());
-    DUCT_TRY_ASSIGN(auto ray,
-                    math::TryBuildPickingRay(
-                        (drop.pointerPosition.x - drop.imageRect.min.x) *
-                            static_cast<float>(size.width) / drop.imageRect.Width(),
-                        (drop.pointerPosition.y - drop.imageRect.min.y) *
-                            static_cast<float>(size.height) / drop.imageRect.Height(),
-                        inverse, static_cast<float>(size.width), static_cast<float>(size.height)));
-    constexpr math::Plane constructionPlane{.normal = {0.0F, 1.0F, 0.0F}, .distance = 0.0F};
-    float distance = 0.0F;
-    if (!math::IntersectRayPlane(ray, constructionPlane, distance) || !std::isfinite(distance))
+    DUCT_TRY_ASSIGN(auto request,
+                    BuildViewportPickRequest({.imageRect = drop.imageRect,
+                                              .dpiScale = drop.dpiScale,
+                                              .input = {.pointerPosition = drop.pointerPosition}}));
+    DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(request));
+    if (!position) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Asset drop ray does not intersect the construction plane",
                                  ErrorSubsystem::Editor);
-    return PlaceAsset(drop.payload, ray.origin + ray.direction * distance);
+    }
+    return PlaceAsset(drop.payload, *position);
 }
 
 auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {

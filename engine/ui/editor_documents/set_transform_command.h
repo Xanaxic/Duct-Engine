@@ -17,6 +17,17 @@ class World;
 
 namespace duct::editor_documents {
 
+// Pivot Median is the mean of root world origins. Targets must be nonempty.
+template <typename Target, typename WorldMatrix>
+[[nodiscard]] auto MedianWorldOrigins(std::span<const Target> targets, WorldMatrix worldMatrix)
+    -> math::float3 {
+    math::float3 position{};
+    for (const auto& target : targets) {
+        position += worldMatrix(target).GetTranslation();
+    }
+    return position / static_cast<float>(targets.size());
+}
+
 enum class ResetTransformComponent { Position, Rotation, Scale };
 
 struct TransformChange {

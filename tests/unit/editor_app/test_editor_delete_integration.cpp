@@ -13,9 +13,11 @@
 #include "engine/ecs/world.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
@@ -664,6 +666,393 @@ TEST(EditorSceneCommands, RouterCreatesEmptyChildAndBoxAndSelectsTheirStableIden
     EXPECT_EQ(h.sceneWorld.GetName(box), "Box");
     EXPECT_EQ(h.world.TryGetComponent<scene::Transform>(box)->position, math::float3{});
     EXPECT_EQ(h.editContext.selection.selected.size(), 1U);
+}
+
+TEST(EditorScenePanelIntegration,
+     DuplicateMapsSelectedParentAndPrimaryChildWithoutDuplicatingTwice) {
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto child = h.sceneWorld.CreateEntity().Unwrap();
+    const auto unselectedChild = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(parent, "Parent").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(child, "Child").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(unselectedChild, parent).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTag(parent, "ParentTag").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTag(child, "ChildTag").IsOk());
+    const auto parentId = *h.sceneWorld.GetSceneId(parent);
+    const auto childId = *h.sceneWorld.GetSceneId(child);
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection(
+                        {.source = SelectionSource::Hierarchy, .targets = {parentId, childId}})
+                    .IsOk());
+    ASSERT_EQ(h.sceneEdit->PrimarySceneEntity(), childId);
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.duplicate", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 6U);
+    EXPECT_EQ(h.editContext.commandStack.GetUndoCursor(), 1U);
+    const auto copies = h.sceneEdit->SelectedSceneIds();
+    ASSERT_EQ(copies.size(), 2U);
+    const auto copyParent = *h.sceneWorld.FindBySceneId(copies[0]);
+    const auto copyChild = *h.sceneWorld.FindBySceneId(copies[1]);
+    EXPECT_EQ(h.sceneWorld.GetParent(copyChild), copyParent);
+    EXPECT_EQ(h.sceneWorld.GetName(copyParent), "Parent.001");
+    EXPECT_EQ(h.sceneWorld.GetName(copyChild), "Child");
+    EXPECT_EQ(h.sceneEdit->PrimarySceneEntity(), copies[1]);
+    EXPECT_FALSE(h.editContext.selection.Contains(parent));
+    EXPECT_FALSE(h.editContext.selection.Contains(child));
+    EXPECT_FALSE(h.world.TryGetComponent<scene::Tag>(copyParent));
+    EXPECT_FALSE(h.world.TryGetComponent<scene::Tag>(copyChild));
+    EXPECT_EQ(h.sceneWorld.FindByTag("ParentTag"), parent);
+    EXPECT_EQ(h.sceneWorld.FindByTag("ChildTag"), child);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 3U);
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+}
+
+TEST(EditorScenePanelIntegration,
+     CopySurvivesSourceDeletionAndRepeatedPastePreservesWorldPosition) {
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto child = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(child, "Lamp").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTag(child, "LampTag").IsOk());
+    scene::Transform parentTransform;
+    parentTransform.position = {10, 0, 0};
+    parentTransform.rotation = {0, 0.7071067812F, 0, 0.7071067812F};
+    ASSERT_TRUE(h.sceneWorld.SetTransform(parent, parentTransform).IsOk());
+    scene::Transform childTransform;
+    childTransform.position = {1, 0, 0};
+    ASSERT_TRUE(h.sceneWorld.SetTransform(child, childTransform).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    const auto childId = *h.sceneWorld.GetSceneId(child);
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.source = SelectionSource::Hierarchy, .targets = {childId}})
+            .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+    EXPECT_FALSE(h.editContext.commandStack.IsDirty());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto first = *h.sceneEdit->PrimarySceneEntity();
+    const auto firstEntity = *h.sceneWorld.FindBySceneId(first);
+    EXPECT_EQ(h.sceneEdit->SelectedSceneIds(), std::vector<core::SceneEntityId>{first});
+    EXPECT_FALSE(h.sceneWorld.GetParent(firstEntity));
+    EXPECT_EQ(h.sceneWorld.GetName(firstEntity), "Lamp");
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("LampTag")), first);
+    scene::ComputeWorldTransforms(h.world).OnUpdate();
+    const auto position =
+        h.world.TryGetComponent<scene::LocalToWorld>(firstEntity)->matrix.GetTranslation();
+    EXPECT_NEAR(position.x, 10, 1e-5F);
+    EXPECT_NEAR(position.y, 0, 1e-5F);
+    EXPECT_NEAR(position.z, -1, 1e-5F);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto second = *h.sceneEdit->PrimarySceneEntity();
+    EXPECT_NE(first, second);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(second)), "Lamp.001");
+    EXPECT_FALSE(h.world.TryGetComponent<scene::Tag>(*h.sceneWorld.FindBySceneId(second)));
+    EXPECT_EQ(h.editContext.commandStack.GetUndoCursor(), 3U);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(h.sceneWorld.FindBySceneId(second));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(h.sceneWorld.FindBySceneId(first));
+    EXPECT_FALSE(h.sceneWorld.FindByTag("LampTag"));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("LampTag")), first);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(first)), "Lamp");
+}
+
+TEST(EditorScenePanelIntegration, CutPasteRetainsFreeTagsAndUndoCutRestoresOriginalIdentityAndTag) {
+    RouterHarness h;
+    h.SetUp();
+    const auto source = h.sceneWorld.CreateEntity().Unwrap();
+    const auto id = *h.sceneWorld.GetSceneId(source);
+    ASSERT_TRUE(h.sceneWorld.SetName(source, "Source").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTag(source, "SourceTag").IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.source = SelectionSource::Hierarchy, .targets = {id}})
+            .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.cut", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 0U);
+    EXPECT_EQ(h.editContext.commandStack.GetUndoCursor(), 1U);
+    EXPECT_TRUE(h.editContext.selection.selected.empty());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto copyId = *h.sceneEdit->PrimarySceneEntity();
+    EXPECT_NE(copyId, id);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copyId)), "Source");
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("SourceTag")), copyId);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto second = *h.editContext.selection.primary;
+    EXPECT_EQ(h.sceneWorld.GetName(second), "Source.001");
+    EXPECT_FALSE(h.world.TryGetComponent<scene::Tag>(second));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("SourceTag")), copyId);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(h.sceneWorld.FindByTag("SourceTag"));
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("SourceTag")), copyId);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetSceneId(*h.sceneWorld.FindByTag("SourceTag")), id);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(id)), "Source");
+}
+
+TEST(EditorScenePanelIntegration,
+     DuplicateSubtreeAndIndependentRootAddsThreeEntitiesInOneUndoStep) {
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto child = h.sceneWorld.CreateEntity().Unwrap();
+    const auto other = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(parent),
+                                                    *h.sceneWorld.GetSceneId(other)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.duplicate", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 6U);
+    EXPECT_EQ(h.editContext.commandStack.GetUndoCursor(), 1U);
+    const auto copies = h.sceneEdit->SelectedSceneIds();
+    ASSERT_EQ(copies.size(), 2U);
+    EXPECT_EQ(h.sceneWorld.GetChildren(*h.sceneWorld.FindBySceneId(copies[0])).size(), 1U);
+    EXPECT_TRUE(h.sceneWorld.GetChildren(*h.sceneWorld.FindBySceneId(copies[1])).empty());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 3U);
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+}
+
+TEST(EditorScenePanelIntegration, CopyPastesSameNamedRootsWithBatchNamesReserved) {
+    RouterHarness h;
+    h.SetUp();
+    const auto first = h.sceneWorld.CreateEntity().Unwrap();
+    const auto second = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(first, "Lamp").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(second, "Lamp").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(first),
+                                                    *h.sceneWorld.GetSceneId(second)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.delete", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto copies = h.sceneEdit->SelectedSceneIds();
+    ASSERT_EQ(copies.size(), 2U);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[0])), "Lamp");
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[1])), "Lamp.001");
+}
+
+TEST(EditorScenePanelIntegration, CopyPastesRepeatedlyWhileSourceNameRemainsOccupied) {
+    RouterHarness h;
+    h.SetUp();
+    const auto source = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(source, "Lamp").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(source)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetName(*h.editContext.selection.primary), "Lamp.001");
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetName(*h.editContext.selection.primary), "Lamp.002");
+    EXPECT_EQ(h.sceneWorld.GetName(source), "Lamp");
+}
+
+TEST(EditorScenePanelIntegration, CutPastesIntoAnotherSceneWithoutOriginalParent) {
+    ecs::World destinationWorld;
+    scene::World destination(destinationWorld);
+    RouterHarness h;
+    h.SetUp();
+    const auto parent = h.sceneWorld.CreateEntity().Unwrap();
+    const auto child = h.sceneWorld.CreateEntity().Unwrap();
+    scene::Transform parentTransform;
+    parentTransform.position = {10, 0, 0};
+    scene::Transform childTransform;
+    childTransform.position = {1, 0, 0};
+    ASSERT_TRUE(h.sceneWorld.SetTransform(parent, parentTransform).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTransform(child, childTransform).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetParent(child, parent).IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(child, "Source").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetTag(child, "SourceTag").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(child)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.cut", services).IsOk());
+    ASSERT_TRUE(destination.InitializeSnapshotCodecs().IsOk());
+    ASSERT_TRUE(h.sceneEdit->NotifyDocumentChanging().IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.source = SelectionSource::DocumentLifecycle}).IsOk());
+    h.editContext.commandStack = editor_framework::CommandStack{};
+    h.editContext.sceneWorld = &destination;
+    auto document =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Destination.ductscene"), destination,
+                              h.serializer, h.editContext.commandStack, std::nullopt, 2, false);
+    ASSERT_TRUE(document.IsOk());
+    auto registered = h.documents.Register(std::move(document).Unwrap());
+    ASSERT_TRUE(registered.IsOk()) << registered.GetError().Message();
+    h.documents.SetActiveDocument(registered.Unwrap());
+    h.sceneEdit->SetActiveDocument(h.documents.GetActiveDocument());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto copy = *h.editContext.selection.primary;
+    EXPECT_FALSE(destination.GetParent(copy));
+    EXPECT_EQ(destination.GetName(copy), "Source");
+    EXPECT_EQ(destination.FindByTag("SourceTag"), copy);
+    scene::ComputeWorldTransforms(destinationWorld).OnUpdate();
+    const auto position =
+        destinationWorld.TryGetComponent<scene::LocalToWorld>(copy)->matrix.GetTranslation();
+    EXPECT_NEAR(position.x, 11, 1e-5F);
+    EXPECT_NEAR(position.y, 0, 1e-5F);
+    EXPECT_NEAR(position.z, 0, 1e-5F);
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    const auto second = *h.editContext.selection.primary;
+    EXPECT_EQ(destination.GetName(second), "Source.001");
+    EXPECT_FALSE(destinationWorld.TryGetComponent<scene::Tag>(second));
+}
+
+TEST(EditorScenePanelIntegration, ClipboardAvailabilityReasonsAndCopyDuringMergeGesture) {
+    RouterHarness h;
+    h.SetUp();
+    for (const auto name :
+         {"duct.command.edit.copy", "duct.command.edit.cut", "duct.command.edit.duplicate"}) {
+        const auto command = h.commandRegistry.Find(name).Unwrap();
+        const auto availability = h.commandRegistry.CanExecute(command, {}).Unwrap();
+        EXPECT_FALSE(availability.executable);
+        EXPECT_EQ(availability.reason, "Select an object");
+    }
+    const auto paste = h.commandRegistry.Find("duct.command.edit.paste").Unwrap();
+    EXPECT_EQ(h.commandRegistry.CanExecute(paste, {}).Unwrap().reason, "Clipboard is empty");
+    const auto source = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(source)}})
+                    .IsOk());
+    const editor_framework::CommandMergeKey key{1};
+    ASSERT_TRUE(h.editContext.commandStack.BeginMergeGesture(key).IsOk());
+    const auto copy = h.commandRegistry.Find("duct.command.edit.copy").Unwrap();
+    EXPECT_TRUE(h.commandRegistry.CanExecute(copy, {}).Unwrap().executable);
+    for (const auto name :
+         {"duct.command.edit.cut", "duct.command.edit.duplicate", "duct.command.edit.paste"}) {
+        const auto availability =
+            h.commandRegistry.CanExecute(h.commandRegistry.Find(name).Unwrap(), {}).Unwrap();
+        EXPECT_FALSE(availability.executable);
+        EXPECT_EQ(availability.reason, "Scene action is unavailable");
+    }
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    EXPECT_FALSE(h.editContext.commandStack.IsDirty());
+}
+
+struct CutCaptureComponent {
+    int value = 0;
+};
+
+TEST(EditorScenePanelIntegration, FailedCutKeepsPreviousClipboardAndScene) {
+    RouterHarness h;
+    h.SetUp();
+    const auto previous = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(previous, "Previous").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(previous)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    int captures = 0;
+    ASSERT_TRUE(
+        (h.sceneWorld.RegisterSnapshotCodec<CutCaptureComponent, CutCaptureComponent>(
+             "CutCaptureComponent",
+             [&](const CutCaptureComponent& component) {
+                 if (++captures == 2) {
+                     return Result<CutCaptureComponent>::Err(
+                         ErrorCode::InvalidData, "Snapshot capture failed", ErrorSubsystem::Editor);
+                 }
+                 return Result<CutCaptureComponent>::Ok(component);
+             },
+             [](ecs::World& world, ecs::EntityHandle entity, const CutCaptureComponent& component) {
+                 return world.AddComponent<CutCaptureComponent>(entity, component).Map([](auto) {});
+             }))
+            .IsOk());
+    const auto target = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(target, "Target").IsOk());
+    ASSERT_TRUE(h.world.AddComponent<CutCaptureComponent>(target, CutCaptureComponent{}).IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(target)}})
+                    .IsOk());
+    const auto result = h.router.ExecuteByName("duct.command.edit.cut", services);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Message(), "Snapshot capture failed");
+    EXPECT_EQ(h.sceneWorld.EntityCount(), 2U);
+    EXPECT_TRUE(h.editContext.selection.Contains(target));
+    EXPECT_FALSE(h.editContext.commandStack.CanUndo());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetName(*h.editContext.selection.primary), "Previous.001");
+}
+
+TEST(EditorScenePanelIntegration, DuplicateNamesUseSmallestFreeSuffixAndPreserveUnnamedRoots) {
+    RouterHarness h;
+    h.SetUp();
+    const auto root = h.sceneWorld.CreateEntity().Unwrap();
+    const auto other = h.sceneWorld.CreateEntity().Unwrap();
+    const auto used = h.sceneWorld.CreateEntity().Unwrap();
+    const auto unnamed = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(root, "Box.003").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(other, "Box").IsOk());
+    ASSERT_TRUE(h.sceneWorld.SetName(used, "Box.001").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(root),
+                                                    *h.sceneWorld.GetSceneId(other),
+                                                    *h.sceneWorld.GetSceneId(unnamed)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.duplicate", services).IsOk());
+    const auto copies = h.sceneEdit->SelectedSceneIds();
+    ASSERT_EQ(copies.size(), 3U);
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[0])), "Box.002");
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[1])), "Box.004");
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[2])), "");
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.undo", services).IsOk());
+    const auto newlyOccupied = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(newlyOccupied, "Box.002").IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.redo", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetName(*h.sceneWorld.FindBySceneId(copies[0])), "Box.002");
+}
+
+TEST(EditorScenePanelIntegration,
+     CopyClipboardSurvivesDocumentLifecycleAndDuplicateDoesNotReplaceIt) {
+    RouterHarness h;
+    h.SetUp();
+    const auto root = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(root, "Copied").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(root)}})
+                    .IsOk());
+    auto services = h.Services();
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.copy", services).IsOk());
+    const auto other = h.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(h.sceneWorld.SetName(other, "Other").IsOk());
+    ASSERT_TRUE(h.sceneEdit
+                    ->RequestSelection({.source = SelectionSource::Hierarchy,
+                                        .targets = {*h.sceneWorld.GetSceneId(other)}})
+                    .IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.duplicate", services).IsOk());
+    ASSERT_TRUE(
+        h.sceneEdit->RequestSelection({.source = SelectionSource::DocumentLifecycle}).IsOk());
+    ASSERT_TRUE(h.router.ExecuteByName("duct.command.edit.paste", services).IsOk());
+    EXPECT_EQ(h.sceneWorld.GetName(*h.editContext.selection.primary), "Copied.001");
 }
 
 } // namespace

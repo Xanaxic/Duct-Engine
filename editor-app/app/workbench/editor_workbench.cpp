@@ -368,7 +368,7 @@ struct Workbench::Impl {
                 DUCT_TRY(productSurface->QueuePaneAction(*pane, action.stableName, domainSession));
             return Result<void>::Ok();
         }
-        if (action.stableName == "duct.action.edit.delete") {
+        if (IsSceneSelectionAction(action.stableName)) {
             if (!routed.target || (pane && *pane != paneKeys.hierarchy) ||
                 routed.documentGeneration != domainSession.SceneEdit().DocumentGeneration())
                 return Result<void>::Ok();

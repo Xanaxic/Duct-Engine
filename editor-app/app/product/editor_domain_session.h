@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace duct::app {
 struct EngineContext;
@@ -87,8 +88,9 @@ class DomainSession final {
                                            GizmoOwnerFacts ownerFacts) -> Result<void>;
     [[nodiscard]] auto ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
+    // Selects the right-click target and returns its world point for the context menu.
     [[nodiscard]] auto ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
-        -> Result<void>;
+        -> Result<std::optional<math::float3>>;
 
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;
@@ -127,6 +129,8 @@ class DomainSession final {
     [[nodiscard]] auto SceneWorld() const noexcept -> const scene::World*;
 
   private:
+    [[nodiscard]] auto ViewportConstructionPoint(const ViewportPickRequest& request)
+        -> Result<std::optional<math::float3>>;
     [[nodiscard]] auto BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
         -> Result<ViewportPickRequest>;
     struct Impl;

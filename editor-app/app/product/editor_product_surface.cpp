@@ -128,6 +128,7 @@ struct ProductUiState {
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     SceneViewportUiState viewport{};
+    std::optional<math::float3> viewportPastePosition{};
     HierarchyUiState hierarchy{};
     InspectorUiState inspector{};
     AssetBrowserProductState assetBrowser{};
@@ -1581,8 +1582,15 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         unitsResult.toolboxIntents = std::move(remainingToolboxIntents);
         next.workspaceIntents = workspaceIntents.Finish();
         next.sceneUnits.emplace(std::move(unitsResult));
-        DUCT_TRY(DrawSceneContextMenus(desc, canvas, menuModel, impl_->state, next, layoutScale,
-                                       productInteractionEnabled));
+        const ProductMenuModel contextMenuModel{
+            .renameEntity = menuModel.renameEntity,
+            .paste = desc.domain->SceneEdit().PasteAvailability(),
+            .pastePosition = next.sceneUnits->viewportContextMenuAt
+                                 ? next.sceneUnits->viewportPastePosition
+                                 : impl_->state.viewportPastePosition,
+        };
+        DUCT_TRY(DrawSceneContextMenus(desc, canvas, contextMenuModel, impl_->state, next,
+                                       layoutScale, productInteractionEnabled));
     } else {
         DUCT_TRY_ASSIGN(auto reason, UnavailablePageReason(impl_->state.activePage));
         DUCT_TRY(DrawUnavailable(canvas, ToDguiRect(layout.workspace), reason,
@@ -1665,6 +1673,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                  ErrorSubsystem::Editor);
     }
     ProductUiState next = impl_->state;
+    if (pending.sceneUnits && pending.sceneUnits->viewportContextMenuAt) {
+        next.viewportPastePosition = pending.sceneUnits->viewportPastePosition;
+    }
     if (next.hierarchy.nameEdit) {
         next.hierarchy.nameEdit->focusRequested = false;
     }
@@ -1860,6 +1871,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         } else if (const auto* command = std::get_if<ExecuteMenuCommandIntent>(&intent)) {
             DUCT_TRY(
                 desc.domain->CommandRouter().ExecuteByName(command->stableName, *desc.services));
+        } else if (const auto* paste = std::get_if<PasteIntent>(&intent)) {
+            DUCT_TRY(paste->worldPosition ? desc.domain->SceneEdit().Paste(*paste->worldPosition)
+                                          : desc.domain->SceneEdit().Paste());
         }
     }
 

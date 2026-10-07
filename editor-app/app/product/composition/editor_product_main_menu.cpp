@@ -132,6 +132,12 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                                                       : "Finish the current interaction first";
             continue;
         }
+        if (entry.slot == CommandMenuSlot::Paste) {
+            item->disabled = !interactionEnabled || !model.paste.executable;
+            item->disabledReason =
+                interactionEnabled ? model.paste.reason : "Finish the current interaction first";
+            continue;
+        }
         if (!model.workspace.has_value()) {
             item->disabled = true;
             item->disabledReason = "No workspace is open";
@@ -147,6 +153,7 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         case CommandMenuSlot::ResetWorkspace:
         case CommandMenuSlot::ImportAsset:
         case CommandMenuSlot::RenameEntity:
+        case CommandMenuSlot::Paste:
         case CommandMenuSlot::None:
             break;
         }
@@ -201,6 +208,10 @@ auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
     }
     if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::RenameEntity)) {
         result.intents.emplace_back(RenameEntityIntent{});
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
+    }
+    if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::Paste)) {
+        result.intents.emplace_back(PasteIntent{model.pastePosition});
         return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     if (model.workspace.has_value()) {

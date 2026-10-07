@@ -299,10 +299,11 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
         if (desc.viewportContextMenuAt) {
             auto contextInput = desc.input;
             contextInput.pointerPosition = *desc.viewportContextMenuAt;
-            DUCT_TRY(desc.domain->ApplyViewportContextSelection(
-                {.imageRect = viewport.geometry.imageRect,
-                 .dpiScale = viewport.geometry.dpiScale,
-                 .input = contextInput}));
+            DUCT_TRY_ASSIGN(result.viewportPastePosition,
+                            desc.domain->ApplyViewportContextSelection(
+                                {.imageRect = viewport.geometry.imageRect,
+                                 .dpiScale = viewport.geometry.dpiScale,
+                                 .input = contextInput}));
             result.viewportContextMenuAt = desc.viewportContextMenuAt;
         }
     }

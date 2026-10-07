@@ -392,6 +392,70 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     std::vector<imgui_backend::InputEvent> processedInput;
 };
 
+class SceneClipboardFocusTest : public EditorWorkbenchProductPathTest,
+                                public ::testing::WithParamInterface<std::string> {};
+
+TEST_P(SceneClipboardFocusTest, NativeClipboardActionsRespectPaneOwnership) {
+    RunFrame(true);
+    const auto viewport = ContentRect("editor.viewport");
+    Click({viewport.min.x + 20, viewport.min.y + 35});
+    SettleInput();
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(source, "Clipboard Source").IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(source, {.position = {10, 0, -1}}).IsOk());
+    const auto sourceId = *sceneWorld.GetSceneId(source);
+    selectionToInstall = {sourceId};
+    RunFrame(true);
+    HistoryShortcut(platform::KeyCode::C);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    EXPECT_FALSE(canUndo);
+
+    const auto focus = ContentRect(GetParam());
+    ASSERT_GT(focus.Width(), 0);
+    Click({focus.max.x - 10, focus.max.y - 10});
+    SettleInput();
+    selectionToInstall = {sourceId};
+    RunFrame(true);
+    HistoryShortcut(platform::KeyCode::D);
+    const bool sceneFocus = GetParam() != "scene.asset_browser";
+    EXPECT_EQ(sceneWorld.EntityCount(), sceneFocus ? 2U : 1U);
+    HistoryShortcut(platform::KeyCode::X);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    HistoryShortcut(platform::KeyCode::V);
+    EXPECT_EQ(sceneWorld.EntityCount(), sceneFocus ? 2U : 1U);
+    if (sceneFocus) {
+        const auto selected = workbench.SnapshotSelectedSceneEntities().Unwrap();
+        ASSERT_EQ(selected.size(), 1U);
+        EXPECT_EQ(sceneWorld.GetName(*sceneWorld.FindBySceneId(selected[0])),
+                  "Clipboard Source.001");
+        if (GetParam() == "editor.viewport") {
+            EXPECT_EQ(
+                world.TryGetComponent<scene::Transform>(*sceneWorld.FindBySceneId(selected[0]))
+                    ->position,
+                (math::float3{10, 0, -1}));
+        }
+    }
+}
+INSTANTIATE_TEST_SUITE_P(Panes, SceneClipboardFocusTest,
+                         ::testing::Values("scene.hierarchy", "editor.viewport",
+                                           "scene.asset_browser"));
+
+TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipboardActions) {
+    const auto entity = BeginHierarchyRename();
+    SettleInput();
+    ASSERT_NE(GImGui->InputTextState.ID, 0U);
+    for (const auto key :
+         {platform::KeyCode::C, platform::KeyCode::V, platform::KeyCode::X, platform::KeyCode::D}) {
+        HistoryShortcut(key);
+        EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+        EXPECT_EQ(sceneWorld.GetName(entity), "Original");
+        EXPECT_FALSE(canUndo);
+    }
+    Key(platform::KeyCode::Escape, true);
+    Key(platform::KeyCode::Escape, false);
+    SettleInput();
+}
+
 TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPitch) {
     RunFrame(true);
     const auto before = workbench.SubmitScenePreviewCamera().Unwrap();
@@ -1275,6 +1339,81 @@ TEST_F(EditorCommandMenusTest, HierarchyContextCreatesChildOfClickedRowAndUndoes
     ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
     EXPECT_EQ(sceneWorld.EntityCount(), 1U);
     EXPECT_TRUE(sceneWorld.FindBySceneId(parentId).has_value());
+}
+
+TEST_F(EditorCommandMenusTest, ViewportPasteUsesFrozenPointAndMovesRootsAroundTheirMedian) {
+    viewportTextureAvailable = true;
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    const math::Quat rotation{0, 0, 0.7071067812F, 0.7071067812F};
+    ASSERT_TRUE(
+        sceneWorld.SetTransform(first, {.position = {10, 0, 0}, .rotation = rotation}).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(second, {.position = {12, 0, 0}}).IsOk());
+    SelectContextEntities(std::array{first, second});
+    RunProductFrame();
+    domain.Viewport().Camera().position = {0, 5, 10};
+    domain.Viewport().Camera().yawRadians = 0;
+    domain.Viewport().Camera().pitchRadians = -0.7853981634F;
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    // The center ray from (0,5,10) at -45 degrees meets y=0 at (0,0,5).
+    OpenViewportContext({(rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2});
+    domain.Viewport().Camera().position = {20, 5, 10};
+    ClickProductTarget("editor.product.viewport.context_menu.item.edit.paste");
+    const auto& copies = domain.EditContext().selection.selected;
+    ASSERT_EQ(copies.size(), 2U);
+    const auto* a = sceneWorld.GetWorld().TryGetComponent<scene::Transform>(copies[0]);
+    const auto* b = sceneWorld.GetWorld().TryGetComponent<scene::Transform>(copies[1]);
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_NEAR(a->position.x, -1, 1e-4F);
+    EXPECT_NEAR(a->position.y, 0, 1e-4F);
+    EXPECT_NEAR(a->position.z, 5, 1e-4F);
+    EXPECT_NEAR(b->position.x, 1, 1e-4F);
+    EXPECT_NEAR(b->position.y, 0, 1e-4F);
+    EXPECT_NEAR(b->position.z, 5, 1e-4F);
+    EXPECT_NEAR(a->rotation.z, 0.7071067812F, 1e-5F);
+    EXPECT_NEAR(a->rotation.w, 0.7071067812F, 1e-5F);
+    EXPECT_NEAR(b->rotation.z, 0, 1e-5F);
+    EXPECT_NEAR(b->rotation.w, 1, 1e-5F);
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_FALSE(domain.EditContext().commandStack.CanUndo());
+}
+
+TEST_F(EditorCommandMenusTest, ViewportPasteWithoutTargetPointPreservesCopiedWorldPosition) {
+    viewportTextureAvailable = true;
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTransform(first, {.position = {10, 0, 0}}).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(second, {.position = {12, 0, 0}}).IsOk());
+    SelectContextEntities(std::array{first, second});
+    RunProductFrame();
+    domain.Viewport().Camera().position = {0, 5, 10};
+    domain.Viewport().Camera().yawRadians = 0;
+    domain.Viewport().Camera().pitchRadians = 0;
+    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    // With no mesh and a horizontal center ray above y=0, there is no target point.
+    OpenViewportContext({(rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2});
+    ClickProductTarget("editor.product.viewport.context_menu.item.edit.paste");
+    const auto& copies = domain.EditContext().selection.selected;
+    ASSERT_EQ(copies.size(), 2U);
+    EXPECT_EQ(world.TryGetComponent<scene::Transform>(copies[0])->position,
+              (math::float3{10, 0, 0}));
+    EXPECT_EQ(world.TryGetComponent<scene::Transform>(copies[1])->position,
+              (math::float3{12, 0, 0}));
+    EXPECT_FALSE(sceneWorld.GetParent(copies[0]));
+    EXPECT_FALSE(sceneWorld.GetParent(copies[1]));
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
 }
 
 TEST_F(EditorCommandMenusTest, ViewportContextDeleteRemovesAllSelectedInOneUndoStep) {

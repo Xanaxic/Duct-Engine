@@ -11,6 +11,7 @@
 #include "engine/ui/editor_documents/delete_entity_command.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
@@ -272,8 +273,18 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
         bool (SceneEditCoordinator::*available)() const;
         Result<void> (SceneEditCoordinator::*execute)();
         std::string_view unavailableReason;
+        CommandAvailability (SceneEditCoordinator::*availability)() const = nullptr;
     };
     const SelectionCommand selectionCommands[]{
+        {"duct.command.edit.copy", "Copy", editor_framework::kCopyAction, nullptr,
+         &SceneEditCoordinator::Copy, "", &SceneEditCoordinator::CopyAvailability},
+        {"duct.command.edit.cut", "Cut", editor_framework::kCutAction, nullptr,
+         &SceneEditCoordinator::Cut, "", &SceneEditCoordinator::SelectedSceneEditAvailability},
+        {"duct.command.edit.paste", "Paste", editor_framework::kPasteAction, nullptr,
+         &SceneEditCoordinator::Paste, "", &SceneEditCoordinator::PasteAvailability},
+        {"duct.command.edit.duplicate", "Duplicate", editor_framework::kDuplicateAction, nullptr,
+         &SceneEditCoordinator::Duplicate, "",
+         &SceneEditCoordinator::SelectedSceneEditAvailability},
         {"duct.command.object.hide", "Hide", "duct.action.object.hide",
          &SceneEditCoordinator::HasSelectedSceneEntities, &SceneEditCoordinator::Hide,
          "Select an object"},
@@ -324,6 +335,10 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                              .defaultActionName = command.actionName},
                             std::make_unique<LambdaCommandHandler>(
                                 [this, command](const editor_framework::CommandInvokeContext&) {
+                                    if (command.availability != nullptr) {
+                                        return Result<CommandAvailability>::Ok(
+                                            (desc_.sceneEdit->*command.availability)());
+                                    }
                                     const bool executable = (desc_.sceneEdit->*command.available)();
                                     return Result<CommandAvailability>::Ok(
                                         {.executable = executable,

@@ -84,6 +84,18 @@ entity count、SceneId/Tag index、unknown store、hierarchy 与 dirty queue。R
 assetId，cached handle 清空；view-local renderer culling results and SceneCameraView/
 SceneViewport singleton 不进入实体快照。
 
+`RestoreSubtreeWithIds` 与原 ID 的 `RestoreSubtree` 共用 PreflightRestore / ApplyRestore /
+Rollback。调用方提供覆盖快照的旧→新 ID 映射及逐实体 Tag 保留决定，根以指定 parent 追加，
+可覆盖根 local Transform 与名称；内部 parent 和 unknown payload 的 owner ID 使用同一映射。
+原 ID 恢复使用恒等映射，保留原 Tag 与 sibling index 合同。新 ID 的工厂只在目标场景和本批
+尚未占用 Tag 时决定保留，Redo 复现同一决定；恢复入口不重算占用策略，Tag 冲突仍预检报错，
+提交失败恢复原世界。`SubtreeSnapshot::EntityMetadata` 导出身份、名称与 Tag 元数据，不增加快照复制能力。
+Duplicate / Paste 工厂从快照读取根名称：在目标场景及本批名称中空闲则保留，冲突才编号；
+仅冲突时去掉末尾 `.NNN`（恰好三位数字），从 `.001` 起取最小空闲编号，超过 999 继续 `.1000`。
+无名根及子级名称不变，命令创建时固定名称，Redo 不重算。
+Paste 工厂把全部根放到顶层，以复制时世界矩阵（可选整体世界平移后）相对 identity
+分解成 rootTransform，保持旋转、缩放与根间相对位置；原位粘贴保持复制时世界位置。
+
 `DestroyEntity` 在修改前拒绝 invalid child、duplicate/cycle、SceneId/index
 不一致及 Parent/Children 不一致；成功路径通过 ECS 批量销毁并同步清理 Scene index、tag、
 unknown store 与 dirty queue，禁止半删状态。

@@ -322,6 +322,24 @@ Create 放置路径不受影响。Select All / Invert 跳过 hidden；Hierarchy
 
 ---
 
+### Scene Duplicate / Copy / Paste / Cut
+
+SceneEditCoordinator 持有进程内、跨文档保留的共享子树剪贴板。Copy 不改场景、dirty 或撤销栈；
+Cut 先捕获，删除成功才替换剪贴板，Copy / Cut 均可重复使用；Undo Cut 恢复原 ID / 名称 / Tag。
+Duplicate 追加到原父级且保留 local；Ctrl+V、Edit 和 Hierarchy 的 Paste 全部顶层，
+保持复制时世界位置。剪贴板只保存共享快照和复制时根的世界矩阵，不记录来源或父级。
+视口右键 Paste 由 surface slot 发出带可选落点 intent；菜单打开时冻结拾取命中点或 y=0
+构造平面交点，无落点则原位粘贴。复制时根的世界原点平均值与 gizmo Median 共用计算，
+整批平移到落点并放到顶层，保留旋转、缩放与相对位置，复用同一 Paste 工厂。
+Box、资产拖放及视口 Paste 的构造平面落点在 DomainSession 内共用一处私有函数。
+Duplicate / Paste 共用 InstantiateSubtreeCommand 与
+SceneWorld 原有的原子恢复路径，Redo 保持创建时的 ID / 名称 / Tag 决定；根名称从快照读取，
+在目标场景及本批名称中空闲则保留，冲突才取最小空闲 `.NNN` 编号，
+无名根及子级名称不变。逐实体 Tag 在目标场景与本批尚未占用时保留，否则省略；
+Redo 的 Tag 冲突仍返回错误。Duplicate 选择原选择集的 ID 映射，Paste 选择新根。
+四个命令已接 Edit 与共用右键描述表、Workspace Ctrl+C/V/X/D；与 Delete 共用
+Hierarchy / Viewport 焦点、文档及选择快照检查，文本编辑沿用原生输入拦截。
+
 ### Hierarchy 实体重命名
 
 Hierarchy 的 F2 与 Edit / 视口 Selected / Hierarchy Row 菜单通过 ProductSurface 开始就地编辑。

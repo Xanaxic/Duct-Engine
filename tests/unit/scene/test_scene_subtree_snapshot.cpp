@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -858,6 +859,92 @@ TEST(SceneSubtreeSnapshot, CapturesAndDeletesDeepHierarchy) {
     EXPECT_EQ(snapshot.EntityCount(), kDepth);
     EXPECT_EQ(snapshot.RootId(), rootId);
     EXPECT_EQ(world.GetEntityCount(), 0U);
+}
+
+TEST(SceneSubtreeSnapshot, NewIdentitiesRemapHierarchyAndUnknownComponentsWithoutChangingSource) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    const auto child = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(sceneWorld.SetName(root, "Root").IsOk());
+    ASSERT_TRUE(sceneWorld.SetParent(child, root).IsOk());
+    const auto rootId = *sceneWorld.GetSceneId(root);
+    const auto childId = *sceneWorld.GetSceneId(child);
+    auto& store = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
+    store.byEntity[childId] = {duct::scene::UnknownComponentRecord{.typeHash = 0x1234}};
+    const auto snapshot = sceneWorld.CaptureSubtree(root).Unwrap();
+    const auto metadata = snapshot.EntityMetadata();
+    const auto rootMetadata =
+        std::ranges::find(metadata, rootId, &duct::scene::SubtreeEntityMetadata::id);
+    ASSERT_NE(rootMetadata, metadata.end());
+    EXPECT_EQ(rootMetadata->name, "Root");
+    const auto copyRootId = duct::core::GenerateSceneEntityIdV4();
+    const auto copyChildId = duct::core::GenerateSceneEntityIdV4();
+    const duct::scene::SubtreeIdentityMap ids{{rootId, {copyRootId, false}},
+                                              {childId, {copyChildId, false}}};
+    ASSERT_TRUE(sceneWorld.RestoreSubtreeWithIds(snapshot, ids, {}).IsOk());
+    const auto copyRoot = sceneWorld.FindBySceneId(copyRootId);
+    const auto copyChild = sceneWorld.FindBySceneId(copyChildId);
+    ASSERT_TRUE(copyRoot);
+    ASSERT_TRUE(copyChild);
+    EXPECT_EQ(sceneWorld.GetParent(*copyChild), *copyRoot);
+    EXPECT_EQ(sceneWorld.GetChildren(*copyRoot), std::vector<EntityHandle>{*copyChild});
+    EXPECT_EQ(sceneWorld.GetParent(child), root);
+    EXPECT_EQ(sceneWorld.GetChildren(root), std::vector<EntityHandle>{child});
+    EXPECT_EQ(sceneWorld.FindBySceneId(rootId), root);
+    EXPECT_EQ(sceneWorld.EntityCount(), 4U);
+    const auto copiedUnknown = sceneWorld.GetUnknownComponents(copyChildId);
+    ASSERT_EQ(copiedUnknown.size(), 1U);
+    EXPECT_EQ(copiedUnknown[0].typeHash, 0x1234U);
+    EXPECT_EQ(sceneWorld.GetUnknownComponents(childId).size(), 1U);
+}
+
+TEST(SceneSubtreeSnapshot, NewIdentityCollisionLeavesWorldUnchanged) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    Initialize(sceneWorld);
+    const auto source = sceneWorld.CreateEntity().Unwrap();
+    const auto sourceId = *sceneWorld.GetSceneId(source);
+    const auto snapshot = sceneWorld.CaptureSubtree(source).Unwrap();
+    const duct::scene::SubtreeIdentityMap ids{{sourceId, {sourceId, false}}};
+    const auto result = sceneWorld.RestoreSubtreeWithIds(snapshot, ids, {});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::AlreadyExists);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    EXPECT_EQ(sceneWorld.FindBySceneId(sourceId), source);
+}
+
+TEST(SceneSubtreeSnapshot, FailedNewIdentityRestoreRollsBackCreatedEntitiesAndHierarchy) {
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    Initialize(sceneWorld);
+    ASSERT_TRUE((sceneWorld.RegisterSnapshotCodec<FailingRestoreComponent, FailingRestoreComponent>(
+                     "FailingRestoreComponent",
+                     [](const FailingRestoreComponent& value) {
+                         return duct::Result<FailingRestoreComponent>::Ok(value);
+                     },
+                     [](duct::ecs::World&, EntityHandle, const FailingRestoreComponent&) {
+                         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                        "Restore rejected",
+                                                        duct::ErrorSubsystem::Application);
+                     }))
+                    .IsOk());
+    const auto parent = sceneWorld.CreateEntity().Unwrap();
+    const auto root = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<FailingRestoreComponent>(root, FailingRestoreComponent{}).IsOk());
+    const auto rootId = *sceneWorld.GetSceneId(root);
+    const auto copyId = duct::core::GenerateSceneEntityIdV4();
+    const auto snapshot = sceneWorld.CaptureSubtree(root).Unwrap();
+    const auto before = QueueSnapshot(world);
+    const auto result = sceneWorld.RestoreSubtreeWithIds(
+        snapshot, {{rootId, {copyId, false}}}, {.parentId = sceneWorld.GetSceneId(parent)});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(sceneWorld.EntityCount(), 2U);
+    EXPECT_FALSE(sceneWorld.FindBySceneId(copyId));
+    EXPECT_TRUE(sceneWorld.GetChildren(parent).empty());
+    EXPECT_EQ(QueueSnapshot(world), before);
 }
 
 } // namespace

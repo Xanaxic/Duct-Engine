@@ -799,6 +799,36 @@ TEST_F(EditorViewportFrameTest, FrameSelectedUsesWorldBoundsAndExistingNonzeroYa
     EXPECT_NEAR(camera.position.z, 0.0F, 1e-5F);
 }
 
+TEST_F(EditorViewportPointerSelectionTest, ContextPointUsesPickedBoxSurface) {
+    SpawnCube();
+    const auto result = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_TRUE(result.Unwrap());
+    // Center ray from (0,0,4) points along -Z; the unit cube front face is z=0.5.
+    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->z, 0.5F, 1e-5F);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPlaneOrIsAbsent) {
+    session_.Viewport().Camera().position = {0, 2, 4};
+    session_.Viewport().Camera().pitchRadians = -0.7853981634F;
+    const auto result = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_TRUE(result.Unwrap());
+    // Center ray descends at 45 degrees: y falls by 2 while z falls from 4 to 2.
+    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap()->z, 2, 1e-5F);
+    session_.Viewport().Camera().pitchRadians = 0;
+    const auto parallel = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+    ASSERT_TRUE(parallel.IsOk()) << parallel.GetError().Message();
+    EXPECT_FALSE(parallel.Unwrap());
+}
+
 TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionController) {
     const auto entity = SpawnCube();
     const auto id = sceneWorld_.GetSceneId(entity);

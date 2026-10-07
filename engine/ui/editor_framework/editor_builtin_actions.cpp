@@ -56,6 +56,10 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.edit.deselect_all", "Deselect All", K::Trigger);
     REG("duct.action.edit.invert_selection", "Invert Selection", K::Trigger);
     REG("duct.action.edit.delete", "Delete", K::Trigger);
+    REG(kCopyAction, "Copy", K::Trigger);
+    REG(kCutAction, "Cut", K::Trigger);
+    REG(kPasteAction, "Paste", K::Trigger);
+    REG(kDuplicateAction, "Duplicate", K::Trigger);
     REG("duct.action.view.frame_selected", "Frame Selected", K::Trigger);
     REG("duct.action.view.frame_all", "Frame All", K::Trigger);
     REG("duct.action.object.hide", "Hide", K::Trigger);
@@ -280,6 +284,10 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         ModifierFlag modifiers;
     };
     const SceneBinding sceneBindings[]{
+        {kCopyAction, KC::C, F::Ctrl},
+        {kCutAction, KC::X, F::Ctrl},
+        {kPasteAction, KC::V, F::Ctrl},
+        {kDuplicateAction, KC::D, F::Ctrl},
         {"duct.action.object.reset_position", KC::W, F::Alt},
         {"duct.action.object.reset_rotation", KC::E, F::Alt},
         {"duct.action.object.reset_scale", KC::R, F::Alt},

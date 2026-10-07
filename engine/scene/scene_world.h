@@ -27,6 +27,19 @@ namespace detail {
 class SceneSnapshotOperations;
 } // namespace detail
 
+struct SubtreeEntityIdentity {
+    duct::core::SceneEntityId id;
+    bool retainTag = false;
+};
+using SubtreeIdentityMap = std::unordered_map<duct::core::SceneEntityId, SubtreeEntityIdentity,
+                                              duct::core::SceneEntityIdHash>;
+
+struct SubtreePlacement {
+    std::optional<duct::core::SceneEntityId> parentId;
+    std::optional<Transform> rootTransform;
+    std::optional<std::string> rootName;
+};
+
 class World {
   public:
     explicit World(duct::ecs::World& world);
@@ -36,6 +49,12 @@ class World {
     [[nodiscard]] auto CaptureSubtree(duct::ecs::EntityHandle root)
         -> duct::Result<SubtreeSnapshot>;
     [[nodiscard]] auto RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void>;
+    // Instantiates a snapshot with caller-owned identities. The root appends to parentId;
+    // internal parents and Tag retention follow the mapping. Failure rolls back the world.
+    [[nodiscard]] auto RestoreSubtreeWithIds(const SubtreeSnapshot& snapshot,
+                                             const SubtreeIdentityMap& ids,
+                                             const SubtreePlacement& placement)
+        -> duct::Result<void>;
 
     [[nodiscard]] auto HasSnapshotCodec(duct::ecs::ComponentTypeId type) const noexcept -> bool;
     [[nodiscard]] auto

@@ -6,7 +6,9 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec3.h"
+#include "engine/ui/editor_documents/instantiate_subtree_command.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
+#include "engine/ui/editor_framework/editor_command_registry.h"
 #include "engine/ui/editor_surfaces/editor_context_toolbar_surface.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
@@ -115,6 +117,15 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateEmpty() -> Result<void>;
     [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
     [[nodiscard]] auto CreateBox() -> Result<void>;
+    [[nodiscard]] auto CopyAvailability() const -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto SelectedSceneEditAvailability() const
+        -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto PasteAvailability() const -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto Copy() -> Result<void>;
+    [[nodiscard]] auto Cut() -> Result<void>;
+    [[nodiscard]] auto Duplicate() -> Result<void>;
+    [[nodiscard]] auto Paste() -> Result<void>;
+    [[nodiscard]] auto Paste(math::float3 at) -> Result<void>;
     [[nodiscard]] auto RenameEntity(core::SceneEntityId id, std::string name) -> Result<void>;
     [[nodiscard]] auto GizmoTransform() -> Result<scene::Transform>;
     [[nodiscard]] auto ReconcileSelection() -> Result<void>;
@@ -132,6 +143,7 @@ class SceneEditCoordinator final {
 
   private:
     [[nodiscard]] auto CanEditScene() const -> bool;
+    [[nodiscard]] auto Instantiate(editor_documents::InstantiatedEntities entities) -> Result<void>;
     [[nodiscard]] auto ExecuteSceneCommand(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;
     [[nodiscard]] auto ResetTransform(editor_documents::ResetTransformComponent component)
@@ -147,6 +159,7 @@ class SceneEditCoordinator final {
     ToolManager* tools_ = nullptr;
     editor_framework::IDocument* activeDocument_ = nullptr;
     SceneToolSettings toolSettings_{};
+    std::vector<editor_documents::ClipboardSubtree> clipboard_;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hidden_{};
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked_{};
     GizmoOwnerFacts lastOwnerFacts_{};

@@ -39,10 +39,11 @@ constexpr Description kSelectionRelations[]{
     {"Children", "duct.command.edit.select_related.children", true},
     {"Parent", "duct.command.edit.select_related.parent", true},
 };
-constexpr Description kCut{"Cut", "duct.command.edit.cut", true};
-constexpr Description kCopy{"Copy", "duct.command.edit.copy", true};
-constexpr Description kPaste{"Paste", "duct.command.edit.paste", true};
-constexpr Description kDuplicate{"Duplicate", "duct.command.edit.duplicate", true};
+constexpr Description kCut{"Cut", "duct.command.edit.cut"};
+constexpr Description kCopy{"Copy", "duct.command.edit.copy"};
+constexpr Description kPaste{"Paste", "duct.command.edit.paste"};
+constexpr Description kViewportPaste{.label = "Paste", .slot = CommandMenuSlot::Paste};
+constexpr Description kDuplicate{"Duplicate", "duct.command.edit.duplicate"};
 constexpr Description kDelete{"Delete", "duct.command.edit.delete"};
 constexpr Description kRename{.label = "Rename", .slot = CommandMenuSlot::RenameEntity};
 constexpr Description kSelectAll{"Select All", "duct.command.edit.select_all"};
@@ -295,11 +296,11 @@ constexpr Description kMainMenuDescriptions[]{
     {"Help", {}, false, kHelpItems},
 };
 constexpr Description kViewportEmpty[]{
-    kCreateGroup, kSeparator, kPaste, kSelectAll, kUnhideAll, kSeparator, kFrameAll,
+    kCreateGroup, kSeparator, kViewportPaste, kSelectAll, kUnhideAll, kSeparator, kFrameAll,
 };
 constexpr Description kViewportSelected[]{
-    kCut,        kCopy,        kPaste,      kDuplicate, kRename, kSeparator, kTransformGroup,
-    kAlignGroup, kParentGroup, kPivotGroup, kSeparator, kHide,   kIsolate,   kFrameSelected,
+    kCut,        kCopy,        kViewportPaste, kDuplicate, kRename, kSeparator, kTransformGroup,
+    kAlignGroup, kParentGroup, kPivotGroup,    kSeparator, kHide,   kIsolate,   kFrameSelected,
     kSeparator,  kDelete,
 };
 constexpr Description kHierarchyRow[]{
@@ -352,7 +353,8 @@ auto AppendMenuEntries(std::span<const Description> source,
         } else if (entry.slot != CommandMenuSlot::None) {
             item.kind = entry.slot == CommandMenuSlot::ResetWorkspace ||
                                 entry.slot == CommandMenuSlot::ImportAsset ||
-                                entry.slot == CommandMenuSlot::RenameEntity
+                                entry.slot == CommandMenuSlot::RenameEntity ||
+                                entry.slot == CommandMenuSlot::Paste
                             ? editor_widgets::CommandMenuItemKind::Command
                             : editor_widgets::CommandMenuItemKind::Group;
         } else if (entry.stableName.empty()) {
@@ -369,6 +371,8 @@ auto AppendMenuEntries(std::span<const Description> source,
             } else if (entry.slot == CommandMenuSlot::RenameEntity) {
                 item.disabledReason = "Select one object";
                 DUCT_TRY(SetMenuShortcut(item, tree, bindings, editor_framework::kRenameAction));
+            } else if (entry.slot == CommandMenuSlot::Paste) {
+                item.disabledReason = "Clipboard is empty";
             }
         } else if (entry.reserved) {
             item.disabled = true;

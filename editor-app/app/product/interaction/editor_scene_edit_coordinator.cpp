@@ -12,6 +12,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/create_entity_command.h"
 #include "engine/ui/editor_documents/create_mesh_entity_command.h"
+#include "engine/ui/editor_documents/delete_entity_command.h"
 #include "engine/ui/editor_documents/rename_entity_command.h"
 #include "engine/ui/editor_documents/reparent_entity_command.h"
 #include "engine/ui/editor_documents/scene_entity_selection.h"
@@ -602,6 +603,83 @@ auto SceneEditCoordinator::CreateEmptyEntity(std::optional<core::SceneEntityId> 
     return Result<void>::Ok();
 }
 
+auto SceneEditCoordinator::CopyAvailability() const -> editor_framework::CommandAvailability {
+    if (editContext_->sceneWorld == nullptr) {
+        return {.executable = false, .reason = "Scene action is unavailable"};
+    }
+    const bool available = !SelectedSceneIds().empty();
+    return {.executable = available, .reason = available ? "" : "Select an object"};
+}
+
+auto SceneEditCoordinator::SelectedSceneEditAvailability() const
+    -> editor_framework::CommandAvailability {
+    if (!CanEditScene()) {
+        return {.executable = false, .reason = "Scene action is unavailable"};
+    }
+    return CopyAvailability();
+}
+
+auto SceneEditCoordinator::PasteAvailability() const -> editor_framework::CommandAvailability {
+    if (!CanEditScene()) {
+        return {.executable = false, .reason = "Scene action is unavailable"};
+    }
+    const bool available = !clipboard_.empty();
+    return {.executable = available, .reason = available ? "" : "Clipboard is empty"};
+}
+
+auto SceneEditCoordinator::Copy() -> Result<void> {
+    DUCT_TRY_ASSIGN(auto clipboard, editor_documents::CaptureSceneClipboard(
+                                        *editContext_->sceneWorld, SelectedSceneIds()));
+    clipboard_ = std::move(clipboard);
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::Cut() -> Result<void> {
+    DUCT_TRY_ASSIGN(auto clipboard, editor_documents::CaptureSceneClipboard(
+                                        *editContext_->sceneWorld, SelectedSceneIds()));
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateDeleteEntitiesCommand(
+                                      *editContext_->sceneWorld, SelectedSceneIds()));
+    DUCT_TRY(ExecuteSceneCommand(std::move(command)));
+    clipboard_ = std::move(clipboard);
+    return ReconcileSelection();
+}
+
+auto SceneEditCoordinator::Instantiate(editor_documents::InstantiatedEntities entities)
+    -> Result<void> {
+    DUCT_TRY(ExecuteSceneCommand(std::move(entities.command)));
+    if (auto selected = RequestSelection(
+            {.source = SelectionSource::Create, .targets = std::move(entities.selection)});
+        selected.IsErr()) {
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, selected.GetError());
+    }
+    return Result<void>::Ok();
+}
+
+auto SceneEditCoordinator::Duplicate() -> Result<void> {
+    DUCT_TRY_ASSIGN(auto entities,
+                    editor_documents::CreateDuplicateEntitiesCommand(
+                        *editContext_->sceneWorld, SelectedSceneIds(), PrimarySceneEntity()));
+    return Instantiate(std::move(entities));
+}
+
+auto SceneEditCoordinator::Paste() -> Result<void> {
+    DUCT_TRY_ASSIGN(auto entities, editor_documents::CreatePasteEntitiesCommand(
+                                       *editContext_->sceneWorld, clipboard_, std::nullopt));
+    return Instantiate(std::move(entities));
+}
+
+auto SceneEditCoordinator::Paste(math::float3 at) -> Result<void> {
+    if (!PasteAvailability().executable) {
+        return Result<void>::Ok();
+    }
+    const auto median = editor_documents::MedianWorldOrigins(
+        std::span<const editor_documents::ClipboardSubtree>{clipboard_},
+        [](const auto& subtree) -> const math::float4x4& { return subtree.worldTransform; });
+    DUCT_TRY_ASSIGN(auto entities, editor_documents::CreatePasteEntitiesCommand(
+                                       *editContext_->sceneWorld, clipboard_, at - median));
+    return Instantiate(std::move(entities));
+}
+
 auto SceneEditCoordinator::CreateEmpty() -> Result<void> {
     return CanCreateEmpty() ? CreateEmptyEntity(std::nullopt) : Result<void>::Ok();
 }
@@ -655,10 +733,9 @@ auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {
     scene::Transform gizmo;
     gizmo.position = resolved->matrix.GetTranslation();
     if (toolSettings_.pivotPoint == PivotPoint::Median) {
-        gizmo.position = {};
-        for (const auto& target : targets)
-            gizmo.position += target.beforeWorld.GetTranslation();
-        gizmo.position = gizmo.position / static_cast<float>(targets.size());
+        gizmo.position = editor_documents::MedianWorldOrigins(
+            std::span<const editor_documents::TransformTarget>{targets},
+            [](const auto& target) -> const math::float4x4& { return target.beforeWorld; });
     }
     if (toolSettings_.space == CoordinateSpace::Local) {
         DUCT_TRY_ASSIGN(auto decomposed, resolved->matrix.TryDecompose());

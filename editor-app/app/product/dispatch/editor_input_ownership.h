@@ -14,6 +14,7 @@ namespace duct::editor {
 
 enum class ActionHandler { Command, Cancel, Panel, AssetBrowser };
 [[nodiscard]] auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler;
+[[nodiscard]] auto IsSceneSelectionAction(std::string_view action) noexcept -> bool;
 
 struct ViewportFocus {
     friend auto operator==(ViewportFocus, ViewportFocus) -> bool = default;

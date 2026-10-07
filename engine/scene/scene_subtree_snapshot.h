@@ -12,6 +12,11 @@
 namespace duct::scene {
 
 class World;
+struct SubtreeEntityMetadata {
+    duct::core::SceneEntityId id;
+    std::optional<std::string> name;
+    std::optional<std::string> tag;
+};
 namespace detail {
 class SceneSnapshotOperations;
 } // namespace detail
@@ -28,6 +33,8 @@ class SubtreeSnapshot final {
 
     [[nodiscard]] auto RootId() const noexcept -> duct::core::SceneEntityId { return rootId; }
     [[nodiscard]] auto EntityCount() const noexcept -> std::size_t { return entities.size(); }
+
+    [[nodiscard]] auto EntityMetadata() const -> std::vector<SubtreeEntityMetadata>;
 
   private:
     struct ComponentSnapshot {

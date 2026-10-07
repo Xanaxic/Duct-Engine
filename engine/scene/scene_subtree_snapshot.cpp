@@ -35,7 +35,9 @@ class SceneSnapshotOperations final {
         -> std::optional<std::string_view>;
     static auto CaptureSubtree(World& scene, duct::ecs::EntityHandle root)
         -> duct::Result<SubtreeSnapshot>;
-    static auto RestoreSubtree(World& scene, const SubtreeSnapshot& snapshot) -> duct::Result<void>;
+    static auto RestoreSubtree(World& scene, const SubtreeSnapshot& snapshot,
+                               const SubtreeIdentityMap& ids, const SubtreePlacement* placement)
+        -> duct::Result<void>;
     static auto DestroyEntity(World& scene, duct::ecs::EntityHandle entity) -> duct::Result<void>;
 
   private:
@@ -85,6 +87,8 @@ class SceneSnapshotOperations final {
         World& scene;
         UnknownComponentStore& unknownStore;
         TransformDirtyQueue& dirtyQueue;
+        const SubtreeIdentityMap& ids;
+        const SubtreePlacement* placement;
         IdIndex idsBefore{};
         TagIndex tagsBefore{};
         UnknownByEntity unknownBefore{};
@@ -165,9 +169,11 @@ class SceneSnapshotOperations final {
     static auto CaptureComponents(const World& scene, Entity entity, SceneId sceneId,
                                   SubtreeSnapshot::EntitySnapshot& snapshot) -> duct::Result<void>;
 
-    static auto PreflightRestore(const World& scene, const SubtreeSnapshot& snapshot)
+    static auto PreflightRestore(const World& scene, const SubtreeSnapshot& snapshot,
+                                 const SubtreeIdentityMap& ids, const SubtreePlacement* placement)
         -> duct::Result<void>;
-    static auto CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot)
+    static auto CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot,
+                                  const SubtreeIdentityMap& ids)
         -> duct::Result<std::unordered_set<SceneId, duct::core::SceneEntityIdHash>>;
     static auto ValidateExternalParents(
         const World& scene, const SubtreeSnapshot& snapshot,
@@ -1019,20 +1025,34 @@ auto SceneSnapshotOperations::CaptureSubtree(World& scene, Entity root)
     return duct::Result<SubtreeSnapshot>::Ok(std::move(snapshot));
 }
 
-auto SceneSnapshotOperations::CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot)
+auto SceneSnapshotOperations::CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot,
+                                                const SubtreeIdentityMap& ids)
     -> duct::Result<
         std::unordered_set<SceneSnapshotOperations::SceneId, duct::core::SceneEntityIdHash>> {
     std::unordered_set<SceneId, duct::core::SceneEntityIdHash> snapshotIds;
     snapshotIds.reserve(snapshot.entities.size());
+    std::unordered_set<SceneId, duct::core::SceneEntityIdHash> destinationIds;
+    if (ids.size() != snapshot.entities.size()) {
+        return duct::Result<decltype(snapshotIds)>::Err(
+            duct::ErrorCode::InvalidData, "Restore identity mapping must cover the snapshot",
+            duct::ErrorSubsystem::Application);
+    }
     for (const auto& entity : snapshot.entities) {
-        if (scene.idToEntity_.find(entity.id) != scene.idToEntity_.end()) {
+        const auto mapped = ids.find(entity.id);
+        if (mapped == ids.end() || mapped->second.id.IsNull() ||
+            !destinationIds.insert(mapped->second.id).second) {
+            return duct::Result<decltype(snapshotIds)>::Err(
+                duct::ErrorCode::InvalidData, "Restore identities must be complete and unique",
+                duct::ErrorSubsystem::Application);
+        }
+        if (scene.idToEntity_.contains(mapped->second.id)) {
             return duct::Result<std::unordered_set<SceneId, duct::core::SceneEntityIdHash>>::Err(
                 duct::ErrorCode::AlreadyExists,
                 "Restore would collide with an existing SceneEntityId",
                 duct::ErrorSubsystem::Application);
         }
         snapshotIds.insert(entity.id);
-        if (entity.tag.has_value() && !entity.tag->empty() &&
+        if (mapped->second.retainTag && entity.tag.has_value() && !entity.tag->empty() &&
             scene.tagIndex_.find(*entity.tag) != scene.tagIndex_.end()) {
             return duct::Result<std::unordered_set<SceneId, duct::core::SceneEntityIdHash>>::Err(
                 duct::ErrorCode::AlreadyExists, "Restore would collide with an existing Tag",
@@ -1071,10 +1091,20 @@ auto SceneSnapshotOperations::ValidateExternalParents(
     return duct::Result<void>::Ok();
 }
 
-auto SceneSnapshotOperations::PreflightRestore(const World& scene, const SubtreeSnapshot& snapshot)
+auto SceneSnapshotOperations::PreflightRestore(const World& scene, const SubtreeSnapshot& snapshot,
+                                               const SubtreeIdentityMap& ids,
+                                               const SubtreePlacement* placement)
     -> duct::Result<void> {
-    return CollectRestoreIds(scene, snapshot).AndThen([&](auto ids) {
-        return ValidateExternalParents(scene, snapshot, ids);
+    return CollectRestoreIds(scene, snapshot, ids).AndThen([&](auto snapshotIds) {
+        if (placement != nullptr) {
+            if (placement->parentId.has_value() && !scene.FindBySceneId(*placement->parentId)) {
+                return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
+                                               "Restore destination parent is not present",
+                                               duct::ErrorSubsystem::Application);
+            }
+            return duct::Result<void>::Ok();
+        }
+        return ValidateExternalParents(scene, snapshot, snapshotIds);
     });
 }
 
@@ -1114,7 +1144,8 @@ auto SceneSnapshotOperations::CreateRestoredEntities(const SubtreeSnapshot& snap
     context.created.reserve(snapshot.entities.size());
     context.createdById.reserve(snapshot.entities.size());
     for (const auto& entity : snapshot.entities) {
-        DUCT_TRY_ASSIGN(const auto createdEntity, context.scene.CreateEntityWithId(entity.id));
+        DUCT_TRY_ASSIGN(const auto createdEntity,
+                        context.scene.CreateEntityWithId(context.ids.at(entity.id).id));
         context.created.push_back(createdEntity);
         context.createdById.emplace(entity.id, createdEntity);
     }
@@ -1126,6 +1157,10 @@ auto SceneSnapshotOperations::RestoreComponents(const SubtreeSnapshot& snapshot,
     for (const auto& entity : snapshot.entities) {
         const auto target = context.createdById.at(entity.id);
         for (const auto& component : entity.components) {
+            if (!context.ids.at(entity.id).retainTag &&
+                component.type == duct::ecs::ComponentTypeIdOf<Tag>()) {
+                continue;
+            }
             auto restored = context.scene.snapshotCodecs_.Restore(*context.scene.world_, target,
                                                                   component.blob);
             if (restored.IsErr()) {
@@ -1143,7 +1178,7 @@ auto SceneSnapshotOperations::RestoreNamesAndTags(const SubtreeSnapshot& snapsho
         if (entity.name.has_value()) {
             DUCT_TRY(context.scene.SetName(target, *entity.name));
         }
-        if (entity.tag.has_value() && !entity.tag->empty()) {
+        if (context.ids.at(entity.id).retainTag && entity.tag.has_value() && !entity.tag->empty()) {
             DUCT_TRY(context.scene.SetTag(target, *entity.tag));
         }
     }
@@ -1155,7 +1190,7 @@ auto SceneSnapshotOperations::RestoreUnknownComponents(const SubtreeSnapshot& sn
     -> duct::Result<void> {
     for (const auto& entity : snapshot.entities) {
         if (entity.hasUnknownComponents) {
-            context.unknownStore.byEntity[entity.id] = entity.unknownComponents;
+            context.unknownStore.byEntity[context.ids.at(entity.id).id] = entity.unknownComponents;
         }
     }
     return duct::Result<void>::Ok();
@@ -1164,15 +1199,17 @@ auto SceneSnapshotOperations::RestoreUnknownComponents(const SubtreeSnapshot& sn
 auto SceneSnapshotOperations::RestoreHierarchyLinks(const SubtreeSnapshot& snapshot,
                                                     RestoreContext& context) -> duct::Result<void> {
     for (const auto& entity : snapshot.entities) {
-        if (!entity.parentId.has_value()) {
+        const bool placedRoot = context.placement != nullptr && entity.id == snapshot.rootId;
+        const auto parentId = placedRoot ? context.placement->parentId : entity.parentId;
+        if (!parentId.has_value()) {
             continue;
         }
         Entity parent = Entity::Null();
-        const auto internalParent = context.createdById.find(*entity.parentId);
-        if (internalParent != context.createdById.end()) {
+        const auto internalParent = context.createdById.find(*parentId);
+        if (!placedRoot && internalParent != context.createdById.end()) {
             parent = internalParent->second;
         } else {
-            const auto externalParent = context.scene.FindBySceneId(*entity.parentId);
+            const auto externalParent = context.scene.FindBySceneId(*parentId);
             if (!externalParent.has_value()) {
                 return duct::Result<void>::Err(duct::ErrorCode::EntityNotFound,
                                                "Restore external parent disappeared during commit",
@@ -1180,8 +1217,9 @@ auto SceneSnapshotOperations::RestoreHierarchyLinks(const SubtreeSnapshot& snaps
             }
             parent = *externalParent;
         }
-        auto linked = context.scene.SetParentAt(context.createdById.at(entity.id), parent,
-                                                *entity.siblingIndex);
+        const auto child = context.createdById.at(entity.id);
+        auto linked = placedRoot ? context.scene.SetParent(child, parent)
+                                 : context.scene.SetParentAt(child, parent, *entity.siblingIndex);
         if (linked.IsErr()) {
             return duct::Result<void>::Err(std::move(linked).TakeError());
         }
@@ -1196,6 +1234,15 @@ auto SceneSnapshotOperations::ApplyRestore(const SubtreeSnapshot& snapshot, Rest
     DUCT_TRY(RestoreNamesAndTags(snapshot, context));
     DUCT_TRY(RestoreUnknownComponents(snapshot, context));
     DUCT_TRY(RestoreHierarchyLinks(snapshot, context));
+    if (context.placement != nullptr) {
+        const auto root = context.createdById.at(snapshot.rootId);
+        if (context.placement->rootTransform.has_value()) {
+            DUCT_TRY(context.scene.SetTransform(root, *context.placement->rootTransform));
+        }
+        if (context.placement->rootName.has_value()) {
+            DUCT_TRY(context.scene.SetName(root, *context.placement->rootName));
+        }
+    }
     return ValidateWorldState(context.scene);
 }
 
@@ -1266,7 +1313,9 @@ auto SceneSnapshotOperations::Rollback(RestoreContext& context) -> duct::Result<
     return rollbackResult;
 }
 
-auto SceneSnapshotOperations::RestoreSubtree(World& scene, const SubtreeSnapshot& snapshot)
+auto SceneSnapshotOperations::RestoreSubtree(World& scene, const SubtreeSnapshot& snapshot,
+                                             const SubtreeIdentityMap& ids,
+                                             const SubtreePlacement* placement)
     -> duct::Result<void> {
     DUCT_TRY(ValidateSnapshot(scene, snapshot));
     DUCT_TRY(ValidateWorldState(scene));
@@ -1282,9 +1331,10 @@ auto SceneSnapshotOperations::RestoreSubtree(World& scene, const SubtreeSnapshot
                                        "SceneUnknownComponentStore singleton required",
                                        duct::ErrorSubsystem::Application);
     }
-    DUCT_TRY(PreflightRestore(scene, snapshot));
+    DUCT_TRY(PreflightRestore(scene, snapshot, ids, placement));
 
-    RestoreContext context{scene, storeResult.Unwrap().get(), queueResult.Unwrap().get()};
+    RestoreContext context{scene, storeResult.Unwrap().get(), queueResult.Unwrap().get(), ids,
+                           placement};
     DUCT_TRY(SaveRestoreState(scene, context));
     auto applyResult = ApplyRestore(snapshot, context);
     if (applyResult.IsOk()) {
@@ -1400,6 +1450,15 @@ auto SceneSnapshotOperations::DestroyEntity(World& scene, Entity entity) -> duct
 
 namespace duct::scene {
 
+auto SubtreeSnapshot::EntityMetadata() const -> std::vector<SubtreeEntityMetadata> {
+    std::vector<SubtreeEntityMetadata> ids;
+    ids.reserve(entities.size());
+    for (const auto& entity : entities) {
+        ids.push_back({entity.id, entity.name, entity.tag});
+    }
+    return ids;
+}
+
 auto World::InitializeSnapshotCodecs() -> duct::Result<void> {
     return detail::SceneSnapshotOperations::InitializeSnapshotCodecs(*this);
 }
@@ -1418,7 +1477,16 @@ auto World::CaptureSubtree(duct::ecs::EntityHandle root) -> duct::Result<Subtree
 }
 
 auto World::RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void> {
-    return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot);
+    SubtreeIdentityMap ids;
+    for (const auto& entity : snapshot.EntityMetadata()) {
+        ids.emplace(entity.id, SubtreeEntityIdentity{entity.id, true});
+    }
+    return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, nullptr);
+}
+
+auto World::RestoreSubtreeWithIds(const SubtreeSnapshot& snapshot, const SubtreeIdentityMap& ids,
+                                  const SubtreePlacement& placement) -> duct::Result<void> {
+    return detail::SceneSnapshotOperations::RestoreSubtree(*this, snapshot, ids, &placement);
 }
 
 auto World::DestroyEntity(duct::ecs::EntityHandle entity) -> duct::Result<void> {
