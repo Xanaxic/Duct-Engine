@@ -1,5 +1,7 @@
 #include "editor_workbench.h"
+
 #include "editor-app/app/product/editor_project_assets.h"
+#include "engine/ui/dgui/dgui_layout.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
@@ -160,6 +162,8 @@ struct Workbench::Impl {
             .target = SceneViewportEventTarget::None,
         };
         auto& viewport = domainSession.Viewport();
+        if (viewport.SplitterGesture())
+            return Result<ViewportInputFacts>::Ok(facts);
         for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
             if (viewportInputRouter.IsCaptured() && slot != viewport.State().activeSlot)
                 continue;
@@ -185,6 +189,36 @@ struct Workbench::Impl {
         return Result<ViewportInputFacts>::Ok(facts);
     }
 
+    [[nodiscard]] auto SplitterOwnsEvent(const platform::Event& event) const noexcept -> bool {
+        const auto& viewport = domainSession.Viewport();
+        if (viewport.SplitterGesture())
+            return true;
+        const platform::PointerEventPositionData* position = nullptr;
+        switch (event.type) {
+        case platform::EventType::MouseMove:
+            position = &event.data.mouseMove.position;
+            break;
+        case platform::EventType::MouseButtonDown:
+        case platform::EventType::MouseButtonUp:
+            position = &event.data.mouseButton.position;
+            break;
+        case platform::EventType::MouseWheel:
+            position = &event.data.mouseWheel.position;
+            break;
+        default:
+            return false;
+        }
+        if (!position->hasDesktop)
+            return false;
+        for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+            const auto& pane = viewport.Pane(slot);
+            if (pane && pane->window == event.windowId &&
+                pane->geometry.ContainsSplitter({position->desktop.x, position->desktop.y}))
+                return true;
+        }
+        return false;
+    }
+
     void ReleaseFrameLocals() noexcept {
         frameSnapshot.reset();
         frameServices.reset();
@@ -204,6 +238,7 @@ struct Workbench::Impl {
         for (auto& input : navigationInputs)
             input.ReleaseAllForFocusLoss();
         domainSession.Viewport().ClearPaneHover();
+        domainSession.Viewport().CancelSplitter();
         if (workspaceSession)
             workspaceSession->CancelWorkspaceGesture();
         SyncPointerMode(engine.window);
@@ -340,6 +375,8 @@ struct Workbench::Impl {
             if (!inputSession.ConsumeEvent(source.sequence))
                 continue;
             inputSession.ObserveWindowEvent(source.event);
+            if (domainSession.Viewport().SplitterGesture())
+                continue;
             if (source.productConsumed || source.event.type != platform::EventType::KeyDown ||
                 source.event.data.key.repeat || !inputSession.AcceptsInput(source.event.windowId))
                 continue;
@@ -967,9 +1004,11 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
     if (type == ET::WindowFocus) {
         impl_->viewportInputRouter.ObserveLifecycleEvent(source.event);
         if (!source.event.data.windowFocus.gained &&
-            source.event.windowId == engine.primaryWindowId)
+            source.event.windowId == engine.primaryWindowId) {
+            impl_->domainSession.Viewport().CancelSplitter();
             for (auto& input : impl_->navigationInputs)
                 input.ReleaseAllForFocusLoss();
+        }
         impl_->SyncPointerMode(engine.window);
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
     }
@@ -981,11 +1020,24 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Deferred);
     ScopedSceneWorldBorrow sceneWorldBorrow{impl_->domainSession.EditContext(), engine.sceneWorld};
     const auto& event = source.event;
+    if (impl_->SplitterOwnsEvent(event)) {
+        impl_->viewportInputRouter.EndCapture();
+        for (auto& input : impl_->navigationInputs)
+            input.ReleaseAllForFocusLoss();
+        impl_->SyncPointerMode(engine.window);
+        if (event.type == ET::KeyDown &&
+            event.data.key.key == static_cast<int>(platform::KeyCode::Escape)) {
+            impl_->domainSession.Viewport().CancelSplitter();
+            return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Handled);
+        }
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
+    }
     const bool blocked = source.popupOpen || !source.primaryWindowFocused ||
                          impl_->HasPendingInteraction() ||
                          (impl_->productSurface && impl_->productSurface->HasModal());
     if (blocked) {
         impl_->viewportInputRouter.EndCapture();
+        impl_->domainSession.Viewport().CancelSplitter();
     }
     ViewportInputFacts facts;
     if (!blocked) {
@@ -1074,6 +1126,7 @@ void Workbench::Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy pol
         return;
     }
     impl_->viewportInputRouter.Reset();
+    impl_->domainSession.Viewport().CancelSplitter();
     impl_->SyncPointerMode(engine.window);
     switch (policy) {
     case WorkbenchShutdownPolicy::PersistUserState:

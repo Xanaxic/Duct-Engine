@@ -6,6 +6,7 @@
 #include "editor-app/app/product/composition/editor_product_layout.h"
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_surface.h"
@@ -37,6 +38,7 @@
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -412,13 +414,18 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     std::vector<imgui_backend::InputEvent> processedInput;
 };
 
-TEST_F(EditorProductPathTest, WorkspaceSchemaV4FallsBackToDefaultViewportBeforeFirstFrame) {
+class EditorWorkspaceSchemaFallback : public EditorProductPathTest,
+                                      public ::testing::WithParamInterface<int> {};
+
+TEST_P(EditorWorkspaceSchemaFallback, FallsBackBeforeFirstFrameWithoutRewritingTheFile) {
     const auto resolved = ResolveUserProjectWorkspacePath(project.id);
     ASSERT_TRUE(resolved.IsOk());
     const auto path = resolved.Unwrap();
     ASSERT_FALSE(std::filesystem::exists(path));
     std::filesystem::create_directories(path.parent_path());
-    const std::string original = "{\"schema\":\"duct.editor.workspace.layout\",\"version\":4}";
+    const std::string original =
+        "{\"schema\":\"duct.editor.workspace.layout\",\"version\":" + std::to_string(GetParam()) +
+        "}";
     {
         std::ofstream file(path);
         file << original;
@@ -444,6 +451,206 @@ TEST_F(EditorProductPathTest, WorkspaceSchemaV4FallsBackToDefaultViewportBeforeF
     preserved.close();
     std::filesystem::remove(path);
     std::filesystem::remove(path.parent_path());
+}
+
+INSTANTIATE_TEST_SUITE_P(UnsupportedVersions, EditorWorkspaceSchemaFallback,
+                         ::testing::Values(4, 5));
+
+TEST(EditorViewportSplitter, PreviewIsTransientAndEachLayoutRemembersItsCommit) {
+    ViewportController controller;
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    controller.AcknowledgePersistenceWrite();
+    const auto dispatch = [&](scene_viewport::SplitterPhase phase,
+                              scene_viewport::SplitRatios ratios) {
+        const std::array intents{scene_viewport::Intent{scene_viewport::ResizeSplitterIntent{
+            .phase = phase,
+            .gesture = {.layoutMode = scene_viewport::LayoutMode::Four,
+                        .axes = scene_viewport::SplitterAxes::Both,
+                        .ratios = ratios}}}};
+        return DispatchSceneViewportIntents(controller, intents,
+                                            {.capabilities = {.layoutControl = true}});
+    };
+    ASSERT_TRUE(dispatch(scene_viewport::SplitterPhase::Begin, {}).IsOk());
+    for (const float ratio : {0.3F, 0.4F, 0.6F}) {
+        ASSERT_TRUE(dispatch(scene_viewport::SplitterPhase::Preview, {ratio, 0.7F}).IsOk());
+        EXPECT_FLOAT_EQ(controller.SplitRatios().x, ratio);
+        EXPECT_FLOAT_EQ(controller.State().fourRatios.x, 0.5F);
+        EXPECT_FALSE(controller.PersistenceDirty());
+    }
+    ASSERT_TRUE(dispatch(scene_viewport::SplitterPhase::Commit, {0.6F, 0.7F}).IsOk());
+    EXPECT_TRUE(controller.PersistenceDirty());
+    EXPECT_FALSE(controller.SplitterGesture());
+    controller.AcknowledgePersistenceWrite();
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    EXPECT_FLOAT_EQ(controller.SplitRatios().x, 0.5F);
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    EXPECT_FLOAT_EQ(controller.SplitRatios().x, 0.6F);
+    EXPECT_FLOAT_EQ(controller.SplitRatios().y, 0.7F);
+    EXPECT_FALSE(controller.PersistenceDirty());
+}
+
+TEST(EditorViewportSplitter, NativeAssetDragCannotDeliverInsideTheSplitterHitStrip) {
+    dgui::test::ImGuiContextGuard native{1200, 800};
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const AssetDragPayload payload{core::GenerateProjectIdV4(), 1, core::GenerateAssetIdV4()};
+    const std::array cells{scene_viewport::CellModel{"left", "Perspective"},
+                           scene_viewport::CellModel{"right", "Top"},
+                           scene_viewport::CellModel{"unused.front", "Front"},
+                           scene_viewport::CellModel{"unused.right", "Right"}};
+    constexpr std::array<std::string_view, 3> kStats{"60 FPS", "12 tris", "1 draw"};
+    std::optional<scene_viewport::PaneResult> result;
+    const auto draw = [&] {
+        dgui::test::ImGuiWindowScope window{"splitter asset drag", 1200, 800};
+        auto created = dgui::test::BeginFrame(runtime, fixture.ui);
+        ASSERT_TRUE(created.IsOk());
+        auto frame = std::move(created).Unwrap();
+        auto canvasResult = dgui::Canvas::Create(frame);
+        ASSERT_TRUE(canvasResult.IsOk());
+        auto canvas = std::move(canvasResult).Unwrap();
+        ASSERT_TRUE(
+            canvas.HitTarget({.id = {"asset source"}, .rect = {{20, 200}, {90, 300}}}).IsOk());
+        ASSERT_TRUE(canvas
+                        .PublishDragDropSource(kAssetDragPayloadType,
+                                               std::as_bytes(std::span{&payload, 1}), "Box")
+                        .IsOk());
+        const auto input = dgui::QueryInputState(frame.Context());
+        ASSERT_TRUE(input.IsOk());
+        const auto font = frame.Context().ResolveFont(ui_theme::FontRole::Body);
+        ASSERT_TRUE(font.IsOk());
+        const auto texture =
+            ui_runtime::UiTextureHandle::Unpack(tests::ui_draw::kDefaultTextureHandleBase);
+        auto drawn = scene_viewport::DrawPane(
+            canvas, {.contentRect = {{100, 100}, {1100, 700}},
+                     .mode = scene_viewport::PaneMode::Product,
+                     .model = {.cells = cells,
+                               .activeCellId = "left",
+                               .stats = kStats,
+                               .toolLabel = "select",
+                               .coordinateSummary = "CAMERA",
+                               .layoutMode = scene_viewport::LayoutMode::TwoColumns},
+                     .fonts = {.body = font.Unwrap()},
+                     .textures = {{{scene_viewport::TextureState::Valid, texture},
+                                   {scene_viewport::TextureState::Valid, texture}}},
+                     .uiScale = test::MakeLayoutScale(),
+                     .input = input.Unwrap(),
+                     .context = &frame.Context()});
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        result = std::move(drawn).Unwrap();
+        ASSERT_TRUE(frame.End().IsOk());
+    };
+    draw();
+    dgui::test::QueueMousePosition(50, 250);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    dgui::test::QueueMousePosition(70, 250);
+    draw();
+    ASSERT_NE(ImGui::GetDragDropPayload(), nullptr);
+    // The 4 px hit strip overlaps a cell by 1 px; test that part, not the empty gap.
+    dgui::test::QueueMousePosition(598.5F, 450);
+    draw();
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(result->chromePointerClaimed);
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(result->intents.empty());
+}
+
+TEST(EditorViewportSplitter, ReturningToThePressPositionPreservesTheSavedRatioExactly) {
+    dgui::test::ImGuiContextGuard native{1200, 800};
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    ViewportController controller;
+    auto state = controller.State();
+    state.layoutMode = scene_viewport::LayoutMode::TwoColumns;
+    state.twoColumnsX = 0.37F;
+    ASSERT_TRUE(controller.RestoreState(state).IsOk());
+    const std::array cells{scene_viewport::CellModel{"left", "Perspective"},
+                           scene_viewport::CellModel{"right", "Top"},
+                           scene_viewport::CellModel{"unused.front", "Front"},
+                           scene_viewport::CellModel{"unused.right", "Right"}};
+    constexpr std::array<std::string_view, 3> kStats{"60 FPS", "12 tris", "1 draw"};
+    std::optional<scene_viewport::PaneResult> result;
+    const auto draw = [&] {
+        dgui::test::ImGuiWindowScope window{"splitter ratio", 1200, 800};
+        auto frame = dgui::test::BeginFrame(runtime, fixture.ui).Unwrap();
+        auto canvas = dgui::Canvas::Create(frame).Unwrap();
+        auto drawn = scene_viewport::DrawPane(
+            canvas,
+            {.contentRect = {{100, 100}, {873, 700}},
+             .splitRatios = controller.SplitRatios(),
+             .splitterGesture = controller.SplitterGesture(),
+             .model = {.cells = cells,
+                       .activeCellId = "left",
+                       .stats = kStats,
+                       .toolLabel = "select",
+                       .coordinateSummary = "CAMERA",
+                       .layoutMode = state.layoutMode},
+             .fonts = {.body = frame.Context().ResolveFont(ui_theme::FontRole::Body).Unwrap()},
+             .uiScale = test::MakeLayoutScale(),
+             .input = dgui::QueryInputState(frame.Context()).Unwrap(),
+             .context = &frame.Context()});
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        result = std::move(drawn).Unwrap();
+        ASSERT_TRUE(frame.End().IsOk());
+        ASSERT_TRUE(DispatchSceneViewportIntents(controller, result->intents,
+                                                 {.capabilities = {.layoutControl = true}})
+                        .IsOk());
+    };
+    draw();
+    ASSERT_TRUE(result);
+    const auto hit = result->geometry.splitterRects[0];
+    const float pressX = (hit.min.x + hit.max.x) * 0.5F;
+    dgui::test::QueueMousePosition(pressX, 450);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    ASSERT_TRUE(controller.SplitterGesture());
+    draw();
+    EXPECT_EQ(controller.SplitRatios().x, state.twoColumnsX);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    dgui::test::QueueMousePosition(pressX + 80, 450);
+    draw();
+    EXPECT_GT(controller.SplitRatios().x, state.twoColumnsX);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    dgui::test::QueueMousePosition(pressX, 450);
+    draw();
+    EXPECT_EQ(controller.SplitRatios().x, state.twoColumnsX);
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    ASSERT_FALSE(controller.SplitterGesture());
+    EXPECT_EQ(controller.State().twoColumnsX, state.twoColumnsX);
+    EXPECT_FALSE(controller.PersistenceDirty());
+}
+
+TEST(EditorViewportSplitter, CancellationAndInvalidIntentPreserveTheCommittedState) {
+    ViewportController controller;
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Three).IsOk());
+    controller.AcknowledgePersistenceWrite();
+    scene_viewport::ResizeSplitterIntent intent{
+        .phase = scene_viewport::SplitterPhase::Begin,
+        .gesture = {.layoutMode = scene_viewport::LayoutMode::Three,
+                    .axes = scene_viewport::SplitterAxes::X,
+                    .ratios = {0.3F, 0.5F}}};
+    const auto dispatch = [&]() {
+        const std::array intents{scene_viewport::Intent{intent}};
+        return DispatchSceneViewportIntents(controller, intents,
+                                            {.capabilities = {.layoutControl = true}});
+    };
+    ASSERT_TRUE(dispatch().IsOk());
+    intent.phase = scene_viewport::SplitterPhase::Preview;
+    intent.gesture.ratios.x = 1;
+    EXPECT_TRUE(dispatch().IsErr());
+    EXPECT_FLOAT_EQ(controller.SplitRatios().x, 0.3F);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    controller.CancelSplitter();
+    EXPECT_FLOAT_EQ(controller.SplitRatios().x, 0.5F);
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    EXPECT_FALSE(controller.SplitterGesture());
 }
 
 class SceneClipboardFocusTest : public EditorWorkbenchProductPathTest,
@@ -819,6 +1026,123 @@ INSTANTIATE_TEST_SUITE_P(ViewTargets, EditorViewportWheelBatch,
                                            WheelBatchCase{false, false, 2, 0},
                                            WheelBatchCase{true, true, 2, 0}));
 
+TEST_F(EditorWorkbenchProductPathTest, SplitterWheelAndRightPressCannotNavigateOrOpenContext) {
+    viewportTextureAvailable = true;
+    RunFrame(true);
+    const auto clickTarget = [&](std::string_view id) {
+        RunFrame(true, id);
+        ASSERT_TRUE(observedTarget);
+        Click({(observedTarget->min.x + observedTarget->max.x) * 0.5F,
+               (observedTarget->min.y + observedTarget->max.y) * 0.5F});
+        SettleInput();
+    };
+    clickTarget("editor.scene_viewport.layout");
+    clickTarget("editor.scene_viewport.layout.popup.option.TwoColumns");
+    const auto viewport = ContentRect("editor.viewport");
+    const dgui::Vec2 divider{(viewport.min.x + viewport.max.x) * 0.5F,
+                             viewport.min.y + viewport.Height() * 0.6F};
+    const auto before = workbench.PrepareScenePreviewViews(640, 480).Unwrap();
+    platform::Event event;
+    event.type = platform::EventType::MouseWheel;
+    event.data.mouseWheel.dy = 2;
+    event.data.mouseWheel.position = {.local = {divider.x, divider.y},
+                                      .desktop = {divider.x, divider.y},
+                                      .hasLocal = true,
+                                      .hasDesktop = true};
+    Queue(event);
+    RunFrame(true);
+    event.type = platform::EventType::MouseButtonDown;
+    event.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Right);
+    event.data.mouseButton.position = {.local = {divider.x, divider.y},
+                                       .desktop = {divider.x, divider.y},
+                                       .hasLocal = true,
+                                       .hasDesktop = true};
+    Queue(event);
+    RunFrame(true);
+    Key(platform::KeyCode::W, true);
+    RunFrame(true);
+    Key(platform::KeyCode::W, false);
+    event.type = platform::EventType::MouseButtonUp;
+    Queue(event);
+    SettleInput();
+    const auto after = workbench.PrepareScenePreviewViews(640, 480).Unwrap();
+    ASSERT_EQ(after.size(), before.size());
+    for (std::size_t slot = 0; slot < after.size(); ++slot)
+        EXPECT_EQ(
+            std::get<render_runtime::ViewExternalCamera>(after[slot].camera).view.cameraPosition,
+            std::get<render_runtime::ViewExternalCamera>(before[slot].camera).view.cameraPosition);
+    EXPECT_TRUE(GImGui->OpenPopupStack.empty());
+}
+
+TEST_F(EditorWorkbenchProductPathTest, SplitterReleaseAndCancellationRestoreSceneInput) {
+    viewportTextureAvailable = true;
+    RunFrame(true);
+    const auto clickTarget = [&](std::string_view id) {
+        RunFrame(true, id);
+        ASSERT_TRUE(observedTarget);
+        Click({(observedTarget->min.x + observedTarget->max.x) * 0.5F,
+               (observedTarget->min.y + observedTarget->max.y) * 0.5F});
+        SettleInput();
+    };
+    clickTarget("editor.scene_viewport.layout");
+    clickTarget("editor.scene_viewport.layout.popup.option.TwoColumns");
+    const auto viewport = ContentRect("editor.viewport");
+    const dgui::Vec2 divider{(viewport.min.x + viewport.max.x) * 0.5F,
+                             viewport.min.y + viewport.Height() * 0.6F};
+    platform::Event move;
+    move.type = platform::EventType::MouseMove;
+    move.data.mouseMove.position = {.local = {divider.x, divider.y},
+                                    .desktop = {divider.x, divider.y},
+                                    .hasLocal = true,
+                                    .hasDesktop = true};
+    const auto press = [&](bool down) {
+        platform::Event event;
+        event.type =
+            down ? platform::EventType::MouseButtonDown : platform::EventType::MouseButtonUp;
+        event.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Left);
+        event.data.mouseButton.position = move.data.mouseMove.position;
+        Queue(event);
+        RunFrame(true);
+    };
+    Queue(move);
+    RunFrame(true);
+    press(true);
+    press(false);
+
+    // Start navigation immediately, before another Draw can replace the release-frame geometry.
+    const auto before = CameraPosition();
+    Navigate(true);
+    Key(platform::KeyCode::W, true);
+    RunFrame(true);
+    RunFrame(true);
+    EXPECT_NE(CameraPosition(), before);
+    Navigate(false);
+    Key(platform::KeyCode::W, false);
+    SettleInput();
+
+    // Start a fresh press after the native double-click interval.
+    SettleInput();
+    Queue(move);
+    RunFrame(true);
+    press(true);
+    ASSERT_EQ(GImGui->MouseCursor, ImGuiMouseCursor_ResizeEW);
+    Key(platform::KeyCode::Escape, true);
+    RunFrame(true);
+    Key(platform::KeyCode::Escape, false);
+    RunFrame(true);
+    move.data.mouseMove.position = {.local = {viewport.min.x + 40, viewport.min.y + 100},
+                                    .desktop = {viewport.min.x + 40, viewport.min.y + 100},
+                                    .hasLocal = true,
+                                    .hasDesktop = true};
+    Queue(move);
+    RunFrame(true);
+    ASSERT_EQ(GImGui->IO.MousePos.x, move.data.mouseMove.position.local.x);
+    ASSERT_EQ(GImGui->IO.MousePos.y, move.data.mouseMove.position.local.y);
+    EXPECT_EQ(GImGui->MouseCursor, ImGuiMouseCursor_Arrow);
+    press(false);
+    SettleInput();
+}
+
 TEST_F(EditorWorkbenchProductPathTest,
        ChangedViewportIsSavedAndReloadRespectsSchemaWithoutRewrite) {
     RunFrame(true);
@@ -869,7 +1193,7 @@ TEST_F(EditorWorkbenchProductPathTest,
     reopened.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
     EXPECT_EQ(std::filesystem::last_write_time(path), sentinel);
 
-    // An unfinished v5 file without explicit focus must take the product's default-load path.
+    // A current-schema file without explicit focus must take the product's default-load path.
     auto missingFocus = workspace::Encode(saved.Unwrap(), frozen).Unwrap();
     const auto focusField = missingFocus.find("\"focusDistance\"");
     ASSERT_NE(focusField, std::string::npos);
@@ -1636,6 +1960,82 @@ TEST_F(EditorCommandMenusTest, HierarchyContextCreatesChildOfClickedRowAndUndoes
     ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
     EXPECT_EQ(sceneWorld.EntityCount(), 1U);
     EXPECT_TRUE(sceneWorld.FindBySceneId(parentId).has_value());
+}
+
+TEST_F(EditorCommandMenusTest, CrossDragUpdatesGeometryWithoutPickingAndCommitsOnlyOnRelease) {
+    viewportTextureAvailable = true;
+    const auto box = SpawnContextBox({}, "Splitter selection");
+    ASSERT_TRUE(domain.Viewport().SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    ASSERT_TRUE(domain.Viewport().Activate(1).IsOk());
+    domain.Viewport().AcknowledgePersistenceWrite();
+    RunProductFrame();
+    const auto first = domain.Viewport().Pane(0)->geometry.imageRect;
+    const auto second = domain.Viewport().Pane(1)->geometry.imageRect;
+    const auto third = domain.Viewport().Pane(2)->geometry.imageRect;
+    const dgui::Vec2 center{(first.max.x + second.min.x) * 0.5F,
+                            (first.max.y + third.min.y) * 0.5F};
+    const auto camera = domain.Viewport().Camera(1);
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(center.x, center.y);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    ASSERT_TRUE(domain.Viewport().SplitterGesture());
+    EXPECT_EQ(domain.Viewport().SplitterGesture()->axes, scene_viewport::SplitterAxes::Both);
+    for (const float move : {15.0F, 30.0F, 45.0F}) {
+        io.AddMousePosEvent(center.x + move, center.y + move);
+        RunProductFrame();
+        EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+        EXPECT_EQ(domain.Viewport().State().activeSlot, 1U);
+        EXPECT_EQ(domain.EditContext().selection.primary, box);
+        EXPECT_EQ(domain.Viewport().Camera(1).position, camera.position);
+        EXPECT_GT(domain.Viewport().Pane(0)->geometry.imageRect.Width(), first.Width());
+        EXPECT_GT(domain.Viewport().Pane(0)->geometry.imageRect.Height(), first.Height());
+    }
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().SplitterGesture());
+    EXPECT_TRUE(domain.Viewport().PersistenceDirty());
+    EXPECT_GT(domain.Viewport().State().fourRatios.x, 0.5F);
+    EXPECT_GT(domain.Viewport().State().fourRatios.y, 0.5F);
+    domain.Viewport().AcknowledgePersistenceWrite();
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+}
+
+TEST_F(EditorCommandMenusTest, SplitterDoubleClickResetsOnlyTheHitAxis) {
+    viewportTextureAvailable = true;
+    ASSERT_TRUE(domain.Viewport().SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    const std::array intents{scene_viewport::Intent{scene_viewport::ResizeSplitterIntent{
+        .phase = scene_viewport::SplitterPhase::Commit,
+        .gesture = {.layoutMode = scene_viewport::LayoutMode::Four,
+                    .axes = scene_viewport::SplitterAxes::Both,
+                    .ratios = {0.3F, 0.7F}}}}};
+    ASSERT_TRUE(DispatchSceneViewportIntents(domain.Viewport(), intents,
+                                             {.capabilities = {.layoutControl = true}})
+                    .IsOk());
+    domain.Viewport().AcknowledgePersistenceWrite();
+    RunProductFrame();
+    const auto first = domain.Viewport().Pane(0)->geometry.imageRect;
+    const auto second = domain.Viewport().Pane(1)->geometry.imageRect;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent((first.max.x + second.min.x) * 0.5F, first.min.y + 80);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    EXPECT_FLOAT_EQ(domain.Viewport().State().fourRatios.x, 0.5F);
+    EXPECT_FLOAT_EQ(domain.Viewport().State().fourRatios.y, 0.7F);
+    EXPECT_TRUE(domain.Viewport().PersistenceDirty());
+    domain.Viewport().AcknowledgePersistenceWrite();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+    EXPECT_FALSE(domain.Viewport().SplitterGesture());
 }
 
 TEST_F(EditorCommandMenusTest, ViewportPasteUsesFrozenPointAndMovesRootsAroundTheirMedian) {

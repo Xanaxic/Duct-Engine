@@ -63,6 +63,14 @@ class ViewportController {
     }
     void AcknowledgePersistenceWrite() noexcept { persistedState_ = state_; }
     [[nodiscard]] auto SetLayout(scene_viewport::LayoutMode mode) -> Result<void>;
+    [[nodiscard]] auto SplitRatios() const noexcept -> scene_viewport::SplitRatios;
+    [[nodiscard]] auto SplitterGesture() const noexcept
+        -> const std::optional<scene_viewport::SplitterGesture>& {
+        return splitterGesture_;
+    }
+    [[nodiscard]] auto ResizeSplitter(const scene_viewport::ResizeSplitterIntent& intent)
+        -> Result<void>;
+    void CancelSplitter() noexcept { splitterGesture_.reset(); }
     [[nodiscard]] auto SetProjection(std::size_t slot, ViewportProjection projection)
         -> Result<void>;
     [[nodiscard]] auto Activate(std::size_t slot) -> Result<void>;
@@ -112,6 +120,7 @@ class ViewportController {
     };
     ViewportWorkspaceState state_{};
     ViewportWorkspaceState persistedState_{};
+    std::optional<scene_viewport::SplitterGesture> splitterGesture_{};
     std::array<ViewState, kViewportSlotCount> views_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};
 };

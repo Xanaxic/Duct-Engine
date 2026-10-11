@@ -28,7 +28,7 @@ namespace duct::editor::workspace {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 5U;
+constexpr std::uint32_t kSchemaVersion = 6U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -873,13 +873,21 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
          JsonString(std::string(kViewportLayouts[static_cast<std::size_t>(state.layoutMode)]))},
         {"activeSlot", JsonNumber(static_cast<double>(state.activeSlot))},
         {"cameras", JsonArrayValue(std::move(cameras))},
+        {"splitRatios", JsonObjectValue({
+                            {"TwoColumns", JsonObjectValue({{"x", JsonNumber(state.twoColumnsX)}})},
+                            {"TwoRows", JsonObjectValue({{"y", JsonNumber(state.twoRowsY)}})},
+                            {"Three", JsonObjectValue({{"x", JsonNumber(state.threeRatios.x)},
+                                                       {"y", JsonNumber(state.threeRatios.y)}})},
+                            {"Four", JsonObjectValue({{"x", JsonNumber(state.fourRatios.x)},
+                                                      {"y", JsonNumber(state.fourRatios.y)}})},
+                        })},
     });
 }
 
 [[nodiscard]] auto DecodeViewport(const JsonValue& value) -> Result<ViewportWorkspaceState> {
     DUCT_TRY_ASSIGN(auto objectRef, Object(value, "viewport"));
     const auto& object = objectRef.get();
-    DUCT_TRY(RequireFields(object, {"layout", "activeSlot", "cameras"}));
+    DUCT_TRY(RequireFields(object, {"layout", "activeSlot", "cameras", "splitRatios"}));
     DUCT_TRY_ASSIGN(auto layoutField, Field(object, "layout"));
     DUCT_TRY_ASSIGN(auto layout, String(layoutField.get(), "viewport.layout"));
     const auto layoutIt = std::find(kViewportLayouts.begin(), kViewportLayouts.end(), layout);
@@ -888,6 +896,31 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
     ViewportWorkspaceState state;
     state.layoutMode =
         static_cast<scene_viewport::LayoutMode>(std::distance(kViewportLayouts.begin(), layoutIt));
+    DUCT_TRY_ASSIGN(auto ratiosField, Field(object, "splitRatios"));
+    DUCT_TRY_ASSIGN(auto ratiosObject, Object(ratiosField.get(), "viewport.splitRatios"));
+    DUCT_TRY(RequireFields(ratiosObject.get(), {"TwoColumns", "TwoRows", "Three", "Four"}));
+    const auto readRatio = [&](std::string_view layoutName,
+                               std::string_view axis) -> Result<float> {
+        DUCT_TRY_ASSIGN(auto group, Field(ratiosObject.get(), layoutName));
+        DUCT_TRY_ASSIGN(auto groupObject, Object(group.get(), layoutName));
+        DUCT_TRY(RequireFields(
+            groupObject.get(),
+            layoutName == "TwoColumns" ? std::initializer_list<std::string_view>{"x"}
+            : layoutName == "TwoRows"  ? std::initializer_list<std::string_view>{"y"}
+                                       : std::initializer_list<std::string_view>{"x", "y"}));
+        DUCT_TRY_ASSIGN(auto field, Field(groupObject.get(), axis));
+        DUCT_TRY_ASSIGN(auto ratio, FloatValue(field.get(), axis));
+        if (!std::isfinite(ratio) || ratio <= 0 || ratio >= 1)
+            return CodecError<float>(
+                "Viewport split ratio must be finite and between zero and one");
+        return Result<float>::Ok(ratio);
+    };
+    DUCT_TRY_ASSIGN(state.twoColumnsX, readRatio("TwoColumns", "x"));
+    DUCT_TRY_ASSIGN(state.twoRowsY, readRatio("TwoRows", "y"));
+    DUCT_TRY_ASSIGN(state.threeRatios.x, readRatio("Three", "x"));
+    DUCT_TRY_ASSIGN(state.threeRatios.y, readRatio("Three", "y"));
+    DUCT_TRY_ASSIGN(state.fourRatios.x, readRatio("Four", "x"));
+    DUCT_TRY_ASSIGN(state.fourRatios.y, readRatio("Four", "y"));
     DUCT_TRY_ASSIGN(auto activeField, Field(object, "activeSlot"));
     DUCT_TRY_ASSIGN(state.activeSlot,
                     IntegerValue<std::size_t>(activeField.get(), "viewport.activeSlot"));

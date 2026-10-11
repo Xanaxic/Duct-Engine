@@ -8,6 +8,7 @@
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace duct::editor::scene_viewport {
@@ -31,7 +32,11 @@ struct TextureSlot {
 };
 
 struct PaneMetrics {
-    float cellGap = 2.0F;
+    static constexpr float kCellGap = 2.0F;
+    static constexpr float kMinimumCellSize = 120.0F;
+    static constexpr float kSplitterHitWidth = 4.0F;
+    float cellGap = kCellGap;
+    float minimumCellSize = kMinimumCellSize;
 };
 
 struct OverlayFrame {
@@ -64,6 +69,8 @@ struct PaneDesc {
     dgui::Rect contentRect{};
     PaneMode mode = PaneMode::VisualHarness;
     PaneMetrics metrics{};
+    SplitRatios splitRatios{};
+    std::optional<SplitterGesture> splitterGesture{};
     Model model{};
     Fonts fonts{};
     Style style{};
@@ -81,6 +88,7 @@ struct PaneDesc {
 
 struct PaneGeometry {
     ChromeRects chromeRects{};
+    std::array<dgui::Rect, 3> splitterRects{}; // X, Y, then Four's central intersection.
     dgui::Rect paneRect{};
     dgui::Rect imageRect{};
     float dpiScale = 1.0F;
@@ -89,6 +97,8 @@ struct PaneGeometry {
     bool paneHovered = false;
     bool imageFocused = false;
     bool imageHovered = false;
+
+    [[nodiscard]] auto ContainsSplitter(dgui::Vec2 pointer) const noexcept -> bool;
 };
 
 struct PaneResult {

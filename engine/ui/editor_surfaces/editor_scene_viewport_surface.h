@@ -80,6 +80,29 @@ struct SetLayoutIntent {
     LayoutMode mode = LayoutMode::Single;
 };
 
+struct SplitRatios {
+    float x = 0.5F;
+    float y = 0.5F;
+    auto operator==(const SplitRatios&) const -> bool = default;
+};
+
+enum class SplitterAxes : std::uint8_t { None, X, Y, Both };
+enum class SplitterPhase : std::uint8_t { Begin, Preview, Commit, Cancel };
+
+struct SplitterGesture {
+    LayoutMode layoutMode = LayoutMode::Single;
+    SplitterAxes axes = SplitterAxes::None;
+    SplitRatios ratios{};
+    // Controller captures the ratio anchor at Begin; previews only change ratios.
+    SplitRatios anchorRatios{};
+    dgui::Vec2 anchorPointer{};
+};
+
+struct ResizeSplitterIntent {
+    SplitterPhase phase = SplitterPhase::Preview;
+    SplitterGesture gesture{};
+};
+
 enum class Projection : std::uint8_t {
     Perspective,
     Top,
@@ -101,7 +124,8 @@ struct DropAssetIntoSceneIntent {
     std::size_t slot = 0;
 };
 
-using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, DropAssetIntoSceneIntent>;
+using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, DropAssetIntoSceneIntent,
+                            ResizeSplitterIntent>;
 
 struct Desc {
     Layout layout{};

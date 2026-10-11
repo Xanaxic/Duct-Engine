@@ -53,6 +53,7 @@ Manager IO、document dirty state 或 native context。
 | `WorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow；tab chrome 走 `Tab`；context menu 走 `CommandMenu` |
 | `Scrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
+| `DrawSplitterFeedback` | Workspace / Viewport 共用的纯 hover / drag 中心线；1px BorderStrong、2px Accent，乘 UI Scale；调用方拥有 hit、capture、cursor 与产品 intent |
 | `Gizmo` / `ViewGizmo` | Duct-owned transform/result adapter；绘制必须传入 Viewport pane 的 `Canvas`；native gizmo 实现由 DGUI private seam 承担 |
 
 旧 `editor_ui`、旧 gallery、旧 direct native control path 已移除，

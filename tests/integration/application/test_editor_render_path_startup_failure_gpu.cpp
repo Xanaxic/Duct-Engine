@@ -15,6 +15,7 @@
 #include "engine/ecs/world.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/asset_registry.h"
@@ -38,6 +39,7 @@
 #include <array>
 #include <cfloat>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -72,6 +74,7 @@ struct EditorRenderPathStartupFailureObservation final {
     duct::platform::WindowId windowId{};
     duct::scene::World* sceneWorld = nullptr;
     duct::ecs::World* world = nullptr;
+    duct::gpu_runtime::Runtime* gpuRuntime = nullptr;
 };
 
 struct EditorRenderPathStartupFailureScenario final {
@@ -98,6 +101,7 @@ struct EditorRenderPathStartupFailureScenario final {
         observation.windowId = context.engine.window->Id();
         observation.sceneWorld = context.engine.sceneWorld;
         observation.world = context.engine.world;
+        observation.gpuRuntime = context.engine.gpuRuntime;
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
         validationDiagnostics.Arm(observation.validationDiagnostics, duct::rhi::Backend::Vulkan);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
@@ -500,6 +504,53 @@ TEST(EditorRenderPathStartupFailureGpu,
             ASSERT_TRUE(render());
             ASSERT_EQ(images().size(), 2U);
             EXPECT_FLOAT_EQ(images().front().Height(), originalImage.Height());
+            ASSERT_NE(observation.gpuRuntime, nullptr);
+            const auto resizedImages = images();
+            const auto& left = resizedImages[0].min.x < resizedImages[1].min.x ? resizedImages[0]
+                                                                               : resizedImages[1];
+            const auto& right = resizedImages[0].min.x < resizedImages[1].min.x ? resizedImages[1]
+                                                                                : resizedImages[0];
+            const float divider = (left.max.x + right.min.x) * 0.5F;
+            const float y = left.min.y + left.Height() * 0.6F;
+            const auto pointer = [&](duct::platform::EventType type, float x) {
+                duct::platform::Event event;
+                event.type = type;
+                event.windowId = eventContext.primaryWindowId;
+                if (type == duct::platform::EventType::MouseMove) {
+                    event.data.mouseMove.position = {.desktop = {x, y}, .hasDesktop = true};
+                } else {
+                    event.data.mouseButton.button =
+                        static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+                    event.data.mouseButton.position = {.desktop = {x, y}, .hasDesktop = true};
+                }
+                EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, event).IsOk());
+                return render();
+            };
+            ASSERT_TRUE(pointer(duct::platform::EventType::MouseMove, divider));
+            ASSERT_TRUE(pointer(duct::platform::EventType::MouseButtonDown, divider));
+            std::array<duct::gpu_runtime::LedgerSnapshot, 2> cycles;
+            for (std::size_t cycle = 0; cycle < cycles.size(); ++cycle) {
+                for (int step = 0; step < 16; ++step) {
+                    const float x = divider + (step < 8 ? step : 15 - step) * 6.0F;
+                    ASSERT_TRUE(pointer(duct::platform::EventType::MouseMove, x));
+                    ASSERT_EQ(images().size(), 2U);
+                    if (step == 7)
+                        EXPECT_GT(images().front().Width(), left.Width());
+                }
+                cycles[cycle] = observation.gpuRuntime->CaptureLedgerSnapshot();
+                std::printf("splitter cycle=%zu mirrors=%u retiring=%u descriptors-retired=%u\n",
+                            cycle, cycles[cycle].committedRhiResourceMirrorCount,
+                            cycles[cycle].runtimeAllocationRetiringCount,
+                            cycles[cycle].descriptorRetiredCount);
+            }
+            EXPECT_LE(cycles[1].committedRhiResourceMirrorCount,
+                      cycles[0].committedRhiResourceMirrorCount);
+            EXPECT_LE(cycles[1].runtimeAllocationRetiringCount,
+                      cycles[0].runtimeAllocationRetiringCount);
+            EXPECT_LE(cycles[1].descriptorRetiredCount, cycles[0].descriptorRetiredCount);
+            ASSERT_TRUE(pointer(duct::platform::EventType::MouseButtonUp, divider));
+            ASSERT_TRUE(render());
+            ASSERT_TRUE(render());
         }
     }
 }

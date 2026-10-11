@@ -497,6 +497,9 @@ auto SetPointerCursorShape(const Context& context, PointerCursorShape shape) -> 
     case PointerCursorShape::ResizeEastWest:
         nativeShape = ImGuiMouseCursor_ResizeEW;
         break;
+    case PointerCursorShape::ResizeAll:
+        nativeShape = ImGuiMouseCursor_ResizeAll;
+        break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DGUI pointer cursor shape is out of range",

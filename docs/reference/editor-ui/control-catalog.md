@@ -196,6 +196,9 @@ Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、
 
 ## Workspace 产品 Splitter
 
+纯 hover / drag 线条由 `editor_widgets::DrawSplitterFeedback` 绘制，Workspace 与 Viewport
+共用；调用方拥有命中、capture、cursor 和 intent，recipe 不登记 hit target 或保存交互状态。
+
 Workspace splitter 按产品边界而不是绘制层级分类。Side splitter 包括外层 Side shell，以及 Viewport
 到 Main root 水平祖先链上的 Local Side 边界；两者调整同方向 remembered width，Local Side 同时更新
 承载它的 `BinarySplit` ratio。Bottom shell 调整 remembered height，其余 Pane tree splitter 只调整自身
@@ -569,6 +572,23 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
 ## Scene Context Deck 多选标题
 
 - 状态：待接线。Scene Context Deck 的多选标题尚未接通，当前仍显示工具标题；本条仅登记目录，不改变产品。
+
+## Viewport 分格 Splitter
+
+- Owner：ViewportController 持有各预设已提交比例与临时捕获手势；ViewportWorkspaceState
+  持久化比例。Pane Surface 计算实时几何、组合交互并提交 intent，dispatcher 是唯一提交入口。
+  capture 不进入跨帧 pane 几何；几何排除共用 `PaneGeometry::ContainsSplitter`。
+  按下时的比例与指针锚点归 Controller，拖动按位移计算，返回按下位置精确保留原比例。
+- 引用“Workspace 产品 Splitter”的视觉合同：gap 中心两侧共 4 logical px 命中区，静止无
+  surface；hover 为中心 1 logical px BorderStrong，拖动为 2 logical px Accent，均乘 UI Scale。
+- TwoColumns 调 x，TwoRows 调 y；Three 调列 x 或右列 y；Four 共用十字 x / y，竖线调 x，
+  横线调 y，中心交叉区同时调两轴。Single 没有 splitter。
+- 竖线使用 EW、横线使用 NS、Four 中心使用双向 resize cursor。按下捕获，离开命中区继续
+  拖动；松手提交一次，双击只复位命中的轴为 0.5 并提交一次。切布局、失焦或 disabled 取消。
+- 拖动下限为每格 120 logical px（乘 UI Scale）；可用范围不足时使用可行区间。
+  被动缩窗仍按记忆比例布局，不更改持久值、不因低于拖动下限报错。
+- splitter 优先于画面：hover、按下、拖动与滚轮排除点选、gizmo、放置、资产拖放、右键菜单、
+  active 槽位切换与相机导航。disabled 或无面积时无视觉反馈和 cursor。
 
 ## Viewport 布局与投影选择
 

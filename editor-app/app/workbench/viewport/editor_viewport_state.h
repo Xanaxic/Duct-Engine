@@ -13,6 +13,10 @@ inline constexpr std::size_t kViewportSlotCount = 4;
 struct ViewportWorkspaceState {
     scene_viewport::LayoutMode layoutMode = scene_viewport::LayoutMode::Single;
     std::size_t activeSlot = 0;
+    float twoColumnsX = 0.5F;
+    float twoRowsY = 0.5F;
+    scene_viewport::SplitRatios threeRatios{};
+    scene_viewport::SplitRatios fourRatios{};
     std::array<ViewportCameraState, kViewportSlotCount> cameras{{
         {},
         {.position = {0, 20, 0}, .projection = ViewportProjection::Top, .focusDistance = 20},

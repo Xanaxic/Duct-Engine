@@ -84,7 +84,12 @@ ViewportLayout { preset, views[1..4], activeView }
 - 网格平面随视图轴：Top = XZ，Front = XY，Side = ZY；`AnalyticGridConfig` 由 `planeY` 改为轴向平面。
 - 输入按鼠标所在视图路由：导航、点选、gizmo、Frame Selected / All、Box 放置、资产拖放、右键菜单与 Paste 落点都使用该视图相机。构造平面在正交视图中取该视图的网格平面。
 - 有 active 视图概念：最后一次交互的视图，带边框高亮；快捷键（F / Home 等）作用于 active 视图。
-- 布局、每视图投影与相机进 workspace 持久化，schema 升 v5（旧文件按现有规则回默认，不迁移）。
+- 布局、每视图投影与相机及分格比例进 workspace 持久化，schema 为 v6（旧文件按现有规则回默认，不迁移）。
+- 分格调节：TwoColumns.x、TwoRows.y、Three 的列 x / 右列 y、Four 共享十字 x / y；
+  各预设分别记忆比例，Four 中心同时调两轴。拖动实时更新几何，松手或双击才提交一次，
+  切布局 / 失焦取消临时捕获。workspace schema 升 v6 保存比例，v5 及其他版本回默认，不迁移。
+- 分格 splitter 的视觉与输入优先级按 control-catalog“Viewport 分格 Splitter”；拖动下限
+  随 UI Scale，被动缩窗不报错；extent 变化使用已有 ViewportColor retirement。
 - 布局切换入口位置和视觉样式按 UI 合同与控件目录确定；控件目录缺项时先补目录条目，再接线。
 
 验收：各预设下每个视图独立导航与出图；正交视图点选 / gizmo / 落点正确；切换布局后选择与撤销栈不受影响；workspace 重开恢复布局；人工检查 100% / 150% DPI。

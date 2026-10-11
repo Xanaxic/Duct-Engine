@@ -4,9 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
-#include <algorithm>
 #include <cmath>
-#include <string_view>
 #include <utility>
 
 namespace duct::editor {
@@ -40,6 +38,14 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
         return Result<void>::Ok();
     auto next = viewport;
     for (const auto& intent : intents) {
+        if (const auto* splitter = std::get_if<scene_viewport::ResizeSplitterIntent>(&intent)) {
+            if (!desc.capabilities.layoutControl)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Viewport splitter control is unavailable",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY(next.ResizeSplitter(*splitter));
+            continue;
+        }
         if (const auto* layout = std::get_if<scene_viewport::SetLayoutIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
                 !scene_viewport::IsValidLayoutMode(layout->mode)) {
@@ -112,11 +118,10 @@ auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
     case platform::EventType::MouseButtonUp:
     case platform::EventType::MouseWheel: {
         const auto* position = PointerDesktopPosition(event);
-        if (position != nullptr &&
-            std::any_of(geometry.chromeRects.begin(), geometry.chromeRects.end(),
-                        [&](const auto& rect) {
-                            return dgui::ContainsPoint(rect, {.x = position->x, .y = position->y});
-                        })) {
+        if (position != nullptr && geometry.ContainsSplitter({position->x, position->y}))
+            return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
+        if (position != nullptr && scene_viewport::ChromeContainsPointer(
+                                       geometry.chromeRects, {position->x, position->y})) {
             return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
         }
         const bool targeted =

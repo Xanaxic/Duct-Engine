@@ -48,8 +48,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   控件参数和 alpha 以 control-catalog 为准。无工作流 owner 的
   Play / Pause / Stop 占位已删除。每视图相机保存 focusDistance，观察点为 position + forward ×
   focusDistance；投影切换保留观察点并按当前 pane 的 vFOV 换算透视距离与正交高度。
-  Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v5 要求
-  focusDistance，缺字段按原错误加载路径回默认；未增加兼容或 schema 版本。
+  Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v6 要求
+  focusDistance 与各布局 splitRatios；缺字段、v5 或其他版本按原错误加载路径回默认，不迁移。
   Surface 绘制必须提供 DGUI Context，只有标准控件路径。一次 DrawPane 复用同一份布局、
   控件矩形与文字测量，供 chrome 命中和绘制消费；纯几何入口不要求绘制 Context。
 - SceneEditCoordinator 从实体和父级 Transform 的旋转链建立 Local gizmo 方向；不依赖
@@ -212,11 +212,22 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   空视口 intent 不复制或重建相机。
   正交 near 为 -farPlane，支持相机平面两侧的物体；投影切换使用显式 focusDistance 保留观察点。
   投影为 Perspective / Top / Front / Left / Right，Right 从 +X 看向 -X，Left 反向；两者网格为 ZY，
-  平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v5 拒绝 Side，不提供兼容别名。
+  平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v6 拒绝 Side，不提供兼容别名。
   原始鼠标输入与同帧 gizmo 前的画面输入建立 active，点选/右键选中/资产放置只消费 slot。
   Session 的 AcceptedState 只含工作区状态；codec 的 PersistenceState 在 Workbench 保存边界
   显式组合 AcceptedState 与 controller 的视口状态，加载时拆开。关闭时只保存脏状态，
   controller 的比较基线在加载与成功保存后更新。投影下拉不激活槽位。
+  TwoColumns / TwoRows / Three / Four 的分格可拖动，各布局分别记忆比例；Four 为共享十字，
+  中心同时调两轴。Controller 的临时 splitter gesture 不进入 State 或持久化脏比较，
+  持有按下时的比例 / 指针锚点，位移为零或返回按下位置时精确保留原比例。
+  DrawPane 当帧更新几何，松手或双击帧经 DispatchSceneViewportIntents 提交一次；
+  切布局、失焦、disabled、Escape 或 abort 取消。最小 cell 尺寸与 gap 同源于 PaneMetrics，
+  拖动乘 UI Scale 后夹住，被动缩窗按记忆比例布局。splitter 几何和捕获优先排除画面输入，
+  覆盖 Workbench、事件目标、overlay activation、点选、拖放与右键；渲染路径保持原有
+  extent 更新与 ViewportColor retirement。视觉引用 control-catalog 的 Viewport 分格 Splitter。
+  capture 只读 Controller 的实时手势，不复制进跨帧 PaneGeometry；区域排除共用
+  PaneGeometry::ContainsSplitter。命中阶段返回明确轴，反馈复用当前几何，不再猜测或重算；
+  Workspace 与 Viewport 共用 editor_widgets::DrawSplitterFeedback，手势 owner 保持各自独立。
   gizmo 由 active cell tick，所有 cell 共享选择并显示各自的 selection outline。
   `EditorRenderPath` 在 UI 绘制后捕获该帧 N 个 ViewRequest；布局/投影 intent 对下一帧生效。
   一个 Instance/FrameGraph 提交各槽位输出，OutputId 只由槽位派生；消失输出经 Forward/GPU

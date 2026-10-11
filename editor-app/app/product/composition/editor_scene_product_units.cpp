@@ -272,19 +272,23 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
-        scene_viewport::DrawPane(canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
-                                          .mode = scene_viewport::PaneMode::Product,
-                                          .metrics = {.cellGap = 2.0F},
-                                          .model = scene.viewport,
-                                          .fonts = {.body = desc.typography->body},
-                                          .style = desc.style.viewport,
-                                          .textures = textures,
-                                          .uiScale = desc.uiScale,
-                                          .input = desc.input,
-                                          .interactionEnabled = desc.interactionEnabled,
-                                          .focused = desc.viewportFocused,
-                                          .context = &desc.frame->Context(),
-                                          .overlay = &overlay}));
+        scene_viewport::DrawPane(
+            canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
+                     .mode = scene_viewport::PaneMode::Product,
+                     .metrics = {.cellGap = scene_viewport::PaneMetrics::kCellGap,
+                                 .minimumCellSize = scene_viewport::PaneMetrics::kMinimumCellSize},
+                     .splitRatios = desc.domain->Viewport().SplitRatios(),
+                     .splitterGesture = desc.domain->Viewport().SplitterGesture(),
+                     .model = scene.viewport,
+                     .fonts = {.body = desc.typography->body},
+                     .style = desc.style.viewport,
+                     .textures = textures,
+                     .uiScale = desc.uiScale,
+                     .input = desc.input,
+                     .interactionEnabled = desc.interactionEnabled,
+                     .focused = desc.viewportFocused,
+                     .context = &desc.frame->Context(),
+                     .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
     for (const auto& intent : result.viewportIntents) {
         if (const auto* drop = std::get_if<scene_viewport::DropAssetIntoSceneIntent>(&intent)) {
@@ -314,7 +318,8 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
                      textures[slot].state == scene_viewport::TextureState::Valid,
                  .gizmoClaim = viewport.overlayClaims[slot],
                  .slot = slot}));
-            if (desc.viewportContextMenuAt &&
+            if (!viewport.chromePointerClaimed && desc.viewportContextMenuAt &&
+                !cell.ContainsSplitter(*desc.viewportContextMenuAt) &&
                 dgui::ContainsPoint(cell.imageRect, *desc.viewportContextMenuAt)) {
                 auto contextInput = desc.input;
                 contextInput.pointerPosition = *desc.viewportContextMenuAt;

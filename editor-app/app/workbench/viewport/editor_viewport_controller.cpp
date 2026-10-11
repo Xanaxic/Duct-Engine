@@ -34,6 +34,12 @@ auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Resu
                                  "Viewport layout or active slot is invalid",
                                  ErrorSubsystem::Editor);
     }
+    for (const float ratio : {state.twoColumnsX, state.twoRowsY, state.threeRatios.x,
+                              state.threeRatios.y, state.fourRatios.x, state.fourRatios.y}) {
+        if (!std::isfinite(ratio) || ratio <= 0.0F || ratio >= 1.0F)
+            return Result<void>::Err(ErrorCode::InvalidData, "Viewport split ratio is invalid",
+                                     ErrorSubsystem::Editor);
+    }
     for (const auto& camera : state.cameras) {
         DUCT_TRY(ValidateViewportCameraState(camera));
     }
@@ -55,6 +61,7 @@ auto ViewportController::RestoreState(const ViewportWorkspaceState& state) -> Re
         camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
     persistedState_ = state_;
     views_ = {};
+    CancelSplitter();
     return Result<void>::Ok();
 }
 
@@ -64,6 +71,7 @@ auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<vo
                                  ErrorSubsystem::Editor);
     }
     state_.layoutMode = mode;
+    CancelSplitter();
     if (state_.activeSlot >= ViewCount())
         state_.activeSlot = 0;
     for (std::size_t slot = ViewCount(); slot < views_.size(); ++slot) {
@@ -71,6 +79,86 @@ auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<vo
         views_[slot].currentFrameRenderSize.reset();
         views_[slot].hovered = false;
     }
+    return Result<void>::Ok();
+}
+
+auto ViewportController::SplitRatios() const noexcept -> scene_viewport::SplitRatios {
+    if (splitterGesture_)
+        return splitterGesture_->ratios;
+    switch (state_.layoutMode) {
+    case scene_viewport::LayoutMode::TwoColumns:
+        return {.x = state_.twoColumnsX};
+    case scene_viewport::LayoutMode::TwoRows:
+        return {.y = state_.twoRowsY};
+    case scene_viewport::LayoutMode::Three:
+        return state_.threeRatios;
+    case scene_viewport::LayoutMode::Four:
+        return state_.fourRatios;
+    default:
+        return {};
+    }
+}
+
+auto ViewportController::ResizeSplitter(const scene_viewport::ResizeSplitterIntent& intent)
+    -> Result<void> {
+    using namespace scene_viewport;
+    if (intent.phase == SplitterPhase::Cancel) {
+        CancelSplitter();
+        return Result<void>::Ok();
+    }
+    const auto& gesture = intent.gesture;
+    const auto mode = state_.layoutMode;
+    const bool validAxes = (mode == LayoutMode::TwoColumns && gesture.axes == SplitterAxes::X) ||
+                           (mode == LayoutMode::TwoRows && gesture.axes == SplitterAxes::Y) ||
+                           ((mode == LayoutMode::Three || mode == LayoutMode::Four) &&
+                            (gesture.axes == SplitterAxes::X || gesture.axes == SplitterAxes::Y ||
+                             (mode == LayoutMode::Four && gesture.axes == SplitterAxes::Both)));
+    if (gesture.layoutMode != mode || !validAxes || !std::isfinite(gesture.ratios.x) ||
+        !std::isfinite(gesture.ratios.y) || gesture.ratios.x <= 0 || gesture.ratios.x >= 1 ||
+        gesture.ratios.y <= 0 || gesture.ratios.y >= 1 || !std::isfinite(gesture.anchorPointer.x) ||
+        !std::isfinite(gesture.anchorPointer.y))
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport splitter intent is invalid",
+                                 ErrorSubsystem::Editor);
+    if (intent.phase == SplitterPhase::Begin) {
+        if (splitterGesture_)
+            return Result<void>::Err(ErrorCode::InvalidState, "Viewport splitter is captured",
+                                     ErrorSubsystem::Editor);
+        splitterGesture_ = gesture;
+        splitterGesture_->anchorRatios = gesture.ratios;
+        return Result<void>::Ok();
+    }
+    if (intent.phase == SplitterPhase::Preview) {
+        if (!splitterGesture_ || splitterGesture_->axes != gesture.axes)
+            return Result<void>::Err(ErrorCode::InvalidState, "Viewport splitter is not captured",
+                                     ErrorSubsystem::Editor);
+        splitterGesture_->ratios = gesture.ratios;
+        return Result<void>::Ok();
+    }
+    if (intent.phase != SplitterPhase::Commit)
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport splitter phase is invalid",
+                                 ErrorSubsystem::Editor);
+    auto ratios = SplitRatios();
+    if (gesture.axes == SplitterAxes::X || gesture.axes == SplitterAxes::Both)
+        ratios.x = gesture.ratios.x;
+    if (gesture.axes == SplitterAxes::Y || gesture.axes == SplitterAxes::Both)
+        ratios.y = gesture.ratios.y;
+    switch (mode) {
+    case LayoutMode::TwoColumns:
+        state_.twoColumnsX = ratios.x;
+        break;
+    case LayoutMode::TwoRows:
+        state_.twoRowsY = ratios.y;
+        break;
+    case LayoutMode::Three:
+        state_.threeRatios = ratios;
+        break;
+    case LayoutMode::Four:
+        state_.fourRatios = ratios;
+        break;
+    default:
+        break;
+    }
+    CancelSplitter();
     return Result<void>::Ok();
 }
 

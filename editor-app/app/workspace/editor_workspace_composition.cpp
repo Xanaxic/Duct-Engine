@@ -13,6 +13,7 @@
 #include "engine/ui/editor_surfaces/editor_surface_availability.h"
 #include "engine/ui/editor_widgets/duct_pane_tab_strip.h"
 #include "engine/ui/editor_widgets/duct_pane_tab_style.h"
+#include "engine/ui/editor_widgets/duct_splitter_feedback.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -31,8 +32,6 @@ namespace duct::editor::workspace {
 
 namespace {
 
-constexpr float kSplitterHoverThickness = 1.0F;
-constexpr float kSplitterActiveThickness = 2.0F;
 constexpr float kPaneTabContentJoinOverlap = 1.0F;
 constexpr float kDockTargetRounding = 5.0F;
 constexpr float kDockTargetInnerInset = 7.0F;
@@ -564,8 +563,7 @@ struct ResolvedPaneTab {
 
 [[nodiscard]] auto DrawSplitterHit(const CompositionContext& context, const dgui::Rect& rect,
                                    std::string_view controlId, bool isLeftRight, bool disabled,
-                                   const ResizeTarget& target, dgui::Color hoverColor,
-                                   dgui::Color activeColor) -> Result<void> {
+                                   const ResizeTarget& target) -> Result<void> {
     DUCT_TRY(context.canvas.AddRectFilled(rect.min, rect.max, context.workspaceBackdrop));
     DUCT_TRY_ASSIGN(auto interaction, context.canvas.HitTarget({
                                           .id = {.value = controlId},
@@ -576,25 +574,11 @@ struct ResolvedPaneTab {
         const auto cursorShape = isLeftRight ? dgui::PointerCursorShape::ResizeEastWest
                                              : dgui::PointerCursorShape::ResizeNorthSouth;
         DUCT_TRY(dgui::SetPointerCursorShape(context.desc.frame.Context(), cursorShape));
-        const float thickness =
-            (interaction.active ? kSplitterActiveThickness : kSplitterHoverThickness) *
-            context.desc.uiScale.Value();
-        const dgui::Vec2 center{.x = (rect.min.x + rect.max.x) * 0.5F,
-                                .y = (rect.min.y + rect.max.y) * 0.5F};
-        dgui::Rect line;
-        if (isLeftRight) {
-            line = {
-                .min = {.x = center.x - thickness * 0.5F, .y = rect.min.y},
-                .max = {.x = center.x + thickness * 0.5F, .y = rect.max.y},
-            };
-        } else {
-            line = {
-                .min = {.x = rect.min.x, .y = center.y - thickness * 0.5F},
-                .max = {.x = rect.max.x, .y = center.y + thickness * 0.5F},
-            };
-        }
-        DUCT_TRY(context.canvas.AddRectFilled(line.min, line.max,
-                                              interaction.active ? activeColor : hoverColor));
+        DUCT_TRY(editor_widgets::DrawSplitterFeedback(context.dguiContext, context.canvas,
+                                                      {.rect = rect,
+                                                       .vertical = isLeftRight,
+                                                       .active = interaction.active,
+                                                       .scale = context.desc.uiScale}));
     }
     if (interaction.active && context.input.primaryPointerPressed) {
         context.result.intents.emplace_back(PressResizeIntent{
@@ -609,10 +593,6 @@ struct ResolvedPaneTab {
 }
 
 [[nodiscard]] auto DrawSplitters(const CompositionContext& context) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto hoverColor,
-                    context.dguiContext.ResolveColor(ui_theme::ColorRole::BorderStrong));
-    DUCT_TRY_ASSIGN(auto activeColor,
-                    context.dguiContext.ResolveColor(ui_theme::ColorRole::Accent));
     for (const auto& splitter : context.desc.geometry.tree.splitters) {
         DUCT_TRY_ASSIGN(const auto belongs, NodeBelongsToHost(context, splitter.splitNodeId));
         if (!belongs) {
@@ -647,8 +627,7 @@ struct ResolvedPaneTab {
                               (context.desc.feedback.IsWorkspaceGestureActive() && !ownsResize);
         DUCT_TRY(
             DrawSplitterHit(context, rect, splitterId, isLeftRight, disabled,
-                            ResizeTarget{TreeSplitterTarget{.splitNode = splitter.splitNodeId}},
-                            hoverColor, activeColor));
+                            ResizeTarget{TreeSplitterTarget{.splitNode = splitter.splitNodeId}}));
     }
     if (context.desc.productShell) {
         for (const auto& splitter : context.desc.geometry.shellSplitters) {
@@ -682,8 +661,7 @@ struct ResolvedPaneTab {
                 collapsedBottomStrip;
             DUCT_TRY(
                 DrawSplitterHit(context, rect, splitterId, isLeftRight, disabled,
-                                ResizeTarget{ShellSplitterTarget{.splitter = splitter.splitter}},
-                                hoverColor, activeColor));
+                                ResizeTarget{ShellSplitterTarget{.splitter = splitter.splitter}}));
         }
     }
     if (context.desc.feedback.IsResizeGestureActive() && context.input.primaryPointerDown &&

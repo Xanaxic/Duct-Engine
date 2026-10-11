@@ -39,6 +39,7 @@ enum class PointerCursorShape : std::uint8_t {
     Arrow,
     ResizeNorthSouth,
     ResizeEastWest,
+    ResizeAll,
 };
 
 [[nodiscard]] auto SetPointerCursorShape(const Context& context, PointerCursorShape shape)

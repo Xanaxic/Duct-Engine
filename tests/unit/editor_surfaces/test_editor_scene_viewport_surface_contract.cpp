@@ -1,3 +1,4 @@
+#include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -5,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 
 namespace {
@@ -57,6 +59,144 @@ TEST(EditorSceneViewportContract, RequiresStableCellsAndCompleteHudText) {
     auto invalidMode = ValidModel();
     invalidMode.layoutMode = static_cast<::duct::editor::scene_viewport::LayoutMode>(255);
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(invalidMode).IsErr());
+}
+
+TEST(EditorSceneViewportContract, SplitRatiosSetCellExtentsAndPreserveTheGap) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::dgui::test::ImGuiWindowScope window{"viewport ratios", 1200, 800};
+    for (const auto mode :
+         {scene_viewport::LayoutMode::TwoColumns, scene_viewport::LayoutMode::TwoRows,
+          scene_viewport::LayoutMode::Three, scene_viewport::LayoutMode::Four}) {
+        auto model = ValidModel();
+        model.layoutMode = mode;
+        const auto built =
+            scene_viewport::BuildPaneGeometry({.contentRect = ValidLayout().viewport,
+                                               .splitRatios = {0.25F, 0.75F},
+                                               .model = model,
+                                               .fonts = {.body = {{1, 1}, 11.0F}},
+                                               .uiScale = duct::test::MakeLayoutScale()});
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        const auto& cells = built.Unwrap().cells;
+        if (mode == scene_viewport::LayoutMode::TwoRows) {
+            EXPECT_FLOAT_EQ(cells[0].imageRect.Width(), 1000);
+            EXPECT_FLOAT_EQ(cells[0].imageRect.Height(), 448.5F);
+            EXPECT_FLOAT_EQ(cells[1].imageRect.Height(), 149.5F);
+            EXPECT_FLOAT_EQ(cells[1].imageRect.min.y - cells[0].imageRect.max.y, 2);
+        } else {
+            EXPECT_FLOAT_EQ(cells[0].imageRect.Width(), 249.5F);
+            EXPECT_FLOAT_EQ(cells[1].imageRect.Width(), 748.5F);
+            EXPECT_FLOAT_EQ(cells[1].imageRect.min.x - cells[0].imageRect.max.x, 2);
+            EXPECT_FLOAT_EQ(cells[0].imageRect.Height(),
+                            mode == scene_viewport::LayoutMode::Four ? 448.5F : 600);
+            if (mode != scene_viewport::LayoutMode::TwoColumns) {
+                EXPECT_FLOAT_EQ(cells[1].imageRect.Height(), 448.5F);
+                EXPECT_FLOAT_EQ(cells[2].imageRect.Height(), 149.5F);
+                EXPECT_FLOAT_EQ(cells[2].imageRect.min.y - cells[1].imageRect.max.y, 2);
+            }
+        }
+    }
+}
+
+TEST(EditorSceneViewportContract, PassiveShrinkKeepsRatiosAndNonnegativeCells) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::dgui::test::ImGuiWindowScope window{"viewport shrink", 1200, 800};
+    for (const float width : {1.0F, 20.0F, 200.0F}) {
+        auto model = ValidModel();
+        model.layoutMode = scene_viewport::LayoutMode::Four;
+        const auto built =
+            scene_viewport::BuildPaneGeometry({.contentRect = {{100, 100}, {100 + width, 110}},
+                                               .splitRatios = {0.2F, 0.8F},
+                                               .model = model,
+                                               .fonts = {.body = {{1, 1}, 11.0F}},
+                                               .uiScale = duct::test::MakeLayoutScale()});
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        for (const auto& cell : built.Unwrap().cells) {
+            EXPECT_GE(cell.imageRect.Width(), 0);
+            EXPECT_GE(cell.imageRect.Height(), 0);
+        }
+        EXPECT_NEAR(built.Unwrap().cells[0].imageRect.Width(), std::max(0.0F, width - 2.0F) * 0.2F,
+                    0.00001F);
+    }
+}
+
+TEST(EditorSceneViewportContract, CapturedCrossClampsBothAxesBeforeDrawingAndReleasesOnce) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture
+                    .Initialize({.themeUserScale = 1.5F,
+                                 .drawScale = {.userScale = 1.5F, .fontRasterScale = 1.5F}})
+                    .IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::test::ImGuiWindowScope window{"viewport cross", 1200, 800};
+    auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frameResult.IsOk());
+    auto frame = std::move(frameResult).Unwrap();
+    auto canvasResult = duct::dgui::Canvas::Create(frame);
+    ASSERT_TRUE(canvasResult.IsOk());
+    auto canvas = std::move(canvasResult).Unwrap();
+    auto model = ValidModel();
+    model.layoutMode = scene_viewport::LayoutMode::Four;
+    const auto font = frame.Context().ResolveFont(duct::ui_theme::FontRole::Body).Unwrap();
+    const auto drawn = scene_viewport::DrawPane(
+        canvas, {.contentRect = ValidLayout().viewport,
+                 .splitterGesture =
+                     scene_viewport::SplitterGesture{.layoutMode = scene_viewport::LayoutMode::Four,
+                                                     .axes = scene_viewport::SplitterAxes::Both,
+                                                     .anchorPointer = {600, 400}},
+                 .model = model,
+                 .fonts = {.body = font},
+                 .uiScale = duct::test::MakeLayoutScale(duct::ui_runtime::UserScale::Percent150),
+                 .input = {.primaryPointerReleased = true,
+                           .pointerPositionValid = true,
+                           .pointerPosition = {-500, 2000}},
+                 .context = &frame.Context()});
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_NEAR(drawn.Unwrap().cells[0].imageRect.Width(), 180, 0.0001F);
+    EXPECT_NEAR(drawn.Unwrap().cells[2].imageRect.Height(), 180, 0.0001F);
+    EXPECT_TRUE(drawn.Unwrap().chromePointerClaimed);
+    ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
+    const auto* committed =
+        std::get_if<scene_viewport::ResizeSplitterIntent>(&drawn.Unwrap().intents[0]);
+    ASSERT_NE(committed, nullptr);
+    EXPECT_EQ(committed->phase, scene_viewport::SplitterPhase::Commit);
+    EXPECT_EQ(committed->gesture.axes, scene_viewport::SplitterAxes::Both);
+    EXPECT_EQ(GImGui->MouseCursor, ImGuiMouseCursor_ResizeAll);
+    ASSERT_TRUE(frame.End().IsOk());
+}
+
+TEST(EditorSceneViewportContract, CapturedSplitterWithoutAreaReleasesWithoutResizeFeedback) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::test::ImGuiWindowScope window{"viewport narrow column", 1200, 800};
+    auto frame = duct::dgui::test::BeginFrame(runtime, fixture.ui).Unwrap();
+    auto canvas = duct::dgui::Canvas::Create(frame).Unwrap();
+    auto model = ValidModel();
+    model.layoutMode = scene_viewport::LayoutMode::Three;
+    // Passive shrinking removes the right column's area while its Y splitter is captured.
+    const auto drawn = scene_viewport::DrawPane(
+        canvas,
+        {.contentRect = {{100, 100}, {101, 700}},
+         .splitterGesture =
+             scene_viewport::SplitterGesture{.layoutMode = scene_viewport::LayoutMode::Three,
+                                             .axes = scene_viewport::SplitterAxes::Y,
+                                             .anchorPointer = {100, 400}},
+         .model = model,
+         .fonts = {.body = frame.Context().ResolveFont(duct::ui_theme::FontRole::Body).Unwrap()},
+         .uiScale = duct::test::MakeLayoutScale(),
+         .input = {.primaryPointerReleased = true,
+                   .pointerPositionValid = true,
+                   .pointerPosition = {100, 400}},
+         .context = &frame.Context()});
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    EXPECT_EQ(drawn.Unwrap().cells[1].imageRect.Width(), 0.0F);
+    EXPECT_TRUE(drawn.Unwrap().chromePointerClaimed);
+    ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
+    EXPECT_EQ(std::get<scene_viewport::ResizeSplitterIntent>(drawn.Unwrap().intents[0]).phase,
+              scene_viewport::SplitterPhase::Commit);
+    EXPECT_EQ(GImGui->MouseCursor, ImGuiMouseCursor_Arrow);
+    ASSERT_TRUE(frame.End().IsOk());
 }
 
 TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
