@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <variant>
+#include <vector>
 
 namespace duct::ecs {
 class System;
@@ -92,8 +93,8 @@ class RenderSceneSource {
     auto operator=(const RenderSceneSource&) -> RenderSceneSource& = delete;
 
     [[nodiscard]] auto CameraMode() const noexcept -> RenderSceneCameraMode;
-    auto Capture(const RenderSceneCaptureRequest& request) -> Result<void>;
-    auto ReadFrame(render::FrameSerial serial) const
+    auto Capture(const std::vector<RenderSceneCaptureRequest>& requests) -> Result<void>;
+    auto ReadFrame(render::FrameSerial serial, const render::OutputId& outputId) const
         -> Result<std::reference_wrapper<const RenderSceneFrame>>;
     void InvalidateFrame() noexcept;
 

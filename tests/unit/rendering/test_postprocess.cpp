@@ -1149,7 +1149,7 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     std::size_t tonemapCount = 0;
     for (const auto& pass : plan.Unwrap().get().passes) {
-        if (pass.name == "tonemap") {
+        if (pass.name == "tonemap/editor.viewport") {
             ++tonemapCount;
         }
     }

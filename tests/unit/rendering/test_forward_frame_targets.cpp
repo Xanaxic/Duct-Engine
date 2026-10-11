@@ -457,7 +457,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
             publishedColor->texture.resource);
         ASSERT_NE(sceneColor, physicalized.Unwrap().physicalization.textureHandles.end())
             << "frame slot " << frameSlot << " did not physicalize SceneColor";
-        auto bound = postChain.BindSceneColor(sceneColor->second);
+        auto bound = postChain.BindSceneColor({"editor.viewport"}, sceneColor->second);
         ASSERT_TRUE(bound.IsOk()) << "frame slot " << frameSlot << ": "
                                   << bound.GetError().Message();
         EXPECT_EQ(device.GetUpdateBindGroupCount(), static_cast<std::size_t>(frameSlot + 1))

@@ -46,6 +46,30 @@ struct DrawQueuePipelineState {
                                               const math::float4x4& viewMatrix)
     -> Result<std::vector<std::size_t>>;
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // frame-local draw payload contains aligned math values
+#endif
+struct DrawCommand {
+    rhi::BufferHandle vertexBuffer{};
+    rhi::BufferHandle indexBuffer{};
+    std::uint32_t firstIndex = 0;
+    std::uint32_t indexCount = 0;
+    std::int32_t vertexOffset = 0;
+    math::float4x4 model = math::float4x4::Identity();
+    rhi::BindGroupHandle materialBindGroup{};
+};
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+struct GeometryDraws {
+    std::vector<DrawCommand> opaque;
+    std::vector<DrawCommand> alphaTest;
+    std::vector<DrawCommand> transparent;
+    std::vector<IndexedGeometryRecord> geometry;
+};
+
 class GeometryPass final {
   public:
     static auto
@@ -66,49 +90,25 @@ class GeometryPass final {
     [[nodiscard]] auto PipelineLayout() const noexcept -> rhi::PipelineHandle {
         return pipelineLayout_;
     }
-    [[nodiscard]] auto HasTransparentDraws() const noexcept -> bool {
-        return !transparentDrawCommands_.empty();
-    }
-    [[nodiscard]] auto PreparedGeometry() const noexcept -> std::span<const IndexedGeometryRecord> {
-        return preparedGeometry_;
-    }
-
-    [[nodiscard]] auto Prepare(std::span<const scene_renderer::RenderItem> items,
+    [[nodiscard]] auto Prepare(GeometryDraws& draws,
+                               std::span<const scene_renderer::RenderItem> items,
                                const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
                                resource::Registry& resources, render_residency::Manager& residency,
                                PipelineFrameDiagnostics& diagnostics,
                                render_residency::UploadTransaction* upload) -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
+                                                const GeometryDraws& draws,
                                                 rhi::BindGroupHandle frameBindGroup,
                                                 rhi::BindGroupHandle environmentBindGroup)
         -> Result<void>;
-    [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList,
+    [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
                                          rhi::BindGroupHandle environmentBindGroup) -> Result<void>;
-
-    void InvalidatePreparedDraws() noexcept;
 
   private:
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
-
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4324) // frame-local draw payload contains aligned math values
-#endif
-    struct DrawCommand {
-        rhi::BufferHandle vertexBuffer{};
-        rhi::BufferHandle indexBuffer{};
-        std::uint32_t firstIndex = 0;
-        std::uint32_t indexCount = 0;
-        std::int32_t vertexOffset = 0;
-        math::float4x4 model = math::float4x4::Identity();
-        rhi::BindGroupHandle materialBindGroup{};
-    };
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
 
     [[nodiscard]] static auto DrawCommands(rhi::CommandList& commandList,
                                            rhi::PipelineHandle pipelineLayout,
@@ -120,10 +120,6 @@ class GeometryPass final {
     rhi::PipelineHandle pipelineLayout_{};
     rhi::PipelineHandle opaquePipeline_{};
     rhi::PipelineHandle transparentPipeline_{};
-    std::vector<DrawCommand> opaqueDrawCommands_{};
-    std::vector<DrawCommand> alphaTestDrawCommands_{};
-    std::vector<DrawCommand> transparentDrawCommands_{};
-    std::vector<IndexedGeometryRecord> preparedGeometry_{};
 };
 
 } // namespace duct::render_pipeline_forward

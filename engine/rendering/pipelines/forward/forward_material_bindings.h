@@ -8,8 +8,11 @@
 #include "engine/rendering/shader_system/shader_types.h"
 #include "engine/resource/resource_types/material_resource.h"
 
+#include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
 #include <functional>
 #include <memory>
+#include <unordered_map>
 
 namespace duct::gpu_runtime {
 class Runtime;
@@ -69,11 +72,12 @@ class MaterialBindings final {
     [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return materialBindGroupLayout_;
     }
-    [[nodiscard]] auto FrameBindGroup() const noexcept -> rhi::BindGroupHandle {
-        return frameBindGroup_;
-    }
-
-    [[nodiscard]] auto UploadFrameUniforms(const FrameUniforms& uniforms) -> Result<void>;
+    [[nodiscard]] auto FrameBindGroup(const render::OutputId& outputId) const noexcept
+        -> rhi::BindGroupHandle;
+    [[nodiscard]] auto UploadFrameUniforms(const render::OutputId& outputId,
+                                           const FrameUniforms& uniforms) -> Result<void>;
+    [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
+        -> Result<void>;
 
   private:
     MaterialBindings() noexcept = default;
@@ -83,8 +87,11 @@ class MaterialBindings final {
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
-    rhi::BufferHandle frameUbo_{};
-    rhi::BindGroupHandle frameBindGroup_{};
+    struct FrameBinding {
+        rhi::BufferHandle ubo{};
+        rhi::BindGroupHandle bindGroup{};
+    };
+    std::unordered_map<std::string, FrameBinding> frameBindings_;
 };
 
 } // namespace duct::render_pipeline_forward

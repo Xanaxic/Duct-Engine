@@ -6,6 +6,8 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
+#include <vector>
+
 namespace duct::gpu_runtime {
 class Runtime;
 } // namespace duct::gpu_runtime
@@ -25,10 +27,15 @@ struct PipelineDeviceServices {
     rhi::PresentationTargetHandle primaryPresentationTarget{};
 };
 
-struct PipelineFrameSettings {
-    render::FrameSerial serial{};
+struct PipelineViewSettings {
+    render::OutputId outputId{};
     rhi::ClearColor clearColor{};
     render::ObjectMaskRequest objectMask{};
+};
+
+struct PipelineFrameSettings {
+    render::FrameSerial serial{};
+    std::vector<PipelineViewSettings> views{};
 };
 
 } // namespace duct::render_runtime

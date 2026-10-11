@@ -71,8 +71,8 @@ class Instance final {
     [[nodiscard]] auto BeginFrame(const render::FrameSnapshot& snapshot,
                                   const render::FrameToken& frameToken) -> Result<void>;
     [[nodiscard]] auto Extract(const render::FrameSnapshot& snapshot,
-                               render::FrameContext& frameContext, ViewRequest request)
-        -> Result<void>;
+                               render::FrameContext& frameContext,
+                               std::vector<ViewRequest> requests) -> Result<void>;
     [[nodiscard]] auto BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                        render::FrameContext& frameContext,
                                        FrameGraphContext context) -> Result<void>;
@@ -82,15 +82,17 @@ class Instance final {
     void OnFramebufferResized(std::uint32_t width, std::uint32_t height);
     void Shutdown();
 
-    [[nodiscard]] auto GetPersistentOutput() const noexcept -> std::optional<render::OutputTexture>;
-    [[nodiscard]] auto GetPublishedSceneColor() const noexcept
+    [[nodiscard]] auto GetPersistentOutput(const render::OutputId& outputId) const noexcept
+        -> std::optional<render::OutputTexture>;
+    [[nodiscard]] auto GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding>;
-    [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
+    [[nodiscard]] auto GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding>;
-    [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
+    [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
-    [[nodiscard]] auto ReadPublishedFrame(render::FrameSerial serial) const
+    [[nodiscard]] auto ReadPublishedFrame(render::FrameSerial serial,
+                                          const render::OutputId& outputId) const
         -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>;
     [[nodiscard]] auto InputState() const noexcept -> FrameInputState;
 

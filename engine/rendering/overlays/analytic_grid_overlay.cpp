@@ -260,17 +260,21 @@ AnalyticGridPass::~AnalyticGridPass() {
     DestroyResources();
 }
 
-auto AnalyticGridPass::SetConfig(const AnalyticGridConfig& config) -> Result<void> {
-    auto validation = ValidateAnalyticGridConfig(config);
-    if (validation.IsErr()) {
-        return validation;
+auto AnalyticGridPass::SetConfig(const render::OutputId& outputId, const AnalyticGridConfig& config)
+    -> Result<void> {
+    if (!render::IsValid(outputId)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Analytic grid configuration requires a valid output id",
+                                 duct::ErrorSubsystem::Rendering);
     }
-    config_ = config;
+    DUCT_TRY(ValidateAnalyticGridConfig(config));
+    configs_.insert_or_assign(outputId.value, config);
     return Result<void>::Ok();
 }
 
 void AnalyticGridPass::Shutdown() noexcept {
     DestroyResources();
+    configs_.clear();
     device_ = nullptr;
 }
 
@@ -368,7 +372,7 @@ auto AnalyticGridPass::Initialize(const AnalyticGridPassCreateDesc& desc) -> Res
         return Result<void>::Err(std::move(layout).TakeError());
     }
     pipelineLayout_ = layout.Unwrap();
-    return SetConfig(config_);
+    return Result<void>::Ok();
 }
 
 auto AnalyticGridPass::EnsurePipeline(rhi::Format sceneColorFormat, rhi::Format sceneDepthFormat)
@@ -450,12 +454,16 @@ auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::Overl
                                  "Analytic grid overlay requires the pre-tonemap phase",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!config_.visible) {
-        return Result<void>::Ok();
+    const auto found = configs_.find(context.expectedIdentity.outputId.value);
+    if (found == configs_.end()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Analytic grid configuration is missing for output " +
+                                     context.expectedIdentity.outputId.value,
+                                 duct::ErrorSubsystem::Rendering);
     }
-    auto configValidation = ValidateAnalyticGridConfig(config_);
-    if (configValidation.IsErr()) {
-        return configValidation;
+    const auto& config = found->second;
+    if (!config.visible) {
+        return Result<void>::Ok();
     }
     auto contextValidation = ValidateOverlayFrameContext(context);
     if (contextValidation.IsErr()) {
@@ -467,7 +475,7 @@ auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::Overl
         return pipeline;
     }
 
-    const AnalyticGridPushConstants constants = BuildPushConstants(config_, context);
+    const AnalyticGridPushConstants constants = BuildPushConstants(config, context);
     const auto sceneColorResource = context.sceneColor->texture.resource;
     const auto sceneDepthResource = context.sceneDepth->texture.resource;
     const auto sceneColorFormat = context.sceneColor->texture.format;
@@ -476,7 +484,8 @@ auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::Overl
     const auto height = context.sceneColor->texture.extent.height;
     auto& builder = context.frameGraph.GetBuilder();
     auto passResult = builder.BeginPass(
-        kPassName, frame_graph::PassType::Graphics,
+        std::string(kPassName) + "/" + context.expectedIdentity.outputId.value,
+        frame_graph::PassType::Graphics,
         [this, constants, width, height, sceneColorResource, sceneDepthResource, sceneColorFormat,
          sceneDepthFormat](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColorTexture =

@@ -53,7 +53,7 @@ RF-00 ownership lock：当前 `SceneRenderer` 是后续 `RenderItemBatch` / scen
 `MeshRenderer` 通过 Resource 系统解析 mesh、material 与 material texture slots，生成
 `RenderItemBatch` 和 visibility snapshot。`SceneRenderer::GetRenderItemBatch()` /
 `GetVisibilitySet()` 是 Capture 内部 CPU 数据。产品路径通过
-`RenderSceneSource::ReadFrame(serial)` 消费 owning `RenderSceneFrame`。
+`RenderSceneSource::ReadFrame(serial, OutputId)` 消费 owning `RenderSceneFrame`。
 发布通过 `SceneRenderer::TakeRenderItemBatch()` 转移 batch storage；提取器不再保留同一帧的完整副本。
 无 active camera 时不解析 mesh bounds/几何资源；环境仍按现有政策验证。场景指定环境只解析已经
 加载的资源，Editor 显式 environment fallback 保留其按需加载路径，两者不互相兜底。
@@ -180,7 +180,7 @@ Scene Renderer 与 Scene 模块（L5，同层单向依赖，见 05-scene-world.m
 | GPU Scene Data | 光源列表、材质参数缓冲区、实例数据缓冲区 |
 | GPU Camera Data | View/Projection 矩阵、Frustum 参数、级联分割 |
 | Frame Graph Passes | 声明并执行几何、阴影、光照、后处理等渲染 Pass |
-| `RenderSceneFrame` | Capture 发布的 owning CPU 帧：scene / view / visibility。`ReadFrame(serial)` 读取；错误 serial 或 Invalidate 后不可读 |
+| `RenderSceneFrame` | Capture 发布的 owning CPU 帧：scene / view / visibility。`ReadFrame(serial, OutputId)` 读取；错误 serial 或 Invalidate 后不可读 |
 | `RenderMetrics` | renderer-owned frame snapshot；只读暴露 matched、visible、culled、skipped invalid/missing resource、generated render item、conversion error、fallback、hard error 和 material bind group pressure 计数 |
 
 **关键约束**：`SceneRenderer` 自身只读 ECS，并且不得写回 Scene-owned 状态。它不得写
@@ -711,10 +711,10 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 
 ### Fallback CPU reference ownership
 
-`RenderSceneSource` owns one lease for its resolved explicit fallback environment. Captures borrow
-that handle while it remains valid; successful replacement, unset, or scene-environment precedence
-releases the previous owned reference. Acquisition is staged until capture publication; failure
-keeps the prior lease and publishes no new frame. Source destruction releases its lease on the
+`RenderSceneSource` owns fallback environment leases keyed by OutputId. Captures borrow each
+resolved handle while valid; successful replacement, unset, view removal, or scene-environment
+precedence releases its prior reference. Acquisition is staged until all views publish successfully;
+failure keeps prior leases and publishes no new frame. Source destruction releases its leases on the
 resource owner thread, before ResourceRegistry destruction. Scene environment handles remain
 borrowed. CPU reference release and GPU residency/retirement are separate ownership contracts.
 
@@ -734,3 +734,11 @@ Capture 每次将隐藏列表构建到 Impl 持有的 unordered_set scratch，�
 CollectCandidates 和 SceneRenderer::OnUpdate 同步借用同一个集合，调用 scene::IsMeshVisible
 组合场景数据可见标志与隐藏身份过滤；ViewportPicker 共用该判定，锁定过滤独立保留。
 SceneRenderer 的集合指针默认为空，表示没有会话隐藏排除项。
+
+### Multi-view capture
+
+Capture accepts a nonempty same-serial request list with unique OutputId values. Scheduler updates
+world transforms, lighting and scene environment once per frame. Camera resolution, hidden filtering,
+culling and extract run separately for each view. Published owning frames are addressed by
+(serial, OutputId); a failure in any view invalidates the whole publication. The world remains bound
+through SourceDesc; per-view world selection is unimplemented (P1).

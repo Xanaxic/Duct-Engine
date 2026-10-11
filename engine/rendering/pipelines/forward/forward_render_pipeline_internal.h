@@ -19,6 +19,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -84,13 +86,13 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     void Shutdown() override;
     void InvalidateFrameInputs() noexcept override;
 
-    [[nodiscard]] auto GetPersistentOutput() const noexcept
+    [[nodiscard]] auto GetPersistentOutput(const render::OutputId& outputId) const noexcept
         -> std::optional<render::OutputTexture> override;
-    [[nodiscard]] auto GetPublishedSceneColor() const noexcept
+    [[nodiscard]] auto GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override;
-    [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
+    [[nodiscard]] auto GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> override;
-    [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
+    [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
 
@@ -118,9 +120,19 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
-    [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context) -> Result<void>;
+    struct ViewState {
+        FrameTargets targets;
+        GeometryDraws draws;
+        PreparedEnvironment environment;
+        scene_renderer::RenderViewData camera;
+        PipelineViewSettings settings;
+        std::optional<rhi::GpuRetirementToken> lastSubmission;
+    };
+    [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
+        -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
         -> Result<void>;
+    [[nodiscard]] auto RetireUnusedViews() -> Result<void>;
     void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;
 
@@ -133,16 +145,14 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<GeometryPass> geometry_;
     std::unique_ptr<HdriSkyPass> sky_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;
-    FrameTargets frameTargets_{};
+    FrameTargetsConfig targetConfig_{};
+    std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;
+    std::vector<ViewState*> activeViews_;
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::Manager> residency_;
     std::uint64_t residencyFrameIndex_ = 0;
     std::vector<render::OverlayPassDesc> overlayPasses_{};
     std::optional<PipelineFrameSettings> frameSettings_{};
-    rhi::ClearColor clearColor_{};
-    scene_renderer::RenderViewData currentViewData_{};
-    render::OutputId currentOutputId_{};
-    std::optional<render::Extent2D> preparedExtent_{};
     PipelineFrameDiagnostics frameDiagnostics_{};
     std::optional<rhi::FrameResourceContext> frameResource_;
     PipelineFrameStateMachine frameState_;

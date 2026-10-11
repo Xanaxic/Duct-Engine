@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <span>
+#include <string>
 
 namespace duct::gpu_runtime {
 class Runtime;
@@ -45,6 +46,7 @@ struct TonemapPassDesc {
     Image hdrInput;
     Image ldrOutput;
     float exposure = 1.0f;
+    std::string passName = "tonemap";
 };
 
 [[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,

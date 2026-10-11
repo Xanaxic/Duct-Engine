@@ -33,6 +33,8 @@ struct OverlayFrameContext {
     std::optional<ObjectMaskBindings> objectMask{};
     std::uint32_t frameSlot = 0;
     std::uint32_t framesInFlight = 0;
+    std::uint32_t viewIndex = 0;
+    std::uint32_t viewCount = 1;
     math::float4x4 viewMatrix = math::float4x4::Identity();
     math::float4x4 projectionMatrix = math::float4x4::Identity();
     math::float4x4 viewProjectionMatrix = math::float4x4::Identity();

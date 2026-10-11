@@ -146,8 +146,10 @@ class MockCommandList final : public duct::rhi::CommandList {
         -> duct::Result<void> override {
         return duct::rhi::ValidateIndexBufferBinding(buffer, offset);
     }
-    auto SetBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
-        -> duct::Result<void> override {
+    auto SetBindGroup(std::uint32_t slot, duct::rhi::PipelineHandle,
+                      duct::rhi::BindGroupHandle group) -> duct::Result<void> override {
+        recordedBindGroups.push_back(group);
+        recordedBindGroupSlots.push_back(slot);
         return duct::Result<void>::Ok();
     }
     auto Draw(std::uint32_t vertexCount, std::uint32_t instanceCount = 1, std::uint32_t = 0,
@@ -164,11 +166,15 @@ class MockCommandList final : public duct::rhi::CommandList {
         return duct::rhi::ValidateDrawIndexedArgs(indexCount, instanceCount);
     }
     auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
-                       std::span<const std::byte>) -> duct::Result<void> override {
+                       std::span<const std::byte> bytes) -> duct::Result<void> override {
+        recordedPushConstants.emplace_back(bytes.begin(), bytes.end());
         return duct::Result<void>::Ok();
     }
 
     std::vector<duct::rhi::ResourceBarrierDesc> recordedBarriers;
+    std::vector<duct::rhi::BindGroupHandle> recordedBindGroups;
+    std::vector<std::uint32_t> recordedBindGroupSlots;
+    std::vector<std::vector<std::byte>> recordedPushConstants;
     struct RecordedTextureCopy {
         duct::rhi::RenderingAttachmentTarget source{};
         duct::rhi::TextureHandle destination{};

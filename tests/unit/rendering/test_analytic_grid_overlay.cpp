@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #ifndef DUCT_SHADER_PACKAGE_ROOT
 #define DUCT_SHADER_PACKAGE_ROOT "../../../../shaders"
@@ -179,6 +180,9 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
+    ASSERT_TRUE(
+        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+
     Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
@@ -204,7 +208,7 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     const auto& plan = planResult.Unwrap().get();
     ASSERT_EQ(plan.passes.size(), 2U);
     const auto& overlay = plan.passes[1];
-    EXPECT_EQ(overlay.name, "analytic_grid_overlay");
+    EXPECT_EQ(overlay.name, "analytic_grid_overlay/editor.viewport");
 
     const auto colorAttachments = duct::frame_graph::GetColorAttachments(overlay);
     ASSERT_EQ(colorAttachments.size(), 1U);
@@ -244,6 +248,9 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
+    ASSERT_TRUE(
+        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+
     Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
@@ -279,6 +286,9 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
+    ASSERT_TRUE(
+        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+
     Graph graph;
     auto& builder = graph.GetBuilder();
     auto color = builder.CreateTexture(MakeSceneColorDesc());
@@ -305,3 +315,106 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
 }
 
 } // namespace
+
+TEST(AnalyticGridOverlay, SharedPipelineCapturesDifferentPlaneHeightsForTwoViews) {
+    duct::tests::rendering::MockCommandList commands;
+    MockDevice device;
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk());
+    auto created =
+        AnalyticGridPass::Create({.device = &device, .shaderLibrary = &library.Unwrap()});
+    ASSERT_TRUE(created.IsOk());
+    auto pass = std::move(created).Unwrap();
+    Graph graph;
+    auto& builder = graph.GetBuilder();
+    AnalyticGridConfig frontConfig;
+    frontConfig.planeY = 2.0F;
+    AnalyticGridConfig backConfig;
+    backConfig.planeY = -3.0F;
+    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.front"}, frontConfig).IsOk());
+    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.back"}, backConfig).IsOk());
+    for (const std::string id : {"grid.front", "grid.back"}) {
+        const auto color = builder.CreateTexture(MakeSceneColorDesc()).Unwrap();
+        const auto depth = builder.CreateTexture(MakeSceneDepthDesc()).Unwrap();
+        ASSERT_TRUE(builder
+                        .BeginPass("scene/" + id, duct::frame_graph::PassType::Graphics,
+                                   [](duct::frame_graph::ExecuteContext&) {
+                                       return duct::Result<void>::Ok();
+                                   })
+                        .IsOk());
+        ASSERT_TRUE(
+            builder.SetColorAttachment(color, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+                .IsOk());
+        ASSERT_TRUE(
+            builder.SetDepthAttachment(depth, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+                .IsOk());
+        auto colorBinding = MakeSceneColorBinding(builder, color);
+        auto depthBinding = MakeSceneDepthBinding(builder, depth);
+        colorBinding.texture.identity.outputId = {id};
+        depthBinding.texture.identity.outputId = {id};
+        duct::render::OverlayFrameContext context{.frameGraph = graph,
+                                                  .expectedIdentity = colorBinding.texture.identity,
+                                                  .sceneColor = colorBinding,
+                                                  .sceneDepth = depthBinding};
+        auto built = pass->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        ASSERT_TRUE(builder
+                        .BeginPass("consume/" + id, duct::frame_graph::PassType::Graphics,
+                                   [](duct::frame_graph::ExecuteContext&) {
+                                       return duct::Result<void>::Ok();
+                                   },
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .Read(color, duct::rhi::ResourceState::ShaderRead,
+                              duct::frame_graph::FrameAccessStage::FragmentShader,
+                              duct::frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
+    }
+    // MockDevice counts the shared pipeline layout and graphics PSO in one handle namespace.
+    EXPECT_EQ(device.GetPipelineCount(), 2U);
+    ASSERT_TRUE(graph.Compile().IsOk());
+    duct::frame_graph::Physicalization physical;
+    for (const auto& resource : builder.GetResourceDeclarations()) {
+        auto texture = device.CreateTexture({.width = resource.desc.width,
+                                             .height = resource.desc.height,
+                                             .format = resource.desc.format,
+                                             .usage = resource.desc.usage});
+        ASSERT_TRUE(texture.IsOk());
+        physical.textureHandles.emplace(resource.handle, texture.Unwrap());
+    }
+    auto executed = graph.Execute(device, commands, physical);
+    ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+    ASSERT_EQ(commands.recordedPushConstants.size(), 2U);
+    EXPECT_NE(commands.recordedPushConstants[0], commands.recordedPushConstants[1]);
+    graph.Reset();
+    for (const auto& [resource, texture] : physical.textureHandles) {
+        device.DestroyTexture(texture);
+    }
+    pass->Shutdown();
+}
+
+TEST(AnalyticGridOverlay, RejectsViewWithoutItsOwnConfig) {
+    MockDevice device;
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk());
+    auto created =
+        AnalyticGridPass::Create({.device = &device, .shaderLibrary = &library.Unwrap()});
+    ASSERT_TRUE(created.IsOk());
+    auto pass = std::move(created).Unwrap();
+    AnalyticGridConfig config;
+    config.visible = false;
+    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.configured"}, config).IsOk());
+    Graph graph;
+    duct::render::OverlayFrameContext context{
+        .frameGraph = graph,
+        .expectedIdentity = TestOverlayIdentity(),
+    };
+
+    auto built = pass->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
+
+    ASSERT_TRUE(built.IsErr());
+    EXPECT_EQ(built.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_NE(std::string(built.GetError().Message()).find("editor.viewport"), std::string::npos);
+    pass->Shutdown();
+}

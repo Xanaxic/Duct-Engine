@@ -305,6 +305,10 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
                                          .height = kRealModelCaptureHeight},
         .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
+    auto second = outputSet.outputs.front();
+    second.outputId = {"forward_golden.side"};
+    second.extent.width = kRealModelCaptureWidth / 2;
+    outputSet.outputs.push_back(std::move(second));
     return outputSet;
 }
 
@@ -2006,12 +2010,14 @@ auto ReadRealModelCaptureImage(duct::rhi::Device& device,
 }
 
 [[maybe_unused]] auto ReadForwardViewportCapture(duct::rhi::Device& device,
-                                                 const duct::render_runtime::Instance& runtime)
+                                                 const duct::render_runtime::Instance& runtime,
+                                                 const duct::render::OutputId& outputId,
+                                                 duct::render::Extent2D expectedExtent)
     -> duct::Result<RealModelCaptureImage> {
-    const auto output = runtime.GetPersistentOutput();
+    const auto output = runtime.GetPersistentOutput(outputId);
     if (!output.has_value() || !output->texture.IsValid() ||
-        output->extent.width != kRealModelCaptureWidth ||
-        output->extent.height != kRealModelCaptureHeight ||
+        output->extent.width != expectedExtent.width ||
+        output->extent.height != expectedExtent.height ||
         output->format != duct::rhi::Format::R8G8B8A8_UNorm) {
         return duct::Result<RealModelCaptureImage>::Err(
             ErrorCode::InvalidData,
@@ -2085,7 +2091,7 @@ auto ReadRealModelCaptureImage(duct::rhi::Device& device,
     RealModelCaptureImage image;
     image.width = width;
     image.height = height;
-    image.pixels.assign(kRealModelCaptureByteCount, std::byte{0});
+    image.pixels.assign(tightRowPitch * height, std::byte{0});
     std::vector<std::byte> paddedPixels(readbackByteCount);
     auto read = device.ReadBuffer(readback, 0, std::span<std::byte>(paddedPixels));
     device.DestroyBuffer(readback);
@@ -2344,16 +2350,23 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
 
         auto extract = runtime->Extract(
             runtimeFrame.snapshot, runtimeFrame.frameContext,
-            duct::render_runtime::ViewRequest{
-                .outputId = duct::render::OutputId{"forward_golden.viewport"},
-                .frameKind = duct::render::FrameKind::Scene,
-                .camera = duct::render_runtime::ViewEcsCamera{},
-                .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
-                                                 .height = kRealModelCaptureHeight},
-                .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
-                .environmentFallback = std::nullopt,
-                .objectMask = {},
-            });
+            {duct::render_runtime::ViewRequest{
+                 .outputId = duct::render::OutputId{"forward_golden.viewport"},
+                 .frameKind = duct::render::FrameKind::Scene,
+                 .camera = duct::render_runtime::ViewEcsCamera{},
+                 .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
+                                                  .height = kRealModelCaptureHeight},
+                 .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+                 .environmentFallback = std::nullopt,
+                 .objectMask = {},
+             },
+             duct::render_runtime::ViewRequest{
+                 .outputId = {"forward_golden.side"},
+                 .frameKind = duct::render::FrameKind::Scene,
+                 .camera = duct::render_runtime::ViewEcsCamera{},
+                 .extent = {kRealModelCaptureWidth / 2, kRealModelCaptureHeight},
+                 .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
+             }});
         if (extract.IsErr()) {
             abortRuntimeFrame();
             runtime->Shutdown();
@@ -2651,13 +2664,43 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     }
 
     device.WaitIdle();
-    auto capture = ReadForwardViewportCapture(device, *runtime);
+    auto capture = ReadForwardViewportCapture(device, *runtime, {"forward_golden.viewport"},
+                                              {kRealModelCaptureWidth, kRealModelCaptureHeight});
     if (capture.IsErr()) {
         runtime->Shutdown();
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
         return duct::PropagateError(std::move(capture).TakeError(),
                                     "Forward golden viewport capture failed");
+    }
+    auto sideCapture =
+        ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
+                                   {kRealModelCaptureWidth / 2, kRealModelCaptureHeight});
+    if (sideCapture.IsErr()) {
+        runtime->Shutdown();
+        (void)jobSystem.Shutdown();
+        return duct::PropagateError(std::move(sideCapture).TakeError(),
+                                    "Forward second view capture failed");
+    }
+    const auto& first = capture.Unwrap();
+    const auto& second = sideCapture.Unwrap();
+    bool differentPixels = false;
+    for (std::size_t y = 0; y < second.height && !differentPixels; ++y) {
+        for (std::size_t x = 0; x < second.width && !differentPixels; ++x) {
+            const auto firstOffset = (y * first.width + x) * kRealModelCaptureBytesPerPixel;
+            const auto secondOffset = (y * second.width + x) * kRealModelCaptureBytesPerPixel;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                differentPixels |=
+                    first.pixels[firstOffset + channel] != second.pixels[secondOffset + channel];
+            }
+        }
+    }
+    if (!differentPixels) {
+        runtime->Shutdown();
+        (void)jobSystem.Shutdown();
+        return duct::Result<void>::Err(ErrorCode::InvalidData,
+                                       "Forward dual-view readback has identical RGB pixels",
+                                       duct::ErrorSubsystem::Rendering);
     }
     capturedImage = std::move(capture).Unwrap();
     for (auto& submittedFrame : submittedFrames) {

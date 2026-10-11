@@ -137,6 +137,11 @@ auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<voi
     }
     if (tonemapResources_.pipeline.IsValid()) {
         gpuRuntime_->GetDevice().WaitIdle();
+        for (const auto& [id, input] : viewInputs_) {
+            DUCT_TRY(gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, input->bindGroup,
+                                                           "tonemap_view_input_recreate"));
+        }
+        viewInputs_.clear();
     }
     auto destroyResult =
         RetireTonemapResources(gpuRuntime_, tonemapResources_, "post_chain_tonemap_recreate");
@@ -169,7 +174,8 @@ auto PostChain::Prepare(rhi::Format outputFormat) -> Result<void> {
     return RecreateTonemapResources(outputFormat);
 }
 
-auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Result<void> {
+auto PostChain::BindSceneColor(const render::OutputId& outputId,
+                               rhi::TextureHandle physicalizedSceneColor) -> Result<void> {
     if (gpuRuntime_ == nullptr || !tonemapResources_.pipeline.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "PostChain::BindSceneColor requires a prepared tonemap pipeline",
@@ -180,7 +186,8 @@ auto PostChain::BindSceneColor(rhi::TextureHandle physicalizedSceneColor) -> Res
                                  "PostChain cannot bind an unphysicalized SceneColor handle",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto bindResult = BindTonemapPassInput(*gpuRuntime_, tonemapResources_, physicalizedSceneColor);
+    DUCT_TRY_ASSIGN(auto input, GetOrCreateViewInput(outputId));
+    auto bindResult = BindTonemapPassInput(*gpuRuntime_, *input, physicalizedSceneColor);
     if (bindResult.IsErr()) {
         return duct::PropagateError(std::move(bindResult).TakeError(), "PostChain SceneColor bind");
     }
@@ -248,10 +255,63 @@ auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBi
     }
     tonemapDesc.exposure = 1.0F;
 
-    return AddTonemapPass(frameGraph, tonemapResources_, tonemapDesc);
+    const auto& outputId = sceneColor.texture.identity.outputId;
+    DUCT_TRY_ASSIGN(auto input, GetOrCreateViewInput(outputId));
+    DUCT_TRY(frameGraph.RetainExecutionOwner(viewInputs_.at(outputId.value)));
+    tonemapDesc.passName = "tonemap/" + outputId.value;
+    return AddTonemapPass(frameGraph, *input, tonemapDesc);
+}
+
+auto PostChain::GetOrCreateViewInput(const render::OutputId& outputId)
+    -> Result<TonemapPassResources*> {
+    auto found = viewInputs_.find(outputId.value);
+    if (found == viewInputs_.end()) {
+        // View records borrow the shared shader/pipeline handles and own only the input group.
+        auto input = std::make_shared<TonemapPassResources>(tonemapResources_);
+        if (tonemapResources_.bindGroup.IsValid()) {
+            tonemapResources_.bindGroup.Reset();
+        } else {
+            auto group = gpuRuntime_->AllocateBindGroup(gpu_runtime::BindGroupDesc{
+                .layout = tonemapResources_.bindGroupLayout,
+                .scope = gpu_runtime::DescriptorScope::Global,
+                .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                .debugName = "tonemap_view_input",
+            });
+            if (group.IsErr()) {
+                return duct::PropagateError(std::move(group).TakeError());
+            }
+            input->bindGroup = group.Unwrap();
+        }
+        input->boundSceneColor = {};
+        found = viewInputs_.emplace(outputId.value, std::move(input)).first;
+    }
+    return Result<TonemapPassResources*>::Ok(found->second.get());
+}
+
+auto PostChain::RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    const auto it = viewInputs_.find(outputId.value);
+    if (it == viewInputs_.end()) {
+        return Result<void>::Ok();
+    }
+    if (!gpuRuntime_->GetDevice().IsDeviceLost()) {
+        DUCT_TRY(gpuRuntime_->RetireBindGroup(it->second->bindGroup, token));
+    }
+    viewInputs_.erase(it);
+    return Result<void>::Ok();
 }
 
 void PostChain::DestroyResourcesOrFatal() noexcept {
+    for (auto& [id, input] : viewInputs_) {
+        if (!gpuRuntime_->GetDevice().IsDeviceLost()) {
+            auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, input->bindGroup,
+                                                                 "tonemap_view_input_destroy");
+            if (retired.IsErr()) {
+                Fatal("PostChain", retired.GetError());
+            }
+        }
+    }
+    viewInputs_.clear();
     auto retired =
         RetireTonemapResources(gpuRuntime_, tonemapResources_, "post_chain_tonemap_destroy");
     if (retired.IsErr()) {

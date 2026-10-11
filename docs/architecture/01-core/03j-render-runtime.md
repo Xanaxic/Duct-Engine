@@ -61,7 +61,7 @@ missing package/layout data remains an explicit creation error.
 | 文件 | 职责 |
 |---|---|
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
-| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, `ObjectMaskRequest`, and `hiddenSceneEntityIds`. |
+| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, `ObjectMaskRequest`, `hiddenSceneEntityIds`, and optional per-view analytic grid parameters. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
 | `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `CreateOptions` and is not sent to the selected pipeline. |
 
@@ -83,9 +83,9 @@ Application / Editor adapter
   -> Register product PipelineProvider(s)
   -> Instance::Create(PipelineId, PipelineRegistry, shader::Library, capabilities)
   -> Instance::BeginFrame(FrameSnapshot, FrameToken)
-  -> Instance::Extract(FrameSnapshot, FrameContext, ViewRequest)
+  -> Instance::Extract(FrameSnapshot, FrameContext, vector<ViewRequest>)
        -> validate token/input state, then RenderSceneSource::Capture
-       -> SetFrameSettings(serial, clear, objectMask)
+       -> SetFrameSettings(serial, views[OutputId, clear, objectMask])
        -> PipelineInstance::Extract
   -> Instance::BuildFrameGraph(FrameSnapshot, FrameContext, FrameGraphContext)
   -> Instance::PhysicalizeFrameGraph(FrameGraph, FrameResourceContext)
@@ -93,6 +93,14 @@ Application / Editor adapter
      or Instance::AbortPhysicalizedFrame(FrameResourceContext, GpuRetirementToken)
   -> Instance::EndFrame(FrameSerial, submitted)
 ```
+
+Each frame accepts a nonempty view list with unique `OutputId` values. A single Instance and
+pipeline share world updates, residency, one upload transaction, shaders/PSOs and overlay pipelines.
+Capture and GPU draw preparation remain view-local, and all passes enter one graph and submission.
+The source publishes only after every capture succeeds; any capture/build failure follows whole-frame
+abort. Persistent output and graph-binding queries require `OutputId`. Application and editor product
+paths currently supply one view. `SourceDesc` still binds one world; per-view world selection remains
+unimplemented (P1).
 
 `FrameGraphContext::frameResource` is optional for non-swapchain/editor paths but mandatory for
 current-frame swapchain imports. When present, it must carry the RHI frame slot, frames-in-flight

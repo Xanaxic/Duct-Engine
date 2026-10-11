@@ -25,8 +25,10 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -90,13 +92,14 @@ struct RenderSceneSource::Impl {
         }
     };
 
-    std::unique_ptr<EnvironmentLease> fallbackLease;
-    std::optional<RenderSceneFrame> publishedFrame;
+    std::unordered_map<std::string, std::unique_ptr<EnvironmentLease>> fallbackLeases;
+    std::vector<RenderSceneFrame> publishedFrames;
     std::vector<RenderSceneCandidate> candidateStorage;
     std::vector<CullingCandidate> cullingScratch;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hiddenSceneIdScratch;
 
     [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label,
+                                            const EnvironmentLease* fallbackLease,
                                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<resource::Handle<resource::EnvironmentResource>> {
         auto typeResult = assetRegistry->GetRegisteredTypeHash(assetId);
@@ -183,6 +186,7 @@ struct RenderSceneSource::Impl {
     }
 
     auto ResolveEnvironment(const std::optional<RenderSceneEnvironmentFallback>& fallback,
+                            const EnvironmentLease* fallbackLease,
                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<RenderSceneEnvironmentState> {
         auto environmentDataResult = world->GetSingleton<RenderEnvironmentData>();
@@ -238,7 +242,7 @@ struct RenderSceneSource::Impl {
             auto handleResult = LoadEnvironmentAsset(fallback->environmentAssetId,
                                                      "RenderSceneSource fallback "
                                                      "environment",
-                                                     pendingLease);
+                                                     fallbackLease, pendingLease);
             if (handleResult.IsErr()) {
                 return Result<RenderSceneEnvironmentState>::Err(
                     std::move(handleResult).TakeError());
@@ -297,26 +301,8 @@ auto RenderSceneSource::Create(const RenderSceneSourceDesc& desc)
 
     impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
     impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
-    std::optional<ecs::SystemId> cameraId;
-    if (impl->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
-        cameraId = impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->cameraSystem);
-    }
-    const auto lightingId =
-        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
-    const auto environmentId =
-        impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderEnvironmentSystem);
-    if (cameraId.has_value()) {
-        if (auto depResult = impl->scheduler->AddDependency(*cameraId, lightingId);
-            depResult.IsErr()) {
-            return Result<std::unique_ptr<RenderSceneSource>>::Err(
-                std::move(depResult).TakeError());
-        }
-        if (auto depResult = impl->scheduler->AddDependency(*cameraId, environmentId);
-            depResult.IsErr()) {
-            return Result<std::unique_ptr<RenderSceneSource>>::Err(
-                std::move(depResult).TakeError());
-        }
-    }
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
+    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderEnvironmentSystem);
     if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
         return Result<std::unique_ptr<RenderSceneSource>>::Err(std::move(buildResult).TakeError());
     }
@@ -334,140 +320,168 @@ auto RenderSceneSource::CameraMode() const noexcept -> RenderSceneCameraMode {
     return impl_->cameraMode;
 }
 
-auto RenderSceneSource::Capture(const RenderSceneCaptureRequest& request) -> Result<void> {
-    const bool ecsRequest = std::holds_alternative<EcsCameraRequest>(request.camera);
-    const bool externalRequest = std::holds_alternative<ExternalCameraRequest>(request.camera);
-    if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera && !ecsRequest) {
+auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& requests)
+    -> Result<void> {
+    if (requests.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderSceneSource ECS camera mode requires an ECS camera request",
+                                 "RenderSceneSource requires at least one view",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView && !externalRequest) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "RenderSceneSource external camera mode requires an external camera request",
-            duct::ErrorSubsystem::Rendering);
+    std::unordered_set<std::string> outputIds;
+    for (const auto& request : requests) {
+        if (request.serial != requests.front().serial ||
+            !outputIds.insert(request.outputId.value).second) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RenderSceneSource requires unique outputs in one serial",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        const bool ecsRequest = std::holds_alternative<EcsCameraRequest>(request.camera);
+        const bool externalRequest = std::holds_alternative<ExternalCameraRequest>(request.camera);
+        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera && !ecsRequest) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderSceneSource ECS camera mode requires an ECS camera request",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView &&
+            !externalRequest) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderSceneSource external camera mode requires an external camera request",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (request.extent.width == 0 || request.extent.height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RenderSceneSource capture requires a non-zero render extent",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (!render::IsValid(request.outputId)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RenderSceneSource capture requires a valid output id",
+                                     duct::ErrorSubsystem::Rendering);
+        }
     }
-    if (request.extent.width == 0 || request.extent.height == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderSceneSource capture requires a non-zero render extent",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (!render::IsValid(request.outputId)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderSceneSource capture requires a valid output id",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
     InvalidateFrame();
+    DUCT_TRY(impl_->scheduler->Execute(), "RenderSceneSource scheduler execute failed");
+    std::vector<RenderSceneFrame> frames;
+    std::vector<std::unique_ptr<Impl::EnvironmentLease>> pendingLeases;
+    for (const auto& request : requests) {
+        const auto lease = impl_->fallbackLeases.find(request.outputId.value);
+        const auto* fallbackLease =
+            lease != impl_->fallbackLeases.end() ? lease->second.get() : nullptr;
+        auto& hiddenSceneIds = impl_->hiddenSceneIdScratch;
+        hiddenSceneIds.clear();
+        hiddenSceneIds.insert(request.hiddenSceneEntityIds.begin(),
+                              request.hiddenSceneEntityIds.end());
 
-    auto& hiddenSceneIds = impl_->hiddenSceneIdScratch;
-    hiddenSceneIds.clear();
-    hiddenSceneIds.insert(request.hiddenSceneEntityIds.begin(), request.hiddenSceneEntityIds.end());
+        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
+            impl_->world->SetSingleton<scene::Viewport>(
+                scene::Viewport{AspectFromExtent(request.extent)});
+        }
 
-    if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
-        impl_->world->SetSingleton<scene::Viewport>(
-            scene::Viewport{AspectFromExtent(request.extent)});
+        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
+            impl_->cameraSystem->OnUpdate();
+        }
+        RenderViewData viewData{};
+        if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView) {
+            viewData = ToRenderViewData(std::get<ExternalCameraRequest>(request.camera).view);
+        } else {
+            auto sceneViewResult = impl_->world->GetSingleton<scene::CameraView>();
+            if (sceneViewResult.IsOk()) {
+                viewData = ToRenderViewData(sceneViewResult.Unwrap().get());
+            }
+        }
+
+        auto candidates = std::move(impl_->candidateStorage);
+        auto collect =
+            impl_->CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
+        if (collect.IsErr()) {
+            return collect;
+        }
+
+        auto& cullingCandidates = impl_->cullingScratch;
+        cullingCandidates.clear();
+        cullingCandidates.reserve(candidates.size());
+        for (const auto& candidate : candidates) {
+            if (candidate.hasWorldBounds) {
+                cullingCandidates.push_back(CullingCandidate{
+                    .entity = candidate.sourceRuntimeEntity,
+                    .worldBounds = candidate.worldBounds,
+                });
+            }
+        }
+        DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
+
+        auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
+        const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();
+        if (extract.IsErr()) {
+            return extract;
+        }
+
+        std::unique_ptr<Impl::EnvironmentLease> pendingLease;
+        auto environment =
+            impl_->ResolveEnvironment(request.environmentFallback, fallbackLease, pendingLease);
+        if (environment.IsErr()) {
+            return Result<void>::Err(std::move(environment).TakeError());
+        }
+
+        auto lightingResult = impl_->world->GetSingleton<RenderLightingData>();
+        if (lightingResult.IsErr()) {
+            return Result<void>::Err(std::move(lightingResult).TakeError().Code(),
+                                     "RenderSceneSource missing RenderLightingData",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+
+        RenderSceneFrame frame;
+        frame.serial = request.serial;
+        frame.scene.candidates = std::move(candidates);
+        frame.scene.lighting = lightingResult.Unwrap().get();
+        frame.scene.environment = std::move(environment).Unwrap();
+        frame.scene.extraction = extractionMetrics;
+        frame.view.camera = viewData;
+        frame.view.outputId = request.outputId;
+        frame.view.extent = request.extent;
+        frame.view.frameKind = request.frameKind;
+        frame.visibility.culling = std::move(visibility);
+        frame.visibility.items = impl_->sceneRenderer->TakeRenderItemBatch();
+        pendingLeases.push_back(std::move(pendingLease));
+        frames.push_back(std::move(frame));
     }
-
-    if (auto execResult = impl_->scheduler->Execute(); execResult.IsErr()) {
-        return duct::PropagateError(std::move(execResult).TakeError(),
-                                    "RenderSceneSource scheduler execute failed");
-    }
-
-    RenderViewData viewData{};
-    if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView) {
-        viewData = ToRenderViewData(std::get<ExternalCameraRequest>(request.camera).view);
-    } else {
-        auto sceneViewResult = impl_->world->GetSingleton<scene::CameraView>();
-        if (sceneViewResult.IsOk()) {
-            viewData = ToRenderViewData(sceneViewResult.Unwrap().get());
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const auto& id = frames[i].view.outputId.value;
+        if (pendingLeases[i]) {
+            impl_->fallbackLeases[id] = std::move(pendingLeases[i]);
+        } else if (!frames[i].scene.environment.usedFallback) {
+            impl_->fallbackLeases.erase(id);
         }
     }
-
-    auto candidates = std::move(impl_->candidateStorage);
-    auto collect = impl_->CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
-    if (collect.IsErr()) {
-        return collect;
-    }
-
-    auto& cullingCandidates = impl_->cullingScratch;
-    cullingCandidates.clear();
-    cullingCandidates.reserve(candidates.size());
-    for (const auto& candidate : candidates) {
-        if (candidate.hasWorldBounds) {
-            cullingCandidates.push_back(CullingCandidate{
-                .entity = candidate.sourceRuntimeEntity,
-                .worldBounds = candidate.worldBounds,
-            });
-        }
-    }
-    DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
-
-    auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
-    const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();
-    if (extract.IsErr()) {
-        return extract;
-    }
-
-    std::unique_ptr<Impl::EnvironmentLease> pendingLease;
-    auto environment = impl_->ResolveEnvironment(request.environmentFallback, pendingLease);
-    if (environment.IsErr()) {
-        return Result<void>::Err(std::move(environment).TakeError());
-    }
-
-    auto lightingResult = impl_->world->GetSingleton<RenderLightingData>();
-    if (lightingResult.IsErr()) {
-        return Result<void>::Err(std::move(lightingResult).TakeError().Code(),
-                                 "RenderSceneSource missing RenderLightingData",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-
-    RenderSceneFrame frame;
-    frame.serial = request.serial;
-    frame.scene.candidates = std::move(candidates);
-    frame.scene.lighting = lightingResult.Unwrap().get();
-    frame.scene.environment = std::move(environment).Unwrap();
-    frame.scene.extraction = extractionMetrics;
-    frame.view.camera = viewData;
-    frame.view.outputId = request.outputId;
-    frame.view.extent = request.extent;
-    frame.view.frameKind = request.frameKind;
-    frame.visibility.culling = std::move(visibility);
-    frame.visibility.items = impl_->sceneRenderer->TakeRenderItemBatch();
-    if (pendingLease) {
-        impl_->fallbackLease = std::move(pendingLease);
-    } else if (!frame.scene.environment.usedFallback) {
-        impl_->fallbackLease.reset();
-    }
-    impl_->publishedFrame = std::move(frame);
+    std::erase_if(impl_->fallbackLeases,
+                  [&](const auto& lease) { return !outputIds.contains(lease.first); });
+    impl_->publishedFrames = std::move(frames);
     return Result<void>::Ok();
 }
 
-auto RenderSceneSource::ReadFrame(render::FrameSerial serial) const
+auto RenderSceneSource::ReadFrame(render::FrameSerial serial,
+                                  const render::OutputId& outputId) const
     -> Result<std::reference_wrapper<const RenderSceneFrame>> {
-    if (!impl_->publishedFrame.has_value()) {
-        return Result<std::reference_wrapper<const RenderSceneFrame>>::Err(
-            ErrorCode::InvalidState, "RenderSceneSource has no published frame",
-            duct::ErrorSubsystem::Rendering);
+    for (const auto& frame : impl_->publishedFrames) {
+        if (frame.serial == serial && frame.view.outputId == outputId) {
+            return Result<std::reference_wrapper<const RenderSceneFrame>>::Ok(std::cref(frame));
+        }
     }
-    if (impl_->publishedFrame->serial != serial) {
-        return Result<std::reference_wrapper<const RenderSceneFrame>>::Err(
-            ErrorCode::InvalidData, "RenderSceneSource published frame serial does not match",
-            duct::ErrorSubsystem::Rendering);
-    }
-    return Result<std::reference_wrapper<const RenderSceneFrame>>::Ok(
-        std::cref(*impl_->publishedFrame));
+    return Result<std::reference_wrapper<const RenderSceneFrame>>::Err(
+        impl_->publishedFrames.empty() ? ErrorCode::InvalidState : ErrorCode::InvalidData,
+        "RenderSceneSource has no published frame for this serial/output",
+        duct::ErrorSubsystem::Rendering);
 }
 
 void RenderSceneSource::InvalidateFrame() noexcept {
-    if (impl_->publishedFrame) {
-        impl_->candidateStorage = std::move(impl_->publishedFrame->scene.candidates);
+    for (auto& frame : impl_->publishedFrames) {
+        impl_->candidateStorage = std::move(frame.scene.candidates);
         impl_->candidateStorage.clear();
-        impl_->sceneRenderer->RecycleRenderItemBatch(
-            std::move(impl_->publishedFrame->visibility.items));
-        impl_->publishedFrame.reset();
+        impl_->sceneRenderer->RecycleRenderItemBatch(std::move(frame.visibility.items));
     }
+    impl_->publishedFrames.clear();
 }
 
 } // namespace duct::scene_renderer

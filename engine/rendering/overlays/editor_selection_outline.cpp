@@ -373,11 +373,11 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     if (pipeline.IsErr()) {
         return pipeline;
     }
-    auto bindGroups = EnsureFrameBindGroups(context.framesInFlight);
+    auto bindGroups = EnsureFrameBindGroups(context.framesInFlight * context.viewCount);
     if (bindGroups.IsErr()) {
         return bindGroups;
     }
-    if (context.frameSlot >= frameBindGroups_.size()) {
+    if (context.frameSlot >= context.framesInFlight || context.viewIndex >= context.viewCount) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor selection outline frame slot is out of range",
                                  duct::ErrorSubsystem::Rendering);
@@ -391,7 +391,8 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
         .viewportAndDepth = {1.0F / static_cast<float>(width), 1.0F / static_cast<float>(height),
                              config_.thicknessPixels, config_.depthBias},
     };
-    const auto bindGroup = frameBindGroups_[context.frameSlot];
+    const auto bindGroup =
+        frameBindGroups_[context.frameSlot * context.viewCount + context.viewIndex];
     const auto sceneDepthResource = sceneDepth.texture.resource;
     const auto selectionDepthResource = objectMask.selectionDepth.texture.resource;
     const auto selectionClassResource = objectMask.selectionClass.resource;
@@ -399,7 +400,8 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
     const auto viewportColorFormat = displayColor.texture.format;
     auto& builder = context.frameGraph.GetBuilder();
     auto pass = builder.BeginPass(
-        kSelectionOutlinePassName, frame_graph::PassType::Graphics,
+        std::string(kSelectionOutlinePassName) + "/" + context.expectedIdentity.outputId.value,
+        frame_graph::PassType::Graphics,
         [this, bindGroup, constants, sceneDepthResource, selectionDepthResource,
          selectionClassResource, viewportColorResource, width, height,
          viewportColorFormat](frame_graph::ExecuteContext& ctx) -> Result<void> {

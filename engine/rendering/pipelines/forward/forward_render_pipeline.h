@@ -2,6 +2,7 @@
 
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -46,10 +47,15 @@ struct PipelineCreateOptions {
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
-struct PipelineFrameSettings {
-    render::FrameSerial serial{};
+struct PipelineViewSettings {
+    render::OutputId outputId{};
     rhi::ClearColor clearColor{};
     render::ObjectMaskRequest objectMask{};
+};
+
+struct PipelineFrameSettings {
+    render::FrameSerial serial{};
+    std::vector<PipelineViewSettings> views{};
 };
 
 class Pipeline final : public render::IPipeline {

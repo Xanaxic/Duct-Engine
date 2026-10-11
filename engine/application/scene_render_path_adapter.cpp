@@ -218,7 +218,7 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
     }
     return impl_->renderRuntime->Extract(
         *impl_->activeSnapshot, impl_->frameContext,
-        render_runtime::ViewRequest{
+        {render_runtime::ViewRequest{
             .outputId = render::OutputId{"scene.swapchain"},
             .frameKind = render::FrameKind::Scene,
             .camera = render_runtime::ViewEcsCamera{},
@@ -226,7 +226,7 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
             .clearColor = rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = {},
-        });
+        }});
 }
 
 auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {

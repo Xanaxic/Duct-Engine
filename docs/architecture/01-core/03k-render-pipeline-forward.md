@@ -22,7 +22,7 @@ standards:
 
 `duct_render_pipeline_forward` owns the current product Forward PBR scene pipeline. It implements
 the RF-01 `IPipeline` / `PipelineInstance` frame contract and consumes a published
-`RenderSceneFrame` through `RenderSceneSource::ReadFrame(serial)`. CPU extraction belongs to
+`RenderSceneFrame` through `RenderSceneSource::ReadFrame(serial, OutputId)`. CPU extraction belongs to
 `duct_scene_renderer::RenderSceneSource`; Forward GPU-prepares that frame.
 `duct_render_pipeline_forward_runtime_provider` is the narrow adapter that registers Forward with
 `duct_render_runtime`; it depends on both targets, but   `duct_render_runtime` does not depend back on
@@ -95,7 +95,7 @@ Instance
   -> Forward runtime provider adapter
   -> render_pipeline_forward::PipelineInstance::BeginFrame()
   -> render_pipeline_forward::PipelineInstance::Extract()
-       -> RenderSceneSource::ReadFrame(snapshot.serial)
+       -> RenderSceneSource::ReadFrame(snapshot.serial, view.outputId)
        -> GPU mesh/texture/material/environment prepare (one upload transaction)
        -> geometry draw conversion
   -> render_pipeline_forward::PipelineInstance::BuildGraph()
@@ -150,3 +150,21 @@ Forward 的可写 uniform/descriptor 由同一实例复用。绑定生命周期�
 失败输入失效会清除 prepared/object-mask 诊断，避免报告可用发布。
 
 `render_pipeline_forward::FrameTargets` 独占 persistent viewport texture，禁止 copy/move；输出纹理描述仍是可复制的借用值。Forward 在物理化前验证已发布 SceneColor 与传入图的 scope 一致，随后才分配并绑定 transient resources。
+
+### Multi-view ownership
+
+One PipelineInstance owns shared residency, shader/PSO/layouts, overlay pipelines and one frame upload
+transaction. ViewState is keyed by OutputId and owns camera, extent, clear, prepared geometry and
+environment, object-mask request and FrameTargets. Material frame UBO/bind groups and tonemap input
+bindings are also keyed by OutputId. All view passes enter the same FrameGraph with distinct names and
+GraphBindingIdentity values; SceneColor/SceneDepth remain transient and use the existing pool.
+ViewportColor is created on that view's first prepare. Replaced outputs and views omitted from the
+next accepted request are retired after frame closure using their last GPU submission token; a view
+with no submission uses existing completed retirement. Collection waits for the GPU frontier, and
+retained same-size views keep their output handles. AnalyticGridPass owns grid configuration, including
+planeY, keyed by OutputId; Build selects it with OverlayFrameContext.expectedIdentity.outputId and
+rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
+view request and generic rendering contracts. Selection input bindings distinguish (frameSlot,
+viewIndex). Any view capture/build failure aborts the whole frame before submission. SourceDesc still
+binds one world;
+per-view world selection remains unimplemented (P1).

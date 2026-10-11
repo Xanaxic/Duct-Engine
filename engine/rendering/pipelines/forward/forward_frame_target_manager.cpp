@@ -1,6 +1,7 @@
 #include "forward_frame_target_manager.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
@@ -165,8 +166,7 @@ auto FrameTargets::EnsureViewportColor() -> Result<void> {
         return duct::PropagateError(std::move(textureResult).TakeError(), "ViewportColor");
     }
     if (previousTexture.IsValid()) {
-        device_->WaitIdle();
-        RetireTextureOrFatal(gpuRuntime_, previousTexture, "forward_viewport_color_destroy");
+        replacedTextures_.push_back(previousTexture);
     }
 
     viewportColor_ = textureResult.Unwrap();
@@ -265,7 +265,7 @@ auto FrameTargets::ImportDisplayOutput(frame_graph::Builder& builder,
                 duct::ErrorSubsystem::Rendering);
         }
         const auto resource = builder.ImportTexture(
-            "ViewportColor", viewportColor_,
+            ("ViewportColor/" + identity.outputId.value).c_str(), viewportColor_,
             frame_graph::TextureDesc{
                 .width = viewportColorWidth_,
                 .height = viewportColorHeight_,
@@ -309,7 +309,8 @@ auto FrameTargets::ImportDisplayOutput(frame_graph::Builder& builder,
             duct::ErrorSubsystem::Rendering);
     }
     auto importedTarget = builder.ImportPresentationTarget(
-        "primary_presentation_target", presentationTarget->target, acquiredInfo, frameResource);
+        ("primary_presentation_target/" + identity.outputId.value).c_str(),
+        presentationTarget->target, acquiredInfo, frameResource);
     if (importedTarget.IsErr()) {
         return Result<render::ColorGraphBinding>::Err(std::move(importedTarget).TakeError());
     }
@@ -361,7 +362,34 @@ void FrameTargets::DestroyViewportColor() noexcept {
     ClearPublishedGraphBindings();
 }
 
+auto FrameTargets::RetireReplacedTextures(rhi::GpuRetirementToken token) -> Result<void> {
+    while (!replacedTextures_.empty()) {
+        DUCT_TRY(gpuRuntime_->RetireTexture(replacedTextures_.back(), token));
+        replacedTextures_.pop_back();
+    }
+    return Result<void>::Ok();
+}
+
+auto FrameTargets::RetireResources(rhi::GpuRetirementToken token) -> Result<void> {
+    if (device_->IsDeviceLost()) {
+        viewportColor_.Reset();
+        replacedTextures_.clear();
+        return Result<void>::Ok();
+    }
+    DUCT_TRY(RetireReplacedTextures(token));
+    if (viewportColor_.IsValid()) {
+        DUCT_TRY(gpuRuntime_->RetireTexture(viewportColor_, token));
+        viewportColor_.Reset();
+    }
+    ClearPublishedGraphBindings();
+    return Result<void>::Ok();
+}
+
 void FrameTargets::DestroyResourcesOrFatal() noexcept {
+    for (auto texture : replacedTextures_) {
+        RetireTextureOrFatal(gpuRuntime_, texture, "viewport_replaced_destroy");
+    }
+    replacedTextures_.clear();
     DestroyViewportColor();
 }
 

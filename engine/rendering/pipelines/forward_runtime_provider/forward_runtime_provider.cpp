@@ -67,24 +67,24 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
 
     void InvalidateFrameInputs() noexcept override { controls_->InvalidateFrameInputs(); }
 
-    [[nodiscard]] auto GetPersistentOutput() const noexcept
+    [[nodiscard]] auto GetPersistentOutput(const render::OutputId& outputId) const noexcept
         -> std::optional<render::OutputTexture> override {
-        return controls_->GetPersistentOutput();
+        return controls_->GetPersistentOutput(outputId);
     }
 
-    [[nodiscard]] auto GetPublishedSceneColor() const noexcept
+    [[nodiscard]] auto GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override {
-        return controls_->GetPublishedSceneColor();
+        return controls_->GetPublishedSceneColor(outputId);
     }
 
-    [[nodiscard]] auto GetPublishedSceneDepth() const noexcept
+    [[nodiscard]] auto GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> override {
-        return controls_->GetPublishedSceneDepth();
+        return controls_->GetPublishedSceneDepth(outputId);
     }
 
-    [[nodiscard]] auto GetPublishedDisplayColor() const noexcept
+    [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override {
-        return controls_->GetPublishedDisplayColor();
+        return controls_->GetPublishedDisplayColor(outputId);
     }
 
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
@@ -94,11 +94,15 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
 
     [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
-        return controls_->SetFrameSettings(render_pipeline_forward::PipelineFrameSettings{
-            .serial = settings.serial,
-            .clearColor = settings.clearColor,
-            .objectMask = settings.objectMask,
-        });
+        render_pipeline_forward::PipelineFrameSettings forward{.serial = settings.serial};
+        for (auto& view : settings.views) {
+            forward.views.push_back(render_pipeline_forward::PipelineViewSettings{
+                .outputId = std::move(view.outputId),
+                .clearColor = view.clearColor,
+                .objectMask = std::move(view.objectMask),
+            });
+        }
+        return controls_->SetFrameSettings(std::move(forward));
     }
 
     [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)

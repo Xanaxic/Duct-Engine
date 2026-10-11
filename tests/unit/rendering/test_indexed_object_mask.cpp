@@ -133,8 +133,9 @@ TEST(IndexedObjectMaskPass, EmptyRequestDeclaresNoGpuWork) {
     });
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     EXPECT_FALSE(built.Unwrap().valid);
-    EXPECT_FALSE(HasNamedPass(graph.GetBuilder(),
-                              duct::render_pipeline_forward::kIndexedObjectMaskPassName));
+    EXPECT_FALSE(HasNamedPass(
+        graph.GetBuilder(), std::string(duct::render_pipeline_forward::kIndexedObjectMaskPassName) +
+                                "/" + TestMaskIdentity().outputId.value));
     EXPECT_FALSE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskDepth"));
     EXPECT_FALSE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskClass"));
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().requestedEntityCount, 0U);
@@ -168,8 +169,9 @@ TEST(IndexedObjectMaskPass, OpaqueStaticMeshProducesTypedBindings) {
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     const auto bindings = built.Unwrap();
     ASSERT_TRUE(bindings.valid);
-    EXPECT_TRUE(HasNamedPass(graph.GetBuilder(),
-                             duct::render_pipeline_forward::kIndexedObjectMaskPassName));
+    EXPECT_TRUE(HasNamedPass(
+        graph.GetBuilder(), std::string(duct::render_pipeline_forward::kIndexedObjectMaskPassName) +
+                                "/" + TestMaskIdentity().outputId.value));
     EXPECT_TRUE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskDepth"));
     EXPECT_TRUE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskClass"));
     EXPECT_EQ(bindings.selectionDepth.texture.format, duct::rhi::Format::D32_SFloat);
@@ -214,8 +216,9 @@ TEST(IndexedObjectMaskPass, UnsupportedCoverageProducesNoMaskDraws) {
     });
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
     EXPECT_FALSE(built.Unwrap().valid);
-    EXPECT_FALSE(HasNamedPass(graph.GetBuilder(),
-                              duct::render_pipeline_forward::kIndexedObjectMaskPassName));
+    EXPECT_FALSE(HasNamedPass(
+        graph.GetBuilder(), std::string(duct::render_pipeline_forward::kIndexedObjectMaskPassName) +
+                                "/" + TestMaskIdentity().outputId.value));
     EXPECT_FALSE(HasNamedResource(graph.GetBuilder(), "IndexedObjectMaskDepth"));
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().requestedEntityCount, 1U);
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().selectedOpaqueStaticMeshCount, 0U);
@@ -280,8 +283,9 @@ TEST(IndexedObjectMaskPass, InvalidRecordFailsWithoutPublishingBindings) {
         .request = request,
     });
     ASSERT_TRUE(built.IsErr());
-    EXPECT_FALSE(HasNamedPass(graph.GetBuilder(),
-                              duct::render_pipeline_forward::kIndexedObjectMaskPassName));
+    EXPECT_FALSE(HasNamedPass(
+        graph.GetBuilder(), std::string(duct::render_pipeline_forward::kIndexedObjectMaskPassName) +
+                                "/" + TestMaskIdentity().outputId.value));
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().requestedEntityCount, 0U);
     EXPECT_FALSE(pass.Unwrap()
                      ->Build({
@@ -321,8 +325,9 @@ TEST(IndexedObjectMaskPass, FailedExtentDoesNotPublishHalfBuiltMask) {
     });
     ASSERT_TRUE(built.IsErr());
     EXPECT_EQ(pass.Unwrap()->FrameDiagnostics().selectedOpaqueStaticMeshCount, 0U);
-    EXPECT_FALSE(HasNamedPass(graph.GetBuilder(),
-                              duct::render_pipeline_forward::kIndexedObjectMaskPassName));
+    EXPECT_FALSE(HasNamedPass(
+        graph.GetBuilder(), std::string(duct::render_pipeline_forward::kIndexedObjectMaskPassName) +
+                                "/" + TestMaskIdentity().outputId.value));
     pass.Unwrap()->Shutdown();
 }
 
@@ -417,7 +422,7 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     ASSERT_TRUE(outline.Unwrap()
                     ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
                     .IsOk());
-    EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline"));
+    EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
     EXPECT_TRUE(outline.Unwrap()->FrameDiagnostics().consumedObjectMask);
     maskPass.Unwrap()->Shutdown();
     outline.Unwrap()->Shutdown();

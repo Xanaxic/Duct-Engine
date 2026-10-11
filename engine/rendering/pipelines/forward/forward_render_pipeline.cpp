@@ -286,19 +286,14 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     }
     instance->environment_ = std::move(environment).Unwrap();
 
-    auto frameTargetConfig = instance->frameTargets_.Configure(FrameTargetsConfig{
+    instance->targetConfig_ = FrameTargetsConfig{
         .device = desc.device.rhiDevice,
         .gpuRuntime = desc.device.gpuRuntime,
         .output = desc.options.output,
         .sceneColorFormat = kSceneColorFormat,
         .sceneDepthFormat = sceneDepthFormat,
         .viewportColorFormat = kViewportColorFormat,
-        .sceneColorClearValue = instance->clearColor_,
-    });
-    if (frameTargetConfig.IsErr()) {
-        return failError(std::move(frameTargetConfig).TakeError());
-    }
-
+    };
     auto postChainConfig = instance->postChain_.Configure(postprocess::PostChainConfig{
         .gpuRuntime = desc.device.gpuRuntime,
         .tonemapVertexShader =
@@ -323,8 +318,8 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     auto geometry = GeometryPass::Create(
         rhiDevice, sceneVertPackage.Unwrap(), sceneFragPackage.Unwrap(),
         instance->materialBindings_->FrameLayout(), instance->materialBindings_->MaterialLayout(),
-        instance->environment_->Layout(), instance->frameTargets_.SceneColorFormat(),
-        instance->frameTargets_.SceneDepthFormat(), sceneLayout.pushConstants);
+        instance->environment_->Layout(), instance->targetConfig_.sceneColorFormat,
+        instance->targetConfig_.sceneDepthFormat, sceneLayout.pushConstants);
     if (geometry.IsErr()) {
         return failError(std::move(geometry).TakeError());
     }
@@ -332,8 +327,8 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
 
     auto sky = HdriSkyPass::Create(
         rhiDevice, skyboxVertPackage.Unwrap(), skyboxFragPackage.Unwrap(),
-        instance->geometry_->PipelineLayout(), instance->frameTargets_.SceneColorFormat(),
-        instance->frameTargets_.SceneDepthFormat());
+        instance->geometry_->PipelineLayout(), instance->targetConfig_.sceneColorFormat,
+        instance->targetConfig_.sceneDepthFormat);
     if (sky.IsErr()) {
         return failError(std::move(sky).TakeError());
     }
@@ -354,17 +349,9 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(targetInfoResult).TakeError());
     }
     const auto targetInfo = targetInfoResult.Unwrap();
-    auto targetDesc = instance->frameTargets_.UpdateRenderTargets(
-        targetInfo.width, targetInfo.height, targetInfo.width, targetInfo.height,
-        targetInfo.colorFormat);
-    if (targetDesc.IsErr()) {
-        return failError(std::move(targetDesc).TakeError());
-    }
-    auto targetResult = instance->frameTargets_.EnsurePersistentTargets();
-    if (targetResult.IsErr()) {
-        return failError(std::move(targetResult).TakeError());
-    }
-    auto postPrepare = instance->postChain_.Prepare(instance->frameTargets_.DisplayOutputFormat());
+    auto postPrepare = instance->postChain_.Prepare(
+        desc.options.output == ViewportOutput::ViewportTexture ? kViewportColorFormat
+                                                               : targetInfo.colorFormat);
     if (postPrepare.IsErr()) {
         return failError(std::move(postPrepare).TakeError());
     }
@@ -374,7 +361,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         instance->environment_->Layout());
 
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline created (%ux%u)",
-               instance->frameTargets_.OffscreenWidth(), instance->frameTargets_.OffscreenHeight());
+               targetInfo.width, targetInfo.height);
     return Result<std::unique_ptr<PipelineInstance>>::Ok(std::move(instance));
 }
 
@@ -390,7 +377,11 @@ void PipelineInstance::DestroyOwners() noexcept {
     environment_.reset();
     materialBindings_.reset();
     postChain_.DestroyResourcesOrFatal();
-    frameTargets_.DestroyResourcesOrFatal();
+    for (auto& [id, view] : views_) {
+        view->targets.DestroyResourcesOrFatal();
+    }
+    views_.clear();
+    activeViews_.clear();
 }
 
 auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> Result<void> {
@@ -410,125 +401,72 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
 
 auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<void> {
     frameDiagnostics_ = {};
-    if (objectMaskPass_) {
-        objectMaskPass_->ClearPublishedBindings();
-    }
-    if (geometry_) {
-        geometry_->InvalidatePreparedDraws();
-    }
-    if (environment_) {
-        environment_->Invalidate();
-    }
-
-    if (sceneSource_ == nullptr) {
-        return Result<void>::Err(ErrorCode::NotInitialized,
-                                 "ForwardRenderPipeline is missing the scene source",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (!frameSettings_.has_value()) {
+    activeViews_.clear();
+    objectMaskPass_->ClearPublishedBindings();
+    if (!frameSettings_ || frameSettings_->serial != serial || frameSettings_->views.empty()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "ForwardRenderPipeline requires frame settings before Extract",
+                                 "Forward requires this-frame view settings",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (frameSettings_->serial != serial) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "ForwardRenderPipeline frame settings serial does not match Extract",
-            duct::ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto targetInfo, device_.rhiDevice->GetPresentationTargetInfo(
+                                         device_.primaryPresentationTarget));
+    DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
+    for (auto& settings : frameSettings_->views) {
+        DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
+        const auto& frame = published.get();
+        auto& owner = views_[settings.outputId.value];
+        if (!owner) {
+            owner = std::make_shared<ViewState>();
+            DUCT_TRY(owner->targets.Configure(targetConfig_));
+        }
+        auto& view = *owner;
+        view.settings = settings;
+        view.camera = frame.view.camera;
+        view.targets.SetSceneColorClearValue(settings.clearColor);
+        DUCT_TRY(view.targets.UpdateRenderTargets(frame.view.extent.width, frame.view.extent.height,
+                                                  targetInfo.width, targetInfo.height,
+                                                  targetInfo.colorFormat));
+        DUCT_TRY(view.targets.EnsurePersistentTargets());
+        DUCT_TRY(postChain_.Prepare(view.targets.DisplayOutputFormat()));
+        const auto items = view.camera.hasActiveCamera
+                               ? frame.visibility.items.GetItems()
+                               : std::span<const scene_renderer::RenderItem>{};
+        auto geometry =
+            geometry_->Prepare(view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
+                               *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload);
+        if (geometry.IsErr()) {
+            ++frameDiagnostics_.hardGpuErrorCount;
+            return duct::PropagateError(std::move(geometry).TakeError(),
+                                        "Forward geometry prepare failed");
+        }
+        auto environment = environment_->Prepare(frame.scene.environment, environmentPolicy_,
+                                                 *device_.assetRegistry, *device_.resourceRegistry,
+                                                 *residency_, frameDiagnostics_, &upload);
+        if (environment.IsErr()) {
+            ++frameDiagnostics_.hardGpuErrorCount;
+            return environment;
+        }
+        view.environment = environment_->Prepared();
+        DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, frame.scene.lighting,
+                                                          view.environment.useImageBasedLighting));
+        DUCT_TRY(materialBindings_->UploadFrameUniforms(settings.outputId, uniforms));
+        frameDiagnostics_.extraction = frame.scene.extraction;
+        frameDiagnostics_.preparedGeometryCount += view.draws.geometry.size();
+        frameDiagnostics_.objectMask.requestedEntityCount +=
+            settings.objectMask.selectedSceneEntityIds.size();
+        activeViews_.push_back(&view);
     }
-
-    auto frameResult = sceneSource_->ReadFrame(serial);
-    if (frameResult.IsErr()) {
-        return duct::PropagateError(std::move(frameResult).TakeError(),
-                                    "ForwardRenderPipeline ReadFrame failed");
-    }
-    const auto& frame = frameResult.Unwrap().get();
-    currentViewData_ = frame.view.camera;
-    currentOutputId_ = frame.view.outputId;
-    preparedExtent_ = frame.view.extent;
-    frameDiagnostics_.extraction = frame.scene.extraction;
-
-    auto targetInfoResult =
-        device_.rhiDevice->GetPresentationTargetInfo(device_.primaryPresentationTarget);
-    if (targetInfoResult.IsErr()) {
-        return duct::PropagateError(std::move(targetInfoResult).TakeError(),
-                                    "Forward presentation target query failed");
-    }
-    const auto targetInfo = targetInfoResult.Unwrap();
-    auto targetDesc = frameTargets_.UpdateRenderTargets(frame.view.extent.width,
-                                                        frame.view.extent.height, targetInfo.width,
-                                                        targetInfo.height, targetInfo.colorFormat);
-    if (targetDesc.IsErr()) {
-        return targetDesc;
-    }
-    auto targetResult = frameTargets_.EnsurePersistentTargets();
-    if (targetResult.IsErr()) {
-        return targetResult;
-    }
-    auto postPrepare = postChain_.Prepare(frameTargets_.DisplayOutputFormat());
-    if (postPrepare.IsErr()) {
-        return postPrepare;
-    }
-
-    auto failGpu = [&](duct::Error error) -> Result<void> {
-        ++frameDiagnostics_.hardGpuErrorCount;
-        const auto& residencyMetrics = residency_->Metrics();
-        frameDiagnostics_.materialEntryCount = residencyMetrics.current.materialCount;
-        frameDiagnostics_.materialBindGroupCount = residencyMetrics.current.materialCount;
-        frameDiagnostics_.materialResidentBytes =
-            static_cast<std::size_t>(residencyMetrics.current.materialBytes);
-        return Result<void>::Err(std::move(error));
-    };
-
-    auto uploadTransactionResult = residency_->BeginUploadTransaction();
-    if (uploadTransactionResult.IsErr()) {
-        return failGpu(std::move(uploadTransactionResult)
-                           .TakeError()
-                           .WithContext("Forward upload transaction begin failed"));
-    }
-    auto uploadTransaction = std::move(uploadTransactionResult).Unwrap();
-
-    const auto items = currentViewData_.hasActiveCamera
-                           ? frame.visibility.items.GetItems()
-                           : std::span<const scene_renderer::RenderItem>{};
-    auto drawCommandResult = geometry_->Prepare(items, currentViewData_.viewMatrix,
-                                                *device_.assetRegistry, *device_.resourceRegistry,
-                                                *residency_, frameDiagnostics_, &uploadTransaction);
-    if (drawCommandResult.IsErr()) {
-        return failGpu(std::move(drawCommandResult)
-                           .TakeError()
-                           .WithContext("Forward geometry prepare failed"));
-    }
-
-    auto environmentResult = environment_->Prepare(
-        frame.scene.environment, environmentPolicy_, *device_.assetRegistry,
-        *device_.resourceRegistry, *residency_, frameDiagnostics_, &uploadTransaction);
-    if (environmentResult.IsErr()) {
-        return failGpu(std::move(environmentResult).TakeError());
-    }
-    auto uploadSubmitResult = residency_->SubmitUploadTransaction(uploadTransaction);
-    if (uploadSubmitResult.IsErr()) {
-        return failGpu(std::move(uploadSubmitResult)
-                           .TakeError()
-                           .WithContext("Forward upload transaction submit failed"));
-    }
-
-    const auto& residencyMetrics = residency_->Metrics();
-    frameDiagnostics_.materialEntryCount = residencyMetrics.current.materialCount;
-    frameDiagnostics_.materialBindGroupCount = residencyMetrics.current.materialCount;
+    auto submitted = residency_->SubmitUploadTransaction(upload);
+    const auto& metrics = residency_->Metrics();
+    frameDiagnostics_.materialEntryCount = metrics.current.materialCount;
+    frameDiagnostics_.materialBindGroupCount = metrics.current.materialCount;
     frameDiagnostics_.materialResidentBytes =
-        static_cast<std::size_t>(residencyMetrics.current.materialBytes);
-
-    auto frameUniformsResult = BuildFrameUniforms(currentViewData_, frame.scene.lighting,
-                                                  environment_->Prepared().useImageBasedLighting);
-    if (frameUniformsResult.IsErr()) {
-        return Result<void>::Err(std::move(frameUniformsResult).TakeError());
+        static_cast<std::size_t>(metrics.current.materialBytes);
+    if (submitted.IsErr()) {
+        ++frameDiagnostics_.hardGpuErrorCount;
+        return duct::PropagateError(std::move(submitted).TakeError(),
+                                    "Forward upload transaction submit failed");
     }
-    DUCT_TRY(materialBindings_->UploadFrameUniforms(frameUniformsResult.Unwrap()));
-    frameDiagnostics_.preparedGeometryCount =
-        geometry_ != nullptr ? geometry_->PreparedGeometry().size() : 0;
-    frameDiagnostics_.objectMask.requestedEntityCount =
-        frameSettings_->objectMask.selectedSceneEntityIds.size();
     return Result<void>::Ok();
 }
 
@@ -540,7 +478,9 @@ auto PipelineInstance::Extract(const render::ExtractContext& context) -> Result<
     auto prepare = PrepareGpuFrame(context.snapshot.serial);
     if (prepare.IsErr()) {
         if (frameSettings_.has_value()) {
-            frameSettings_->objectMask = {};
+            for (auto& view : frameSettings_->views) {
+                view.objectMask = {};
+            }
         }
         if (objectMaskPass_) {
             objectMaskPass_->ClearPublishedBindings();
@@ -553,7 +493,8 @@ auto PipelineInstance::Extract(const render::ExtractContext& context) -> Result<
     return frameState_.CompleteExtract();
 }
 
-auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<void> {
+auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
+    -> Result<void> {
     if (!context.frameResource.has_value()) {
         return Result<void>::Err(
             ErrorCode::InvalidState,
@@ -580,23 +521,21 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
             duct::ErrorSubsystem::Rendering);
     }
 
-    const auto targetWidth =
-        preparedExtent_.has_value() ? preparedExtent_->width : primaryTarget->info.width;
-    const auto targetHeight =
-        preparedExtent_.has_value() ? preparedExtent_->height : primaryTarget->info.height;
-    auto targetDesc = frameTargets_.UpdateRenderTargets(
+    const auto targetWidth = view.targets.OffscreenWidth();
+    const auto targetHeight = view.targets.OffscreenHeight();
+    auto targetDesc = view.targets.UpdateRenderTargets(
         targetWidth, targetHeight, primaryTarget->info.width, primaryTarget->info.height,
         primaryTarget->info.colorFormat);
     if (targetDesc.IsErr()) {
         return duct::PropagateError(std::move(targetDesc).TakeError(),
                                     "Forward acquired presentation target update failed");
     }
-    auto targetResources = frameTargets_.EnsurePersistentTargets();
+    auto targetResources = view.targets.EnsurePersistentTargets();
     if (targetResources.IsErr()) {
         return duct::PropagateError(std::move(targetResources).TakeError(),
                                     "Forward acquired presentation target resources failed");
     }
-    auto postPrepare = postChain_.Prepare(frameTargets_.DisplayOutputFormat());
+    auto postPrepare = postChain_.Prepare(view.targets.DisplayOutputFormat());
     if (postPrepare.IsErr()) {
         return duct::PropagateError(std::move(postPrepare).TakeError(),
                                     "Forward post chain prepare failed");
@@ -606,14 +545,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
     const auto frameResource = *context.frameResource;
     const render::GraphBindingIdentity graphIdentity{
         .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
-        .outputId = currentOutputId_,
+        .outputId = view.settings.outputId,
     };
-    auto declarationResult = frameTargets_.DeclareSceneTargets(builder, graphIdentity);
+    auto declarationResult = view.targets.DeclareSceneTargets(builder, graphIdentity);
     if (declarationResult.IsErr()) {
         return declarationResult;
     }
-    const auto publishedSceneColor = frameTargets_.PublishedSceneColor();
-    const auto publishedSceneDepth = frameTargets_.PublishedSceneDepth();
+    const auto publishedSceneColor = view.targets.PublishedSceneColor();
+    const auto publishedSceneDepth = view.targets.PublishedSceneDepth();
     if (!publishedSceneColor.has_value() || !publishedSceneDepth.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Forward scene targets were not published after declaration",
@@ -625,14 +564,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
     const auto sceneDepthFormat = publishedSceneDepth->texture.format;
     const auto renderWidth = publishedSceneColor->texture.extent.width;
     const auto renderHeight = publishedSceneColor->texture.extent.height;
-    const bool hasTransparentPass = geometry_->HasTransparentDraws();
+    const bool hasTransparentPass = !view.draws.transparent.empty();
     const bool hasOverlayPasses = !overlayPasses_.empty();
     const bool sceneDepthMustStore = hasTransparentPass || preserveSceneDepth_;
 
     auto scenePassResult = builder.BeginPass(
-        "scene_color", frame_graph::PassType::Graphics,
-        [this, hasTransparentPass, sceneDepthMustStore, sceneColorResource, sceneDepthResource,
-         sceneColorFormat, sceneDepthFormat, renderWidth,
+        "scene_color/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
+        [this, &view, hasTransparentPass, sceneDepthMustStore, sceneColorResource,
+         sceneDepthResource, sceneColorFormat, sceneDepthFormat, renderWidth,
          renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor =
                 ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write);
@@ -651,7 +590,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
             renderingInfo.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = sceneColorFormat;
-            renderingInfo.colorAttachment.clearColor = clearColor_;
+            renderingInfo.colorAttachment.clearColor = view.settings.clearColor;
             if (hasTransparentPass) {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
             } else {
@@ -700,7 +639,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
                 return failInPass(scSet);
             }
 
-            const auto& preparedEnvironment = environment_->Prepared();
+            const auto& preparedEnvironment = view.environment;
             if (!preparedEnvironment.bindGroup.IsValid()) {
                 return failInPass(Result<void>::Err(
                     ErrorCode::InvalidData,
@@ -708,8 +647,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
                     duct::ErrorSubsystem::Rendering));
             }
 
-            auto frameBind = ctx.commandList.SetBindGroup(0, geometry_->PipelineLayout(),
-                                                          materialBindings_->FrameBindGroup());
+            auto frameBind = ctx.commandList.SetBindGroup(
+                0, geometry_->PipelineLayout(),
+                materialBindings_->FrameBindGroup(view.settings.outputId));
             if (frameBind.IsErr()) {
                 return failInPass(frameBind);
             }
@@ -727,7 +667,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
             }
 
             auto geometryDraw = geometry_->RecordOpaqueAndAlphaTest(
-                ctx.commandList, materialBindings_->FrameBindGroup(),
+                ctx.commandList, view.draws,
+                materialBindings_->FrameBindGroup(view.settings.outputId),
                 preparedEnvironment.bindGroup);
             if (geometryDraw.IsErr()) {
                 return failInPass(geometryDraw);
@@ -751,9 +692,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
 
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(
-            "scene_transparent", frame_graph::PassType::Graphics,
-            [this, sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
-             renderWidth, renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            "scene_transparent/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
+            [this, &view, sceneColorResource, sceneDepthResource, sceneColorFormat,
+             sceneDepthFormat, renderWidth,
+             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
                 auto sceneColor =
                     ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write);
                 if (sceneColor.IsErr()) {
@@ -817,7 +759,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
                     return failInPass(scSet);
                 }
 
-                const auto& preparedEnvironment = environment_->Prepared();
+                const auto& preparedEnvironment = view.environment;
                 if (!preparedEnvironment.bindGroup.IsValid()) {
                     return failInPass(Result<void>::Err(
                         ErrorCode::InvalidData,
@@ -827,7 +769,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
                 }
 
                 auto transparentDraw = geometry_->RecordTransparent(
-                    ctx.commandList, materialBindings_->FrameBindGroup(),
+                    ctx.commandList, view.draws,
+                    materialBindings_->FrameBindGroup(view.settings.outputId),
                     preparedEnvironment.bindGroup);
                 if (transparentDraw.IsErr()) {
                     return failInPass(transparentDraw);
@@ -864,10 +807,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
         .frameGraph = &context.frameGraph,
         .identity = graphIdentity,
         .extent = {.width = renderWidth, .height = renderHeight},
-        .viewProjection = currentViewData_.viewProjectionMatrix,
-        .preparedGeometry = geometry_ != nullptr ? geometry_->PreparedGeometry()
-                                                 : std::span<const IndexedGeometryRecord>{},
-        .request = frameSettings_->objectMask,
+        .viewProjection = view.camera.viewProjectionMatrix,
+        .preparedGeometry = view.draws.geometry,
+        .request = view.settings.objectMask,
     });
     if (maskBuild.IsErr()) {
         frameDiagnostics_.objectMask = {};
@@ -875,7 +817,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
                                     "Forward indexed object mask failed");
     }
     producedObjectMask = std::move(maskBuild).Unwrap();
-    frameDiagnostics_.objectMask = objectMaskPass_->FrameDiagnostics();
+    const auto maskDiagnostics = objectMaskPass_->FrameDiagnostics();
+    frameDiagnostics_.objectMask.requestedEntityCount += maskDiagnostics.requestedEntityCount;
+    frameDiagnostics_.objectMask.selectedOpaqueStaticMeshCount +=
+        maskDiagnostics.selectedOpaqueStaticMeshCount;
     if (!producedObjectMask->valid) {
         producedObjectMask.reset();
     }
@@ -899,10 +844,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
             .objectMask = producedObjectMask,
             .frameSlot = frameResource.frameSlot,
             .framesInFlight = frameResource.framesInFlight,
-            .viewMatrix = currentViewData_.viewMatrix,
-            .projectionMatrix = currentViewData_.projectionMatrix,
-            .viewProjectionMatrix = currentViewData_.viewProjectionMatrix,
-            .cameraPosition = currentViewData_.cameraPosition,
+            .viewIndex = static_cast<std::uint32_t>(
+                std::find(activeViews_.begin(), activeViews_.end(), &view) - activeViews_.begin()),
+            .viewCount = static_cast<std::uint32_t>(activeViews_.size()),
+            .viewMatrix = view.camera.viewMatrix,
+            .projectionMatrix = view.camera.projectionMatrix,
+            .viewProjectionMatrix = view.camera.viewProjectionMatrix,
+            .cameraPosition = view.camera.cameraPosition,
         });
         for (const auto& overlayDesc : overlayPasses_) {
             auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
@@ -924,20 +872,20 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context) -> Result<
     }
 
     auto displayColorResult =
-        frameTargets_.ImportDisplayOutput(builder, graphIdentity, frameResource, primaryTarget);
+        view.targets.ImportDisplayOutput(builder, graphIdentity, frameResource, primaryTarget);
     if (displayColorResult.IsErr()) {
-        frameTargets_.ClearPublishedGraphBindings();
+        view.targets.ClearPublishedGraphBindings();
         return Result<void>::Err(std::move(displayColorResult).TakeError());
     }
     const auto displayColor = displayColorResult.Unwrap();
     auto tonemapResult = postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor);
     if (tonemapResult.IsErr()) {
-        frameTargets_.ClearPublishedGraphBindings();
+        view.targets.ClearPublishedGraphBindings();
         return Result<void>::Err(std::move(tonemapResult).TakeError());
     }
-    frameTargets_.NotePendingDisplayContent();
+    view.targets.NotePendingDisplayContent();
     if (overlayContext.has_value()) {
-        overlayContext->displayColor = frameTargets_.PublishedDisplayColor();
+        overlayContext->displayColor = view.targets.PublishedDisplayColor();
         for (const auto& overlayDesc : overlayPasses_) {
             auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
             if (retained.IsErr()) {
@@ -986,10 +934,25 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
         .unavailablePresentationTargets = context.unavailablePresentationTargets,
         .failedPresentationTargets = context.failedPresentationTargets,
     };
-    auto build = AssembleFrameGraph(graphContext);
+    auto build = Result<void>::Ok();
+    frameDiagnostics_.objectMask = {};
+    for (auto* view : activeViews_) {
+        auto retained =
+            context.frameGraph.RetainExecutionOwner(views_.at(view->settings.outputId.value));
+        if (retained.IsErr()) {
+            build = std::move(retained);
+            break;
+        }
+        build = AssembleFrameGraph(graphContext, *view);
+        if (build.IsErr()) {
+            break;
+        }
+    }
     if (build.IsErr()) {
         if (frameSettings_.has_value()) {
-            frameSettings_->objectMask = {};
+            for (auto& view : frameSettings_->views) {
+                view.objectMask = {};
+            }
         }
         if (objectMaskPass_) {
             objectMaskPass_->ClearPublishedBindings();
@@ -1012,9 +975,20 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         return endFrame;
     }
     activeFrameSerial_.reset();
+    for (auto& [id, view] : views_) {
+        view->targets.EndFrame(context.submitted);
+    }
+    auto retire = RetireUnusedViews();
     ClearFramePublication();
-    frameTargets_.EndFrame(context.submitted);
-    return ReleaseQueuedTransientResources();
+    auto release = ReleaseQueuedTransientResources();
+    if (retire.IsErr()) {
+        auto error = std::move(retire).TakeError();
+        if (release.IsErr()) {
+            error = std::move(error).WithRelated(std::move(release).TakeError());
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return release;
 }
 
 void PipelineInstance::SetFrameResourceContext(
@@ -1026,11 +1000,15 @@ void PipelineInstance::OnFramebufferResized(std::uint32_t width, std::uint32_t h
     if (frameState_.State() == PipelineFrameState::ShutDown) {
         return;
     }
-    const std::uint32_t offscreenWidth =
-        preparedExtent_.has_value() ? preparedExtent_->width : width;
-    const std::uint32_t offscreenHeight =
-        preparedExtent_.has_value() ? preparedExtent_->height : height;
-    frameTargets_.SetExtentsForResize(offscreenWidth, offscreenHeight, width, height);
+    for (auto& [id, view] : views_) {
+        const auto offscreenWidth = targetConfig_.output == ViewportOutput::Swapchain
+                                        ? width
+                                        : view->targets.OffscreenWidth();
+        const auto offscreenHeight = targetConfig_.output == ViewportOutput::Swapchain
+                                         ? height
+                                         : view->targets.OffscreenHeight();
+        view->targets.SetExtentsForResize(offscreenWidth, offscreenHeight, width, height);
+    }
 }
 
 void PipelineInstance::Shutdown() {
@@ -1095,24 +1073,28 @@ void PipelineInstance::Shutdown() {
     log::Write(log::Level::Info, kLogCategory, "Forward render pipeline destroyed");
 }
 
-auto PipelineInstance::GetPersistentOutput() const noexcept
+auto PipelineInstance::GetPersistentOutput(const render::OutputId& outputId) const noexcept
     -> std::optional<render::OutputTexture> {
-    return frameTargets_.PersistentOutput();
+    const auto it = views_.find(outputId.value);
+    return it != views_.end() ? it->second->targets.PersistentOutput() : std::nullopt;
 }
 
-auto PipelineInstance::GetPublishedSceneColor() const noexcept
+auto PipelineInstance::GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
     -> std::optional<render::ColorGraphBinding> {
-    return frameTargets_.PublishedSceneColor();
+    const auto it = views_.find(outputId.value);
+    return it != views_.end() ? it->second->targets.PublishedSceneColor() : std::nullopt;
 }
 
-auto PipelineInstance::GetPublishedSceneDepth() const noexcept
+auto PipelineInstance::GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
     -> std::optional<render::DepthGraphBinding> {
-    return frameTargets_.PublishedSceneDepth();
+    const auto it = views_.find(outputId.value);
+    return it != views_.end() ? it->second->targets.PublishedSceneDepth() : std::nullopt;
 }
 
-auto PipelineInstance::GetPublishedDisplayColor() const noexcept
+auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
     -> std::optional<render::ColorGraphBinding> {
-    return frameTargets_.PublishedDisplayColor();
+    const auto it = views_.find(outputId.value);
+    return it != views_.end() ? it->second->targets.PublishedDisplayColor() : std::nullopt;
 }
 
 auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics {
@@ -1131,16 +1113,52 @@ void PipelineInstance::InvalidateFrameInputs() noexcept {
     frameDiagnostics_.objectMask = {};
 }
 
+auto PipelineInstance::RetireUnusedViews() -> Result<void> {
+    if (!frameSettings_) {
+        return Result<void>::Ok();
+    }
+    for (auto it = views_.begin(); it != views_.end();) {
+        auto& view = *it->second;
+        const bool active =
+            std::any_of(frameSettings_->views.begin(), frameSettings_->views.end(),
+                        [&](const auto& settings) { return settings.outputId.value == it->first; });
+        if (active && !view.targets.HasReplacedTextures()) {
+            ++it;
+            continue;
+        }
+        auto token = view.lastSubmission;
+        if (!token) {
+            DUCT_TRY_ASSIGN(auto completed,
+                            device_.rhiDevice->IssueCompletedRetirementToken(
+                                rhi::GpuQueueClass::Graphics, "forward_view_retire"));
+            token = completed;
+        }
+        DUCT_TRY(view.targets.RetireReplacedTextures(*token));
+        if (!active) {
+            DUCT_TRY(view.targets.RetireResources(*token));
+            DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
+            DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
+            it = views_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    device_.gpuRuntime->CollectRetired();
+    return Result<void>::Ok();
+}
+
 void PipelineInstance::ClearFramePublication() noexcept {
-    frameTargets_.ClearPublishedGraphBindings();
+    for (auto& [id, view] : views_) {
+        view->targets.ClearPublishedGraphBindings();
+        view->draws.opaque.clear();
+        view->draws.alphaTest.clear();
+        view->draws.transparent.clear();
+        view->draws.geometry.clear();
+    }
     frameSettings_.reset();
-    preparedExtent_.reset();
-    currentOutputId_ = {};
+    activeViews_.clear();
     if (objectMaskPass_) {
         objectMaskPass_->ClearPublishedBindings();
-    }
-    if (geometry_) {
-        geometry_->InvalidatePreparedDraws();
     }
     if (environment_) {
         environment_->Invalidate();
@@ -1153,9 +1171,7 @@ auto PipelineInstance::SetFrameSettings(PipelineFrameSettings settings) -> Resul
                                  "ForwardRenderPipelineInstance is shut down",
                                  duct::ErrorSubsystem::Rendering);
     }
-    frameSettings_ = settings;
-    clearColor_ = settings.clearColor;
-    frameTargets_.SetSceneColorClearValue(settings.clearColor);
+    frameSettings_ = std::move(settings);
     return Result<void>::Ok();
 }
 
@@ -1199,22 +1215,26 @@ auto PipelineInstance::ClearOverlayPasses() -> Result<void> {
 
 auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
     -> Result<void> {
-    const auto publishedSceneColor = frameTargets_.PublishedSceneColor();
-    if (!publishedSceneColor.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidState,
-                                 "Forward physicalized frame has no published SceneColor binding",
-                                 duct::ErrorSubsystem::Rendering);
+    for (const auto* view : activeViews_) {
+        const auto publishedSceneColor = view->targets.PublishedSceneColor();
+        if (!publishedSceneColor.has_value()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Forward physicalized frame has no published SceneColor binding",
+                duct::ErrorSubsystem::Rendering);
+        }
+        const auto sceneColorResource = publishedSceneColor->texture.resource;
+        const auto physicalSceneColor = physicalization.textureHandles.find(sceneColorResource);
+        if (physicalSceneColor == physicalization.textureHandles.end() ||
+            !physicalSceneColor->second.IsValid()) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Forward physicalized frame did not produce a valid SceneColor texture",
+                duct::ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
     }
-    const auto sceneColorResource = publishedSceneColor->texture.resource;
-    const auto physicalSceneColor = physicalization.textureHandles.find(sceneColorResource);
-    if (physicalSceneColor == physicalization.textureHandles.end() ||
-        !physicalSceneColor->second.IsValid()) {
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "Forward physicalized frame did not produce a valid SceneColor texture",
-            duct::ErrorSubsystem::Rendering);
-    }
-    return postChain_.BindSceneColor(physicalSceneColor->second);
+    return Result<void>::Ok();
 }
 
 auto PipelineInstance::BindFrameLifecycle(render::FrameLifecycle& lifecycle) -> Result<void> {
@@ -1310,13 +1330,15 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
             ErrorCode::NotInitialized, "Forward physicalization: pipeline is shut down",
             duct::ErrorSubsystem::Rendering);
     }
-    if (const auto color = frameTargets_.PublishedSceneColor(); color.has_value()) {
-        auto origin =
-            render::ValidateGraphTextureBinding(graph.GetBuilder(), color->texture, "SceneColor");
-        if (origin.IsErr()) {
-            return duct::PropagateError(
-                std::move(origin).TakeError(),
-                "Forward physicalization requires the published SceneColor graph");
+    for (const auto* view : activeViews_) {
+        if (const auto color = view->targets.PublishedSceneColor(); color.has_value()) {
+            auto origin = render::ValidateGraphTextureBinding(graph.GetBuilder(), color->texture,
+                                                              "SceneColor");
+            if (origin.IsErr()) {
+                return duct::PropagateError(
+                    std::move(origin).TakeError(),
+                    "Forward physicalization requires the published SceneColor graph");
+            }
         }
     }
     auto planResult = graph.GetCompilePlan();
@@ -1402,6 +1424,9 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
             "ForwardRenderPipeline SubmitPhysicalizedFrame requires a valid GPU retirement token",
             duct::ErrorSubsystem::Rendering);
     }
+    for (auto* view : activeViews_) {
+        view->lastSubmission = token;
+    }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();
     }
@@ -1437,7 +1462,9 @@ auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameRes
             "ForwardRenderPipeline AbortPhysicalizedFrame requires an initialized ledger sink",
             duct::ErrorSubsystem::Rendering);
     }
-    frameTargets_.EndFrame(false);
+    for (auto* view : activeViews_) {
+        view->targets.EndFrame(false);
+    }
     return transientPool_->AbortSlotResources(render::FrameSlot{.value = frameResource.frameSlot},
                                               *device_.rhiDevice, *ledgerSink_, token);
 }

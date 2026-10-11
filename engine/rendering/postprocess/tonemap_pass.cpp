@@ -455,7 +455,7 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
     }
 
     auto passResult = builder.BeginPass(
-        "tonemap", frame_graph::PassType::Graphics,
+        desc.passName, frame_graph::PassType::Graphics,
         [&resources, desc, hdrResource,
          ldrResource](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto hdrTexture = ctx.ResolveTexture(hdrResource, frame_graph::FrameAccessIntent::Read);

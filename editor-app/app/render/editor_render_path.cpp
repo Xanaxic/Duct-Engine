@@ -77,6 +77,7 @@ auto ResolveWorkbenchShutdownPolicy(app::RenderPathShutdownDisposition dispositi
 namespace {
 constexpr log::Category kLogCategory{"EditorRenderPath"};
 constexpr render::OwnerThreadToken kEditorRenderOwner{1};
+const render::OutputId kEditorViewportOutputId{"editor.viewport"};
 constexpr std::uint32_t kEditorFramesInFlight = 2;
 constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
 
@@ -192,14 +193,15 @@ constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
             duct::ErrorSubsystem::Editor);
     }
 
+    const auto persistentOutput =
+        scene != nullptr ? scene->GetPersistentOutput(kEditorViewportOutputId) : std::nullopt;
     render::OutputSetDesc outputSet;
     outputSet.outputs.push_back(render::OutputDesc{
-        .outputId = render::OutputId{"editor.viewport"},
+        .outputId = kEditorViewportOutputId,
         .surfaceId = render::SurfaceId{"editor.scene.viewport"},
         .kind = render::OutputKind::ViewportTexture,
-        .format = scene != nullptr && scene->GetPersistentOutput().has_value()
-                      ? scene->GetPersistentOutput()->format
-                      : rhi::Format::R8G8B8A8_UNorm,
+        .format =
+            persistentOutput.has_value() ? persistentOutput->format : rhi::Format::R8G8B8A8_UNorm,
         .extent = viewportExtent,
         .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
@@ -637,7 +639,7 @@ struct EditorRenderPath::Impl {
         if (viewportTextureRegistered) {
             return Result<void>::Ok();
         }
-        const auto persistentOutput = scene->GetPersistentOutput();
+        const auto persistentOutput = scene->GetPersistentOutput(kEditorViewportOutputId);
         if (!persistentOutput.has_value() || !persistentOutput->texture.IsValid()) {
             // Not yet created (no frame rendered). Not an error — try next frame.
             return Result<void>::Ok();
@@ -855,7 +857,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath scene overlay install");
     }
 
-    const auto createdViewport = scene->GetPersistentOutput();
+    const auto createdViewport = scene->GetPersistentOutput(kEditorViewportOutputId);
     const auto createdViewportFormat =
         createdViewport.has_value() ? createdViewport->format : rhi::Format::Undefined;
     if (createdViewportFormat != rhi::Format::Undefined &&
@@ -1016,7 +1018,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                 return duct::PropagateError(std::move(gridConfig).TakeError(),
                                             "EditorRenderPath analytic grid config");
             }
-            auto gridApply = impl_->gridOverlay->SetConfig(gridConfig.Unwrap());
+            auto gridApply =
+                impl_->gridOverlay->SetConfig(kEditorViewportOutputId, gridConfig.Unwrap());
             if (gridApply.IsErr()) {
                 return duct::PropagateError(std::move(gridApply).TakeError(),
                                             "EditorRenderPath analytic grid apply");
@@ -1178,8 +1181,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     auto sceneResult = impl_->scene->Extract(
         *impl_->activeSnapshot, impl_->frameContext,
-        render_runtime::ViewRequest{
-            .outputId = render::OutputId{"editor.viewport"},
+        {render_runtime::ViewRequest{
+            .outputId = kEditorViewportOutputId,
             .frameKind = render::FrameKind::SceneWithUiComposite,
             .camera = render_runtime::ViewExternalCamera{.view = camera.Unwrap()},
             .extent = render::Extent2D{.width = viewportSize.width, .height = viewportSize.height},
@@ -1187,7 +1190,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
             .environmentFallback = impl_->previewEnvironment,
             .objectMask = std::move(objectMask),
             .hiddenSceneEntityIds = std::move(hiddenEntities).Unwrap(),
-        });
+        }});
     if (sceneResult.IsErr()) {
         return discardFinalizedError(std::move(sceneResult).TakeError());
     }
@@ -1256,7 +1259,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 .TakeError()
                 .WithContext("EditorRenderPath scene frame graph failed"));
     }
-    const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor();
+    const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor(kEditorViewportOutputId);
     if (!publishedDisplay.has_value() ||
         publishedDisplay->texture.resource == frame_graph::kInvalidResourceHandle) {
         return discardFinalizedUiFrame(
@@ -1287,7 +1290,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     // The scene output can be recreated by same-frame dock geometry. Refresh the stable UI
     // texture descriptor before the backend snapshots draw data for every platform viewport.
     if (impl_->viewportTextureRegistered) {
-        const auto persistentOutput = impl_->scene->GetPersistentOutput();
+        const auto persistentOutput = impl_->scene->GetPersistentOutput(kEditorViewportOutputId);
         if (!persistentOutput.has_value() || !persistentOutput->texture.IsValid()) {
             return discardFinalizedUiFrame(ErrorCode::InvalidData,
                                            "EditorRenderPath: persistent viewport texture missing");

@@ -378,7 +378,8 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
 [[nodiscard]] auto ReadViewportColor(duct::rhi::Device& device,
                                      duct::render_runtime::Instance& runtime)
     -> duct::Result<ViewportReadback> {
-    const auto output = runtime.GetPersistentOutput();
+    const auto output =
+        runtime.GetPersistentOutput(duct::render::OutputId{"forward_transparency.viewport"});
     if (!output.has_value() || !output->texture.IsValid() || output->extent.width == 0 ||
         output->extent.height == 0) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
@@ -471,7 +472,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     runtimeFrameBegun = true;
     auto extract = runtime.Extract(
         frame.snapshot, frame.frameContext,
-        duct::render_runtime::ViewRequest{
+        {duct::render_runtime::ViewRequest{
             .outputId = duct::render::OutputId{"forward_transparency.viewport"},
             .frameKind = duct::render::FrameKind::Scene,
             .camera = duct::render_runtime::ViewExternalCamera{.view = cameraView},
@@ -479,7 +480,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
             .clearColor = duct::rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = selection,
-        });
+        }});
     if (extract.IsErr()) {
         return abortCpuFrame(extract.GetError().Code(),
                              "RenderRuntimeInstance::Extract: " +
@@ -920,12 +921,16 @@ void RunForwardDepthCapture(bool composition) {
     ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
 
     std::shared_ptr<duct::render_overlays::AnalyticGridPass> configuredGrid;
+    duct::render_overlays::AnalyticGridConfig gridConfig{.minorSpacing = 0.1F, .planeY = -0.4F};
     if (composition) {
         auto grid = duct::render_overlays::AnalyticGridPass::Create(
             {.device = &device, .shaderLibrary = &testScene.shaderLibrary.value()});
         ASSERT_TRUE(grid.IsOk()) << grid.GetError().Message();
         configuredGrid = grid.Unwrap();
-        ASSERT_TRUE(configuredGrid->SetConfig({.minorSpacing = 0.1F, .planeY = -0.4F}).IsOk());
+        ASSERT_TRUE(
+            configuredGrid
+                ->SetConfig(duct::render::OutputId{"forward_transparency.viewport"}, gridConfig)
+                .IsOk());
         auto outline = duct::render_overlays::EditorSelectionOutlinePass::Create(
             {.device = &device, .shaderLibrary = &testScene.shaderLibrary.value()});
         ASSERT_TRUE(outline.IsOk()) << outline.GetError().Message();
@@ -1039,9 +1044,12 @@ void RunForwardDepthCapture(bool composition) {
         }
         EXPECT_GT(visibleEdges, 10U);
         EXPECT_GT(occludedEdges, 10U);
-        auto hiddenGrid = configuredGrid->GetConfig();
+        auto hiddenGrid = gridConfig;
         hiddenGrid.visible = false;
-        ASSERT_TRUE(configuredGrid->SetConfig(hiddenGrid).IsOk());
+        ASSERT_TRUE(
+            configuredGrid
+                ->SetConfig(duct::render::OutputId{"forward_transparency.viewport"}, hiddenGrid)
+                .IsOk());
         auto noGrid = RenderAndReadViewport(
             platform, device, setup.context.primaryPresentationTarget, *testScene.runtime,
             *testScene.lifecycle, cameraView.Unwrap(), selection);

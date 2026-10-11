@@ -93,13 +93,13 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
 
 [[nodiscard]] auto CaptureForwardTestFrame(duct::scene_renderer::RenderSceneSource& source)
     -> duct::Result<void> {
-    return source.Capture(duct::scene_renderer::RenderSceneCaptureRequest{
+    return source.Capture({duct::scene_renderer::RenderSceneCaptureRequest{
         .serial = kForwardTestSerial,
         .outputId = duct::render::OutputId{"test.swapchain"},
         .frameKind = duct::render::FrameKind::Scene,
         .extent = duct::render::Extent2D{.width = 1280, .height = 720},
         .camera = duct::scene_renderer::EcsCameraRequest{},
-    });
+    }});
 }
 
 [[nodiscard]] auto ExtractPublishedFrame(duct::render_pipeline_forward::PipelineInstance& instance,
@@ -116,8 +116,11 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
     }
     auto settings = instance.SetFrameSettings(duct::render_pipeline_forward::PipelineFrameSettings{
         .serial = kForwardTestSerial,
-        .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
-        .objectMask = std::move(objectMask),
+        .views = {{
+            .outputId = duct::render::OutputId{"test.swapchain"},
+            .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            .objectMask = std::move(objectMask),
+        }},
     });
     if (settings.IsErr()) {
         (void)instance.EndFrame(duct::render::FrameEndContext{
@@ -756,11 +759,11 @@ TEST(ForwardRenderPipeline, DomainOwnerCreateFailureAllowsSubsequentCreate) {
     auto sceneSource = std::move(sourceResult).Unwrap();
     const auto deviceServices = MakeForwardDeviceServices(device, gpuRuntime, assets, resources);
 
-    device.SetFailNextCreateBuffer(true);
+    device.SetFailNextCreateSampler(true);
     auto failed = CreateAllowNoEnvironmentPipeline(deviceServices, library, *sceneSource);
     ASSERT_TRUE(failed.IsErr());
 
-    device.SetFailNextCreateBuffer(false);
+    device.SetFailNextCreateSampler(false);
     auto created = CreateAllowNoEnvironmentPipeline(deviceServices, library, *sceneSource);
     ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
     created.Unwrap()->Shutdown();
@@ -961,7 +964,10 @@ TEST(ForwardRenderPipeline, HealthyShutdownReleasesPhysicalizedTransientPool) {
     auto settings =
         instance.Unwrap()->SetFrameSettings(duct::render_pipeline_forward::PipelineFrameSettings{
             .serial = kForwardTestSerial,
-            .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            .views = {{
+                .outputId = duct::render::OutputId{"test.swapchain"},
+                .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            }},
         });
     ASSERT_TRUE(settings.IsOk()) << settings.GetError().Message();
     duct::render::FrameContext frameContext;
@@ -989,7 +995,8 @@ TEST(ForwardRenderPipeline, HealthyShutdownReleasesPhysicalizedTransientPool) {
         .acquiredPresentationTargets = active.acquired,
     });
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
-    const auto publishedSceneColor = instance.Unwrap()->GetPublishedSceneColor();
+    const auto publishedSceneColor =
+        instance.Unwrap()->GetPublishedSceneColor(duct::render::OutputId{"test.swapchain"});
     ASSERT_TRUE(publishedSceneColor.has_value())
         << "the pipeline's own graph build must publish SceneColor";
     ASSERT_TRUE(graph.Compile().IsOk());
@@ -1071,7 +1078,10 @@ TEST(ForwardRenderPipeline, DeviceLostShutdownAbandonsTransientPoolWithoutComple
     auto settings =
         instance.Unwrap()->SetFrameSettings(duct::render_pipeline_forward::PipelineFrameSettings{
             .serial = kForwardTestSerial,
-            .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            .views = {{
+                .outputId = duct::render::OutputId{"test.swapchain"},
+                .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            }},
         });
     ASSERT_TRUE(settings.IsOk()) << settings.GetError().Message();
     duct::render::FrameContext frameContext;
@@ -1099,7 +1109,8 @@ TEST(ForwardRenderPipeline, DeviceLostShutdownAbandonsTransientPoolWithoutComple
         .acquiredPresentationTargets = active.acquired,
     });
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
-    const auto publishedSceneColor = instance.Unwrap()->GetPublishedSceneColor();
+    const auto publishedSceneColor =
+        instance.Unwrap()->GetPublishedSceneColor(duct::render::OutputId{"test.swapchain"});
     ASSERT_TRUE(publishedSceneColor.has_value())
         << "the pipeline's own graph build must publish SceneColor";
     ASSERT_TRUE(graph.Compile().IsOk());
@@ -1194,7 +1205,8 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
         duct::render_pipeline_forward::MaterialBindings::Create(device, gpuRuntime, sceneLayout);
     ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
     auto bindings = std::move(bindingsResult).Unwrap();
-    const auto frameBindGroup = bindings->FrameBindGroup();
+    ASSERT_TRUE(bindings->UploadFrameUniforms({"test.swapchain"}, {}).IsOk());
+    const auto frameBindGroup = bindings->FrameBindGroup({"test.swapchain"});
     const auto frameLayout = bindings->FrameLayout();
     const auto materialLayout = bindings->MaterialLayout();
     const auto progressBefore = device.GetLastSubmittedGpuProgress();

@@ -302,19 +302,15 @@ void GeometryPass::Destroy() noexcept {
     device_ = nullptr;
 }
 
-void GeometryPass::InvalidatePreparedDraws() noexcept {
-    opaqueDrawCommands_.clear();
-    alphaTestDrawCommands_.clear();
-    transparentDrawCommands_.clear();
-    preparedGeometry_.clear();
-}
-
-auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
+auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer::RenderItem> items,
                            const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
                            resource::Registry& resources, render_residency::Manager& residency,
                            PipelineFrameDiagnostics& diagnostics,
                            render_residency::UploadTransaction* upload) -> Result<void> {
-    InvalidatePreparedDraws();
+    draws.opaque.clear();
+    draws.alphaTest.clear();
+    draws.transparent.clear();
+    draws.geometry.clear();
     if (items.empty()) {
         return Result<void>::Ok();
     }
@@ -325,10 +321,10 @@ auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
     }
     const auto fallbacks = fallbacksResult.Unwrap();
 
-    opaqueDrawCommands_.reserve(items.size());
-    alphaTestDrawCommands_.reserve(items.size());
-    transparentDrawCommands_.reserve(items.size());
-    preparedGeometry_.reserve(items.size());
+    draws.opaque.reserve(items.size());
+    draws.alphaTest.reserve(items.size());
+    draws.transparent.reserve(items.size());
+    draws.geometry.reserve(items.size());
     std::vector<scene_renderer::RenderItem> transparentItems;
     transparentItems.reserve(items.size());
 
@@ -388,7 +384,7 @@ auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
         if (coverage.IsErr()) {
             return Result<void>::Err(std::move(coverage).TakeError());
         }
-        preparedGeometry_.push_back(IndexedGeometryRecord{
+        draws.geometry.push_back(IndexedGeometryRecord{
             .sourceSceneEntity = item.sourceSceneEntity,
             .kind = IndexedGeometryKind::StaticMesh,
             .coverage = coverage.Unwrap(),
@@ -405,14 +401,14 @@ auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
     for (const auto& item : items) {
         switch (item.queue) {
         case scene_renderer::RenderQueue::Opaque: {
-            auto appendResult = appendItem(item, opaqueDrawCommands_);
+            auto appendResult = appendItem(item, draws.opaque);
             if (appendResult.IsErr()) {
                 return appendResult;
             }
             break;
         }
         case scene_renderer::RenderQueue::AlphaTest: {
-            auto appendResult = appendItem(item, alphaTestDrawCommands_);
+            auto appendResult = appendItem(item, draws.alphaTest);
             if (appendResult.IsErr()) {
                 return appendResult;
             }
@@ -435,7 +431,7 @@ auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
             return Result<void>::Err(std::move(sortOrder).TakeError());
         }
         for (const auto itemIndex : sortOrder.Unwrap()) {
-            auto appendResult = appendItem(transparentItems[itemIndex], transparentDrawCommands_);
+            auto appendResult = appendItem(transparentItems[itemIndex], draws.transparent);
             if (appendResult.IsErr()) {
                 return appendResult;
             }
@@ -446,6 +442,7 @@ auto GeometryPass::Prepare(std::span<const scene_renderer::RenderItem> items,
 }
 
 auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
+                                            const GeometryDraws& draws,
                                             rhi::BindGroupHandle frameBindGroup,
                                             rhi::BindGroupHandle environmentBindGroup)
     -> Result<void> {
@@ -461,14 +458,14 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
     if (pipelineSet.IsErr()) {
         return pipelineSet;
     }
-    auto opaqueDraw = DrawCommands(commandList, pipelineLayout_, opaqueDrawCommands_);
+    auto opaqueDraw = DrawCommands(commandList, pipelineLayout_, draws.opaque);
     if (opaqueDraw.IsErr()) {
         return opaqueDraw;
     }
-    return DrawCommands(commandList, pipelineLayout_, alphaTestDrawCommands_);
+    return DrawCommands(commandList, pipelineLayout_, draws.alphaTest);
 }
 
-auto GeometryPass::RecordTransparent(rhi::CommandList& commandList,
+auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                      rhi::BindGroupHandle frameBindGroup,
                                      rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
     auto frameBind = commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup);
@@ -483,7 +480,7 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList,
     if (pipelineSet.IsErr()) {
         return pipelineSet;
     }
-    return DrawCommands(commandList, pipelineLayout_, transparentDrawCommands_);
+    return DrawCommands(commandList, pipelineLayout_, draws.transparent);
 }
 
 } // namespace duct::render_pipeline_forward

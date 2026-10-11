@@ -131,13 +131,16 @@ class PipelineControls {
     virtual void Shutdown() = 0;
     virtual void InvalidateFrameInputs() noexcept = 0;
 
-    [[nodiscard]] virtual auto GetPersistentOutput() const noexcept
+    [[nodiscard]] virtual auto GetPersistentOutput(const render::OutputId& outputId) const noexcept
         -> std::optional<render::OutputTexture> = 0;
-    [[nodiscard]] virtual auto GetPublishedSceneColor() const noexcept
+    [[nodiscard]] virtual auto
+    GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
-    [[nodiscard]] virtual auto GetPublishedSceneDepth() const noexcept
+    [[nodiscard]] virtual auto
+    GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> = 0;
-    [[nodiscard]] virtual auto GetPublishedDisplayColor() const noexcept
+    [[nodiscard]] virtual auto
+    GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
 

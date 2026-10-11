@@ -522,7 +522,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     auto activeRequest =
         MakeSceneViewRequest(duct::render_runtime::ViewExternalCamera{.view = view.Unwrap()});
     auto activeTick =
-        scenePath->Extract(activeFrame.snapshot, activeFrame.frameContext, activeRequest);
+        scenePath->Extract(activeFrame.snapshot, activeFrame.frameContext, {activeRequest});
     if (activeTick.IsErr()) {
         PrintResultError("RenderRuntimeInstance::Extract external active", activeTick);
         scenePath->Shutdown();
@@ -533,7 +533,8 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
         scenePath->Shutdown();
         return 1;
     }
-    auto published = scenePath->ReadPublishedFrame(activeFrame.serial);
+    auto published =
+        scenePath->ReadPublishedFrame(activeFrame.serial, duct::render::OutputId{"test.swapchain"});
     if (published.IsErr() || !published.Unwrap().get().view.camera.hasActiveCamera) {
         std::printf("[FAIL] External camera view was not published on the captured frame\n");
         scenePath->Shutdown();
@@ -567,7 +568,7 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
     }
     auto missingTick =
         scenePath->Extract(missingFrame.snapshot, missingFrame.frameContext,
-                           MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}));
+                           {MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{})});
     if (missingTick.IsOk()) {
         std::printf("[FAIL] Missing external camera input must fail Extract\n");
         scenePath->Shutdown();
@@ -761,7 +762,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     }
     auto zeroExtent =
         scenePath->Extract(sizeFrame.snapshot, sizeFrame.frameContext,
-                           MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}, 0, 0));
+                           {MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}, 0, 0)});
     if (zeroExtent.IsOk()) {
         std::printf("[FAIL] Extract with a zero extent must be rejected\n");
         scenePath.reset();
@@ -771,7 +772,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
     }
     auto mismatchedSwapchainSize =
         scenePath->Extract(sizeFrame.snapshot, sizeFrame.frameContext,
-                           MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}, 640, 360));
+                           {MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}, 640, 360)});
     if (mismatchedSwapchainSize.IsOk()) {
         std::printf("[FAIL] Extract(640,360) must be rejected for swapchain output\n");
         scenePath.reset();
@@ -837,7 +838,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         }
         auto tickResult =
             scenePath->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext,
-                               MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{}));
+                               {MakeSceneViewRequest(duct::render_runtime::ViewEcsCamera{})});
         if (tickResult.IsErr()) {
             PrintResultError("RenderRuntimeInstance::Extract", tickResult);
             scenePath.reset();

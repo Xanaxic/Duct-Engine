@@ -5,6 +5,7 @@
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -237,7 +238,7 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
 }
 
 auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameContext& frameContext,
-                       ViewRequest request) -> Result<void> {
+                       std::vector<ViewRequest> requests) -> Result<void> {
     if (inputState_ != FrameInputState::AwaitingInputs) {
         if (inputState_ == FrameInputState::NoActiveInputs) {
             return Result<void>::Err(ErrorCode::InvalidState,
@@ -258,47 +259,66 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
         return tokenValidation;
     }
     if (!transactionSerial_.has_value() || snapshot.serial != *transactionSerial_ ||
-        request.frameKind != activeFrameKind_ || snapshot.kind != activeFrameKind_) {
+        snapshot.kind != activeFrameKind_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderViewRequest does not match the active snapshot identity",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto outputResult = FindOutput(activeOutputSet_, request.outputId);
-    if (outputResult.IsErr()) {
-        return Result<void>::Err(std::move(outputResult).TakeError());
-    }
-    const auto* output = outputResult.Unwrap();
-    if (request.extent.width == 0 || request.extent.height == 0) {
+    if (requests.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "RenderViewRequest requires a non-zero extent",
+                                 "RenderRuntimeInstance requires at least one view",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (request.extent.width != output->extent.width ||
-        request.extent.height != output->extent.height) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "RenderViewRequest extent does not match the snapshot output extent",
-            duct::ErrorSubsystem::Rendering);
-    }
-    auto captureRequest = ToCaptureRequest(request, cameraSource_);
-    if (captureRequest.IsErr()) {
-        return Result<void>::Err(std::move(captureRequest).TakeError());
-    }
+    std::unordered_set<std::string> outputIds;
+    std::vector<scene_renderer::RenderSceneCaptureRequest> captures;
+    PipelineFrameSettings frameSettings{.serial = snapshot.serial};
+    for (auto& request : requests) {
+        if (request.frameKind != activeFrameKind_ ||
+            !outputIds.insert(request.outputId.value).second) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderViewRequest has a duplicate output id or mismatched frame kind",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto outputResult = FindOutput(activeOutputSet_, request.outputId);
+        if (outputResult.IsErr()) {
+            return Result<void>::Err(std::move(outputResult).TakeError());
+        }
+        const auto* output = outputResult.Unwrap();
+        if (request.extent.width == 0 || request.extent.height == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RenderViewRequest requires a non-zero extent",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        if (request.extent.width != output->extent.width ||
+            request.extent.height != output->extent.height) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "RenderViewRequest extent does not match the snapshot output extent",
+                duct::ErrorSubsystem::Rendering);
+        }
+        auto captureRequest = ToCaptureRequest(request, cameraSource_);
+        if (captureRequest.IsErr()) {
+            return Result<void>::Err(std::move(captureRequest).TakeError());
+        }
 
+        auto capture = std::move(captureRequest).Unwrap();
+        capture.serial = snapshot.serial;
+        captures.push_back(std::move(capture));
+        frameSettings.views.push_back(PipelineViewSettings{
+            .outputId = request.outputId,
+            .clearColor = request.clearColor,
+            .objectMask = std::move(request.objectMask),
+        });
+    }
     inputState_ = FrameInputState::Consuming;
-    auto capture = std::move(captureRequest).Unwrap();
-    capture.serial = snapshot.serial;
-    auto captured = sceneSource_->Capture(capture);
+    auto captured = sceneSource_->Capture(captures);
     if (captured.IsErr()) {
         sceneSource_->InvalidateFrame();
         inputState_ = FrameInputState::Failed;
         return captured;
     }
-    auto settings = controls_->SetFrameSettings(PipelineFrameSettings{
-        .serial = snapshot.serial,
-        .clearColor = request.clearColor,
-        .objectMask = request.objectMask,
-    });
+    auto settings = controls_->SetFrameSettings(std::move(frameSettings));
     if (settings.IsErr()) {
         sceneSource_->InvalidateFrame();
         controls_->InvalidateFrameInputs();
@@ -398,35 +418,39 @@ void Instance::Shutdown() {
     lifecycle_ = nullptr;
 }
 
-auto Instance::GetPersistentOutput() const noexcept -> std::optional<render::OutputTexture> {
-    return controls_ ? controls_->GetPersistentOutput() : std::nullopt;
+auto Instance::GetPersistentOutput(const render::OutputId& outputId) const noexcept
+    -> std::optional<render::OutputTexture> {
+    return controls_ ? controls_->GetPersistentOutput(outputId) : std::nullopt;
 }
 
-auto Instance::GetPublishedSceneColor() const noexcept -> std::optional<render::ColorGraphBinding> {
-    return controls_ ? controls_->GetPublishedSceneColor() : std::nullopt;
-}
-
-auto Instance::GetPublishedSceneDepth() const noexcept -> std::optional<render::DepthGraphBinding> {
-    return controls_ ? controls_->GetPublishedSceneDepth() : std::nullopt;
-}
-
-auto Instance::GetPublishedDisplayColor() const noexcept
+auto Instance::GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
     -> std::optional<render::ColorGraphBinding> {
-    return controls_ ? controls_->GetPublishedDisplayColor() : std::nullopt;
+    return controls_ ? controls_->GetPublishedSceneColor(outputId) : std::nullopt;
+}
+
+auto Instance::GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
+    -> std::optional<render::DepthGraphBinding> {
+    return controls_ ? controls_->GetPublishedSceneDepth(outputId) : std::nullopt;
+}
+
+auto Instance::GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
+    -> std::optional<render::ColorGraphBinding> {
+    return controls_ ? controls_->GetPublishedDisplayColor(outputId) : std::nullopt;
 }
 
 auto Instance::GetFrameDiagnostics() const noexcept -> FrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : FrameDiagnostics{};
 }
 
-auto Instance::ReadPublishedFrame(render::FrameSerial serial) const
+auto Instance::ReadPublishedFrame(render::FrameSerial serial,
+                                  const render::OutputId& outputId) const
     -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>> {
     if (!sceneSource_) {
         return Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>::Err(
             ErrorCode::NotInitialized, "RenderRuntimeInstance has no scene source",
             duct::ErrorSubsystem::Rendering);
     }
-    return sceneSource_->ReadFrame(serial);
+    return sceneSource_->ReadFrame(serial, outputId);
 }
 
 auto Instance::InputState() const noexcept -> FrameInputState {

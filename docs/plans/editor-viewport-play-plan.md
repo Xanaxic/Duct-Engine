@@ -1,0 +1,126 @@
+# Editor 多视图与 Play Mode 计划
+
+> Status: planned（2026-10-07 立项）。MV1 → MV2 → MV3 → P1 顺序执行，每批交付并验收后再开下一批。
+> 角色：评审写计划与提示词并验收；执行者写代码；用户提交与人工验收。
+> 本文件记录目标、裁定、依赖与验收；逐批执行细节由任务消息给出，不在此追加工具输出。
+
+## 1. 目标
+
+1. Viewport 支持固定布局预设 1 / 2 横 / 2 竖 / 3 / 4，每个视图可选透视或 Top / Front / Side 正交。
+2. 每个视图可选 Lit 或 Wireframe 渲染模式，为后续 Hammer 式建模准备正交 + 线框工作方式。
+3. Play Mode 在 Viewport 内运行，不开新窗口；编辑世界在 Play 期间不被修改。
+4. 物理等玩法功能在 P1 之后接入，不属于本计划。
+
+## 2. 用户裁定
+
+| # | 裁定 |
+|---|------|
+| U1 | 布局只做固定预设，不做任意拆分 / 拖拽合并 |
+| U2 | Play 在 Viewport 内运行；独立 Play 窗口不做，留作以后可选项 |
+| U3 | 采用克隆 Play 世界（PIE 式）：进入时复制编辑世界，Stop 直接丢弃，不做"原地运行 + 恢复快照" |
+| U4 | 非 active 视图在 Play 期间显示 Play 世界，用各自编辑相机 |
+| U5 | 正交视图支持线框模式（Hammer / Unreal 式） |
+
+## 3. 立项时已核实的现状
+
+以源码为准；实施前执行者再核对一次，有出入先报告。
+
+| 事实 | 位置 |
+|------|------|
+| `render_runtime::Instance::Extract` 每帧只接收一个 `ViewRequest`，内部单个 `activeOutputSet_` | `engine/rendering/render_runtime/render_runtime_instance.h` |
+| Forward `FrameTargets` 只有一张持久 `viewportColor_` 与一份 offscreen 尺寸 | `engine/rendering/pipelines/forward/forward_frame_target_manager.h` |
+| residency 与 transient pool 由 Forward `PipelineInstance` 拥有 | `forward_render_pipeline_internal.h` |
+| `RenderSceneSource` 以 frame serial 发布单个 `RenderSceneFrame`；世界在 `RenderSceneSourceDesc` 创建时绑定 | `engine/rendering/scene_renderer/render_scene_source.h` |
+| RHI `GraphicsPipelineDesc` 无光栅状态（无 fill / cull mode） | `engine/rendering/rhi/rhi_pipeline.h` |
+| 编辑相机只有位置 / yaw / pitch / 水平 FOV，无正交 | `engine/ui/editor_framework/editor_viewport_camera_tuning.h` |
+| `ViewportController` 是单相机、单 pane 状态 | `editor-app/app/workbench/viewport/editor_viewport_controller.h` |
+| `AnalyticGridConfig` 只有 `planeY` | `engine/rendering/overlays/analytic_grid_overlay.h` |
+| `CameraComponent` 已有 Perspective / Orthographic（游戏相机） | `engine/camera/camera_component.h` |
+| `SimulationDomain(World&)` 绑定单个 ECS World，`Step(dt, tick)` 驱动 | `engine/ecs/simulation_domain.h` |
+| `scene::World` 有 `CaptureSubtree` / `RestoreSubtree` / `RestoreSubtreeWithIds` | `engine/scene/scene_world.h` |
+| workspace 持久化 schema 为 v4，旧 schema 不迁移 | `editor-app/app/workspace/editor_workspace_codec.cpp` |
+
+## 4. 统一视图模型
+
+四批共用一个模型，每批只填自己那部分：
+
+```text
+ViewportView {
+    id            // 稳定视图槽位，决定 OutputId
+    projection    // Perspective | Top | Front | Side          (MV2)
+    camera        // 每视图编辑相机；Play 时 active 视图改用游戏相机 (MV2 / P1)
+    renderMode    // Lit | Wireframe                           (MV3)
+    world         // Edit | Play                               (P1)
+}
+ViewportLayout { preset, views[1..4], activeView }
+```
+
+不为后续批次提前加空字段；字段在对应批次加入。
+
+## 5. 分批
+
+### MV1 — 渲染层多视图
+
+状态：已交付待验收。
+
+一个 `render_runtime::Instance` 每帧接收 N 个 view，编辑器产品路径仍只传 1 个，行为不变。
+
+- 共享且每帧一次：residency、upload transaction、shader / PSO、overlay pipeline、世界变换。
+- 每 view 独立：OutputId、相机、extent、clear、hidden 集合、object mask、剔除、持久 ViewportColor（按 OutputId）。
+- 所有 view 进同一 FrameGraph、一次提交；任一 view 失败走现有整帧 abort，不做部分提交。
+- 消失的 view 经 gpu_runtime 退休其 ViewportColor。
+- 单 view API 直接替换为多 view，调用方（Application、EditorRenderPath、labs、tests）同步改，不保留兼容重载。
+- 世界仍由 SourceDesc 绑定；按 view 指定世界属于 P1。
+
+验收：双 view 不同相机 / 尺寸各自出图且 upload 只发生一次；去掉 view 后纹理被退休；第二 view 失败整帧 abort；现有单视图测试全部保持通过。
+
+### MV2 — 编辑器多视图
+
+- 布局预设 1 / 2 横 / 2 竖 / 3 / 4，每视图可切 Perspective / Top / Front / Side。
+- 正交编辑相机：只平移和缩放（正交尺寸），不旋转；透视视图沿用现有导航。
+- 网格平面随视图轴：Top = XZ，Front = XY，Side = ZY；`AnalyticGridConfig` 由 `planeY` 改为轴向平面。
+- 输入按鼠标所在视图路由：导航、点选、gizmo、Frame Selected / All、Box 放置、资产拖放、右键菜单与 Paste 落点都使用该视图相机。构造平面在正交视图中取该视图的网格平面。
+- 有 active 视图概念：最后一次交互的视图，带边框高亮；快捷键（F / Home 等）作用于 active 视图。
+- 布局、每视图投影与相机进 workspace 持久化，schema 升 v5（旧文件按现有规则回默认，不迁移）。
+- 布局切换入口位置和视觉样式按 UI 合同与控件目录确定；控件目录缺项时先补目录条目，再接线。
+
+验收：各预设下每个视图独立导航与出图；正交视图点选 / gizmo / 落点正确；切换布局后选择与撤销栈不受影响；workspace 重开恢复布局；人工检查 100% / 150% DPI。
+
+### MV3 — 渲染模式（线框）
+
+- RHI `GraphicsPipelineDesc` 增加光栅状态（fill mode，必要时 cull mode），Vulkan 与 D3D12 均接通；Vulkan 需检查 `fillModeNonSolid` 特性，缺失时显式不可用，不静默退回实体。
+- Forward 增加线框绘制路径，按 view 选择 Lit / Wireframe；线框颜色来自 theme token。
+- 4 视图默认：透视 Lit + 三个正交 Wireframe；用户修改持久化到 workspace。
+- selection outline 与 grid 在线框模式下仍可用。
+
+验收：两 backend 线框出图（opt-in GPU readback 断言）；特性缺失路径返回显式错误；人工视觉检查。
+
+### P1 — Play Mode
+
+- 进入 Play：从编辑世界克隆出独立 Play 世界（新 ECS World + `scene::World`），保持 SceneEntityId；`SimulationDomain` 绑定 Play 世界并以 fixed-step 驱动。
+- 每个 view 可指定渲染 Edit 或 Play 世界（MV1 的单世界绑定在本批扩展）；Play 期间所有视图显示 Play 世界，active 视图用场景中的游戏相机，其余用编辑相机。
+- 场景无可用游戏相机时，active 视图显示显式提示，不回退为编辑相机。
+- Play 期间编辑命令（创建、删除、变换、重命名、Paste 等）不可用，Hierarchy / Inspector 只读显示 Play 世界；撤销栈与 dirty 不变。
+- Stop：销毁 Play 世界及其渲染 / residency 引用，视图回到编辑世界；编辑世界、选择、hidden / locked 集合保持进入前状态。
+- 输入：Play 时 active 视图捕获游戏输入，提供释放鼠标的快捷键；具体键位按现有 BindingRegistry 登记。
+- Play / Stop 入口放在 Global Toolbar；视觉按控件目录。
+
+待 P1 开工前核实：克隆方式（逐根 `CaptureSubtree` + 新世界 `RestoreSubtree`，或内存序列化往返）对未知组件、环境单例和资源引用的保真度；`RenderSceneSource` 支持多世界的最小改法。
+
+验收：Play → 修改 Play 世界 → Stop 后编辑世界逐实体不变；Play 期间编辑命令不可用；多视图同时显示 Play 世界；无相机路径显示提示。
+
+## 6. 不在本计划内
+
+- 物理、脚本、gameplay module（P1 之后另立计划）。
+- 独立 Play 窗口、多人 PIE、Simulate（不 possess）模式。
+- Brush / CSG 建模、网格吸附、测量工具（建模计划另立，复用 MV2 正交视图与 MV3 线框）。
+- 任意视图拆分、视图浮出为独立窗口。
+- Forward+（tiled / clustered 光源剔除）另立渲染计划。立项时事实：场景只有单个 `DirectionalLight`，无点光 / 聚光；RHI `BindingType` 只有 UniformBuffer / CombinedImageSampler，命令列表无 compute pipeline / Dispatch。前置依次为局部光源组件与着色、RHI compute + storage buffer（两 backend）、depth prepass。光源网格按 view 构建，挂在 MV1 的 per-view 阶段，因此 MV1 先行不产生返工。
+
+## 7. 每批通用要求
+
+- 先在交付里写设计：真实入口、状态 owner、失效时机、失败结果，再实现。
+- 只跑受影响消费者测试，不跑全量 CTest；门禁按 AGENTS.md。
+- 同步 CODEBASE_REALITY 对应行与本文件状态；架构可见变更跑 archmap。
+- 交付写入 `build/verification/<批次>/delivery.md`，末行"摩擦/缺口"。
+- 不提交，由用户提交。

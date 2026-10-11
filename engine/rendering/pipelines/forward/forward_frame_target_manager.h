@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace duct::frame_graph {
 class Builder;
@@ -71,6 +72,11 @@ class FrameTargets final {
     void NotePendingDisplayContent() noexcept;
     void EndFrame(bool submitted) noexcept;
     void ClearPublishedGraphBindings() noexcept;
+    [[nodiscard]] auto RetireResources(rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto HasReplacedTextures() const noexcept -> bool {
+        return !replacedTextures_.empty();
+    }
+    [[nodiscard]] auto RetireReplacedTextures(rhi::GpuRetirementToken token) -> Result<void>;
     void DestroyResourcesOrFatal() noexcept;
 
     [[nodiscard]] auto OffscreenWidth() const noexcept -> std::uint32_t;
@@ -103,6 +109,7 @@ class FrameTargets final {
     ViewportOutput output_{};
 
     rhi::TextureHandle viewportColor_;
+    std::vector<rhi::TextureHandle> replacedTextures_;
     std::uint64_t viewportColorGeneration_ = 0;
 
     std::optional<render::ColorGraphBinding> publishedSceneColor_;

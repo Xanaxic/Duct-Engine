@@ -2,12 +2,15 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/vec4.h"
+#include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
 
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <unordered_map>
 
 namespace duct::rhi {
 class Device;
@@ -65,8 +68,8 @@ class AnalyticGridPass final : public render::OverlayPass {
     AnalyticGridPass(const AnalyticGridPass&) = delete;
     auto operator=(const AnalyticGridPass&) -> AnalyticGridPass& = delete;
 
-    [[nodiscard]] auto SetConfig(const AnalyticGridConfig& config) -> Result<void>;
-    [[nodiscard]] auto GetConfig() const noexcept -> const AnalyticGridConfig& { return config_; }
+    [[nodiscard]] auto SetConfig(const render::OutputId& outputId, const AnalyticGridConfig& config)
+        -> Result<void>;
 
     void Shutdown() noexcept;
 
@@ -89,7 +92,7 @@ class AnalyticGridPass final : public render::OverlayPass {
     rhi::PipelineHandle pipeline_{};
     rhi::Format pipelineSceneColorFormat_ = rhi::Format::Undefined;
     rhi::Format pipelineSceneDepthFormat_ = rhi::Format::Undefined;
-    AnalyticGridConfig config_{};
+    std::unordered_map<std::string, AnalyticGridConfig> configs_;
 };
 
 } // namespace duct::render_overlays

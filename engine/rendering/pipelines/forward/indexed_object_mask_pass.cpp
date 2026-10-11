@@ -336,7 +336,8 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
     const auto width = desc.extent.width;
     const auto height = desc.extent.height;
     auto pass = builder.BeginPass(
-        kIndexedObjectMaskPassName, frame_graph::PassType::Graphics,
+        std::string(kIndexedObjectMaskPassName) + "/" + desc.identity.outputId.value,
+        frame_graph::PassType::Graphics,
         [this, selectedDraws, viewProjection, width, height, depthResource,
          classResource](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto depthTexture =

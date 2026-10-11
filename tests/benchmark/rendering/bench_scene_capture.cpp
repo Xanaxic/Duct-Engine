@@ -244,7 +244,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                                 }},
                 };
                 auto captureWork = [&]() {
-                    auto result = source->Capture(request);
+                    auto result = source->Capture({request});
                     EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
                 };
                 if (frame >= 0) {
@@ -252,7 +252,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                 } else {
                     captureWork();
                 }
-                auto published = source->ReadFrame(request.serial);
+                auto published = source->ReadFrame(request.serial, request.outputId);
                 ASSERT_TRUE(published.IsOk());
                 const auto& frozen = published.Unwrap().get();
                 ASSERT_EQ(frozen.scene.candidates.size(), count);

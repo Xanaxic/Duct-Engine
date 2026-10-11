@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
@@ -280,48 +281,6 @@ auto MaterialBindings::Create(rhi::Device& device, gpu_runtime::Runtime& gpuRunt
         bindings->materialBindGroupLayout_ = layoutResult.Unwrap();
     }
 
-    const std::uint64_t frameUniformRange = AlignUniformBindingRange(device, sizeof(FrameUniforms));
-
-    rhi::BufferDesc uboDesc;
-    uboDesc.size = frameUniformRange;
-    uboDesc.usage = rhi::BufferUsage::Uniform;
-    uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-    uboDesc.debugName = "scene_renderer_frame_ubo";
-    auto uboResult = gpuRuntime.CreateBuffer(uboDesc);
-    if (uboResult.IsErr()) {
-        return failError(std::move(uboResult).TakeError());
-    }
-    bindings->frameUbo_ = uboResult.Unwrap();
-
-    auto bindGroupResult = gpuRuntime.AllocateBindGroup(gpu_runtime::BindGroupDesc{
-        .layout = bindings->frameBindGroupLayout_,
-        .scope = gpu_runtime::DescriptorScope::Global,
-        .kind = gpu_runtime::DescriptorKind::UniformBuffer,
-        .debugName = "scene_renderer_frame_bind_group",
-    });
-    if (bindGroupResult.IsErr()) {
-        return failError(std::move(bindGroupResult).TakeError());
-    }
-    bindings->frameBindGroup_ = bindGroupResult.Unwrap();
-
-    std::array<rhi::BindGroupWrite, 1> writes{{
-        rhi::BindGroupWrite{
-            .bindGroup = bindings->frameBindGroup_,
-            .binding = 0,
-            .type = rhi::BindingType::UniformBuffer,
-            .buffer =
-                rhi::BufferBinding{
-                    .buffer = bindings->frameUbo_,
-                    .offset = 0,
-                    .range = frameUniformRange,
-                },
-        },
-    }};
-    auto updateResult = gpuRuntime.UpdateBindGroup(writes);
-    if (updateResult.IsErr()) {
-        return failError(std::move(updateResult).TakeError());
-    }
-
     return Result<std::unique_ptr<MaterialBindings>>::Ok(std::move(bindings));
 }
 
@@ -334,24 +293,11 @@ void MaterialBindings::Destroy() noexcept {
         return;
     }
     const bool deviceLost = device_->IsDeviceLost();
-    if (deviceLost) {
-        const auto abandonedRecordCount =
-            static_cast<std::uint32_t>(frameBindGroup_.IsValid()) +
-            static_cast<std::uint32_t>(frameUbo_.IsValid()) +
-            static_cast<std::uint32_t>(frameBindGroupLayout_.IsValid()) +
-            static_cast<std::uint32_t>(materialBindGroupLayout_.IsValid());
-        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning %u forward material binding records",
-                       abandonedRecordCount);
+    for (auto& [id, binding] : frameBindings_) {
+        RetireBindGroupOrFatal(gpuRuntime_, binding.bindGroup, "scene_frame_binding_destroy");
+        RetireBufferOrFatal(gpuRuntime_, binding.ubo, "scene_frame_uniforms_destroy");
     }
-    if (frameBindGroup_.IsValid()) {
-        RetireBindGroupOrFatal(gpuRuntime_, frameBindGroup_,
-                               "scene_renderer_frame_bind_group_destroy");
-        frameBindGroup_.Reset();
-    }
-    if (frameUbo_.IsValid()) {
-        RetireBufferOrFatal(gpuRuntime_, frameUbo_, "scene_renderer_frame_ubo_destroy");
-        frameUbo_.Reset();
-    }
+    frameBindings_.clear();
     if (!deviceLost) {
         if (frameBindGroupLayout_.IsValid()) {
             device_->DestroyBindGroupLayout(frameBindGroupLayout_);
@@ -369,16 +315,106 @@ void MaterialBindings::Destroy() noexcept {
     gpuRuntime_ = nullptr;
 }
 
-auto MaterialBindings::UploadFrameUniforms(const FrameUniforms& uniforms) -> Result<void> {
-    if (gpuRuntime_ == nullptr || !frameUbo_.IsValid()) {
+auto MaterialBindings::FrameBindGroup(const render::OutputId& outputId) const noexcept
+    -> rhi::BindGroupHandle {
+    const auto it = frameBindings_.find(outputId.value);
+    return it != frameBindings_.end() ? it->second.bindGroup : rhi::BindGroupHandle{};
+}
+
+auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    const auto it = frameBindings_.find(outputId.value);
+    if (it == frameBindings_.end()) {
+        return Result<void>::Ok();
+    }
+    auto& binding = it->second;
+    if (!device_->IsDeviceLost()) {
+        if (binding.bindGroup.IsValid()) {
+            DUCT_TRY(gpuRuntime_->RetireBindGroup(binding.bindGroup, token));
+            binding.bindGroup.Reset();
+        }
+        if (binding.ubo.IsValid()) {
+            DUCT_TRY(gpuRuntime_->RetireBuffer(binding.ubo, token));
+        }
+    }
+    frameBindings_.erase(it);
+    return Result<void>::Ok();
+}
+
+auto MaterialBindings::UploadFrameUniforms(const render::OutputId& outputId,
+                                           const FrameUniforms& uniforms) -> Result<void> {
+    if (gpuRuntime_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "Forward frame uniforms are not initialized",
                                  duct::ErrorSubsystem::Rendering);
     }
-    auto bytes = std::as_bytes(std::span{&uniforms, 1});
+    auto found = frameBindings_.find(outputId.value);
+    if (found == frameBindings_.end()) {
+        FrameBinding binding;
+        auto rollback = [&](Error error) -> Result<void> {
+            if (binding.bindGroup.IsValid()) {
+                auto retired = gpu_runtime::RetireAfterCompletedWork(
+                    *gpuRuntime_, binding.bindGroup, "forward_frame_binding_rollback");
+                if (retired.IsErr()) {
+                    error = std::move(error).WithRelated(std::move(retired).TakeError());
+                }
+            }
+            auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime_, binding.ubo,
+                                                                 "forward_frame_uniform_rollback");
+            if (retired.IsErr()) {
+                error = std::move(error).WithRelated(std::move(retired).TakeError());
+            }
+            return Result<void>::Err(std::move(error));
+        };
+        const std::uint64_t frameUniformRange =
+            AlignUniformBindingRange(*device_, sizeof(FrameUniforms));
+
+        rhi::BufferDesc uboDesc;
+        uboDesc.size = frameUniformRange;
+        uboDesc.usage = rhi::BufferUsage::Uniform;
+        uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        uboDesc.debugName = "scene_renderer_frame_ubo";
+        auto uboResult = gpuRuntime_->CreateBuffer(uboDesc);
+        if (uboResult.IsErr()) {
+            return duct::PropagateError(std::move(uboResult).TakeError());
+        }
+        binding.ubo = uboResult.Unwrap();
+
+        auto bindGroupResult = gpuRuntime_->AllocateBindGroup(gpu_runtime::BindGroupDesc{
+            .layout = frameBindGroupLayout_,
+            .scope = gpu_runtime::DescriptorScope::Global,
+            .kind = gpu_runtime::DescriptorKind::UniformBuffer,
+            .debugName = "scene_renderer_frame_bind_group",
+        });
+        if (bindGroupResult.IsErr()) {
+            return rollback(std::move(bindGroupResult).TakeError());
+        }
+        binding.bindGroup = bindGroupResult.Unwrap();
+
+        std::array<rhi::BindGroupWrite, 1> writes{{
+            rhi::BindGroupWrite{
+                .bindGroup = binding.bindGroup,
+                .binding = 0,
+                .type = rhi::BindingType::UniformBuffer,
+                .buffer =
+                    rhi::BufferBinding{
+                        .buffer = binding.ubo,
+                        .offset = 0,
+                        .range = frameUniformRange,
+                    },
+            },
+        }};
+        auto updateResult = gpuRuntime_->UpdateBindGroup(writes);
+        if (updateResult.IsErr()) {
+            return rollback(std::move(updateResult).TakeError());
+        }
+        found = frameBindings_.emplace(outputId.value, binding).first;
+    }
+    const auto& binding = found->second;
+    const auto bytes = std::as_bytes(std::span{&uniforms, 1});
     return gpuRuntime_
         ->UploadBuffer(gpu_runtime::BufferUploadRequest{
-            .dst = frameUbo_,
+            .dst = binding.ubo,
             .dstOffset = 0,
             .data = bytes,
             .debugName = "forward_frame_ubo",
