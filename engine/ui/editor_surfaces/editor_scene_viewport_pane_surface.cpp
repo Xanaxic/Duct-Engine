@@ -5,6 +5,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_surface_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,8 +49,7 @@ namespace {
                     .max = {.x = desc.contentRect.max.x, .y = desc.contentRect.min.y + cellHeight}},
                    {.min = {.x = desc.contentRect.min.x, .y = bottomRowY},
                     .max = {.x = desc.contentRect.min.x + cellWidth, .y = desc.contentRect.max.y}},
-                   {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}},
-        .occludedBottom = desc.contentRect.max.y};
+                   {.min = {.x = rightColumnX, .y = bottomRowY}, .max = desc.contentRect.max}}}};
     const auto mode = desc.model.layoutMode;
     if (mode == LayoutMode::Single) {
         result.cells[0] = desc.contentRect;
@@ -96,9 +96,7 @@ namespace {
     return overlayResult;
 }
 
-} // namespace
-
-auto ValidatePane(const PaneDesc& desc) -> Result<void> {
+[[nodiscard]] auto ValidatePaneInputs(const PaneDesc& desc) -> Result<void> {
     const bool product = desc.mode == PaneMode::Product;
     const bool harness = desc.mode == PaneMode::VisualHarness;
     if (!IsFiniteNonInverted(desc.contentRect) || !std::isfinite(desc.uiScale.Value()) ||
@@ -127,12 +125,11 @@ auto ValidatePane(const PaneDesc& desc) -> Result<void> {
                                  "Scene Viewport overlay requires a DGUI context",
                                  ErrorSubsystem::Editor);
     }
-    DUCT_TRY(ValidateModel(desc.model));
-    return ValidateLayout(BuildLayout(desc));
+    return Result<void>::Ok();
 }
 
-auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneResult> {
-    DUCT_TRY(ValidatePane(desc));
+[[nodiscard]] auto CalculatePaneGeometry(const PaneDesc& desc, const Layout& layout,
+                                         const ChromeRects& chromeRects) -> PaneResult {
     PaneGeometry geometry{
         .paneRect = desc.contentRect,
         .imageRect = desc.contentRect,
@@ -145,9 +142,6 @@ auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneResult> {
         .imageHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
     PaneResult result{.geometry = geometry, .viewCount = VisibleCellCount(desc.model.layoutMode)};
-    const auto layout = BuildLayout(desc);
-    DUCT_TRY_ASSIGN(auto chromeRects,
-                    BuildChromeRects(layout, desc.model, desc.fonts, desc.uiScale));
     for (std::size_t slot = 0; slot < result.viewCount; ++slot) {
         auto& cell = result.cells[slot];
         cell = geometry;
@@ -160,13 +154,36 @@ auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneResult> {
             desc.focused && desc.model.cells[slot].stableId == desc.model.activeCellId;
         result.scenePreviewAvailable[slot] = desc.textures[slot].state == TextureState::Valid;
     }
-    return Result<PaneResult>::Ok(result);
+    return result;
+}
+
+} // namespace
+
+auto ValidatePane(const PaneDesc& desc) -> Result<void> {
+    DUCT_TRY(ValidatePaneInputs(desc));
+    DUCT_TRY(ValidateModel(desc.model));
+    return ValidateLayout(BuildLayout(desc));
+}
+
+auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneResult> {
+    DUCT_TRY(ValidatePaneInputs(desc));
+    const auto layout = BuildLayout(desc);
+    DUCT_TRY_ASSIGN(auto geometry,
+                    detail::PrepareSurface(layout, desc.model, desc.fonts, desc.uiScale));
+    return Result<PaneResult>::Ok(CalculatePaneGeometry(desc, layout, geometry.chromeRects));
 }
 
 auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult> {
-    DUCT_TRY(ValidatePane(desc));
+    if (desc.context == nullptr) {
+        return Result<PaneResult>::Err(ErrorCode::InvalidData,
+                                       "Scene Viewport drawing requires a DGUI context",
+                                       ErrorSubsystem::Editor);
+    }
+    DUCT_TRY(ValidatePaneInputs(desc));
     const auto layout = BuildLayout(desc);
-    DUCT_TRY_ASSIGN(auto result, BuildPaneGeometry(desc));
+    DUCT_TRY_ASSIGN(auto surfaceGeometry,
+                    detail::PrepareSurface(layout, desc.model, desc.fonts, desc.uiScale));
+    auto result = CalculatePaneGeometry(desc, layout, surfaceGeometry.chromeRects);
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F)
         return Result<PaneResult>::Ok(result);
     DUCT_TRY(canvas.AddRectFilled(desc.contentRect.min, desc.contentRect.max, desc.style.canvas));
@@ -204,13 +221,16 @@ auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult> 
     }
     auto style = desc.style;
     style.canvas &= 0x00FFFFFFU;
-    DUCT_TRY_ASSIGN(auto drawn, Draw(canvas, {.layout = layout,
-                                              .model = desc.model,
-                                              .fonts = desc.fonts,
-                                              .style = style,
-                                              .uiScale = desc.uiScale,
-                                              .interactionEnabled = desc.interactionEnabled,
-                                              .context = desc.context}));
+    DUCT_TRY_ASSIGN(auto drawn,
+                    detail::DrawPreparedSurface(canvas,
+                                                {.layout = layout,
+                                                 .model = desc.model,
+                                                 .fonts = desc.fonts,
+                                                 .style = style,
+                                                 .uiScale = desc.uiScale,
+                                                 .interactionEnabled = desc.interactionEnabled,
+                                                 .context = *desc.context},
+                                                surfaceGeometry));
     result.intents = std::move(drawn.intents);
     result.chromePointerClaimed =
         ChromeContainsPointer(result.cells[0].chromeRects, desc.input.pointerPosition);

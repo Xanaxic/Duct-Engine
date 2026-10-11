@@ -173,7 +173,7 @@ struct DomainSession::Impl {
     editor_framework::CommandRegistry commandRegistry{};
     ::duct::editor::CommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
-    editor_framework::ViewportNavigationTool navTool{};
+    std::array<editor_framework::ViewportNavigationTool, kViewportSlotCount> navTools{};
     ToolManager toolManager{};
     SceneInteractionSession sceneInteraction{};
     SelectionController sceneSelection{};
@@ -516,20 +516,25 @@ auto DomainSession::ResolveInput(const platform::Input& input, const InputOwners
     return Result<void>::Ok();
 }
 
-auto DomainSession::TickViewportNavigation(const platform::Input& input, float deltaSeconds)
-    -> Result<void> {
-    if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
+auto DomainSession::TickViewportNavigation(std::size_t slot, const platform::Input& input,
+                                           float deltaSeconds) -> Result<void> {
+    if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value() ||
+        slot >= impl_->viewportController.ViewCount()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport navigation requires an active domain frame",
                                  ErrorSubsystem::Editor);
     }
     const auto [mouseDx, mouseDy] = input.GetMouseDelta();
     const auto [wheelDx, wheelDy] = input.GetMouseWheelDelta();
-    const auto& pane = impl_->viewportController.ActivePane();
-    impl_->navTool.Tick(
+    const auto& pane = impl_->viewportController.Pane(slot);
+    auto camera = impl_->viewportController.Camera(slot);
+    impl_->navTools[slot].Tick(
         editor_framework::ViewportNavFrameDesc{
             .ids = &impl_->navIds,
-            .actionStates = impl_->frameActionStates,
+            .actionStates =
+                slot == impl_->viewportController.State().activeSlot
+                    ? std::span<const editor_framework::ActionState>{impl_->frameActionStates}
+                    : std::span<const editor_framework::ActionState>{},
             .mouseDeltaX = mouseDx,
             .mouseDeltaY = mouseDy,
             .deltaTimeSeconds = deltaSeconds,
@@ -537,8 +542,8 @@ auto DomainSession::TickViewportNavigation(const platform::Input& input, float d
             .wheelDelta = wheelDy,
             .viewportHeight = pane ? pane->geometry.imageRect.Height() : 1.0F,
         },
-        impl_->viewportController.ActiveCamera(), impl_->cameraTuning);
-    return Result<void>::Ok();
+        camera, impl_->cameraTuning);
+    return impl_->viewportController.SetCamera(slot, camera);
 }
 
 auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Context& dguiContext,

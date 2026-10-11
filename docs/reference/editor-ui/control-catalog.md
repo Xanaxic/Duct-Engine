@@ -575,6 +575,8 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
 - Owner：ViewportController 持有布局、四个稳定槽位的相机与 active 槽位；Scene Viewport
   Surface 组合控件与分格内容并提交 intent；`ContextIconDropdown` 家族拥有 trigger 视觉，
   `SelectPopup` 拥有候选项浮层交互与视觉，均不保存产品值。
+  Surface 绘制要求真实 DGUI Context，不保留无交互的手绘 dropdown 分支；同一次 pane
+  绘制的 chrome 命中与控件绘制共用已测量的控件几何。
 - 布局入口使用上述 `ContextIconDropdown` 家族的固定 `ViewportLayout` SVG 加 chevron，
   表示打开布局选择，不随当前预设变化；popup 候选项显示各自分格 SVG、不显示文字列表。
   枚举为 Single、TwoColumns、TwoRows、Three、Four；

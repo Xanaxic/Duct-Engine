@@ -94,7 +94,11 @@ struct RenderSceneSource::Impl {
 
     std::unordered_map<std::string, std::unique_ptr<EnvironmentLease>> fallbackLeases;
     std::vector<RenderSceneFrame> publishedFrames;
-    std::vector<RenderSceneCandidate> candidateStorage;
+    struct ViewStorage {
+        std::vector<RenderSceneCandidate> candidates;
+        RenderItemBatch items;
+    };
+    std::unordered_map<std::string, ViewStorage> viewStorage;
     std::vector<CullingCandidate> cullingScratch;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hiddenSceneIdScratch;
 
@@ -362,6 +366,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
     }
     InvalidateFrame();
+    std::erase_if(impl_->viewStorage,
+                  [&](const auto& view) { return !outputIds.contains(view.first); });
     DUCT_TRY(impl_->scheduler->Execute(), "RenderSceneSource scheduler execute failed");
     std::vector<RenderSceneFrame> frames;
     std::vector<std::unique_ptr<Impl::EnvironmentLease>> pendingLeases;
@@ -381,6 +387,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
 
         if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
             impl_->cameraSystem->OnUpdate();
+            DUCT_TRY(impl_->cameraSystem->LastError(), "RenderSceneSource camera update failed");
         }
         RenderViewData viewData{};
         if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView) {
@@ -392,7 +399,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
             }
         }
 
-        auto candidates = std::move(impl_->candidateStorage);
+        auto& storage = impl_->viewStorage[request.outputId.value];
+        auto candidates = std::move(storage.candidates);
         auto collect =
             impl_->CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
         if (collect.IsErr()) {
@@ -412,8 +420,10 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
         DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
 
+        impl_->sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
         auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
         const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();
+        storage.items = impl_->sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
             return extract;
         }
@@ -443,7 +453,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.view.extent = request.extent;
         frame.view.frameKind = request.frameKind;
         frame.visibility.culling = std::move(visibility);
-        frame.visibility.items = impl_->sceneRenderer->TakeRenderItemBatch();
+        frame.visibility.items = std::move(storage.items);
         pendingLeases.push_back(std::move(pendingLease));
         frames.push_back(std::move(frame));
     }
@@ -477,9 +487,11 @@ auto RenderSceneSource::ReadFrame(render::FrameSerial serial,
 
 void RenderSceneSource::InvalidateFrame() noexcept {
     for (auto& frame : impl_->publishedFrames) {
-        impl_->candidateStorage = std::move(frame.scene.candidates);
-        impl_->candidateStorage.clear();
-        impl_->sceneRenderer->RecycleRenderItemBatch(std::move(frame.visibility.items));
+        auto& storage = impl_->viewStorage.find(frame.view.outputId.value)->second;
+        storage.candidates = std::move(frame.scene.candidates);
+        storage.candidates.clear();
+        storage.items = std::move(frame.visibility.items);
+        storage.items.Clear();
     }
     impl_->publishedFrames.clear();
 }

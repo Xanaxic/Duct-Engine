@@ -49,6 +49,8 @@ auto Gizmo::Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult> {
     wasActive_ = dguiResult.active;
     return Result<GizmoResult>::Ok(GizmoResult{
         .objectMatrix = dguiResult.objectMatrix,
+        .scaleDelta = dguiResult.scaleDelta,
+        .uniformScale = dguiResult.uniformScale,
         .hovered = dguiResult.hovered,
         .active = dguiResult.active,
         .started = started,

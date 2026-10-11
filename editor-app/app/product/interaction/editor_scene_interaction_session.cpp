@@ -216,7 +216,8 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Transform& candidate)
+auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Transform& candidate,
+                                           math::float3 scaleDelta, bool uniformScale)
     -> Result<void> {
     if (!gizmo_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -230,13 +231,26 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
     auto applied = candidate;
     math::float3 requestedScale{};
     if (gizmo_->operation == editor_widgets::GizmoOperation::Scale) {
-        const auto increment = candidate.scale - before.scale;
+        if (!math::IsFinite(scaleDelta) || (uniformScale && scaleDelta.x <= -1.0F)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Scale gizmo gesture must be finite with a positive uniform factor",
+                ErrorSubsystem::Editor);
+        }
+        // Native activation reports a preview before the pointer has moved. It must not
+        // decompose unchanged thin matrices or create an undo entry.
+        if (scaleDelta == math::float3{} && !gizmo_->changed) {
+            return Result<void>::Ok();
+        }
+        const auto increment = scaleDelta;
         const auto initial = gizmo_->initialScale;
         const auto scaleAxis = [](float initial, float increment) {
             return increment == 0.0F ? initial : std::max(initial + increment, kMinimumGizmoScale);
         };
-        requestedScale = {scaleAxis(initial.x, increment.x), scaleAxis(initial.y, increment.y),
-                          scaleAxis(initial.z, increment.z)};
+        requestedScale = uniformScale ? initial * (1.0F + increment.x)
+                                      : math::float3{scaleAxis(initial.x, increment.x),
+                                                     scaleAxis(initial.y, increment.y),
+                                                     scaleAxis(initial.z, increment.z)};
         applied.scale = {before.scale.x * requestedScale.x / initial.x,
                          before.scale.y * requestedScale.y / initial.y,
                          before.scale.z * requestedScale.z / initial.z};
@@ -248,10 +262,15 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
     }
     const auto delta =
         math::float4x4::TRS(applied.position, applied.rotation, applied.scale) * inverse;
+    const bool unchangedScale =
+        gizmo_->operation == editor_widgets::GizmoOperation::Scale && scaleDelta == math::float3{};
     std::vector<editor_documents::TransformChange> changes;
     for (const auto& target : gizmo_->targets) {
-        if (gizmo_->operation == editor_widgets::GizmoOperation::Scale &&
-            gizmo_->space == CoordinateSpace::Local && target.id == gizmo_->identity.entityId) {
+        if (unchangedScale) {
+            changes.push_back({target.id, target.beforeLocal, target.beforeLocal});
+        } else if (gizmo_->operation == editor_widgets::GizmoOperation::Scale &&
+                   gizmo_->space == CoordinateSpace::Local &&
+                   target.id == gizmo_->identity.entityId) {
             // Authored Local scale must not round-trip through a huge world-space multiplier.
             auto after = target.beforeLocal;
             after.scale = {std::copysign(requestedScale.x, after.scale.x),
@@ -288,7 +307,7 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
     }
     gizmo_->changes = std::move(changes);
     gizmo_->preview = candidate;
-    gizmo_->changed = true;
+    gizmo_->changed = !unchangedScale;
     return Result<void>::Ok();
 }
 

@@ -53,11 +53,16 @@ void Begin() noexcept {
     peakDelta = 0;
     previousHook = _CrtSetAllocHook(&Observe);
 }
+auto Read() noexcept -> Sample {
+    return {
+        allocationCount.load(), allocationBytes.load(),
+        baselineBytes + static_cast<std::uint64_t>(peakDelta.load()),
+        static_cast<std::uint64_t>(static_cast<std::int64_t>(baselineBytes) + liveDelta.load())};
+}
 auto End() noexcept -> Sample {
     _CrtSetAllocHook(previousHook);
     previousHook = nullptr;
-    return {allocationCount.load(), allocationBytes.load(),
-            baselineBytes + static_cast<std::uint64_t>(peakDelta.load())};
+    return Read();
 }
 } // namespace duct::tests::allocation_probe
 #else
@@ -164,9 +169,13 @@ void Begin() noexcept {
     peakBytes = 0;
     activeEpoch = ++nextEpoch;
 }
+auto Read() noexcept -> Sample {
+    return {allocationCount.load(), allocationBytes.load(), peakBytes.load(), liveBytes.load()};
+}
 auto End() noexcept -> Sample {
+    const auto sample = Read();
     activeEpoch = 0;
-    return {allocationCount.load(), allocationBytes.load(), peakBytes.load()};
+    return sample;
 }
 } // namespace duct::tests::allocation_probe
 

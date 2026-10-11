@@ -110,8 +110,8 @@ class SceneInteractionSession final {
                                   editor_framework::IDocument& document, scene::World& world,
                                   std::span<const core::SceneEntityId> selected,
                                   PivotPoint pivotPoint, CoordinateSpace space) -> Result<void>;
-    [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate)
-        -> Result<void>;
+    [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate,
+                                    math::float3 scaleDelta, bool uniformScale) -> Result<void>;
     [[nodiscard]] auto CommitGizmo() -> Result<void>;
     [[nodiscard]] auto FinishWithoutCommand() -> Result<void>;
 

@@ -935,13 +935,9 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
     return Result<ViewportWorkspaceState>::Ok(state);
 }
 
-[[nodiscard]] auto EncodeAcceptedState(const AcceptedState& state) -> Result<JsonValue> {
-    if (!state.viewport) {
-        return Result<JsonValue>::Err(ErrorCode::InvalidData,
-                                      "Workspace persistence requires viewport state",
-                                      ErrorSubsystem::Editor);
-    }
-    DUCT_TRY(ValidateViewportWorkspaceState(*state.viewport));
+[[nodiscard]] auto EncodeAcceptedState(const AcceptedState& state,
+                                       const ViewportWorkspaceState& viewportState)
+    -> Result<JsonValue> {
     std::vector<NodeId> roots = SceneWorkspaceProductRoots(state.anchors);
     for (const auto& floating : state.layout.floatingRoots) {
         roots.push_back(floating.root);
@@ -1070,7 +1066,7 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
              {"bottomStrip", std::move(bottomStrip)},
          })},
         {"toolStation", EncodeToolStation(state.toolStation)},
-        {"viewport", EncodeViewport(*state.viewport)},
+        {"viewport", EncodeViewport(viewportState)},
         {"hidden", JsonObjectValue({
                        {"panes", JsonArrayValue(std::move(hiddenPanes))},
                        {"floatingGroups", JsonArrayValue(std::move(floatingGroups))},
@@ -1162,8 +1158,6 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
         .toolStation = std::move(toolStation),
     };
 
-    DUCT_TRY_ASSIGN(auto viewportStateField, Field(stateObject, "viewport"));
-    DUCT_TRY_ASSIGN(state.viewport, DecodeViewport(viewportStateField.get()));
     DUCT_TRY_ASSIGN(auto hiddenField, Field(stateObject, "hidden"));
     DUCT_TRY_ASSIGN(auto hiddenObjectRef, Object(hiddenField.get(), "hidden"));
     const auto& hiddenObject = hiddenObjectRef.get();
@@ -1302,10 +1296,11 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
 
 } // namespace
 
-auto Encode(const AcceptedState& state, const FrozenPaneRegistry& paneRegistry)
+auto Encode(const PersistenceState& state, const FrozenPaneRegistry& paneRegistry)
     -> Result<std::string> {
-    DUCT_TRY(ValidateAcceptedState(state, paneRegistry));
-    DUCT_TRY_ASSIGN(auto stateJson, EncodeAcceptedState(state));
+    DUCT_TRY(ValidateAcceptedState(state.acceptedState, paneRegistry));
+    DUCT_TRY(ValidateViewportWorkspaceState(state.viewport));
+    DUCT_TRY_ASSIGN(auto stateJson, EncodeAcceptedState(state.acceptedState, state.viewport));
     const auto root = JsonObjectValue({
         {"schema", JsonString(std::string(kSchema))},
         {"version", JsonNumber(kSchemaVersion)},
@@ -1317,9 +1312,9 @@ auto Encode(const AcceptedState& state, const FrozenPaneRegistry& paneRegistry)
     return Result<std::string>::Ok(output.str());
 }
 
-auto Decode(std::string_view json, const CodecContext& context) -> Result<AcceptedState> {
+auto Decode(std::string_view json, const CodecContext& context) -> Result<PersistenceState> {
     if (json.empty() || json.size() > kMaximumFileBytes) {
-        return CodecError<AcceptedState>(
+        return CodecError<PersistenceState>(
             "Editor Workspace JSON size is outside the supported range");
     }
     DUCT_TRY_ASSIGN(auto root, JsonParser(json).Parse());
@@ -1329,17 +1324,20 @@ auto Decode(std::string_view json, const CodecContext& context) -> Result<Accept
     DUCT_TRY_ASSIGN(auto schemaField, Field(rootObject, "schema"));
     DUCT_TRY_ASSIGN(auto schema, String(schemaField.get(), "schema"));
     if (schema != kSchema) {
-        return CodecError<AcceptedState>("Editor Workspace schema is unsupported",
-                                         ErrorCode::SchemaVersionMismatch);
+        return CodecError<PersistenceState>("Editor Workspace schema is unsupported",
+                                            ErrorCode::SchemaVersionMismatch);
     }
     DUCT_TRY_ASSIGN(auto versionField, Field(rootObject, "version"));
     DUCT_TRY_ASSIGN(auto version, IntegerValue<std::uint32_t>(versionField.get(), "version"));
     if (version != kSchemaVersion) {
-        return CodecError<AcceptedState>("Editor Workspace schema version is unsupported",
-                                         ErrorCode::SchemaVersionMismatch);
+        return CodecError<PersistenceState>("Editor Workspace schema version is unsupported",
+                                            ErrorCode::SchemaVersionMismatch);
     }
     DUCT_TRY_ASSIGN(auto stateField, Field(rootObject, "state"));
     DUCT_TRY_ASSIGN(auto state, DecodeAcceptedState(stateField.get()));
+    DUCT_TRY_ASSIGN(auto stateObject, Object(stateField.get(), "state"));
+    DUCT_TRY_ASSIGN(auto viewportField, Field(stateObject.get(), "viewport"));
+    DUCT_TRY_ASSIGN(auto viewport, DecodeViewport(viewportField.get()));
     DUCT_TRY(ValidateAcceptedState(state, context.paneRegistry));
     DUCT_TRY_ASSIGN(auto geometry, SolveGeometry({
                                        .layout = state.layout,
@@ -1354,37 +1352,38 @@ auto Decode(std::string_view json, const CodecContext& context) -> Result<Accept
                                        .paneTabHeight = context.paneTabHeight,
                                    }));
     (void)geometry;
-    return Result<AcceptedState>::Ok(std::move(state));
+    return Result<PersistenceState>::Ok({std::move(state), std::move(viewport)});
 }
 
-auto SaveAtomic(const AcceptedState& state, const std::filesystem::path& path,
+auto SaveAtomic(const PersistenceState& state, const std::filesystem::path& path,
                 const FrozenPaneRegistry& paneRegistry) -> Result<void> {
     DUCT_TRY_ASSIGN(auto json, Encode(state, paneRegistry));
     return io::WriteTextFileAtomic(path, json, "SaveEditorWorkspaceAtomic");
 }
 
-auto Load(const std::filesystem::path& path, const CodecContext& context) -> Result<AcceptedState> {
+auto Load(const std::filesystem::path& path, const CodecContext& context)
+    -> Result<PersistenceState> {
     if (path.empty()) {
-        return CodecError<AcceptedState>("Editor Workspace path must not be empty",
-                                         ErrorCode::InvalidPath);
+        return CodecError<PersistenceState>("Editor Workspace path must not be empty",
+                                            ErrorCode::InvalidPath);
     }
     std::error_code sizeError;
     const auto size = std::filesystem::file_size(path, sizeError);
     if (sizeError || size == 0U || size > kMaximumFileBytes) {
-        return CodecError<AcceptedState>(
+        return CodecError<PersistenceState>(
             "Editor Workspace file size cannot be read or is outside the supported range",
             ErrorCode::InvalidData);
     }
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        return CodecError<AcceptedState>("Editor Workspace file cannot be opened",
-                                         ErrorCode::PermissionDenied);
+        return CodecError<PersistenceState>("Editor Workspace file cannot be opened",
+                                            ErrorCode::PermissionDenied);
     }
     std::string json(static_cast<std::size_t>(size), '\0');
     input.read(json.data(), static_cast<std::streamsize>(json.size()));
     if (!input || input.gcount() != static_cast<std::streamsize>(json.size())) {
-        return CodecError<AcceptedState>("Editor Workspace file cannot be read completely",
-                                         ErrorCode::PlatformFailure);
+        return CodecError<PersistenceState>("Editor Workspace file cannot be read completely",
+                                            ErrorCode::PlatformFailure);
     }
     return Decode(json, context);
 }

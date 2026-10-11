@@ -127,15 +127,19 @@ TEST(EditorViewportController, PersistenceTracksEveryFieldAgainstLoadedAndSavedS
     EXPECT_TRUE(controller.PersistenceDirty());
     controller.AcknowledgePersistenceWrite();
     EXPECT_FALSE(controller.PersistenceDirty());
-    controller.Camera(3).position.x += 3;
+    auto camera = controller.Camera(3);
+    camera.position.x += 3;
+    ASSERT_TRUE(controller.SetCamera(3, camera).IsOk());
     EXPECT_TRUE(controller.PersistenceDirty());
     controller.AcknowledgePersistenceWrite();
     EXPECT_FALSE(controller.PersistenceDirty());
-    controller.Camera(3).orthographicHeight *= 2;
+    camera.orthographicHeight *= 2;
+    ASSERT_TRUE(controller.SetCamera(3, camera).IsOk());
     EXPECT_TRUE(controller.PersistenceDirty());
     controller.AcknowledgePersistenceWrite();
     EXPECT_FALSE(controller.PersistenceDirty());
-    controller.Camera(3).focusDistance += 3;
+    camera.focusDistance += 3;
+    ASSERT_TRUE(controller.SetCamera(3, camera).IsOk());
     EXPECT_TRUE(controller.PersistenceDirty());
 }
 
@@ -186,7 +190,9 @@ TEST(EditorSceneViewportIntegration, RoutesInputOnlyFromTheBoundPlatformWindowAn
 
 TEST(EditorSceneViewportIntegration, ProductViewportMovementPreservesDomainState) {
     ViewportController controller;
-    controller.ActiveCamera().position = {3.0F, 4.0F, 5.0F};
+    auto camera = controller.ActiveCamera();
+    camera.position = {3.0F, 4.0F, 5.0F};
+    ASSERT_TRUE(controller.SetCamera(0, camera).IsOk());
     const auto cameraBefore = controller.ActiveCamera();
     const auto selectedEntity = duct::core::GenerateSceneEntityIdV4();
     const std::array selected{selectedEntity};
@@ -230,7 +236,9 @@ TEST(EditorSceneViewportIntegration, LayoutKeepsSlotIdentitiesAndRetainsOnlyVisi
             controller.ObserveViewportPane(slot, Window(1), Geometry(800.0F - 100.0F * slot, 600))
                 .IsOk());
     }
-    controller.Camera(3).orthographicHeight = 7.0F;
+    auto camera = controller.Camera(3);
+    camera.orthographicHeight = 7.0F;
+    ASSERT_TRUE(controller.SetCamera(3, camera).IsOk());
     ASSERT_TRUE(controller.Activate(3).IsOk());
     ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Single).IsOk());
     EXPECT_EQ(controller.ViewCount(), 1U);
@@ -266,11 +274,13 @@ TEST(EditorSceneViewportIntegration, LeftAndRightUseTheZYGridAndConstructionPlan
 
 TEST(EditorSceneViewportIntegration, ProjectionSwitchUsesExplicitFocusAndSavedAngles) {
     ViewportController controller;
-    controller.ActiveCamera().projection = ViewportProjection::Front;
-    controller.ActiveCamera().position = {0, 0, 9};
-    controller.ActiveCamera().focusDistance = 9;
-    controller.ActiveCamera().yawRadians = 0.6F;
-    controller.ActiveCamera().pitchRadians = -0.2F;
+    auto camera = controller.ActiveCamera();
+    camera.projection = ViewportProjection::Front;
+    camera.position = {0, 0, 9};
+    camera.focusDistance = 9;
+    camera.yawRadians = 0.6F;
+    camera.pitchRadians = -0.2F;
+    ASSERT_TRUE(controller.SetCamera(0, camera).IsOk());
     ASSERT_TRUE(controller.SetProjection(0, ViewportProjection::Top).IsOk());
     EXPECT_EQ(controller.ActiveCamera().position, (duct::math::float3{0, 9, 0}));
     ASSERT_TRUE(controller.SetProjection(0, ViewportProjection::Front).IsOk());
@@ -283,11 +293,13 @@ TEST(EditorSceneViewportIntegration, ProjectionSwitchUsesExplicitFocusAndSavedAn
 TEST(EditorSceneViewportIntegration, LevelProjectionSwitchesPreserveFocusAndPositionAcrossCycles) {
     for (const auto position : {duct::math::float3{0, 0, 8}, duct::math::float3{2, 0, 8}}) {
         ViewportController controller;
-        auto& camera = controller.ActiveCamera();
-        camera.position = position;
-        camera.focusDistance = 8;
-        camera.yawRadians = 0;
-        camera.pitchRadians = 0;
+        auto initial = controller.ActiveCamera();
+        initial.position = position;
+        initial.focusDistance = 8;
+        initial.yawRadians = 0;
+        initial.pitchRadians = 0;
+        ASSERT_TRUE(controller.SetCamera(0, initial).IsOk());
+        const auto& camera = controller.ActiveCamera();
         ASSERT_TRUE(controller.ObserveViewportPane(0, Window(1), Geometry(1600, 900)).IsOk());
         const auto focus = position + duct::math::float3{0, 0, -8};
         const std::array projections{ViewportProjection::Top, ViewportProjection::Front,
@@ -313,9 +325,11 @@ TEST(EditorSceneViewportIntegration, LevelProjectionSwitchesPreserveFocusAndPosi
 TEST(EditorSceneViewportIntegration,
      ProjectionSwitchPreservesScaleAndUsesOrthographicZoomOnReturn) {
     ViewportController controller;
-    auto& camera = controller.ActiveCamera();
-    camera.position = {0, 0, 8};
-    camera.focusDistance = 8;
+    auto initial = controller.ActiveCamera();
+    initial.position = {0, 0, 8};
+    initial.focusDistance = 8;
+    ASSERT_TRUE(controller.SetCamera(0, initial).IsOk());
+    const auto& camera = controller.ActiveCamera();
     ASSERT_TRUE(controller.ObserveViewportPane(0, Window(1), Geometry(1600, 900)).IsOk());
     auto perspective = controller.BuildActiveCameraView();
     ASSERT_TRUE(perspective.IsOk());
@@ -326,7 +340,9 @@ TEST(EditorSceneViewportIntegration,
                 perspective.Unwrap().projectionMatrix.m[0][0] / 8.0F, 0.000001F);
     EXPECT_NEAR(orthographic.Unwrap().projectionMatrix.m[1][1],
                 perspective.Unwrap().projectionMatrix.m[1][1] / 8.0F, 0.000001F);
-    camera.orthographicHeight *= 2;
+    auto zoomed = camera;
+    zoomed.orthographicHeight *= 2;
+    ASSERT_TRUE(controller.SetCamera(0, zoomed).IsOk());
     ASSERT_TRUE(controller.SetProjection(0, ViewportProjection::Perspective).IsOk());
     EXPECT_FLOAT_EQ(camera.focusDistance, 16);
     EXPECT_EQ(camera.position, (duct::math::float3{0, 0, 16}));
@@ -337,16 +353,20 @@ TEST(EditorSceneViewportIntegration,
 TEST(EditorSceneViewportIntegration,
      ProjectionSwitchClampsFocusAndRejectsNonFiniteWithoutMutation) {
     ViewportController controller;
-    auto& camera = controller.ActiveCamera();
-    camera.focusDistance = 0;
+    auto initial = controller.ActiveCamera();
+    initial.focusDistance = 0;
+    ASSERT_TRUE(controller.SetCamera(0, initial).IsOk());
+    const auto& camera = controller.ActiveCamera();
     ASSERT_TRUE(controller.SetProjection(0, ViewportProjection::Top).IsOk());
     EXPECT_EQ(camera.focusDistance, kMinimumViewportFocusDistance);
     for (const float invalid :
          {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
-        camera.focusDistance = invalid;
         const auto before = camera;
-        EXPECT_TRUE(controller.SetProjection(0, ViewportProjection::Front).IsErr());
-        EXPECT_TRUE(controller.BuildCameraView(0, {640, 480}).IsErr());
+        auto rejected = camera;
+        rejected.focusDistance = invalid;
+        EXPECT_TRUE(controller.SetCamera(0, rejected).IsErr());
+        EXPECT_TRUE(BuildSceneCameraView(rejected, 640, 480).IsErr());
+        EXPECT_EQ(camera.focusDistance, before.focusDistance);
         EXPECT_EQ(camera.position, before.position);
         EXPECT_EQ(camera.projection, before.projection);
         EXPECT_EQ(camera.orthographicHeight, before.orthographicHeight);

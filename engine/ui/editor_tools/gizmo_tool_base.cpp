@@ -146,6 +146,8 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
     GizmoObservation observation;
     observation.operation = operation_;
     observation.source = pivot;
+    observation.scaleDelta = gr.scaleDelta;
+    observation.uniformScale = gr.uniformScale;
     observation.hovered = gr.hovered;
     observation.usingGizmo = gr.active;
     observation.changed = gr.changed;

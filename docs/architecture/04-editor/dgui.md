@@ -109,6 +109,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   只允许绘制。clip scope 必须在创建它的同一绘制层、同一 bound draw list 上闭合；产品层不得取得
   或切换 native draw list。`DrawGizmo` / `DrawViewGizmo` 必须接收该 canvas，并提交到 canvas 绑定
   的 draw list。
+- DrawGizmo 的缩放结果独立于显示矩阵：scaleDelta 传递从手势起点算起的有符号轴向增量；
+  uniformScale 为 true 时表示倍率减一。显示矩阵的正数下限不截断轴向手势，领域层决定
+  实体 Scale 的下限和多选变换。
 - Canvas text primitive 以 `FontBinding::sizePx` 作为唯一实际逻辑字号；surface 不得把同一个
   opaque font handle 以另一个字号重采样。Canvas 不接受调用方字号参数；需要别的字号时选择对应
   `FontRole` 的 binding，surface 不再保留 `kFontBody = 11` 一类本地字号常量；

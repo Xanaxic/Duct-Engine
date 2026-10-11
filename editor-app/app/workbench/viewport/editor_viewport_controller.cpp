@@ -35,9 +35,7 @@ auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Resu
                                  ErrorSubsystem::Editor);
     }
     for (const auto& camera : state.cameras) {
-        auto view = BuildSceneCameraView(camera, 1, 1);
-        if (view.IsErr())
-            return Result<void>::Err(std::move(view).TakeError());
+        DUCT_TRY(ValidateViewportCameraState(camera));
     }
     return Result<void>::Ok();
 }
@@ -92,13 +90,7 @@ auto ViewportController::SetProjection(std::size_t slot, ViewportProjection proj
                                  ErrorSubsystem::Editor);
     }
     auto next = state_.cameras[slot];
-    if (!std::isfinite(next.focusDistance)) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Viewport focus distance must be finite",
-                                 ErrorSubsystem::Editor);
-    }
-    next.focusDistance = std::max(next.focusDistance, kMinimumViewportFocusDistance);
     if (next.projection == projection) {
-        state_.cameras[slot] = next;
         return Result<void>::Ok();
     }
     const auto focus = next.position + BuildViewportCameraAxes(next).forward * next.focusDistance;
@@ -144,20 +136,23 @@ auto ViewportController::BuildPreviewClearColor() noexcept -> rhi::ClearColor {
     return rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F};
 }
 
-auto ViewportController::ActiveCamera() noexcept -> ViewportCameraState& {
-    return state_.cameras[state_.activeSlot];
-}
-
 auto ViewportController::ActiveCamera() const noexcept -> const ViewportCameraState& {
     return state_.cameras[state_.activeSlot];
 }
 
-auto ViewportController::Camera(std::size_t slot) noexcept -> ViewportCameraState& {
+auto ViewportController::Camera(std::size_t slot) const noexcept -> const ViewportCameraState& {
     return state_.cameras[slot];
 }
 
-auto ViewportController::Camera(std::size_t slot) const noexcept -> const ViewportCameraState& {
-    return state_.cameras[slot];
+auto ViewportController::SetCamera(std::size_t slot, ViewportCameraState camera) -> Result<void> {
+    if (slot >= kViewportSlotCount) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport camera slot is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    DUCT_TRY(ValidateViewportCameraState(camera));
+    camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
+    state_.cameras[slot] = camera;
+    return Result<void>::Ok();
 }
 
 auto ViewportController::ActiveCameraSize() const noexcept -> const std::optional<ViewportSize>& {

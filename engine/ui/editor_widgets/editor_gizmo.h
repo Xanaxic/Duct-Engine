@@ -49,12 +49,13 @@ struct GizmoDrawDesc {
 
 struct GizmoResult {
     duct::math::float4x4 objectMatrix{};
+    duct::math::float3 scaleDelta{};
+    bool uniformScale = false;
     bool hovered = false;
     bool active = false;
     bool started = false;
     bool changed = false;
     bool ended = false;
-    std::uint8_t reservedPadding[11]{};
 };
 
 class Gizmo {

@@ -215,8 +215,8 @@ L0 平台
   Dock 与 Bottom Strip coverage 的原子联动、Local `24 x 24`、Outer/Bottom 状态 Target `32 x 32`、统一
   `40 x 40` hit rect 已通过 focused 自动 Gate。正式 Editor 的 100% / 125% / 150% 可见交互人工 Gate 尚未
   完成，因此自动合同已闭合，但仍不得宣称视觉与平台交互已人工签收；
-  InputSystem 接线；`ViewportController` 独占稳定视图槽位、布局/active、每视图相机、尺寸和网格参数，并比较加载/上次保存的持久化基线；`AcceptedState.viewport` 只用于 codec，Session 不保留或校验视口副本，关闭仅保存脏状态；相机显式持有 focusDistance，投影切换围绕同一观察点并按 vFOV 换算正交高度/透视距离，Frame Selected / Home 同步距离，v5 缺字段回默认并拒绝 Side；Four 默认为 Perspective / Top / Front / Right，Left / Right 网格均为 ZY；surface 的 typed Projection 在 dispatcher 映射，控件绘制和 chrome 命中共用实际字体测量的布局，ContextIconDropdown 的投影文字 / 固定布局 SVG trigger 与 Lit 共用 18 logical px 行，布局 trigger 不随预设变化，trigger 与候选项均无 tooltip，Viewport 区域 trigger 与 SelectPopup 使用目录登记的半透明背景、无长下划线，候选行高 24，布局菜单右锚定且候选项仅显示分格 SVG，Play / Pause / Stop 占位已删除；画面输入路由与同帧 gizmo 前建立 active；正交深度为 [-farPlane, farPlane]，投影与拾取同源，gizmo 显式接收 orthographic；`EditorRenderPath` 在 EndFrame 后采样 selection ids、Extract 前复制进 `ViewRequest.objectMask`，并只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`ChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `SettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
-  ToolManager + Duct-owned gizmo/result seam 接线（overlay observation → coordinator session transaction）；Local gizmo 方向来自实体与父级的旋转链，不分解缩放后的矩阵；轴向缩放按手势起点的实际 Scale 增量计算，主实体 Local Scale 直接写入候选，结果正数下限 0.001，重复 preview 不累加；
+  InputSystem 接线；`ViewportController` 独占稳定视图槽位、布局/active、每视图相机、尺寸和网格参数，并比较加载/上次保存的持久化基线；相机只提供 const 读取，写入入口建立有效性保证；Session 的 `AcceptedState` 只含工作区状态，Workbench 在保存边界显式组合 codec 的 `PersistenceState`，关闭仅保存脏状态；Workbench 按 slot 累积导航输入，同批跨视图滚轮分别消费，RMB 捕获固定原槽位；相机显式持有 focusDistance，投影切换围绕同一观察点并按 vFOV 换算正交高度/透视距离，Frame Selected / Home 同步距离，v5 缺字段回默认并拒绝 Side；Four 默认为 Perspective / Top / Front / Right，Left / Right 网格均为 ZY；surface 的 typed Projection 在 dispatcher 映射，空 intent 直接返回；一次 pane 绘制复用已验证的布局和文字测量，控件绘制和 chrome 命中共用控件矩形；Surface 绘制要求 DGUI Context，只有标准 dropdown 路径；ContextIconDropdown 的投影文字 / 固定布局 SVG trigger 与 Lit 共用 18 logical px 行，布局 trigger 不随预设变化，trigger 与候选项均无 tooltip，Viewport 区域 trigger 与 SelectPopup 使用目录登记的半透明背景、无长下划线，候选行高 24，布局菜单右锚定且候选项仅显示分格 SVG，Play / Pause / Stop 占位已删除；画面输入路由与同帧 gizmo 前建立 active；正交深度为 [-farPlane, farPlane]，投影与拾取同源，gizmo 显式接收 orthographic；`EditorRenderPath` 在 EndFrame 后采样 selection ids、Extract 前复制进 `ViewRequest.objectMask`，并只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`ChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `SettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
+  ToolManager + Duct-owned gizmo/result seam 接线（overlay observation → coordinator session transaction）；Local gizmo 方向来自实体与父级的旋转链，不分解缩放后的矩阵；native seam 显式传递有符号轴向增量，显示矩阵下限不截断手势；uniform 按倍率保持非均匀初值比例，多选沿共享 delta；主实体 Local Scale 直接写入候选，轴向结果正数下限 0.001，重复 preview 不累加；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；
   Output Log 由 `OutputLogStore` 拥有增量 recent-log 历史，经 `GetRecentRevision` /
   `ReadRecentDelta` 同步后再交给 pane surface；
@@ -269,6 +269,11 @@ EditorRenderPath 经 Workbench 读取 hidden，填入 ViewRequest.hiddenSceneEnt
 沿用 HiddenByAuthoring。ViewportPicker 直接借用 coordinator 的 hidden 和 locked 两个集合，
 Create 放置路径不受影响。Select All / Invert 跳过 hidden；Hierarchy
 投影读取集合，眼睛 / 锁 intent 转发 coordinator，隐藏或锁定的行仍可从层级选择。
+
+RenderSceneSource 的候选数组、RenderItemBatch 与 VisibilitySet 容量按 OutputId 归还和复用，
+请求中消失的视图释放对应 CPU 容量；published frame 仍拥有独立数据，借用在下一次 Capture /
+InvalidateFrame 失效。逐视图直接执行 ECS camera system 后检查 LastError，任一失败整批不发布；
+世界变换仍只更新一次，按 view 指定世界未实现（P1）。
 
 ## 第三部分：仍是 planned 的主要 feature 面
 

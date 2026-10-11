@@ -505,7 +505,9 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
         engine_.sceneWorld = &sceneWorld_;
         auto initialized = session_.Initialize(engine_);
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-        session_.Viewport().ActiveCamera().position = {0.0F, 0.0F, 4.0F};
+        auto camera = session_.Viewport().ActiveCamera();
+        camera.position = {0.0F, 0.0F, 4.0F};
+        ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
         auto begun = session_.BeginFrame(sceneWorld_);
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto loaded = resources_.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
@@ -597,8 +599,10 @@ TEST_F(EditorViewportPointerSelectionTest, ClickInSecondCellUsesItsCameraWithout
     ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
     const auto first = SpawnCube();
     const auto second = SpawnCube({.position = {8, 0, 0}});
-    viewport.Camera(1).projection = ViewportProjection::Front;
-    viewport.Camera(1).position = {8, 0, 4};
+    auto secondCamera = viewport.Camera(1);
+    secondCamera.projection = ViewportProjection::Front;
+    secondCamera.position = {8, 0, 4};
+    ASSERT_TRUE(viewport.SetCamera(1, secondCamera).IsOk());
     const dgui::Rect right{.min = {640, 0}, .max = {1280, 480}};
     const auto firstCamera = viewport.Camera(0);
     auto click = session_.ApplyViewportPointerSelection(
@@ -816,8 +820,10 @@ TEST_F(EditorViewportFrameTest, FrameSelectedPreservesLeftAndRightViewingDirecti
                     .IsOk());
     for (const auto projection : {ViewportProjection::Left, ViewportProjection::Right}) {
         SCOPED_TRACE(static_cast<int>(projection));
-        auto& camera = session_.Viewport().ActiveCamera();
-        camera.projection = projection;
+        auto initial = session_.Viewport().ActiveCamera();
+        initial.projection = projection;
+        ASSERT_TRUE(session_.Viewport().SetCamera(0, initial).IsOk());
+        const auto& camera = session_.Viewport().ActiveCamera();
         ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_selected").IsOk());
         const float forwardX = projection == ViewportProjection::Left ? 1.0F : -1.0F;
         EXPECT_NEAR(camera.position.x + forwardX * camera.focusDistance, center.x, 1e-5F);
@@ -917,7 +923,9 @@ TEST_F(EditorViewportFrameTest, FrameSelectedIncludesSubtreeAndOmitsUnselectedRo
 
 TEST_F(EditorViewportFrameTest, FrameSelectedUsesWorldBoundsAndExistingNonzeroYaw) {
     ASSERT_TRUE(session_.Viewport().RenderSize(0, 512, 512).IsOk());
-    session_.Viewport().ActiveCamera().yawRadians = math::DegreesToRadians(90.0F);
+    auto initialCamera = session_.Viewport().ActiveCamera();
+    initialCamera.yawRadians = math::DegreesToRadians(90.0F);
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, initialCamera).IsOk());
     const auto entity = SpawnCube({.position = {4.0F, 0.0F, 0.0F}, .scale = {4.0F, 2.0F, 2.0F}});
     ASSERT_TRUE(session_.SceneEdit()
                     .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
@@ -989,8 +997,10 @@ TEST_F(EditorViewportPointerSelectionTest, ContextClickPassesHiddenBoxAndReturns
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPlaneOrIsAbsent) {
-    session_.Viewport().ActiveCamera().position = {0, 2, 4};
-    session_.Viewport().ActiveCamera().pitchRadians = -0.7853981634F;
+    auto camera = session_.Viewport().ActiveCamera();
+    camera.position = {0, 2, 4};
+    camera.pitchRadians = -0.7853981634F;
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
     const auto result = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -999,7 +1009,8 @@ TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPl
     EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
     EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
     EXPECT_NEAR(result.Unwrap()->z, 2, 1e-5F);
-    session_.Viewport().ActiveCamera().pitchRadians = 0;
+    camera.pitchRadians = 0;
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
     const auto parallel = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(parallel.IsOk()) << parallel.GetError().Message();
@@ -1068,7 +1079,9 @@ TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslat
                     .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
                     .IsOk());
     ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Move).IsOk());
-    session_.Viewport().ActiveCamera().horizontalFovRadians = math::DegreesToRadians(90.0F);
+    auto camera = session_.Viewport().ActiveCamera();
+    camera.horizontalFovRadians = math::DegreesToRadians(90.0F);
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
     const std::array<ContextToolbarIntent, 2> intents{
         SelectCoordinateSpaceIntent{CoordinateSpace::World}, SetGridSizeIntent{0}};
     ASSERT_TRUE(DispatchContextToolbarIntents(intents, session_.SceneEdit()).IsOk());

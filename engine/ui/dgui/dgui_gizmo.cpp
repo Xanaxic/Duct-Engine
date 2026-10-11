@@ -193,15 +193,19 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     ToNativeMatrix(desc.objectMatrix, object);
 
     const float snap[3] = {desc.snapValue.x, desc.snapValue.y, desc.snapValue.z};
+    float scaleDelta[3]{};
+    bool uniformScale = false;
     ImGui::PushFont(nativeFont, fontBinding.sizePx);
-    const bool changed = ImGuizmo::Manipulate(view, projection, operation.Unwrap(), mode.Unwrap(),
-                                              object, desc.activationAllowed, nullptr,
-                                              desc.snapEnabled ? snap : nullptr, nullptr, nullptr);
+    const bool changed = ImGuizmo::Manipulate(
+        view, projection, operation.Unwrap(), mode.Unwrap(), object, desc.activationAllowed,
+        nullptr, desc.snapEnabled ? snap : nullptr, nullptr, nullptr, scaleDelta, &uniformScale);
     ImGui::PopFont();
     ImGuizmo::GetStyle() = savedStyle;
 
     return Result<GizmoResult>::Ok(GizmoResult{
         .objectMatrix = changed ? FromNativeMatrix(object) : desc.objectMatrix,
+        .scaleDelta = {scaleDelta[0], scaleDelta[1], scaleDelta[2]},
+        .uniformScale = uniformScale,
         .hovered = ImGuizmo::IsOver(operation.Unwrap()),
         .active = ImGuizmo::IsUsing(),
         .changed = changed,

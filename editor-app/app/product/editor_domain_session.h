@@ -80,8 +80,8 @@ class DomainSession final {
     [[nodiscard]] auto ResolveInput(const platform::Input& input,
                                     const InputOwnershipFacts& ownership, bool viewportHovered,
                                     bool imguiWantsTextInput) -> Result<void>;
-    [[nodiscard]] auto TickViewportNavigation(const platform::Input& input, float deltaSeconds)
-        -> Result<void>;
+    [[nodiscard]] auto TickViewportNavigation(std::size_t slot, const platform::Input& input,
+                                              float deltaSeconds) -> Result<void>;
     [[nodiscard]] auto DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Context& dguiContext,
                                            const editor_widgets::ViewportRect& viewportRect,
                                            float dpiScale, float deltaSeconds,

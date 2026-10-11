@@ -1,4 +1,5 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_surface_internal.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -112,43 +113,32 @@ struct DrawContext {
            point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
-struct ViewControlsLayout {
-    std::array<Rect, 4> controls{};
-    std::size_t count = 0;
-    Rect chrome{};
-};
-
 [[nodiscard]] auto BuildViewControlsLayout(const Rect& cell, std::string_view viewLabel,
                                            bool active, const Fonts& fonts, float scale)
-    -> Result<ViewControlsLayout> {
-    ViewControlsLayout layout{.count = active ? 4U : 2U};
-    layout.chrome = {.x = cell.x + 8.0F * scale,
-                     .y = cell.y + 8.0F * scale,
-                     .height = kViewControlHeight * scale};
-    float x = layout.chrome.x;
+    -> Result<detail::ViewControlsLayout> {
+    detail::ViewControlsLayout layout{.count = active ? 4U : 2U};
+    const float y = cell.y + 8.0F * scale;
+    float x = cell.x + 8.0F * scale;
     for (std::size_t index = 0; index < layout.count; ++index) {
         DUCT_TRY_ASSIGN(auto measured,
                         dgui::MeasureText(fonts.body, index == 0
                                                           ? viewLabel
                                                           : kPassiveControls[index - 1].label));
-        layout.controls[index] = {.x = x,
-                                  .y = layout.chrome.y,
-                                  .width = measured.x + (index == 0 ? 19.0F : 24.0F) * scale,
-                                  .height = layout.chrome.height};
-        x += layout.controls[index].width + 4.0F * scale;
+        layout.textSizes[index] = measured;
+        const float width = measured.x + (index == 0 ? 19.0F : 24.0F) * scale;
+        layout.controls[index] = {.min = {.x = x, .y = y},
+                                  .max = {.x = x + width, .y = y + kViewControlHeight * scale}};
+        x += width + 4.0F * scale;
     }
-    layout.chrome.width = x - layout.chrome.x - 4.0F * scale;
-    return Result<ViewControlsLayout>::Ok(layout);
+    return Result<detail::ViewControlsLayout>::Ok(layout);
 }
 
-[[nodiscard]] auto DrawViewControls(DrawContext& context, const Rect& cell, std::size_t slot,
-                                    std::string_view viewLabel, bool active) -> Result<void> {
-    DUCT_TRY_ASSIGN(auto layout,
-                    BuildViewControlsLayout(cell, viewLabel, active, context.desc.fonts,
-                                            context.desc.uiScale.Value()));
+[[nodiscard]] auto DrawViewControls(DrawContext& context, std::size_t slot,
+                                    const detail::ViewControlsLayout& layout) -> Result<void> {
+    const auto viewLabel = context.desc.model.cells[slot].viewLabel;
     for (std::size_t index = 0; index < layout.count; ++index) {
-        const Rect& button = layout.controls[index];
-        if (index == 0 && context.desc.context != nullptr) {
+        const Rect button = ToRect(layout.controls[index]);
+        if (index == 0) {
             const std::array options{
                 editor_widgets::SelectOptionDesc{.id = {"Perspective"}, .label = "Perspective"},
                 editor_widgets::SelectOptionDesc{.id = {"Top"}, .label = "Top"},
@@ -159,12 +149,12 @@ struct ViewControlsLayout {
             const std::string id = "editor.scene_viewport.projection." +
                                    std::string(context.desc.model.cells[slot].stableId);
             const std::string popupId = id + ".popup";
-            DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(*context.desc.context, popupId));
+            DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, popupId));
             const bool disabled =
                 !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
             DUCT_TRY_ASSIGN(auto trigger,
                             editor_widgets::ToolbarItem(
-                                *context.desc.context, context.canvas,
+                                context.desc.context, context.canvas,
                                 {.id = {id},
                                  .rect = {.min = Min(button), .max = Max(button)},
                                  .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
@@ -175,7 +165,7 @@ struct ViewControlsLayout {
                                  .scale = context.desc.uiScale}));
             DUCT_TRY_ASSIGN(auto selected,
                             editor_widgets::SelectPopup(
-                                *context.desc.context, context.canvas,
+                                context.desc.context, context.canvas,
                                 {.id = {popupId},
                                  .anchor = {.min = Min(button), .max = Max(button)},
                                  .options = options,
@@ -198,20 +188,6 @@ struct ViewControlsLayout {
             }
             continue;
         }
-        if (index == 0) {
-            DUCT_TRY(Text(context,
-                          {.x = button.x + Scaled(context, 4.0F),
-                           .y = button.y + (button.height - context.desc.fonts.body.sizePx) * 0.5F},
-                          viewLabel, context.desc.style.textSecondary));
-            const Rect chevron{.x = button.x + button.width - Scaled(context, 11.0F),
-                               .y = button.y + Scaled(context, 5.5F),
-                               .width = Scaled(context, 7.0F),
-                               .height = Scaled(context, 7.0F)};
-            DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown,
-                                            Min(chevron), Max(chevron),
-                                            context.desc.style.textSecondary));
-            continue;
-        }
         const Rect icon{.x = button.x + Scaled(context, 4.0F),
                         .y = button.y + Scaled(context, 3.0F),
                         .width = Scaled(context, 12.0F),
@@ -219,7 +195,7 @@ struct ViewControlsLayout {
         const auto& control = kPassiveControls[index - 1];
         DUCT_TRY(context.canvas.AddIcon(control.icon, Min(icon), Max(icon),
                                         context.desc.style.textSecondary));
-        DUCT_TRY_ASSIGN(auto size, Measure(context, control.label));
+        const auto size = layout.textSizes[index];
         DUCT_TRY(Text(context,
                       {.x = button.x + Scaled(context, 20.0F),
                        .y = button.y + (button.height - size.y) * 0.5F},
@@ -270,14 +246,14 @@ struct ViewControlsLayout {
     }
     const auto current = static_cast<std::size_t>(std::distance(
         modes.begin(), std::find(modes.begin(), modes.end(), context.desc.model.layoutMode)));
-    if (context.desc.context != nullptr) {
+    {
         constexpr std::string_view kPopupId = "editor.scene_viewport.layout.popup";
-        DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(*context.desc.context, kPopupId));
+        DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, kPopupId));
         const bool disabled =
             !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
         DUCT_TRY_ASSIGN(auto trigger,
                         editor_widgets::ToolbarItem(
-                            *context.desc.context, context.canvas,
+                            context.desc.context, context.canvas,
                             {.id = {"editor.scene_viewport.layout"},
                              .rect = {.min = Min(layoutButton), .max = Max(layoutButton)},
                              .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
@@ -288,7 +264,7 @@ struct ViewControlsLayout {
                              .scale = context.desc.uiScale}));
         DUCT_TRY_ASSIGN(auto selected,
                         editor_widgets::SelectPopup(
-                            *context.desc.context, context.canvas,
+                            context.desc.context, context.canvas,
                             {.id = {kPopupId},
                              .anchor = {.min = Min(layoutButton), .max = Max(layoutButton)},
                              .options = options,
@@ -305,19 +281,6 @@ struct ViewControlsLayout {
                 }
             }
         }
-    } else {
-        const Rect icon{.x = layoutButton.x + Scaled(context, 5.0F),
-                        .y = layoutButton.y,
-                        .width = Scaled(context, 18.0F),
-                        .height = Scaled(context, 18.0F)};
-        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::ViewportLayout, Min(icon),
-                                        Max(icon), context.desc.style.textSecondary));
-        const Rect chevron{.x = layoutButton.x + Scaled(context, 28.0F),
-                           .y = layoutButton.y + Scaled(context, 5.5F),
-                           .width = Scaled(context, 7.0F),
-                           .height = Scaled(context, 7.0F)};
-        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, Min(chevron),
-                                        Max(chevron), context.desc.style.textSecondary));
     }
 
     return Result<void>::Ok();
@@ -364,9 +327,7 @@ auto ValidateModel(const Model& model) -> Result<void> {
 }
 
 auto ValidateLayout(const Layout& layout) -> Result<void> {
-    if (!IsFiniteNonInverted(layout.viewport) || !std::isfinite(layout.occludedBottom) ||
-        layout.occludedBottom < layout.viewport.min.y ||
-        layout.occludedBottom > layout.viewport.max.y) {
+    if (!IsFiniteNonInverted(layout.viewport)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene Viewport layout is outside its viewport domain",
                                  ErrorSubsystem::Editor);
@@ -392,15 +353,13 @@ auto ValidateLayout(const Layout& layout) -> Result<void> {
 }
 
 auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult> {
-    DUCT_TRY(ValidateModel(desc.model));
-    DUCT_TRY(ValidateLayout(desc.layout));
-    if (!std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
-        !IsValidFont(desc.fonts.body)) {
-        return Result<DrawResult>::Err(ErrorCode::InvalidData,
-                                       "Scene Viewport requires a valid scale and body font",
-                                       ErrorSubsystem::Editor);
-    }
+    DUCT_TRY_ASSIGN(auto geometry,
+                    detail::PrepareSurface(desc.layout, desc.model, desc.fonts, desc.uiScale));
+    return detail::DrawPreparedSurface(canvas, desc, geometry);
+}
 
+auto detail::DrawPreparedSurface(dgui::Canvas& canvas, const Desc& desc,
+                                 const SurfaceGeometry& geometry) -> Result<DrawResult> {
     DrawContext context{.canvas = canvas, .desc = desc, .result = {}};
     const Rect viewport = ToRect(desc.layout.viewport);
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
@@ -426,8 +385,7 @@ auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult> {
         DUCT_TRY(canvas.AddRect(
             Min(cell), Max(cell), selected && multiple ? desc.style.accent : cellBorder,
             multiple ? 0.0F : Scaled(context, kPanelRounding), Scaled(context, 1.0F)));
-        DUCT_TRY(
-            DrawViewControls(context, cell, index, desc.model.cells[index].viewLabel, selected));
+        DUCT_TRY(DrawViewControls(context, index, geometry.viewControls[index]));
         if (selected) {
             DUCT_TRY(DrawHud(context, cell));
         }
@@ -438,33 +396,43 @@ auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult> {
     return Result<DrawResult>::Ok(std::move(context.result));
 }
 
-auto BuildChromeRects(const Layout& layout, const Model& model, const Fonts& fonts,
-                      ui_runtime::LayoutScale uiScale) -> Result<ChromeRects> {
-    ChromeRects result{};
+auto detail::PrepareSurface(const Layout& layout, const Model& model, const Fonts& fonts,
+                            ui_runtime::LayoutScale uiScale) -> Result<SurfaceGeometry> {
+    DUCT_TRY(ValidateModel(model));
+    DUCT_TRY(ValidateLayout(layout));
+    SurfaceGeometry result{};
     const float scale = uiScale.Value();
     if (!std::isfinite(scale) || scale <= 0.0F || !IsValidFont(fonts.body)) {
-        return Result<ChromeRects>::Err(ErrorCode::InvalidData,
-                                        "Viewport chrome requires a valid scale and body font",
-                                        ErrorSubsystem::Editor);
+        return Result<SurfaceGeometry>::Err(ErrorCode::InvalidData,
+                                            "Viewport chrome requires a valid scale and body font",
+                                            ErrorSubsystem::Editor);
     }
     const Rect viewport = ToRect(layout.viewport);
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
-        return Result<ChromeRects>::Ok(result);
+        return Result<SurfaceGeometry>::Ok(result);
     }
 
     const auto button = LayoutButtonRect(viewport, scale);
-    result[0] = {.min = Min(button), .max = Max(button)};
+    result.chromeRects[0] = {.min = Min(button), .max = Max(button)};
 
     const std::size_t cellCount = VisibleCellCount(model.layoutMode);
     for (std::size_t index = 0; index < cellCount; ++index) {
         const Rect cell = ToRect(cellCount == 1 ? layout.viewport : layout.cells[index]);
-        DUCT_TRY_ASSIGN(auto controls,
+        DUCT_TRY_ASSIGN(result.viewControls[index],
                         BuildViewControlsLayout(cell, model.cells[index].viewLabel,
                                                 model.cells[index].stableId == model.activeCellId,
                                                 fonts, scale));
-        result[1 + index] = {.min = Min(controls.chrome), .max = Max(controls.chrome)};
+        const auto& controls = result.viewControls[index];
+        result.chromeRects[1 + index] = {.min = controls.controls[0].min,
+                                         .max = controls.controls[controls.count - 1].max};
     }
-    return Result<ChromeRects>::Ok(result);
+    return Result<SurfaceGeometry>::Ok(result);
+}
+
+auto BuildChromeRects(const Layout& layout, const Model& model, const Fonts& fonts,
+                      ui_runtime::LayoutScale uiScale) -> Result<ChromeRects> {
+    DUCT_TRY_ASSIGN(auto geometry, detail::PrepareSurface(layout, model, fonts, uiScale));
+    return Result<ChromeRects>::Ok(geometry.chromeRects);
 }
 
 auto ChromeContainsPointer(const ChromeRects& rects, dgui::Vec2 pointer) noexcept -> bool {

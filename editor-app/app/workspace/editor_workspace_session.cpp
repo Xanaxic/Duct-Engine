@@ -988,9 +988,7 @@ void RemapOptionalRoot(std::optional<NodeId>& root, const NodeRemap& remap) {
 } // namespace
 
 Session::Session(workspace::AcceptedState accepted, const FrozenPaneRegistry& paneRegistry)
-    : paneRegistry_(&paneRegistry), accepted_(std::move(accepted)) {
-    accepted_.viewport.reset();
-}
+    : paneRegistry_(&paneRegistry), accepted_(std::move(accepted)) {}
 
 auto Session::Create(workspace::AcceptedState accepted, const FrozenPaneRegistry& paneRegistry)
     -> Result<Session> {
@@ -2411,7 +2409,6 @@ auto Session::AdvanceAcceptedState(workspace::AcceptedState candidate) -> Result
                                  "Workspace revision cannot advance past its maximum value",
                                  ErrorSubsystem::Editor);
     }
-    candidate.viewport.reset();
     accepted_ = std::move(candidate);
     ++revision_;
     persistenceDirty_ = true;

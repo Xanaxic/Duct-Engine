@@ -37,6 +37,9 @@ struct GizmoDesc {
 
 struct GizmoResult {
     math::float4x4 objectMatrix{};
+    // Total signed gesture from activation. Uniform: factor minus one; axis: Scale increment.
+    math::float3 scaleDelta{};
+    bool uniformScale = false;
     bool hovered = false;
     bool active = false;
     bool changed = false;

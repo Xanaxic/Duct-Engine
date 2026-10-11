@@ -651,6 +651,9 @@ TEST_P(GizmoScaleRecovery, ThinAxisRecoversByAnAbsoluteIncrementAndCanBeFlattene
         *candidateAxes[GetParam().axis] += increment;
         auto observation = MakeObservation(idA_, source, candidate, true, true);
         observation.operation = editor_widgets::GizmoOperation::Scale;
+        const std::array deltaAxes{&observation.scaleDelta.x, &observation.scaleDelta.y,
+                                   &observation.scaleDelta.z};
+        *deltaAxes[GetParam().axis] = increment;
         auto observed = Observe(observation);
         ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
         const auto preview = ReadTransform(SceneWorld(), entityA_);
@@ -782,6 +785,10 @@ TEST_P(IndividualGizmoDelta, TranslationIsSharedAndScalingKeepsEachOrigin) {
     auto observation = MakeObservation(idB_, source, candidate, true, true);
     observation.operation =
         scale ? editor_widgets::GizmoOperation::Scale : editor_widgets::GizmoOperation::Translate;
+    if (scale) {
+        observation.scaleDelta = {1, 1, 1};
+        observation.uniformScale = true;
+    }
     ASSERT_TRUE(Observe(observation).IsOk());
     observation.usingGizmo = false;
     observation.ended = true;
@@ -797,6 +804,61 @@ TEST_P(IndividualGizmoDelta, TranslationIsSharedAndScalingKeepsEachOrigin) {
     EXPECT_FALSE(editContext_.commandStack.CanUndo());
 }
 INSTANTIATE_TEST_SUITE_P(TranslateAndScale, IndividualGizmoDelta, ::testing::Bool());
+
+TEST_F(GizmoDragFixture, NativeAxisDragCanShrinkLargeScaleToTheMinimum) {
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.scale = {10, 1, 1}}).IsOk());
+    ASSERT_TRUE(tools_.Register(std::make_unique<ScaleTool>()).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Scale).IsOk());
+    Drag(420, 300, 190, 300);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_FALSE(tools_.LastGizmoObservation().uniformScale);
+    EXPECT_LT(tools_.LastGizmoObservation().scaleDelta.x, -9.0F);
+    EXPECT_NEAR(ReadTransform(SceneWorld(), entityA_).scale.x, 0.001F, 0.00001F);
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale.y, 1);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, (math::float3{10, 1, 1}));
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_NEAR(ReadTransform(SceneWorld(), entityA_).scale.x, 0.001F, 0.00001F);
+}
+
+TEST_F(GizmoDragFixture, NativeThinAxisDragRecoversAndCancelRestoresTheInitialScale) {
+    const math::float3 initial{math::kEpsilon * 0.5F, 1, 1};
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.scale = initial}).IsOk());
+    ASSERT_TRUE(tools_.Register(std::make_unique<ScaleTool>()).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Scale).IsOk());
+    // Integer pixel positions: a 10 px drag from a 40 px axis grab is a 0.25 increment.
+    ASSERT_TRUE(DrawAt(440, 300, false).IsOk());
+    ASSERT_TRUE(DrawAt(440, 300, false).IsOk());
+    ASSERT_TRUE(DrawAt(440, 300, true).IsOk());
+    ASSERT_TRUE(tools_.LastGizmoObservation().usingGizmo);
+    ASSERT_TRUE(DrawAt(450, 300, true).IsOk());
+    EXPECT_NEAR(ReadTransform(SceneWorld(), entityA_).scale.x, initial.x + 0.25F, 0.00001F);
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale.y, 1);
+    ASSERT_TRUE(DrawAt(440, 300, true).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, initial);
+    ASSERT_TRUE(DrawAt(450, 300, true).IsOk());
+    EXPECT_NEAR(ReadTransform(SceneWorld(), entityA_).scale.x, initial.x + 0.25F, 0.00001F);
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, initial);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    ASSERT_TRUE(DrawAt(450, 300, false).IsOk());
+}
+
+TEST_F(GizmoDragFixture, NativeUniformDragPreservesNonUniformAndMultiSelectionProportions) {
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, {.scale = {10, 1, 1}}).IsOk());
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, {.scale = {4, 2, 1}}).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {idB_, idA_}}).IsOk());
+    ASSERT_TRUE(tools_.Register(std::make_unique<ScaleTool>()).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Scale).IsOk());
+    Drag(400, 300, 500, 300);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_TRUE(tools_.LastGizmoObservation().uniformScale);
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, (math::float3{20, 2, 2}));
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityB_).scale, (math::float3{8, 4, 2}));
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, (math::float3{10, 1, 1}));
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityB_).scale, (math::float3{4, 2, 1}));
+}
 
 } // namespace
 } // namespace duct::editor

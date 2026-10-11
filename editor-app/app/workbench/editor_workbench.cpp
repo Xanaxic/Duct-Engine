@@ -122,7 +122,7 @@ struct Workbench::Impl {
     InputSession inputSession{};
     ViewportInputRouter viewportInputRouter{};
     std::optional<ViewportContextMenuRequest> viewportContextMenu{};
-    platform::Input navigationInput;
+    std::array<platform::Input, kViewportSlotCount> navigationInputs;
     bool relativePointerDegraded = false;
     float frameDeltaSeconds = 1.0F / 60.0F;
     SettingsSession* settings = nullptr;
@@ -192,7 +192,8 @@ struct Workbench::Impl {
         pendingDirtyDecisionAction.reset();
         dguiFrame = nullptr;
         theme = nullptr;
-        navigationInput.BeginFrame();
+        for (auto& input : navigationInputs)
+            input.BeginFrame();
         managedWindows = nullptr;
     }
 
@@ -200,7 +201,8 @@ struct Workbench::Impl {
         inputSession.Suspend();
         viewportInputRouter.Reset();
         viewportContextMenu.reset();
-        navigationInput.ReleaseAllForFocusLoss();
+        for (auto& input : navigationInputs)
+            input.ReleaseAllForFocusLoss();
         domainSession.Viewport().ClearPaneHover();
         if (workspaceSession)
             workspaceSession->CancelWorkspaceGesture();
@@ -512,7 +514,9 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
         } else if (exists) {
             auto loaded = workspace::Load(path, codecContext);
             if (loaded.IsOk()) {
-                accepted.emplace(std::move(loaded).Unwrap());
+                auto persisted = std::move(loaded).Unwrap();
+                DUCT_TRY(impl_->domainSession.Viewport().RestoreState(persisted.viewport));
+                accepted.emplace(std::move(persisted.acceptedState));
                 DUCT_LOG_INFO(kLogCategory, "Restored product Workspace from %s",
                               path.string().c_str());
             } else {
@@ -534,7 +538,6 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
         });
     }
 
-    DUCT_TRY(impl_->domainSession.Viewport().RestoreState(*accepted->viewport));
     DUCT_TRY_ASSIGN(auto workspaceSession,
                     workspace::Session::Create(std::move(*accepted), *impl_->paneRegistry));
     impl_->workspaceSession.emplace(std::move(workspaceSession));
@@ -664,7 +667,8 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         const bool viewportHovered =
             ownership.navigationCaptured || impl_->domainSession.Viewport().ActivePaneHovered();
         auto resolved = impl_->domainSession.ResolveInput(
-            impl_->navigationInput, ownership, viewportHovered,
+            impl_->navigationInputs[impl_->domainSession.Viewport().State().activeSlot], ownership,
+            viewportHovered,
             impl_->viewportInputRouter.ShouldSuppressViewportActions(
                 impl_->inputCapture.wantTextInput));
         if (resolved.IsErr()) {
@@ -674,9 +678,9 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         }
     }
     impl_->frameDeltaSeconds = frame.deltaSeconds > 0.0F ? frame.deltaSeconds : 1.0F / 60.0F;
-    {
-        auto navigation = impl_->domainSession.TickViewportNavigation(impl_->navigationInput,
-                                                                      impl_->frameDeltaSeconds);
+    for (std::size_t slot = 0; slot < impl_->domainSession.Viewport().ViewCount(); ++slot) {
+        auto navigation = impl_->domainSession.TickViewportNavigation(
+            slot, impl_->navigationInputs[slot], impl_->frameDeltaSeconds);
         if (navigation.IsErr()) {
             DUCT_TRY(abortFrame());
             return duct::PropagateError(std::move(navigation).TakeError(),
@@ -909,7 +913,8 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
         (event.windowId == engine.primaryWindowId &&
          (event.type == ET::WindowClose || event.type == ET::WindowMinimized ||
           (event.type == ET::WindowFocus && !event.data.windowFocus.gained))))
-        impl_->navigationInput.ReleaseAllForFocusLoss();
+        for (auto& input : impl_->navigationInputs)
+            input.ReleaseAllForFocusLoss();
     // Pointer focus is published only after its native batch and Workspace changes are accepted.
     if (event.type != ET::MouseButtonDown && event.type != ET::WindowFocus)
         impl_->inputSession.ObserveWindowEvent(event);
@@ -963,7 +968,8 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
         impl_->viewportInputRouter.ObserveLifecycleEvent(source.event);
         if (!source.event.data.windowFocus.gained &&
             source.event.windowId == engine.primaryWindowId)
-            impl_->navigationInput.ReleaseAllForFocusLoss();
+            for (auto& input : impl_->navigationInputs)
+                input.ReleaseAllForFocusLoss();
         impl_->SyncPointerMode(engine.window);
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
     }
@@ -991,7 +997,13 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
             ViewportContextMenuRequest{.window = event.windowId, .position = *route.contextMenuAt};
     impl_->SyncPointerMode(engine.window);
     if (route.route == ViewportInputRoute::Engine) {
-        impl_->navigationInput.ApplyEvent(event);
+        if (event.type == ET::KeyUp || event.type == ET::MouseButtonUp) {
+            for (auto& input : impl_->navigationInputs)
+                input.ApplyEvent(event);
+        } else {
+            impl_->navigationInputs[impl_->domainSession.Viewport().State().activeSlot].ApplyEvent(
+                event);
+        }
         // Navigation owns this press and its paired release before native delivery.
         if ((event.type == ET::KeyDown || event.type == ET::KeyUp) &&
             event.data.key.key == static_cast<int>(platform::KeyCode::Escape)) {
@@ -1075,9 +1087,9 @@ void Workbench::Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy pol
             const auto& workspacePath = impl_->domainSession.ProjectSession().userWorkspacePath;
             if (!workspacePath.empty()) {
                 auto snapshot = impl_->workspaceSession->CreatePersistenceSnapshot();
-                snapshot.acceptedState.viewport = impl_->domainSession.Viewport().State();
-                auto saved = workspace::SaveAtomic(snapshot.acceptedState, workspacePath,
-                                                   *impl_->paneRegistry);
+                const workspace::PersistenceState persisted{
+                    std::move(snapshot.acceptedState), impl_->domainSession.Viewport().State()};
+                auto saved = workspace::SaveAtomic(persisted, workspacePath, *impl_->paneRegistry);
                 if (saved.IsOk()) {
                     impl_->domainSession.Viewport().AcknowledgePersistenceWrite();
                     auto acknowledged =

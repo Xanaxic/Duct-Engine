@@ -2337,7 +2337,7 @@ namespace IMGUIZMO_NAMESPACE
       return modified;
    }
 
-   static bool HandleScale(float* matrix, float* deltaMatrix, OPERATION op, MOVETYPE& type, const float* snap)
+   static bool HandleScale(float* matrix, float* deltaMatrix, OPERATION op, MOVETYPE& type, const float* snap, float* scaleDelta, bool* uniformScale)
    {
       if((!Intersects(op, SCALE) && !Intersects(op, SCALEU)) || type != MT_NONE || !gContext.mbMouseOver)
       {
@@ -2388,12 +2388,12 @@ namespace IMGUIZMO_NAMESPACE
             vec_t baseVector = gContext.mTranslationPlanOrigin - gContext.mModelLocal.v.position;
             float ratio = Dot(axisValue, baseVector + delta) / Dot(axisValue, baseVector);
 
-            gContext.mScale[axisIndex] = max(ratio, 0.001f);
+            gContext.mScale[axisIndex] = ratio;
          }
          else
          {
-            float scaleDelta = (io.MousePos.x - gContext.mSaveMousePosx) * 0.01f;
-            gContext.mScale.Set(max(1.f + scaleDelta, 0.001f));
+            float uniformDelta = (io.MousePos.x - gContext.mSaveMousePosx) * 0.01f;
+            gContext.mScale.Set(max(1.f + uniformDelta, 0.001f));
          }
 
          // snap
@@ -2403,9 +2403,12 @@ namespace IMGUIZMO_NAMESPACE
             ComputeSnap(gContext.mScale, scaleSnap);
          }
 
-         // no 0 allowed
-         for (int i = 0; i < 3; i++)
-            gContext.mScale[i] = max(gContext.mScale[i], 0.001f);
+         // Duct: preserve the signed axis gesture. Only the display matrix needs a positive floor.
+         if (scaleDelta)
+            for (int i = 0; i < 3; i++)
+               scaleDelta[i] = gContext.mScale[i] - 1.f;
+         if (uniformScale)
+            *uniformScale = gContext.mCurrentHandleType == MT_SCALE_XYZ;
 
          if (gContext.mScaleLast != gContext.mScale)
          {
@@ -2415,14 +2418,17 @@ namespace IMGUIZMO_NAMESPACE
 
          // compute matrix & delta
          matrix_t deltaMatrixScale;
-         deltaMatrixScale.Scale(gContext.mScale * gContext.mScaleValueOrigin);
+         vec_t displayScale = gContext.mScale;
+         for (int i = 0; i < 3; i++)
+            displayScale[i] = max(displayScale[i], 0.001f);
+         deltaMatrixScale.Scale(displayScale * gContext.mScaleValueOrigin);
 
          matrix_t res = deltaMatrixScale * gContext.mModelLocal;
          *(matrix_t*)matrix = res;
 
          if (deltaMatrix)
          {
-            vec_t deltaScale = gContext.mScale * gContext.mScaleValueOrigin;
+            vec_t deltaScale = displayScale * gContext.mScaleValueOrigin;
 
             vec_t originalScaleDivider;
             originalScaleDivider.x = 1 / gContext.mModelScaleOrigin.x;
@@ -2693,11 +2699,16 @@ namespace IMGUIZMO_NAMESPACE
       return radius < pixelRadius;
    }
 
-   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, bool activationAllowed, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap)
+   bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, bool activationAllowed, float* deltaMatrix, const float* snap, const float* localBounds, const float* boundsSnap, float* scaleDelta, bool* uniformScale)
    {
       // Duct: per-frame activation ownership from the viewport input arbiter. The value is applied
       // unconditionally each call, so no cross-frame stale state survives.
       gContext.mbActivationAllowed = activationAllowed;
+      if (scaleDelta)
+         for (int i = 0; i < 3; i++)
+            scaleDelta[i] = 0.f;
+      if (uniformScale)
+         *uniformScale = false;
       // Duct: mbOverGizmoHotspot is per-frame hover state. Upstream resets it in BeginFrame(),
       // which the Duct integration intentionally bypasses (Duct binds its own canvas/draw list
       // via SetDrawlist). Without this reset a single hovered frame would suppress all later
@@ -2733,7 +2744,7 @@ namespace IMGUIZMO_NAMESPACE
          if (!gContext.mbUsingBounds)
          {
             manipulated = HandleTranslation(matrix, deltaMatrix, operation, type, snap) ||
-                          HandleScale(matrix, deltaMatrix, operation, type, snap) ||
+                          HandleScale(matrix, deltaMatrix, operation, type, snap, scaleDelta, uniformScale) ||
                           HandleRotation(matrix, deltaMatrix, operation, type, snap);
          }
       }

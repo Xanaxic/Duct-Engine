@@ -23,6 +23,8 @@ struct ViewportSize {
     std::uint32_t height = 0;
 };
 
+[[nodiscard]] auto ValidateViewportCameraState(const ViewportCameraState& camera) -> Result<void>;
+
 // The editor camera is editor runtime state, not scene data. Returning a
 // SceneCameraView keeps the preview renderer on its existing render contract
 // without minting a CameraComponent entity that serializer would have to skip.

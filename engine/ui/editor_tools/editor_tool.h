@@ -41,6 +41,8 @@ struct GizmoObservation {
     editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
     scene::Transform source{};
     scene::Transform candidate{};
+    math::float3 scaleDelta{};
+    bool uniformScale = false;
     bool available = false;
     bool hovered = false;
     bool usingGizmo = false;

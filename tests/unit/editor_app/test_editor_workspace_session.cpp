@@ -3750,7 +3750,6 @@ TEST(EditorWorkspaceSession, OlderPersistenceAcknowledgementKeepsDirtyState) {
     auto session =
         std::move(::duct::editor::workspace::Session::Create(std::move(state), registry)).Unwrap();
 
-    EXPECT_FALSE(session.AcceptedState().viewport.has_value());
     ASSERT_TRUE(
         session
             .ActivatePaneTab(
@@ -3758,7 +3757,6 @@ TEST(EditorWorkspaceSession, OlderPersistenceAcknowledgementKeepsDirtyState) {
             .IsOk());
     ASSERT_TRUE(session.PersistenceDirty());
     EXPECT_EQ(session.CreatePersistenceSnapshot().revision, 1U);
-    EXPECT_FALSE(session.CreatePersistenceSnapshot().acceptedState.viewport.has_value());
 
     ASSERT_TRUE(session.AcknowledgePersistenceWrite(0U).IsOk());
     EXPECT_TRUE(session.PersistenceDirty());

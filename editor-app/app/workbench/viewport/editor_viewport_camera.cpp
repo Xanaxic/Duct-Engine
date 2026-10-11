@@ -8,9 +8,7 @@
 
 namespace duct::editor {
 
-namespace {
-
-[[nodiscard]] auto ValidateCameraState(const ViewportCameraState& camera) -> Result<void> {
+auto ValidateViewportCameraState(const ViewportCameraState& camera) -> Result<void> {
     if (!duct::math::IsFinite(camera.position) || !duct::math::IsFinite(camera.yawRadians) ||
         !duct::math::IsFinite(camera.pitchRadians) ||
         !duct::math::IsFinite(camera.horizontalFovRadians) ||
@@ -18,7 +16,8 @@ namespace {
         !IsValidViewportProjection(camera.projection) ||
         !duct::math::IsFinite(camera.orthographicHeight) || camera.orthographicHeight <= 0.0F ||
         !duct::math::IsFinite(camera.focusDistance) || camera.nearPlane <= 0.0F ||
-        camera.farPlane <= camera.nearPlane) {
+        camera.farPlane <= camera.nearPlane || camera.horizontalFovRadians <= 0.0F ||
+        camera.horizontalFovRadians >= math::kPi) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor viewport camera requires finite values and a valid "
                                  "Perspective or orthographic projection",
@@ -27,8 +26,6 @@ namespace {
     return Result<void>::Ok();
 }
 
-} // namespace
-
 auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewportWidth,
                           std::uint32_t viewportHeight) -> Result<scene::CameraView> {
     if (viewportWidth == 0 || viewportHeight == 0) {
@@ -36,7 +33,7 @@ auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewp
             ErrorCode::InvalidData, "Editor viewport camera requires non-zero viewport size",
             duct::ErrorSubsystem::Editor);
     }
-    if (auto validate = ValidateCameraState(camera); validate.IsErr()) {
+    if (auto validate = ValidateViewportCameraState(camera); validate.IsErr()) {
         return Result<scene::CameraView>::Err(std::move(validate).TakeError());
     }
 

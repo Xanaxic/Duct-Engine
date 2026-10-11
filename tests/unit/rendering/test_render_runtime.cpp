@@ -2909,6 +2909,51 @@ TEST_F(SceneSourceLeaseTest, FailedReplacementKeepsOwnedLeaseButPublishesNoFrame
     EXPECT_EQ(harness.resources.Get(a).Unwrap().get().GetRefCount(), 2U);
 }
 
+TEST_F(SceneSourceLeaseTest, SecondCameraUpdateFailureAbortsAllViewPublication) {
+    class CameraSystem final : public duct::ecs::System {
+      public:
+        explicit CameraSystem(duct::ecs::World& world) : System(world) {}
+        void OnUpdate() override { ++updates; }
+        auto DeclareAccess() const -> duct::ecs::SystemAccess override { return {}; }
+        auto LastError() const -> duct::Result<void> override {
+            return updates == 2 ? duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                          "camera rejected the second extent",
+                                                          duct::ErrorSubsystem::Rendering)
+                                : duct::Result<void>::Ok();
+        }
+        int updates = 0;
+    } camera(harness.world);
+    auto created = duct::scene_renderer::RenderSceneSource::Create(
+        {.world = &harness.world,
+         .sceneWorld = &harness.sceneWorld,
+         .computeWorldTransforms = &harness.transforms,
+         .cameraSystem = &camera,
+         .jobSystem = &harness.jobs,
+         .vfs = &harness.vfs,
+         .assetRegistry = &harness.assets,
+         .resourceRegistry = &harness.resources});
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    source = std::move(created).Unwrap();
+    auto first = Request(std::nullopt);
+    first.camera = duct::scene_renderer::EcsCameraRequest{};
+    auto second = first;
+    second.outputId = duct::render::OutputId{"camera.second"};
+    second.extent = {128, 32};
+    auto capture = source->Capture({first, second});
+    ASSERT_TRUE(capture.IsErr());
+    EXPECT_EQ(capture.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(capture.GetError().Message().find("camera rejected the second extent"),
+              std::string_view::npos);
+    EXPECT_EQ(camera.updates, 2);
+    EXPECT_TRUE(source->ReadFrame(first.serial, first.outputId).IsErr());
+    EXPECT_TRUE(source->ReadFrame(second.serial, second.outputId).IsErr());
+    // A later healthy batch can publish both views without retaining the partial first batch.
+    ASSERT_TRUE(source->Capture({first, second}).IsOk());
+    EXPECT_TRUE(source->ReadFrame(first.serial, first.outputId).IsOk());
+    EXPECT_TRUE(source->ReadFrame(second.serial, second.outputId).IsOk());
+    source.reset();
+}
+
 TEST_F(SceneSourceLeaseTest, SceneEnvironmentBorrowsAndReleasesFallbackOwnership) {
     ASSERT_TRUE(source->Capture({Request(assetA)}).IsOk());
     auto entity = harness.sceneWorld.CreateEntity();

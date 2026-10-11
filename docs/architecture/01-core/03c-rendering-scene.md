@@ -721,7 +721,10 @@ borrowed. CPU reference release and GPU residency/retirement are separate owners
 View-local culling 使用拥有数据的连续分类数组；构造时按完整 EntityHandle 排序，
 同 index 的不同 generation 不混用，未分类实体保持保守可见。分类输出不写入 ECS。
 Source 在 InvalidateFrame 撤销本帧借用后回收 candidate 和 RenderItemBatch 的容量，
-下一次 Capture 独占使用；复制出的 frozen frame 拥有独立数组，不随回收改变。
+按 OutputId 保存供下一次 Capture 独占使用，消失的 view 释放对应 CPU 容量；
+共享 SceneRenderer 每次 extract 前接收当前 view 的 batch 容量。复制出的 frozen frame
+拥有独立数组，不随回收改变。手动执行 ECS 相机更新后检查 LastError，任一 view 失败
+整批 Capture 不发布帧。
 内部 culling 输入 scratch 仅在 Run/Wait 的同步范围内借用。
 
 `RenderSceneCaptureRequest.hiddenSceneEntityIds` 是仅在同步 Capture 期间借用的会话隐藏

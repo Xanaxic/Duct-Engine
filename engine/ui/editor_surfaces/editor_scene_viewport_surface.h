@@ -57,7 +57,6 @@ struct Model {
 struct Layout {
     dgui::Rect viewport{};
     std::array<dgui::Rect, 4> cells{};
-    float occludedBottom = 0.0F;
 };
 
 using ChromeRects = std::array<dgui::Rect, 5>; // Layout control and four view rows.
@@ -111,7 +110,7 @@ struct Desc {
     Style style{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
-    const dgui::Context* context = nullptr;
+    const dgui::Context& context;
 };
 
 struct DrawResult {

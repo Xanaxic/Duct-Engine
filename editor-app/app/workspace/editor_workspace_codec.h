@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/workbench/viewport/editor_viewport_state.h"
 #include "editor_workspace_accepted_state.h"
 #include "editor_workspace_geometry.h"
 
@@ -19,16 +20,22 @@ struct CodecContext {
     SizeTier sizeTier = SizeTier::UsableMinimum;
 };
 
-[[nodiscard]] auto Encode(const AcceptedState& state, const FrozenPaneRegistry& paneRegistry)
+// Combined only at the persistence boundary; the two live owners remain independent.
+struct PersistenceState {
+    AcceptedState acceptedState;
+    ViewportWorkspaceState viewport;
+};
+
+[[nodiscard]] auto Encode(const PersistenceState& state, const FrozenPaneRegistry& paneRegistry)
     -> Result<std::string>;
 
 [[nodiscard]] auto Decode(std::string_view json, const CodecContext& context)
-    -> Result<AcceptedState>;
+    -> Result<PersistenceState>;
 
-[[nodiscard]] auto SaveAtomic(const AcceptedState& state, const std::filesystem::path& path,
+[[nodiscard]] auto SaveAtomic(const PersistenceState& state, const std::filesystem::path& path,
                               const FrozenPaneRegistry& paneRegistry) -> Result<void>;
 
 [[nodiscard]] auto Load(const std::filesystem::path& path, const CodecContext& context)
-    -> Result<AcceptedState>;
+    -> Result<PersistenceState>;
 
 } // namespace duct::editor::workspace

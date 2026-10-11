@@ -36,7 +36,9 @@ namespace {
 auto DispatchSceneViewportIntents(ViewportController& viewport,
                                   std::span<const scene_viewport::Intent> intents,
                                   const SceneViewportIntentDispatchDesc& desc) -> Result<void> {
-    auto next = viewport.State();
+    if (intents.empty())
+        return Result<void>::Ok();
+    auto next = viewport;
     for (const auto& intent : intents) {
         if (const auto* layout = std::get_if<scene_viewport::SetLayoutIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
@@ -46,19 +48,16 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
                     "Scene viewport layout control is unavailable on the product render path",
                     ErrorSubsystem::Editor);
             }
-            next.layoutMode = layout->mode;
-            if (next.activeSlot >= scene_viewport::VisibleCellCount(layout->mode))
-                next.activeSlot = 0;
+            DUCT_TRY(next.SetLayout(layout->mode));
             continue;
         }
         if (const auto* projection = std::get_if<scene_viewport::SetProjectionIntent>(&intent)) {
-            if (!desc.capabilities.layoutControl ||
-                projection->slot >= scene_viewport::VisibleCellCount(next.layoutMode)) {
+            if (!desc.capabilities.layoutControl || projection->slot >= next.ViewCount()) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Scene viewport projection intent is invalid",
                                          ErrorSubsystem::Editor);
             }
-            auto& target = next.cameras[projection->slot].projection;
+            ViewportProjection target;
             switch (projection->projection) {
             case scene_viewport::Projection::Perspective:
                 target = ViewportProjection::Perspective;
@@ -80,6 +79,7 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
                                          "Scene viewport projection intent is invalid",
                                          ErrorSubsystem::Editor);
             }
+            DUCT_TRY(next.SetProjection(projection->slot, target));
             continue;
         }
         if (std::holds_alternative<scene_viewport::DropAssetIntoSceneIntent>(intent))
@@ -87,14 +87,7 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
                                      "Asset drop requires the Scene placement owner",
                                      ErrorSubsystem::Editor);
     }
-    auto valid = ValidateViewportWorkspaceState(next);
-    if (valid.IsErr()) {
-        return valid;
-    }
-    DUCT_TRY(viewport.SetLayout(next.layoutMode));
-    for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
-        DUCT_TRY(viewport.SetProjection(slot, next.cameras[slot].projection));
-    }
+    viewport = std::move(next);
     return Result<void>::Ok();
 }
 

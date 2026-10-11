@@ -172,14 +172,14 @@ auto FrameViewportScene(ViewportController& viewport, scene::World& world,
                                  "Frame target produced a non-finite camera position",
                                  ErrorSubsystem::Editor);
     }
-    auto& framed = viewport.ActiveCamera();
+    auto framed = camera;
     framed.position = position;
     framed.focusDistance = std::max(distance, kMinimumViewportFocusDistance);
     if (camera.projection != ViewportProjection::Perspective) {
         const float height = 2.0F * radius / std::min(aspectRatio, 1.0F);
         framed.orthographicHeight = height;
     }
-    return Result<void>::Ok();
+    return viewport.SetCamera(viewport.State().activeSlot, framed);
 }
 
 auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept -> ViewportLmbOwner {

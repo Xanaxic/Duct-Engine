@@ -302,4 +302,106 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
         ASSERT_TRUE(jobs.Shutdown().IsOk());
     }
 }
+TEST(SceneCaptureBenchmark, MultiviewStorageIsReusedAndRemovedViewsReleaseCapacity) {
+    ASSERT_TRUE(duct::tests::allocation_probe::IsAvailable());
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    ASSERT_TRUE(duct::tests::rendering::LoadPreviewSampleResources(assets, resources).IsOk());
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    constexpr std::size_t kEntities = 256;
+    for (std::size_t i = 0; i < kEntities; ++i) {
+        auto entity = sceneWorld.CreateEntity().Unwrap();
+        auto& mesh = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+        mesh.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
+        mesh.materials = {{.assetId = duct::scene_renderer::kPreviewMaterialAssetId}};
+    }
+    for (std::size_t viewCount : {2U, 4U}) {
+        auto created = duct::scene_renderer::RenderSceneSource::Create(
+            {.world = &world,
+             .sceneWorld = &sceneWorld,
+             .computeWorldTransforms = &transforms,
+             .cameraSystem = nullptr,
+             .jobSystem = &jobs,
+             .vfs = &vfs,
+             .assetRegistry = &assets,
+             .resourceRegistry = &resources,
+             .cameraMode = duct::scene_renderer::RenderSceneCameraMode::ExternalSceneCameraView});
+        ASSERT_TRUE(created.IsOk());
+        auto source = std::move(created).Unwrap();
+        std::vector<duct::scene_renderer::RenderSceneCaptureRequest> requests;
+        for (std::size_t view = 0; view < viewCount; ++view) {
+            requests.push_back({.serial = {1},
+                                .outputId = {"capacity." + std::to_string(view)},
+                                .extent = {128, 128},
+                                .camera = duct::scene_renderer::ExternalCameraRequest{
+                                    .view = {.hasActiveCamera = true}}});
+        }
+        duct::tests::allocation_probe::Begin();
+        ASSERT_TRUE(source->Capture(requests).IsOk());
+        struct Storage {
+            const void* candidates;
+            const void* items;
+            const void* visibility;
+        };
+        std::vector<Storage> storage;
+        for (const auto& request : requests) {
+            const auto& frame = source->ReadFrame(request.serial, request.outputId).Unwrap().get();
+            ASSERT_EQ(frame.scene.candidates.size(), kEntities);
+            ASSERT_EQ(frame.visibility.items.GetItems().size(), kEntities);
+            storage.push_back({frame.scene.candidates.data(),
+                               frame.visibility.items.GetItems().data(),
+                               frame.visibility.items.GetVisibilitySet().GetEntries().data()});
+        }
+        const auto frozen =
+            source->ReadFrame(requests[0].serial, requests[0].outputId).Unwrap().get();
+        for (int iteration = 0; iteration < 8; ++iteration) {
+            const auto before = duct::tests::allocation_probe::Read();
+            ASSERT_TRUE(source->Capture(requests).IsOk());
+            const auto after = duct::tests::allocation_probe::Read();
+            std::printf("views=%zu frame=%d allocations=%llu bytes=%llu live=%llu\n", viewCount,
+                        iteration,
+                        static_cast<unsigned long long>(after.allocations - before.allocations),
+                        static_cast<unsigned long long>(after.bytes - before.bytes),
+                        static_cast<unsigned long long>(after.liveBytes));
+            for (std::size_t view = 0; view < viewCount; ++view) {
+                const auto& frame =
+                    source->ReadFrame(requests[view].serial, requests[view].outputId)
+                        .Unwrap()
+                        .get();
+                EXPECT_EQ(frame.scene.candidates.data(), storage[view].candidates);
+                EXPECT_EQ(frame.visibility.items.GetItems().data(), storage[view].items);
+                EXPECT_EQ(frame.visibility.items.GetVisibilitySet().GetEntries().data(),
+                          storage[view].visibility);
+                EXPECT_NE(frame.scene.candidates.data(), frozen.scene.candidates.data());
+            }
+        }
+        const auto beforeRemoval = duct::tests::allocation_probe::Read();
+        const auto removed = requests.back();
+        requests.resize(1);
+        ASSERT_TRUE(source->Capture(requests).IsOk());
+        const auto afterRemoval = duct::tests::allocation_probe::Read();
+        std::printf(
+            "views=%zu -> 1 released_bytes=%llu\n", viewCount,
+            static_cast<unsigned long long>(beforeRemoval.liveBytes - afterRemoval.liveBytes));
+        EXPECT_LE(afterRemoval.liveBytes + (viewCount - 1) * kEntities *
+                                               sizeof(duct::scene_renderer::RenderSceneCandidate),
+                  beforeRemoval.liveBytes);
+        EXPECT_TRUE(source->ReadFrame(removed.serial, removed.outputId).IsErr());
+        EXPECT_EQ(source->ReadFrame(requests[0].serial, requests[0].outputId)
+                      .Unwrap()
+                      .get()
+                      .scene.candidates.data(),
+                  storage[0].candidates);
+        EXPECT_EQ(frozen.visibility.items.GetItems().size(), kEntities);
+        source.reset();
+        [[maybe_unused]] const auto sample = duct::tests::allocation_probe::End();
+    }
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+}
 } // namespace

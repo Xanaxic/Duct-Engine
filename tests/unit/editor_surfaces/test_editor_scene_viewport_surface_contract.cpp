@@ -34,7 +34,6 @@ constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,12
                    {.min = {.x = 601.0F, .y = 100.0F}, .max = {.x = 1100.0F, .y = 399.0F}},
                    {.min = {.x = 100.0F, .y = 401.0F}, .max = {.x = 599.0F, .y = 700.0F}},
                    {.min = {.x = 601.0F, .y = 401.0F}, .max = {.x = 1100.0F, .y = 700.0F}}}},
-        .occludedBottom = 620.0F,
     };
 }
 
@@ -70,10 +69,6 @@ TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
     auto outside = ValidLayout();
     outside.cells[3].max.x = 1101.0F;
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(outside).IsErr());
-
-    auto invalidOcclusion = ValidLayout();
-    invalidOcclusion.occludedBottom = 99.0F;
-    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(invalidOcclusion).IsErr());
 }
 
 TEST(EditorSceneViewportContract, LayoutChromeOccupiesPointerAndCanvasCenterDoesNot) {
@@ -179,7 +174,7 @@ TEST(EditorSceneViewportContract, ProjectionRowsAndLayoutSelectShareTheTopBaseli
                                                              .model = model,
                                                              .fonts = {.body = font.Unwrap()},
                                                              .uiScale = scale,
-                                                             .context = &frame.Context()});
+                                                             .context = frame.Context()});
             ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
             const auto records =
                 duct::dgui::test::RecordWindowLabelDrawCommands("Top", font.Unwrap().sizePx);

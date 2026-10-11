@@ -221,7 +221,9 @@ namespace IMGUIZMO_NAMESPACE
    };
 
    // Duct: the caller owns pointer arbitration and must explicitly grant click activation.
-   IMGUI_API bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, bool activationAllowed, float* deltaMatrix = NULL, const float* snap = NULL, const float* localBounds = NULL, const float* boundsSnap = NULL);
+   // Duct: scaleDelta is the signed gesture from activation, before the display matrix floor.
+   // Axis gestures are additive Scale units; uniform gestures are factor minus one.
+   IMGUI_API bool Manipulate(const float* view, const float* projection, OPERATION operation, MODE mode, float* matrix, bool activationAllowed, float* deltaMatrix = NULL, const float* snap = NULL, const float* localBounds = NULL, const float* boundsSnap = NULL, float* scaleDelta = NULL, bool* uniformScale = NULL);
    //
    // Please note that this cubeview is patented by Autodesk : https://patents.google.com/patent/US7782319B2/en
    // It seems to be a defensive patent in the US. I don't think it will bring troubles using it as

@@ -53,10 +53,9 @@ class ViewportController {
 
     [[nodiscard]] static auto BuildPreviewClearColor() noexcept -> rhi::ClearColor;
 
-    [[nodiscard]] auto ActiveCamera() noexcept -> ViewportCameraState&;
     [[nodiscard]] auto ActiveCamera() const noexcept -> const ViewportCameraState&;
-    [[nodiscard]] auto Camera(std::size_t slot) noexcept -> ViewportCameraState&;
     [[nodiscard]] auto Camera(std::size_t slot) const noexcept -> const ViewportCameraState&;
+    [[nodiscard]] auto SetCamera(std::size_t slot, ViewportCameraState camera) -> Result<void>;
     [[nodiscard]] auto State() const noexcept -> const ViewportWorkspaceState& { return state_; }
     [[nodiscard]] auto RestoreState(const ViewportWorkspaceState& state) -> Result<void>;
     [[nodiscard]] auto PersistenceDirty() const noexcept -> bool {

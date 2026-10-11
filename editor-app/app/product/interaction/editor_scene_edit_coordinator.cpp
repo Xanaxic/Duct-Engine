@@ -792,7 +792,8 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
     };
     const auto previewObserved = [&]() -> Result<void> {
         auto previewed =
-            interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate);
+            interaction_->PreviewGizmo(*editContext_->sceneWorld, observation.candidate,
+                                       observation.scaleDelta, observation.uniformScale);
         if (previewed.IsOk())
             return previewed;
         auto cancelled = cancelObserved(InteractionCancelReason::PreviewFailed);

@@ -50,9 +50,12 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   focusDistance；投影切换保留观察点并按当前 pane 的 vFOV 换算透视距离与正交高度。
   Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v5 要求
   focusDistance，缺字段按原错误加载路径回默认；未增加兼容或 schema 版本。
+  Surface 绘制必须提供 DGUI Context，只有标准控件路径。一次 DrawPane 复用同一份布局、
+  控件矩形与文字测量，供 chrome 命中和绘制消费；纯几何入口不要求绘制 Context。
 - SceneEditCoordinator 从实体和父级 Transform 的旋转链建立 Local gizmo 方向；不依赖
   缩放矩阵分解，因此极薄或零 Scale 不会在绘制 gizmo 时中断帧。SceneInteractionSession
-  在缩放手势开始时捕获主实体的实际 Scale 和坐标空间，将 gizmo 变化解释为增量；
+  在缩放手势开始时捕获主实体的实际 Scale 和坐标空间。native seam 显式传递有符号的
+  轴向 Scale 增量或 uniform 倍率变化；轴向可持续向内缩小，uniform 保持非均匀初值比例；
   Local 主实体直接形成 authored Scale 候选，避免薄轴倍率放大矩阵误差；World 及其余
   选中根仍沿共享 delta 和既有 TRS 分解约束处理。结果正数下限为 0.001，重复 preview
   从同一起点计算，沿既有事务提交、撤销或取消。真正为零的 Scale
@@ -204,11 +207,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Single / TwoColumns / TwoRows / Three / Four 布局和 active 槽位。Three 为左大右上下。
   布局与每 cell 的投影使用 ContextIconDropdown / SelectPopup 返回 intent；鼠标交互选择该槽位，捕获导航保持起始槽位，
   F / Home 使用 active。正交视图只平移与缩放；拾取和 gizmo 使用同一相机矩阵，构造平面随视图轴。
+  Workbench 按 slot 累积导航输入，Domain 按 slot 消费；同批跨 cell 的滚轮各归自己的相机，
+  RMB 捕获固定原槽位。相机仅提供 const 读取，SetCamera / RestoreState 建立写入保证；
+  空视口 intent 不复制或重建相机。
   正交 near 为 -farPlane，支持相机平面两侧的物体；投影切换使用显式 focusDistance 保留观察点。
   投影为 Perspective / Top / Front / Left / Right，Right 从 +X 看向 -X，Left 反向；两者网格为 ZY，
   平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v5 拒绝 Side，不提供兼容别名。
   原始鼠标输入与同帧 gizmo 前的画面输入建立 active，点选/右键选中/资产放置只消费 slot。
-  视口载体在进入 Workspace Session 时清空；关闭时只保存 Session 或 controller 的脏状态，
+  Session 的 AcceptedState 只含工作区状态；codec 的 PersistenceState 在 Workbench 保存边界
+  显式组合 AcceptedState 与 controller 的视口状态，加载时拆开。关闭时只保存脏状态，
   controller 的比较基线在加载与成功保存后更新。投影下拉不激活槽位。
   gizmo 由 active cell tick，所有 cell 共享选择并显示各自的 selection outline。
   `EditorRenderPath` 在 UI 绘制后捕获该帧 N 个 ViewRequest；布局/投影 intent 对下一帧生效。

@@ -39,6 +39,7 @@ add_library(duct_editor_surfaces STATIC
     editor_toolbox_surface.h
     editor_toolbox_surface.cpp
     editor_scene_viewport_surface.h
+    editor_scene_viewport_surface_internal.h
     editor_scene_viewport_surface.cpp
     editor_scene_viewport_pane_surface.h
     editor_scene_viewport_pane_surface.cpp
