@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -37,18 +38,26 @@ struct AnalyticGridColor {
     return AnalyticGridColor{.x = color.x, .y = color.y, .z = color.z, .w = color.w};
 }
 
+enum class GridPlane : std::uint8_t { XZ, XY, ZY };
+
 struct AnalyticGridConfig {
     bool visible = true;
     float minorSpacing = 1.0F;
     std::uint32_t majorLineEvery = 10;
     float lineWidthPixels = 1.0F;
-    float planeY = 0.0F;
+    GridPlane plane = GridPlane::XZ;
+    float planeOffset = 0.0F;
     float halfExtent = 1000.0F;
     float fadeStart = 350.0F;
     AnalyticGridColor minorColor{0.12F, 0.13F, 0.135F, 0.40F};
     AnalyticGridColor majorColor{0.16F, 0.17F, 0.175F, 0.55F};
-    AnalyticGridColor axisXColor{0.65F, 0.12F, 0.10F, 0.90F};
-    AnalyticGridColor axisZColor{0.12F, 0.30F, 0.65F, 0.90F};
+    AnalyticGridColor axisUColor{0.65F, 0.12F, 0.10F, 0.90F};
+    AnalyticGridColor axisVColor{0.12F, 0.30F, 0.65F, 0.90F};
+};
+
+struct AnalyticGridViewConfig {
+    render::OutputId outputId;
+    AnalyticGridConfig config;
 };
 
 struct AnalyticGridPassCreateDesc {
@@ -68,8 +77,7 @@ class AnalyticGridPass final : public render::OverlayPass {
     AnalyticGridPass(const AnalyticGridPass&) = delete;
     auto operator=(const AnalyticGridPass&) -> AnalyticGridPass& = delete;
 
-    [[nodiscard]] auto SetConfig(const render::OutputId& outputId, const AnalyticGridConfig& config)
-        -> Result<void>;
+    [[nodiscard]] auto SetConfigs(std::span<const AnalyticGridViewConfig> configs) -> Result<void>;
 
     void Shutdown() noexcept;
 

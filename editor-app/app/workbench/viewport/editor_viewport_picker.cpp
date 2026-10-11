@@ -6,7 +6,6 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/intersections.h"
 #include "engine/core/math/picking.h"
-#include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
@@ -106,7 +105,7 @@ auto FrameViewportScene(ViewportController& viewport, scene::World& world,
                         resource::AssetRegistry& assets, resource::Registry& resources,
                         ViewportFrameScope scope, std::span<const core::SceneEntityId> selected)
     -> Result<void> {
-    auto cameraView = viewport.BuildCurrentCameraView();
+    auto cameraView = viewport.BuildActiveCameraView();
     if (cameraView.IsErr()) {
         return Result<void>::Err(std::move(cameraView).TakeError());
     }
@@ -158,23 +157,28 @@ auto FrameViewportScene(ViewportController& viewport, scene::World& world,
         return Result<void>::Ok();
     }
 
-    const auto& camera = viewport.Camera();
-    const auto& size = *viewport.LastValidCameraSize();
+    const auto& camera = viewport.ActiveCamera();
+    const auto& size = *viewport.ActiveCameraSize();
     const float aspectRatio = static_cast<float>(size.width) / static_cast<float>(size.height);
     const float verticalFov = VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
     // Bounds and distance are in metres; 1.0F is the minimum radius.
     const float radius = std::max(math::Length(math::Extents(*bounds)), 1.0F);
     const float distance =
         radius / std::sin(std::min(camera.horizontalFovRadians, verticalFov) * 0.5F);
-    const auto rotation = math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
-    const auto forward = rotation.RotateVector(math::float3{0.0F, 0.0F, -1.0F});
-    const auto position = math::Center(*bounds) - forward * distance;
+    const auto position =
+        math::Center(*bounds) - BuildViewportCameraAxes(camera).forward * distance;
     if (!math::IsFinite(position)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Frame target produced a non-finite camera position",
                                  ErrorSubsystem::Editor);
     }
-    viewport.Camera().position = position;
+    auto& framed = viewport.ActiveCamera();
+    framed.position = position;
+    framed.focusDistance = std::max(distance, kMinimumViewportFocusDistance);
+    if (camera.projection != ViewportProjection::Perspective) {
+        const float height = 2.0F * radius / std::min(aspectRatio, 1.0F);
+        framed.orthographicHeight = height;
+    }
     return Result<void>::Ok();
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor-app/app/workbench/viewport/editor_viewport_state.h"
 #include "editor_scene_workspace_state.h"
 #include "editor_workspace_state.h"
 
@@ -111,6 +112,8 @@ struct AcceptedState {
     SceneWorkspaceAnchors anchors{};
     ToolStationState toolStation{};
     HiddenState hidden{};
+    // Codec load/save carrier. Session clears this; ViewportController owns live viewport state.
+    std::optional<ViewportWorkspaceState> viewport{ViewportWorkspaceState{}};
 };
 
 [[nodiscard]] auto ValidateAcceptedState(const AcceptedState& state,

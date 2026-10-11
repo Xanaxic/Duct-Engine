@@ -12,7 +12,7 @@ struct VertexOutput {
     float4 position : SV_Position;
     float3 worldPos : TEXCOORD0;
     float2 gridUV : TEXCOORD1;
-    float2 localXZ : TEXCOORD2;
+    float2 localPlane : TEXCOORD2;
 };
 
 static const float2 kVertices[6] = {
@@ -27,13 +27,18 @@ static const float2 kVertices[6] = {
 VertexOutput main(uint vertexId : SV_VertexID) {
     const float2 corner = kVertices[vertexId];
     const float halfGridSize = originExtent.w;
-    const float3 worldPos = float3(originExtent.x + corner.x * halfGridSize, originExtent.y,
-                                   originExtent.z + corner.y * halfGridSize);
+    const int plane = int(cameraPosition.w);
+    const float2 offset = corner * halfGridSize;
+    const float3 worldPos = originExtent.xyz + (plane == 0 ? float3(offset.x, 0.0, offset.y) :
+        plane == 1 ? float3(offset.x, offset.y, 0.0) : float3(0.0, offset.y, offset.x));
+    const float2 gridUV = plane == 0 ? worldPos.xz : plane == 1 ? worldPos.xy : worldPos.zy;
+    const float2 cameraUV = plane == 0 ? cameraPosition.xz :
+        plane == 1 ? cameraPosition.xy : cameraPosition.zy;
 
     VertexOutput output;
     output.position = DuctLogicalClipToD3D12NativeClip(mul(viewProjection, float4(worldPos, 1.0)));
     output.worldPos = worldPos;
-    output.gridUV = worldPos.xz;
-    output.localXZ = worldPos.xz - cameraPosition.xz;
+    output.gridUV = gridUV;
+    output.localPlane = gridUV - cameraUV;
     return output;
 }

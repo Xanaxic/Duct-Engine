@@ -7,11 +7,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -56,11 +59,19 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
     state.anchors.rightSideRememberedWidth = 412.0F;
     state.anchors.bottomStrip.rememberedHeight = 236.0F;
     state.anchors.bottomStrip.coverage = BottomStripCoverage::Full;
+    state.viewport->layoutMode = scene_viewport::LayoutMode::Three;
+    state.viewport->activeSlot = 2;
+    state.viewport->cameras[1].position = {3.0F, 24.0F, -5.0F};
+    state.viewport->cameras[1].orthographicHeight = 17.0F;
+    state.viewport->cameras[1].focusDistance = 24.0F;
+    state.viewport->cameras[2].projection = ViewportProjection::Right;
+    state.viewport->cameras[2].position = {12.0F, 4.0F, -3.0F};
+    state.viewport->cameras[2].focusDistance = 12.0F;
 
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
 
     ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
-    EXPECT_NE(encoded.Unwrap().find("\"version\": 4"), std::string::npos);
+    EXPECT_NE(encoded.Unwrap().find("\"version\": 5"), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"mainWorkAreaRoot\""), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"leftSideRoot\""), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"rightSideRoot\""), std::string::npos);
@@ -81,6 +92,85 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
     EXPECT_FLOAT_EQ(decoded.Unwrap().anchors.rightSideRememberedWidth, 412.0F);
     EXPECT_FLOAT_EQ(decoded.Unwrap().anchors.bottomStrip.rememberedHeight, 236.0F);
     EXPECT_EQ(decoded.Unwrap().anchors.bottomStrip.coverage, BottomStripCoverage::Full);
+    ASSERT_TRUE(decoded.Unwrap().viewport.has_value());
+    EXPECT_EQ(decoded.Unwrap().viewport->layoutMode, scene_viewport::LayoutMode::Three);
+    EXPECT_EQ(decoded.Unwrap().viewport->activeSlot, 2U);
+    for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot) {
+        const auto& actual = decoded.Unwrap().viewport->cameras[slot];
+        const auto& expected = state.viewport->cameras[slot];
+        EXPECT_EQ(actual.projection, expected.projection);
+        EXPECT_EQ(actual.position, expected.position);
+        EXPECT_FLOAT_EQ(actual.yawRadians, expected.yawRadians);
+        EXPECT_FLOAT_EQ(actual.pitchRadians, expected.pitchRadians);
+        EXPECT_FLOAT_EQ(actual.horizontalFovRadians, expected.horizontalFovRadians);
+        EXPECT_FLOAT_EQ(actual.nearPlane, expected.nearPlane);
+        EXPECT_FLOAT_EQ(actual.farPlane, expected.farPlane);
+        EXPECT_FLOAT_EQ(actual.orthographicHeight, expected.orthographicHeight);
+        EXPECT_FLOAT_EQ(actual.focusDistance, expected.focusDistance);
+    }
+}
+
+TEST(EditorWorkspaceCodec, RoundTripsAllFiveViewportProjectionNames) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    const std::array choices{
+        std::pair{ViewportProjection::Perspective, "Perspective"},
+        std::pair{ViewportProjection::Top, "Top"},
+        std::pair{ViewportProjection::Front, "Front"},
+        std::pair{ViewportProjection::Left, "Left"},
+        std::pair{ViewportProjection::Right, "Right"},
+    };
+    for (const auto& [projection, name] : choices) {
+        SCOPED_TRACE(name);
+        state.viewport->cameras[0].projection = projection;
+        auto encoded = workspace::Encode(state, registry);
+        ASSERT_TRUE(encoded.IsOk());
+        EXPECT_NE(encoded.Unwrap().find(std::string("\"projection\": \"") + name + "\""),
+                  std::string::npos);
+        auto decoded = workspace::Decode(encoded.Unwrap(), CodecContext(registry));
+        ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+        ASSERT_TRUE(decoded.Unwrap().viewport);
+        EXPECT_EQ(decoded.Unwrap().viewport->cameras[0].projection, projection);
+    }
+}
+
+TEST(EditorWorkspaceCodec, RejectsSideProjectionName) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    auto encoded = workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    auto decoded = workspace::Decode(
+        ReplaceOnce(encoded.Unwrap(), "\"projection\": \"Right\"", "\"projection\": \"Side\""),
+        CodecContext(registry));
+    ASSERT_TRUE(decoded.IsErr());
+    EXPECT_EQ(decoded.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(EditorWorkspaceCodec, RequiresFiniteFocusDistanceAndClampsItsLowerBound) {
+    auto registry = MakeScenePaneRegistry();
+    auto state = BuildDefaultWorkspace(registry);
+    state.viewport->cameras[0].focusDistance = 8;
+    const auto encoded = workspace::Encode(state, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    auto missing = encoded.Unwrap();
+    const auto field = missing.find("\"focusDistance\": 8");
+    ASSERT_NE(field, std::string::npos);
+    const auto begin = missing.rfind(',', field);
+    const auto end = missing.find('\n', field);
+    ASSERT_NE(begin, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    missing.erase(begin, end - begin);
+    EXPECT_TRUE(workspace::Decode(missing, CodecContext(registry)).IsErr());
+    const auto clamped = workspace::Decode(
+        ReplaceOnce(encoded.Unwrap(), "\"focusDistance\": 8", "\"focusDistance\": -1"),
+        CodecContext(registry));
+    ASSERT_TRUE(clamped.IsOk()) << clamped.GetError().Message();
+    EXPECT_EQ(clamped.Unwrap().viewport->cameras[0].focusDistance, kMinimumViewportFocusDistance);
+    for (const float invalid :
+         {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+        state.viewport->cameras[0].focusDistance = invalid;
+        EXPECT_TRUE(workspace::Encode(state, registry).IsErr());
+    }
 }
 
 TEST(EditorWorkspaceCodec, FloatingTreeAndPlacementRoundTripWithoutPersistingRuntimeIdentity) {
@@ -124,13 +214,13 @@ TEST(EditorWorkspaceCodec, FloatingTreeAndPlacementRoundTripWithoutPersistingRun
     EXPECT_EQ(group->tabs, std::vector{ScenePaneKeys().output});
 }
 
-TEST(EditorWorkspaceCodec, RejectsSchemaV3AndV5WithoutReinterpretation) {
+TEST(EditorWorkspaceCodec, RejectsSchemaV4AndV6WithoutReinterpretation) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
     ASSERT_TRUE(encoded.IsOk());
-    for (const auto unsupportedVersion : {3, 5}) {
-        auto unsupported = ReplaceOnce(encoded.Unwrap(), "\"version\": 4",
+    for (const auto unsupportedVersion : {3, 4, 6}) {
+        auto unsupported = ReplaceOnce(encoded.Unwrap(), "\"version\": 5",
                                        "\"version\": " + std::to_string(unsupportedVersion));
 
         const auto decoded = ::duct::editor::workspace::Decode(unsupported, CodecContext(registry));
@@ -141,7 +231,7 @@ TEST(EditorWorkspaceCodec, RejectsSchemaV3AndV5WithoutReinterpretation) {
     }
 }
 
-TEST(EditorWorkspaceCodec, RejectsNonLeftmostToolStationPlacementInSchemaV4) {
+TEST(EditorWorkspaceCodec, RejectsNonLeftmostToolStationPlacementInSchemaV5) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
@@ -291,7 +381,7 @@ TEST(EditorWorkspaceCodec, RejectsWrongScalarFieldType) {
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode(state, registry);
     ASSERT_TRUE(encoded.IsOk());
-    const auto wrongType = ReplaceOnce(encoded.Unwrap(), "\"version\": 4", "\"version\": \"4\"");
+    const auto wrongType = ReplaceOnce(encoded.Unwrap(), "\"version\": 5", "\"version\": \"5\"");
 
     const auto decoded = ::duct::editor::workspace::Decode(wrongType, CodecContext(registry));
 

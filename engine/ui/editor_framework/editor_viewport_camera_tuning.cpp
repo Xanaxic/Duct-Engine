@@ -3,8 +3,29 @@
 #include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/math_utils.h"
+#include "engine/core/math/quat.h"
+
+#include <algorithm>
 
 namespace duct::editor {
+
+auto BuildViewportCameraAxes(const ViewportCameraState& camera) noexcept -> ViewportCameraAxes {
+    switch (camera.projection) {
+    case ViewportProjection::Top:
+        return {{0, -1, 0}, {0, 0, -1}, {1, 0, 0}};
+    case ViewportProjection::Front:
+        return {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};
+    case ViewportProjection::Left:
+        return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    case ViewportProjection::Right:
+        return {{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}};
+    case ViewportProjection::Perspective:
+        break;
+    }
+    const auto rotation = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0);
+    return {rotation.RotateVector({0, 0, -1}), rotation.RotateVector({0, 1, 0}),
+            rotation.RotateVector({1, 0, 0})};
+}
 
 void ClampCameraState(ViewportCameraState& camera) noexcept {
     constexpr float kPitchMax = duct::math::DegreesToRadians(89.0F);
@@ -41,6 +62,13 @@ void ClampCameraState(ViewportCameraState& camera) noexcept {
     }
     if (!duct::math::IsFinite(camera.farPlane) || camera.farPlane <= camera.nearPlane) {
         camera.farPlane = camera.nearPlane + 1.0F;
+    }
+    if (!duct::math::IsFinite(camera.orthographicHeight) || camera.orthographicHeight <= 0.0F) {
+        camera.orthographicHeight = 20.0F;
+    }
+    // Non-finite focus is rejected at camera/codec entry, rather than replaced during navigation.
+    if (duct::math::IsFinite(camera.focusDistance)) {
+        camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
     }
 }
 

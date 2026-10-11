@@ -24,7 +24,7 @@ struct SceneViewportIntentDispatchDesc {
     SceneViewportCapabilities capabilities{};
 };
 
-[[nodiscard]] auto DispatchSceneViewportIntents(SceneViewportUiState& state,
+[[nodiscard]] auto DispatchSceneViewportIntents(ViewportController& viewport,
                                                 std::span<const scene_viewport::Intent> intents,
                                                 const SceneViewportIntentDispatchDesc& desc)
     -> Result<void>;

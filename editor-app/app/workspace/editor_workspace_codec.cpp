@@ -28,7 +28,7 @@ namespace duct::editor::workspace {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 4U;
+constexpr std::uint32_t kSchemaVersion = 5U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -845,7 +845,103 @@ struct DecodedGraph {
     return Result<ToolStationState>::Ok({.visible = visible, .contextDeckExpanded = expanded});
 }
 
+constexpr std::array<std::string_view, 5> kViewportLayouts{"Single", "TwoColumns", "TwoRows",
+                                                           "Three", "Four"};
+constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "Top", "Front",
+                                                               "Left", "Right"};
+
+[[nodiscard]] auto EncodeViewport(const ViewportWorkspaceState& state) -> JsonValue {
+    JsonArray cameras;
+    for (const auto& camera : state.cameras) {
+        cameras.push_back(JsonObjectValue({
+            {"projection", JsonString(std::string(
+                               kViewportProjections[static_cast<std::size_t>(camera.projection)]))},
+            {"position",
+             JsonArrayValue({JsonNumber(camera.position.x), JsonNumber(camera.position.y),
+                             JsonNumber(camera.position.z)})},
+            {"yaw", JsonNumber(camera.yawRadians)},
+            {"pitch", JsonNumber(camera.pitchRadians)},
+            {"horizontalFov", JsonNumber(camera.horizontalFovRadians)},
+            {"nearPlane", JsonNumber(camera.nearPlane)},
+            {"farPlane", JsonNumber(camera.farPlane)},
+            {"orthographicHeight", JsonNumber(camera.orthographicHeight)},
+            {"focusDistance", JsonNumber(camera.focusDistance)},
+        }));
+    }
+    return JsonObjectValue({
+        {"layout",
+         JsonString(std::string(kViewportLayouts[static_cast<std::size_t>(state.layoutMode)]))},
+        {"activeSlot", JsonNumber(static_cast<double>(state.activeSlot))},
+        {"cameras", JsonArrayValue(std::move(cameras))},
+    });
+}
+
+[[nodiscard]] auto DecodeViewport(const JsonValue& value) -> Result<ViewportWorkspaceState> {
+    DUCT_TRY_ASSIGN(auto objectRef, Object(value, "viewport"));
+    const auto& object = objectRef.get();
+    DUCT_TRY(RequireFields(object, {"layout", "activeSlot", "cameras"}));
+    DUCT_TRY_ASSIGN(auto layoutField, Field(object, "layout"));
+    DUCT_TRY_ASSIGN(auto layout, String(layoutField.get(), "viewport.layout"));
+    const auto layoutIt = std::find(kViewportLayouts.begin(), kViewportLayouts.end(), layout);
+    if (layoutIt == kViewportLayouts.end())
+        return CodecError<ViewportWorkspaceState>("Viewport layout is unsupported");
+    ViewportWorkspaceState state;
+    state.layoutMode =
+        static_cast<scene_viewport::LayoutMode>(std::distance(kViewportLayouts.begin(), layoutIt));
+    DUCT_TRY_ASSIGN(auto activeField, Field(object, "activeSlot"));
+    DUCT_TRY_ASSIGN(state.activeSlot,
+                    IntegerValue<std::size_t>(activeField.get(), "viewport.activeSlot"));
+    DUCT_TRY_ASSIGN(auto camerasField, Field(object, "cameras"));
+    DUCT_TRY_ASSIGN(auto camerasRef, Array(camerasField.get(), "viewport.cameras"));
+    if (camerasRef.get().size() != state.cameras.size())
+        return CodecError<ViewportWorkspaceState>("Viewport requires four stable camera slots");
+    for (std::size_t slot = 0; slot < state.cameras.size(); ++slot) {
+        DUCT_TRY_ASSIGN(auto cameraRef, Object(camerasRef.get()[slot], "viewport.camera"));
+        const auto& objectCamera = cameraRef.get();
+        DUCT_TRY(RequireFields(objectCamera,
+                               {"projection", "position", "yaw", "pitch", "horizontalFov",
+                                "nearPlane", "farPlane", "orthographicHeight", "focusDistance"}));
+        DUCT_TRY_ASSIGN(auto projectionField, Field(objectCamera, "projection"));
+        DUCT_TRY_ASSIGN(auto projection, String(projectionField.get(), "camera.projection"));
+        const auto projectionIt =
+            std::find(kViewportProjections.begin(), kViewportProjections.end(), projection);
+        if (projectionIt == kViewportProjections.end())
+            return CodecError<ViewportWorkspaceState>("Viewport projection is unsupported");
+        auto& camera = state.cameras[slot];
+        camera.projection = static_cast<ViewportProjection>(
+            std::distance(kViewportProjections.begin(), projectionIt));
+        DUCT_TRY_ASSIGN(auto positionField, Field(objectCamera, "position"));
+        DUCT_TRY_ASSIGN(auto positionRef, Array(positionField.get(), "camera.position"));
+        if (positionRef.get().size() != 3)
+            return CodecError<ViewportWorkspaceState>(
+                "Viewport camera position requires three coordinates");
+        DUCT_TRY_ASSIGN(camera.position.x, FloatValue(positionRef.get()[0], "camera.x"));
+        DUCT_TRY_ASSIGN(camera.position.y, FloatValue(positionRef.get()[1], "camera.y"));
+        DUCT_TRY_ASSIGN(camera.position.z, FloatValue(positionRef.get()[2], "camera.z"));
+        const auto readFloat = [&](std::string_view name) -> Result<float> {
+            DUCT_TRY_ASSIGN(auto field, Field(objectCamera, name));
+            return FloatValue(field.get(), name);
+        };
+        DUCT_TRY_ASSIGN(camera.yawRadians, readFloat("yaw"));
+        DUCT_TRY_ASSIGN(camera.pitchRadians, readFloat("pitch"));
+        DUCT_TRY_ASSIGN(camera.horizontalFovRadians, readFloat("horizontalFov"));
+        DUCT_TRY_ASSIGN(camera.nearPlane, readFloat("nearPlane"));
+        DUCT_TRY_ASSIGN(camera.farPlane, readFloat("farPlane"));
+        DUCT_TRY_ASSIGN(camera.orthographicHeight, readFloat("orthographicHeight"));
+        DUCT_TRY_ASSIGN(camera.focusDistance, readFloat("focusDistance"));
+        camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
+    }
+    DUCT_TRY(ValidateViewportWorkspaceState(state));
+    return Result<ViewportWorkspaceState>::Ok(state);
+}
+
 [[nodiscard]] auto EncodeAcceptedState(const AcceptedState& state) -> Result<JsonValue> {
+    if (!state.viewport) {
+        return Result<JsonValue>::Err(ErrorCode::InvalidData,
+                                      "Workspace persistence requires viewport state",
+                                      ErrorSubsystem::Editor);
+    }
+    DUCT_TRY(ValidateViewportWorkspaceState(*state.viewport));
     std::vector<NodeId> roots = SceneWorkspaceProductRoots(state.anchors);
     for (const auto& floating : state.layout.floatingRoots) {
         roots.push_back(floating.root);
@@ -974,6 +1070,7 @@ struct DecodedGraph {
              {"bottomStrip", std::move(bottomStrip)},
          })},
         {"toolStation", EncodeToolStation(state.toolStation)},
+        {"viewport", EncodeViewport(*state.viewport)},
         {"hidden", JsonObjectValue({
                        {"panes", JsonArrayValue(std::move(hiddenPanes))},
                        {"floatingGroups", JsonArrayValue(std::move(floatingGroups))},
@@ -984,7 +1081,8 @@ struct DecodedGraph {
 [[nodiscard]] auto DecodeAcceptedState(const JsonValue& value) -> Result<AcceptedState> {
     DUCT_TRY_ASSIGN(auto stateObjectRef, Object(value, "state"));
     const auto& stateObject = stateObjectRef.get();
-    DUCT_TRY(RequireFields(stateObject, {"layout", "anchors", "toolStation", "hidden"}));
+    DUCT_TRY(
+        RequireFields(stateObject, {"layout", "anchors", "toolStation", "hidden", "viewport"}));
     DUCT_TRY_ASSIGN(auto layoutField, Field(stateObject, "layout"));
     DUCT_TRY_ASSIGN(auto layoutObjectRef, Object(layoutField.get(), "layout"));
     const auto& layoutObject = layoutObjectRef.get();
@@ -1064,6 +1162,8 @@ struct DecodedGraph {
         .toolStation = std::move(toolStation),
     };
 
+    DUCT_TRY_ASSIGN(auto viewportStateField, Field(stateObject, "viewport"));
+    DUCT_TRY_ASSIGN(state.viewport, DecodeViewport(viewportStateField.get()));
     DUCT_TRY_ASSIGN(auto hiddenField, Field(stateObject, "hidden"));
     DUCT_TRY_ASSIGN(auto hiddenObjectRef, Object(hiddenField.get(), "hidden"));
     const auto& hiddenObject = hiddenObjectRef.get();

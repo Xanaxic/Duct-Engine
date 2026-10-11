@@ -28,7 +28,8 @@ class HdriSkyPass final {
     HdriSkyPass(HdriSkyPass&&) = delete;
     auto operator=(HdriSkyPass&&) -> HdriSkyPass& = delete;
 
-    [[nodiscard]] auto Record(rhi::CommandList& commandList) -> Result<void>;
+    [[nodiscard]] auto Record(rhi::CommandList& commandList, rhi::BindGroupHandle frameBindGroup,
+                              rhi::BindGroupHandle environmentBindGroup) -> Result<void>;
 
   private:
     HdriSkyPass() noexcept = default;
@@ -37,6 +38,7 @@ class HdriSkyPass final {
     rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
+    rhi::PipelineHandle pipelineLayout_{}; // Borrowed from GeometryPass.
     rhi::PipelineHandle pipeline_{};
 };
 

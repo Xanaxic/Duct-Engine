@@ -3,7 +3,10 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_select.h"
+#include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -17,6 +20,17 @@ namespace duct::editor::scene_viewport {
 namespace {
 
 constexpr float kPanelRounding = 4.0F;
+constexpr float kViewControlHeight = 18.0F;
+struct ViewControl {
+    std::string_view label;
+    ui_theme::EditorIconRole icon;
+};
+
+constexpr std::array kPassiveControls{
+    ViewControl{"Lit", ui_theme::EditorIconRole::EditorShading},
+    ViewControl{"Show", ui_theme::EditorIconRole::EditorVisibility},
+    ViewControl{"Camera", ui_theme::EditorIconRole::EditorCamera},
+};
 
 struct Rect {
     float x = 0.0F;
@@ -82,50 +96,13 @@ struct DrawContext {
     return Text(context, position, text, color);
 }
 
-[[nodiscard]] auto OverlayIcon(DrawContext& context, ui_theme::EditorIconRole role,
-                               const Rect& rect, dgui::Color tint) -> Result<void> {
-    DUCT_TRY(context.canvas.AddIcon(
-        role, {.x = rect.x + Scaled(context, 1.0F), .y = rect.y + Scaled(context, 1.0F)},
-        {.x = rect.x + rect.width + Scaled(context, 1.0F),
-         .y = rect.y + rect.height + Scaled(context, 1.0F)},
-        dgui::WithAlpha(context.desc.style.shadow, 170)));
-    return context.canvas.AddIcon(role, Min(rect), Max(rect), tint);
-}
-
-[[nodiscard]] auto Hit(DrawContext& context, std::string_view id, const Rect& rect,
-                       bool disabled = false) -> Result<dgui::HitTargetResult> {
-    if (!context.desc.interactionEnabled) {
-        return Result<dgui::HitTargetResult>::Ok({});
-    }
-    return context.canvas.HitTarget(
-        {.id = {.value = id}, .rect = {.min = Min(rect), .max = Max(rect)}, .disabled = disabled});
-}
-
-[[nodiscard]] auto TransportRect(const Rect& viewport, float scale) noexcept -> Rect {
-    return {.x = viewport.x + viewport.width * 0.5F - 33.0F * scale,
-            .y = viewport.y + 6.0F * scale,
-            .width = 67.0F * scale,
-            .height = 21.0F * scale};
-}
-
-[[nodiscard]] auto TransportRect(const DrawContext& context, const Rect& viewport) noexcept
-    -> Rect {
-    return TransportRect(viewport, context.desc.uiScale.Value());
-}
-
 [[nodiscard]] auto LayoutButtonRect(const Rect& viewport, float scale) noexcept -> Rect {
-    return {.x = viewport.x + viewport.width - 96.0F * scale,
+    constexpr float kRightInset = 10.0F;
+    constexpr float kWidth = 40.0F;
+    return {.x = viewport.x + viewport.width - (kRightInset + kWidth) * scale,
             .y = viewport.y + 8.0F * scale,
-            .width = 56.0F * scale,
-            .height = 18.0F * scale};
-}
-
-[[nodiscard]] auto TransportButtonRect(const Rect& group, float scale, std::size_t index) noexcept
-    -> Rect {
-    return {.x = group.x + static_cast<float>(index) * 23.0F * scale,
-            .y = group.y,
-            .width = 21.0F * scale,
-            .height = 21.0F * scale};
+            .width = kWidth * scale,
+            .height = kViewControlHeight * scale};
 }
 
 [[nodiscard]] auto ContainsPointer(const Rect& rect, dgui::Vec2 point) noexcept -> bool {
@@ -135,49 +112,118 @@ struct DrawContext {
            point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
-[[nodiscard]] auto DrawViewControls(DrawContext& context, const Rect& cell,
-                                    std::string_view viewLabel, bool active, const Rect& reserved)
-    -> Result<void> {
-    struct ViewControl {
-        std::string_view label;
-        ui_theme::EditorIconRole icon;
-        float width = 0.0F;
-    };
-    const std::array controls{
-        ViewControl{viewLabel, ui_theme::EditorIconRole::EditorView, 76.0F},
-        ViewControl{"Lit", ui_theme::EditorIconRole::EditorShading, 40.0F},
-        ViewControl{"Show", ui_theme::EditorIconRole::EditorVisibility, 46.0F},
-        ViewControl{"Camera", ui_theme::EditorIconRole::EditorCamera, 56.0F},
-    };
-    const std::size_t count = active ? controls.size() : 2U;
-    float x = cell.x + Scaled(context, 9.0F);
-    float y = cell.y + Scaled(context, 8.0F);
-    float rowWidth = 0.0F;
-    for (std::size_t index = 0; index < count; ++index) {
-        rowWidth += Scaled(context, controls[index].width);
-    }
-    if (Intersects({.x = x, .y = y, .width = rowWidth, .height = Scaled(context, 18.0F)},
-                   reserved)) {
-        y = reserved.y + reserved.height + Scaled(context, 6.0F);
-    }
+struct ViewControlsLayout {
+    std::array<Rect, 4> controls{};
+    std::size_t count = 0;
+    Rect chrome{};
+};
 
-    for (std::size_t index = 0; index < count; ++index) {
-        const Rect button{.x = x,
-                          .y = y,
-                          .width = Scaled(context, controls[index].width),
-                          .height = Scaled(context, 18.0F)};
-        DUCT_TRY(OverlayIcon(context, controls[index].icon,
-                             {.x = button.x,
-                              .y = button.y + Scaled(context, 3.0F),
-                              .width = Scaled(context, 12.0F),
-                              .height = Scaled(context, 12.0F)},
-                             context.desc.style.textSecondary));
-        DUCT_TRY_ASSIGN(auto size, Measure(context, controls[index].label));
-        DUCT_TRY(OverlayText(context,
-                             {.x = button.x + Scaled(context, 16.0F),
-                              .y = button.y + (button.height - size.y) * 0.5F},
-                             controls[index].label, context.desc.style.textSecondary));
-        x += button.width;
+[[nodiscard]] auto BuildViewControlsLayout(const Rect& cell, std::string_view viewLabel,
+                                           bool active, const Fonts& fonts, float scale)
+    -> Result<ViewControlsLayout> {
+    ViewControlsLayout layout{.count = active ? 4U : 2U};
+    layout.chrome = {.x = cell.x + 8.0F * scale,
+                     .y = cell.y + 8.0F * scale,
+                     .height = kViewControlHeight * scale};
+    float x = layout.chrome.x;
+    for (std::size_t index = 0; index < layout.count; ++index) {
+        DUCT_TRY_ASSIGN(auto measured,
+                        dgui::MeasureText(fonts.body, index == 0
+                                                          ? viewLabel
+                                                          : kPassiveControls[index - 1].label));
+        layout.controls[index] = {.x = x,
+                                  .y = layout.chrome.y,
+                                  .width = measured.x + (index == 0 ? 19.0F : 24.0F) * scale,
+                                  .height = layout.chrome.height};
+        x += layout.controls[index].width + 4.0F * scale;
+    }
+    layout.chrome.width = x - layout.chrome.x - 4.0F * scale;
+    return Result<ViewControlsLayout>::Ok(layout);
+}
+
+[[nodiscard]] auto DrawViewControls(DrawContext& context, const Rect& cell, std::size_t slot,
+                                    std::string_view viewLabel, bool active) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto layout,
+                    BuildViewControlsLayout(cell, viewLabel, active, context.desc.fonts,
+                                            context.desc.uiScale.Value()));
+    for (std::size_t index = 0; index < layout.count; ++index) {
+        const Rect& button = layout.controls[index];
+        if (index == 0 && context.desc.context != nullptr) {
+            const std::array options{
+                editor_widgets::SelectOptionDesc{.id = {"Perspective"}, .label = "Perspective"},
+                editor_widgets::SelectOptionDesc{.id = {"Top"}, .label = "Top"},
+                editor_widgets::SelectOptionDesc{.id = {"Front"}, .label = "Front"},
+                editor_widgets::SelectOptionDesc{.id = {"Left"}, .label = "Left"},
+                editor_widgets::SelectOptionDesc{.id = {"Right"}, .label = "Right"},
+            };
+            const std::string id = "editor.scene_viewport.projection." +
+                                   std::string(context.desc.model.cells[slot].stableId);
+            const std::string popupId = id + ".popup";
+            DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(*context.desc.context, popupId));
+            const bool disabled =
+                !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
+            DUCT_TRY_ASSIGN(auto trigger,
+                            editor_widgets::ToolbarItem(
+                                *context.desc.context, context.canvas,
+                                {.id = {id},
+                                 .rect = {.min = Min(button), .max = Max(button)},
+                                 .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                                 .label = viewLabel,
+                                 .dropdownRegion = editor_widgets::ContextDropdownRegion::Viewport,
+                                 .selected = open,
+                                 .disabled = disabled,
+                                 .scale = context.desc.uiScale}));
+            DUCT_TRY_ASSIGN(auto selected,
+                            editor_widgets::SelectPopup(
+                                *context.desc.context, context.canvas,
+                                {.id = {popupId},
+                                 .anchor = {.min = Min(button), .max = Max(button)},
+                                 .options = options,
+                                 .selectedOption = {viewLabel},
+                                 .fontRole = ui_theme::FontRole::Body,
+                                 .region = editor_widgets::SelectPopupRegion::ViewportProjection,
+                                 .openRequested = trigger.clicked && !open,
+                                 .closeRequested = disabled || (trigger.clicked && open),
+                                 .interactionEnabled = !disabled}));
+            if (selected.committedOption) {
+                constexpr std::array projections{Projection::Perspective, Projection::Top,
+                                                 Projection::Front, Projection::Left,
+                                                 Projection::Right};
+                for (std::size_t option = 0; option < options.size(); ++option) {
+                    if (selected.committedOption->value == options[option].id.value) {
+                        context.result.intents.emplace_back(
+                            SetProjectionIntent{slot, projections[option]});
+                    }
+                }
+            }
+            continue;
+        }
+        if (index == 0) {
+            DUCT_TRY(Text(context,
+                          {.x = button.x + Scaled(context, 4.0F),
+                           .y = button.y + (button.height - context.desc.fonts.body.sizePx) * 0.5F},
+                          viewLabel, context.desc.style.textSecondary));
+            const Rect chevron{.x = button.x + button.width - Scaled(context, 11.0F),
+                               .y = button.y + Scaled(context, 5.5F),
+                               .width = Scaled(context, 7.0F),
+                               .height = Scaled(context, 7.0F)};
+            DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown,
+                                            Min(chevron), Max(chevron),
+                                            context.desc.style.textSecondary));
+            continue;
+        }
+        const Rect icon{.x = button.x + Scaled(context, 4.0F),
+                        .y = button.y + Scaled(context, 3.0F),
+                        .width = Scaled(context, 12.0F),
+                        .height = Scaled(context, 12.0F)};
+        const auto& control = kPassiveControls[index - 1];
+        DUCT_TRY(context.canvas.AddIcon(control.icon, Min(icon), Max(icon),
+                                        context.desc.style.textSecondary));
+        DUCT_TRY_ASSIGN(auto size, Measure(context, control.label));
+        DUCT_TRY(Text(context,
+                      {.x = button.x + Scaled(context, 20.0F),
+                       .y = button.y + (button.height - size.y) * 0.5F},
+                      control.label, context.desc.style.textSecondary));
     }
     return Result<void>::Ok();
 }
@@ -201,104 +247,92 @@ struct DrawContext {
 }
 
 [[nodiscard]] auto DrawLayoutControls(DrawContext& context, const Rect& viewport) -> Result<void> {
-    const bool quad = context.desc.model.layoutMode == LayoutMode::Quad;
     const Rect layoutButton = LayoutButtonRect(viewport, context.desc.uiScale.Value());
-    DUCT_TRY_ASSIGN(auto layoutInteraction,
-                    Hit(context, "editor.scene_viewport.layout", layoutButton,
-                        !context.desc.model.layoutControlEnabled));
-    if (layoutInteraction.pressed) {
-        context.result.intents.emplace_back(
-            SetLayoutIntent{.mode = quad ? LayoutMode::Single : LayoutMode::Quad});
+    constexpr std::array modes{LayoutMode::Single, LayoutMode::TwoColumns, LayoutMode::TwoRows,
+                               LayoutMode::Three, LayoutMode::Four};
+    constexpr std::array<std::string_view, 5> ids{"Single", "TwoColumns", "TwoRows", "Three",
+                                                  "Four"};
+    constexpr std::array<std::string_view, 5> labels{"1 View", "2 Views · Columns",
+                                                     "2 Views · Rows", "3 Views", "4 Views"};
+    constexpr std::array icons{ui_theme::EditorIconRole::ViewportLayoutSingle,
+                               ui_theme::EditorIconRole::ViewportLayoutColumns,
+                               ui_theme::EditorIconRole::ViewportLayoutRows,
+                               ui_theme::EditorIconRole::ViewportLayoutThree,
+                               ui_theme::EditorIconRole::ViewportLayoutFour};
+    std::array<editor_widgets::SelectOptionDesc, 5> options;
+    for (std::size_t index = 0; index < options.size(); ++index) {
+        options[index] = {
+            .id = {ids[index]},
+            .label = labels[index],
+            .iconRole = icons[index],
+            .iconOnly = true,
+        };
     }
-    DUCT_TRY(OverlayIcon(context, ui_theme::EditorIconRole::EditorViewportLayout,
-                         {.x = layoutButton.x,
-                          .y = layoutButton.y + Scaled(context, 3.0F),
-                          .width = Scaled(context, 12.0F),
-                          .height = Scaled(context, 12.0F)},
-                         !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
-                         : layoutInteraction.hovered ? context.desc.style.text
-                                                     : context.desc.style.textSecondary));
-    const std::string_view label = quad ? "Quad" : "Single";
-    DUCT_TRY_ASSIGN(auto labelSize, Measure(context, label));
-    DUCT_TRY(OverlayText(context,
-                         {.x = layoutButton.x + Scaled(context, 16.0F),
-                          .y = layoutButton.y + (Scaled(context, 18.0F) - labelSize.y) * 0.5F},
-                         label,
-                         !context.desc.model.layoutControlEnabled ? context.desc.style.textMuted
-                         : layoutInteraction.hovered ? context.desc.style.text
-                                                     : context.desc.style.textSecondary));
-
-    const Rect panelButton{
-        .x = viewport.x + viewport.width - Scaled(context, 30.0F),
-        .y = viewport.y + Scaled(context, 8.0F),
-        .width = Scaled(context, 18.0F),
-        .height = Scaled(context, 18.0F),
-    };
-    return OverlayIcon(context, ui_theme::EditorIconRole::EditorPanel,
-                       {.x = panelButton.x,
-                        .y = panelButton.y + Scaled(context, 2.0F),
-                        .width = Scaled(context, 14.0F),
-                        .height = Scaled(context, 14.0F)},
-                       context.desc.style.textSecondary);
-}
-
-[[nodiscard]] auto DrawTransport(DrawContext& context, const Rect& viewport) -> Result<void> {
-    const Rect group = TransportRect(context, viewport);
-    constexpr std::array roles{ui_theme::EditorIconRole::EditorPlay,
-                               ui_theme::EditorIconRole::EditorPause,
-                               ui_theme::EditorIconRole::EditorStop};
-    const std::array tints{context.desc.style.success, context.desc.style.warning,
-                           context.desc.style.error};
-    constexpr std::array actions{TransportAction::Play, TransportAction::Pause,
-                                 TransportAction::Stop};
-    constexpr std::array<std::string_view, 3> ids{
-        "editor.scene_viewport.transport.play",
-        "editor.scene_viewport.transport.pause",
-        "editor.scene_viewport.transport.stop",
-    };
-    for (std::size_t index = 0; index < roles.size(); ++index) {
-        const Rect button = TransportButtonRect(group, context.desc.uiScale.Value(), index);
-        const bool disabledPause =
-            index == 1 && context.desc.model.transport == TransportState::Stopped;
-        const bool disabled = disabledPause || !context.desc.model.transportControlsEnabled;
-        DUCT_TRY_ASSIGN(auto interaction, Hit(context, ids[index], button, disabled));
-        if (interaction.pressed) {
-            context.result.intents.emplace_back(RequestTransportIntent{.action = actions[index]});
+    const auto current = static_cast<std::size_t>(std::distance(
+        modes.begin(), std::find(modes.begin(), modes.end(), context.desc.model.layoutMode)));
+    if (context.desc.context != nullptr) {
+        constexpr std::string_view kPopupId = "editor.scene_viewport.layout.popup";
+        DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(*context.desc.context, kPopupId));
+        const bool disabled =
+            !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
+        DUCT_TRY_ASSIGN(auto trigger,
+                        editor_widgets::ToolbarItem(
+                            *context.desc.context, context.canvas,
+                            {.id = {"editor.scene_viewport.layout"},
+                             .rect = {.min = Min(layoutButton), .max = Max(layoutButton)},
+                             .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                             .iconRole = ui_theme::EditorIconRole::ViewportLayout,
+                             .dropdownRegion = editor_widgets::ContextDropdownRegion::Viewport,
+                             .selected = open,
+                             .disabled = disabled,
+                             .scale = context.desc.uiScale}));
+        DUCT_TRY_ASSIGN(auto selected,
+                        editor_widgets::SelectPopup(
+                            *context.desc.context, context.canvas,
+                            {.id = {kPopupId},
+                             .anchor = {.min = Min(layoutButton), .max = Max(layoutButton)},
+                             .options = options,
+                             .selectedOption = options[current].id,
+                             .fontRole = ui_theme::FontRole::Body,
+                             .region = editor_widgets::SelectPopupRegion::ViewportLayout,
+                             .openRequested = trigger.clicked && !open,
+                             .closeRequested = disabled || (trigger.clicked && open),
+                             .interactionEnabled = !disabled}));
+        if (selected.committedOption) {
+            for (std::size_t option = 0; option < options.size(); ++option) {
+                if (selected.committedOption->value == options[option].id.value) {
+                    context.result.intents.emplace_back(SetLayoutIntent{modes[option]});
+                }
+            }
         }
-        const bool active =
-            (index == 0 && context.desc.model.transport == TransportState::Playing) ||
-            (index == 1 && context.desc.model.transport == TransportState::Paused);
-        dgui::Color tint = tints[index];
-        if (disabled) {
-            tint = context.desc.style.textMuted;
-        } else if (!active && !interaction.hovered) {
-            tint = dgui::WithAlpha(tint, 205);
-        }
-        DUCT_TRY(OverlayIcon(context, roles[index],
-                             {.x = button.x + Scaled(context, 3.0F),
-                              .y = button.y + Scaled(context, 3.0F),
-                              .width = Scaled(context, 15.0F),
-                              .height = Scaled(context, 15.0F)},
-                             tint));
+    } else {
+        const Rect icon{.x = layoutButton.x + Scaled(context, 5.0F),
+                        .y = layoutButton.y,
+                        .width = Scaled(context, 18.0F),
+                        .height = Scaled(context, 18.0F)};
+        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::ViewportLayout, Min(icon),
+                                        Max(icon), context.desc.style.textSecondary));
+        const Rect chevron{.x = layoutButton.x + Scaled(context, 28.0F),
+                           .y = layoutButton.y + Scaled(context, 5.5F),
+                           .width = Scaled(context, 7.0F),
+                           .height = Scaled(context, 7.0F)};
+        DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, Min(chevron),
+                                        Max(chevron), context.desc.style.textSecondary));
     }
+
     return Result<void>::Ok();
 }
 
 } // namespace
 
 auto IsValidLayoutMode(LayoutMode mode) noexcept -> bool {
-    return mode == LayoutMode::Single || mode == LayoutMode::Quad;
-}
-
-auto IsValidTransportState(TransportState state) noexcept -> bool {
-    return state == TransportState::Stopped || state == TransportState::Playing ||
-           state == TransportState::Paused;
+    return VisibleCellCount(mode) != 0;
 }
 
 auto ValidateModel(const Model& model) -> Result<void> {
     if (model.cells.size() != 4 || model.stats.size() != 3 || model.activeCellId.empty() ||
         model.toolLabel.empty() || model.coordinateSummary.empty() ||
-        !IsValidLayoutMode(model.layoutMode) || !IsValidTransportState(model.transport)) {
+        !IsValidLayoutMode(model.layoutMode)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene Viewport model is incomplete or invalid",
                                  ErrorSubsystem::Editor);
@@ -310,7 +344,8 @@ auto ValidateModel(const Model& model) -> Result<void> {
             return Result<void>::Err(ErrorCode::InvalidData, "Scene Viewport cell is incomplete",
                                      ErrorSubsystem::Editor);
         }
-        activeFound = activeFound || cell.stableId == model.activeCellId;
+        activeFound = activeFound || (index < VisibleCellCount(model.layoutMode) &&
+                                      cell.stableId == model.activeCellId);
         for (std::size_t other = index + 1; other < model.cells.size(); ++other) {
             if (cell.stableId == model.cells[other].stableId) {
                 return Result<void>::Err(ErrorCode::InvalidData,
@@ -376,90 +411,65 @@ auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult> {
     DUCT_TRY(canvas.AddRectFilled(Min(viewport), Max(viewport), desc.style.canvas,
                                   Scaled(context, kPanelRounding)));
 
-    const bool quad = desc.model.layoutMode == LayoutMode::Quad;
-    const std::size_t cellCount = quad ? desc.model.cells.size() : 1U;
+    const bool multiple = VisibleCellCount(desc.model.layoutMode) > 1;
+    const std::size_t cellCount = VisibleCellCount(desc.model.layoutMode);
     const auto active =
         std::find_if(desc.model.cells.begin(), desc.model.cells.end(),
                      [&](const auto& cell) { return cell.stableId == desc.model.activeCellId; });
     const std::size_t activeIndex =
-        quad ? static_cast<std::size_t>(std::distance(desc.model.cells.begin(), active)) : 0U;
+        static_cast<std::size_t>(std::distance(desc.model.cells.begin(), active));
     const dgui::Color cellBorder = dgui::WithAlpha(desc.style.borderStrong, 110);
-    const Rect transport = TransportRect(context, viewport);
 
     for (std::size_t index = 0; index < cellCount; ++index) {
-        const Rect cell = quad ? ToRect(desc.layout.cells[index]) : viewport;
+        const Rect cell = ToRect(multiple ? desc.layout.cells[index] : desc.layout.viewport);
         const bool selected = index == activeIndex;
-        if (quad) {
-            const float hitBottom = std::min(cell.y + cell.height, desc.layout.occludedBottom);
-            if (hitBottom > cell.y) {
-                const std::string id =
-                    "editor.scene_viewport.cell." + std::string(desc.model.cells[index].stableId);
-                DUCT_TRY_ASSIGN(auto interaction, Hit(context, id,
-                                                      {.x = cell.x,
-                                                       .y = cell.y,
-                                                       .width = cell.width,
-                                                       .height = hitBottom - cell.y},
-                                                      !desc.model.layoutControlEnabled));
-                if (interaction.pressed) {
-                    context.result.intents.emplace_back(SelectCellIntent{
-                        .stableId = std::string(desc.model.cells[index].stableId)});
-                }
-            }
-        }
+        DUCT_TRY(canvas.AddRect(
+            Min(cell), Max(cell), selected && multiple ? desc.style.accent : cellBorder,
+            multiple ? 0.0F : Scaled(context, kPanelRounding), Scaled(context, 1.0F)));
         DUCT_TRY(
-            canvas.AddRect(Min(cell), Max(cell), selected && quad ? desc.style.accent : cellBorder,
-                           quad ? 0.0F : Scaled(context, kPanelRounding), Scaled(context, 1.0F)));
-        DUCT_TRY(DrawViewControls(context, cell, desc.model.cells[index].viewLabel, selected,
-                                  transport));
+            DrawViewControls(context, cell, index, desc.model.cells[index].viewLabel, selected));
         if (selected) {
             DUCT_TRY(DrawHud(context, cell));
         }
     }
 
-    DUCT_TRY(DrawTransport(context, viewport));
     DUCT_TRY(DrawLayoutControls(context, viewport));
     DUCT_TRY(clip.End());
     return Result<DrawResult>::Ok(std::move(context.result));
 }
 
-auto ChromeContainsPointer(const Layout& layout, const Model& model,
-                           ui_runtime::LayoutScale uiScale, dgui::Vec2 pointer) noexcept -> bool {
+auto BuildChromeRects(const Layout& layout, const Model& model, const Fonts& fonts,
+                      ui_runtime::LayoutScale uiScale) -> Result<ChromeRects> {
+    ChromeRects result{};
     const float scale = uiScale.Value();
-    if (!std::isfinite(scale) || scale <= 0.0F) {
-        return false;
+    if (!std::isfinite(scale) || scale <= 0.0F || !IsValidFont(fonts.body)) {
+        return Result<ChromeRects>::Err(ErrorCode::InvalidData,
+                                        "Viewport chrome requires a valid scale and body font",
+                                        ErrorSubsystem::Editor);
     }
     const Rect viewport = ToRect(layout.viewport);
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
-        return false;
+        return Result<ChromeRects>::Ok(result);
     }
 
-    const Rect group = TransportRect(viewport, scale);
-    for (std::size_t index = 0; index < 3; ++index) {
-        if (ContainsPointer(TransportButtonRect(group, scale, index), pointer)) {
-            return true;
-        }
-    }
-    if (ContainsPointer(LayoutButtonRect(viewport, scale), pointer)) {
-        return true;
-    }
+    const auto button = LayoutButtonRect(viewport, scale);
+    result[0] = {.min = Min(button), .max = Max(button)};
 
-    if (model.layoutMode != LayoutMode::Quad || !model.layoutControlEnabled) {
-        return false;
-    }
-    const std::size_t cellCount = std::min(model.cells.size(), layout.cells.size());
+    const std::size_t cellCount = VisibleCellCount(model.layoutMode);
     for (std::size_t index = 0; index < cellCount; ++index) {
-        const Rect cell = ToRect(layout.cells[index]);
-        const float hitBottom = std::min(cell.y + cell.height, layout.occludedBottom);
-        if (hitBottom <= cell.y) {
-            continue;
-        }
-        if (ContainsPointer(
-                Rect{.x = cell.x, .y = cell.y, .width = cell.width, .height = hitBottom - cell.y},
-                pointer)) {
-            return true;
-        }
+        const Rect cell = ToRect(cellCount == 1 ? layout.viewport : layout.cells[index]);
+        DUCT_TRY_ASSIGN(auto controls,
+                        BuildViewControlsLayout(cell, model.cells[index].viewLabel,
+                                                model.cells[index].stableId == model.activeCellId,
+                                                fonts, scale));
+        result[1 + index] = {.min = Min(controls.chrome), .max = Max(controls.chrome)};
     }
-    return false;
+    return Result<ChromeRects>::Ok(result);
+}
+
+auto ChromeContainsPointer(const ChromeRects& rects, dgui::Vec2 pointer) noexcept -> bool {
+    return std::any_of(rects.begin(), rects.end(),
+                       [&](const auto& rect) { return ContainsPointer(ToRect(rect), pointer); });
 }
 
 } // namespace duct::editor::scene_viewport

@@ -16,9 +16,11 @@
 #include "engine/core/math/projection.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
+#include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/scene_renderer/culling_system.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -256,6 +258,86 @@ TEST(EditorViewportPicker, BlankClickIsAMiss) {
     EXPECT_FALSE(picked.Unwrap().unresolvedMesh.has_value());
 }
 
+TEST(EditorViewportPicker, OrthographicProjectionAndPickingAgreeOnAllAxisViews) {
+    const math::float3 point{2, 1, -3};
+    for (const auto projection : {ViewportProjection::Top, ViewportProjection::Front,
+                                  ViewportProjection::Left, ViewportProjection::Right}) {
+        SCOPED_TRACE(static_cast<int>(projection));
+        PickerScene scene;
+        scene.camera.projection = projection;
+        scene.camera.orthographicHeight = 12;
+        scene.camera.position = projection == ViewportProjection::Top     ? math::float3{0, 20, 0}
+                                : projection == ViewportProjection::Front ? math::float3{0, 0, 20}
+                                : projection == ViewportProjection::Left  ? math::float3{-20, 0, 0}
+                                                                          : math::float3{20, 0, 0};
+        const auto entity = scene.SpawnCube({.position = point});
+        const auto pointer = scene.PointerForWorld(point);
+        if (projection == ViewportProjection::Left)
+            EXPECT_LT(pointer.x, 320.0F);
+        else if (projection == ViewportProjection::Right)
+            EXPECT_GT(pointer.x, 320.0F);
+        auto picked = scene.picker.Pick(scene.MakeRequest(pointer), scene.sceneWorld, scene.assets,
+                                        scene.resources);
+        ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+        ASSERT_TRUE(picked.Unwrap().hit);
+        EXPECT_EQ(picked.Unwrap().hit->entityId, *scene.sceneWorld.GetSceneId(entity));
+        const auto surfacePixel = scene.PointerForWorld(picked.Unwrap().hit->worldPosition);
+        EXPECT_NEAR(surfacePixel.x, pointer.x, 1e-3F);
+        EXPECT_NEAR(surfacePixel.y, pointer.y, 1e-3F);
+        EXPECT_FLOAT_EQ(scene.CameraView().projectionMatrix.m[2][3], 0);
+    }
+}
+
+TEST(EditorViewportPicker, OrthographicObjectsOnBothSidesOfCameraPlaneAreVisibleAndPickable) {
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+    scene_renderer::CullingSystem culling(jobs);
+    for (const auto projection : {ViewportProjection::Top, ViewportProjection::Front,
+                                  ViewportProjection::Left, ViewportProjection::Right}) {
+        SCOPED_TRACE(static_cast<int>(projection));
+        PickerScene scene;
+        scene.camera.projection = projection;
+        scene.camera.position = {};
+        const auto normal = projection == ViewportProjection::Top     ? math::float3{0, 1, 0}
+                            : projection == ViewportProjection::Front ? math::float3{0, 0, 1}
+                                                                      : math::float3{1, 0, 0};
+        const auto lateral =
+            projection == ViewportProjection::Left || projection == ViewportProjection::Right
+                ? math::float3{0, 0, 2}
+                : math::float3{2, 0, 0};
+        const std::array points{normal * 8 + lateral, normal * -8 - lateral};
+        std::array<scene_renderer::CullingCandidate, 2> candidates;
+        for (std::size_t index = 0; index < points.size(); ++index) {
+            const auto point = points[index];
+            candidates[index] = {.entity = scene.SpawnCube({.position = point}),
+                                 .worldBounds = {.min = point - math::float3{0.5F, 0.5F, 0.5F},
+                                                 .max = point + math::float3{0.5F, 0.5F, 0.5F}}};
+        }
+        const auto view = scene.CameraView();
+        auto visible = culling.Run({.hasActiveCamera = view.hasActiveCamera,
+                                    .viewMatrix = view.viewMatrix,
+                                    .projectionMatrix = view.projectionMatrix,
+                                    .viewProjectionMatrix = view.viewProjectionMatrix,
+                                    .cameraPosition = view.cameraPosition},
+                                   candidates);
+        ASSERT_TRUE(visible.IsOk()) << visible.GetError().Message();
+        for (std::size_t index = 0; index < points.size(); ++index) {
+            EXPECT_TRUE(visible.Unwrap().IsClassifiedVisible(candidates[index].entity));
+            const auto pointer = scene.PointerForWorld(points[index]);
+            auto picked = scene.picker.Pick(scene.MakeRequest(pointer), scene.sceneWorld,
+                                            scene.assets, scene.resources);
+            ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+            ASSERT_TRUE(picked.Unwrap().hit);
+            EXPECT_EQ(picked.Unwrap().hit->entityId,
+                      *scene.sceneWorld.GetSceneId(candidates[index].entity));
+            const auto pixel = scene.PointerForWorld(picked.Unwrap().hit->worldPosition);
+            EXPECT_NEAR(pixel.x, pointer.x, 1e-3F);
+            EXPECT_NEAR(pixel.y, pointer.y, 1e-3F);
+        }
+    }
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
 TEST(EditorViewportPicker, NearerBoxWinsFrontToBack) {
     PickerScene scene;
     scene::Transform farTransform{};
@@ -423,7 +505,7 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
         engine_.sceneWorld = &sceneWorld_;
         auto initialized = session_.Initialize(engine_);
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-        session_.Viewport().Camera().position = {0.0F, 0.0F, 4.0F};
+        session_.Viewport().ActiveCamera().position = {0.0F, 0.0F, 4.0F};
         auto begun = session_.BeginFrame(sceneWorld_);
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto loaded = resources_.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
@@ -460,8 +542,8 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
             ViewportController::MakeRenderSize(imageRect.Width(), imageRect.Height(), dpiScale);
         EXPECT_TRUE(renderSizeResult.IsOk()) << renderSizeResult.GetError().Message();
         const auto renderSize = renderSizeResult.Unwrap();
-        auto viewResult =
-            BuildSceneCameraView(session_.Viewport().Camera(), renderSize.width, renderSize.height);
+        auto viewResult = BuildSceneCameraView(session_.Viewport().ActiveCamera(), renderSize.width,
+                                               renderSize.height);
         EXPECT_TRUE(viewResult.IsOk()) << viewResult.GetError().Message();
         const auto view = viewResult.Unwrap();
         auto screenResult = math::TryProjectWorldToScreen(worldPosition, view.viewProjectionMatrix,
@@ -493,7 +575,7 @@ class EditorViewportFrameTest : public EditorViewportPointerSelectionTest {
     void SetUp() override {
         EditorViewportPointerSelectionTest::SetUp();
         ASSERT_FALSE(HasFatalFailure());
-        ASSERT_TRUE(session_.Viewport().ApplyViewportRenderSize(640, 480).IsOk());
+        ASSERT_TRUE(session_.Viewport().RenderSize(0, 640, 480).IsOk());
     }
 
     auto SpawnPoint(math::float3 position) -> ecs::EntityHandle {
@@ -509,6 +591,33 @@ class EditorViewportFrameTest : public EditorViewportPointerSelectionTest {
         return session_.CommandRouter().ExecuteByName(command, services);
     }
 };
+
+TEST_F(EditorViewportPointerSelectionTest, ClickInSecondCellUsesItsCameraWithoutOwningActivation) {
+    auto& viewport = session_.Viewport();
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    const auto first = SpawnCube();
+    const auto second = SpawnCube({.position = {8, 0, 0}});
+    viewport.Camera(1).projection = ViewportProjection::Front;
+    viewport.Camera(1).position = {8, 0, 4};
+    const dgui::Rect right{.min = {640, 0}, .max = {1280, 480}};
+    const auto firstCamera = viewport.Camera(0);
+    auto click = session_.ApplyViewportPointerSelection(
+        {.imageRect = right,
+         .input = {.primaryPointerPressed = true, .pointerPosition = {960, 240}},
+         .pointerOwned = true,
+         .slot = 1});
+    ASSERT_TRUE(click.IsOk()) << click.GetError().Message();
+    EXPECT_EQ(viewport.State().activeSlot, 0U);
+    EXPECT_EQ(session_.EditContext().selection.primary, second);
+    EXPECT_NE(session_.EditContext().selection.primary, first);
+    EXPECT_EQ(viewport.Camera(0).position, firstCamera.position);
+    // A context click in an empty area intersects Front's XY construction plane.
+    auto context = session_.ApplyViewportContextSelection(
+        {.imageRect = right, .input = {.pointerPosition = {1120, 120}}, .slot = 1});
+    ASSERT_TRUE(context.IsOk()) << context.GetError().Message();
+    ASSERT_TRUE(context.Unwrap());
+    EXPECT_NEAR(context.Unwrap()->z, 0, 1e-5F);
+}
 
 TEST_F(EditorViewportFrameTest, HideRemovesSelectionAndExcludesViewportPickUntilUnhidden) {
     const auto entity = SpawnCube();
@@ -673,13 +782,14 @@ TEST_F(EditorViewportFrameTest, FrameSelectedBoxPreservesOrientationAndCentersIn
     const auto framed = ExecuteFrame("duct.command.view.frame_selected");
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_FLOAT_EQ(camera.yawRadians, 0.0F);
     EXPECT_FLOAT_EQ(camera.pitchRadians, 0.0F);
     EXPECT_NEAR(camera.position.x, 4.0F, 1e-5F);
     EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
     // 90-degree horizontal FOV at 4:3 gives sin(vertical FOV / 2) = 3/5.
     EXPECT_NEAR(camera.position.z, 5.0F / 3.0F, 1e-5F);
+    EXPECT_NEAR(camera.focusDistance, 5.0F / 3.0F, 1e-5F);
 }
 
 TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
@@ -691,10 +801,35 @@ TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
     const auto framed = ExecuteFrame("duct.command.view.frame_selected");
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_NEAR(camera.position.x, 2.0F, 1e-5F);
     EXPECT_NEAR(camera.position.y, 3.0F, 1e-5F);
     EXPECT_NEAR(camera.position.z, 17.0F / 3.0F, 1e-5F);
+    EXPECT_NEAR(camera.focusDistance, 5.0F / 3.0F, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, FrameSelectedPreservesLeftAndRightViewingDirections) {
+    const math::float3 center{4, 2, -3};
+    const auto entity = SpawnCube({.position = center});
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
+                    .IsOk());
+    for (const auto projection : {ViewportProjection::Left, ViewportProjection::Right}) {
+        SCOPED_TRACE(static_cast<int>(projection));
+        auto& camera = session_.Viewport().ActiveCamera();
+        camera.projection = projection;
+        ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_selected").IsOk());
+        const float forwardX = projection == ViewportProjection::Left ? 1.0F : -1.0F;
+        EXPECT_NEAR(camera.position.x + forwardX * camera.focusDistance, center.x, 1e-5F);
+        EXPECT_FLOAT_EQ(camera.position.y, center.y);
+        EXPECT_FLOAT_EQ(camera.position.z, center.z);
+        EXPECT_GT(camera.focusDistance, 0);
+        EXPECT_GT(camera.orthographicHeight, 0);
+        if (projection == ViewportProjection::Left)
+            EXPECT_LT(camera.position.x, center.x);
+        else
+            EXPECT_GT(camera.position.x, center.x);
+    }
 }
 
 TEST_F(EditorViewportFrameTest, EmptySelectedScopeDoesNotFrameEntireScene) {
@@ -704,7 +839,7 @@ TEST_F(EditorViewportFrameTest, EmptySelectedScopeDoesNotFrameEntireScene) {
                                            ViewportFrameScope::Selected, {});
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_FLOAT_EQ(camera.position.x, 0.0F);
     EXPECT_FLOAT_EQ(camera.position.y, 0.0F);
     EXPECT_FLOAT_EQ(camera.position.z, 4.0F);
@@ -717,10 +852,11 @@ TEST_F(EditorViewportFrameTest, FrameAllCentersTwoPointEntities) {
     const auto framed = ExecuteFrame("duct.command.view.frame_all");
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_NEAR(camera.position.x, 5.0F, 1e-5F);
     EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
     EXPECT_NEAR(camera.position.z, 25.0F / 3.0F, 1e-5F);
+    EXPECT_NEAR(camera.focusDistance, 25.0F / 3.0F, 1e-5F);
 }
 
 TEST_F(EditorViewportFrameTest, FrameSelectedUnavailableWithoutSelection) {
@@ -731,7 +867,7 @@ TEST_F(EditorViewportFrameTest, FrameSelectedUnavailableWithoutSelection) {
     EXPECT_FALSE(available.Unwrap().executable);
     EXPECT_EQ(available.Unwrap().reason, "Select an object");
     ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_selected").IsOk());
-    EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+    EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().position.z, 4.0F);
 }
 
 TEST_F(EditorViewportFrameTest, FrameAllUnavailableInEmptyScene) {
@@ -742,7 +878,7 @@ TEST_F(EditorViewportFrameTest, FrameAllUnavailableInEmptyScene) {
     EXPECT_FALSE(available.Unwrap().executable);
     EXPECT_EQ(available.Unwrap().reason, "Scene is empty");
     ASSERT_TRUE(ExecuteFrame("duct.command.view.frame_all").IsOk());
-    EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+    EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().position.z, 4.0F);
 }
 
 TEST_F(EditorViewportFrameTest, NavigationCaptureSuppressesFrameCommands) {
@@ -754,8 +890,8 @@ TEST_F(EditorViewportFrameTest, NavigationCaptureSuppressesFrameCommands) {
     ASSERT_TRUE(session_.ResolveInput(input, {.navigationCaptured = true}, true, false).IsOk());
     for (const auto command : {"duct.command.view.frame_selected", "duct.command.view.frame_all"}) {
         ASSERT_TRUE(ExecuteFrame(command).IsOk());
-        EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.x, 0.0F);
-        EXPECT_FLOAT_EQ(session_.Viewport().Camera().position.z, 4.0F);
+        EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().position.x, 0.0F);
+        EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().position.z, 4.0F);
     }
 }
 
@@ -772,7 +908,7 @@ TEST_F(EditorViewportFrameTest, FrameSelectedIncludesSubtreeAndOmitsUnselectedRo
     const auto framed = ExecuteFrame("duct.command.view.frame_selected");
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_NEAR(camera.position.x, 5.25F, 1e-5F);
     EXPECT_NEAR(camera.position.y, 0.0F, 1e-5F);
     // Bounds are [0,10.5] x [-0.5,0.5] x [-0.5,0.5]; radius = sqrt(449)/4.
@@ -780,8 +916,8 @@ TEST_F(EditorViewportFrameTest, FrameSelectedIncludesSubtreeAndOmitsUnselectedRo
 }
 
 TEST_F(EditorViewportFrameTest, FrameSelectedUsesWorldBoundsAndExistingNonzeroYaw) {
-    ASSERT_TRUE(session_.Viewport().ApplyViewportRenderSize(512, 512).IsOk());
-    session_.Viewport().Camera().yawRadians = math::DegreesToRadians(90.0F);
+    ASSERT_TRUE(session_.Viewport().RenderSize(0, 512, 512).IsOk());
+    session_.Viewport().ActiveCamera().yawRadians = math::DegreesToRadians(90.0F);
     const auto entity = SpawnCube({.position = {4.0F, 0.0F, 0.0F}, .scale = {4.0F, 2.0F, 2.0F}});
     ASSERT_TRUE(session_.SceneEdit()
                     .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
@@ -790,7 +926,7 @@ TEST_F(EditorViewportFrameTest, FrameSelectedUsesWorldBoundsAndExistingNonzeroYa
     const auto framed = ExecuteFrame("duct.command.view.frame_selected");
 
     ASSERT_TRUE(framed.IsOk()) << framed.GetError().Message();
-    const auto& camera = session_.Viewport().Camera();
+    const auto& camera = session_.Viewport().ActiveCamera();
     EXPECT_FLOAT_EQ(camera.yawRadians, math::DegreesToRadians(90.0F));
     EXPECT_FLOAT_EQ(camera.pitchRadians, 0.0F);
     // Half-extents (2,1,1), radius sqrt(6), 90-degree FOV: distance sqrt(12).
@@ -853,8 +989,8 @@ TEST_F(EditorViewportPointerSelectionTest, ContextClickPassesHiddenBoxAndReturns
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPlaneOrIsAbsent) {
-    session_.Viewport().Camera().position = {0, 2, 4};
-    session_.Viewport().Camera().pitchRadians = -0.7853981634F;
+    session_.Viewport().ActiveCamera().position = {0, 2, 4};
+    session_.Viewport().ActiveCamera().pitchRadians = -0.7853981634F;
     const auto result = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
@@ -863,7 +999,7 @@ TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPl
     EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
     EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
     EXPECT_NEAR(result.Unwrap()->z, 2, 1e-5F);
-    session_.Viewport().Camera().pitchRadians = 0;
+    session_.Viewport().ActiveCamera().pitchRadians = 0;
     const auto parallel = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(parallel.IsOk()) << parallel.GetError().Message();
@@ -932,7 +1068,7 @@ TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslat
                     .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
                     .IsOk());
     ASSERT_TRUE(session_.SceneEdit().RequestTool(ToolId::Move).IsOk());
-    session_.Viewport().Camera().horizontalFovRadians = math::DegreesToRadians(90.0F);
+    session_.Viewport().ActiveCamera().horizontalFovRadians = math::DegreesToRadians(90.0F);
     const std::array<ContextToolbarIntent, 2> intents{
         SelectCoordinateSpaceIntent{CoordinateSpace::World}, SetGridSizeIntent{0}};
     ASSERT_TRUE(DispatchContextToolbarIntents(intents, session_.SceneEdit()).IsOk());

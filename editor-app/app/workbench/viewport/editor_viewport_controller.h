@@ -1,8 +1,10 @@
 #pragma once
 
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_state.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/geometry.h"
 #include "engine/platform/window_id.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
@@ -51,35 +53,49 @@ class ViewportController {
 
     [[nodiscard]] static auto BuildPreviewClearColor() noexcept -> rhi::ClearColor;
 
-    [[nodiscard]] auto Camera() noexcept -> ViewportCameraState&;
-    [[nodiscard]] auto Camera() const noexcept -> const ViewportCameraState&;
+    [[nodiscard]] auto ActiveCamera() noexcept -> ViewportCameraState&;
+    [[nodiscard]] auto ActiveCamera() const noexcept -> const ViewportCameraState&;
+    [[nodiscard]] auto Camera(std::size_t slot) noexcept -> ViewportCameraState&;
+    [[nodiscard]] auto Camera(std::size_t slot) const noexcept -> const ViewportCameraState&;
+    [[nodiscard]] auto State() const noexcept -> const ViewportWorkspaceState& { return state_; }
+    [[nodiscard]] auto RestoreState(const ViewportWorkspaceState& state) -> Result<void>;
+    [[nodiscard]] auto PersistenceDirty() const noexcept -> bool {
+        return state_ != persistedState_;
+    }
+    void AcknowledgePersistenceWrite() noexcept { persistedState_ = state_; }
+    [[nodiscard]] auto SetLayout(scene_viewport::LayoutMode mode) -> Result<void>;
+    [[nodiscard]] auto SetProjection(std::size_t slot, ViewportProjection projection)
+        -> Result<void>;
+    [[nodiscard]] auto Activate(std::size_t slot) -> Result<void>;
+    [[nodiscard]] auto ViewCount() const noexcept -> std::size_t;
+    [[nodiscard]] static auto OutputId(std::size_t slot) -> render::OutputId;
 
-    [[nodiscard]] auto LastValidCameraSize() const noexcept -> const std::optional<ViewportSize>&;
-    [[nodiscard]] auto CurrentPane() const noexcept
+    [[nodiscard]] auto ActiveCameraSize() const noexcept -> const std::optional<ViewportSize>&;
+    [[nodiscard]] auto ActivePane() const noexcept -> const std::optional<ViewportPaneObservation>&;
+    [[nodiscard]] auto Pane(std::size_t slot) const noexcept
         -> const std::optional<ViewportPaneObservation>&;
 
     [[nodiscard]] static auto MakeRenderSize(float logicalWidth, float logicalHeight,
                                              float dpiScale) -> Result<ViewportSize>;
-    [[nodiscard]] auto BuildCameraView(const ViewportSize& renderSize) const
+    [[nodiscard]] auto BuildCameraView(std::size_t slot, const ViewportSize& renderSize) const
         -> Result<scene::CameraView>;
-
-    [[nodiscard]] auto SubmitSceneCameraView() -> Result<scene::CameraView>;
 
     void BeginViewportLayoutFrame() noexcept;
     void ClearPaneHover() noexcept;
-    [[nodiscard]] auto LastPaneHovered() const noexcept -> bool;
-    [[nodiscard]] auto ObserveViewportPane(platform::WindowId window,
+    [[nodiscard]] auto ActivePaneHovered() const noexcept -> bool;
+    [[nodiscard]] auto ObserveViewportPane(std::size_t slot, platform::WindowId window,
                                            const scene_viewport::PaneGeometry& geometry)
         -> Result<void>;
 
-    [[nodiscard]] auto ApplyViewportRenderSize(std::uint32_t fallbackWidth,
-                                               std::uint32_t fallbackHeight)
-        -> Result<ViewportSize>;
+    [[nodiscard]] auto RenderSize(std::size_t slot, std::uint32_t fallbackWidth,
+                                  std::uint32_t fallbackHeight) -> Result<ViewportSize>;
 
-    [[nodiscard]] auto BuildCurrentCameraView() const -> Result<scene::CameraView>;
+    [[nodiscard]] auto BuildActiveCameraView() const -> Result<scene::CameraView>;
 
-    [[nodiscard]] auto BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
+    [[nodiscard]] auto BuildAnalyticGridOverlayConfig(std::size_t slot,
+                                                      const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridConfig>;
+    [[nodiscard]] auto ConstructionPlane(std::size_t slot) const noexcept -> math::Plane;
     [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
 
@@ -88,12 +104,16 @@ class ViewportController {
     [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic&;
 
   private:
-    ViewportCameraState camera_{};
-    std::optional<ViewportSize> lastValidCameraSize_;
-    std::optional<ViewportSize> currentFrameRenderSize_;
-    std::optional<ViewportPaneObservation> currentPane_;
-    bool lastPaneHovered_ = false;
-    render_overlays::AnalyticGridConfig gridConfig_{};
+    struct ViewState {
+        std::optional<ViewportSize> lastValidCameraSize;
+        std::optional<ViewportSize> currentFrameRenderSize;
+        std::optional<ViewportPaneObservation> pane;
+        bool hovered = false;
+        render_overlays::AnalyticGridConfig gridConfig{};
+    };
+    ViewportWorkspaceState state_{};
+    ViewportWorkspaceState persistedState_{};
+    std::array<ViewState, kViewportSlotCount> views_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};
 };
 

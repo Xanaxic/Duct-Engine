@@ -2,7 +2,7 @@
 
 // Editor viewport camera data types for duct_editor_framework.
 //
-// ViewportCameraState: per-session runtime transform (NOT serialized).
+// ViewportCameraState: per-view transform and projection, persisted by the workspace owner.
 // ViewportCameraTuning: user preferences (serialized to editor_settings.toml).
 //
 // Both live here so ViewportNavigationTool and Settings (both in
@@ -18,16 +18,40 @@
 
 namespace duct::editor {
 
-/// Per-session viewport camera transform.  Editor runtime state; NOT serialized.
-/// Only tuning is persisted (to editor_settings.toml).
+enum class ViewportProjection { Perspective, Top, Front, Left, Right };
+
+inline constexpr float kMinimumViewportFocusDistance = 0.001F;
+
+[[nodiscard]] constexpr auto IsValidViewportProjection(ViewportProjection projection) noexcept
+    -> bool {
+    return projection == ViewportProjection::Perspective || projection == ViewportProjection::Top ||
+           projection == ViewportProjection::Front || projection == ViewportProjection::Left ||
+           projection == ViewportProjection::Right;
+}
+
+/// Per-view camera. Workspace persists this state; editor_settings.toml persists only tuning.
 struct ViewportCameraState {
     duct::math::float3 position{0.0F, 2.0F, -6.0F};
     float yawRadians = 0.0F;
     float pitchRadians = 0.0F;
     float horizontalFovRadians = duct::math::DegreesToRadians(90.0F);
-    float nearPlane = 0.1F;
-    float farPlane = 1000.0F;
+    float nearPlane = 0.1F;   // Perspective near clip; orthographic depth starts at -farPlane.
+    float farPlane = 1000.0F; // Perspective far clip / orthographic depth radius.
+    ViewportProjection projection = ViewportProjection::Perspective;
+    float orthographicHeight = 20.0F;
+    float focusDistance = 10.0F; // Default 20-unit height at square 90-degree FOV.
+
+    auto operator==(const ViewportCameraState&) const -> bool = default;
 };
+
+struct ViewportCameraAxes {
+    duct::math::float3 forward;
+    duct::math::float3 up;
+    duct::math::float3 right;
+};
+
+[[nodiscard]] auto BuildViewportCameraAxes(const ViewportCameraState& camera) noexcept
+    -> ViewportCameraAxes;
 
 /// Vertical FOV for `TryPerspective` from a horizontal FOV and viewport aspect (width/height).
 [[nodiscard]] inline float VerticalFovFromHorizontal(float horizontalFovRadians,
@@ -37,7 +61,8 @@ struct ViewportCameraState {
 
 /// Clamp camera state fields to their legal domains (in-place).
 /// Pitch → [-89°, +89°]; horizontal FOV → [20°, 120°]; nearPlane > 0; farPlane > nearPlane.
-/// Non-finite fields are reset to their default values.
+/// Finite focus distance is clamped to its minimum; non-finite focus is rejected by camera entry.
+/// Other non-finite fields are reset to their default values.
 void ClampCameraState(ViewportCameraState& camera) noexcept;
 
 /// User-tunable fly-camera preferences.  Persisted to editor_settings.toml.

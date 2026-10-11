@@ -32,6 +32,7 @@ struct GizmoDrawDesc {
     duct::math::float4x4 view{};
     duct::math::float4x4 projection{};
     duct::math::float4x4 objectMatrix{};
+    bool orthographic = false;
     GizmoOperation operation = GizmoOperation::Translate;
     GizmoMode mode = GizmoMode::World;
     ViewportRect viewportRect{};

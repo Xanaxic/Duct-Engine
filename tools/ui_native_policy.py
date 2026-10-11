@@ -24,6 +24,8 @@ NATIVE_UI_ALLOWED_PATHS = {
     "labs/multi_window_lab/scripted_detach_redock.cpp",
     "labs/native_chrome_lab/native_chrome_lab_render_path.cpp",
     "tests/integration/rendering/test_imgui_backend_gpu.cpp",
+    # Real GPU product regression drives layout Select input and verifies rendered viewport outputs.
+    "tests/integration/application/test_editor_render_path_startup_failure_gpu.cpp",
 }
 
 NATIVE_UI_PRODUCTION_PREFIXES = (

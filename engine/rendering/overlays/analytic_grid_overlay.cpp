@@ -191,17 +191,29 @@ static_assert(sizeof(AnalyticGridPushConstants) == 128);
     -> AnalyticGridPushConstants {
     AnalyticGridPushConstants constants;
     constants.viewProjection = context.viewProjectionMatrix;
-    constants.originExtent = math::float4{context.cameraPosition.x, config.planeY,
-                                          context.cameraPosition.z, config.halfExtent};
+    auto origin = context.cameraPosition;
+    switch (config.plane) {
+    case GridPlane::XZ:
+        origin.y = config.planeOffset;
+        break;
+    case GridPlane::XY:
+        origin.z = config.planeOffset;
+        break;
+    case GridPlane::ZY:
+        origin.x = config.planeOffset;
+        break;
+    }
+    constants.originExtent = math::float4{origin.x, origin.y, origin.z, config.halfExtent};
     constants.spacingFadeLine = math::float4{
         config.minorSpacing, config.minorSpacing * static_cast<float>(config.majorLineEvery),
         config.lineWidthPixels, config.fadeStart};
     constants.packedColors[0] = PackUnorm8(config.minorColor);
     constants.packedColors[1] = PackUnorm8(config.majorColor);
-    constants.packedColors[2] = PackUnorm8(config.axisXColor);
-    constants.packedColors[3] = PackUnorm8(config.axisZColor);
-    constants.cameraPosition = math::float4{context.cameraPosition.x, context.cameraPosition.y,
-                                            context.cameraPosition.z, 0.0F};
+    constants.packedColors[2] = PackUnorm8(config.axisUColor);
+    constants.packedColors[3] = PackUnorm8(config.axisVColor);
+    constants.cameraPosition =
+        math::float4{context.cameraPosition.x, context.cameraPosition.y, context.cameraPosition.z,
+                     static_cast<float>(config.plane)};
     return constants;
 }
 
@@ -223,9 +235,11 @@ auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config) -> Result<void
                                  "Analytic grid line width must be finite and positive",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!IsFinite(config.planeY)) {
+    if (!IsFinite(config.planeOffset) ||
+        (config.plane != GridPlane::XZ && config.plane != GridPlane::XY &&
+         config.plane != GridPlane::ZY)) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid plane height must be finite",
+                                 "Analytic grid requires a valid axis plane and finite offset",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!IsFinite(config.halfExtent) || config.halfExtent <= config.minorSpacing) {
@@ -241,7 +255,7 @@ auto ValidateAnalyticGridConfig(const AnalyticGridConfig& config) -> Result<void
             duct::ErrorSubsystem::Rendering);
     }
     if (!IsFiniteColor(config.minorColor) || !IsFiniteColor(config.majorColor) ||
-        !IsFiniteColor(config.axisXColor) || !IsFiniteColor(config.axisZColor)) {
+        !IsFiniteColor(config.axisUColor) || !IsFiniteColor(config.axisVColor)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Analytic grid colors must be finite normalized RGBA values",
                                  duct::ErrorSubsystem::Rendering);
@@ -260,15 +274,18 @@ AnalyticGridPass::~AnalyticGridPass() {
     DestroyResources();
 }
 
-auto AnalyticGridPass::SetConfig(const render::OutputId& outputId, const AnalyticGridConfig& config)
-    -> Result<void> {
-    if (!render::IsValid(outputId)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Analytic grid configuration requires a valid output id",
-                                 duct::ErrorSubsystem::Rendering);
+auto AnalyticGridPass::SetConfigs(std::span<const AnalyticGridViewConfig> configs) -> Result<void> {
+    std::unordered_map<std::string, AnalyticGridConfig> next;
+    for (const auto& view : configs) {
+        if (!render::IsValid(view.outputId) || next.contains(view.outputId.value)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Analytic grid configurations require unique valid output ids",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY(ValidateAnalyticGridConfig(view.config));
+        next.emplace(view.outputId.value, view.config);
     }
-    DUCT_TRY(ValidateAnalyticGridConfig(config));
-    configs_.insert_or_assign(outputId.value, config);
+    configs_ = std::move(next);
     return Result<void>::Ok();
 }
 

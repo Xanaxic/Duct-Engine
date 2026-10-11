@@ -446,6 +446,10 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                             rhi::BindGroupHandle frameBindGroup,
                                             rhi::BindGroupHandle environmentBindGroup)
     -> Result<void> {
+    auto pipelineSet = commandList.SetPipeline(opaquePipeline_);
+    if (pipelineSet.IsErr()) {
+        return pipelineSet;
+    }
     auto frameBind = commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup);
     if (frameBind.IsErr()) {
         return frameBind;
@@ -453,10 +457,6 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
     auto environmentBind = commandList.SetBindGroup(2, pipelineLayout_, environmentBindGroup);
     if (environmentBind.IsErr()) {
         return environmentBind;
-    }
-    auto pipelineSet = commandList.SetPipeline(opaquePipeline_);
-    if (pipelineSet.IsErr()) {
-        return pipelineSet;
     }
     auto opaqueDraw = DrawCommands(commandList, pipelineLayout_, draws.opaque);
     if (opaqueDraw.IsErr()) {
@@ -468,6 +468,10 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
 auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                      rhi::BindGroupHandle frameBindGroup,
                                      rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
+    auto pipelineSet = commandList.SetPipeline(transparentPipeline_);
+    if (pipelineSet.IsErr()) {
+        return pipelineSet;
+    }
     auto frameBind = commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup);
     if (frameBind.IsErr()) {
         return frameBind;
@@ -475,10 +479,6 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const Geomet
     auto environmentBind = commandList.SetBindGroup(2, pipelineLayout_, environmentBindGroup);
     if (environmentBind.IsErr()) {
         return environmentBind;
-    }
-    auto pipelineSet = commandList.SetPipeline(transparentPipeline_);
-    if (pipelineSet.IsErr()) {
-        return pipelineSet;
     }
     return DrawCommands(commandList, pipelineLayout_, draws.transparent);
 }

@@ -117,17 +117,17 @@ TEST(EditorViewportController, OwnsScenePreviewRuntimePolicy) {
     EXPECT_NEAR(clear.a, 1.0F, 1.0e-6F);
 }
 
-TEST(EditorViewportController, ApplyViewportRenderSizeSubmitsSameExtentEveryCall) {
+TEST(EditorViewportController, RenderSizeSubmitsSameExtentEveryCall) {
     duct::editor::ViewportController controller;
 
-    auto first = controller.ApplyViewportRenderSize(1280, 720);
+    auto first = controller.RenderSize(0, 1280, 720);
     ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
-    auto second = controller.ApplyViewportRenderSize(1280, 720);
+    auto second = controller.RenderSize(0, 1280, 720);
     ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
     EXPECT_EQ(first.Unwrap().width, second.Unwrap().width);
     EXPECT_EQ(first.Unwrap().height, second.Unwrap().height);
-    EXPECT_EQ(controller.LastValidCameraSize()->width, 1280U);
-    EXPECT_EQ(controller.LastValidCameraSize()->height, 720U);
+    EXPECT_EQ(controller.ActiveCameraSize()->width, 1280U);
+    EXPECT_EQ(controller.ActiveCameraSize()->height, 720U);
 }
 
 TEST(EditorViewportController, RecordsPreviewDeviceLostDiagnostic) {

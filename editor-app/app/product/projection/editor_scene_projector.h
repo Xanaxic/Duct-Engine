@@ -11,33 +11,20 @@
 
 namespace duct::editor {
 
-enum class SceneViewportView : std::uint8_t {
-    Perspective,
-    Top,
-    Front,
-    Side,
-};
-
-struct SceneViewportUiState {
-    scene_viewport::LayoutMode layoutMode = scene_viewport::LayoutMode::Single;
-    SceneViewportView activeView = SceneViewportView::Perspective;
-};
-
 struct SceneViewportCapabilities {
     bool layoutControl = false;
-    bool transportControls = false;
 };
 
 struct SceneProjectorInput {
     ProductFrameView frame{};
-    SceneViewportUiState uiState{};
+    ViewportWorkspaceState uiState{};
     SceneViewportCapabilities capabilities{};
-    scene_viewport::TextureSlot texture{};
+    std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
 };
 
 struct SceneProjectionView {
     scene_viewport::Model viewport{};
-    scene_viewport::TextureSlot texture{};
+    std::span<const scene_viewport::TextureSlot> textures{};
 };
 
 class SceneProjection final {
@@ -55,18 +42,15 @@ class SceneProjection final {
     SceneProjection() = default;
     void RebuildViews() noexcept;
 
-    SceneViewportUiState uiState_{};
+    ViewportWorkspaceState uiState_{};
     SceneViewportCapabilities capabilities_{};
-    scene_viewport::TransportState transport_ = scene_viewport::TransportState::Stopped;
-    scene_viewport::TextureSlot texture_{};
-    std::string textureUnavailableReason_;
+    std::array<scene_viewport::CellModel, kViewportSlotCount> cells_{};
+    std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures_{};
+    std::array<std::string, kViewportSlotCount> textureUnavailableReasons_{};
     std::string toolLabel_;
     std::string coordinateSummary_;
     std::array<std::string, 3> stats_{};
     std::array<std::string_view, 3> statViews_{};
 };
-
-[[nodiscard]] auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool;
-[[nodiscard]] auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<void>;
 
 } // namespace duct::editor

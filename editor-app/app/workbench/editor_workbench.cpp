@@ -159,13 +159,29 @@ struct Workbench::Impl {
         ViewportInputFacts facts{
             .target = SceneViewportEventTarget::None,
         };
-        const auto& pane = domainSession.Viewport().CurrentPane();
-        if (!pane.has_value()) {
-            return Result<ViewportInputFacts>::Ok(facts);
+        auto& viewport = domainSession.Viewport();
+        for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+            if (viewportInputRouter.IsCaptured() && slot != viewport.State().activeSlot)
+                continue;
+            const auto& pane = viewport.Pane(slot);
+            if (!pane)
+                continue;
+            DUCT_TRY_ASSIGN(const auto target,
+                            ResolveSceneViewportEventTarget(
+                                {.window = pane->window, .geometry = pane->geometry}, event));
+            if (target == SceneViewportEventTarget::None)
+                continue;
+            if (target == SceneViewportEventTarget::Keyboard && slot != viewport.State().activeSlot)
+                continue;
+            facts.target = target;
+            if (!viewportInputRouter.IsCaptured() &&
+                !domainSession.SceneEdit().HasActiveInteraction() &&
+                (event.type == platform::EventType::MouseButtonDown ||
+                 event.type == platform::EventType::MouseWheel)) {
+                DUCT_TRY(viewport.Activate(slot));
+            }
+            break;
         }
-        DUCT_TRY_ASSIGN(facts.target,
-                        ResolveSceneViewportEventTarget(
-                            {.window = pane->window, .geometry = pane->geometry}, event));
         return Result<ViewportInputFacts>::Ok(facts);
     }
 
@@ -518,6 +534,7 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
         });
     }
 
+    DUCT_TRY(impl_->domainSession.Viewport().RestoreState(*accepted->viewport));
     DUCT_TRY_ASSIGN(auto workspaceSession,
                     workspace::Session::Create(std::move(*accepted), *impl_->paneRegistry));
     impl_->workspaceSession.emplace(std::move(workspaceSession));
@@ -536,25 +553,30 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
     return Result<void>::Ok();
 }
 
-auto Workbench::PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
+auto Workbench::PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
                                          std::uint32_t fallbackViewportHeight)
-    -> Result<ViewportSize> {
+    -> Result<std::vector<render_runtime::ViewRequest>> {
     if (!impl_ || !impl_->initialized) {
-        return Result<ViewportSize>::Err(ErrorCode::NotInitialized,
-                                         "EditorWorkbench is not initialized",
-                                         duct::ErrorSubsystem::Editor);
+        return Result<std::vector<render_runtime::ViewRequest>>::Err(
+            ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
+            duct::ErrorSubsystem::Editor);
     }
-    return impl_->domainSession.Viewport().ApplyViewportRenderSize(fallbackViewportWidth,
-                                                                   fallbackViewportHeight);
+    auto& viewport = impl_->domainSession.Viewport();
+    std::vector<render_runtime::ViewRequest> views;
+    for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+        DUCT_TRY_ASSIGN(const auto size,
+                        viewport.RenderSize(slot, fallbackViewportWidth, fallbackViewportHeight));
+        DUCT_TRY_ASSIGN(auto camera, viewport.BuildCameraView(slot, size));
+        views.push_back({.outputId = ViewportController::OutputId(slot),
+                         .frameKind = render::FrameKind::SceneWithUiComposite,
+                         .camera = render_runtime::ViewExternalCamera{.view = camera},
+                         .extent = {.width = size.width, .height = size.height}});
+    }
+    return Result<std::vector<render_runtime::ViewRequest>>::Ok(std::move(views));
 }
 
-auto Workbench::SubmitScenePreviewCamera() -> Result<scene::CameraView> {
-    if (!impl_ || !impl_->initialized) {
-        return Result<scene::CameraView>::Err(ErrorCode::NotInitialized,
-                                              "EditorWorkbench is not initialized",
-                                              duct::ErrorSubsystem::Editor);
-    }
-    return impl_->domainSession.Viewport().SubmitSceneCameraView();
+auto Workbench::ViewportViewCount() const noexcept -> std::size_t {
+    return impl_ && impl_->initialized ? impl_->domainSession.Viewport().ViewCount() : 0;
 }
 
 auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
@@ -591,7 +613,6 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
     }
     impl_->dguiFrame = frame.dguiFrame;
     impl_->theme = frame.theme;
-    impl_->domainSession.Viewport().BeginViewportLayoutFrame();
 
     const auto abortFrame = [&]() -> Result<void> {
         return impl_->AbortDomainAndReleaseFrame(engine);
@@ -641,7 +662,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
                          (impl_->productSurface && impl_->productSurface->HasModal()),
         };
         const bool viewportHovered =
-            ownership.navigationCaptured || impl_->domainSession.Viewport().LastPaneHovered();
+            ownership.navigationCaptured || impl_->domainSession.Viewport().ActivePaneHovered();
         auto resolved = impl_->domainSession.ResolveInput(
             impl_->navigationInput, ownership, viewportHovered,
             impl_->viewportInputRouter.ShouldSuppressViewportActions(
@@ -662,6 +683,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
                                         "EditorWorkbench viewport navigation");
         }
     }
+    impl_->domainSession.Viewport().BeginViewportLayoutFrame();
     if (!impl_->productSurface.has_value()) {
         DUCT_TRY(abortFrame());
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -736,8 +758,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
          .style = impl_->frameStyle,
          .frame = impl_->frameSnapshot->View(),
          .frameDeltaSeconds = impl_->frameDeltaSeconds,
-         .viewportTexture = drawContext.viewportTexture,
-         .viewportTextureAvailable = drawContext.viewportTextureAvailable,
+         .viewportTextures = drawContext.viewportTextures,
          .interactionEnabled = !impl_->HasPendingInteraction(),
          .viewportContextMenu = std::exchange(impl_->viewportContextMenu, std::nullopt),
          .inputSession = &impl_->inputSession});
@@ -849,7 +870,7 @@ auto Workbench::EndFrame(app::EngineContext& engine,
             impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
                 engine, *impl_->pendingDirtyDecisionAction));
     }
-    if (!impl_->domainSession.Viewport().CurrentPane().has_value()) {
+    if (!impl_->domainSession.Viewport().ActivePane().has_value()) {
         // The pane can no longer own navigation, but matching releases still need to reach Input.
         impl_->viewportInputRouter.EndCapture();
         impl_->domainSession.Viewport().ClearPaneHover();
@@ -1049,13 +1070,16 @@ void Workbench::Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy pol
                           std::string(captured.GetError().Message()).c_str());
         }
         if (impl_->workspaceSession.has_value() && impl_->paneRegistry.has_value() &&
-            impl_->workspaceSession->PersistenceDirty()) {
+            (impl_->workspaceSession->PersistenceDirty() ||
+             impl_->domainSession.Viewport().PersistenceDirty())) {
             const auto& workspacePath = impl_->domainSession.ProjectSession().userWorkspacePath;
             if (!workspacePath.empty()) {
-                const auto snapshot = impl_->workspaceSession->CreatePersistenceSnapshot();
+                auto snapshot = impl_->workspaceSession->CreatePersistenceSnapshot();
+                snapshot.acceptedState.viewport = impl_->domainSession.Viewport().State();
                 auto saved = workspace::SaveAtomic(snapshot.acceptedState, workspacePath,
                                                    *impl_->paneRegistry);
                 if (saved.IsOk()) {
+                    impl_->domainSession.Viewport().AcknowledgePersistenceWrite();
                     auto acknowledged =
                         impl_->workspaceSession->AcknowledgePersistenceWrite(snapshot.revision);
                     if (acknowledged.IsErr()) {
@@ -1123,20 +1147,26 @@ auto Workbench::UiScale() const -> Result<ui_runtime::UserScale> {
     return Result<ui_runtime::UserScale>::Ok(impl_->settings->Settings().uiScale);
 }
 
-auto Workbench::BuildAnalyticGridOverlayConfig() const
-    -> Result<render_overlays::AnalyticGridConfig> {
+auto Workbench::BuildAnalyticGridOverlayConfigs() const
+    -> Result<std::vector<render_overlays::AnalyticGridViewConfig>> {
     if (!impl_ || !impl_->initialized) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
+        return Result<std::vector<render_overlays::AnalyticGridViewConfig>>::Err(
             ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
             duct::ErrorSubsystem::Editor);
     }
 
     if (impl_->theme == nullptr) {
-        return Result<render_overlays::AnalyticGridConfig>::Err(
+        return Result<std::vector<render_overlays::AnalyticGridViewConfig>>::Err(
             ErrorCode::InvalidData, "EditorWorkbench grid config requires an active UI theme",
             duct::ErrorSubsystem::Editor);
     }
-    return impl_->domainSession.Viewport().BuildAnalyticGridOverlayConfig(*impl_->theme);
+    std::vector<render_overlays::AnalyticGridViewConfig> configs;
+    const auto& viewport = impl_->domainSession.Viewport();
+    for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+        DUCT_TRY_ASSIGN(auto config, viewport.BuildAnalyticGridOverlayConfig(slot, *impl_->theme));
+        configs.push_back({ViewportController::OutputId(slot), config});
+    }
+    return Result<std::vector<render_overlays::AnalyticGridViewConfig>>::Ok(std::move(configs));
 }
 
 auto Workbench::BuildSelectionOutlineConfig() const

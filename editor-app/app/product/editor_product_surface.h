@@ -64,8 +64,7 @@ struct ProductSurfaceDrawDesc {
     const ProductResolvedStyle* style = nullptr;
     ProductFrameView frame{};
     float frameDeltaSeconds = 0.0F;
-    ui_runtime::UiTextureHandle viewportTexture{};
-    bool viewportTextureAvailable = false;
+    std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
     bool interactionEnabled = true;
     std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     const InputSession* inputSession = nullptr;

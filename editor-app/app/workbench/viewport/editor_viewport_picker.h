@@ -87,6 +87,7 @@ struct ViewportPointerSelectionRequest {
     // Surface-local overlay claim for this frame: real Gizmo hit-test results from the overlay
     // pass. The product arbitration consumes this instead of re-reading the tool manager.
     scene_viewport::OverlayResult gizmoClaim{};
+    std::size_t slot = 0;
 };
 
 [[nodiscard]] auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept

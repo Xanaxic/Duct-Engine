@@ -1,5 +1,6 @@
 #include "tests/unit/dgui/dgui_dock_test_support.h"
 
+#include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
@@ -17,6 +18,7 @@
 #include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
 #include "editor-app/app/workspace/editor_scene_pane_providers.h"
 #include "editor-app/app/workspace/editor_scene_workspace_layout_defaults.h"
+#include "editor-app/app/workspace/editor_workspace_codec.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
@@ -43,8 +45,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -336,9 +340,12 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     }
 
     auto CameraPosition() -> math::float3 {
-        const auto camera = workbench.SubmitScenePreviewCamera();
+        const auto camera = workbench.PrepareScenePreviewViews(640, 480);
         EXPECT_TRUE(camera.IsOk());
-        return camera.IsOk() ? camera.Unwrap().cameraPosition : math::float3{};
+        return camera.IsOk()
+                   ? std::get<render_runtime::ViewExternalCamera>(camera.Unwrap()[0].camera)
+                         .view.cameraPosition
+                   : math::float3{};
     }
 
     void SettleInput() {
@@ -391,6 +398,40 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
 };
+
+TEST_F(EditorProductPathTest, WorkspaceSchemaV4FallsBackToDefaultViewportBeforeFirstFrame) {
+    const auto resolved = ResolveUserProjectWorkspacePath(project.id);
+    ASSERT_TRUE(resolved.IsOk());
+    const auto path = resolved.Unwrap();
+    ASSERT_FALSE(std::filesystem::exists(path));
+    std::filesystem::create_directories(path.parent_path());
+    const std::string original = "{\"schema\":\"duct.editor.workspace.layout\",\"version\":4}";
+    {
+        std::ofstream file(path);
+        file << original;
+        ASSERT_TRUE(file.good());
+    }
+    Workbench workbench;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
+    auto loaded = workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight);
+    EXPECT_TRUE(loaded.IsOk());
+    auto requests = workbench.PrepareScenePreviewViews(640, 480);
+    EXPECT_TRUE(requests.IsOk());
+    if (requests.IsOk()) {
+        ASSERT_EQ(requests.Unwrap().size(), 1U);
+        EXPECT_EQ(requests.Unwrap()[0].outputId, ViewportController::OutputId(0));
+        const auto& camera =
+            std::get<render_runtime::ViewExternalCamera>(requests.Unwrap()[0].camera).view;
+        EXPECT_EQ(camera.cameraPosition, ViewportCameraState{}.position);
+    }
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
+    std::ifstream preserved(path);
+    const std::string retained{std::istreambuf_iterator<char>(preserved), {}};
+    EXPECT_EQ(retained, original);
+    preserved.close();
+    std::filesystem::remove(path);
+    std::filesystem::remove(path.parent_path());
+}
 
 class SceneClipboardFocusTest : public EditorWorkbenchProductPathTest,
                                 public ::testing::WithParamInterface<std::string> {};
@@ -458,7 +499,9 @@ TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipbo
 
 TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPitch) {
     RunFrame(true);
-    const auto before = workbench.SubmitScenePreviewCamera().Unwrap();
+    const auto before = std::get<render_runtime::ViewExternalCamera>(
+                            workbench.PrepareScenePreviewViews(640, 480).Unwrap()[0].camera)
+                            .view;
     Navigate(true);
     SettleInput();
     platform::Event motion;
@@ -469,7 +512,9 @@ TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPi
     SettleInput();
     Navigate(false);
     SettleInput();
-    const auto after = workbench.SubmitScenePreviewCamera().Unwrap();
+    const auto after = std::get<render_runtime::ViewExternalCamera>(
+                           workbench.PrepareScenePreviewViews(640, 480).Unwrap()[0].camera)
+                           .view;
     for (const auto& camera : {before, after}) {
         // Recover yaw/pitch from the public camera view; the default camera faces -Z.
         const auto inverse = camera.viewMatrix.TryInverse().Unwrap();
@@ -669,6 +714,100 @@ TEST_F(EditorWorkbenchProductPathTest, KeepsOneWorkspaceAcrossUiRuntimeResetAndF
     ASSERT_TRUE(workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
     RunFrame(false);
     EXPECT_TRUE(workbench.UiScale().IsOk());
+}
+
+TEST_F(EditorWorkbenchProductPathTest, UnchangedViewportDoesNotWriteWorkspaceOnShutdown) {
+    RunFrame(true);
+    RunFrame(true);
+    const auto resolved = ResolveUserProjectWorkspacePath(project.id);
+    ASSERT_TRUE(resolved.IsOk());
+    const auto path = resolved.Unwrap();
+    ASSERT_FALSE(std::filesystem::exists(path));
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
+    workbenchInitialized = false;
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(EditorWorkbenchProductPathTest,
+       ChangedViewportIsSavedAndReloadRespectsSchemaWithoutRewrite) {
+    RunFrame(true);
+    const auto before = CameraPosition();
+    Navigate(true);
+    Key(platform::KeyCode::W, true);
+    RunFrame(true);
+    RunFrame(true);
+    Navigate(false);
+    Key(platform::KeyCode::W, false);
+    SettleInput();
+    const auto changed = CameraPosition();
+    ASSERT_NE(changed, before);
+
+    const auto path = ResolveUserProjectWorkspacePath(project.id).Unwrap();
+    ASSERT_FALSE(std::filesystem::exists(path));
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
+    workbenchInitialized = false;
+    ASSERT_TRUE(std::filesystem::is_regular_file(path));
+
+    ScenePaneFrameContext frameContext;
+    PaneRegistry registry;
+    ASSERT_TRUE(RegisterScenePanes(registry, frameContext).IsOk());
+    auto frozen = registry.Freeze().Unwrap();
+    const auto layout = ResolveProductLayout(1280, 720, duct::test::MakeLayoutScale()).Unwrap();
+    auto saved =
+        workspace::Load(path, {.paneRegistry = frozen,
+                               .workspaceRect = layout.workspace,
+                               .viewportSizeContract = layout.viewportSizeContract,
+                               .splitterThickness = layout.workspaceMetrics.splitterThickness,
+                               .paneTabHeight = kTestPaneTabHeight,
+                               .uiScale = duct::test::MakeLayoutScale()});
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    ASSERT_TRUE(saved.Unwrap().viewport);
+    EXPECT_EQ(saved.Unwrap().viewport->cameras[0].position, changed);
+
+    // A sentinel timestamp detects atomic replacement without sleeps or clock-resolution guesses.
+    const auto sentinel = std::filesystem::last_write_time(path) - std::chrono::hours(24);
+    std::filesystem::last_write_time(path, sentinel);
+    ASSERT_EQ(std::filesystem::last_write_time(path), sentinel);
+    Workbench reopened;
+    ASSERT_TRUE(reopened.Initialize(engine, {.settings = &settings}).IsOk());
+    ASSERT_TRUE(reopened.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
+    auto restored = reopened.PrepareScenePreviewViews(640, 480);
+    ASSERT_TRUE(restored.IsOk());
+    EXPECT_EQ(std::get<render_runtime::ViewExternalCamera>(restored.Unwrap()[0].camera)
+                  .view.cameraPosition,
+              changed);
+    reopened.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
+    EXPECT_EQ(std::filesystem::last_write_time(path), sentinel);
+
+    // An unfinished v5 file without explicit focus must take the product's default-load path.
+    auto missingFocus = workspace::Encode(saved.Unwrap(), frozen).Unwrap();
+    const auto focusField = missingFocus.find("\"focusDistance\"");
+    ASSERT_NE(focusField, std::string::npos);
+    const auto fieldBegin = missingFocus.rfind(',', focusField);
+    const auto fieldEnd = missingFocus.find('\n', focusField);
+    ASSERT_NE(fieldBegin, std::string::npos);
+    ASSERT_NE(fieldEnd, std::string::npos);
+    missingFocus.erase(fieldBegin, fieldEnd - fieldBegin);
+    {
+        std::ofstream file(path, std::ios::trunc);
+        file << missingFocus;
+        ASSERT_TRUE(file.good());
+    }
+    Workbench defaulted;
+    ASSERT_TRUE(defaulted.Initialize(engine, {.settings = &settings}).IsOk());
+    ASSERT_TRUE(defaulted.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
+    const auto defaultViews = defaulted.PrepareScenePreviewViews(640, 480);
+    ASSERT_TRUE(defaultViews.IsOk());
+    ASSERT_EQ(defaultViews.Unwrap().size(), 1U);
+    EXPECT_EQ(std::get<render_runtime::ViewExternalCamera>(defaultViews.Unwrap()[0].camera)
+                  .view.cameraPosition,
+              ViewportCameraState{}.position);
+    defaulted.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
+    std::ifstream retained(path);
+    EXPECT_EQ((std::string{std::istreambuf_iterator<char>(retained), {}}), missingFocus);
+    retained.close();
+    std::filesystem::remove(path);
+    std::filesystem::remove(path.parent_path());
 }
 
 TEST_F(EditorWorkbenchProductPathTest, FocusLossCancelsTabGhostAndDoesNotReplayTheDrag) {
@@ -1039,6 +1178,11 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                                 .dpiGeneration = frame.Unwrap().Context().RuntimeGeneration()});
         ASSERT_TRUE(style.IsOk()) << style.GetError().Message();
         services.dguiFrame = &frame.Unwrap();
+        std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
+        if (viewportTextureAvailable) {
+            viewportTextures.fill(
+                ui_runtime::UiTextureHandle::Unpack(tests::ui_draw::kDefaultTextureHandleBase));
+        }
         auto drawn =
             surface->Draw({.engine = &engine,
                            .domain = &domain,
@@ -1049,9 +1193,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                            .style = &style.Unwrap().get(),
                            .frame = snapshot.Unwrap().View(),
                            .frameDeltaSeconds = 1.0F / 60.0F,
-                           .viewportTexture = ui_runtime::UiTextureHandle::Unpack(
-                               tests::ui_draw::kDefaultTextureHandleBase),
-                           .viewportTextureAvailable = viewportTextureAvailable,
+                           .viewportTextures = viewportTextures,
                            .viewportContextMenu = std::exchange(contextRequest, std::nullopt),
                            .inputSession = &inputSession});
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
@@ -1098,12 +1240,13 @@ class EditorCommandMenusTest : public EditorProductPathTest {
     }
 
     auto ContextPointer(math::float3 point) -> dgui::Vec2 {
-        const auto& geometry = domain.Viewport().CurrentPane()->geometry;
+        const auto& geometry = domain.Viewport().ActivePane()->geometry;
         const auto size =
             ViewportController::MakeRenderSize(geometry.imageRect.Width(),
                                                geometry.imageRect.Height(), geometry.dpiScale)
                 .Unwrap();
-        const auto camera = domain.Viewport().BuildCameraView(size).Unwrap();
+        const auto camera =
+            domain.Viewport().BuildCameraView(domain.Viewport().State().activeSlot, size).Unwrap();
         const auto pixel = math::TryProjectWorldToScreen(point, camera.viewProjectionMatrix,
                                                          static_cast<float>(size.width),
                                                          static_cast<float>(size.height))
@@ -1239,9 +1382,71 @@ class EditorCommandMenusTest : public EditorProductPathTest {
     std::optional<dgui::Rect> observedTarget;
 };
 
+TEST_F(EditorCommandMenusTest, ViewportDropdownsDriveLayoutsAndPerSlotProjection) {
+    viewportTextureAvailable = true;
+    RunProductFrame();
+    const auto layoutIcon = fixture.icons.Icon(ui_theme::EditorIconRole::ViewportLayout);
+    ASSERT_TRUE(layoutIcon.IsOk()) << layoutIcon.GetError().Message();
+    const auto& uv = layoutIcon.Unwrap().uv;
+    const std::array choices{
+        std::pair{"TwoColumns", scene_viewport::LayoutMode::TwoColumns},
+        std::pair{"TwoRows", scene_viewport::LayoutMode::TwoRows},
+        std::pair{"Three", scene_viewport::LayoutMode::Three},
+        std::pair{"Four", scene_viewport::LayoutMode::Four},
+        std::pair{"Single", scene_viewport::LayoutMode::Single},
+    };
+    for (const auto& [label, mode] : choices) {
+        SCOPED_TRACE(label);
+        ClickProductTarget("editor.scene_viewport.layout");
+        ClickProductTarget("editor.scene_viewport.layout.popup.option." + std::string(label));
+        EXPECT_EQ(domain.Viewport().State().layoutMode, mode);
+        RunProductFrame();
+        for (std::size_t slot = 0; slot < scene_viewport::VisibleCellCount(mode); ++slot) {
+            ASSERT_TRUE(domain.Viewport().Pane(slot));
+        }
+        for (std::size_t slot = scene_viewport::VisibleCellCount(mode); slot < 4; ++slot) {
+            EXPECT_FALSE(domain.Viewport().Pane(slot));
+        }
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto* viewportWindow = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(viewportWindow, nullptr);
+        const auto drawnIcon =
+            dgui::test::FindWindowIconRect(viewportWindow->Name, {uv.u0, uv.v0, uv.u1, uv.v1});
+        EXPECT_TRUE(drawnIcon.has_value());
+        if (mode == scene_viewport::LayoutMode::Single) {
+            const auto tooltip =
+                dgui::test::RecordWindowLabelDrawCommands("1 View", 11.0F, viewportWindow->Name);
+            EXPECT_TRUE(tooltip.empty());
+        }
+    }
+    ClickProductTarget("editor.scene_viewport.layout");
+    ClickProductTarget("editor.scene_viewport.layout.popup.option.TwoColumns");
+    for (const auto& [label, projection] : {std::pair{"Left", ViewportProjection::Left},
+                                            std::pair{"Right", ViewportProjection::Right}}) {
+        SCOPED_TRACE(label);
+        ClickProductTarget("editor.scene_viewport.projection.1");
+        ClickProductTarget("editor.scene_viewport.projection.1.popup.option." + std::string(label));
+        EXPECT_EQ(domain.Viewport().Camera(1).projection, projection);
+    }
+    EXPECT_EQ(domain.Viewport().State().activeSlot, 0U);
+    EXPECT_EQ(domain.Viewport().Camera(0).projection, ViewportProjection::Perspective);
+
+    RunProductFrame();
+    const auto rect = domain.Viewport().Pane(1)->geometry.imageRect;
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent((rect.min.x + rect.max.x) * 0.5F, (rect.min.y + rect.max.y) * 0.5F);
+    RunProductFrame();
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    EXPECT_EQ(domain.Viewport().State().activeSlot, 1U);
+}
+
 TEST_F(EditorCommandMenusTest, ViewportContextOnUnselectedObjectReplacesSelection) {
     viewportTextureAvailable = true;
-    domain.Viewport().Camera().position = {0, 0, 8};
+    domain.Viewport().ActiveCamera().position = {0, 0, 8};
     const auto a = SpawnContextBox({-1.5F, 0, 0}, "A");
     const auto b = SpawnContextBox({1.5F, 0, 0}, "B");
     SelectContextEntities(std::array{a});
@@ -1277,7 +1482,7 @@ TEST_F(EditorCommandMenusTest, ViewportBlankContextPreservesMultipleSelectionAnd
     const auto b = sceneWorld.CreateEntity().Unwrap();
     SelectContextEntities(std::array{a, b});
     RunProductFrame();
-    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
     OpenViewportContext({rect.min.x + 4, rect.min.y + 4},
                         "editor.product.viewport.context_menu.item.duct.command.edit.delete");
     EXPECT_EQ(domain.EditContext().selection.selected, (std::vector{a, b}));
@@ -1291,7 +1496,7 @@ TEST_F(EditorCommandMenusTest, ViewportBlankContextPreservesMultipleSelectionAnd
 
 TEST_F(EditorCommandMenusTest, ViewportBlankWithoutSelectionUsesEmptyMenu) {
     RunProductFrame();
-    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
     OpenViewportContext({rect.min.x + 4, rect.min.y + 4},
                         "editor.product.viewport.context_menu.item.Create");
     ASSERT_TRUE(observedTarget.has_value());
@@ -1351,16 +1556,16 @@ TEST_F(EditorCommandMenusTest, ViewportPasteUsesFrozenPointAndMovesRootsAroundTh
     ASSERT_TRUE(sceneWorld.SetTransform(second, {.position = {12, 0, 0}}).IsOk());
     SelectContextEntities(std::array{first, second});
     RunProductFrame();
-    domain.Viewport().Camera().position = {0, 5, 10};
-    domain.Viewport().Camera().yawRadians = 0;
-    domain.Viewport().Camera().pitchRadians = -0.7853981634F;
+    domain.Viewport().ActiveCamera().position = {0, 5, 10};
+    domain.Viewport().ActiveCamera().yawRadians = 0;
+    domain.Viewport().ActiveCamera().pitchRadians = -0.7853981634F;
     ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
     ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
     ASSERT_TRUE(domain.EndFrame().IsOk());
-    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
     // The center ray from (0,5,10) at -45 degrees meets y=0 at (0,0,5).
     OpenViewportContext({(rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2});
-    domain.Viewport().Camera().position = {20, 5, 10};
+    domain.Viewport().ActiveCamera().position = {20, 5, 10};
     ClickProductTarget("editor.product.viewport.context_menu.item.edit.paste");
     const auto& copies = domain.EditContext().selection.selected;
     ASSERT_EQ(copies.size(), 2U);
@@ -1394,13 +1599,13 @@ TEST_F(EditorCommandMenusTest, ViewportPasteWithoutTargetPointPreservesCopiedWor
     ASSERT_TRUE(sceneWorld.SetTransform(second, {.position = {12, 0, 0}}).IsOk());
     SelectContextEntities(std::array{first, second});
     RunProductFrame();
-    domain.Viewport().Camera().position = {0, 5, 10};
-    domain.Viewport().Camera().yawRadians = 0;
-    domain.Viewport().Camera().pitchRadians = 0;
+    domain.Viewport().ActiveCamera().position = {0, 5, 10};
+    domain.Viewport().ActiveCamera().yawRadians = 0;
+    domain.Viewport().ActiveCamera().pitchRadians = 0;
     ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
     ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
     ASSERT_TRUE(domain.EndFrame().IsOk());
-    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
     // With no mesh and a horizontal center ray above y=0, there is no target point.
     OpenViewportContext({(rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2});
     ClickProductTarget("editor.product.viewport.context_menu.item.edit.paste");
@@ -1423,7 +1628,7 @@ TEST_F(EditorCommandMenusTest, ViewportContextDeleteRemovesAllSelectedInOneUndoS
     const auto bId = *sceneWorld.GetSceneId(b);
     SelectContextEntities(std::array{a, b});
     RunProductFrame();
-    const auto rect = domain.Viewport().CurrentPane()->geometry.imageRect;
+    const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
     OpenViewportContext({rect.min.x + 4, rect.min.y + 4});
     ClickProductTarget("editor.product.viewport.context_menu.item.duct.command.edit.delete");
     EXPECT_EQ(sceneWorld.EntityCount(), 0U);

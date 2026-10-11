@@ -108,6 +108,7 @@ auto GizmoToolBase::Tick(const ToolFrameDesc& desc) -> Result<void> {
     editor_widgets::GizmoDrawDesc drawDesc;
     drawDesc.view = viewMat;
     drawDesc.projection = projMat;
+    drawDesc.orthographic = desc.orthographic;
     drawDesc.objectMatrix = worldMatrix;
     drawDesc.operation = operation_;
     drawDesc.mode = desc.gizmoSettings.space;

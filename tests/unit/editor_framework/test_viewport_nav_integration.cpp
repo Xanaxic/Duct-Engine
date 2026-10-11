@@ -71,6 +71,9 @@ struct NavHarness {
         navDesc.mouseDeltaX = mouseDx;
         navDesc.mouseDeltaY = mouseDy;
         navDesc.deltaTimeSeconds = dt;
+        navDesc.wheelDelta =
+            viewportHovered && !wantsText ? input.GetMouseWheelDelta().second : 0.0F;
+        navDesc.viewportHeight = 480.0F;
         tool.Tick(navDesc, camera, tuning);
     }
 
@@ -209,6 +212,54 @@ TEST(ViewportNavIntegration, SameMouseDeltaAppliesAgainOnASecondTick) {
             /*mouseDy=*/20.0F, 1.0F / 60.0F, camera, tuning);
     EXPECT_LT(camera.yawRadians, yawAfterFirstTick);
     EXPECT_LT(camera.pitchRadians, pitchAfterFirstTick);
+}
+
+TEST(ViewportNavIntegration, OrthographicNavigationPansAndZoomsWithoutRotationOrDepthMovement) {
+    for (const auto projection :
+         {duct::editor::ViewportProjection::Top, duct::editor::ViewportProjection::Front,
+          duct::editor::ViewportProjection::Left, duct::editor::ViewportProjection::Right}) {
+        SCOPED_TRACE(static_cast<int>(projection));
+        NavHarness harness;
+        platform::Input input;
+        duct::editor::ViewportCameraState camera;
+        camera.projection = projection;
+        camera.position = {2, 4, 6};
+        camera.yawRadians = 0.4F;
+        camera.pitchRadians = -0.3F;
+        const auto before = camera;
+        duct::editor::ViewportCameraTuning tuning;
+        FeedFrame(input, true, platform::KeyCode::W, true, 1);
+        harness.Frame(input, true, false, 48, 24, 1.0F / 60.0F, camera, tuning);
+        EXPECT_EQ(camera.yawRadians, before.yawRadians);
+        EXPECT_EQ(camera.pitchRadians, before.pitchRadians);
+        EXPECT_LT(camera.orthographicHeight, before.orthographicHeight);
+        EXPECT_EQ(camera.focusDistance, before.focusDistance);
+        EXPECT_NE(camera.position, before.position);
+        if (projection == duct::editor::ViewportProjection::Top) {
+            EXPECT_FLOAT_EQ(camera.position.y, before.position.y);
+        } else if (projection == duct::editor::ViewportProjection::Front) {
+            EXPECT_FLOAT_EQ(camera.position.z, before.position.z);
+        } else {
+            EXPECT_FLOAT_EQ(camera.position.x, before.position.x);
+            const float horizontalPan = camera.orthographicHeight * 48.0F / 480.0F;
+            EXPECT_NEAR(camera.position.z - before.position.z,
+                        projection == duct::editor::ViewportProjection::Left ? -horizontalPan
+                                                                             : horizontalPan,
+                        1e-6F);
+            EXPECT_NEAR(camera.position.y - before.position.y,
+                        camera.orthographicHeight * 24.0F / 480.0F, 1e-6F);
+        }
+        FeedFrame(input, false, platform::KeyCode::W, false, 1);
+        platform::Event release;
+        release.type = platform::EventType::MouseButtonUp;
+        release.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Right);
+        input.ApplyEvent(release);
+        const auto zoomed = camera;
+        harness.Frame(input, false, false, 48, 24, 1.0F / 60.0F, camera, tuning);
+        EXPECT_EQ(camera.position, zoomed.position);
+        EXPECT_EQ(camera.orthographicHeight, zoomed.orthographicHeight);
+        EXPECT_EQ(camera.focusDistance, before.focusDistance);
+    }
 }
 
 } // namespace

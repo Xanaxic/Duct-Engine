@@ -402,7 +402,7 @@ auto CommandRouter::CanFrameScene(bool selectedOnly) const -> CommandAvailabilit
         return {.executable = false, .reason = "Finish viewport navigation first"};
     }
     if (desc_.viewport == nullptr || desc_.assets == nullptr || desc_.resources == nullptr ||
-        !desc_.viewport->LastValidCameraSize().has_value()) {
+        !desc_.viewport->ActiveCameraSize().has_value()) {
         return {.executable = false, .reason = "Viewport is unavailable"};
     }
     return {.executable = true};

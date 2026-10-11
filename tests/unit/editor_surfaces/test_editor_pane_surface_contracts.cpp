@@ -134,10 +134,10 @@ TEST(EditorPaneSurfaceContracts, ViewportDerivesItsLayoutFromThePaneContentRect)
     };
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsOk());
 
-    desc.model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Quad;
+    desc.model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Four;
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsOk());
 
-    desc.texture = ::duct::editor::scene_viewport::TextureSlot{
+    desc.textures[0] = ::duct::editor::scene_viewport::TextureSlot{
         .state = ::duct::editor::scene_viewport::TextureState::Valid,
     };
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidatePane(desc).IsErr());

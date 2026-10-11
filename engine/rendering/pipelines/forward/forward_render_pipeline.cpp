@@ -647,20 +647,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     duct::ErrorSubsystem::Rendering));
             }
 
-            auto frameBind = ctx.commandList.SetBindGroup(
-                0, geometry_->PipelineLayout(),
-                materialBindings_->FrameBindGroup(view.settings.outputId));
-            if (frameBind.IsErr()) {
-                return failInPass(frameBind);
-            }
-            auto environmentBind = ctx.commandList.SetBindGroup(2, geometry_->PipelineLayout(),
-                                                                preparedEnvironment.bindGroup);
-            if (environmentBind.IsErr()) {
-                return failInPass(environmentBind);
-            }
-
             if (preparedEnvironment.drawSkybox) {
-                auto skyDraw = sky_->Record(ctx.commandList);
+                auto skyDraw = sky_->Record(
+                    ctx.commandList, materialBindings_->FrameBindGroup(view.settings.outputId),
+                    preparedEnvironment.bindGroup);
                 if (skyDraw.IsErr()) {
                     return failInPass(skyDraw);
                 }

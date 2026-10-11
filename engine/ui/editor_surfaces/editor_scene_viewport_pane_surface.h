@@ -31,7 +31,7 @@ struct TextureSlot {
 };
 
 struct PaneMetrics {
-    float quadCellGap = 2.0F;
+    float cellGap = 2.0F;
 };
 
 struct OverlayFrame {
@@ -45,6 +45,7 @@ struct OverlayFrame {
     // belongs to the viewport and the gizmo may claim a click. The overlay must thread it through
     // to the native gizmo activation.
     bool activationAllowed = false;
+    std::size_t slot = 0;
 };
 
 struct OverlayResult {
@@ -66,7 +67,7 @@ struct PaneDesc {
     Model model{};
     Fonts fonts{};
     Style style{};
-    TextureSlot texture{};
+    std::array<TextureSlot, 4> textures{};
     ui_runtime::LayoutScale uiScale;
     // Screen-space pointer facts used to report pane hover. The pane reads this geometrically and
     // never registers a hit target for it, so reporting hover cannot steal input from the image.
@@ -79,6 +80,7 @@ struct PaneDesc {
 };
 
 struct PaneGeometry {
+    ChromeRects chromeRects{};
     dgui::Rect paneRect{};
     dgui::Rect imageRect{};
     float dpiScale = 1.0F;
@@ -91,15 +93,17 @@ struct PaneGeometry {
 
 struct PaneResult {
     PaneGeometry geometry{};
+    std::array<PaneGeometry, 4> cells{};
+    std::size_t viewCount = 0;
+    std::array<bool, 4> scenePreviewAvailable{};
     std::vector<Intent> intents;
     bool chromePointerClaimed = false;
-    bool scenePreviewAvailable = false;
     // Surface-local overlay claim from this frame's overlay pass.
-    OverlayResult overlayClaim{};
+    std::array<OverlayResult, 4> overlayClaims{};
 };
 
 [[nodiscard]] auto ValidatePane(const PaneDesc& desc) -> Result<void>;
-[[nodiscard]] auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneGeometry>;
+[[nodiscard]] auto BuildPaneGeometry(const PaneDesc& desc) -> Result<PaneResult>;
 [[nodiscard]] auto DrawPane(dgui::Canvas& canvas, const PaneDesc& desc) -> Result<PaneResult>;
 
 } // namespace duct::editor::scene_viewport

@@ -1,6 +1,7 @@
 #include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -16,6 +17,7 @@ auto HdriSkyPass::Create(rhi::Device& device, const shader::Package& vertexPacka
     -> Result<std::unique_ptr<HdriSkyPass>> {
     auto pass = std::unique_ptr<HdriSkyPass>(new HdriSkyPass());
     pass->device_ = &device;
+    pass->pipelineLayout_ = pipelineLayout;
 
     auto failError = [&device, &pass](Error error) -> Result<std::unique_ptr<HdriSkyPass>> {
         device.WaitIdle();
@@ -62,6 +64,7 @@ void HdriSkyPass::Destroy() noexcept {
     }
     device_->DestroyGraphicsPipeline(pipeline_);
     pipeline_.Reset();
+    pipelineLayout_.Reset();
     device_->DestroyShaderModule(fragmentShader_);
     fragmentShader_.Reset();
     device_->DestroyShaderModule(vertexShader_);
@@ -69,7 +72,8 @@ void HdriSkyPass::Destroy() noexcept {
     device_ = nullptr;
 }
 
-auto HdriSkyPass::Record(rhi::CommandList& commandList) -> Result<void> {
+auto HdriSkyPass::Record(rhi::CommandList& commandList, rhi::BindGroupHandle frameBindGroup,
+                         rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
     if (!pipeline_.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Forward HDRI sky pass is not created",
                                  duct::ErrorSubsystem::Rendering);
@@ -78,6 +82,8 @@ auto HdriSkyPass::Record(rhi::CommandList& commandList) -> Result<void> {
     if (pipelineSet.IsErr()) {
         return pipelineSet;
     }
+    DUCT_TRY(commandList.SetBindGroup(0, pipelineLayout_, frameBindGroup));
+    DUCT_TRY(commandList.SetBindGroup(2, pipelineLayout_, environmentBindGroup));
     return commandList.Draw(3);
 }
 

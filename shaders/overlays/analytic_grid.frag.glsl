@@ -14,7 +14,7 @@ layout(push_constant) uniform AnalyticGridPushConstants {
 
 layout(location = 0) in vec3 vWorldPos;
 layout(location = 1) in vec2 vGridUV;
-layout(location = 2) in vec2 vLocalXZ;
+layout(location = 2) in vec2 vLocalPlane;
 layout(location = 0) out vec4 outColor;
 
 const float kLodCellPixels = 4.0;
@@ -51,7 +51,10 @@ void main() {
     vec2 uvDeriv = max(abs(dx) + abs(dy), vec2(0.000001));
     vec3 cameraRight = normalize(vec3(pc.viewProjection[0][0], pc.viewProjection[1][0],
                                      pc.viewProjection[2][0]));
-    float pixelFootprint = max(abs(dot(vec3(dx.x, 0.0, dx.y), cameraRight)), 0.000001);
+    int plane = int(pc.cameraPosition.w);
+    vec3 worldDx = plane == 0 ? vec3(dx.x, 0.0, dx.y) :
+        plane == 1 ? vec3(dx.x, dx.y, 0.0) : vec3(0.0, dx.y, dx.x);
+    float pixelFootprint = max(abs(dot(worldDx, cameraRight)), 0.000001);
     float resolution = pixelFootprint * kLodCellPixels;
     float level = max(ceil(log(resolution / safeCellSize) / log(10.0)), 0.0);
     float cellSize = safeCellSize * pow(10.0, level);
@@ -72,7 +75,7 @@ void main() {
                       majorColor.rgb * coarseAlpha, fineAlpha + middleAlpha + coarseAlpha);
 
     // Isolated axes use the same pixel-width filter as grid lines.
-    vec2 axisDistance = abs(vWorldPos.xz) / uvDeriv;
+    vec2 axisDistance = abs(uv) / uvDeriv;
     float halfWidth = max(lineWidthPixels, 1.0) * 0.5;
     vec2 axisCoverage = (1.0 - smoothstep(vec2(halfWidth - 0.5),
                                          vec2(halfWidth + 0.5), axisDistance)) *
@@ -87,7 +90,8 @@ void main() {
 
     vec3 toCamera = pc.cameraPosition.xyz - vWorldPos;
     float cameraDistance = max(length(toCamera), 0.000001);
-    float horizon = 1.0 - abs(toCamera.y) / cameraDistance;
+    float normalDistance = plane == 0 ? toCamera.y : plane == 1 ? toCamera.z : toCamera.x;
+    float horizon = 1.0 - abs(normalDistance) / cameraDistance;
     float grazingOpacity = 1.0 - horizon * horizon * horizon * horizon;
     float distanceOpacity = 1.0 - smoothstep(pc.spacingFadeLine.w, pc.originExtent.w,
                                              cameraDistance);

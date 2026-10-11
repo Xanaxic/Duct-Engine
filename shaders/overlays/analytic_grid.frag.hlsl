@@ -10,7 +10,7 @@ struct PixelInput {
     float4 position : SV_Position;
     float3 worldPos : TEXCOORD0;
     float2 gridUV : TEXCOORD1;
-    float2 localXZ : TEXCOORD2;
+    float2 localPlane : TEXCOORD2;
 };
 
 static const float kLodCellPixels = 4.0;
@@ -47,7 +47,10 @@ float4 main(PixelInput input) : SV_Target {
     float2 uvDeriv = max(abs(dx) + abs(dy), float2(0.000001, 0.000001));
     float3 cameraRight = normalize(float3(viewProjection[0][0], viewProjection[0][1],
                                      viewProjection[0][2]));
-    float pixelFootprint = max(abs(dot(float3(dx.x, 0.0, dx.y), cameraRight)), 0.000001);
+    const int plane = int(cameraPosition.w);
+    float3 worldDx = plane == 0 ? float3(dx.x, 0.0, dx.y) :
+        plane == 1 ? float3(dx.x, dx.y, 0.0) : float3(0.0, dx.y, dx.x);
+    float pixelFootprint = max(abs(dot(worldDx, cameraRight)), 0.000001);
     float resolution = pixelFootprint * kLodCellPixels;
     float level = max(ceil(log(resolution / safeCellSize) / log(10.0)), 0.0);
     float cellSize = safeCellSize * pow(10.0, level);
@@ -68,7 +71,7 @@ float4 main(PixelInput input) : SV_Target {
                       majorColor.rgb * coarseAlpha, fineAlpha + middleAlpha + coarseAlpha);
 
     // Isolated axes use the same pixel-width filter as grid lines.
-    float2 axisDistance = abs(input.worldPos.xz) / uvDeriv;
+    float2 axisDistance = abs(uv) / uvDeriv;
     float halfWidth = max(lineWidthPixels, 1.0) * 0.5;
     float2 axisCoverage = (1.0 - smoothstep(float2(halfWidth - 0.5, halfWidth - 0.5),
                                          float2(halfWidth + 0.5, halfWidth + 0.5), axisDistance)) *
@@ -83,7 +86,8 @@ float4 main(PixelInput input) : SV_Target {
 
     float3 toCamera = cameraPosition.xyz - input.worldPos;
     float cameraDistance = max(length(toCamera), 0.000001);
-    float horizon = 1.0 - abs(toCamera.y) / cameraDistance;
+    float normalDistance = plane == 0 ? toCamera.y : plane == 1 ? toCamera.z : toCamera.x;
+    float horizon = 1.0 - abs(normalDistance) / cameraDistance;
     float grazingOpacity = 1.0 - horizon * horizon * horizon * horizon;
     float distanceOpacity = 1.0 - smoothstep(spacingFadeLine.w, originExtent.w,
                                              cameraDistance);

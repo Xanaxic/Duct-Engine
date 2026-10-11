@@ -18,20 +18,26 @@ namespace duct::editor::scene_viewport {
 
 enum class LayoutMode : std::uint8_t {
     Single,
-    Quad,
+    TwoColumns,
+    TwoRows,
+    Three,
+    Four,
 };
 
-enum class TransportState : std::uint8_t {
-    Stopped,
-    Playing,
-    Paused,
-};
-
-enum class TransportAction : std::uint8_t {
-    Play,
-    Pause,
-    Stop,
-};
+[[nodiscard]] constexpr auto VisibleCellCount(LayoutMode mode) noexcept -> std::size_t {
+    switch (mode) {
+    case LayoutMode::Single:
+        return 1;
+    case LayoutMode::TwoColumns:
+    case LayoutMode::TwoRows:
+        return 2;
+    case LayoutMode::Three:
+        return 3;
+    case LayoutMode::Four:
+        return 4;
+    }
+    return 0;
+}
 
 struct CellModel {
     std::string_view stableId;
@@ -45,9 +51,7 @@ struct Model {
     std::string_view toolLabel;
     std::string_view coordinateSummary;
     LayoutMode layoutMode = LayoutMode::Single;
-    TransportState transport = TransportState::Stopped;
     bool layoutControlEnabled = true;
-    bool transportControlsEnabled = true;
 };
 
 struct Layout {
@@ -55,6 +59,8 @@ struct Layout {
     std::array<dgui::Rect, 4> cells{};
     float occludedBottom = 0.0F;
 };
+
+using ChromeRects = std::array<dgui::Rect, 5>; // Layout control and four view rows.
 
 struct Fonts {
     ui_theme::FontBinding body{};
@@ -69,21 +75,23 @@ struct Style {
     dgui::Color accent = 0;
     dgui::Color accentHigh = 0;
     dgui::Color shadow = 0;
-    dgui::Color success = 0;
-    dgui::Color warning = 0;
-    dgui::Color error = 0;
 };
 
 struct SetLayoutIntent {
     LayoutMode mode = LayoutMode::Single;
 };
 
-struct SelectCellIntent {
-    std::string stableId;
+enum class Projection : std::uint8_t {
+    Perspective,
+    Top,
+    Front,
+    Left,
+    Right,
 };
 
-struct RequestTransportIntent {
-    TransportAction action = TransportAction::Play;
+struct SetProjectionIntent {
+    std::size_t slot = 0;
+    Projection projection = Projection::Perspective;
 };
 
 struct DropAssetIntoSceneIntent {
@@ -91,10 +99,10 @@ struct DropAssetIntoSceneIntent {
     dgui::Vec2 pointerPosition;
     dgui::Rect imageRect;
     float dpiScale = 1.0F;
+    std::size_t slot = 0;
 };
 
-using Intent = std::variant<SetLayoutIntent, SelectCellIntent, RequestTransportIntent,
-                            DropAssetIntoSceneIntent>;
+using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, DropAssetIntoSceneIntent>;
 
 struct Desc {
     Layout layout{};
@@ -103,6 +111,7 @@ struct Desc {
     Style style{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;
+    const dgui::Context* context = nullptr;
 };
 
 struct DrawResult {
@@ -110,12 +119,12 @@ struct DrawResult {
 };
 
 [[nodiscard]] auto IsValidLayoutMode(LayoutMode mode) noexcept -> bool;
-[[nodiscard]] auto IsValidTransportState(TransportState state) noexcept -> bool;
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto ValidateLayout(const Layout& layout) -> Result<void>;
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const Desc& desc) -> Result<DrawResult>;
-[[nodiscard]] auto ChromeContainsPointer(const Layout& layout, const Model& model,
-                                         ui_runtime::LayoutScale uiScale,
-                                         dgui::Vec2 pointer) noexcept -> bool;
+[[nodiscard]] auto ChromeContainsPointer(const ChromeRects& rects, dgui::Vec2 pointer) noexcept
+    -> bool;
+[[nodiscard]] auto BuildChromeRects(const Layout& layout, const Model& model, const Fonts& fonts,
+                                    ui_runtime::LayoutScale uiScale) -> Result<ChromeRects>;
 
 } // namespace duct::editor::scene_viewport

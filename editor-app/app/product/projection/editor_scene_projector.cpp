@@ -15,22 +15,24 @@ namespace duct::editor {
 namespace {
 
 constexpr std::array kCells{
-    scene_viewport::CellModel{.stableId = "perspective", .viewLabel = "Perspective"},
-    scene_viewport::CellModel{.stableId = "top", .viewLabel = "Top"},
-    scene_viewport::CellModel{.stableId = "front", .viewLabel = "Front"},
-    scene_viewport::CellModel{.stableId = "side", .viewLabel = "Side"},
+    scene_viewport::CellModel{.stableId = "0", .viewLabel = "Perspective"},
+    scene_viewport::CellModel{.stableId = "1", .viewLabel = "Top"},
+    scene_viewport::CellModel{.stableId = "2", .viewLabel = "Front"},
+    scene_viewport::CellModel{.stableId = "3", .viewLabel = "Right"},
 };
 
-[[nodiscard]] auto ActiveCellId(SceneViewportView view) noexcept -> std::string_view {
-    switch (view) {
-    case SceneViewportView::Perspective:
-        return kCells[0].stableId;
-    case SceneViewportView::Top:
-        return kCells[1].stableId;
-    case SceneViewportView::Front:
-        return kCells[2].stableId;
-    case SceneViewportView::Side:
-        return kCells[3].stableId;
+[[nodiscard]] auto ProjectionLabel(ViewportProjection projection) noexcept -> std::string_view {
+    switch (projection) {
+    case ViewportProjection::Perspective:
+        return "Perspective";
+    case ViewportProjection::Top:
+        return "Top";
+    case ViewportProjection::Front:
+        return "Front";
+    case ViewportProjection::Left:
+        return "Left";
+    case ViewportProjection::Right:
+        return "Right";
     }
     return {};
 }
@@ -44,6 +46,10 @@ constexpr std::array kCells{
 
 [[nodiscard]] auto CameraFovText(const ViewportCameraState& camera) -> std::string {
     std::ostringstream stream;
+    if (camera.projection != ViewportProjection::Perspective) {
+        stream << std::fixed << std::setprecision(1) << "Height " << camera.orthographicHeight;
+        return stream.str();
+    }
     stream << std::fixed << std::setprecision(1) << "FOV "
            << math::RadiansToDegrees(camera.horizontalFovRadians) << "°";
     return stream.str();
@@ -56,32 +62,8 @@ constexpr std::array kCells{
 
 } // namespace
 
-auto IsValidSceneViewportView(SceneViewportView view) noexcept -> bool {
-    switch (view) {
-    case SceneViewportView::Perspective:
-    case SceneViewportView::Top:
-    case SceneViewportView::Front:
-    case SceneViewportView::Side:
-        return true;
-    }
-    return false;
-}
-
-auto ValidateSceneViewportUiState(const SceneViewportUiState& state) -> Result<void> {
-    if (!scene_viewport::IsValidLayoutMode(state.layoutMode) ||
-        !IsValidSceneViewportView(state.activeView) ||
-        (state.layoutMode == scene_viewport::LayoutMode::Single &&
-         state.activeView != SceneViewportView::Perspective)) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "Editor scene viewport UI state requires a valid layout and active view",
-            ErrorSubsystem::Editor);
-    }
-    return Result<void>::Ok();
-}
-
 auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneProjection> {
-    DUCT_TRY(ValidateSceneViewportUiState(input.uiState));
+    DUCT_TRY(ValidateViewportWorkspaceState(input.uiState));
     if (input.frame.frameSerial == 0 || input.frame.activeToolName.empty() ||
         !IsFiniteCamera(input.frame.viewportCamera)) {
         return Result<SceneProjection>::Err(
@@ -90,31 +72,35 @@ auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneP
             ErrorSubsystem::Editor);
     }
 
-    const bool validTexture = input.texture.state == scene_viewport::TextureState::Valid;
-    const bool unavailableTexture =
-        input.texture.state == scene_viewport::TextureState::Unavailable;
-    const bool deviceLost =
-        input.frame.viewportDiagnostic == ViewportPreviewDiagnosticState::DeviceLost;
-    const std::string_view unavailableReason = !input.texture.unavailableReason.empty()
-                                                   ? input.texture.unavailableReason
-                                                   : input.frame.viewportDiagnosticMessage;
-    if ((!validTexture && !unavailableTexture) ||
-        (validTexture && (!input.texture.texture.IsValid() || deviceLost ||
-                          !input.texture.unavailableReason.empty())) ||
-        (unavailableTexture && (input.texture.texture.IsValid() || unavailableReason.empty()))) {
-        return Result<SceneProjection>::Err(
-            ErrorCode::InvalidData,
-            "Editor scene projection requires a texture consistent with renderer diagnostics",
-            ErrorSubsystem::Editor);
-    }
-
     SceneProjection projection;
+    const auto count = scene_viewport::VisibleCellCount(input.uiState.layoutMode);
+    for (std::size_t slot = 0; slot < count; ++slot) {
+        const auto& texture = input.textures[slot];
+        const bool validTexture = texture.state == scene_viewport::TextureState::Valid;
+        const bool unavailableTexture = texture.state == scene_viewport::TextureState::Unavailable;
+        const bool deviceLost =
+            input.frame.viewportDiagnostic == ViewportPreviewDiagnosticState::DeviceLost;
+        const std::string_view unavailableReason = !texture.unavailableReason.empty()
+                                                       ? texture.unavailableReason
+                                                       : input.frame.viewportDiagnosticMessage;
+        if ((!validTexture && !unavailableTexture) ||
+            (validTexture &&
+             (!texture.texture.IsValid() || deviceLost || !texture.unavailableReason.empty())) ||
+            (unavailableTexture && (texture.texture.IsValid() || unavailableReason.empty()))) {
+            return Result<SceneProjection>::Err(
+                ErrorCode::InvalidData,
+                "Editor scene projection requires a texture consistent with renderer diagnostics",
+                ErrorSubsystem::Editor);
+        }
+        projection.textures_[slot] = texture;
+        projection.textureUnavailableReasons_[slot] = std::string(unavailableReason);
+    }
     projection.uiState_ = input.uiState;
     projection.capabilities_ = input.capabilities;
-    projection.texture_ = input.texture;
-    projection.textureUnavailableReason_ = std::string(unavailableReason);
     projection.toolLabel_ = std::string(input.frame.activeToolName);
-    projection.coordinateSummary_ = "CAMERA · PERSPECTIVE";
+    projection.coordinateSummary_ =
+        "CAMERA · " +
+        std::string(ProjectionLabel(input.uiState.cameras[input.uiState.activeSlot].projection));
     if (input.frame.viewportSize.has_value()) {
         projection.stats_[0] = std::to_string(input.frame.viewportSize->width) + " × " +
                                std::to_string(input.frame.viewportSize->height);
@@ -131,9 +117,8 @@ auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneP
 }
 
 SceneProjection::SceneProjection(SceneProjection&& other) noexcept
-    : uiState_(other.uiState_), capabilities_(other.capabilities_), transport_(other.transport_),
-      texture_(other.texture_),
-      textureUnavailableReason_(std::move(other.textureUnavailableReason_)),
+    : uiState_(other.uiState_), capabilities_(other.capabilities_), textures_(other.textures_),
+      textureUnavailableReasons_(std::move(other.textureUnavailableReasons_)),
       toolLabel_(std::move(other.toolLabel_)),
       coordinateSummary_(std::move(other.coordinateSummary_)), stats_(std::move(other.stats_)) {
     RebuildViews();
@@ -145,9 +130,8 @@ auto SceneProjection::operator=(SceneProjection&& other) noexcept -> SceneProjec
     }
     uiState_ = other.uiState_;
     capabilities_ = other.capabilities_;
-    transport_ = other.transport_;
-    texture_ = other.texture_;
-    textureUnavailableReason_ = std::move(other.textureUnavailableReason_);
+    textures_ = other.textures_;
+    textureUnavailableReasons_ = std::move(other.textureUnavailableReasons_);
     toolLabel_ = std::move(other.toolLabel_);
     coordinateSummary_ = std::move(other.coordinateSummary_);
     stats_ = std::move(other.stats_);
@@ -159,21 +143,23 @@ void SceneProjection::RebuildViews() noexcept {
     for (std::size_t index = 0; index < stats_.size(); ++index) {
         statViews_[index] = stats_[index];
     }
-    texture_.unavailableReason = textureUnavailableReason_;
+    cells_ = kCells;
+    for (std::size_t slot = 0; slot < cells_.size(); ++slot) {
+        cells_[slot].viewLabel = ProjectionLabel(uiState_.cameras[slot].projection);
+        textures_[slot].unavailableReason = textureUnavailableReasons_[slot];
+    }
 }
 
 auto SceneProjection::View() const noexcept -> SceneProjectionView {
     return {
-        .viewport = {.cells = kCells,
-                     .activeCellId = ActiveCellId(uiState_.activeView),
+        .viewport = {.cells = cells_,
+                     .activeCellId = cells_[uiState_.activeSlot].stableId,
                      .stats = statViews_,
                      .toolLabel = toolLabel_,
                      .coordinateSummary = coordinateSummary_,
                      .layoutMode = uiState_.layoutMode,
-                     .transport = transport_,
-                     .layoutControlEnabled = capabilities_.layoutControl,
-                     .transportControlsEnabled = capabilities_.transportControls},
-        .texture = texture_,
+                     .layoutControlEnabled = capabilities_.layoutControl},
+        .textures = {textures_.data(), scene_viewport::VisibleCellCount(uiState_.layoutMode)},
     };
 }
 

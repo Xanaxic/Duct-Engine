@@ -181,6 +181,7 @@ auto DrawGizmo(Canvas& targetCanvas, const Context& ctx, const GizmoDesc& desc)
     ImGuizmo::GetStyle().Colors[ImGuizmo::TEXT] = ImGui::ColorConvertU32ToFloat4(textColor);
     ImGuizmo::GetStyle().Colors[ImGuizmo::TEXT_SHADOW] = ImVec4(0.0F, 0.0F, 0.0F, 0.0F);
     ImGuizmo::SetDrawlist(drawList);
+    ImGuizmo::SetOrthographic(desc.orthographic);
     ImGuizmo::SetRect(desc.viewportRect.min.x, desc.viewportRect.min.y, desc.viewportRect.Width(),
                       desc.viewportRect.Height());
 

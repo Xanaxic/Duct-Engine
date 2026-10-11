@@ -27,6 +27,101 @@ constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 
 } // namespace
 
+auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Result<void> {
+    const auto count = scene_viewport::VisibleCellCount(state.layoutMode);
+    if (count == 0 || state.activeSlot >= count) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Viewport layout or active slot is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    for (const auto& camera : state.cameras) {
+        auto view = BuildSceneCameraView(camera, 1, 1);
+        if (view.IsErr())
+            return Result<void>::Err(std::move(view).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+auto ViewportController::ViewCount() const noexcept -> std::size_t {
+    return scene_viewport::VisibleCellCount(state_.layoutMode);
+}
+
+auto ViewportController::OutputId(std::size_t slot) -> render::OutputId {
+    return render::OutputId{"editor.viewport." + std::to_string(slot)};
+}
+
+auto ViewportController::RestoreState(const ViewportWorkspaceState& state) -> Result<void> {
+    DUCT_TRY(ValidateViewportWorkspaceState(state));
+    state_ = state;
+    for (auto& camera : state_.cameras)
+        camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
+    persistedState_ = state_;
+    views_ = {};
+    return Result<void>::Ok();
+}
+
+auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<void> {
+    if (!scene_viewport::IsValidLayoutMode(mode)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport layout is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    state_.layoutMode = mode;
+    if (state_.activeSlot >= ViewCount())
+        state_.activeSlot = 0;
+    for (std::size_t slot = ViewCount(); slot < views_.size(); ++slot) {
+        views_[slot].pane.reset();
+        views_[slot].currentFrameRenderSize.reset();
+        views_[slot].hovered = false;
+    }
+    return Result<void>::Ok();
+}
+
+auto ViewportController::Activate(std::size_t slot) -> Result<void> {
+    if (slot >= ViewCount()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport slot is not visible",
+                                 ErrorSubsystem::Editor);
+    }
+    state_.activeSlot = slot;
+    return Result<void>::Ok();
+}
+
+auto ViewportController::SetProjection(std::size_t slot, ViewportProjection projection)
+    -> Result<void> {
+    if (slot >= ViewCount() || !IsValidViewportProjection(projection)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport projection or slot is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    auto next = state_.cameras[slot];
+    if (!std::isfinite(next.focusDistance)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport focus distance must be finite",
+                                 ErrorSubsystem::Editor);
+    }
+    next.focusDistance = std::max(next.focusDistance, kMinimumViewportFocusDistance);
+    if (next.projection == projection) {
+        state_.cameras[slot] = next;
+        return Result<void>::Ok();
+    }
+    const auto focus = next.position + BuildViewportCameraAxes(next).forward * next.focusDistance;
+    // Before a pane is observed, the camera uses the same unit aspect as state validation.
+    const auto size = views_[slot].lastValidCameraSize.value_or(ViewportSize{1, 1});
+    const float aspect = static_cast<float>(size.width) / static_cast<float>(size.height);
+    const float verticalFov = VerticalFovFromHorizontal(next.horizontalFovRadians, aspect);
+    const float heightPerDistance = 2.0F * math::Tan(verticalFov * 0.5F);
+    if (next.projection == ViewportProjection::Perspective) {
+        next.orthographicHeight = next.focusDistance * heightPerDistance;
+    } else if (projection == ViewportProjection::Perspective) {
+        next.focusDistance =
+            std::max(next.orthographicHeight / heightPerDistance, kMinimumViewportFocusDistance);
+    }
+    next.projection = projection;
+    next.position = focus - BuildViewportCameraAxes(next).forward * next.focusDistance;
+    auto valid = BuildSceneCameraView(next, size.width, size.height);
+    if (valid.IsErr())
+        return Result<void>::Err(std::move(valid).TakeError());
+    state_.cameras[slot] = next;
+    return Result<void>::Ok();
+}
+
 auto ViewportController::BuildScenePreviewCreateOptions() noexcept
     -> render_runtime::CreateOptions {
     render_runtime::CreateOptions options;
@@ -49,22 +144,34 @@ auto ViewportController::BuildPreviewClearColor() noexcept -> rhi::ClearColor {
     return rhi::ClearColor{0.045F, 0.048F, 0.052F, 1.0F};
 }
 
-auto ViewportController::Camera() noexcept -> ViewportCameraState& {
-    return camera_;
+auto ViewportController::ActiveCamera() noexcept -> ViewportCameraState& {
+    return state_.cameras[state_.activeSlot];
 }
 
-auto ViewportController::Camera() const noexcept -> const ViewportCameraState& {
-    return camera_;
+auto ViewportController::ActiveCamera() const noexcept -> const ViewportCameraState& {
+    return state_.cameras[state_.activeSlot];
 }
 
-auto ViewportController::LastValidCameraSize() const noexcept
-    -> const std::optional<ViewportSize>& {
-    return lastValidCameraSize_;
+auto ViewportController::Camera(std::size_t slot) noexcept -> ViewportCameraState& {
+    return state_.cameras[slot];
 }
 
-auto ViewportController::CurrentPane() const noexcept
+auto ViewportController::Camera(std::size_t slot) const noexcept -> const ViewportCameraState& {
+    return state_.cameras[slot];
+}
+
+auto ViewportController::ActiveCameraSize() const noexcept -> const std::optional<ViewportSize>& {
+    return views_[state_.activeSlot].lastValidCameraSize;
+}
+
+auto ViewportController::ActivePane() const noexcept
     -> const std::optional<ViewportPaneObservation>& {
-    return currentPane_;
+    return views_[state_.activeSlot].pane;
+}
+
+auto ViewportController::Pane(std::size_t slot) const noexcept
+    -> const std::optional<ViewportPaneObservation>& {
+    return views_[slot].pane;
 }
 
 auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight, float dpiScale)
@@ -83,37 +190,33 @@ auto ViewportController::MakeRenderSize(float logicalWidth, float logicalHeight,
     return Result<ViewportSize>::Ok(ViewportSize{.width = physicalWidth, .height = physicalHeight});
 }
 
-auto ViewportController::BuildCameraView(const ViewportSize& renderSize) const
+auto ViewportController::BuildCameraView(std::size_t slot, const ViewportSize& renderSize) const
     -> Result<scene::CameraView> {
-    return BuildSceneCameraView(camera_, renderSize.width, renderSize.height);
-}
-
-auto ViewportController::SubmitSceneCameraView() -> Result<scene::CameraView> {
-    if (!lastValidCameraSize_.has_value()) {
-        return Result<scene::CameraView>::Ok(scene::CameraView{});
-    }
-
-    return BuildCameraView(*lastValidCameraSize_);
+    return BuildSceneCameraView(Camera(slot), renderSize.width, renderSize.height);
 }
 
 void ViewportController::BeginViewportLayoutFrame() noexcept {
-    currentFrameRenderSize_.reset();
-    currentPane_.reset();
+    for (auto& view : views_) {
+        view.currentFrameRenderSize.reset();
+        view.pane.reset();
+    }
 }
 
 void ViewportController::ClearPaneHover() noexcept {
-    lastPaneHovered_ = false;
+    for (auto& view : views_)
+        view.hovered = false;
 }
 
-auto ViewportController::LastPaneHovered() const noexcept -> bool {
-    return lastPaneHovered_;
+auto ViewportController::ActivePaneHovered() const noexcept -> bool {
+    return views_[state_.activeSlot].hovered;
 }
 
-auto ViewportController::ObserveViewportPane(platform::WindowId window,
+auto ViewportController::ObserveViewportPane(std::size_t slot, platform::WindowId window,
                                              const scene_viewport::PaneGeometry& geometry)
     -> Result<void> {
-    if (!window.IsValid() || !geometry.visible || !dgui::IsFiniteNonEmptyRect(geometry.imageRect) ||
-        !std::isfinite(geometry.dpiScale) || geometry.dpiScale <= 0.0F) {
+    if (slot >= ViewCount() || !window.IsValid() || !geometry.visible ||
+        !dgui::IsFiniteNonEmptyRect(geometry.imageRect) || !std::isfinite(geometry.dpiScale) ||
+        geometry.dpiScale <= 0.0F) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
             "Editor viewport observation requires a window and visible image geometry",
@@ -122,23 +225,24 @@ auto ViewportController::ObserveViewportPane(platform::WindowId window,
     DUCT_TRY_ASSIGN(
         const auto renderSize,
         MakeRenderSize(geometry.imageRect.Width(), geometry.imageRect.Height(), geometry.dpiScale));
-    currentPane_ = ViewportPaneObservation{
+    auto& view = views_[slot];
+    view.pane = ViewportPaneObservation{
         .window = window,
         .geometry = geometry,
         .renderSize = renderSize,
     };
-    currentFrameRenderSize_ = renderSize;
-    lastValidCameraSize_ = renderSize;
-    lastPaneHovered_ = geometry.imageHovered || geometry.paneHovered;
+    view.currentFrameRenderSize = renderSize;
+    view.lastValidCameraSize = renderSize;
+    view.hovered = geometry.imageHovered || geometry.paneHovered;
     return Result<void>::Ok();
 }
 
-auto ViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
-                                                 std::uint32_t fallbackHeight)
-    -> Result<ViewportSize> {
+auto ViewportController::RenderSize(std::size_t slot, std::uint32_t fallbackWidth,
+                                    std::uint32_t fallbackHeight) -> Result<ViewportSize> {
+    auto& view = views_[slot];
     ViewportSize target{.width = fallbackWidth, .height = fallbackHeight};
-    if (currentFrameRenderSize_.has_value()) {
-        target = *currentFrameRenderSize_;
+    if (view.currentFrameRenderSize.has_value()) {
+        target = *view.currentFrameRenderSize;
     }
     if (target.width == 0 || target.height == 0) {
         return Result<ViewportSize>::Err(
@@ -147,22 +251,29 @@ auto ViewportController::ApplyViewportRenderSize(std::uint32_t fallbackWidth,
             duct::ErrorSubsystem::Editor);
     }
 
-    lastValidCameraSize_ = target;
+    view.lastValidCameraSize = target;
     return Result<ViewportSize>::Ok(target);
 }
 
-auto ViewportController::BuildCurrentCameraView() const -> Result<scene::CameraView> {
-    if (!lastValidCameraSize_.has_value()) {
+auto ViewportController::BuildActiveCameraView() const -> Result<scene::CameraView> {
+    if (!ActiveCameraSize().has_value()) {
         return Result<scene::CameraView>::Err(ErrorCode::InvalidData,
                                               "Editor viewport camera size is not available",
                                               duct::ErrorSubsystem::Editor);
     }
-    return BuildCameraView(*lastValidCameraSize_);
+    return BuildCameraView(state_.activeSlot, *ActiveCameraSize());
 }
 
-auto ViewportController::BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeStore& theme) const
+auto ViewportController::BuildAnalyticGridOverlayConfig(std::size_t slot,
+                                                        const ui_theme::RuntimeStore& theme) const
     -> Result<render_overlays::AnalyticGridConfig> {
-    auto config = gridConfig_;
+    auto config = views_[slot].gridConfig;
+    const auto projection = Camera(slot).projection;
+    const bool alongX =
+        projection == ViewportProjection::Left || projection == ViewportProjection::Right;
+    config.plane = projection == ViewportProjection::Front ? render_overlays::GridPlane::XY
+                   : alongX                                ? render_overlays::GridPlane::ZY
+                                                           : render_overlays::GridPlane::XZ;
     auto minor =
         ResolveThemeColor(theme, ui_theme::ColorRole::GridMinor, "Editor grid minor color");
     if (minor.IsErr()) {
@@ -173,24 +284,40 @@ auto ViewportController::BuildAnalyticGridOverlayConfig(const ui_theme::RuntimeS
     if (major.IsErr()) {
         return Result<render_overlays::AnalyticGridConfig>::Err(std::move(major).TakeError());
     }
-    auto axisX = ResolveThemeColor(theme, ui_theme::ColorRole::GizmoX, "Editor grid X axis color");
+    auto axisX =
+        ResolveThemeColor(theme, alongX ? ui_theme::ColorRole::GizmoZ : ui_theme::ColorRole::GizmoX,
+                          "Editor grid U axis color");
     if (axisX.IsErr()) {
         return Result<render_overlays::AnalyticGridConfig>::Err(std::move(axisX).TakeError());
     }
-    auto axisZ = ResolveThemeColor(theme, ui_theme::ColorRole::GizmoZ, "Editor grid Z axis color");
+    auto axisZ = ResolveThemeColor(theme,
+                                   projection == ViewportProjection::Front || alongX
+                                       ? ui_theme::ColorRole::GizmoY
+                                       : ui_theme::ColorRole::GizmoZ,
+                                   "Editor grid V axis color");
     if (axisZ.IsErr()) {
         return Result<render_overlays::AnalyticGridConfig>::Err(std::move(axisZ).TakeError());
     }
 
     config.minorColor = render_overlays::ToAnalyticGridColor(minor.Unwrap());
     config.majorColor = render_overlays::ToAnalyticGridColor(major.Unwrap());
-    config.axisXColor = render_overlays::ToAnalyticGridColor(axisX.Unwrap());
-    config.axisZColor = render_overlays::ToAnalyticGridColor(axisZ.Unwrap());
+    config.axisUColor = render_overlays::ToAnalyticGridColor(axisX.Unwrap());
+    config.axisVColor = render_overlays::ToAnalyticGridColor(axisZ.Unwrap());
     auto validation = render_overlays::ValidateAnalyticGridConfig(config);
     if (validation.IsErr()) {
         return Result<render_overlays::AnalyticGridConfig>::Err(std::move(validation).TakeError());
     }
     return Result<render_overlays::AnalyticGridConfig>::Ok(config);
+}
+
+auto ViewportController::ConstructionPlane(std::size_t slot) const noexcept -> math::Plane {
+    const auto projection = Camera(slot).projection;
+    const auto normal =
+        projection == ViewportProjection::Front ? math::float3{0, 0, 1}
+        : projection == ViewportProjection::Left || projection == ViewportProjection::Right
+            ? math::float3{1, 0, 0}
+            : math::float3{0, 1, 0};
+    return {.normal = normal, .distance = -views_[slot].gridConfig.planeOffset};
 }
 
 auto ViewportController::BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const

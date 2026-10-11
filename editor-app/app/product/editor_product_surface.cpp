@@ -127,7 +127,6 @@ struct ProductUiState {
     BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
-    SceneViewportUiState viewport{};
     std::optional<math::float3> viewportPastePosition{};
     HierarchyUiState hierarchy{};
     InspectorUiState inspector{};
@@ -933,18 +932,21 @@ struct ProductSurface::Impl {
         next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
         ReconcileHierarchyRename(state.hierarchy, *desc.engine->sceneWorld,
                                  next.sceneDocumentGeneration);
-        scene_viewport::TextureSlot texture;
-        if (desc.viewportTextureAvailable && desc.viewportTexture.IsValid()) {
-            texture.state = scene_viewport::TextureState::Valid;
-            texture.texture = desc.viewportTexture;
-        } else {
-            texture.state = scene_viewport::TextureState::Unavailable;
-            texture.unavailableReason = "Scene preview texture is not ready.";
+        std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
+        for (std::size_t slot = 0; slot < textures.size(); ++slot) {
+            textures[slot] =
+                desc.viewportTextures[slot].IsValid()
+                    ? scene_viewport::TextureSlot{.state = scene_viewport::TextureState::Valid,
+                                                  .texture = desc.viewportTextures[slot]}
+                    : scene_viewport::TextureSlot{
+                          .state = scene_viewport::TextureState::Unavailable,
+                          .unavailableReason = "Scene preview texture is not ready."};
         }
-        DUCT_TRY_ASSIGN(auto scene, SceneProjection::Project({.frame = desc.frame,
-                                                              .uiState = state.viewport,
-                                                              .capabilities = {},
-                                                              .texture = texture}));
+        DUCT_TRY_ASSIGN(auto scene,
+                        SceneProjection::Project({.frame = desc.frame,
+                                                  .uiState = desc.domain->Viewport().State(),
+                                                  .capabilities = {.layoutControl = true},
+                                                  .textures = textures}));
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(
             auto controls,
@@ -1721,7 +1723,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                                         : "Asset placed in Scene.";
             return true;
         });
-        DUCT_TRY(DispatchSceneViewportIntents(next.viewport, viewportIntents, {}));
+        DUCT_TRY(DispatchSceneViewportIntents(desc.domain->Viewport(), viewportIntents,
+                                              {.capabilities = {.layoutControl = true}}));
         if (!pending.paneIntents.hierarchy.empty()) {
             if (next.sceneVisualReview.has_value()) {
                 DUCT_TRY(next.sceneVisualReview->Apply(pending.paneIntents.hierarchy));

@@ -1,8 +1,10 @@
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -10,24 +12,6 @@
 namespace duct::editor {
 
 namespace {
-
-[[nodiscard]] auto ViewFromStableId(std::string_view stableId) -> Result<SceneViewportView> {
-    if (stableId == "perspective") {
-        return Result<SceneViewportView>::Ok(SceneViewportView::Perspective);
-    }
-    if (stableId == "top") {
-        return Result<SceneViewportView>::Ok(SceneViewportView::Top);
-    }
-    if (stableId == "front") {
-        return Result<SceneViewportView>::Ok(SceneViewportView::Front);
-    }
-    if (stableId == "side") {
-        return Result<SceneViewportView>::Ok(SceneViewportView::Side);
-    }
-    return Result<SceneViewportView>::Err(ErrorCode::InvalidData,
-                                          "Scene viewport intent references an unknown view",
-                                          ErrorSubsystem::Editor);
-}
 
 [[nodiscard]] auto PointerDesktopPosition(const platform::Event& event)
     -> const platform::DesktopLogicalPosition* {
@@ -49,10 +33,10 @@ namespace {
 
 } // namespace
 
-auto DispatchSceneViewportIntents(SceneViewportUiState& state,
+auto DispatchSceneViewportIntents(ViewportController& viewport,
                                   std::span<const scene_viewport::Intent> intents,
                                   const SceneViewportIntentDispatchDesc& desc) -> Result<void> {
-    auto next = state;
+    auto next = viewport.State();
     for (const auto& intent : intents) {
         if (const auto* layout = std::get_if<scene_viewport::SetLayoutIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
@@ -63,44 +47,54 @@ auto DispatchSceneViewportIntents(SceneViewportUiState& state,
                     ErrorSubsystem::Editor);
             }
             next.layoutMode = layout->mode;
-            if (layout->mode == scene_viewport::LayoutMode::Single) {
-                next.activeView = SceneViewportView::Perspective;
-            }
+            if (next.activeSlot >= scene_viewport::VisibleCellCount(layout->mode))
+                next.activeSlot = 0;
             continue;
         }
-        if (const auto* selected = std::get_if<scene_viewport::SelectCellIntent>(&intent)) {
+        if (const auto* projection = std::get_if<scene_viewport::SetProjectionIntent>(&intent)) {
             if (!desc.capabilities.layoutControl ||
-                next.layoutMode != scene_viewport::LayoutMode::Quad) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidState,
-                    "Scene viewport cell selection requires an enabled quad layout",
-                    ErrorSubsystem::Editor);
+                projection->slot >= scene_viewport::VisibleCellCount(next.layoutMode)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Scene viewport projection intent is invalid",
+                                         ErrorSubsystem::Editor);
             }
-            auto view = ViewFromStableId(selected->stableId);
-            if (view.IsErr()) {
-                return Result<void>::Err(std::move(view).TakeError());
+            auto& target = next.cameras[projection->slot].projection;
+            switch (projection->projection) {
+            case scene_viewport::Projection::Perspective:
+                target = ViewportProjection::Perspective;
+                break;
+            case scene_viewport::Projection::Top:
+                target = ViewportProjection::Top;
+                break;
+            case scene_viewport::Projection::Front:
+                target = ViewportProjection::Front;
+                break;
+            case scene_viewport::Projection::Left:
+                target = ViewportProjection::Left;
+                break;
+            case scene_viewport::Projection::Right:
+                target = ViewportProjection::Right;
+                break;
+            default:
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Scene viewport projection intent is invalid",
+                                         ErrorSubsystem::Editor);
             }
-            next.activeView = view.Unwrap();
             continue;
         }
         if (std::holds_alternative<scene_viewport::DropAssetIntoSceneIntent>(intent))
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Asset drop requires the Scene placement owner",
                                      ErrorSubsystem::Editor);
-        if (std::holds_alternative<scene_viewport::RequestTransportIntent>(intent)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidState,
-                desc.capabilities.transportControls
-                    ? "Scene transport has no product-domain owner"
-                    : "Scene transport is unavailable on the product render path",
-                ErrorSubsystem::Editor);
-        }
     }
-    auto valid = ValidateSceneViewportUiState(next);
+    auto valid = ValidateViewportWorkspaceState(next);
     if (valid.IsErr()) {
         return valid;
     }
-    state = next;
+    DUCT_TRY(viewport.SetLayout(next.layoutMode));
+    for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+        DUCT_TRY(viewport.SetProjection(slot, next.cameras[slot].projection));
+    }
     return Result<void>::Ok();
 }
 
@@ -125,6 +119,13 @@ auto ResolveSceneViewportEventTarget(const SceneViewportInputBinding& binding,
     case platform::EventType::MouseButtonUp:
     case platform::EventType::MouseWheel: {
         const auto* position = PointerDesktopPosition(event);
+        if (position != nullptr &&
+            std::any_of(geometry.chromeRects.begin(), geometry.chromeRects.end(),
+                        [&](const auto& rect) {
+                            return dgui::ContainsPoint(rect, {.x = position->x, .y = position->y});
+                        })) {
+            return Result<SceneViewportEventTarget>::Ok(SceneViewportEventTarget::None);
+        }
         const bool targeted =
             position != nullptr
                 ? dgui::ContainsPoint(geometry.imageRect, {.x = position->x, .y = position->y})

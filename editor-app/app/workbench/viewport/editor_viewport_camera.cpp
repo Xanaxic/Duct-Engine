@@ -3,7 +3,6 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/mat4.h"
-#include "engine/core/math/quat.h"
 
 #include <string>
 
@@ -15,9 +14,14 @@ namespace {
     if (!duct::math::IsFinite(camera.position) || !duct::math::IsFinite(camera.yawRadians) ||
         !duct::math::IsFinite(camera.pitchRadians) ||
         !duct::math::IsFinite(camera.horizontalFovRadians) ||
-        !duct::math::IsFinite(camera.nearPlane) || !duct::math::IsFinite(camera.farPlane)) {
+        !duct::math::IsFinite(camera.nearPlane) || !duct::math::IsFinite(camera.farPlane) ||
+        !IsValidViewportProjection(camera.projection) ||
+        !duct::math::IsFinite(camera.orthographicHeight) || camera.orthographicHeight <= 0.0F ||
+        !duct::math::IsFinite(camera.focusDistance) || camera.nearPlane <= 0.0F ||
+        camera.farPlane <= camera.nearPlane) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Editor viewport camera contains non-finite values",
+                                 "Editor viewport camera requires finite values and a valid "
+                                 "Perspective or orthographic projection",
                                  duct::ErrorSubsystem::Editor);
     }
     return Result<void>::Ok();
@@ -36,12 +40,10 @@ auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewp
         return Result<scene::CameraView>::Err(std::move(validate).TakeError());
     }
 
-    const auto rotation = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
-    const auto forward = rotation.RotateVector(duct::math::float3{0.0F, 0.0F, -1.0F});
-    const auto up = rotation.RotateVector(duct::math::float3{0.0F, 1.0F, 0.0F});
+    const auto axes = BuildViewportCameraAxes(camera);
 
     auto viewResult =
-        duct::math::float4x4::TryLookAt(camera.position, camera.position + forward, up);
+        duct::math::float4x4::TryLookAt(camera.position, camera.position + axes.forward, axes.up);
     if (viewResult.IsErr()) {
         return Result<scene::CameraView>::Err(std::move(viewResult).TakeError());
     }
@@ -50,8 +52,14 @@ auto BuildSceneCameraView(const ViewportCameraState& camera, std::uint32_t viewp
         static_cast<float>(viewportWidth) / static_cast<float>(viewportHeight);
     const float verticalFovRadians =
         VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
-    auto projectionResult = duct::math::float4x4::TryPerspective(verticalFovRadians, aspectRatio,
-                                                                 camera.nearPlane, camera.farPlane);
+    auto projectionResult =
+        camera.projection == ViewportProjection::Perspective
+            ? duct::math::float4x4::TryPerspective(verticalFovRadians, aspectRatio,
+                                                   camera.nearPlane, camera.farPlane)
+            : Result<math::float4x4>::Ok(math::float4x4::Ortho(
+                  -camera.orthographicHeight * aspectRatio * 0.5F,
+                  camera.orthographicHeight * aspectRatio * 0.5F, -camera.orthographicHeight * 0.5F,
+                  camera.orthographicHeight * 0.5F, -camera.farPlane, camera.farPlane));
     if (projectionResult.IsErr()) {
         return Result<scene::CameraView>::Err(std::move(projectionResult).TakeError());
     }

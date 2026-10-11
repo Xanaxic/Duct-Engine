@@ -166,13 +166,13 @@ TEST(EditorViewportController, ObservesProductViewportWindowAndGeometry) {
     };
 
     const duct::platform::WindowId window{.index = 7U, .generation = 1U};
-    auto observed = viewport.ObserveViewportPane(window, geometry);
+    auto observed = viewport.ObserveViewportPane(0, window, geometry);
 
     ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
-    ASSERT_TRUE(viewport.CurrentPane().has_value());
-    EXPECT_EQ(viewport.CurrentPane()->window, window);
-    EXPECT_EQ(viewport.CurrentPane()->renderSize.width, 980U);
-    EXPECT_EQ(viewport.CurrentPane()->renderSize.height, 700U);
+    ASSERT_TRUE(viewport.ActivePane().has_value());
+    EXPECT_EQ(viewport.ActivePane()->window, window);
+    EXPECT_EQ(viewport.ActivePane()->renderSize.width, 980U);
+    EXPECT_EQ(viewport.ActivePane()->renderSize.height, 700U);
 }
 
 } // namespace

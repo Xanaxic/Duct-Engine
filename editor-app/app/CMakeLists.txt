@@ -189,6 +189,7 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/document/editor_pending_close_surface.h
     workbench/document/editor_pending_close_surface.cpp
     workbench/viewport/editor_viewport_camera.h
+    workbench/viewport/editor_viewport_state.h
     workbench/viewport/editor_viewport_camera.cpp
     workbench/viewport/editor_viewport_controller.h
     workbench/viewport/editor_viewport_controller.cpp

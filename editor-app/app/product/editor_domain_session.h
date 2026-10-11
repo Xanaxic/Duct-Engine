@@ -129,7 +129,8 @@ class DomainSession final {
     [[nodiscard]] auto SceneWorld() const noexcept -> const scene::World*;
 
   private:
-    [[nodiscard]] auto ViewportConstructionPoint(const ViewportPickRequest& request)
+    [[nodiscard]] auto ViewportConstructionPoint(const ViewportPickRequest& request,
+                                                 std::size_t slot)
         -> Result<std::optional<math::float3>>;
     [[nodiscard]] auto BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
         -> Result<ViewportPickRequest>;

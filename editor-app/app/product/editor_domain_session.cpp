@@ -524,6 +524,8 @@ auto DomainSession::TickViewportNavigation(const platform::Input& input, float d
                                  ErrorSubsystem::Editor);
     }
     const auto [mouseDx, mouseDy] = input.GetMouseDelta();
+    const auto [wheelDx, wheelDy] = input.GetMouseWheelDelta();
+    const auto& pane = impl_->viewportController.ActivePane();
     impl_->navTool.Tick(
         editor_framework::ViewportNavFrameDesc{
             .ids = &impl_->navIds,
@@ -531,8 +533,11 @@ auto DomainSession::TickViewportNavigation(const platform::Input& input, float d
             .mouseDeltaX = mouseDx,
             .mouseDeltaY = mouseDy,
             .deltaTimeSeconds = deltaSeconds,
+            // Workbench supplies only events accepted by the viewport input router.
+            .wheelDelta = wheelDy,
+            .viewportHeight = pane ? pane->geometry.imageRect.Height() : 1.0F,
         },
-        impl_->viewportController.Camera(), impl_->cameraTuning);
+        impl_->viewportController.ActiveCamera(), impl_->cameraTuning);
     return Result<void>::Ok();
 }
 
@@ -550,12 +555,15 @@ auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Contex
     }
     DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(
                                          viewportRect.width, viewportRect.height, dpiScale));
-    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(
+                                   impl_->viewportController.State().activeSlot, renderSize));
     ToolFrameDesc desc{};
     desc.editContext = &impl_->editContext;
     desc.viewportRect = &viewportRect;
     desc.viewMatrix = &view.viewMatrix.m[0][0];
     desc.projMatrix = &view.projectionMatrix.m[0][0];
+    desc.orthographic =
+        impl_->viewportController.ActiveCamera().projection != ViewportProjection::Perspective;
     desc.canvas = &canvas;
     desc.dguiContext = &dguiContext;
     desc.deltaTimeSeconds = deltaSeconds;
@@ -610,7 +618,7 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
             return Result<void>::Err(ErrorCode::ResourceNotLoaded,
                                      "Editor Box resources are not ready", ErrorSubsystem::Editor);
         }
-        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
+        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest, request.slot));
         if (!position) {
             return Result<void>::Ok();
         }
@@ -635,11 +643,16 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
 
 auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
     -> Result<ViewportPickRequest> {
+    if (request.slot >= impl_->viewportController.ViewCount()) {
+        return Result<ViewportPickRequest>::Err(ErrorCode::InvalidData,
+                                                "Viewport picking requires a visible slot",
+                                                ErrorSubsystem::Editor);
+    }
     const float logicalWidth = request.imageRect.Width();
     const float logicalHeight = request.imageRect.Height();
     DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(logicalWidth, logicalHeight,
                                                                         request.dpiScale));
-    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(renderSize));
+    DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(request.slot, renderSize));
     auto inverseViewProjection = view.viewProjectionMatrix.TryInverse();
     if (inverseViewProjection.IsErr()) {
         return Result<ViewportPickRequest>::Err(
@@ -668,15 +681,15 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
     });
 }
 
-auto DomainSession::ViewportConstructionPoint(const ViewportPickRequest& request)
+auto DomainSession::ViewportConstructionPoint(const ViewportPickRequest& request, std::size_t slot)
     -> Result<std::optional<math::float3>> {
     DUCT_TRY_ASSIGN(
         auto ray, math::TryBuildPickingRay(request.pointerScreen.x, request.pointerScreen.y,
                                            request.inverseViewProjection, request.imageRect.Width(),
                                            request.imageRect.Height()));
-    constexpr math::Plane kConstructionPlane{.normal = {0, 1, 0}, .distance = 0};
+    const auto constructionPlane = impl_->viewportController.ConstructionPlane(slot);
     float distance = 0;
-    if (!math::IntersectRayPlane(ray, kConstructionPlane, distance) || !std::isfinite(distance)) {
+    if (!math::IntersectRayPlane(ray, constructionPlane, distance) || !std::isfinite(distance)) {
         return Result<std::optional<math::float3>>::Ok(std::nullopt);
     }
     const auto point = ray.origin + ray.direction * distance;
@@ -699,7 +712,7 @@ auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelection
         DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
     }
     if (!picked.hit) {
-        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest));
+        DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest, request.slot));
         return Result<std::optional<math::float3>>::Ok(position);
     }
     const auto selected = impl_->sceneWorld->FindBySceneId(picked.hit->entityId);
@@ -739,8 +752,9 @@ auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoScen
     DUCT_TRY_ASSIGN(auto request,
                     BuildViewportPickRequest({.imageRect = drop.imageRect,
                                               .dpiScale = drop.dpiScale,
-                                              .input = {.pointerPosition = drop.pointerPosition}}));
-    DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(request));
+                                              .input = {.pointerPosition = drop.pointerPosition},
+                                              .slot = drop.slot}));
+    DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(request, drop.slot));
     if (!position) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Asset drop ray does not intersect the construction plane",

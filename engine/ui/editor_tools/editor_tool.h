@@ -66,6 +66,7 @@ struct ToolFrameDesc {
     const float* viewMatrix = nullptr;
     /// Camera projection matrix (column-major float4x4 raw pointer — 16 floats).
     const float* projMatrix = nullptr;
+    bool orthographic = false;
     /// Borrowed Viewport pane canvas for gizmo drawing.
     dgui::Canvas* canvas = nullptr;
     /// Borrowed DGUI context for viewport gizmo drawing.

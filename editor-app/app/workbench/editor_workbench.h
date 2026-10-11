@@ -2,10 +2,12 @@
 
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_state.h"
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
@@ -79,8 +81,7 @@ struct WorkbenchFrameDesc {
 struct WorkbenchDrawContext {
     render_runtime::Instance* scenePreview = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
-    ui_runtime::UiTextureHandle viewportTexture{};
-    bool viewportTextureAvailable = false;
+    std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
 };
 
 struct InputCaptureState {
@@ -112,10 +113,10 @@ class Workbench {
     [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
         -> Result<void>;
 
-    [[nodiscard]] auto PrepareScenePreviewFrame(std::uint32_t fallbackViewportWidth,
+    [[nodiscard]] auto PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
                                                 std::uint32_t fallbackViewportHeight)
-        -> Result<ViewportSize>;
-    [[nodiscard]] auto SubmitScenePreviewCamera() -> Result<scene::CameraView>;
+        -> Result<std::vector<render_runtime::ViewRequest>>;
+    [[nodiscard]] auto ViewportViewCount() const noexcept -> std::size_t;
 
     [[nodiscard]] auto BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
         -> Result<void>;
@@ -159,8 +160,8 @@ class Workbench {
     /// Resolve the editor grid floor overlay config from current workbench state
     /// and theme roles. Returns Err if the theme roles are unavailable; the grid
     /// must not render with hardcoded fallback colours.
-    [[nodiscard]] auto BuildAnalyticGridOverlayConfig() const
-        -> Result<render_overlays::AnalyticGridConfig>;
+    [[nodiscard]] auto BuildAnalyticGridOverlayConfigs() const
+        -> Result<std::vector<render_overlays::AnalyticGridViewConfig>>;
     [[nodiscard]] auto BuildSelectionOutlineConfig() const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
     [[nodiscard]] auto SnapshotSelectedSceneEntities() const

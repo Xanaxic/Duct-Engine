@@ -13,6 +13,7 @@
 #include "engine/core/error/error.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/input.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
@@ -20,13 +21,22 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
 
+#include <SDL3/SDL.h>
 #include <gtest/gtest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 
+#include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -58,11 +68,16 @@ void VerifyEarlyAbortContract(duct::app::IFrameLifecyclePath& path,
 struct EditorRenderPathStartupFailureObservation final {
     bool factoryCalled = false;
     duct::rhi::ValidationDiagnosticsHandle validationDiagnostics;
+    duct::editor::EditorRenderPath* renderPath = nullptr;
+    duct::platform::WindowId windowId{};
+    duct::scene::World* sceneWorld = nullptr;
+    duct::ecs::World* world = nullptr;
 };
 
 struct EditorRenderPathStartupFailureScenario final {
     bool mountEngineResources = true;
     bool writeCorruptDefaultScene = false;
+    bool enableVsync = false;
 };
 
 [[nodiscard]] auto CreateEditorRenderPathFactory(
@@ -80,10 +95,14 @@ struct EditorRenderPathStartupFailureScenario final {
                 duct::ErrorSubsystem::Application);
         }
         observation.factoryCalled = true;
+        observation.windowId = context.engine.window->Id();
+        observation.sceneWorld = context.engine.sceneWorld;
+        observation.world = context.engine.world;
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
         validationDiagnostics.Arm(observation.validationDiagnostics, duct::rhi::Backend::Vulkan);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
-            .AndThen([&context](auto renderPath) {
+            .AndThen([&context, &observation](auto renderPath) {
+                observation.renderPath = renderPath.get();
                 VerifyEarlyAbortContract(*renderPath, context.engine);
                 return duct::app::RenderPathRuntimeContract::CreateManagedPhysicalized(
                     std::move(renderPath));
@@ -91,7 +110,7 @@ struct EditorRenderPathStartupFailureScenario final {
     };
 }
 
-[[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir)
+[[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir, bool enableVsync = false)
     -> duct::Result<std::filesystem::path> {
     const std::filesystem::path configPath = tempDir.Subpath("engine.toml");
     std::ofstream output(configPath, std::ios::binary | std::ios::trunc);
@@ -110,8 +129,8 @@ struct EditorRenderPathStartupFailureScenario final {
               "[rendering]\n"
               "backend = \"vulkan\"\n"
               "validation = \"required\"\n"
-              "vsync = \"off\"\n"
-              "mode = \"scene\"\n";
+              "vsync = \""
+           << (enableVsync ? "on" : "off") << "\"\nmode = \"scene\"\n";
     output.close();
     if (!output) {
         return duct::Result<std::filesystem::path>::Err(
@@ -132,7 +151,7 @@ struct EditorRenderPathStartupFailureScenario final {
         return duct::Result<duct::app::Application>::Err(std::move(tempDirResult).TakeError());
     }
     auto tempDir = std::move(tempDirResult).Unwrap();
-    auto configPathResult = WriteEngineConfig(tempDir);
+    auto configPathResult = WriteEngineConfig(tempDir, scenario.enableVsync);
     if (configPathResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(configPathResult).TakeError());
     }
@@ -295,6 +314,194 @@ TEST(EditorRenderPathStartupFailureGpu,
                                << "; a SceneWithUiComposite frame must not poison the next frame";
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()) ||
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
+}
+
+TEST(EditorRenderPathStartupFailureGpu,
+     VulkanLayoutSelectAndResizeRenderEveryPresetThroughProductDriver) {
+    auto temporary = duct::tests::TempDir::Create("editor_layout_gpu");
+    ASSERT_TRUE(temporary.IsOk());
+    auto testDirectory = std::move(temporary).Unwrap();
+    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
+    userConfig.Set(testDirectory.Path().string());
+    duct::editor::SettingsSession settings;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
+    auto created = CreateEditorRenderPathStartupFailureApplication(
+        settings, {.enableVsync = true}, observation, validationDiagnostics);
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    auto createdBox = observation.sceneWorld->CreateEntity();
+    ASSERT_TRUE(createdBox.IsOk());
+    ASSERT_TRUE(observation.sceneWorld->SetTransform(createdBox.Unwrap(), {}).IsOk());
+    auto boxMesh = observation.world->AddComponent<duct::scene::MeshRenderer>(createdBox.Unwrap());
+    ASSERT_TRUE(boxMesh.IsOk());
+    boxMesh.Unwrap().get().meshRef.assetId = duct::scene_renderer::kEditorBoxMeshAssetId;
+    boxMesh.Unwrap().get().materials.push_back(
+        {.assetId = duct::scene_renderer::kEditorBoxMaterialAssetId});
+    const auto render = [&](bool resizing = false) {
+        auto frame = duct::app::product_render_runtime::RenderOneFrame(app);
+        EXPECT_TRUE(frame.IsOk()) << duct::FormatError(frame.GetError());
+        if (frame.IsErr())
+            return false;
+        const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&frame.Unwrap());
+        const bool completed =
+            std::holds_alternative<duct::app::FramePresented>(frame.Unwrap()) ||
+            (resizing && skipped &&
+             skipped->reason ==
+                 duct::app::FrameNotPresentedReason::PresentationOutOfDateAfterSubmission);
+        EXPECT_TRUE(completed) << "non-presented reason="
+                               << (skipped ? static_cast<int>(skipped->reason) : -1);
+        return completed;
+    };
+    ASSERT_TRUE(render());
+    ASSERT_TRUE(render());
+    ASSERT_NE(ImGui::GetCurrentContext(), nullptr);
+
+    // Observe the real submitted image quads, excluding font and small icon geometry.
+    const auto images = [] {
+        std::vector<duct::dgui::Rect> result;
+        const auto* drawData = ImGui::GetDrawData();
+        if (drawData == nullptr)
+            return result;
+        const auto fontTexture = ImGui::GetIO().Fonts->TexRef.GetTexID();
+        for (const auto* list : drawData->CmdLists) {
+            for (const auto& command : list->CmdBuffer) {
+                if (command.GetTexID() == fontTexture)
+                    continue;
+                for (unsigned quad = 0; quad + 6 <= command.ElemCount; quad += 6) {
+                    duct::dgui::Rect rect{{FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX}};
+                    for (unsigned index = 0; index < 6; ++index) {
+                        const auto& point =
+                            list->VtxBuffer[command.VtxOffset +
+                                            list->IdxBuffer[command.IdxOffset + quad + index]]
+                                .pos;
+                        rect.min.x = std::min(rect.min.x, point.x);
+                        rect.min.y = std::min(rect.min.y, point.y);
+                        rect.max.x = std::max(rect.max.x, point.x);
+                        rect.max.y = std::max(rect.max.y, point.y);
+                    }
+                    if (rect.Width() > 100 && rect.Height() > 100)
+                        result.push_back(rect);
+                }
+            }
+        }
+        return result;
+    };
+    ASSERT_EQ(images().size(), 1U);
+    duct::app::EngineContext eventContext{
+        .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
+        .primaryWindowId = observation.windowId,
+        .sceneWorld = observation.sceneWorld,
+    };
+    const auto click = [&](duct::dgui::Vec2 point, ImGuiViewport* inputViewport) {
+        const auto* window = static_cast<duct::platform::Window*>(inputViewport->PlatformHandle);
+        EXPECT_NE(window, nullptr);
+        if (window == nullptr)
+            return false;
+        const auto position = inputViewport->Pos;
+        duct::platform::Event motion;
+        motion.windowId = window->Id();
+        motion.type = duct::platform::EventType::MouseMove;
+        motion.data.mouseMove.position = {.local = {point.x - position.x, point.y - position.y},
+                                          .desktop = {point.x, point.y},
+                                          .hasLocal = true,
+                                          .hasDesktop = true};
+        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, motion).IsOk());
+        if (!render())
+            return false;
+        duct::platform::Event event;
+        event.windowId = window->Id();
+        event.data.mouseButton.button =
+            static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+        event.data.mouseButton.position = {.local = {point.x - position.x, point.y - position.y},
+                                           .desktop = {point.x, point.y},
+                                           .hasLocal = true,
+                                           .hasDesktop = true};
+        event.type = duct::platform::EventType::MouseButtonDown;
+        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, event).IsOk());
+        if (!render())
+            return false;
+        event.type = duct::platform::EventType::MouseButtonUp;
+        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, event).IsOk());
+        return render();
+    };
+    const std::array modes{duct::editor::scene_viewport::LayoutMode::Single,
+                           duct::editor::scene_viewport::LayoutMode::TwoColumns,
+                           duct::editor::scene_viewport::LayoutMode::TwoRows,
+                           duct::editor::scene_viewport::LayoutMode::Three,
+                           duct::editor::scene_viewport::LayoutMode::Four};
+    // Increase, change orientation, then shrink through the real Select/commit path.
+    for (const std::size_t option : {1U, 2U, 3U, 4U, 0U}) {
+        SCOPED_TRACE(option);
+        const auto drawn = images();
+        ASSERT_FALSE(drawn.empty());
+        auto viewport = drawn.front();
+        for (const auto& image : drawn) {
+            viewport.min.x = std::min(viewport.min.x, image.min.x);
+            viewport.min.y = std::min(viewport.min.y, image.min.y);
+            viewport.max.x = std::max(viewport.max.x, image.max.x);
+            viewport.max.y = std::max(viewport.max.y, image.max.y);
+        }
+        // Catalog geometry: the 40 px trigger sits 40 px from the viewport's right edge.
+        ASSERT_TRUE(
+            click({viewport.max.x - 30.0F, viewport.min.y + 17.0F}, ImGui::GetMainViewport()));
+        const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        ASSERT_FALSE(popups.empty());
+        const auto* popup = popups.back().Window;
+        ASSERT_NE(popup, nullptr);
+        // Select's approved five-row popup: use its observed height and row center.
+        const float rowHeight = (popup->Size.y - 8.0F) / static_cast<float>(modes.size());
+        ASSERT_TRUE(click({popup->Pos.x + popup->Size.x * 0.5F,
+                           popup->Pos.y + 4.0F + (static_cast<float>(option) + 0.5F) * rowHeight},
+                          popup->Viewport));
+        // Intents commit after Draw: create new outputs, then display their registered textures.
+        ASSERT_TRUE(render());
+        ASSERT_TRUE(render());
+        ASSERT_EQ(images().size(), duct::editor::scene_viewport::VisibleCellCount(modes[option]));
+        if (option == 4) {
+            auto fourImages = images();
+            std::sort(fourImages.begin(), fourImages.end(),
+                      [](const auto& first, const auto& second) {
+                          return first.min.y == second.min.y ? first.min.x < second.min.x
+                                                             : first.min.y < second.min.y;
+                      });
+            EXPECT_FLOAT_EQ(fourImages[0].min.y, fourImages[1].min.y);
+            for (const unsigned projection : {0U, 1U, 2U, 3U, 4U, 0U, 1U, 0U}) {
+                SCOPED_TRACE(projection);
+                // Click inside the text trigger using the catalog's 8 px top/left inset.
+                ASSERT_TRUE(click({fourImages[1].min.x + 18.0F, fourImages[1].min.y + 17.0F},
+                                  ImGui::GetMainViewport()));
+                ASSERT_FALSE(ImGui::GetCurrentContext()->OpenPopupStack.empty());
+                const auto* projectionPopup =
+                    ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+                ASSERT_NE(projectionPopup, nullptr);
+                const float projectionRowHeight = (projectionPopup->Size.y - 8.0F) / 5.0F;
+                ASSERT_TRUE(
+                    click({projectionPopup->Pos.x + projectionPopup->Size.x * 0.5F,
+                           projectionPopup->Pos.y + 4.0F +
+                               (static_cast<float>(projection) + 0.5F) * projectionRowHeight},
+                          projectionPopup->Viewport));
+                ASSERT_TRUE(render());
+                ASSERT_TRUE(render());
+                ASSERT_EQ(images().size(), 4U);
+            }
+        }
+        if (option == 1) {
+            const auto originalImage = images().front();
+            ASSERT_TRUE(eventContext.window->ToggleMaximize().IsOk());
+            SDL_PumpEvents();
+            ASSERT_TRUE(render(true));
+            ASSERT_TRUE(render());
+            ASSERT_EQ(images().size(), 2U);
+            EXPECT_GT(images().front().Height(), originalImage.Height());
+            ASSERT_TRUE(eventContext.window->ToggleMaximize().IsOk());
+            SDL_PumpEvents();
+            ASSERT_TRUE(render(true));
+            ASSERT_TRUE(render());
+            ASSERT_EQ(images().size(), 2U);
+            EXPECT_FLOAT_EQ(images().front().Height(), originalImage.Height());
+        }
+    }
 }
 
 [[nodiscard]] auto CreateSceneProductRenderPathFactory() -> duct::app::RenderPathFactory {

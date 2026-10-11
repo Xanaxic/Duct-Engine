@@ -188,8 +188,8 @@ auto CaptureProductFrameSnapshot(const DomainSession& domain) -> Result<ProductF
         .selectedEntities = selected,
         .primarySelection = primary,
         .activeToolName = domain.Tools().ActiveToolName(),
-        .viewportCamera = viewport.Camera(),
-        .viewportSize = viewport.LastValidCameraSize(),
+        .viewportCamera = viewport.ActiveCamera(),
+        .viewportSize = viewport.ActiveCameraSize(),
         .viewportDiagnostic = diagnostic.state,
         .viewportDiagnosticMessage = diagnostic.message,
     });

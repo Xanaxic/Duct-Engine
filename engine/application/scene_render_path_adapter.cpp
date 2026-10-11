@@ -487,11 +487,7 @@ auto SceneRenderPathAdapter::PrepareFrameSubmission() -> Result<void> {
 }
 
 auto SceneRenderPathAdapter::ConfirmFrameGpuSubmission() -> Result<void> {
-    auto confirm = impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
-    if (confirm.IsErr()) {
-        return confirm;
-    }
-    return impl_->renderRuntime->EndFrame(impl_->activeSerial, true);
+    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
 }
 
 auto SceneRenderPathAdapter::PresentFrame() -> Result<void> {
@@ -506,15 +502,30 @@ auto SceneRenderPathAdapter::RetireFrame() -> Result<void> {
             duct::ErrorSubsystem::Application);
     }
     const auto frameResource = *impl_->activeFrameResource;
+    // Submission tracking has delivered the GPU token before EndFrame retires view resources.
+    auto pipelineEnd = impl_->renderRuntime->EndFrame(impl_->activeSerial, true);
     auto retireResult = impl_->lifecycle->RetireFrame(impl_->activeSerial);
     impl_->activeToken.reset();
     impl_->activeSnapshot.reset();
     impl_->activeFrameResource.reset();
-    if (retireResult.IsErr()) {
-        return retireResult;
-    }
     auto trackResult =
         impl_->retirementWaiter.TrackSubmittedFrame(impl_->activeSerial, frameResource);
+    if (pipelineEnd.IsErr()) {
+        auto error = std::move(pipelineEnd).TakeError();
+        if (retireResult.IsErr())
+            error = std::move(error).WithRelated(std::move(retireResult).TakeError());
+        if (trackResult.IsErr())
+            error = std::move(error).WithRelated(std::move(trackResult).TakeError());
+        return Result<void>::Err(std::move(error));
+    }
+    if (retireResult.IsErr()) {
+        if (trackResult.IsErr()) {
+            return Result<void>::Err(std::move(retireResult)
+                                         .TakeError()
+                                         .WithRelated(std::move(trackResult).TakeError()));
+        }
+        return retireResult;
+    }
     return trackResult;
 }
 

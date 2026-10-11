@@ -315,19 +315,19 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
 
 [[nodiscard]] auto ValidateTransparencyCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
-    const auto* sceneColor = FindPass(plan, "scene_color");
+    const auto* sceneColor = FindPass(plan, "scene_color/forward_transparency.viewport");
     if (sceneColor == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Forward transparency plan missing scene_color pass",
                                        duct::ErrorSubsystem::Rendering);
     }
-    const auto* transparent = FindPass(plan, "scene_transparent");
+    const auto* transparent = FindPass(plan, "scene_transparent/forward_transparency.viewport");
     if (transparent == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Forward transparency plan missing scene_transparent pass",
                                        duct::ErrorSubsystem::Rendering);
     }
-    const auto* tonemap = FindPass(plan, "tonemap");
+    const auto* tonemap = FindPass(plan, "tonemap/forward_transparency.viewport");
     if (tonemap == nullptr) {
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Forward transparency plan missing tonemap pass",
@@ -921,16 +921,16 @@ void RunForwardDepthCapture(bool composition) {
     ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
 
     std::shared_ptr<duct::render_overlays::AnalyticGridPass> configuredGrid;
-    duct::render_overlays::AnalyticGridConfig gridConfig{.minorSpacing = 0.1F, .planeY = -0.4F};
+    duct::render_overlays::AnalyticGridConfig gridConfig{.minorSpacing = 0.1F,
+                                                         .planeOffset = -0.4F};
     if (composition) {
         auto grid = duct::render_overlays::AnalyticGridPass::Create(
             {.device = &device, .shaderLibrary = &testScene.shaderLibrary.value()});
         ASSERT_TRUE(grid.IsOk()) << grid.GetError().Message();
         configuredGrid = grid.Unwrap();
-        ASSERT_TRUE(
-            configuredGrid
-                ->SetConfig(duct::render::OutputId{"forward_transparency.viewport"}, gridConfig)
-                .IsOk());
+        const std::array configs{duct::render_overlays::AnalyticGridViewConfig{
+            {"forward_transparency.viewport"}, gridConfig}};
+        ASSERT_TRUE(configuredGrid->SetConfigs(configs).IsOk());
         auto outline = duct::render_overlays::EditorSelectionOutlinePass::Create(
             {.device = &device, .shaderLibrary = &testScene.shaderLibrary.value()});
         ASSERT_TRUE(outline.IsOk()) << outline.GetError().Message();
@@ -1046,10 +1046,9 @@ void RunForwardDepthCapture(bool composition) {
         EXPECT_GT(occludedEdges, 10U);
         auto hiddenGrid = gridConfig;
         hiddenGrid.visible = false;
-        ASSERT_TRUE(
-            configuredGrid
-                ->SetConfig(duct::render::OutputId{"forward_transparency.viewport"}, hiddenGrid)
-                .IsOk());
+        const std::array hiddenConfigs{duct::render_overlays::AnalyticGridViewConfig{
+            {"forward_transparency.viewport"}, hiddenGrid}};
+        ASSERT_TRUE(configuredGrid->SetConfigs(hiddenConfigs).IsOk());
         auto noGrid = RenderAndReadViewport(
             platform, device, setup.context.primaryPresentationTarget, *testScene.runtime,
             *testScene.lifecycle, cameraView.Unwrap(), selection);

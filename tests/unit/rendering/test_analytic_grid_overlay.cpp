@@ -9,7 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -144,7 +146,7 @@ TEST(AnalyticGridOverlay, RejectsInvalidConfig) {
     EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
     config.fadeStart = 350.0F;
 
-    config.axisXColor.x = 1.5F;
+    config.axisUColor.x = 1.5F;
     EXPECT_TRUE(duct::render_overlays::ValidateAnalyticGridConfig(config).IsErr());
 }
 
@@ -180,8 +182,9 @@ TEST(AnalyticGridOverlay, DeclaresSceneColorAndDepthReadAttachments) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    ASSERT_TRUE(
-        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+    const std::array configs{duct::render_overlays::AnalyticGridViewConfig{
+        TestOverlayIdentity().outputId, AnalyticGridConfig{}}};
+    ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
 
     Graph graph;
     auto& builder = graph.GetBuilder();
@@ -248,8 +251,9 @@ TEST(AnalyticGridOverlay, RejectsDisplayColorBoundAsSceneColor) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    ASSERT_TRUE(
-        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+    const std::array configs{duct::render_overlays::AnalyticGridViewConfig{
+        TestOverlayIdentity().outputId, AnalyticGridConfig{}}};
+    ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
 
     Graph graph;
     auto& builder = graph.GetBuilder();
@@ -286,8 +290,9 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
     });
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
 
-    ASSERT_TRUE(
-        pass.Unwrap()->SetConfig(TestOverlayIdentity().outputId, AnalyticGridConfig{}).IsOk());
+    const std::array configs{duct::render_overlays::AnalyticGridViewConfig{
+        TestOverlayIdentity().outputId, AnalyticGridConfig{}}};
+    ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
 
     Graph graph;
     auto& builder = graph.GetBuilder();
@@ -316,7 +321,7 @@ TEST(AnalyticGridOverlay, RequiresMatchingFrameGraphResourceFormats) {
 
 } // namespace
 
-TEST(AnalyticGridOverlay, SharedPipelineCapturesDifferentPlaneHeightsForTwoViews) {
+TEST(AnalyticGridOverlay, SharedPipelineCapturesIndependentAxisPlanesForTwoViews) {
     duct::tests::rendering::MockCommandList commands;
     MockDevice device;
     auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
@@ -328,11 +333,15 @@ TEST(AnalyticGridOverlay, SharedPipelineCapturesDifferentPlaneHeightsForTwoViews
     Graph graph;
     auto& builder = graph.GetBuilder();
     AnalyticGridConfig frontConfig;
-    frontConfig.planeY = 2.0F;
+    frontConfig.plane = duct::render_overlays::GridPlane::XY;
+    frontConfig.planeOffset = 2.0F;
     AnalyticGridConfig backConfig;
-    backConfig.planeY = -3.0F;
-    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.front"}, frontConfig).IsOk());
-    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.back"}, backConfig).IsOk());
+    backConfig.plane = duct::render_overlays::GridPlane::ZY;
+    backConfig.planeOffset = -3.0F;
+    const std::array configs{
+        duct::render_overlays::AnalyticGridViewConfig{{"grid.front"}, frontConfig},
+        duct::render_overlays::AnalyticGridViewConfig{{"grid.back"}, backConfig}};
+    ASSERT_TRUE(pass->SetConfigs(configs).IsOk());
     for (const std::string id : {"grid.front", "grid.back"}) {
         const auto color = builder.CreateTexture(MakeSceneColorDesc()).Unwrap();
         const auto depth = builder.CreateTexture(MakeSceneDepthDesc()).Unwrap();
@@ -387,6 +396,19 @@ TEST(AnalyticGridOverlay, SharedPipelineCapturesDifferentPlaneHeightsForTwoViews
     ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
     ASSERT_EQ(commands.recordedPushConstants.size(), 2U);
     EXPECT_NE(commands.recordedPushConstants[0], commands.recordedPushConstants[1]);
+    // The shader ABI is mat4, originExtent, spacingFadeLine, packedColors, cameraPosition.
+    std::array<float, 32> frontConstants{};
+    std::array<float, 32> backConstants{};
+    ASSERT_EQ(commands.recordedPushConstants[0].size(), sizeof(frontConstants));
+    ASSERT_EQ(commands.recordedPushConstants[1].size(), sizeof(backConstants));
+    std::memcpy(frontConstants.data(), commands.recordedPushConstants[0].data(),
+                sizeof(frontConstants));
+    std::memcpy(backConstants.data(), commands.recordedPushConstants[1].data(),
+                sizeof(backConstants));
+    EXPECT_FLOAT_EQ(frontConstants[18], 2.0F); // XY normal is Z.
+    EXPECT_FLOAT_EQ(backConstants[16], -3.0F); // ZY normal is X.
+    EXPECT_FLOAT_EQ(frontConstants[31], 1.0F); // Shader selects XY.
+    EXPECT_FLOAT_EQ(backConstants[31], 2.0F);  // Shader selects ZY.
     graph.Reset();
     for (const auto& [resource, texture] : physical.textureHandles) {
         device.DestroyTexture(texture);
@@ -394,7 +416,7 @@ TEST(AnalyticGridOverlay, SharedPipelineCapturesDifferentPlaneHeightsForTwoViews
     pass->Shutdown();
 }
 
-TEST(AnalyticGridOverlay, RejectsViewWithoutItsOwnConfig) {
+TEST(AnalyticGridOverlay, ReplacingTableRemovesDisappearedViewAndRequiresItsOwnConfig) {
     MockDevice device;
     auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
     ASSERT_TRUE(library.IsOk());
@@ -404,7 +426,9 @@ TEST(AnalyticGridOverlay, RejectsViewWithoutItsOwnConfig) {
     auto pass = std::move(created).Unwrap();
     AnalyticGridConfig config;
     config.visible = false;
-    ASSERT_TRUE(pass->SetConfig(duct::render::OutputId{"grid.configured"}, config).IsOk());
+    const std::array configs{
+        duct::render_overlays::AnalyticGridViewConfig{{"grid.configured"}, config}};
+    ASSERT_TRUE(pass->SetConfigs(configs).IsOk());
     Graph graph;
     duct::render::OverlayFrameContext context{
         .frameGraph = graph,
@@ -416,5 +440,11 @@ TEST(AnalyticGridOverlay, RejectsViewWithoutItsOwnConfig) {
     ASSERT_TRUE(built.IsErr());
     EXPECT_EQ(built.GetError().Code(), duct::ErrorCode::InvalidState);
     EXPECT_NE(std::string(built.GetError().Message()).find("editor.viewport"), std::string::npos);
+    context.expectedIdentity.outputId = {"grid.configured"};
+    ASSERT_TRUE(pass->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap).IsOk());
+    ASSERT_TRUE(pass->SetConfigs({}).IsOk());
+    auto removed = pass->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap);
+    ASSERT_TRUE(removed.IsErr());
+    EXPECT_EQ(removed.GetError().Code(), duct::ErrorCode::InvalidState);
     pass->Shutdown();
 }

@@ -54,6 +54,8 @@ struct ViewportNavFrameDesc {
     float mouseDeltaY = 0.0F;
     /// Delta time in seconds for movement integration.
     float deltaTimeSeconds = 0.0F;
+    float wheelDelta = 0.0F;
+    float viewportHeight = 1.0F;
 };
 
 /// Editor fly-camera navigation tool.

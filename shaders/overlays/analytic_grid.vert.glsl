@@ -2,7 +2,7 @@
 
 // Packt 3D Graphics Rendering Cookbook 2nd Ed. Grid.vert
 // + HardPixel godot-infinite-grid camera-following 6-vertex plane.
-// XZ ground, Y-up. Draw(6), no vertex buffer.
+// Axis-aligned plane. Draw(6), no vertex buffer.
 
 layout(push_constant) uniform AnalyticGridPushConstants {
     mat4 viewProjection;
@@ -14,7 +14,7 @@ layout(push_constant) uniform AnalyticGridPushConstants {
 
 layout(location = 0) out vec3 vWorldPos;
 layout(location = 1) out vec2 vGridUV;
-layout(location = 2) out vec2 vLocalXZ;
+layout(location = 2) out vec2 vLocalPlane;
 
 const vec2 kVertices[6] = vec2[](
     vec2(-1.0, -1.0),
@@ -28,13 +28,16 @@ const vec2 kVertices[6] = vec2[](
 void main() {
     vec2 corner = kVertices[gl_VertexIndex];
     float halfGridSize = pc.originExtent.w;
-    vec3 worldPos = vec3(
-        pc.originExtent.x + corner.x * halfGridSize,
-        pc.originExtent.y,
-        pc.originExtent.z + corner.y * halfGridSize);
+    int plane = int(pc.cameraPosition.w);
+    vec2 offset = corner * halfGridSize;
+    vec3 worldPos = pc.originExtent.xyz + (plane == 0 ? vec3(offset.x, 0.0, offset.y) :
+        plane == 1 ? vec3(offset.x, offset.y, 0.0) : vec3(0.0, offset.y, offset.x));
+    vec2 gridUV = plane == 0 ? worldPos.xz : plane == 1 ? worldPos.xy : worldPos.zy;
+    vec2 cameraUV = plane == 0 ? pc.cameraPosition.xz :
+        plane == 1 ? pc.cameraPosition.xy : pc.cameraPosition.zy;
 
     vWorldPos = worldPos;
-    vGridUV = worldPos.xz;
-    vLocalXZ = worldPos.xz - pc.cameraPosition.xz;
+    vGridUV = gridUV;
+    vLocalPlane = gridUV - cameraUV;
     gl_Position = pc.viewProjection * vec4(worldPos, 1.0);
 }

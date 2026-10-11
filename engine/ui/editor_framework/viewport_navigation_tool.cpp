@@ -3,7 +3,6 @@
 #include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/math_utils.h"
-#include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/editor_framework/editor_input_system.h"
 
@@ -81,6 +80,24 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
         navigating_ = false;
     }
 
+    if (camera.projection != duct::editor::ViewportProjection::Perspective) {
+        if (duct::math::IsFinite(desc.wheelDelta) && desc.wheelDelta != 0.0F) {
+            camera.orthographicHeight *=
+                duct::math::Pow(tuning.speedAdjustFactor, -desc.wheelDelta);
+            camera.orthographicHeight =
+                duct::math::Clamp(camera.orthographicHeight, 0.001F, camera.farPlane * 2.0F);
+        }
+        if (navigating_ && desc.viewportHeight > 0.0F && duct::math::IsFinite(desc.mouseDeltaX) &&
+            duct::math::IsFinite(desc.mouseDeltaY)) {
+            const auto axes = duct::editor::BuildViewportCameraAxes(camera);
+            const float unitsPerPixel = camera.orthographicHeight / desc.viewportHeight;
+            camera.position +=
+                (axes.up * desc.mouseDeltaY - axes.right * desc.mouseDeltaX) * unitsPerPixel;
+        }
+        duct::editor::ClampCameraState(camera);
+        return;
+    }
+
     if (!navigating_) {
         return;
     }
@@ -101,21 +118,19 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
     const float dt = (desc.deltaTimeSeconds > 0.0F) ? desc.deltaTimeSeconds : 0.0F;
     const float speed = tuning.moveSpeed * boost * dt;
 
-    const auto rot = duct::math::Quat::FromEuler(camera.pitchRadians, camera.yawRadians, 0.0F);
-    const auto forward = rot.RotateVector(duct::math::float3{0.0F, 0.0F, -1.0F});
-    const auto right = rot.RotateVector(duct::math::float3{1.0F, 0.0F, 0.0F});
+    const auto axes = duct::editor::BuildViewportCameraAxes(camera);
 
     if (IsHeld(states, ids.moveForward)) {
-        camera.position += forward * speed;
+        camera.position += axes.forward * speed;
     }
     if (IsHeld(states, ids.moveBackward)) {
-        camera.position -= forward * speed;
+        camera.position -= axes.forward * speed;
     }
     if (IsHeld(states, ids.moveRight)) {
-        camera.position += right * speed;
+        camera.position += axes.right * speed;
     }
     if (IsHeld(states, ids.moveLeft)) {
-        camera.position -= right * speed;
+        camera.position -= axes.right * speed;
     }
     if (IsHeld(states, ids.moveUp)) {
         camera.position += duct::math::float3{0.0F, 1.0F, 0.0F} * speed;

@@ -25,6 +25,7 @@ struct GizmoDesc {
     math::float4x4 view{};
     math::float4x4 projection{};
     math::float4x4 objectMatrix{};
+    bool orthographic = false;
     GizmoOperation operation = GizmoOperation::Translate;
     GizmoMode mode = GizmoMode::World;
     Rect viewportRect{};

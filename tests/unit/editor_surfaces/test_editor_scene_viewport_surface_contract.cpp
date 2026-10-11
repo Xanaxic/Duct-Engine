@@ -1,5 +1,7 @@
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
+#include "tests/shared/ui_draw_test_support.h"
 #include "tests/support/ui_layout_scale_test_support.h"
+#include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
 
@@ -13,7 +15,7 @@ constexpr std::array kCells{
     ::duct::editor::scene_viewport::CellModel{"perspective", "Perspective"},
     ::duct::editor::scene_viewport::CellModel{"top", "Top"},
     ::duct::editor::scene_viewport::CellModel{"front", "Front"},
-    ::duct::editor::scene_viewport::CellModel{"side", "Side"},
+    ::duct::editor::scene_viewport::CellModel{"right", "Right"},
 };
 constexpr std::array<std::string_view, 3> kStats{"144 FPS", "2.84 M tris", "1,126 draws"};
 
@@ -47,7 +49,7 @@ TEST(EditorSceneViewportContract, RequiresStableCellsAndCompleteHudText) {
         ::duct::editor::scene_viewport::CellModel{"perspective", "Perspective"},
         ::duct::editor::scene_viewport::CellModel{"perspective", "Top"},
         ::duct::editor::scene_viewport::CellModel{"front", "Front"},
-        ::duct::editor::scene_viewport::CellModel{"side", "Side"},
+        ::duct::editor::scene_viewport::CellModel{"right", "Right"},
     };
     auto duplicate = ValidModel();
     duplicate.cells = duplicateCells;
@@ -56,10 +58,6 @@ TEST(EditorSceneViewportContract, RequiresStableCellsAndCompleteHudText) {
     auto invalidMode = ValidModel();
     invalidMode.layoutMode = static_cast<::duct::editor::scene_viewport::LayoutMode>(255);
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(invalidMode).IsErr());
-
-    auto invalidTransport = ValidModel();
-    invalidTransport.transport = static_cast<::duct::editor::scene_viewport::TransportState>(255);
-    EXPECT_TRUE(::duct::editor::scene_viewport::ValidateModel(invalidTransport).IsErr());
 }
 
 TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
@@ -78,43 +76,121 @@ TEST(EditorSceneViewportContract, RequiresFourContainedNonOverlappingCells) {
     EXPECT_TRUE(::duct::editor::scene_viewport::ValidateLayout(invalidOcclusion).IsErr());
 }
 
-TEST(EditorSceneViewportContract, LayoutAndTransportChromeOccupyPointer) {
+TEST(EditorSceneViewportContract, LayoutChromeOccupiesPointerAndCanvasCenterDoesNot) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};
     const auto layout = ValidLayout();
     auto model = ValidModel();
     model.layoutControlEnabled = false;
-    model.transportControlsEnabled = false;
     const auto scale = duct::test::MakeLayoutScale();
+    const auto built =
+        scene_viewport::BuildChromeRects(layout, model, {.body = {{1, 1}, 11.0F}}, scale);
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    const auto& chrome = built.Unwrap();
 
     EXPECT_TRUE(::duct::editor::scene_viewport::ChromeContainsPointer(
-        layout, model, scale,
-        {.x = layout.viewport.max.x - 70.0F, .y = layout.viewport.min.y + 10.0F}));
-    EXPECT_TRUE(::duct::editor::scene_viewport::ChromeContainsPointer(
-        layout, model, scale,
-        {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
-         .y = layout.viewport.min.y + 10.0F}));
+        chrome, {.x = layout.viewport.max.x - 30.0F, .y = layout.viewport.min.y + 10.0F}));
     EXPECT_FALSE(::duct::editor::scene_viewport::ChromeContainsPointer(
-        layout, model, scale,
-        {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
-         .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
+        chrome, {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
+                 .y = layout.viewport.min.y + 10.0F}));
+    EXPECT_FALSE(::duct::editor::scene_viewport::ChromeContainsPointer(
+        chrome, {.x = layout.viewport.min.x + layout.viewport.Width() * 0.5F,
+                 .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
 }
 
-TEST(EditorSceneViewportContract, QuadCellChromeFollowsLayoutControl) {
+TEST(EditorSceneViewportContract, CellImageDoesNotClaimChrome) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};
     const auto layout = ValidLayout();
     auto model = ValidModel();
-    model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Quad;
+    model.layoutMode = ::duct::editor::scene_viewport::LayoutMode::Four;
     model.layoutControlEnabled = false;
     const auto scale = duct::test::MakeLayoutScale();
+    const auto built =
+        scene_viewport::BuildChromeRects(layout, model, {.body = {{1, 1}, 11.0F}}, scale);
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    const auto& chrome = built.Unwrap();
     const duct::dgui::Vec2 cellCenter{
         .x = (layout.cells[0].min.x + layout.cells[0].max.x) * 0.5F,
         .y = (layout.cells[0].min.y + layout.cells[0].max.y) * 0.5F,
     };
 
-    EXPECT_FALSE(
-        ::duct::editor::scene_viewport::ChromeContainsPointer(layout, model, scale, cellCenter));
+    EXPECT_FALSE(::duct::editor::scene_viewport::ChromeContainsPointer(chrome, cellCenter));
 
     model.layoutControlEnabled = true;
-    EXPECT_TRUE(
-        ::duct::editor::scene_viewport::ChromeContainsPointer(layout, model, scale, cellCenter));
+    EXPECT_FALSE(::duct::editor::scene_viewport::ChromeContainsPointer(chrome, cellCenter));
+    EXPECT_TRUE(::duct::editor::scene_viewport::ChromeContainsPointer(
+        chrome, {.x = layout.cells[1].min.x + 12.0F, .y = layout.cells[1].min.y + 12.0F}));
+}
+
+TEST(EditorSceneViewportContract, ProjectionRowsAndLayoutSelectShareTheTopBaseline) {
+    const auto layout = ValidLayout();
+    auto model = ValidModel();
+    model.layoutMode = scene_viewport::LayoutMode::Four;
+    for (const auto userScale :
+         {duct::ui_runtime::UserScale::Percent100, duct::ui_runtime::UserScale::Percent150}) {
+        const auto scale = duct::test::MakeLayoutScale(userScale);
+        duct::dgui::test::ImGuiContextGuard native{1200, 800};
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture
+                        .Initialize({.themeUserScale = scale.Value(),
+                                     .drawScale = {.userScale = scale.Value(),
+                                                   .fontRasterScale = scale.Value()}})
+                        .IsOk());
+        duct::dgui::Runtime runtime;
+        duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};
+        auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+        ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
+        auto frame = std::move(frameResult).Unwrap();
+        const auto font = frame.Context().ResolveFont(duct::ui_theme::FontRole::Body);
+        ASSERT_TRUE(font.IsOk());
+        auto canvasResult = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(canvasResult.IsOk());
+        auto canvas = std::move(canvasResult).Unwrap();
+        for (const auto& active : kCells) {
+            model.activeCellId = active.stableId;
+            const auto built =
+                scene_viewport::BuildChromeRects(layout, model, {.body = font.Unwrap()}, scale);
+            ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+            const auto& chrome = built.Unwrap();
+            EXPECT_FLOAT_EQ(layout.viewport.max.x - chrome[0].max.x, 10.0F * scale.Value());
+            EXPECT_FLOAT_EQ(chrome[0].Width(), 40.0F * scale.Value());
+            EXPECT_FLOAT_EQ(chrome[1].min.y, chrome[0].min.y);
+            EXPECT_FLOAT_EQ(chrome[2].min.y, chrome[0].min.y);
+            EXPECT_FLOAT_EQ(chrome[3].min.y - layout.cells[2].min.y,
+                            chrome[0].min.y - layout.viewport.min.y);
+            EXPECT_FLOAT_EQ(chrome[4].min.y - layout.cells[3].min.y,
+                            chrome[0].min.y - layout.viewport.min.y);
+            EXPECT_FLOAT_EQ(chrome[0].Height(), 18.0F * scale.Value());
+            const auto top = canvas.MeasureText(font.Unwrap(), "Top");
+            const auto lit = canvas.MeasureText(font.Unwrap(), "Lit");
+            ASSERT_TRUE(top.IsOk());
+            ASSERT_TRUE(lit.IsOk());
+            if (active.stableId != "top") {
+                EXPECT_NEAR(chrome[2].Width(),
+                            top.Unwrap().x + lit.Unwrap().x +
+                                (19.0F + 4.0F + 24.0F) * scale.Value(),
+                            0.001F);
+                EXPECT_FALSE(scene_viewport::ChromeContainsPointer(
+                    chrome, {chrome[2].max.x + 2.0F, chrome[2].min.y + 9.0F * scale.Value()}));
+            }
+            EXPECT_FALSE(scene_viewport::ChromeContainsPointer(chrome, {.x = 600, .y = 110}));
+            const auto drawn = scene_viewport::Draw(canvas, {.layout = layout,
+                                                             .model = model,
+                                                             .fonts = {.body = font.Unwrap()},
+                                                             .uiScale = scale,
+                                                             .context = &frame.Context()});
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            const auto records =
+                duct::dgui::test::RecordWindowLabelDrawCommands("Top", font.Unwrap().sizePx);
+            ASSERT_FALSE(records.empty());
+            EXPECT_NEAR(records.back().clipRect[0], layout.cells[1].min.x + 8.0F * scale.Value(),
+                        1.0F);
+            EXPECT_NEAR(records.back().clipRect[2] - records.back().clipRect[0],
+                        top.Unwrap().x + 4.0F * scale.Value(), 1.0F);
+        }
+        ASSERT_TRUE(frame.End().IsOk());
+    }
 }
 
 } // namespace

@@ -30,6 +30,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
@@ -363,16 +364,11 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto ConfirmForwardGoldenRuntimeFrame(duct::render_runtime::Instance& runtime,
-                                                    ForwardGoldenRuntimeFrame& frame)
+[[nodiscard]] auto ConfirmForwardGoldenRuntimeFrame(ForwardGoldenRuntimeFrame& frame)
     -> duct::Result<void> {
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
         return duct::Result<void>::Err(std::move(confirm).TakeError());
-    }
-    auto runtimeEnd = runtime.EndFrame(frame.serial, true);
-    if (runtimeEnd.IsErr()) {
-        return duct::Result<void>::Err(std::move(runtimeEnd).TakeError());
     }
     return duct::Result<void>::Ok();
 }
@@ -477,44 +473,46 @@ AppendForwardGoldenPresentationPass(duct::frame_graph::Graph& graph,
 
 [[nodiscard]] auto ValidateForwardGoldenCompilePlan(const duct::frame_graph::CompilePlan& plan)
     -> duct::Result<void> {
-    const auto* sceneColor = FindForwardPass(plan, "scene_color");
-    if (sceneColor == nullptr) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "forward golden compile plan missing scene_color pass",
-                                       duct::ErrorSubsystem::Rendering);
-    }
-    const auto* tonemap = FindForwardPass(plan, "tonemap");
-    if (tonemap == nullptr) {
-        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                       "forward golden compile plan missing tonemap pass",
-                                       duct::ErrorSubsystem::Rendering);
-    }
-    if (FindForwardPass(plan, "forward_golden.presentation") == nullptr) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "forward golden compile plan missing primary-target presentation pass",
-            duct::ErrorSubsystem::Rendering);
-    }
-    const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
-    const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
-    if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "forward golden scene_color pass must declare color and depth attachments",
-            duct::ErrorSubsystem::Rendering);
-    }
-    const auto sceneColorResource = sceneColorAttachments[0].resource;
-    bool tonemapReadsSceneColor = false;
-    for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
-        tonemapReadsSceneColor =
-            tonemapReadsSceneColor || (read.resource == sceneColorResource &&
-                                       read.state == duct::rhi::ResourceState::ShaderRead);
-    }
-    if (!tonemapReadsSceneColor) {
-        return duct::Result<void>::Err(
-            duct::ErrorCode::InvalidData,
-            "forward golden tonemap pass must read SceneColor as ShaderRead",
-            duct::ErrorSubsystem::Rendering);
+    for (const std::string_view outputId : {"forward_golden.viewport", "forward_golden.side"}) {
+        const auto* sceneColor = FindForwardPass(plan, "scene_color/" + std::string(outputId));
+        if (sceneColor == nullptr) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "forward golden compile plan missing scene_color pass",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        const auto* tonemap = FindForwardPass(plan, "tonemap/" + std::string(outputId));
+        if (tonemap == nullptr) {
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                           "forward golden compile plan missing tonemap pass",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        if (FindForwardPass(plan, "forward_golden.presentation") == nullptr) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "forward golden compile plan missing primary-target presentation pass",
+                duct::ErrorSubsystem::Rendering);
+        }
+        const auto sceneColorAttachments = duct::frame_graph::GetColorAttachments(*sceneColor);
+        const auto sceneDepthAttachments = duct::frame_graph::GetDepthAttachments(*sceneColor);
+        if (sceneColorAttachments.empty() || sceneDepthAttachments.empty()) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "forward golden scene_color pass must declare color and depth attachments",
+                duct::ErrorSubsystem::Rendering);
+        }
+        const auto sceneColorResource = sceneColorAttachments[0].resource;
+        bool tonemapReadsSceneColor = false;
+        for (const auto& read : duct::frame_graph::GetReads(*tonemap)) {
+            tonemapReadsSceneColor =
+                tonemapReadsSceneColor || (read.resource == sceneColorResource &&
+                                           read.state == duct::rhi::ResourceState::ShaderRead);
+        }
+        if (!tonemapReadsSceneColor) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "forward golden tonemap pass must read SceneColor as ShaderRead",
+                duct::ErrorSubsystem::Rendering);
+        }
     }
     return duct::Result<void>::Ok();
 }
@@ -2215,7 +2213,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::resource::Registry& registry, duct::ecs::World& world,
     duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
-    RealModelCaptureImage& capturedImage) -> duct::Result<void> {
+    float focusDistance, RealModelCaptureImage& capturedImage) -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
     duct::jobs::JobSystem jobSystem;
@@ -2240,7 +2238,18 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     };
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
-    options.cameraSource = duct::render_runtime::CameraSource::EcsWorldCamera;
+    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
+    options.preserveSceneDepth = true;
+
+    world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{
+        static_cast<float>(kRealModelCaptureWidth) / static_cast<float>(kRealModelCaptureHeight)});
+    cameraSystem.OnUpdate();
+    auto cameraSnapshot = world.GetSingleton<duct::scene::CameraView>();
+    if (cameraSnapshot.IsErr()) {
+        (void)jobSystem.Shutdown();
+        return duct::Result<void>::Err(std::move(cameraSnapshot).TakeError());
+    }
+    const auto fixedView = cameraSnapshot.Unwrap().get();
 
     auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
@@ -2274,6 +2283,21 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                     "Forward golden RenderRuntimeInstance::Create failed");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
+    auto gridResult = duct::render_overlays::AnalyticGridPass::Create(
+        {.device = &device, .shaderLibrary = &shaderService});
+    if (gridResult.IsErr()) {
+        runtime->Shutdown();
+        (void)jobSystem.Shutdown();
+        return duct::Result<void>::Err(std::move(gridResult).TakeError());
+    }
+    auto grid = std::move(gridResult).Unwrap();
+    auto overlays =
+        runtime->ConfigureOverlayPasses({.passes = {{.id = "analytic_grid", .pass = grid}}});
+    if (overlays.IsErr()) {
+        runtime->Shutdown();
+        (void)jobSystem.Shutdown();
+        return overlays;
+    }
     auto lifecycleResult = duct::render::FrameLifecycle::Create(duct::render::FrameLifecycleDesc{
         .framesInFlight =
             duct::render::FramesInFlightConfig{.maxFramesInFlight = 2, .cpuSubmitLead = 1},
@@ -2300,7 +2324,11 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
 
     std::vector<ForwardGoldenRuntimeFrame> submittedFrames;
     submittedFrames.reserve(2);
-    for (int frame = 0; frame < 2; ++frame) {
+    RealModelCaptureImage fixedViewBaseline;
+    RealModelCaptureImage perspectiveBaseline;
+    RealModelCaptureImage gridVisibleCapture;
+    // Perspective -> each axial view (grid on/off) -> Perspective, while the first view stays put.
+    for (int frame = 0; frame < 8; ++frame) {
         (void)platform.PollEvents();
         if (!submittedFrames.empty()) {
             device.WaitIdle();
@@ -2348,12 +2376,67 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
         runtimeFrameBegun = true;
 
+        const bool perspective = frame == 0 || frame == 7;
+        const int axis = perspective ? 0 : (frame - 1) / 2;
+        const bool gridVisible = perspective || frame % 2 != 0;
+        const std::array planes{duct::render_overlays::GridPlane::XZ,
+                                duct::render_overlays::GridPlane::XY,
+                                duct::render_overlays::GridPlane::ZY};
+        const std::array gridConfigs{
+            duct::render_overlays::AnalyticGridViewConfig{{"forward_golden.viewport"},
+                                                          {.visible = false}},
+            duct::render_overlays::AnalyticGridViewConfig{
+                {"forward_golden.side"}, {.visible = gridVisible, .plane = planes[axis]}}};
+        auto configured = grid->SetConfigs(gridConfigs);
+        if (configured.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            (void)jobSystem.Shutdown();
+            return configured;
+        }
+        const std::array positions{duct::math::float3{0, focusDistance, 0},
+                                   duct::math::float3{0, 0, focusDistance},
+                                   duct::math::float3{focusDistance, 0, 0}};
+        const auto position = perspective ? positions[1] : positions[axis];
+        const auto up =
+            !perspective && axis == 0 ? duct::math::float3{0, 0, -1} : duct::math::float3{0, 1, 0};
+        auto viewMatrix = duct::math::float4x4::TryLookAt(position, {}, up);
+        if (viewMatrix.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            (void)jobSystem.Shutdown();
+            return duct::Result<void>::Err(std::move(viewMatrix).TakeError());
+        }
+        const float aspect = static_cast<float>(kRealModelCaptureWidth / 2) /
+                             static_cast<float>(kRealModelCaptureHeight);
+        const float verticalFov =
+            2.0F * duct::math::Atan(1.0F / std::abs(fixedView.projectionMatrix.m[1][1]));
+        const float halfHeight = focusDistance * duct::math::Tan(verticalFov * 0.5F);
+        auto projection =
+            perspective ? duct::math::float4x4::TryPerspective(verticalFov, aspect, 0.1F, 100.0F)
+                        : duct::Result<duct::math::float4x4>::Ok(duct::math::float4x4::Ortho(
+                              -halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight,
+                              -100.0F, 100.0F));
+        if (projection.IsErr()) {
+            abortRuntimeFrame();
+            runtime->Shutdown();
+            (void)jobSystem.Shutdown();
+            return duct::Result<void>::Err(std::move(projection).TakeError());
+        }
+        const duct::scene::CameraView switchingView{
+            .hasActiveCamera = true,
+            .viewMatrix = viewMatrix.Unwrap(),
+            .projectionMatrix = projection.Unwrap(),
+            .viewProjectionMatrix = projection.Unwrap() * viewMatrix.Unwrap(),
+            .cameraPosition = position,
+        };
+
         auto extract = runtime->Extract(
             runtimeFrame.snapshot, runtimeFrame.frameContext,
             {duct::render_runtime::ViewRequest{
                  .outputId = duct::render::OutputId{"forward_golden.viewport"},
                  .frameKind = duct::render::FrameKind::Scene,
-                 .camera = duct::render_runtime::ViewEcsCamera{},
+                 .camera = duct::render_runtime::ViewExternalCamera{fixedView},
                  .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
                                                   .height = kRealModelCaptureHeight},
                  .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
@@ -2363,7 +2446,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
              duct::render_runtime::ViewRequest{
                  .outputId = {"forward_golden.side"},
                  .frameKind = duct::render::FrameKind::Scene,
-                 .camera = duct::render_runtime::ViewEcsCamera{},
+                 .camera = duct::render_runtime::ViewExternalCamera{switchingView},
                  .extent = {kRealModelCaptureWidth / 2, kRealModelCaptureHeight},
                  .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
              }});
@@ -2577,7 +2660,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
         auto submitOutcome = std::move(submitRhi).Unwrap();
 
-        auto confirmLifecycle = ConfirmForwardGoldenRuntimeFrame(*runtime, runtimeFrame);
+        auto confirmLifecycle = ConfirmForwardGoldenRuntimeFrame(runtimeFrame);
         if (confirmLifecycle.IsErr()) {
             (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                 "Forward golden lifecycle confirmation failed after GPU submission");
@@ -2618,6 +2701,13 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 return duct::Result<void>::Err(std::move(error));
             }
             physicalization.reset();
+        }
+        auto runtimeEnd = runtime->EndFrame(runtimeFrame.serial, true);
+        if (runtimeEnd.IsErr()) {
+            (void)runtimeFrame.lifecycle->NotifyDeviceLost("Forward scene frame closure failed");
+            runtime->Shutdown();
+            (void)jobSystem.Shutdown();
+            return runtimeEnd;
         }
         auto targetOutcomes = std::move(submitted).TakeTargetOutcomes();
         if (targetOutcomes.size() != 1U || std::visit([](const auto& fact) { return fact.target; },
@@ -2661,6 +2751,38 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             return duct::Result<void>::Err(std::move(error));
         }
         submittedFrames.push_back(std::move(runtimeFrame));
+        device.WaitIdle();
+        auto fixedCapture =
+            ReadForwardViewportCapture(device, *runtime, {"forward_golden.viewport"},
+                                       {kRealModelCaptureWidth, kRealModelCaptureHeight});
+        auto switchingCapture =
+            ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
+                                       {kRealModelCaptureWidth / 2, kRealModelCaptureHeight});
+        if (fixedCapture.IsErr() || switchingCapture.IsErr()) {
+            auto error = fixedCapture.IsErr() ? std::move(fixedCapture).TakeError()
+                                              : std::move(switchingCapture).TakeError();
+            runtime->Shutdown();
+            (void)jobSystem.Shutdown();
+            return duct::Result<void>::Err(std::move(error));
+        }
+        SCOPED_TRACE(frame);
+        if (frame == 0) {
+            fixedViewBaseline = std::move(fixedCapture).Unwrap();
+            perspectiveBaseline = std::move(switchingCapture).Unwrap();
+        } else {
+            EXPECT_TRUE(fixedCapture.Unwrap().pixels == fixedViewBaseline.pixels)
+                << "Switching another view must not change the fixed view's shading or pixels";
+            if (frame == 7) {
+                EXPECT_TRUE(switchingCapture.Unwrap().pixels == perspectiveBaseline.pixels)
+                    << "Returning to Perspective must reproduce its pixels";
+            } else if (gridVisible) {
+                gridVisibleCapture = std::move(switchingCapture).Unwrap();
+                EXPECT_FALSE(gridVisibleCapture.pixels == perspectiveBaseline.pixels);
+            } else {
+                EXPECT_FALSE(switchingCapture.Unwrap().pixels == gridVisibleCapture.pixels)
+                    << "Each axial grid must contribute visible pixels";
+            }
+        }
     }
 
     device.WaitIdle();
@@ -3060,7 +3182,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     RealModelCaptureImage forwardCapture;
     auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
         platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry, world,
-        cwt, camSys, 1, forwardCapture);
+        cwt, camSys, 1, cameraDistance, forwardCapture);
     ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
     PrintUploadSubmissionDiagnostics(gpuRuntime);
     const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();

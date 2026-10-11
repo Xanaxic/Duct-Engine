@@ -66,10 +66,7 @@ namespace {
             .textMuted = palette.textMuted,
             .accent = palette.accent,
             .accentHigh = palette.accentHigh,
-            .shadow = palette.shadow,
-            .success = palette.success,
-            .warning = palette.warning,
-            .error = palette.error};
+            .shadow = palette.shadow};
 }
 
 [[nodiscard]] auto BuildHierarchyStyle(const ProductPalette& palette) noexcept -> hierarchy::Style {
@@ -180,6 +177,17 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
               const scene_viewport::OverlayFrame& frame)
         -> Result<scene_viewport::OverlayResult> override {
+        auto& viewport = domain_->Viewport();
+        DUCT_TRY_ASSIGN(const bool pointerOwned, dgui::QueryPointerHover(context, frame.imageRect));
+        const bool activationAllowed = frame.activationAllowed && pointerOwned;
+        if (frame.slot != viewport.State().activeSlot) {
+            if (activationAllowed && frame.input.primaryPointerPressed &&
+                !domain_->SceneEdit().HasActiveInteraction()) {
+                DUCT_TRY(viewport.Activate(frame.slot));
+            } else {
+                return Result<scene_viewport::OverlayResult>::Ok({});
+            }
+        }
         const editor_widgets::ViewportRect viewportRect{
             .x = frame.imageRect.min.x,
             .y = frame.imageRect.min.y,
@@ -189,7 +197,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         DUCT_TRY(domain_->DrawViewportOverlay(
             viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
             GizmoOwnerFacts{.imageFocused = frame.imageFocused,
-                            .activationAllowed = frame.activationAllowed}));
+                            .activationAllowed = activationAllowed}));
         const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
@@ -259,16 +267,18 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     }
 
     const auto scene = desc.scene->View();
+    std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
+    std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());
     SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
     DUCT_TRY_ASSIGN(
         auto viewport,
         scene_viewport::DrawPane(canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
                                           .mode = scene_viewport::PaneMode::Product,
-                                          .metrics = {.quadCellGap = 2.0F},
+                                          .metrics = {.cellGap = 2.0F},
                                           .model = scene.viewport,
                                           .fonts = {.body = desc.typography->body},
                                           .style = desc.style.viewport,
-                                          .texture = scene.texture,
+                                          .textures = textures,
                                           .uiScale = desc.uiScale,
                                           .input = desc.input,
                                           .interactionEnabled = desc.interactionEnabled,
@@ -276,35 +286,46 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
                                           .context = &desc.frame->Context(),
                                           .overlay = &overlay}));
     result.viewportIntents = std::move(viewport.intents);
+    for (const auto& intent : result.viewportIntents) {
+        if (const auto* drop = std::get_if<scene_viewport::DropAssetIntoSceneIntent>(&intent)) {
+            DUCT_TRY(desc.domain->Viewport().Activate(drop->slot));
+        }
+    }
     if (viewport.geometry.visible && viewport.geometry.imageRect.Width() > 0.0F &&
         viewport.geometry.imageRect.Height() > 0.0F) {
         DUCT_TRY(
             dgui::ObserveInputScope(desc.frame->Context(), {.id = {"editor.viewport"},
                                                             .rect = viewport.geometry.imageRect,
                                                             .enabled = desc.interactionEnabled}));
-        DUCT_TRY_ASSIGN(
-            const auto pointerOwned,
-            dgui::QueryPointerHover(desc.frame->Context(), viewport.geometry.imageRect));
-        DUCT_TRY(desc.domain->Viewport().ObserveViewportPane(desc.engine->window->Id(),
-                                                             viewport.geometry));
-        DUCT_TRY(desc.domain->ApplyViewportPointerSelection(
-            {.imageRect = viewport.geometry.imageRect,
-             .dpiScale = viewport.geometry.dpiScale,
-             .input = desc.input,
-             .interactionEnabled = desc.interactionEnabled,
-             .pointerOwned = pointerOwned,
-             .chromeClaimed = viewport.chromePointerClaimed,
-             .scenePreviewAvailable = viewport.scenePreviewAvailable,
-             .gizmoClaim = viewport.overlayClaim}));
-        if (desc.viewportContextMenuAt) {
-            auto contextInput = desc.input;
-            contextInput.pointerPosition = *desc.viewportContextMenuAt;
-            DUCT_TRY_ASSIGN(result.viewportPastePosition,
-                            desc.domain->ApplyViewportContextSelection(
-                                {.imageRect = viewport.geometry.imageRect,
-                                 .dpiScale = viewport.geometry.dpiScale,
-                                 .input = contextInput}));
-            result.viewportContextMenuAt = desc.viewportContextMenuAt;
+        for (std::size_t slot = 0; slot < viewport.viewCount; ++slot) {
+            const auto& cell = viewport.cells[slot];
+            DUCT_TRY_ASSIGN(const auto pointerOwned,
+                            dgui::QueryPointerHover(desc.frame->Context(), cell.imageRect));
+            DUCT_TRY(
+                desc.domain->Viewport().ObserveViewportPane(slot, desc.engine->window->Id(), cell));
+            DUCT_TRY(desc.domain->ApplyViewportPointerSelection(
+                {.imageRect = cell.imageRect,
+                 .dpiScale = cell.dpiScale,
+                 .input = desc.input,
+                 .interactionEnabled = desc.interactionEnabled,
+                 .pointerOwned = pointerOwned,
+                 .chromeClaimed = viewport.chromePointerClaimed,
+                 .scenePreviewAvailable =
+                     textures[slot].state == scene_viewport::TextureState::Valid,
+                 .gizmoClaim = viewport.overlayClaims[slot],
+                 .slot = slot}));
+            if (desc.viewportContextMenuAt &&
+                dgui::ContainsPoint(cell.imageRect, *desc.viewportContextMenuAt)) {
+                auto contextInput = desc.input;
+                contextInput.pointerPosition = *desc.viewportContextMenuAt;
+                DUCT_TRY_ASSIGN(
+                    result.viewportPastePosition,
+                    desc.domain->ApplyViewportContextSelection({.imageRect = cell.imageRect,
+                                                                .dpiScale = cell.dpiScale,
+                                                                .input = contextInput,
+                                                                .slot = slot}));
+                result.viewportContextMenuAt = desc.viewportContextMenuAt;
+            }
         }
     }
     return Result<SceneProductUnitsResult>::Ok(std::move(result));

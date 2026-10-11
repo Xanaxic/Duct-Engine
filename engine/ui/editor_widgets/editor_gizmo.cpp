@@ -26,6 +26,7 @@ auto Gizmo::Draw(const GizmoDrawDesc& desc) -> Result<GizmoResult> {
             .view = desc.view,
             .projection = desc.projection,
             .objectMatrix = desc.objectMatrix,
+            .orthographic = desc.orthographic,
             .operation = static_cast<dgui::GizmoOperation>(desc.operation),
             .mode = static_cast<dgui::GizmoMode>(desc.mode),
             .viewportRect =
