@@ -3,18 +3,24 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/editor_document.h"
 #include "engine/ui/editor_framework/editor_transaction.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <utility>
 
 namespace duct::editor {
 
 namespace {
+
+// Matches the native gizmo's positive scale floor, applied to the resulting scale.
+constexpr float kMinimumGizmoScale = 0.001F;
 
 class TransformPreviewMutation final : public editor_framework::IPreviewMutation {
   public:
@@ -146,7 +152,8 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
                                          scene::Transform before,
                                          editor_framework::IDocument& document, scene::World& world,
                                          std::span<const core::SceneEntityId> selected,
-                                         PivotPoint pivotPoint) -> Result<void> {
+                                         PivotPoint pivotPoint, CoordinateSpace space)
+    -> Result<void> {
     if (HasActiveGesture()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "SceneInteractionSession already has an active interaction",
@@ -172,6 +179,7 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
     state.identity = identity;
     state.operation = operation;
     state.pivotPoint = pivotPoint;
+    state.space = space;
     DUCT_TRY_ASSIGN(state.targets, editor_documents::CaptureTransformTargets(world, selected));
     if (state.targets.empty()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -180,6 +188,26 @@ auto SceneInteractionSession::BeginGizmo(InteractionIdentity identity,
     }
     state.before = before;
     state.preview = before;
+    if (operation == editor_widgets::GizmoOperation::Scale) {
+        const auto primary = world.FindBySceneId(identity.entityId);
+        const auto* transform = primary.has_value()
+                                    ? world.GetWorld().TryGetComponent<scene::Transform>(*primary)
+                                    : nullptr;
+        if (transform == nullptr) {
+            return Result<void>::Err(ErrorCode::ComponentTypeNotFound,
+                                     "Scale gizmo requires the primary Transform",
+                                     ErrorSubsystem::Editor);
+        }
+        state.initialScale = {std::abs(transform->scale.x), std::abs(transform->scale.y),
+                              std::abs(transform->scale.z)};
+        if (!math::IsFinite(state.initialScale) || state.initialScale.x <= 0.0F ||
+            state.initialScale.y <= 0.0F || state.initialScale.z <= 0.0F) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scale gizmo requires finite non-zero axes; use Reset Scale "
+                                     "to restore an exactly zero scale",
+                                     ErrorSubsystem::Editor);
+        }
+    }
     auto begun = state.transaction.Begin(document, {.label = "Transform Entity"});
     if (begun.IsErr()) {
         return begun;
@@ -199,11 +227,59 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
     DUCT_TRY_ASSIGN(
         auto inverse,
         math::float4x4::TRS(before.position, before.rotation, before.scale).TryInverse());
+    auto applied = candidate;
+    math::float3 requestedScale{};
+    if (gizmo_->operation == editor_widgets::GizmoOperation::Scale) {
+        const auto increment = candidate.scale - before.scale;
+        const auto initial = gizmo_->initialScale;
+        const auto scaleAxis = [](float initial, float increment) {
+            return increment == 0.0F ? initial : std::max(initial + increment, kMinimumGizmoScale);
+        };
+        requestedScale = {scaleAxis(initial.x, increment.x), scaleAxis(initial.y, increment.y),
+                          scaleAxis(initial.z, increment.z)};
+        applied.scale = {before.scale.x * requestedScale.x / initial.x,
+                         before.scale.y * requestedScale.y / initial.y,
+                         before.scale.z * requestedScale.z / initial.z};
+        if (!math::IsFinite(applied.scale)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Scale gizmo increment exceeds the finite scale range",
+                                     ErrorSubsystem::Editor);
+        }
+    }
     const auto delta =
-        math::float4x4::TRS(candidate.position, candidate.rotation, candidate.scale) * inverse;
-    DUCT_TRY_ASSIGN(auto changes, editor_documents::TransformChangesFromWorldDelta(
-                                      gizmo_->targets, delta, before.position,
-                                      gizmo_->pivotPoint == PivotPoint::Individual));
+        math::float4x4::TRS(applied.position, applied.rotation, applied.scale) * inverse;
+    std::vector<editor_documents::TransformChange> changes;
+    for (const auto& target : gizmo_->targets) {
+        if (gizmo_->operation == editor_widgets::GizmoOperation::Scale &&
+            gizmo_->space == CoordinateSpace::Local && target.id == gizmo_->identity.entityId) {
+            // Authored Local scale must not round-trip through a huge world-space multiplier.
+            auto after = target.beforeLocal;
+            after.scale = {std::copysign(requestedScale.x, after.scale.x),
+                           std::copysign(requestedScale.y, after.scale.y),
+                           std::copysign(requestedScale.z, after.scale.z)};
+            const auto origin = target.beforeWorld.GetTranslation();
+            if (gizmo_->pivotPoint != PivotPoint::Individual && origin != before.position) {
+                const auto offset =
+                    before.rotation.Inverse().RotateVector(origin - before.position);
+                const auto worldPosition =
+                    before.position +
+                    before.rotation.RotateVector({offset.x * applied.scale.x / before.scale.x,
+                                                  offset.y * applied.scale.y / before.scale.y,
+                                                  offset.z * applied.scale.z / before.scale.z});
+                DUCT_TRY_ASSIGN(auto parentInverse, target.parentWorld.TryInverse());
+                const auto localPosition =
+                    parentInverse *
+                    math::float4{worldPosition.x, worldPosition.y, worldPosition.z, 1.0F};
+                after.position = {localPosition.x, localPosition.y, localPosition.z};
+            }
+            changes.push_back({target.id, target.beforeLocal, after});
+        } else {
+            DUCT_TRY_ASSIGN(auto transformed, editor_documents::TransformChangesFromWorldDelta(
+                                                  std::span{&target, 1}, delta, before.position,
+                                                  gizmo_->pivotPoint == PivotPoint::Individual));
+            changes.push_back(transformed.front());
+        }
+    }
     DUCT_TRY_ASSIGN(auto command, editor_documents::CreateSetTransformsCommand(changes));
     auto previewed = gizmo_->transaction.Preview(
         std::make_unique<TransformPreviewMutation>(world, std::move(command)));

@@ -70,6 +70,8 @@ struct GizmoInteractionState {
     editor_widgets::GizmoOperation operation = editor_widgets::GizmoOperation::Translate;
     scene::Transform before{};
     scene::Transform preview{};
+    math::float3 initialScale{};
+    CoordinateSpace space = CoordinateSpace::World;
     std::vector<editor_documents::TransformTarget> targets;
     std::vector<editor_documents::TransformChange> changes;
     PivotPoint pivotPoint = PivotPoint::Median;
@@ -107,7 +109,7 @@ class SceneInteractionSession final {
                                   editor_widgets::GizmoOperation operation, scene::Transform before,
                                   editor_framework::IDocument& document, scene::World& world,
                                   std::span<const core::SceneEntityId> selected,
-                                  PivotPoint pivotPoint) -> Result<void>;
+                                  PivotPoint pivotPoint, CoordinateSpace space) -> Result<void>;
     [[nodiscard]] auto PreviewGizmo(scene::World& world, const scene::Transform& candidate)
         -> Result<void>;
     [[nodiscard]] auto CommitGizmo() -> Result<void>;

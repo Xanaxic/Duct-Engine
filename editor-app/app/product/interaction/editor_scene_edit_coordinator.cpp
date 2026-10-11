@@ -743,8 +743,18 @@ auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {
             [](const auto& target) -> const math::float4x4& { return target.beforeWorld; });
     }
     if (toolSettings_.space == CoordinateSpace::Local) {
-        DUCT_TRY_ASSIGN(auto decomposed, resolved->matrix.TryDecompose());
-        gizmo.rotation = decomposed.rotation;
+        // Rotation remains defined when a scale axis is zero or too small to decompose.
+        for (auto current = std::optional{entity}; current.has_value();
+             current = world.GetParent(*current)) {
+            const auto* transform = world.GetWorld().TryGetComponent<scene::Transform>(*current);
+            if (transform == nullptr) {
+                return Result<scene::Transform>::Err(ErrorCode::ComponentTypeNotFound,
+                                                     "Gizmo ancestor requires a Transform",
+                                                     ErrorSubsystem::Editor);
+            }
+            gizmo.rotation = transform->rotation * gizmo.rotation;
+        }
+        gizmo.rotation = gizmo.rotation.Normalized();
     }
     return Result<scene::Transform>::Ok(gizmo);
 }
@@ -831,7 +841,8 @@ auto SceneEditCoordinator::ObserveGizmo(const GizmoObservation& observation,
         };
         DUCT_TRY(interaction_->BeginGizmo(identity, observation.operation, observation.source,
                                           *activeDocument_, *editContext_->sceneWorld,
-                                          SelectedSceneIds(), toolSettings_.pivotPoint));
+                                          SelectedSceneIds(), toolSettings_.pivotPoint,
+                                          toolSettings_.space));
         interaction_->ObserveOwner();
         if (observation.changed)
             return previewObserved();

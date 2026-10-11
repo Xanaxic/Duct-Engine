@@ -9,6 +9,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/angle.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
@@ -23,6 +24,7 @@
 #include "engine/ui/editor_tools/editor_tool.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 #include "engine/ui/editor_tools/rotate_tool.h"
+#include "engine/ui/editor_tools/scale_tool.h"
 #include "engine/ui/editor_tools/select_tool.h"
 #include "engine/ui/editor_tools/translate_tool.h"
 
@@ -151,6 +153,7 @@ class GizmoDragFixture : public GizmoInteractionFixture {
                            .viewportRect = &viewport_,
                            .viewMatrix = &view.m[0][0],
                            .projMatrix = &projection.m[0][0],
+                           .orthographic = true,
                            .canvas = &canvas,
                            .dguiContext = &frame.Context(),
                            .activationAllowed = true,
@@ -593,7 +596,104 @@ TEST_F(GizmoInteractionFixture, LocalAxesUsePrimaryWorldRotationAndWorldAxesStay
     EXPECT_NEAR(pivot.rotation.z, half, 0.00001F);
     EXPECT_NEAR(pivot.rotation.w, half, 0.00001F);
     EXPECT_FALSE(editContext_.commandStack.CanUndo());
+
+    auto child = ReadTransform(SceneWorld(), entityB_);
+    child.scale = {math::kEpsilon * 0.5F, 0.0F, math::kEpsilon * 0.5F};
+    ASSERT_TRUE(SceneWorld().SetTransform(entityB_, child).IsOk());
+    const auto collapsedPivot = coordinator_.GizmoTransform();
+    ASSERT_TRUE(collapsedPivot.IsOk()) << collapsedPivot.GetError().Message();
+    EXPECT_NEAR(collapsedPivot.Unwrap().rotation.z, half, 0.00001F);
+    EXPECT_NEAR(collapsedPivot.Unwrap().rotation.w, half, 0.00001F);
+    ASSERT_TRUE(coordinator_.ResetScale().IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityB_).scale, (math::float3{1, 1, 1}));
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityB_).scale, child.scale);
+    EXPECT_TRUE(coordinator_.GizmoTransform().IsOk());
 }
+
+struct ScaleRecoveryCase {
+    std::size_t axis;
+    CoordinateSpace space;
+};
+
+class GizmoScaleRecovery : public GizmoDragFixture,
+                           public ::testing::WithParamInterface<ScaleRecoveryCase> {};
+
+TEST_P(GizmoScaleRecovery, ThinAxisRecoversByAnAbsoluteIncrementAndCanBeFlattenedAgain) {
+    constexpr float kThinScale = math::kEpsilon * 0.5F;
+    auto initial = beforeA_;
+    const std::array initialAxes{&initial.scale.x, &initial.scale.y, &initial.scale.z};
+    *initialAxes[GetParam().axis] = kThinScale;
+    if (GetParam().space == CoordinateSpace::Local) {
+        initial.rotation = math::Quat::FromAxisAngle({0, 0, 1}, math::DegreesToRadians(45.0F));
+    }
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, initial).IsOk());
+    // This reproduces the matrix-decomposition failure reported by the editor.
+    ASSERT_TRUE(math::float4x4::TRS(initial.position, initial.rotation, initial.scale)
+                    .TryDecompose()
+                    .IsErr());
+    auto settings = coordinator_.ToolSettings();
+    settings.space = GetParam().space;
+    ASSERT_TRUE(coordinator_.SetToolSettings(settings).IsOk());
+    ASSERT_TRUE(tools_.Register(std::make_unique<ScaleTool>()).IsOk());
+    ASSERT_TRUE(tools_.Activate("scale").IsOk());
+    auto drawn = DrawAt(10, 10, false);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    const auto pivot = coordinator_.GizmoTransform().Unwrap();
+    EXPECT_NEAR(pivot.rotation.z, initial.rotation.z, 0.00001F);
+    EXPECT_NEAR(pivot.rotation.w, initial.rotation.w, 0.00001F);
+
+    const auto axes = [](math::float3 scale) { return std::array{scale.x, scale.y, scale.z}; };
+    const auto drag = [&](float increment) {
+        const auto source = coordinator_.GizmoTransform().Unwrap();
+        auto candidate = source;
+        const std::array candidateAxes{&candidate.scale.x, &candidate.scale.y, &candidate.scale.z};
+        *candidateAxes[GetParam().axis] += increment;
+        auto observation = MakeObservation(idA_, source, candidate, true, true);
+        observation.operation = editor_widgets::GizmoOperation::Scale;
+        auto observed = Observe(observation);
+        ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
+        const auto preview = ReadTransform(SceneWorld(), entityA_);
+        ASSERT_TRUE(Observe(observation).IsOk());
+        EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, preview.scale);
+        observation.usingGizmo = false;
+        observation.ended = true;
+        ASSERT_TRUE(Observe(observation).IsOk());
+    };
+    drag(0.25F);
+    ASSERT_FALSE(HasFatalFailure());
+    auto grown = axes(ReadTransform(SceneWorld(), entityA_).scale);
+    for (std::size_t axis = 0; axis < grown.size(); ++axis) {
+        EXPECT_NEAR(grown[axis], axis == GetParam().axis ? kThinScale + 0.25F : 1.0F, 0.00001F);
+    }
+    ASSERT_TRUE(DrawAt(10, 10, false).IsOk());
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(axes(ReadTransform(SceneWorld(), entityA_).scale)[GetParam().axis], kThinScale);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    ASSERT_TRUE(DrawAt(10, 10, false).IsOk());
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_NEAR(axes(ReadTransform(SceneWorld(), entityA_).scale)[GetParam().axis],
+                kThinScale + 0.25F, 0.00001F);
+
+    drag(-0.5F);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_NEAR(axes(ReadTransform(SceneWorld(), entityA_).scale)[GetParam().axis], 0.001F,
+                0.00001F);
+    drag(0.25F);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_NEAR(axes(ReadTransform(SceneWorld(), entityA_).scale)[GetParam().axis], 0.251F,
+                0.00001F);
+    EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).position, initial.position);
+    ASSERT_TRUE(DrawAt(10, 10, false).IsOk());
+}
+
+INSTANTIATE_TEST_SUITE_P(ThreeAxes, GizmoScaleRecovery,
+                         ::testing::Values(ScaleRecoveryCase{0, CoordinateSpace::Local},
+                                           ScaleRecoveryCase{1, CoordinateSpace::Local},
+                                           ScaleRecoveryCase{2, CoordinateSpace::Local},
+                                           ScaleRecoveryCase{0, CoordinateSpace::World},
+                                           ScaleRecoveryCase{1, CoordinateSpace::World},
+                                           ScaleRecoveryCase{2, CoordinateSpace::World}));
 
 class MultiObjectPivotRotation : public GizmoInteractionFixture,
                                  public ::testing::WithParamInterface<PivotRotationCase> {};
