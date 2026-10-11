@@ -40,6 +40,23 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 
 ## Product paths
 
+- Scene viewport 的布局与投影入口按实际 Body 字体测量生成共用 chrome 几何，使用
+  ContextIconDropdown 家族的投影文字 / 固定布局 SVG 和 chevron，18 logical px 行与 Lit 同字体、
+  同基线；Viewport 区域 trigger 常态透明、hover / open 半透明灰，无长下划线。
+  SelectPopup 的 Viewport 区域外壳半透明，保留 24 logical px 行；投影菜单左锚定，布局菜单
+  右锚定、候选项仅显示分格 SVG；布局 trigger 和候选项均不显示 tooltip。
+  控件参数和 alpha 以 control-catalog 为准。无工作流 owner 的
+  Play / Pause / Stop 占位已删除。每视图相机保存 focusDistance，观察点为 position + forward ×
+  focusDistance；投影切换保留观察点并按当前 pane 的 vFOV 换算透视距离与正交高度。
+  Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v5 要求
+  focusDistance，缺字段按原错误加载路径回默认；未增加兼容或 schema 版本。
+- SceneEditCoordinator 从实体和父级 Transform 的旋转链建立 Local gizmo 方向；不依赖
+  缩放矩阵分解，因此极薄或零 Scale 不会在绘制 gizmo 时中断帧。SceneInteractionSession
+  在缩放手势开始时捕获主实体的实际 Scale 和坐标空间，将 gizmo 变化解释为增量；
+  Local 主实体直接形成 authored Scale 候选，避免薄轴倍率放大矩阵误差；World 及其余
+  选中根仍沿共享 delta 和既有 TRS 分解约束处理。结果正数下限为 0.001，重复 preview
+  从同一起点计算，沿既有事务提交、撤销或取消。真正为零的 Scale
+  使用现有 Reset Scale 恢复；不存在用失败的矩阵分解结果兜底的路径。
 - Windows `duct_editor.exe` 通过 linker-embedded application manifest 在任何 Duct-owned HWND 前声明
   process-wide Per-Monitor V2，并保留 legacy `true/pm` fallback；Platform、SDL glue 和 native
   startup presentation 均不得调用 process DPI setter 争抢全局状态。集成专用
@@ -183,6 +200,25 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。Workspace Viewport 点选由
   editor-app `ViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
   事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
+- `ViewportController` 独占四个稳定槽位的相机、projection、pane 观测、extent 与网格参数，以及
+  Single / TwoColumns / TwoRows / Three / Four 布局和 active 槽位。Three 为左大右上下。
+  布局与每 cell 的投影使用 ContextIconDropdown / SelectPopup 返回 intent；鼠标交互选择该槽位，捕获导航保持起始槽位，
+  F / Home 使用 active。正交视图只平移与缩放；拾取和 gizmo 使用同一相机矩阵，构造平面随视图轴。
+  正交 near 为 -farPlane，支持相机平面两侧的物体；投影切换使用显式 focusDistance 保留观察点。
+  投影为 Perspective / Top / Front / Left / Right，Right 从 +X 看向 -X，Left 反向；两者网格为 ZY，
+  平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v5 拒绝 Side，不提供兼容别名。
+  原始鼠标输入与同帧 gizmo 前的画面输入建立 active，点选/右键选中/资产放置只消费 slot。
+  视口载体在进入 Workspace Session 时清空；关闭时只保存 Session 或 controller 的脏状态，
+  controller 的比较基线在加载与成功保存后更新。投影下拉不激活槽位。
+  gizmo 由 active cell tick，所有 cell 共享选择并显示各自的 selection outline。
+  `EditorRenderPath` 在 UI 绘制后捕获该帧 N 个 ViewRequest；布局/投影 intent 对下一帧生效。
+  一个 Instance/FrameGraph 提交各槽位输出，OutputId 只由槽位派生；消失输出经 Forward/GPU
+  retirement 释放，UI texture 在下一 UI frame 开始前注销。按 view 指定世界未实现（P1）。
+  GPU submission confirmation 只确认 lifecycle；SubmitPhysicalizedFrame 将真实提交 token 写入
+  活视图后，RetireFrame 才调用 scene EndFrame，退休替换/消失的输出并清除该帧数据。
+  主窗口 Present 尺寸使用 outputSet 最后一项，不随视图数改变。
+  outline bind group 重建依赖 `cpuSubmitLead == 1`：BeginFrame 的 backpressure 等待上一帧 GPU
+  completion，之后才允许因 viewCount 改变释放资源；提高并发前必须改成 token retirement。
 - `OutputLogStore` 是 Output Log 历史的产品 owner，挂在 `ProductSurface`。每帧先读
   `log::GetRecentRevision`，ring 前进时再 `ReadRecentDelta`；store 跨帧持有格式化条目、
   channel intern、counts 和预过滤 view。`DrawOutputLog` 只消费该 model 的可见行窗口。

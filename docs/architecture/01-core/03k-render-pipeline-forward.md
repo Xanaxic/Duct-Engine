@@ -158,12 +158,19 @@ transaction. ViewState is keyed by OutputId and owns camera, extent, clear, prep
 environment, object-mask request and FrameTargets. Material frame UBO/bind groups and tonemap input
 bindings are also keyed by OutputId. All view passes enter the same FrameGraph with distinct names and
 GraphBindingIdentity values; SceneColor/SceneDepth remain transient and use the existing pool.
+Sky and geometry recording select their graphics pipeline before binding their view's frame and
+environment groups, so a previous view's postprocess pipeline cannot govern those bindings.
 ViewportColor is created on that view's first prepare. Replaced outputs and views omitted from the
 next accepted request are retired after frame closure using their last GPU submission token; a view
 with no submission uses existing completed retirement. Collection waits for the GPU frontier, and
-retained same-size views keep their output handles. AnalyticGridPass owns grid configuration, including
-planeY, keyed by OutputId; Build selects it with OverlayFrameContext.expectedIdentity.outputId and
-rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
+retained same-size views keep their output handles. Product adapters deliver
+SubmitPhysicalizedFrame's actual submission token before submitted
+EndFrame clears active views or retires replaced textures; GPU confirmation alone does not end
+the scene frame. This ordering also applies when resizing a retained OutputId.
+AnalyticGridPass owns grid configuration, including
+the XZ/XY/ZY axis plane and offset, keyed by OutputId. SetConfigs validates and replaces the whole
+table, removing omitted views; Build selects it with OverlayFrameContext.expectedIdentity.outputId
+and rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
 view request and generic rendering contracts. Selection input bindings distinguish (frameSlot,
 viewIndex). Any view capture/build failure aborts the whole frame before submission. SourceDesc still
 binds one world;

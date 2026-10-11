@@ -33,6 +33,16 @@ native chrome coordination，以及 command registry。它持有每帧 borrowed 
 - framework 不定义 Pane、Dock topology 或 Workspace persistence。正式 Pane composition、布局事务与
   `editor_workspace.json` 持久化由 app-private product Workspace owner 管理；DGUI 只提供底层 runtime。
 - `ChromeController` 只协调 Duct-owned chrome geometry 与平台命令，不拥有 workspace layout。
+- `ViewportCameraState` 携带 Perspective / Top / Front / Left / Right、orthographicHeight 和显式
+  focusDistance。观察点为 position + forward × focusDistance；有限距离下限钳到 0.001，非有限值
+  在相机入口返回 Err。投影切换绕同一观察点，透视转正交按当前 vFOV 与距离换算高度，正交转
+  透视按高度反算距离，不再从构造平面反推。Frame Selected / All 同步设置观察距离。导航工具在
+  正交视图中只沿平面平移、只改高度缩放，不改变 yaw/pitch、观察距离或法向位置。相机轴向
+  由 BuildViewportCameraAxes 共用；Right 从 +X 看向 -X，Left 从 -X 看向 +X，两者沿 ZY 平面
+  的水平平移互为镜像。投影矩阵与拾取射线的生成、
+  稳定槽位集合、布局/active、相机持久化由 editor-app 拥有，framework 不保存第二份状态。
+  nearPlane 是透视近裁剪设置；正交深度区间为 [-farPlane, farPlane]，支持相机平面两侧的物体。
+  工具描述显式传入 orthographic，经 editor_widgets 传给 DGUI gizmo，不从矩阵元素推断投影种类。
 
 ## 服务与状态
 

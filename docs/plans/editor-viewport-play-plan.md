@@ -34,6 +34,7 @@
 | RHI `GraphicsPipelineDesc` 无光栅状态（无 fill / cull mode） | `engine/rendering/rhi/rhi_pipeline.h` |
 | 编辑相机只有位置 / yaw / pitch / 水平 FOV，无正交 | `engine/ui/editor_framework/editor_viewport_camera_tuning.h` |
 | `ViewportController` 是单相机、单 pane 状态 | `editor-app/app/workbench/viewport/editor_viewport_controller.h` |
+| Scene viewport surface 已有未接通骨架：`LayoutMode{Single, Quad}`、4 个 cell、`SceneViewportView{Perspective, Top, Front, Side}`、`SetLayoutIntent` / `SelectCellIntent`；产品路径 `layoutControl = false` | `engine/ui/editor_surfaces/editor_scene_viewport_surface.h`、`editor-app/app/product/projection/editor_scene_projector.h` |
 | `AnalyticGridConfig` 只有 `planeY` | `engine/rendering/overlays/analytic_grid_overlay.h` |
 | `CameraComponent` 已有 Perspective / Orthographic（游戏相机） | `engine/camera/camera_component.h` |
 | `SimulationDomain(World&)` 绑定单个 ECS World，`Step(dt, tick)` 驱动 | `engine/ecs/simulation_domain.h` |
@@ -61,7 +62,7 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### MV1 — 渲染层多视图
 
-状态：已交付待验收。
+状态：已完成（`27ff1069`）。网格配置由 `AnalyticGridPass` 按 OutputId 持有；真实 GPU 双 view readback 已构建未运行，随 MV2 执行。
 
 一个 `render_runtime::Instance` 每帧接收 N 个 view，编辑器产品路径仍只传 1 个，行为不变。
 
@@ -75,6 +76,8 @@ ViewportLayout { preset, views[1..4], activeView }
 验收：双 view 不同相机 / 尺寸各自出图且 upload 只发生一次；去掉 view 后纹理被退休；第二 view 失败整帧 abort；现有单视图测试全部保持通过。
 
 ### MV2 — 编辑器多视图
+
+状态：已实现，待用户验收。
 
 - 布局预设 1 / 2 横 / 2 竖 / 3 / 4，每视图可切 Perspective / Top / Front / Side。
 - 正交编辑相机：只平移和缩放（正交尺寸），不旋转；透视视图沿用现有导航。

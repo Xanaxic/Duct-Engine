@@ -344,6 +344,13 @@ device-lost ownership without manufacturing a token. Never-submitted lifecycle a
 retired through `FrameLifecycle`, while submitted frames become reusable only after the
 lifecycle observes GPU completion.
 
+The scene and editor adapters confirm GPU submission without ending the scene frame. After
+`SubmitPhysicalizedFrame` records the tracked batch token, their `RetireFrame` calls
+`Instance::EndFrame(serial, true)` before retiring the lifecycle frame. Forward can therefore retire
+replaced or omitted view resources with their actual last submission token, including during resize.
+If scene closure fails, the adapters still perform lifecycle retirement and RHI completion tracking,
+preserving cleanup failures as related errors.
+
 `render_runtime::Instance::Create` is the RF-05 product scene rendering entry. Runtime
 `"scene"` no longer creates or owns renderer technique details directly; `SceneRenderPathAdapter`
 loads the configured shader package root into `shader::Library`, creates a runtime pipeline registry,

@@ -326,16 +326,23 @@ Workspace 手势在应用真正失焦、指针位置无效或按键区间已经�
 
 ## 9. Persistence
 
-`editor_workspace.json` 使用 `duct.editor.workspace.layout` schema v4。v4 是从当前已提交 v3 之后的
-唯一新格式；本轮未发布的中间 v4/v5 草案不构成兼容合同。
+`editor_workspace.json` 使用 `duct.editor.workspace.layout` schema v5。旧 schema（含 v4）不迁移，
+继续按现有加载失败规则保留源文件并采用默认 workspace。
 
-v4 精确保存：
+v5 精确保存：
 
 - NodeArena、floating Pane tree、logical rect 与 recovery；
 - Main / Left / Right / Bottom roots；
 - Viewport anchor 与 Side remembered widths；
 - Bottom Strip `root? / coverage / collapsed / rememberedHeight`；
 - Tool Station visibility 与 Context Deck 状态，不保存左右 placement；
+- Viewport 布局预设、active 槽位与四个稳定槽位的 projection、position、yaw/pitch、FOV、near/far
+  和 orthographicHeight、focusDistance。v5 要求 focusDistance 字段，缺失或非有限值返回 Err，
+  有限距离下限钳到 0.001；缺字段文件沿现有加载规则回默认，不迁移或提升 schema。
+  运行态唯一 owner 是 ViewportController；AcceptedState.viewport 是
+  codec 加载/保存载体，Session 接收和提交时清空，不参与 Session 活状态校验。codec 解码验证视口，
+  Workbench 加载后恢复 controller；controller 与加载/上次成功保存基线比较产生 PersistenceDirty。
+  正常关闭仅在 Session 或 controller 变脏时采集并原子保存，成功后确认基线；无变化不写盘；
 - 不保存 process-local `editor::workspace::FloatingWindowId`、DGUI viewport id、platform WindowId 或 native monitor
   identity；加载时为每个 restored floating tree 重新分配 runtime id。
 
@@ -367,7 +374,7 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 | `editor_workspace_recovery.*` | Close/Show/关闭浮窗的纯规划：返回候选，不提交、不分配浮窗 ID |
 | `editor_workspace_session.*` | 手势、Candidate、Prepared Proposal、Intent 穷尽分发与原子提交 |
 | `editor_workspace_composition.*` | DGUI 绘制与 typed intent 收集 |
-| `editor_workspace_codec.*` | schema v4 精确编解码与原子 IO |
+| `editor_workspace_codec.*` | schema v5 精确编解码与原子 IO |
 | `editor_scene_workspace_layout_defaults.*` | deterministic Scene 默认布局 |
 | `editor_product_surface.cpp` | Primary/floating host materialization、Chrome 与 platform 动作；Workspace intents 交给 Session::Apply |
 
@@ -394,7 +401,7 @@ Show、Reset、Close 与 Recovery 使用显式容器身份，不复用屏幕位�
 - Primary→floating、floating→Primary、floating→floating 的 Tab/Group transfer；
 - 浮窗 X、源 root 归一化、placement 更新与 runtime id 重建；
 - compact Chrome、初始 SizeContract、minimum/work-area 约束、首帧呈现后显示和安全 retirement；
-- schema v4 exact round-trip、损坏输入与原子保存。
+- schema v5 exact round-trip、v4 回默认、损坏输入与原子保存。
 
 正式 Editor 还必须在 100%、125%、150% UI Scale 下完成产品合同的 Primary Dock 与 Floating Tool
 Window 人工 Gate。自动测试不能替代最终交互、Chrome、任务栏/owner、多显示器、DPI 和 placement 恢复

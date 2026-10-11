@@ -187,6 +187,7 @@
   provenance 与相关测试，不回退到字形编号路径或手写 UV 表。图标资产交付规格见
   [ui-icon-asset-standards.md](ui-icon-asset-standards.md)。
   已批准的双色吸附图标采用同一 atlas 内的白色主体/细节蒙版，绘制时分别 tint；不引入额外
-  解码依赖或纹理生命周期。
+  runtime SVG 解码依赖或纹理生命周期。Viewport 的五个布局 SVG 同样登记稳定角色、生成 1x / 2x atlas，并经
+  `Canvas::AddIcon` 绘制；Surface 和控件不接收自绘图标回调。
 - **E11–E14（Graph / Timeline / Profiler 等）**：集成对应 vendor 时，各自按本矩阵的 R1–R8 规则
   和字段模板做 full audit，将条目从 Part B 升级到 Part A。
