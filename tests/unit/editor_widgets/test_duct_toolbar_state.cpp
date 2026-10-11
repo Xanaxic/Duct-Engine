@@ -11,6 +11,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <vector>
+
 namespace {
 
 duct::editor_widgets::ToolbarDesc MakeAssetToolbarDesc() {
@@ -150,4 +154,92 @@ TEST(DuctToolbarItem, DetailMaskSharesToggleGeometryAndDimsWhenDisabled) {
         }
     }
     ASSERT_TRUE(frame.End().IsOk());
+}
+
+TEST(DuctToolbarItem, ViewportDropdownStatesAreTranslucentAndDoNotChangeContextBar) {
+    struct State {
+        bool hovered;
+        bool pressed;
+        bool open;
+        unsigned alpha;
+    };
+    constexpr std::array states{State{false, false, false, 0}, State{true, false, false, 31},
+                                State{true, true, false, 51}, State{false, false, true, 51}};
+    for (const auto state : states) {
+        SCOPED_TRACE(state.alpha);
+        duct::dgui::test::ImGuiContextGuard native;
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        duct::dgui::Runtime runtime;
+        const auto color = [&](duct::ui_theme::ColorRole role) {
+            return duct::dgui::PackColor(
+                fixture.theme.Current()->colors[static_cast<std::size_t>(role)]);
+        };
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            duct::dgui::test::QueueMousePosition(state.hovered && pass == 1 ? 30.0F : 250.0F,
+                                                 state.hovered && pass == 1 ? 54.0F : 150.0F);
+            duct::dgui::test::QueuePrimaryMouseButton(state.pressed && pass == 1);
+            duct::dgui::test::ImGuiWindowScope window{"viewport dropdown states", 320, 180};
+            auto begun = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+            ASSERT_TRUE(begun.IsOk());
+            auto frame = std::move(begun).Unwrap();
+            auto created = duct::dgui::Canvas::Create(frame);
+            ASSERT_TRUE(created.IsOk());
+            auto canvas = std::move(created).Unwrap();
+            auto* list = ImGui::GetWindowDrawList();
+            const int first = list->VtxBuffer.Size;
+            const auto viewport = duct::editor_widgets::ToolbarItem(
+                frame.Context(), canvas,
+                {.id = {"viewport projection"},
+                 .rect = {{20, 50}, {72, 68}},
+                 .kind = duct::editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                 .label = "Top",
+                 .dropdownRegion = duct::editor_widgets::ContextDropdownRegion::Viewport,
+                 .selected = state.open && pass == 1,
+                 .scale = duct::test::MakeLayoutScale()});
+            ASSERT_TRUE(viewport.IsOk()) << viewport.GetError().Message();
+            std::vector<duct::dgui::Color> colors;
+            for (int vertex = first; vertex < list->VtxBuffer.Size; ++vertex)
+                colors.push_back(list->VtxBuffer[vertex].col);
+            if (pass == 1) {
+                EXPECT_EQ(viewport.Unwrap().interaction.hovered, state.hovered);
+                EXPECT_EQ(viewport.Unwrap().interaction.active, state.pressed);
+                EXPECT_EQ(std::ranges::find(colors, color(duct::ui_theme::ColorRole::Accent)),
+                          colors.end());
+                EXPECT_EQ(std::ranges::find(colors, color(duct::ui_theme::ColorRole::SurfaceInset)),
+                          colors.end());
+                EXPECT_EQ(
+                    std::ranges::find(colors, color(duct::ui_theme::ColorRole::SurfaceSelected)),
+                    colors.end());
+                const auto fill =
+                    duct::dgui::WithAlpha(color(duct::ui_theme::ColorRole::TextPrimary),
+                                          static_cast<std::uint8_t>(state.alpha));
+                if (state.alpha != 0)
+                    EXPECT_NE(std::ranges::find(colors, fill), colors.end());
+                else
+                    EXPECT_TRUE(std::ranges::all_of(
+                        colors, [](auto value) { return (value >> 24U) == 255; }));
+            }
+            const int contextFirst = list->VtxBuffer.Size;
+            ASSERT_TRUE(duct::editor_widgets::ToolbarItem(
+                            frame.Context(), canvas,
+                            {.id = {"context pivot"},
+                             .rect = {{100, 50}, {140, 75}},
+                             .kind = duct::editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                             .iconRole = duct::ui_theme::EditorIconRole::EditorPivotMedian,
+                             .selected = true,
+                             .scale = duct::test::MakeLayoutScale()})
+                            .IsOk());
+            bool selected = false;
+            bool marker = false;
+            for (int vertex = contextFirst; vertex < list->VtxBuffer.Size; ++vertex) {
+                selected |= list->VtxBuffer[vertex].col ==
+                            color(duct::ui_theme::ColorRole::SurfaceSelected);
+                marker |= list->VtxBuffer[vertex].col == color(duct::ui_theme::ColorRole::Accent);
+            }
+            EXPECT_TRUE(selected);
+            EXPECT_TRUE(marker);
+            ASSERT_TRUE(frame.End().IsOk());
+        }
+    }
 }

@@ -2036,6 +2036,66 @@
           "scale": 2
         }
       ]
+    },
+    {
+      "role": "ViewportLayoutSingle",
+      "displayName": "1 View",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-single-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "ViewportLayoutColumns",
+      "displayName": "2 Views · Columns",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-columns-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "ViewportLayoutRows",
+      "displayName": "2 Views · Rows",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-rows-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "ViewportLayoutThree",
+      "displayName": "3 Views",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-three-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "ViewportLayoutFour",
+      "displayName": "4 Views",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-four-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "ViewportLayout",
+      "displayName": "Viewport Layout",
+      "class": "icon",
+      "source": "icons/20/icon-viewport-layout-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
     }
   ]
 }

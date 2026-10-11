@@ -135,10 +135,16 @@ enum class EditorIconRole {
     EditorPivotMedian,
     EditorPivotActive,
     EditorPivotIndividual,
+    ViewportLayoutSingle,
+    ViewportLayoutColumns,
+    ViewportLayoutRows,
+    ViewportLayoutThree,
+    ViewportLayoutFour,
+    ViewportLayout,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::EditorPivotIndividual) + 1;
+    static_cast<std::size_t>(EditorIconRole::ViewportLayout) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -273,6 +279,12 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::EditorPivotMedian, "EditorPivotMedian", "Editor Pivot Median", "icon"},
     {EditorIconRole::EditorPivotActive, "EditorPivotActive", "Editor Pivot Active", "icon"},
     {EditorIconRole::EditorPivotIndividual, "EditorPivotIndividual", "Editor Pivot Individual", "icon"},
+    {EditorIconRole::ViewportLayoutSingle, "ViewportLayoutSingle", "1 View", "icon"},
+    {EditorIconRole::ViewportLayoutColumns, "ViewportLayoutColumns", "2 Views · Columns", "icon"},
+    {EditorIconRole::ViewportLayoutRows, "ViewportLayoutRows", "2 Views · Rows", "icon"},
+    {EditorIconRole::ViewportLayoutThree, "ViewportLayoutThree", "3 Views", "icon"},
+    {EditorIconRole::ViewportLayoutFour, "ViewportLayoutFour", "4 Views", "icon"},
+    {EditorIconRole::ViewportLayout, "ViewportLayout", "Viewport Layout", "icon"},
 }};
 
 } // namespace duct::ui_theme

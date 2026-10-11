@@ -46,6 +46,7 @@ struct ResolvedToolbarItemStyle {
     dgui::Color raisedHover = 0;
     dgui::Color inset = 0;
     dgui::Color border = 0;
+    dgui::Color borderStrong = 0;
     dgui::Color text = 0;
     dgui::Color textSecondary = 0;
     dgui::Color textMuted = 0;
@@ -168,6 +169,14 @@ struct ResolvedToolbarItemStyle {
                                  "Toolbar icon detail is limited to Context toggle items",
                                  ErrorSubsystem::Editor);
     }
+    if ((desc.dropdownRegion != ContextDropdownRegion::ContextBar &&
+         desc.dropdownRegion != ContextDropdownRegion::Viewport) ||
+        (desc.dropdownRegion == ContextDropdownRegion::Viewport &&
+         desc.kind != ToolbarItemKind::ContextIconDropdown)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Toolbar dropdown region is invalid for this item",
+                                 ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
 }
 
@@ -215,6 +224,7 @@ struct ResolvedToolbarItemStyle {
                     ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
     DUCT_TRY_ASSIGN(auto inset, ResolveColor(context, ui_theme::ColorRole::SurfaceInset));
     DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::ColorRole::BorderStrong));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto textSecondary, ResolveColor(context, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
@@ -225,6 +235,7 @@ struct ResolvedToolbarItemStyle {
                                                  .raisedHover = raisedHover,
                                                  .inset = inset,
                                                  .border = border,
+                                                 .borderStrong = borderStrong,
                                                  .text = text,
                                                  .textSecondary = textSecondary,
                                                  .textMuted = textMuted,
@@ -363,28 +374,59 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
 [[nodiscard]] auto DrawContextToggleIcon(dgui::Canvas& canvas, const ToolbarItemDesc& desc,
                                          const dgui::InteractionResult& hit,
                                          const ResolvedToolbarItemStyle& style) -> Result<void> {
-    DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
+    const bool viewport = desc.dropdownRegion == ContextDropdownRegion::Viewport;
+    if (viewport) {
+        if (!desc.disabled && (hit.hovered || hit.active || desc.selected)) {
+            DUCT_TRY(canvas.AddRectFilled(
+                desc.rect.min, desc.rect.max,
+                dgui::WithAlpha(style.text, hit.active || desc.selected ? 51 : 31),
+                Scale(desc, 2.0F)));
+        }
+        if (hit.focused && !desc.disabled) {
+            DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max,
+                                    dgui::WithAlpha(style.borderStrong, 128), Scale(desc, 2.0F),
+                                    desc.scale.Value()));
+        }
+    } else {
+        DUCT_TRY(DrawContextSegmentBackground(canvas, hit, desc, style));
+    }
     const dgui::Color restingColor = desc.iconTone == ToolbarItemIconTone::Muted
                                          ? dgui::WithAlpha(style.textMuted, kContextMutedIconAlpha)
                                          : style.textSecondary;
     const dgui::Color iconColor =
-        desc.selected
+        viewport && desc.disabled ? style.textMuted
+        : desc.selected || (viewport && (hit.hovered || hit.active) && !desc.disabled)
             ? style.text
             : (desc.disabled ? dgui::WithAlpha(style.textMuted, kContextDisabledToggleIconAlpha)
                              : restingColor);
     const float iconSize = Scale(desc, kContextToggleIconSize);
     const bool dropdown = desc.kind == ToolbarItemKind::ContextIconDropdown;
     const float chevronSize = Scale(desc, 7.0F);
-    const float chevronGap = Scale(desc, 6.0F);
-    const float contentWidth = iconSize + (dropdown ? chevronGap + chevronSize : 0.0F);
-    const float iconX = desc.rect.min.x + (desc.rect.Width() - contentWidth) * 0.5F;
+    const bool textContent = dropdown && !desc.label.empty();
+    const float chevronGap = Scale(desc, viewport ? (textContent ? 4.0F : 5.0F) : 6.0F);
+    float contentSize = iconSize;
+    if (textContent) {
+        DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(style.body, desc.label));
+        contentSize = measured.x;
+    }
+    const float contentWidth = contentSize + (dropdown ? chevronGap + chevronSize : 0.0F);
+    const float iconX = desc.rect.min.x + (viewport ? Scale(desc, textContent ? 4.0F : 5.0F)
+                                                    : (desc.rect.Width() - contentWidth) * 0.5F);
     const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F;
     const dgui::Vec2 iconMin{.x = iconX, .y = iconY};
     const dgui::Vec2 iconMax{.x = iconX + iconSize, .y = iconY + iconSize};
     const dgui::Color mainTint = desc.iconDetail && desc.disabled
                                      ? dgui::WithAlpha(iconColor, kContextDisabledToggleIconAlpha)
                                      : iconColor;
-    DUCT_TRY(canvas.AddIcon(desc.iconRole, iconMin, iconMax, mainTint));
+    if (textContent) {
+        DUCT_TRY(canvas.AddTextClipped(
+            style.body,
+            {.x = iconX, .y = desc.rect.min.y + (desc.rect.Height() - style.body.sizePx) * 0.5F},
+            iconColor, desc.label, desc.rect.min,
+            {.x = iconX + contentSize, .y = desc.rect.max.y}));
+    } else {
+        DUCT_TRY(canvas.AddIcon(desc.iconRole, iconMin, iconMax, mainTint));
+    }
     if (desc.iconDetail) {
         const dgui::Color detailTint =
             desc.disabled ? dgui::WithAlpha(desc.iconDetail->tint, kContextDisabledToggleIconAlpha)
@@ -392,7 +434,7 @@ DrawContextSegmentBackground(dgui::Canvas& canvas, const dgui::InteractionResult
         DUCT_TRY(canvas.AddIcon(desc.iconDetail->role, iconMin, iconMax, detailTint));
     }
     if (dropdown) {
-        const float chevronX = iconX + iconSize + chevronGap;
+        const float chevronX = iconX + contentSize + chevronGap;
         const float chevronY = desc.rect.min.y + (desc.rect.Height() - chevronSize) * 0.5F;
         DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorChevronDown, {chevronX, chevronY},
                                 {chevronX + chevronSize, chevronY + chevronSize}, iconColor));
@@ -420,7 +462,9 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
     -> Result<ToolbarItemResult> {
     DUCT_TRY(ValidateItemDesc(desc));
     DUCT_TRY_ASSIGN(auto style, ResolveItemStyle(context));
-    if (ItemHasIcon(desc.kind)) {
+    const bool textDropdown =
+        desc.kind == ToolbarItemKind::ContextIconDropdown && !desc.label.empty();
+    if (ItemHasIcon(desc.kind) && !textDropdown) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "Toolbar item"));
     }
     if (desc.iconDetail) {

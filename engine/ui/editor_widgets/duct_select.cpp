@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
@@ -55,6 +56,11 @@ struct ResolvedSelectStyle {
         if (!option.id.IsValid() || option.label.empty()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Select options require stable identities and labels",
+                                     ErrorSubsystem::Editor);
+        }
+        if (option.iconOnly && !option.iconRole) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Select icon-only rows require a resource icon",
                                      ErrorSubsystem::Editor);
         }
         selectedFound = selectedFound || option.id.value == selectedOption.value;
@@ -211,6 +217,12 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
             ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateOptions(desc.options, desc.selectedOption, desc.fontRole));
+    const bool viewport = desc.region != SelectPopupRegion::Ordinary;
+    const bool layout = desc.region == SelectPopupRegion::ViewportLayout;
+    if (viewport && desc.region != SelectPopupRegion::ViewportProjection && !layout) {
+        return Result<SelectPopupResult>::Err(
+            ErrorCode::InvalidData, "Select popup region is out of range", ErrorSubsystem::Editor);
+    }
     DUCT_TRY_ASSIGN(const bool wasOpen, dgui::IsPopupOpen(context, desc.id.value));
     if (desc.openRequested && desc.interactionEnabled && !desc.closeRequested && !wasOpen) {
         DUCT_TRY(dgui::OpenPopup(context, desc.id.value));
@@ -228,12 +240,20 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     DUCT_TRY_ASSIGN(auto active, context.ResolveColor(ui_theme::ColorRole::SurfaceActive));
     DUCT_TRY_ASSIGN(auto transparent,
                     context.ResolveColor(ui_theme::ColorRole::OverlayTransparent));
+    DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
+    if (viewport) {
+        surface = dgui::WithAlpha(selected, 153);
+        DUCT_TRY_ASSIGN(border, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
+        border = dgui::WithAlpha(border, 56);
+        hovered = dgui::WithAlpha(text, 31);
+        active = dgui::WithAlpha(text, 51);
+    }
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     const float scale = layoutScale.Value();
     const float shellPad = 4.0F * scale;
-    const float rowPad = 8.0F * scale;
+    const float rowPad = (viewport ? 18.0F : 8.0F) * scale;
     const float rowHeight = 24.0F * scale;
-    const float rounding = 2.0F * scale;
+    const float rounding = (viewport ? 3.0F : 2.0F) * scale;
     const float iconSize = 18.0F * scale;
     const float iconGap = 8.0F * scale;
     float labelWidth = 0.0F;
@@ -242,15 +262,22 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
             DUCT_TRY(detail::ValidateIconRole(context, *option.iconRole, "Select option"));
         }
         DUCT_TRY_ASSIGN(auto measured, hostCanvas.MeasureText(font, option.label));
-        labelWidth =
-            std::max(labelWidth, measured.x + (option.iconRole ? iconSize + iconGap : 0.0F));
+        const bool hasIcon = option.iconRole.has_value();
+        const float contentWidth =
+            option.iconOnly ? iconSize : measured.x + (hasIcon ? iconSize + iconGap : 0.0F);
+        labelWidth = std::max(labelWidth, contentWidth);
     }
     const float width =
-        std::ceil(std::max(desc.anchor.Width(), labelWidth + 2.0F * (rowPad + shellPad)));
+        layout ? 64.0F * scale
+               : std::ceil(std::max(viewport ? 112.0F * scale : desc.anchor.Width(),
+                                    labelWidth + rowPad + (viewport ? 10.0F * scale : rowPad) +
+                                        2.0F * shellPad));
     const float height =
         std::ceil(rowHeight * static_cast<float>(desc.options.size()) + 2.0F * shellPad);
     DUCT_TRY(dgui::SetNextWindowPosition(
-        context, {.x = desc.anchor.min.x, .y = desc.anchor.max.y + context.Style().metrics.gapXs}));
+        context,
+        {.x = layout ? desc.anchor.max.x - width : desc.anchor.min.x,
+         .y = desc.anchor.max.y + (viewport ? 4.0F * scale : context.Style().metrics.gapXs)}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = width, .y = height}));
     // The native popup owns input and placement; all shell pixels belong to this recipe.
     DUCT_TRY_ASSIGN(auto popupStyle,
@@ -294,24 +321,34 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                                                     .rect = row,
                                                                     .disabled = disabled}));
                 const bool isSelected = option.id.value == desc.selectedOption.value;
-                if (isSelected || interaction.hovered || interaction.active) {
+                if ((!viewport && isSelected) || interaction.hovered || interaction.active) {
                     const auto fill = interaction.active    ? active
                                       : interaction.hovered ? hovered
                                                             : selected;
-                    DUCT_TRY(canvas.AddRectFilled({row.min.x, row.min.y + scale},
-                                                  {row.max.x, row.max.y - scale}, fill, rounding));
+                    DUCT_TRY(canvas.AddRectFilled(
+                        {row.min.x, row.min.y + (viewport ? 0.0F : scale)},
+                        {row.max.x, row.max.y - (viewport ? 0.0F : scale)}, fill, 2.0F * scale));
+                }
+                if (viewport && isSelected) {
+                    DUCT_TRY(canvas.AddCircleFilled(
+                        {row.min.x + (layout ? 6.0F : 7.0F) * scale, row.min.y + rowHeight * 0.5F},
+                        2.0F * scale, disabled ? disabledText : accent));
                 }
                 float textX = row.min.x + rowPad;
                 if (option.iconRole) {
+                    const float iconX =
+                        option.iconOnly ? row.min.x + (row.Width() - iconSize) * 0.5F : textX;
                     const float iconY = row.min.y + (rowHeight - iconSize) * 0.5F;
-                    DUCT_TRY(canvas.AddIcon(*option.iconRole, {textX, iconY},
-                                            {textX + iconSize, iconY + iconSize},
-                                            disabled ? disabledText : text));
+                    const dgui::Rect iconRect{{iconX, iconY}, {iconX + iconSize, iconY + iconSize}};
+                    const auto color = disabled ? disabledText : text;
+                    DUCT_TRY(canvas.AddIcon(*option.iconRole, iconRect.min, iconRect.max, color));
                     textX += iconSize + iconGap;
                 }
-                DUCT_TRY(canvas.AddTextClipped(
-                    font, {textX, row.min.y + (rowHeight - font.sizePx) * 0.5F},
-                    disabled ? disabledText : text, option.label, row.min, row.max));
+                if (!option.iconOnly) {
+                    DUCT_TRY(canvas.AddTextClipped(
+                        font, {textX, row.min.y + (rowHeight - font.sizePx) * 0.5F},
+                        disabled ? disabledText : text, option.label, row.min, row.max));
+                }
                 if (interaction.pressed && !disabled) {
                     result.committedOption = option.id;
                     result.visible = false;

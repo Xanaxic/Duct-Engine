@@ -278,3 +278,114 @@ TEST(DuctSelect, PopupUsesThemeSelectionBorderTextAndScaledRowsWithoutNativeHead
         EXPECT_FLOAT_EQ(popup->Size.y, 56.0F * scale);
     }
 }
+
+TEST(DuctSelect, ViewportPopupKeepsTheSceneVisibleWithCompactRowsAndRegionAnchors) {
+    using duct::editor_widgets::SelectOptionDesc;
+    using duct::editor_widgets::SelectPopupRegion;
+    using duct::ui_theme::EditorIconRole;
+    constexpr std::array projections{
+        SelectOptionDesc{{"Perspective"}, "Perspective"}, SelectOptionDesc{{"Top"}, "Top"},
+        SelectOptionDesc{{"Front"}, "Front"}, SelectOptionDesc{{"Left"}, "Left"},
+        SelectOptionDesc{{"Right"}, "Right"}};
+    constexpr std::array layouts{
+        SelectOptionDesc{{"Single"}, "1 View", EditorIconRole::ViewportLayoutSingle, true},
+        SelectOptionDesc{
+            {"TwoColumns"}, "2 Views · Columns", EditorIconRole::ViewportLayoutColumns, true},
+        SelectOptionDesc{{"TwoRows"}, "2 Views · Rows", EditorIconRole::ViewportLayoutRows, true},
+        SelectOptionDesc{{"Three"}, "3 Views", EditorIconRole::ViewportLayoutThree, true},
+        SelectOptionDesc{{"Four"}, "4 Views", EditorIconRole::ViewportLayoutFour, true}};
+    for (const float scale : {1.0F, 1.5F}) {
+        for (const auto region :
+             {SelectPopupRegion::ViewportProjection, SelectPopupRegion::ViewportLayout}) {
+            SCOPED_TRACE(scale);
+            SCOPED_TRACE(static_cast<int>(region));
+            duct::dgui::test::ImGuiContextGuard native{640, 480};
+            duct::tests::ui_draw::Context fixture;
+            ASSERT_TRUE(
+                fixture
+                    .Initialize({.themeUserScale = scale,
+                                 .drawScale = {.userScale = scale, .fontRasterScale = scale}})
+                    .IsOk());
+            duct::dgui::Runtime runtime;
+            const bool layout = region == SelectPopupRegion::ViewportLayout;
+            const duct::editor_widgets::SelectPopupDesc desc{
+                .id = {"viewport.popup"},
+                .anchor = {{200 * scale, 30 * scale}, {240 * scale, 48 * scale}},
+                .options = layout ? std::span<const SelectOptionDesc>{layouts}
+                                  : std::span<const SelectOptionDesc>{projections},
+                .selectedOption = layout ? duct::dgui::Id{"Single"} : duct::dgui::Id{"Perspective"},
+                .fontRole = duct::ui_theme::FontRole::Body,
+                .region = region,
+                .openRequested = true};
+            const auto draw = [&]() -> duct::Result<duct::editor_widgets::SelectPopupResult> {
+                duct::dgui::test::ImGuiWindowScope window{"viewport menu", 640, 480};
+                DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(runtime, fixture.ui));
+                DUCT_TRY_ASSIGN(auto canvas, duct::dgui::Canvas::Create(frame));
+                auto result = duct::editor_widgets::SelectPopup(frame.Context(), canvas, desc);
+                DUCT_TRY_ASSIGN([[maybe_unused]] auto rendered, frame.End());
+                return result;
+            };
+            ASSERT_TRUE(draw().IsOk());
+            ASSERT_TRUE(draw().IsOk());
+            const auto* popup = FindOpenPopup();
+            ASSERT_NE(popup, nullptr);
+            EXPECT_FLOAT_EQ(popup->Size.y, (5 * 24.0F + 8.0F) * scale);
+            EXPECT_FLOAT_EQ(popup->Pos.y, desc.anchor.max.y + 4.0F * scale);
+            if (layout) {
+                EXPECT_FLOAT_EQ(popup->Size.x, 64.0F * scale);
+                EXPECT_FLOAT_EQ(popup->Pos.x + popup->Size.x, desc.anchor.max.x);
+            } else {
+                EXPECT_GE(popup->Size.x, 112.0F * scale);
+                EXPECT_FLOAT_EQ(popup->Pos.x, desc.anchor.min.x);
+            }
+            const auto color = [&](duct::ui_theme::ColorRole role) {
+                return duct::dgui::PackColor(
+                    fixture.theme.Current()->colors[static_cast<std::size_t>(role)]);
+            };
+            auto colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+            EXPECT_NE(std::ranges::find(
+                          colors, duct::dgui::WithAlpha(
+                                      color(duct::ui_theme::ColorRole::SurfaceSelected), 153)),
+                      colors.end());
+            EXPECT_NE(
+                std::ranges::find(colors, duct::dgui::WithAlpha(
+                                              color(duct::ui_theme::ColorRole::BorderStrong), 56)),
+                colors.end());
+            EXPECT_EQ(std::ranges::find(colors, color(duct::ui_theme::ColorRole::SurfacePopup)),
+                      colors.end());
+            EXPECT_EQ(std::ranges::find(colors, color(duct::ui_theme::ColorRole::SurfaceSelected)),
+                      colors.end());
+            for (const bool pressed : {false, true}) {
+                duct::dgui::test::QueueMousePosition(popup->Pos.x + popup->Size.x * 0.5F,
+                                                     popup->Pos.y + (4 + 1.5F * 24) * scale);
+                duct::dgui::test::QueuePrimaryMouseButton(pressed);
+                ASSERT_TRUE(draw().IsOk());
+                colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+                EXPECT_NE(
+                    std::ranges::find(
+                        colors, duct::dgui::WithAlpha(color(duct::ui_theme::ColorRole::TextPrimary),
+                                                      pressed ? 51 : 31)),
+                    colors.end());
+            }
+            if (layout) {
+                for (std::size_t option = 0; option < layouts.size(); ++option) {
+                    SCOPED_TRACE(option);
+                    duct::dgui::test::QueuePrimaryMouseButton(false);
+                    duct::dgui::test::QueueMousePosition(
+                        popup->Pos.x + popup->Size.x * 0.5F,
+                        popup->Pos.y + (4 + (static_cast<float>(option) + 0.5F) * 24) * scale);
+                    ASSERT_TRUE(draw().IsOk());
+                    ASSERT_TRUE(draw().IsOk());
+                    const auto records = duct::dgui::test::RecordWindowLabelDrawCommands(
+                        "1 View", 11.0F * scale, popup->Name);
+                    EXPECT_TRUE(records.empty());
+                    colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+                    EXPECT_EQ(std::ranges::find(
+                                  colors, duct::dgui::WithAlpha(
+                                              color(duct::ui_theme::ColorRole::SurfacePopup), 248)),
+                              colors.end());
+                }
+            }
+        }
+    }
+}

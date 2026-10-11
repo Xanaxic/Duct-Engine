@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `125`
-- Packed variants: `250`
+- Semantic roles: `131`
+- Packed variants: `262`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x186` | `6a70a7e0246725b8b38c8c83ea8785822251300cd7cc175ab097b4f74978edbb` |
-| `duct_editor_icons_2x` | `1024x372` | `64f6d30e0e82adbeb6dce291379b11276b874e411d3555e78112f49eaa564c9a` |
+| `duct_editor_icons` | `512x186` | `c89203e503e3e7470f0001df3546b30f1605d84118fd8d4718dba85759a600b4` |
+| `duct_editor_icons_2x` | `1024x372` | `a043c16be3f543ff435020cd4ecf49b64b8fd286ee2c0ef948648a1fb925af02` |
 
 ## Role Mapping
 
@@ -149,6 +149,12 @@
 | `EditorPivotMedian` | `1x` | `duct_editor_icons` | Editor Pivot Median | `icon` | `resources/source/design/icons/20/icon-editor-pivot-median-20-regular.svg` | `dfbf5fadea9ec27b807251896e730413ee984d1a75cf51d841ad7992cd4bbf2c` | `242,166,20,20` |
 | `EditorPivotActive` | `1x` | `duct_editor_icons` | Editor Pivot Active | `icon` | `resources/source/design/icons/20/icon-editor-pivot-active-20-regular.svg` | `2bea073d99b000e26cdc323edbe6a8b673658885753cf4e5c6f46c01266e5802` | `264,166,20,20` |
 | `EditorPivotIndividual` | `1x` | `duct_editor_icons` | Editor Pivot Individual | `icon` | `resources/source/design/icons/20/icon-editor-pivot-individual-20-regular.svg` | `0dcf7e283616eafd9f64320a931deeabe331cbe0592475d3d61ad5055ead6122` | `286,166,20,20` |
+| `ViewportLayoutSingle` | `1x` | `duct_editor_icons` | 1 View | `icon` | `resources/source/design/icons/20/icon-viewport-layout-single-20-regular.svg` | `dd9593aaf57f893aa9c553b5e8fa43b6f06195d93393073723ec2b4982f59106` | `308,166,20,20` |
+| `ViewportLayoutColumns` | `1x` | `duct_editor_icons` | 2 Views · Columns | `icon` | `resources/source/design/icons/20/icon-viewport-layout-columns-20-regular.svg` | `14fe4945f2a0c6aad5d9abde120eb1066b00e716f3169a10c21497229e7b4af6` | `330,166,20,20` |
+| `ViewportLayoutRows` | `1x` | `duct_editor_icons` | 2 Views · Rows | `icon` | `resources/source/design/icons/20/icon-viewport-layout-rows-20-regular.svg` | `9bca3a173c67a97f77e2f015ca64ddc825b4d19d9c3d924443786d27cfba8b36` | `352,166,20,20` |
+| `ViewportLayoutThree` | `1x` | `duct_editor_icons` | 3 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-three-20-regular.svg` | `17cc3774b5f85c1ce44673cb832d7ea41e333056324267b9b1e078bb3cd8aae4` | `374,166,20,20` |
+| `ViewportLayoutFour` | `1x` | `duct_editor_icons` | 4 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-four-20-regular.svg` | `9a66f0415d6099119ac08901c598cbed366a74e29f9abbf77ccb15ebe5b593cb` | `396,166,20,20` |
+| `ViewportLayout` | `1x` | `duct_editor_icons` | Viewport Layout | `icon` | `resources/source/design/icons/20/icon-viewport-layout-20-regular.svg` | `c9b65fbfab15ce0390955b39724e4c85e88f44c51814decfe4d29cdaa956128d` | `418,166,20,20` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -271,3 +277,9 @@
 | `EditorPivotMedian` | `2x` | `duct_editor_icons_2x` | Editor Pivot Median | `icon` | `resources/source/design/icons/20/icon-editor-pivot-median-20-regular.svg` | `dfbf5fadea9ec27b807251896e730413ee984d1a75cf51d841ad7992cd4bbf2c` | `484,332,40,40` |
 | `EditorPivotActive` | `2x` | `duct_editor_icons_2x` | Editor Pivot Active | `icon` | `resources/source/design/icons/20/icon-editor-pivot-active-20-regular.svg` | `2bea073d99b000e26cdc323edbe6a8b673658885753cf4e5c6f46c01266e5802` | `528,332,40,40` |
 | `EditorPivotIndividual` | `2x` | `duct_editor_icons_2x` | Editor Pivot Individual | `icon` | `resources/source/design/icons/20/icon-editor-pivot-individual-20-regular.svg` | `0dcf7e283616eafd9f64320a931deeabe331cbe0592475d3d61ad5055ead6122` | `572,332,40,40` |
+| `ViewportLayoutSingle` | `2x` | `duct_editor_icons_2x` | 1 View | `icon` | `resources/source/design/icons/20/icon-viewport-layout-single-20-regular.svg` | `dd9593aaf57f893aa9c553b5e8fa43b6f06195d93393073723ec2b4982f59106` | `616,332,40,40` |
+| `ViewportLayoutColumns` | `2x` | `duct_editor_icons_2x` | 2 Views · Columns | `icon` | `resources/source/design/icons/20/icon-viewport-layout-columns-20-regular.svg` | `14fe4945f2a0c6aad5d9abde120eb1066b00e716f3169a10c21497229e7b4af6` | `660,332,40,40` |
+| `ViewportLayoutRows` | `2x` | `duct_editor_icons_2x` | 2 Views · Rows | `icon` | `resources/source/design/icons/20/icon-viewport-layout-rows-20-regular.svg` | `9bca3a173c67a97f77e2f015ca64ddc825b4d19d9c3d924443786d27cfba8b36` | `704,332,40,40` |
+| `ViewportLayoutThree` | `2x` | `duct_editor_icons_2x` | 3 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-three-20-regular.svg` | `17cc3774b5f85c1ce44673cb832d7ea41e333056324267b9b1e078bb3cd8aae4` | `748,332,40,40` |
+| `ViewportLayoutFour` | `2x` | `duct_editor_icons_2x` | 4 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-four-20-regular.svg` | `9a66f0415d6099119ac08901c598cbed366a74e29f9abbf77ccb15ebe5b593cb` | `792,332,40,40` |
+| `ViewportLayout` | `2x` | `duct_editor_icons_2x` | Viewport Layout | `icon` | `resources/source/design/icons/20/icon-viewport-layout-20-regular.svg` | `c9b65fbfab15ce0390955b39724e4c85e88f44c51814decfe4d29cdaa956128d` | `836,332,40,40` |

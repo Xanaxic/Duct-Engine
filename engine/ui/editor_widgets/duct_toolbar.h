@@ -37,6 +37,11 @@ enum class ToolbarItemIconTone : std::uint8_t {
     Muted,
 };
 
+enum class ContextDropdownRegion : std::uint8_t {
+    ContextBar,
+    Viewport,
+};
+
 struct ToolbarDesc {
     dgui::Id id{};
     dgui::Rect rect{};
@@ -60,6 +65,7 @@ struct ToolbarItemDesc {
     // Same canvas and geometry as the main glyph; used for approved two-tone toggle icons.
     std::optional<ToolbarIconDetail> iconDetail;
     std::string_view label{};
+    ContextDropdownRegion dropdownRegion = ContextDropdownRegion::ContextBar;
     bool selected = false;
     bool disabled = false;
     ui_runtime::LayoutScale scale;

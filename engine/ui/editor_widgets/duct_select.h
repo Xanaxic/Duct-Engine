@@ -16,6 +16,7 @@ struct SelectOptionDesc {
     dgui::Id id{};
     std::string_view label{};
     std::optional<ui_theme::EditorIconRole> iconRole;
+    bool iconOnly = false;
 };
 
 struct SelectDesc {
@@ -42,12 +43,19 @@ struct SelectTriggerDesc {
     bool disabled = false;
 };
 
+enum class SelectPopupRegion {
+    Ordinary,
+    ViewportProjection,
+    ViewportLayout,
+};
+
 struct SelectPopupDesc {
     dgui::Id id{};
     dgui::Rect anchor{};
     std::span<const SelectOptionDesc> options{};
     dgui::Id selectedOption{};
     ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
+    SelectPopupRegion region = SelectPopupRegion::Ordinary;
     bool openRequested = false;
     bool closeRequested = false;
     bool interactionEnabled = true;
