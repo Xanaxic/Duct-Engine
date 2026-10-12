@@ -447,9 +447,13 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `physicalInfo.features.fillModeNonSolid` 选择启用，成功后发布
       `FeatureProfile::supportsWireframeFill`。D3D12 映射为
       `D3D12_FILL_MODE_SOLID / WIREFRAME`，该能力位恒为 true。
-      `rhi::Validate` 拒绝非法 fillMode；两个 Device 的 `CreateGraphicsPipeline` 在原生创建前
-      调用唯一的 `ValidateGraphicsPipelineSupport`，Wireframe 缺能力返回 Rendering/InvalidData，
-      明确要求 fillModeNonSolid / wireframe fill capability，不静默回退。填充模式不限制 topology。
+      公共 `Device::Create*` 入口（含 `CreateSampler`、`CreateBindGroupLayout`）的失败优先级在
+      两个后端一致：NotInitialized → DeviceLost → InvalidData → 原生创建失败。
+      `CreateGraphicsPipeline` 的 InvalidData 校验先 `rhi::Validate`，后
+      `ValidateGraphicsPipelineSupport`。Vulkan 的两个校验在 `PipelineManager` 的 device-lost
+      检查之后执行，能力从 Device 所有的 `FeatureProfile` 借用；D3D12 在 Device 入口执行同一顺序。
+      `rhi::Validate` 拒绝非法 fillMode；Wireframe 缺能力返回 Rendering/InvalidData，明确要求
+      fillModeNonSolid / wireframe fill capability，不静默回退。填充模式不限制 topology。
       可配置剔除和线宽仍未实现：后端保持 Cull None、lineWidth 1.0，不启用 wideLines。
     - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
     - `ColorBlendState`（v0 已实现，见下节）：单 color attachment 混合状态。

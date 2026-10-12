@@ -349,6 +349,11 @@ auto Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
                                           "D3D12 CreateSampler requires an initialized device",
                                           duct::ErrorSubsystem::Rendering);
     }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<SamplerHandle>::Err(ErrorCode::DeviceLost,
+                                          impl_->DeviceLostMessage("CreateSampler"),
+                                          duct::ErrorSubsystem::Rendering);
+    }
     DUCT_TRY(Validate(desc));
     auto nativeDesc = BuildSamplerDesc(desc);
     if (nativeDesc.IsErr()) {
@@ -378,6 +383,11 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
         return Result<BindGroupLayoutHandle>::Err(
             ErrorCode::NotInitialized, "D3D12 CreateBindGroupLayout requires an initialized device",
             duct::ErrorSubsystem::Rendering);
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<BindGroupLayoutHandle>::Err(ErrorCode::DeviceLost,
+                                                  impl_->DeviceLostMessage("CreateBindGroupLayout"),
+                                                  duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
 

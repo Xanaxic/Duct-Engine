@@ -15,6 +15,10 @@
 #include <string>
 #include <vector>
 
+namespace duct::rhi {
+struct FeatureProfile;
+}
+
 namespace duct::rhi::vulkan {
 
 struct PipelineManagerCallbacks {
@@ -26,6 +30,7 @@ struct PipelineManagerCallbacks {
 
 struct PipelineManagerInitInfo {
     VkDevice device = VK_NULL_HANDLE;
+    const FeatureProfile* featureProfile = nullptr;
     std::uint32_t maxBindGroups = 0;
     std::uint32_t maxPushConstantBytes = 0;
     PipelineManagerCallbacks callbacks;
@@ -85,6 +90,7 @@ class PipelineManager {
     [[nodiscard]] auto DeviceLostMessage(const char* operation) const -> std::string;
 
     VkDevice device_ = VK_NULL_HANDLE;
+    const FeatureProfile* featureProfile_ = nullptr;
     std::uint32_t maxBindGroups_ = 0;
     std::uint32_t maxPushConstantBytes_ = 0;
     PipelineManagerCallbacks callbacks_{};

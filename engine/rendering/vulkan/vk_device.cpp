@@ -471,6 +471,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
 
     auto pipelineManagerInit = impl->pipelineManager_.Init(PipelineManagerInitInfo{
         .device = impl->device_,
+        .featureProfile = &impl->featureProfile_,
         .maxBindGroups = impl->featureProfile_.maxBindGroups,
         .maxPushConstantBytes = impl->featureProfile_.maxPushConstantBytes,
         .callbacks = PipelineManagerCallbacks{
@@ -858,8 +859,6 @@ auto Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            duct::ErrorSubsystem::Rendering);
     }
-    DUCT_TRY(rhi::Validate(desc));
-    DUCT_TRY(ValidateGraphicsPipelineSupport(desc, impl_->featureProfile_));
     return impl_->pipelineManager_.CreateGraphicsPipeline(desc);
 }
 

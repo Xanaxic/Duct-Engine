@@ -140,6 +140,30 @@ TEST_F(RhiDeviceLoss, TrackingFailureDrainsAndNotifiesOnceBeforeResourceCleanup)
     EXPECT_TRUE(report.IsClean()) << tests::rendering::FormatValidationDiagnosticsReport(report);
 }
 
+TEST_F(RhiDeviceLoss, GraphicsPipelineReportsDeviceLossBeforeInvalidDescription) {
+    backend::DeviceTestAccess::LoseTracking(BackendDevice());
+    ASSERT_TRUE(device_->IsDeviceLost());
+
+    auto rejected = device_->CreateGraphicsPipeline(rhi::GraphicsPipelineDesc{});
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::DeviceLost);
+}
+
+TEST_F(RhiDeviceLoss, CreateEntriesReportDeviceLossBeforeInvalidDescription) {
+    backend::DeviceTestAccess::LoseTracking(BackendDevice());
+    ASSERT_TRUE(device_->IsDeviceLost());
+
+    rhi::SamplerDesc invalidSampler;
+    invalidSampler.minFilter = static_cast<rhi::FilterMode>(255);
+    auto rejectedSampler = device_->CreateSampler(invalidSampler);
+    ASSERT_TRUE(rejectedSampler.IsErr());
+    EXPECT_EQ(rejectedSampler.GetError().Code(), ErrorCode::DeviceLost);
+
+    auto rejectedLayout = device_->CreateBindGroupLayout(rhi::BindGroupLayoutDesc{});
+    ASSERT_TRUE(rejectedLayout.IsErr());
+    EXPECT_EQ(rejectedLayout.GetError().Code(), ErrorCode::DeviceLost);
+}
+
 #if defined(DUCT_RESOURCE_TEST_D3D12)
 TEST_F(RhiDeviceLoss, NativeRemovalIsObservedThroughTheProductionWaitPath) {
     std::uint32_t notifications = 0;

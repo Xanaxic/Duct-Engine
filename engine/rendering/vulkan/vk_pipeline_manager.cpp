@@ -1,6 +1,7 @@
 #include "vk_pipeline_manager.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/rhi/rhi_device.h"
 #include "vk_common.h"
 
 #include <utility>
@@ -15,6 +16,7 @@ auto PipelineManager::Init(PipelineManagerInitInfo info) -> Result<void> {
     Shutdown();
 
     device_ = info.device;
+    featureProfile_ = info.featureProfile;
     maxBindGroups_ = info.maxBindGroups;
     maxPushConstantBytes_ = info.maxPushConstantBytes;
     callbacks_ = std::move(info.callbacks);
@@ -23,6 +25,12 @@ auto PipelineManager::Init(PipelineManagerInitInfo info) -> Result<void> {
         Shutdown();
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VulkanPipelineManager::Init: device is null",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (featureProfile_ == nullptr) {
+        Shutdown();
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "VulkanPipelineManager::Init: feature profile is null",
                                  duct::ErrorSubsystem::Rendering);
     }
     auto callbackResult = ValidateCallbacks();
@@ -54,6 +62,7 @@ void PipelineManager::Shutdown() noexcept {
     freeShaderIndices_.clear();
 
     callbacks_ = {};
+    featureProfile_ = nullptr;
     maxBindGroups_ = 0;
     maxPushConstantBytes_ = 0;
     device_ = VK_NULL_HANDLE;
@@ -310,6 +319,9 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
                                            DeviceLostMessage("CreateGraphicsPipeline"),
                                            duct::ErrorSubsystem::Rendering);
     }
+
+    DUCT_TRY(rhi::Validate(desc));
+    DUCT_TRY(ValidateGraphicsPipelineSupport(desc, *featureProfile_));
 
     auto vertModule = GetShaderModule(desc.vertexShader);
     if (vertModule.IsErr()) {
