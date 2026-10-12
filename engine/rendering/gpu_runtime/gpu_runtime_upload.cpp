@@ -433,7 +433,7 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
         return Result<UploadBatchCompletion>::Ok({});
     }
 
-    const auto alignment =
+    const auto bufferAlignment =
         (std::max)(std::uint64_t{1},
                    state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
     std::vector<std::uint64_t> offsets;
@@ -441,6 +441,13 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
     std::uint64_t stagingSize = 0;
     std::uint64_t uploadedBytes = 0;
     for (const auto& pending : batch.impl_->copies) {
+        auto alignment = bufferAlignment;
+        if (const auto* texture = std::get_if<UploadBatch::Impl::PendingTexture>(&pending)) {
+            // QueueUpload validated the format; a texture offset must also align to its texel size.
+            const auto texelBytes =
+                UploadBytesPerPixel(texture->target.textureDesc.format).Unwrap();
+            alignment = (std::max)(alignment, static_cast<std::uint64_t>(texelBytes));
+        }
         const auto byteCount = std::visit(
             [](const auto& typed) { return static_cast<std::uint64_t>(typed.bytes.size()); },
             pending);
