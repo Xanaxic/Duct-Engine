@@ -61,7 +61,7 @@ missing package/layout data remains an explicit creation error.
 | 文件 | 职责 |
 |---|---|
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
-| `render_view_request.h` | Named this-frame view input: output id, camera variant, extent, clear, environment fallback, `ObjectMaskRequest`, `hiddenSceneEntityIds`, and optional per-view analytic grid parameters. |
+| `render_view_request.h` | Named this-frame view input: output id, camera variant, Lit/Wireframe shading variant, extent, clear, environment fallback, `ObjectMaskRequest` and `hiddenSceneEntityIds`. Grid configuration remains owned by its overlay pass. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
 | `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `CreateOptions` and is not sent to the selected pipeline. |
 
@@ -101,6 +101,17 @@ The source publishes only after every capture succeeds; any capture/build failur
 abort. Persistent output and graph-binding queries require `OutputId`. Application and editor product
 paths currently supply one view. `SourceDesc` still binds one world; per-view world selection remains
 unimplemented (P1).
+
+`ViewRequest.shading` is `ViewShading = variant<ViewLitShading, ViewWireframeShading>` and defaults
+to Lit. Wireframe carries only its linear, scene-referred RGBA color; Instance rejects any non-finite
+component with InvalidData at the view-request admission boundary. Shading is copied into runtime
+PipelineViewSettings and mapped once by the Forward provider into its independent settings type.
+Forward records all geometry queues as lines before tonemap, skips sky, Lit geometry and the
+transparent pass, while grid, selection and object-mask wiring remain active. A device without enabled
+wireframe fill returns explicit InvalidData (`wireframe fill is not supported`) on the frame execution
+path; the renderer never substitutes Lit. Environment admission still applies to both modes;
+Wireframe does not prepare or bind environment GPU resources. BRDF/IBL/inert preparation belongs to
+Lit consumers. Product adapters continue to request default Lit until wired.
 
 `FrameGraphContext::frameResource` is optional for non-swapchain/editor paths but mandatory for
 current-frame swapchain imports. When present, it must carry the RHI frame slot, frames-in-flight

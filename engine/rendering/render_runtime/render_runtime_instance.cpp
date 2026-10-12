@@ -4,6 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 
+#include <cmath>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -297,6 +298,15 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
                 "RenderViewRequest extent does not match the snapshot output extent",
                 duct::ErrorSubsystem::Rendering);
         }
+        if (const auto* wireframe = std::get_if<ViewWireframeShading>(&request.shading)) {
+            const auto& color = wireframe->color;
+            if (!std::isfinite(color.x) || !std::isfinite(color.y) || !std::isfinite(color.z) ||
+                !std::isfinite(color.w)) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "RenderViewRequest wireframe color must be finite",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+        }
         auto captureRequest = ToCaptureRequest(request, cameraSource_);
         if (captureRequest.IsErr()) {
             return Result<void>::Err(std::move(captureRequest).TakeError());
@@ -308,6 +318,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
         frameSettings.views.push_back(PipelineViewSettings{
             .outputId = request.outputId,
             .clearColor = request.clearColor,
+            .shading = request.shading,
             .objectMask = std::move(request.objectMask),
         });
     }

@@ -1,6 +1,7 @@
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/pipelines/forward/forward_material_bindings.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
@@ -8,6 +9,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace duct::render_pipeline_forward {
@@ -46,6 +49,14 @@ auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format d
 }
 
 namespace {
+
+struct WireframePushConstants {
+    math::float4x4 model;
+    math::float4 color;
+};
+
+static_assert(sizeof(WireframePushConstants) == 80);
+static_assert(offsetof(WireframePushConstants, color) == 64);
 
 [[nodiscard]] auto ToIndexedGeometryCoverage(scene_renderer::RenderQueue queue)
     -> Result<IndexedGeometryCoverage> {
@@ -118,33 +129,32 @@ namespace {
 } // namespace
 
 auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
-                                std::span<const DrawCommand> draws) -> Result<void> {
-    for (const auto& draw : draws) {
-        auto vbSet = commandList.SetVertexBuffer(draw.vertexBuffer);
-        if (vbSet.IsErr()) {
-            return vbSet;
-        }
-        auto ibSet = commandList.SetIndexBuffer(draw.indexBuffer);
-        if (ibSet.IsErr()) {
-            return ibSet;
-        }
-        auto matBind = commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup);
-        if (matBind.IsErr()) {
-            return matBind;
-        }
-        auto modelSpan = std::as_bytes(std::span{&draw.model, 1});
-        auto pcResult =
-            commandList.PushConstants(pipelineLayout, rhi::ShaderStageMask::Vertex, 0, modelSpan);
-        if (pcResult.IsErr()) {
-            return pcResult;
-        }
-        auto drawResult =
-            commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset);
-        if (drawResult.IsErr()) {
-            return drawResult;
-        }
-    }
-    return Result<void>::Ok();
+                                std::span<const DrawCommand> draws, const ViewShading& shading)
+    -> Result<void> {
+    return std::visit(
+        [&](const auto& mode) -> Result<void> {
+            using Shading = std::decay_t<decltype(mode)>;
+            for (const auto& draw : draws) {
+                DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
+                DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
+                if constexpr (std::is_same_v<Shading, ViewLitShading>) {
+                    DUCT_TRY(commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup));
+                    DUCT_TRY(commandList.PushConstants(pipelineLayout, rhi::ShaderStageMask::Vertex,
+                                                       0,
+                                                       std::as_bytes(std::span{&draw.model, 1})));
+                } else {
+                    const WireframePushConstants push{draw.model, mode.color};
+                    DUCT_TRY(commandList.PushConstants(pipelineLayout,
+                                                       rhi::ShaderStageMask::Vertex |
+                                                           rhi::ShaderStageMask::Fragment,
+                                                       0, std::as_bytes(std::span{&push, 1})));
+                }
+                DUCT_TRY(commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex,
+                                                 draw.vertexOffset));
+            }
+            return Result<void>::Ok();
+        },
+        shading);
 }
 
 auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
@@ -186,7 +196,8 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
                           rhi::BindGroupLayoutHandle materialLayout,
                           rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
                           rhi::Format depthFormat,
-                          std::span<const shader::PushConstantRange> pushConstants)
+                          std::span<const shader::PushConstantRange> pushConstants,
+                          const shader::Library& shaderLibrary)
     -> Result<std::unique_ptr<GeometryPass>> {
     auto pass = std::unique_ptr<GeometryPass>(new GeometryPass());
     pass->device_ = &device;
@@ -278,7 +289,54 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
         return failError(std::move(transparentPipelineResult).TakeError());
     }
     pass->transparentPipeline_ = transparentPipelineResult.Unwrap();
+    if (device.GetFeatureProfile().supportsWireframeFill) {
+        auto wireframe = pass->CreateWireframe(shaderLibrary, frameLayout, pipelineDesc);
+        if (wireframe.IsErr()) {
+            return failError(std::move(wireframe).TakeError());
+        }
+    }
     return Result<std::unique_ptr<GeometryPass>>::Ok(std::move(pass));
+}
+
+auto GeometryPass::CreateWireframe(const shader::Library& shaderLibrary,
+                                   rhi::BindGroupLayoutHandle frameLayout,
+                                   const rhi::GraphicsPipelineDesc& opaqueDesc) -> Result<void> {
+    const shader::VariantKey key{
+        .shader = {"scene_renderer.wireframe"}, .variant = "default", .entryPoint = {"main"}};
+    DUCT_TRY_ASSIGN(auto vertex, shaderLibrary.FindVariantStage(key, shader::Stage::Vertex,
+                                                                device_->GetBackend()));
+    DUCT_TRY_ASSIGN(auto fragment, shaderLibrary.FindVariantStage(key, shader::Stage::Fragment,
+                                                                  device_->GetBackend()));
+    DUCT_TRY_ASSIGN(wireframeVertexShader_, LoadShaderModule(*device_, vertex, "wireframe_vert"));
+    DUCT_TRY_ASSIGN(wireframeFragmentShader_,
+                    LoadShaderModule(*device_, fragment, "wireframe_frag"));
+    shader::Reflection reflection;
+    MergeShaderReflection(reflection, vertex.reflection);
+    MergeShaderReflection(reflection, fragment.reflection);
+    const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
+    const auto compatibility = shader::ValidatePipelineLayoutCompatibility(reflection, layout);
+    if (!compatibility.compatible) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Forward wireframe reflection/layout mismatch: " +
+                                     compatibility.diagnostics.front(),
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    std::vector<rhi::PushConstantRange> ranges;
+    for (const auto& range : layout.pushConstants) {
+        ranges.push_back({.stages = range.stages, .offset = range.offset, .size = range.size});
+    }
+    DUCT_TRY_ASSIGN(wireframeLayout_,
+                    device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&frameLayout, 1},
+                                                   .pushConstantRanges = ranges,
+                                                   .debugName = "wireframe_layout"}));
+    auto desc = opaqueDesc;
+    desc.vertexShader = wireframeVertexShader_;
+    desc.fragmentShader = wireframeFragmentShader_;
+    desc.pipelineLayout = wireframeLayout_;
+    desc.fillMode = rhi::FillMode::Wireframe;
+    desc.debugName = "wireframe_pipeline";
+    DUCT_TRY_ASSIGN(wireframePipeline_, device_->CreateGraphicsPipeline(desc));
+    return Result<void>::Ok();
 }
 
 GeometryPass::~GeometryPass() {
@@ -289,6 +347,14 @@ void GeometryPass::Destroy() noexcept {
     if (device_ == nullptr) {
         return;
     }
+    device_->DestroyGraphicsPipeline(wireframePipeline_);
+    wireframePipeline_.Reset();
+    device_->DestroyPipelineLayout(wireframeLayout_);
+    wireframeLayout_.Reset();
+    device_->DestroyShaderModule(wireframeFragmentShader_);
+    wireframeFragmentShader_.Reset();
+    device_->DestroyShaderModule(wireframeVertexShader_);
+    wireframeVertexShader_.Reset();
     device_->DestroyGraphicsPipeline(transparentPipeline_);
     transparentPipeline_.Reset();
     device_->DestroyGraphicsPipeline(opaquePipeline_);
@@ -458,11 +524,26 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
     if (environmentBind.IsErr()) {
         return environmentBind;
     }
-    auto opaqueDraw = DrawCommands(commandList, pipelineLayout_, draws.opaque);
+    auto opaqueDraw = DrawCommands(commandList, pipelineLayout_, draws.opaque, ViewLitShading{});
     if (opaqueDraw.IsErr()) {
         return opaqueDraw;
     }
-    return DrawCommands(commandList, pipelineLayout_, draws.alphaTest);
+    return DrawCommands(commandList, pipelineLayout_, draws.alphaTest, ViewLitShading{});
+}
+
+auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                   rhi::BindGroupHandle frameBindGroup, const math::float4& color)
+    -> Result<void> {
+    if (!wireframePipeline_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "wireframe fill is not supported",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(commandList.SetPipeline(wireframePipeline_));
+    DUCT_TRY(commandList.SetBindGroup(0, wireframeLayout_, frameBindGroup));
+    for (const auto* queue : {&draws.opaque, &draws.alphaTest, &draws.transparent}) {
+        DUCT_TRY(DrawCommands(commandList, wireframeLayout_, *queue, ViewWireframeShading{color}));
+    }
+    return Result<void>::Ok();
 }
 
 auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -480,7 +561,7 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const Geomet
     if (environmentBind.IsErr()) {
         return environmentBind;
     }
-    return DrawCommands(commandList, pipelineLayout_, draws.transparent);
+    return DrawCommands(commandList, pipelineLayout_, draws.transparent, ViewLitShading{});
 }
 
 } // namespace duct::render_pipeline_forward

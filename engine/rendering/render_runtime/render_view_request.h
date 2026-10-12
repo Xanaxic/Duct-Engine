@@ -2,6 +2,7 @@
 
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/vec4.h"
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_output_surface.h"
@@ -23,6 +24,14 @@ struct ViewExternalCamera {
 
 using ViewCamera = std::variant<ViewEcsCamera, ViewExternalCamera>;
 
+struct ViewLitShading {};
+
+struct ViewWireframeShading {
+    math::float4 color{};
+};
+
+using ViewShading = std::variant<ViewLitShading, ViewWireframeShading>;
+
 struct EnvironmentOverride {
     core::AssetId environmentAssetId{};
     bool drawSkybox = false;
@@ -32,6 +41,7 @@ struct ViewRequest {
     render::OutputId outputId{};
     render::FrameKind frameKind = render::FrameKind::Scene;
     ViewCamera camera{};
+    ViewShading shading{};
     render::Extent2D extent{};
     rhi::ClearColor clearColor{};
     std::optional<EnvironmentOverride> environmentFallback{};

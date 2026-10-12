@@ -2,6 +2,7 @@
 
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -30,6 +31,7 @@ struct PipelineDeviceServices {
 struct PipelineViewSettings {
     render::OutputId outputId{};
     rhi::ClearColor clearColor{};
+    ViewShading shading{};
     render::ObjectMaskRequest objectMask{};
 };
 

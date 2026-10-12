@@ -80,9 +80,9 @@ non-null missing/corrupt texture references are hard extract errors.
 | `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-sided. Called before GPU cache lookup on the prepare path. |
 | `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
 | `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192 bytes, same offsets as the scene shader UBO) and `BuildFrameUniforms`. |
-| `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, DrawIndexed recording, opaque/alpha-test/transparent PSOs and pipeline layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
+| `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
 | `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
-| `forward_environment.h/.cpp` | Environment bind-group layout, IBL vs sky visibility as separate prepared facts, BRDF LUT load, and inert no-environment descriptors. |
+| `forward_environment.h/.cpp` | Shared scene-environment admission and layout; Lit-only IBL/BRDF/inert GPU preparation returns per-view facts to ViewState. |
 | `hdri_sky_pass.h/.cpp` | HDRI sky shaders and PSO. Records the fullscreen sky draw; borrows the geometry pipeline layout. |
 | `forward_frame_target_manager.h/.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `render_pipeline_forward::RuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
@@ -142,7 +142,7 @@ instance to Ready for the next frame.
 | Own transient physicalization below the pipeline boundary | FrameGraph owns the virtual plan and RHI owns native allocation, but pool reuse and GPU Runtime ledger binding must live with the concrete pipeline lifecycle. This keeps application adapters thin and prevents a product frame driver from becoming a renderer memory owner. |
 | Replace changed transient signatures at the Forward owner | A dynamic viewport or presentation topology can change SceneColor/SceneDepth signatures between uses of one frame slot. Forward replaces only a retired/reacquired slot, transfers its old RHI ownership into the transient pool's queued-release list during physicalization, and flushes that list from `EndFrame()` after the presentation batch closes. Active/submitted slots still fail closed, and application/editor code never mutates the pool. |
 | Keep tonemap descriptors runtime-owned and physicalization-aware | RF-10 requires the forward path, render residency and postprocess tonemap to share the same GPU lifecycle owner; postprocess pass code may describe rendering work but must not allocate/free bind groups or samplers directly from RHI. `PostChain` owns Tonemap prepare/build/retire. Forward refreshes the runtime-owned tonemap bind group with the physical SceneColor handle after each successful physicalization and before FrameGraph execution; bind failure aborts the physicalized frame without a persistent-texture fallback. |
-| No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`, in which case inert set=2 descriptors preserve shader ABI and `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` records the policy use. |
+| No material or environment silent fallback | Null material is a hard resource error. Missing environment is a hard product error unless the caller explicitly selects `AllowNoEnvironment`. The admission diagnostic `allowedNoEnvironmentUseCount` records that policy use for either shading; Lit then prepares inert set=2 descriptors for its shader ABI, while Wireframe prepares no environment GPU resources. |
 
 Forward 的可写 uniform/descriptor 由同一实例复用。绑定生命周期的 `cpuSubmitLead` 必须为 `1`，更高值在绑定时返回 `InvalidData`。生命周期先退休旧提交再允许
 下一帧覆盖这些资源。提高并发度需要先改变资源分槽合同。
@@ -152,6 +152,27 @@ Forward 的可写 uniform/descriptor 由同一实例复用。绑定生命周期�
 `render_pipeline_forward::FrameTargets` 独占 persistent viewport texture，禁止 copy/move；输出纹理描述仍是可复制的借用值。Forward 在物理化前验证已发布 SceneColor 与传入图的 scope 一致，随后才分配并绑定 transient resources。
 
 ### Multi-view ownership
+
+Each view selects `ViewShading`, a Lit/Wireframe variant with Lit as the default. Lit retains sky,
+opaque/alpha-test and sorted transparency. Wireframe records every opaque, alpha-test and transparent
+draw as lines in the scene pass, skips sky and Lit geometry, and creates no transparent pass. Its
+requested RGBA is linear, scene-referred color written to SceneColor before tonemap, alongside grid.
+Object-mask, depth storage and grid/selection overlay wiring are preserved.
+
+GeometryPass creates shared Wireframe shader/PSO/layout resources only when the device enables
+wireframe fill. The layout uses only the frame set and the complete 80-byte WireframePushConstants
+(model followed by color), visible to vertex and fragment; each draw writes it once. The vertex input
+layout stays identical to opaque, while shader operations consume position only. RecordWireframe
+is the sole request-time capability check: an absent pipeline returns InvalidData with
+`wireframe fill is not supported`, through the existing whole-frame abort path, without Lit fallback.
+Wireframe does not consume or bind environment, but scene environment admission remains frame-wide:
+Environment::ValidateAdmission applies the same scene-state and RequireActiveEnvironment checks to
+both modes, including per-view environment fallback. Only Lit calls Environment::Prepare to load BRDF
+and prepare IBL or inert descriptors; those resource-preparation failures affect Lit consumers.
+AllowNoEnvironment remains explicit. PreparedEnvironment is returned directly to the view, cleared
+before its next prepare and at frame closure; Environment keeps no copy. Wireframe uploads frame
+uniforms with IBL disabled, including after a Lit frame. DrawCommands consumes the existing
+ViewShading variant explicitly and visits it once per draw queue, sharing one indexed-draw loop.
 
 One PipelineInstance owns shared residency, shader/PSO/layouts, overlay pipelines and one frame upload
 transaction. ViewState is keyed by OutputId and owns camera, extent, clear, prepared geometry and

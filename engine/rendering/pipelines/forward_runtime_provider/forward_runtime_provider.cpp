@@ -96,9 +96,15 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         -> Result<void> override {
         render_pipeline_forward::PipelineFrameSettings forward{.serial = settings.serial};
         for (auto& view : settings.views) {
+            render_pipeline_forward::ViewShading shading;
+            if (const auto* wireframe =
+                    std::get_if<render_runtime::ViewWireframeShading>(&view.shading)) {
+                shading = render_pipeline_forward::ViewWireframeShading{wireframe->color};
+            }
             forward.views.push_back(render_pipeline_forward::PipelineViewSettings{
                 .outputId = std::move(view.outputId),
                 .clearColor = view.clearColor,
+                .shading = shading,
                 .objectMask = std::move(view.objectMask),
             });
         }

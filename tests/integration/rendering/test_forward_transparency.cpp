@@ -139,9 +139,10 @@ struct ForwardTransparencyRuntimeFrame {
     return outputSet;
 }
 
-[[nodiscard]] auto BeginRuntimeFrame(duct::render::FrameLifecycle& lifecycle)
+[[nodiscard]] auto
+BeginRuntimeFrame(duct::render::FrameLifecycle& lifecycle,
+                  duct::render::OutputSetDesc outputSet = MakeViewportOutputSet())
     -> duct::Result<ForwardTransparencyRuntimeFrame> {
-    auto outputSet = MakeViewportOutputSet();
     auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
         .kind = duct::render::FrameKind::Scene,
         .ownerToken = kRenderOwner,
@@ -375,11 +376,11 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     return duct::Result<void>::Ok();
 }
 
-[[nodiscard]] auto ReadViewportColor(duct::rhi::Device& device,
-                                     duct::render_runtime::Instance& runtime)
+[[nodiscard]] auto
+ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& runtime,
+                  const duct::render::OutputId& outputId = {"forward_transparency.viewport"})
     -> duct::Result<ViewportReadback> {
-    const auto output =
-        runtime.GetPersistentOutput(duct::render::OutputId{"forward_transparency.viewport"});
+    const auto output = runtime.GetPersistentOutput(outputId);
     if (!output.has_value() || !output->texture.IsValid() || output->extent.width == 0 ||
         output->extent.height == 0) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
@@ -440,10 +441,33 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
     duct::platform::Platform& platform, duct::rhi::Device& device,
     duct::rhi::PresentationTargetHandle primaryTarget, duct::render_runtime::Instance& runtime,
     duct::render::FrameLifecycle& lifecycle, const duct::scene::CameraView& cameraView,
-    const duct::render::ObjectMaskRequest& selection = {}) -> duct::Result<ViewportReadback> {
+    const duct::render::ObjectMaskRequest& selection = {},
+    std::vector<duct::render_runtime::ViewRequest> views = {}) -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
-    auto frameResult = BeginRuntimeFrame(lifecycle);
+    const bool validateTransparency = views.empty();
+    if (views.empty()) {
+        views.push_back({
+            .outputId = {"forward_transparency.viewport"},
+            .frameKind = duct::render::FrameKind::Scene,
+            .camera = duct::render_runtime::ViewExternalCamera{.view = cameraView},
+            .extent = {.width = kCaptureWidth, .height = kCaptureHeight},
+            .clearColor = duct::rhi::ClearColor{},
+            .environmentFallback = std::nullopt,
+            .objectMask = selection,
+        });
+    }
+    auto outputSet = MakeViewportOutputSet();
+    const auto prototype = outputSet.outputs.front();
+    outputSet.outputs.clear();
+    for (const auto& view : views) {
+        auto output = prototype;
+        output.outputId = view.outputId;
+        output.extent = view.extent;
+        outputSet.outputs.push_back(std::move(output));
+    }
+    const auto readbackOutput = views.front().outputId;
+    auto frameResult = BeginRuntimeFrame(lifecycle, std::move(outputSet));
     if (frameResult.IsErr()) {
         return duct::Result<ViewportReadback>::Err(std::move(frameResult).TakeError());
     }
@@ -470,17 +494,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
                                  std::string(runtimeBegin.GetError().Message()));
     }
     runtimeFrameBegun = true;
-    auto extract = runtime.Extract(
-        frame.snapshot, frame.frameContext,
-        {duct::render_runtime::ViewRequest{
-            .outputId = duct::render::OutputId{"forward_transparency.viewport"},
-            .frameKind = duct::render::FrameKind::Scene,
-            .camera = duct::render_runtime::ViewExternalCamera{.view = cameraView},
-            .extent = duct::render::Extent2D{.width = kCaptureWidth, .height = kCaptureHeight},
-            .clearColor = duct::rhi::ClearColor{},
-            .environmentFallback = std::nullopt,
-            .objectMask = selection,
-        }});
+    auto extract = runtime.Extract(frame.snapshot, frame.frameContext, std::move(views));
     if (extract.IsErr()) {
         return abortCpuFrame(extract.GetError().Code(),
                              "RenderRuntimeInstance::Extract: " +
@@ -627,10 +641,12 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
         return abortFrame(plan.GetError().Code(),
                           "FrameGraph::GetCompilePlan: " + std::string(plan.GetError().Message()));
     }
-    auto planValidation = ValidateTransparencyCompilePlan(plan.Unwrap().get());
-    if (planValidation.IsErr()) {
-        return abortFrame(planValidation.GetError().Code(),
-                          std::string(planValidation.GetError().Message()));
+    if (validateTransparency) {
+        auto planValidation = ValidateTransparencyCompilePlan(plan.Unwrap().get());
+        if (planValidation.IsErr()) {
+            return abortFrame(planValidation.GetError().Code(),
+                              std::string(planValidation.GetError().Message()));
+        }
     }
 
     auto physicalize = runtime.PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
@@ -815,7 +831,7 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan, std::string_view n
         return duct::PropagateError(std::move(gpuRetired).TakeError(),
                                     "RenderFrameLifecycle::MarkGpuFenceRetired");
     }
-    return ReadViewportColor(device, runtime);
+    return ReadViewportColor(device, runtime, readbackOutput);
 }
 
 [[nodiscard]] auto ReadPixel(const ViewportReadback& image, std::uint32_t x, std::uint32_t y)
@@ -1524,7 +1540,85 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
     EXPECT_TRUE(evidenceCompleted.IsOk()) << evidenceCompleted.GetError().Message();
 }
 
+void RunLitAndWireframeCapture() {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Forward view shading",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    if (!device.GetFeatureProfile().supportsWireframeFill) {
+        GTEST_SKIP() << "device does not enable wireframe fill";
+    }
+    duct::tests::rendering::ForwardGpuScene scene;
+    const AssetId meshId{0x3101, 0};
+    const AssetId materialId{0x3102, 0};
+    RegisterMesh(scene.resources, scene.assets, meshId, "/test/triangle.mesh",
+                 MeshResource({{{-0.8F, -0.7F, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+                               {{0.8F, -0.7F, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+                               {{0, 0.8F, 0}, {0, 0, 1}, {0.5F, 1}, {1, 0, 0, 1}}},
+                              {0, 1, 2}, std::vector<MeshResource::SubMesh>{{0, 3, 0}}));
+    RegisterMaterial(scene.resources, scene.assets, materialId, "/test/triangle.material",
+                     {1, 0, 0, 1}, MaterialAlphaMode::Opaque);
+    AddAmbientOnlyLight(scene.scene, scene.world);
+    AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
+    ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+    auto camera = MakeExternalCameraView();
+    ASSERT_TRUE(camera.IsOk()) << camera.GetError().Message();
+    std::vector<duct::render_runtime::ViewRequest> views{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+         .extent = {kCaptureWidth, kCaptureHeight}},
+        {.outputId = {"forward_transparency.wireframe"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+         .shading = duct::render_runtime::ViewWireframeShading{{0, 1, 0, 1}},
+         .extent = {kCaptureWidth, kCaptureHeight}}};
+    auto lit = RenderAndReadViewport(*setup.context.platform, device,
+                                     setup.context.primaryPresentationTarget, *scene.runtime,
+                                     *scene.lifecycle, camera.Unwrap(), {}, views);
+    ASSERT_TRUE(lit.IsOk()) << lit.GetError().Message();
+    auto wireframe = ReadViewportColor(device, *scene.runtime, views[1].outputId);
+    ASSERT_TRUE(wireframe.IsOk()) << wireframe.GetError().Message();
+    const auto clear = ReadPixel(lit.Unwrap(), 0, 0);
+    const auto litCenter = ReadPixel(lit.Unwrap(), 64, 64);
+    const auto wireframeCenter = ReadPixel(wireframe.Unwrap(), 64, 64);
+    EXPECT_NE(litCenter.r, clear.r);
+    // One UNorm8 step allows rounding of the same tonemapped clear through the HDR target.
+    EXPECT_NEAR(wireframeCenter.r, clear.r, 1);
+    EXPECT_NEAR(wireframeCenter.g, clear.g, 1);
+    EXPECT_NEAR(wireframeCenter.b, clear.b, 1);
+    EXPECT_EQ(wireframeCenter.a, 255);
+    std::size_t greenPixels = 0;
+    for (std::uint32_t y = 0; y < kCaptureHeight; ++y) {
+        for (std::uint32_t x = 0; x < kCaptureWidth; ++x) {
+            const auto pixel = ReadPixel(wireframe.Unwrap(), x, y);
+            if (pixel.g > pixel.r + 32 && pixel.g > pixel.b + 32) {
+                ++greenPixels;
+            }
+        }
+    }
+    EXPECT_GE(greenPixels, 32U);
+    auto stopped = scene.Shutdown();
+    EXPECT_TRUE(stopped.IsOk()) << stopped.GetError().Message();
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+TEST(D3D12ForwardPipeline, LitAndWireframeViewsProduceDistinctOutputs) {
+    RunLitAndWireframeCapture();
+}
 TEST(D3D12ForwardPipeline, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
     VerifyReadOnlyDepthPreservation();
 }
@@ -1541,6 +1635,9 @@ TEST(D3D12ForwardPipeline, NormalPressureKeepsAgedResidencyResident) {
     RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Normal, false);
 }
 #else
+TEST(ForwardTransparency, LitAndWireframeViewsProduceDistinctOutputs) {
+    RunLitAndWireframeCapture();
+}
 TEST(ForwardTransparency, ReadOnlyDepthPreservesSampledValuesAndRejectsWritingPipeline) {
     VerifyReadOnlyDepthPreservation();
 }

@@ -319,7 +319,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         rhiDevice, sceneVertPackage.Unwrap(), sceneFragPackage.Unwrap(),
         instance->materialBindings_->FrameLayout(), instance->materialBindings_->MaterialLayout(),
         instance->environment_->Layout(), instance->targetConfig_.sceneColorFormat,
-        instance->targetConfig_.sceneDepthFormat, sceneLayout.pushConstants);
+        instance->targetConfig_.sceneDepthFormat, sceneLayout.pushConstants, desc.shaderLibrary);
     if (geometry.IsErr()) {
         return failError(std::move(geometry).TakeError());
     }
@@ -422,6 +422,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         auto& view = *owner;
         view.settings = settings;
         view.camera = frame.view.camera;
+        view.environment = {};
         view.targets.SetSceneColorClearValue(settings.clearColor);
         DUCT_TRY(view.targets.UpdateRenderTargets(frame.view.extent.width, frame.view.extent.height,
                                                   targetInfo.width, targetInfo.height,
@@ -439,14 +440,22 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             return duct::PropagateError(std::move(geometry).TakeError(),
                                         "Forward geometry prepare failed");
         }
-        auto environment = environment_->Prepare(frame.scene.environment, environmentPolicy_,
-                                                 *device_.assetRegistry, *device_.resourceRegistry,
-                                                 *residency_, frameDiagnostics_, &upload);
-        if (environment.IsErr()) {
+        auto admission = Environment::ValidateAdmission(frame.scene.environment, environmentPolicy_,
+                                                        frameDiagnostics_);
+        if (admission.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
-            return environment;
+            return admission;
         }
-        view.environment = environment_->Prepared();
+        if (std::holds_alternative<ViewLitShading>(settings.shading)) {
+            auto environment =
+                environment_->Prepare(frame.scene.environment, *device_.assetRegistry,
+                                      *device_.resourceRegistry, *residency_, &upload);
+            if (environment.IsErr()) {
+                ++frameDiagnostics_.hardGpuErrorCount;
+                return Result<void>::Err(std::move(environment).TakeError());
+            }
+            view.environment = std::move(environment).Unwrap();
+        }
         DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, frame.scene.lighting,
                                                           view.environment.useImageBasedLighting));
         DUCT_TRY(materialBindings_->UploadFrameUniforms(settings.outputId, uniforms));
@@ -564,7 +573,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto sceneDepthFormat = publishedSceneDepth->texture.format;
     const auto renderWidth = publishedSceneColor->texture.extent.width;
     const auto renderHeight = publishedSceneColor->texture.extent.height;
-    const bool hasTransparentPass = !view.draws.transparent.empty();
+    const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
+                                    !view.draws.transparent.empty();
     const bool hasOverlayPasses = !overlayPasses_.empty();
     const bool sceneDepthMustStore = hasTransparentPass || preserveSceneDepth_;
 
@@ -637,6 +647,16 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             auto scSet = ctx.commandList.SetScissor(scissor);
             if (scSet.IsErr()) {
                 return failInPass(scSet);
+            }
+
+            if (const auto* wireframe = std::get_if<ViewWireframeShading>(&view.settings.shading)) {
+                auto geometryDraw = geometry_->RecordWireframe(
+                    ctx.commandList, view.draws,
+                    materialBindings_->FrameBindGroup(view.settings.outputId), wireframe->color);
+                if (geometryDraw.IsErr()) {
+                    return failInPass(geometryDraw);
+                }
+                return ctx.commandList.EndRendering();
             }
 
             const auto& preparedEnvironment = view.environment;
@@ -1144,14 +1164,12 @@ void PipelineInstance::ClearFramePublication() noexcept {
         view->draws.alphaTest.clear();
         view->draws.transparent.clear();
         view->draws.geometry.clear();
+        view->environment = {};
     }
     frameSettings_.reset();
     activeViews_.clear();
     if (objectMaskPass_) {
         objectMaskPass_->ClearPublishedBindings();
-    }
-    if (environment_) {
-        environment_->Invalidate();
     }
 }
 

@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
@@ -30,6 +31,10 @@ namespace duct::rhi {
 class CommandList;
 class Device;
 } // namespace duct::rhi
+
+namespace duct::shader {
+class Library;
+} // namespace duct::shader
 
 namespace duct::render_pipeline_forward {
 
@@ -77,8 +82,8 @@ class GeometryPass final {
            const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
            rhi::BindGroupLayoutHandle materialLayout, rhi::BindGroupLayoutHandle environmentLayout,
            rhi::Format colorFormat, rhi::Format depthFormat,
-           std::span<const shader::PushConstantRange> pushConstants)
-        -> Result<std::unique_ptr<GeometryPass>>;
+           std::span<const shader::PushConstantRange> pushConstants,
+           const shader::Library& shaderLibrary) -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 
@@ -105,14 +110,22 @@ class GeometryPass final {
     [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
                                          rhi::BindGroupHandle environmentBindGroup) -> Result<void>;
+    [[nodiscard]] auto RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                       rhi::BindGroupHandle frameBindGroup,
+                                       const math::float4& color) -> Result<void>;
 
   private:
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
 
+    [[nodiscard]] auto CreateWireframe(const shader::Library& shaderLibrary,
+                                       rhi::BindGroupLayoutHandle frameLayout,
+                                       const rhi::GraphicsPipelineDesc& opaqueDesc) -> Result<void>;
+
     [[nodiscard]] static auto DrawCommands(rhi::CommandList& commandList,
                                            rhi::PipelineHandle pipelineLayout,
-                                           std::span<const DrawCommand> draws) -> Result<void>;
+                                           std::span<const DrawCommand> draws,
+                                           const ViewShading& shading) -> Result<void>;
 
     rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
@@ -120,6 +133,10 @@ class GeometryPass final {
     rhi::PipelineHandle pipelineLayout_{};
     rhi::PipelineHandle opaquePipeline_{};
     rhi::PipelineHandle transparentPipeline_{};
+    rhi::ShaderHandle wireframeVertexShader_{};
+    rhi::ShaderHandle wireframeFragmentShader_{};
+    rhi::PipelineHandle wireframeLayout_{};
+    rhi::PipelineHandle wireframePipeline_{};
 };
 
 } // namespace duct::render_pipeline_forward

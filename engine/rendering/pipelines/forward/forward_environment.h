@@ -49,15 +49,17 @@ class Environment final {
     [[nodiscard]] auto Layout() const noexcept -> rhi::BindGroupLayoutHandle {
         return environmentBindGroupLayout_;
     }
-    [[nodiscard]] auto Prepared() const noexcept -> const PreparedEnvironment& { return prepared_; }
+    [[nodiscard]] static auto
+    ValidateAdmission(const scene_renderer::RenderSceneEnvironmentState& environment,
+                      EnvironmentPolicy policy, PipelineFrameDiagnostics& diagnostics)
+        -> Result<void>;
 
+    // The scene state has passed ValidateAdmission; this prepares resources consumed by Lit.
     [[nodiscard]] auto Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
-                               EnvironmentPolicy policy, resource::AssetRegistry& assets,
-                               resource::Registry& resources, render_residency::Manager& residency,
-                               PipelineFrameDiagnostics& diagnostics,
-                               render_residency::UploadTransaction* upload) -> Result<void>;
-
-    void Invalidate() noexcept;
+                               resource::AssetRegistry& assets, resource::Registry& resources,
+                               render_residency::Manager& residency,
+                               render_residency::UploadTransaction* upload)
+        -> Result<PreparedEnvironment>;
 
   private:
     Environment() noexcept = default;
@@ -67,7 +69,6 @@ class Environment final {
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     resource::Registry* resourceRegistry_ = nullptr;
     resource::Handle<resource::TextureResource> brdfLutHandle_{};
-    PreparedEnvironment prepared_{};
 };
 
 } // namespace duct::render_pipeline_forward

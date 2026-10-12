@@ -128,7 +128,6 @@ void Environment::Destroy() noexcept {
         brdfLutHandle_ = {};
     }
     resourceRegistry_ = nullptr;
-    prepared_ = {};
     if (device_ == nullptr) {
         return;
     }
@@ -139,18 +138,9 @@ void Environment::Destroy() noexcept {
     device_ = nullptr;
 }
 
-void Environment::Invalidate() noexcept {
-    prepared_ = {};
-}
-
-auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
-                          EnvironmentPolicy policy, resource::AssetRegistry& assets,
-                          resource::Registry& resources, render_residency::Manager& residency,
-                          PipelineFrameDiagnostics& diagnostics,
-                          render_residency::UploadTransaction* upload) -> Result<void> {
-    resourceRegistry_ = &resources;
-    prepared_ = {};
-
+auto Environment::ValidateAdmission(const scene_renderer::RenderSceneEnvironmentState& environment,
+                                    EnvironmentPolicy policy, PipelineFrameDiagnostics& diagnostics)
+    -> Result<void> {
     if (environment.resolvedStatus ==
         scene_renderer::RenderEnvironmentStatus::MultipleActiveEnvironments) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -166,15 +156,6 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     }
 
     if (!environment.resolvedHandle.IsNull()) {
-        auto bindGroupResult =
-            ResolveEnvironmentBindGroup(assets, resources, residency, brdfLutHandle_,
-                                        environment.resolvedHandle, "Forward environment", upload);
-        if (bindGroupResult.IsErr()) {
-            return Result<void>::Err(std::move(bindGroupResult).TakeError());
-        }
-        prepared_.bindGroup = bindGroupResult.Unwrap();
-        prepared_.useImageBasedLighting = true;
-        prepared_.drawSkybox = environment.drawSkybox;
         return Result<void>::Ok();
     }
 
@@ -192,16 +173,33 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     }
 
     ++diagnostics.allowedNoEnvironmentUseCount;
+    return Result<void>::Ok();
+}
+
+auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
+                          resource::AssetRegistry& assets, resource::Registry& resources,
+                          render_residency::Manager& residency,
+                          render_residency::UploadTransaction* upload)
+    -> Result<PreparedEnvironment> {
+    resourceRegistry_ = &resources;
+    if (!environment.resolvedHandle.IsNull()) {
+        auto bindGroupResult =
+            ResolveEnvironmentBindGroup(assets, resources, residency, brdfLutHandle_,
+                                        environment.resolvedHandle, "Forward environment", upload);
+        if (bindGroupResult.IsErr()) {
+            return Result<PreparedEnvironment>::Err(std::move(bindGroupResult).TakeError());
+        }
+        return Result<PreparedEnvironment>::Ok({.bindGroup = bindGroupResult.Unwrap(),
+                                                .useImageBasedLighting = true,
+                                                .drawSkybox = environment.drawSkybox});
+    }
     auto inertResult = residency.GetInertEnvironment(
         render_residency::EnvironmentPolicy::AllowNoEnvironment, upload);
     if (inertResult.IsErr()) {
         return duct::PropagateError(std::move(inertResult).TakeError(),
                                     "Forward inert environment failed");
     }
-    prepared_.bindGroup = inertResult.Unwrap().get().bindGroup;
-    prepared_.useImageBasedLighting = false;
-    prepared_.drawSkybox = false;
-    return Result<void>::Ok();
+    return Result<PreparedEnvironment>::Ok({.bindGroup = inertResult.Unwrap().get().bindGroup});
 }
 
 } // namespace duct::render_pipeline_forward

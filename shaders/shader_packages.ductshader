@@ -30,6 +30,17 @@ resource|scene_renderer.forward|standard_pbr|fragment|Environment|environmentCub
 resource|scene_renderer.forward|standard_pbr|fragment|Environment|irradianceCubemap|2|combined_image_sampler|fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
+package|scene_renderer.wireframe|default|1|0|vertex|main|spirv|scene_renderer/wireframe.vert.spv|glslang-committed-spirv-v1|e7f053b23264ca76401563db0a0e60e0671b1e1f368a647a7261b35d41ff1dd9
+package|scene_renderer.wireframe|default|1|0|vertex|main|dxil|scene_renderer/wireframe.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|0dd1d18eb97037af062393531e2d53ad17d297c6bc18bbf8e1b8a4f5fbb282e3
+resource|scene_renderer.wireframe|default|vertex|Frame|SceneFrameUniforms|0|uniform|vertex
+push|scene_renderer.wireframe|default|vertex|WireframePushConstants|vertex+fragment|0|80
+vertex|scene_renderer.wireframe|default|vertex|POSITION|0|float3|0|48
+vertex|scene_renderer.wireframe|default|vertex|NORMAL|1|float3|12|48
+vertex|scene_renderer.wireframe|default|vertex|TEXCOORD0|2|float2|24|48
+vertex|scene_renderer.wireframe|default|vertex|TANGENT|3|float4|32|48
+package|scene_renderer.wireframe|default|1|0|fragment|main|spirv|scene_renderer/wireframe.frag.spv|glslang-committed-spirv-v1|57bb53b7cc5b13c3232a759399958e3b851359989b1d10b850370e3b6c63008c
+package|scene_renderer.wireframe|default|1|0|fragment|main|dxil|scene_renderer/wireframe.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|3b0624b655e916341a917be599efec46dc744fb27bbc8d1f83ddb0b72b635c60
+push|scene_renderer.wireframe|default|fragment|WireframePushConstants|vertex+fragment|0|80
 package|scene_renderer.skybox|default|1|1|vertex|main|spirv|scene_renderer/skybox.vert.spv|glslang-committed-spirv-v1|23165d5d4cbcd83114ae5cb36b415ea01e33d0bd0fce67572eeb32a611e9f83d
 package|scene_renderer.skybox|default|1|1|vertex|main|dxil|scene_renderer/skybox.vs.dxil|dxc-1.9.0.5180|b6fa8a08300fdfabee2d2e371008967e78c0d2366f91197634866006dd139756
 resource|scene_renderer.skybox|default|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment

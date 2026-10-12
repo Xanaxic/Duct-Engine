@@ -454,6 +454,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       检查之后执行，能力从 Device 所有的 `FeatureProfile` 借用；D3D12 在 Device 入口执行同一顺序。
       `rhi::Validate` 拒绝非法 fillMode；Wireframe 缺能力返回 Rendering/InvalidData，明确要求
       fillModeNonSolid / wireframe fill capability，不静默回退。填充模式不限制 topology。
+      真实消费者包括 Forward 的逐 view Wireframe 路径。
       可配置剔除和线宽仍未实现：后端保持 Cull None、lineWidth 1.0，不启用 wideLines。
     - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
     - `ColorBlendState`（v0 已实现，见下节）：单 color attachment 混合状态。

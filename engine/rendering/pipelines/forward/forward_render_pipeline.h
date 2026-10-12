@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/math/vec4.h"
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_overlay.h"
@@ -9,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <variant>
 
 namespace duct::gpu_runtime {
 class Runtime;
@@ -47,9 +49,18 @@ struct PipelineCreateOptions {
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
+struct ViewLitShading {};
+
+struct ViewWireframeShading {
+    math::float4 color{};
+};
+
+using ViewShading = std::variant<ViewLitShading, ViewWireframeShading>;
+
 struct PipelineViewSettings {
     render::OutputId outputId{};
     rhi::ClearColor clearColor{};
+    ViewShading shading{};
     render::ObjectMaskRequest objectMask{};
 };
 
