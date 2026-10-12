@@ -31,6 +31,7 @@ struct GraphicsPipelineDesc {
     std::span<const VertexBufferLayoutDesc> vertexBuffers{};
     DepthStencilState depthStencil{};
     ColorBlendState colorBlend{};
+    FillMode fillMode = FillMode::Solid;
     const char* debugName = nullptr;
     bool enableDebugLabels = true;
 };

@@ -183,9 +183,18 @@ namespace {
     ::duct::Fatal("D3D12GraphicsPipeline", "unknown blend operation");
 }
 
-[[nodiscard]] auto MakeRasterizerDesc() noexcept -> D3D12_RASTERIZER_DESC {
+[[nodiscard]] auto MakeRasterizerDesc(FillMode mode) noexcept -> D3D12_RASTERIZER_DESC {
     D3D12_RASTERIZER_DESC desc{};
-    desc.FillMode = D3D12_FILL_MODE_SOLID;
+    switch (mode) {
+    case FillMode::Solid:
+        desc.FillMode = D3D12_FILL_MODE_SOLID;
+        break;
+    case FillMode::Wireframe:
+        desc.FillMode = D3D12_FILL_MODE_WIREFRAME;
+        break;
+    default:
+        ::duct::Fatal("D3D12GraphicsPipeline", "unknown fill mode");
+    }
     desc.CullMode = D3D12_CULL_MODE_NONE;
     desc.FrontCounterClockwise = TRUE;
     desc.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
@@ -431,7 +440,7 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
     pipelineDesc.PS = MakeShaderBytecode(*desc.fragmentShader);
     pipelineDesc.BlendState = MakeBlendDesc(desc.colorBlend);
     pipelineDesc.SampleMask = UINT_MAX;
-    pipelineDesc.RasterizerState = MakeRasterizerDesc();
+    pipelineDesc.RasterizerState = MakeRasterizerDesc(desc.fillMode);
     pipelineDesc.DepthStencilState = MakeDepthStencilDesc(desc.depthStencil);
     pipelineDesc.InputLayout.NumElements = static_cast<UINT>(inputElements.size());
     pipelineDesc.InputLayout.pInputElementDescs =

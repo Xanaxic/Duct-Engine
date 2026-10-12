@@ -344,7 +344,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       差异。
     - `Device::GetFeatureProfile()` 返回 public RHI 已暴露并由当前 backend 实际实现的 backend、
       push constant/root constant 上限、bind group 数量上限以及 combined-image-sampler /
-      bindless / dedicated copy queue 支持位。
+      bindless / dedicated copy queue / wireframe fill 支持位。`supportsWireframeFill` 表示本
+      Device 已启用且能实际执行线框填充，不仅表示物理 GPU 支持。
     - `FeatureProfile::limits` 暴露 backend-neutral alignment：non-coherent
       flush/invalidate atom、dynamic uniform/storage offset、buffer copy offset/row pitch，以及
       placed/backing resource alignment。Upload/readback/runtime code 必须消费这些 device limits，
@@ -359,7 +360,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - Vulkan backend 使用物理设备 limits 填充 `maxPushConstantBytes` 与 `maxBindGroups`；公共 pipeline/layout validation 不再硬编码 128 bytes。
     - D3D12 public `FeatureProfile` 的可执行上限是
       `maxPushConstantBytes = 128`，`maxBindGroups = 8`，
-      `supportsSeparateTextureSampler = false`，`supportsCombinedImageSampler = true`；
+      `supportsSeparateTextureSampler = false`，`supportsCombinedImageSampler = true`，
+      `supportsWireframeFill = true`（D3D12 恒支持）；
       acceleration structure 与 memory budget capability 来自实际 backend capability probe。
       `supportsBindless` 与 `supportsDedicatedCopyQueue` 仍保持 false，直到 product bindless table
       与 dedicated queue submit contract 接通。
@@ -440,7 +442,15 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 #### 1.6 管线状态对象 (PSO)
 - **PSO 状态封装**：
-    - `RasterizationState`：剔除模式（None, Front, Back）、多边形模式（Fill, Line）、线宽。
+    - `GraphicsPipelineDesc::fillMode`（已实现）：`FillMode::{Solid, Wireframe}`，默认 Solid。
+      Vulkan 映射为 `VK_POLYGON_MODE_FILL / LINE`；Device 创建时从已查询的
+      `physicalInfo.features.fillModeNonSolid` 选择启用，成功后发布
+      `FeatureProfile::supportsWireframeFill`。D3D12 映射为
+      `D3D12_FILL_MODE_SOLID / WIREFRAME`，该能力位恒为 true。
+      `rhi::Validate` 拒绝非法 fillMode；两个 Device 的 `CreateGraphicsPipeline` 在原生创建前
+      调用唯一的 `ValidateGraphicsPipelineSupport`，Wireframe 缺能力返回 Rendering/InvalidData，
+      明确要求 fillModeNonSolid / wireframe fill capability，不静默回退。填充模式不限制 topology。
+      可配置剔除和线宽仍未实现：后端保持 Cull None、lineWidth 1.0，不启用 wideLines。
     - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
     - `ColorBlendState`（v0 已实现，见下节）：单 color attachment 混合状态。
     - `MultisampleState`：采样数、Alpha-to-Coverage 开关。

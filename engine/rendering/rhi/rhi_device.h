@@ -62,8 +62,21 @@ struct FeatureProfile {
     bool supportsTextureCompression = false;
     bool supportsDefragRelocation = false;
     bool supportsMemoryBudget = false;
+    bool supportsWireframeFill = false;
     DeviceLimits limits{};
 };
+
+[[nodiscard]] inline auto ValidateGraphicsPipelineSupport(const GraphicsPipelineDesc& desc,
+                                                          const FeatureProfile& profile)
+    -> Result<void> {
+    if (desc.fillMode == FillMode::Wireframe && !profile.supportsWireframeFill) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "GraphicsPipelineDesc: Wireframe requires fillModeNonSolid / wireframe fill capability",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 // Device is owned by the render thread unless a backend explicitly documents stronger
 // guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition

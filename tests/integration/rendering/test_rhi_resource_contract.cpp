@@ -1,7 +1,9 @@
+#include "engine/core/math/mat4.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #include <gtest/gtest.h>
@@ -13,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -65,6 +68,15 @@ class RhiResourceContract : public testing::Test {
             batch_.reset();
         }
         device_->WaitIdle();
+        for (const auto pipeline : pipelines_) {
+            device_->DestroyGraphicsPipeline(pipeline);
+        }
+        for (const auto layout : layouts_) {
+            device_->DestroyPipelineLayout(layout);
+        }
+        for (const auto shader : shaders_) {
+            device_->DestroyShaderModule(shader);
+        }
         for (const auto buffer : buffers_) {
             device_->DestroyBuffer(buffer);
         }
@@ -127,7 +139,158 @@ class RhiResourceContract : public testing::Test {
     std::vector<BufferHandle> buffers_;
     std::vector<TextureHandle> textures_;
     std::vector<SamplerHandle> samplers_;
+    std::vector<PipelineHandle> pipelines_;
+    std::vector<PipelineHandle> layouts_;
+    std::vector<ShaderHandle> shaders_;
 };
+
+TEST_F(RhiResourceContract, WireframeFillLeavesTriangleInteriorClear) {
+    const bool supportsWireframe = device_->GetFeatureProfile().supportsWireframeFill;
+
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const duct::shader::VariantKey key{.shader = duct::shader::Id{"forward.indexed_object_mask"},
+                                       .variant = "default",
+                                       .entryPoint = duct::shader::EntryPointId{"main"}};
+    for (auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
+        auto package = library.Unwrap().FindVariantStage(key, stage, kBackend);
+        ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
+        const auto& data = package.Unwrap();
+        auto shader = device_->CreateShaderModule({.format = data.bytecode.format,
+                                                   .stage = stage == duct::shader::Stage::Vertex
+                                                                ? ShaderStage::Vertex
+                                                                : ShaderStage::Fragment,
+                                                   .bytecode = data.bytecode.bytes,
+                                                   .entryPoint = data.entryPoint.value.c_str()});
+        ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
+        shaders_.push_back(shader.Unwrap());
+    }
+    const std::array matrices{duct::math::float4x4::Identity(), duct::math::float4x4::Identity()};
+    static_assert(sizeof(matrices) == 128);
+    const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = sizeof(matrices)};
+    auto layout = device_->CreatePipelineLayout({.pushConstantRanges = std::span{&push, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    layouts_.push_back(layout.Unwrap());
+
+    const VertexAttributeDesc attribute{.format = VertexFormat::Float32x3};
+    const VertexBufferLayoutDesc vertexLayout{.stride = 3 * sizeof(float),
+                                              .attributes = std::span{&attribute, 1}};
+    GraphicsPipelineDesc pipelineDesc{.vertexShader = shaders_[0],
+                                      .fragmentShader = shaders_[1],
+                                      .pipelineLayout = layout.Unwrap(),
+                                      .colorAttachmentFormat = Format::R8G8B8A8_UNorm,
+                                      .vertexBuffers = std::span{&vertexLayout, 1},
+                                      .fillMode = FillMode::Wireframe};
+    if (!supportsWireframe) {
+        auto rejected = device_->CreateGraphicsPipeline(pipelineDesc);
+        ASSERT_TRUE(rejected.IsErr());
+        ASSERT_EQ(rejected.GetError().Code(), ErrorCode::InvalidData);
+        ASSERT_NE(rejected.GetError().Message().find("Wireframe"), std::string_view::npos);
+        GTEST_SKIP() << BackendName(kBackend) << " device does not enable wireframe fill";
+    }
+    for (FillMode mode : {FillMode::Solid, FillMode::Wireframe}) {
+        pipelineDesc.fillMode = mode;
+        auto pipeline = device_->CreateGraphicsPipeline(pipelineDesc);
+        ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+        pipelines_.push_back(pipeline.Unwrap());
+    }
+    const std::array<float, 9> vertices{-0.8F, -0.8F, 0.5F, 0.8F, -0.8F, 0.5F, 0.0F, 0.8F, 0.5F};
+    const auto vertexBuffer = Buffer({.size = sizeof(vertices),
+                                      .usage = BufferUsage::Vertex,
+                                      .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(vertexBuffer.IsValid());
+    auto written = device_->WriteBuffer(vertexBuffer, 0, std::as_bytes(std::span{vertices}));
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+
+    constexpr std::uint32_t kExtent = 128;
+    auto texture = device_->CreateTexture(
+        {.width = kExtent,
+         .height = kExtent,
+         .format = Format::R8G8B8A8_UNorm,
+         .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+         .optimizedClearValue = TextureOptimizedClearValue{.color = {0.0F, 0.0F, 1.0F, 1.0F}}});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    const auto alignment = device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+    const auto rowBytes = (kExtent * 4 + alignment - 1) / alignment * alignment;
+    const auto readback = Buffer({.size = rowBytes * kExtent,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(readback.IsValid());
+    std::array<std::size_t, 2> shadedPixels{};
+    std::array<std::array<std::byte, 4>, 2> centers{};
+    for (std::size_t mode = 0; mode < pipelines_.size(); ++mode) {
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        RenderingInfo rendering;
+        rendering.colorAttachment.format = Format::R8G8B8A8_UNorm;
+        rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                            .texture = texture.Unwrap()};
+        rendering.colorAttachment.loadOp = LoadOp::Clear;
+        rendering.colorAttachment.storeOp = StoreOp::Store;
+        rendering.colorAttachment.clearColor = {0.0F, 0.0F, 1.0F, 1.0F};
+        rendering.colorAttachment.finalState = ResourceState::ColorAttachment;
+        rendering.renderWidth = kExtent;
+        rendering.renderHeight = kExtent;
+        ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+        ASSERT_TRUE(commands->SetPipeline(pipelines_[mode]).IsOk());
+        ASSERT_TRUE(commands->SetViewport({.width = kExtent, .height = kExtent}).IsOk());
+        ASSERT_TRUE(commands->SetScissor({.width = kExtent, .height = kExtent}).IsOk());
+        ASSERT_TRUE(commands->SetVertexBuffer(vertexBuffer).IsOk());
+        ASSERT_TRUE(commands
+                        ->PushConstants(layout.Unwrap(), ShaderStageMask::Vertex, 0,
+                                        std::as_bytes(std::span{matrices}))
+                        .IsOk());
+        ASSERT_TRUE(commands->Draw(3).IsOk());
+        ASSERT_TRUE(commands->EndRendering().IsOk());
+
+        auto targetInfo = device_->GetPresentationTargetInfo(target_);
+        ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+        rendering.colorAttachment.format = targetInfo.Unwrap().colorFormat;
+        rendering.colorAttachment.target = {.kind =
+                                                RenderingAttachmentTargetKind::PresentationTarget,
+                                            .presentationTarget = target_};
+        rendering.colorAttachment.finalState = ResourceState::Present;
+        rendering.renderWidth = targetInfo.Unwrap().width;
+        rendering.renderHeight = targetInfo.Unwrap().height;
+        ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+        ASSERT_TRUE(commands->EndRendering().IsOk());
+        ASSERT_TRUE(commands->End().IsOk());
+        auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+        batch_.reset();
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        ASSERT_TRUE(std::holds_alternative<SubmittedPresentationBatch>(submitted.Unwrap()));
+        device_->WaitIdle();
+
+        auto copied = device_->CopyTextureToBuffer(
+            texture.Unwrap(), readback,
+            {.bufferRowLength = static_cast<std::uint32_t>(rowBytes / 4),
+             .width = kExtent,
+             .height = kExtent,
+             .depth = 1});
+        ASSERT_TRUE(copied.IsOk()) << copied.GetError().Message();
+        std::vector<std::byte> pixels(rowBytes * kExtent);
+        auto read = device_->ReadBuffer(readback, 0, pixels);
+        ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+        const auto center = rowBytes * (kExtent / 2) + 4 * (kExtent / 2);
+        for (std::size_t channel = 0; channel < 4; ++channel) {
+            centers[mode][channel] = pixels[center + channel];
+        }
+        for (std::size_t y = 0; y < kExtent; ++y) {
+            for (std::size_t x = 0; x < kExtent; ++x) {
+                if (pixels[y * rowBytes + x * 4] == std::byte{255}) {
+                    ++shadedPixels[mode];
+                }
+            }
+        }
+    }
+    const std::array red{std::byte{255}, std::byte{0}, std::byte{0}, std::byte{255}};
+    const std::array blue{std::byte{0}, std::byte{0}, std::byte{255}, std::byte{255}};
+    EXPECT_EQ(centers[0], red);
+    EXPECT_EQ(centers[1], blue);
+    EXPECT_GT(shadedPixels[1], 0U);
+    EXPECT_LT(shadedPixels[1] * 4, shadedPixels[0]);
+}
 
 TEST_F(RhiResourceContract, TrackingFailureDrainPrecedesObserverCleanupAfterRealSubmission) {
     auto texture = device_->CreateTexture({.width = 64,

@@ -311,8 +311,6 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
                                            duct::ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY(rhi::Validate(desc));
-
     auto vertModule = GetShaderModule(desc.vertexShader);
     if (vertModule.IsErr()) {
         return duct::PropagateError(std::move(vertModule).TakeError(), "GraphicsPipelineDesc");
@@ -372,6 +370,7 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.depthCompareOp = ConvertCompareOp(desc.depthStencil.depthCompareOp);
     createInfo.depthAttachmentFormat = ToVkFormat(desc.depthStencil.depthAttachmentFormat);
     createInfo.colorBlendAttachment = ToVkColorBlendAttachment(desc.colorBlend);
+    createInfo.polygonMode = ToVkPolygonMode(desc.fillMode);
     createInfo.width = 1;
     createInfo.height = 1;
 

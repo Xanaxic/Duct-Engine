@@ -153,6 +153,7 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
         .supportsTextureCompression = false,
         .supportsDefragRelocation = false,
         .supportsMemoryBudget = capabilities.memoryBudgetSupported,
+        .supportsWireframeFill = true,
         .limits =
             DeviceLimits{
                 .nonCoherentAtomSize = 1,

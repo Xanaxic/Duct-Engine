@@ -350,7 +350,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     vulkan12Feature.pNext = &synchronization2Feature;
 
     VkPhysicalDeviceFeatures deviceFeatures{};
-    deviceFeatures.samplerAnisotropy = supportedFeatures.features.samplerAnisotropy;
+    deviceFeatures.samplerAnisotropy = physicalInfo.features.samplerAnisotropy;
+    deviceFeatures.fillModeNonSolid = physicalInfo.features.fillModeNonSolid;
 
 #if defined(VK_EXT_swapchain_maintenance1)
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT enabledPresentMaintenance{};
@@ -397,6 +398,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                                                duct::ErrorSubsystem::Rendering);
     }
     impl->device_ = logicalDevice;
+    impl->featureProfile_.supportsWireframeFill = deviceFeatures.fillModeNonSolid == VK_TRUE;
     auto* implRaw = impl.get();
     auto resourceManagerInit = impl->resourceManager_.Init(ResourceManagerInitInfo{
         .device = impl->device_,
@@ -856,6 +858,8 @@ auto Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) -> Result<
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            duct::ErrorSubsystem::Rendering);
     }
+    DUCT_TRY(rhi::Validate(desc));
+    DUCT_TRY(ValidateGraphicsPipelineSupport(desc, impl_->featureProfile_));
     return impl_->pipelineManager_.CreateGraphicsPipeline(desc);
 }
 

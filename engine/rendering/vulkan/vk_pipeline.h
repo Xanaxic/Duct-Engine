@@ -79,6 +79,7 @@ class GraphicsPipeline {
         VkFormat depthAttachmentFormat = VK_FORMAT_UNDEFINED;
         // Color blend state — default: no blending.
         VkPipelineColorBlendAttachmentState colorBlendAttachment{};
+        VkPolygonMode polygonMode = VK_POLYGON_MODE_FILL;
         const char* debugName = nullptr;
     };
 

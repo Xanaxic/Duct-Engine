@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/log/log.h"
@@ -242,6 +243,16 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
         return VK_BLEND_OP_MAX;
     }
     return VK_BLEND_OP_ADD;
+}
+
+[[nodiscard]] inline auto ToVkPolygonMode(FillMode mode) noexcept -> VkPolygonMode {
+    switch (mode) {
+    case FillMode::Solid:
+        return VK_POLYGON_MODE_FILL;
+    case FillMode::Wireframe:
+        return VK_POLYGON_MODE_LINE;
+    }
+    ::duct::Fatal("VulkanGraphicsPipeline", "unknown fill mode");
 }
 
 // Build a VkPipelineColorBlendAttachmentState from a RHI ColorBlendState.

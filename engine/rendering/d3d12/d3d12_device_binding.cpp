@@ -226,6 +226,7 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
                                            duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
+    DUCT_TRY(ValidateGraphicsPipelineSupport(desc, impl_->featureProfile_));
     if (desc.vertexBuffers.size() > 1) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
@@ -281,6 +282,7 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     pipelineDesc.vertexBuffers = desc.vertexBuffers;
     pipelineDesc.depthStencil = desc.depthStencil;
     pipelineDesc.colorBlend = desc.colorBlend;
+    pipelineDesc.fillMode = desc.fillMode;
     pipelineDesc.debugName = desc.debugName;
     pipelineDesc.enableDebugLabels = impl_->enableDebugLabels_;
 

@@ -94,9 +94,16 @@ ViewportLayout { preset, views[1..4], activeView }
 
 验收：各预设下每个视图独立导航与出图；正交视图点选 / gizmo / 落点正确；切换布局后选择与撤销栈不受影响；workspace 重开恢复布局；人工检查 100% / 150% DPI。
 
-### MV3 — 渲染模式（线框）
+### MV3a — RHI 线框填充模式
 
-- RHI `GraphicsPipelineDesc` 增加光栅状态（fill mode，必要时 cull mode），Vulkan 与 D3D12 均接通；Vulkan 需检查 `fillModeNonSolid` 特性，缺失时显式不可用，不静默退回实体。
+状态：已实现，待用户验收。
+
+- RHI `GraphicsPipelineDesc` 增加 `FillMode::{Solid, Wireframe}`，默认 Solid；Vulkan 与 D3D12 均接通。Device 的 `supportsWireframeFill` 表示实际启用能力，创建线框管线前统一校验，缺失时显式返回 Err，不静默退回实体；不扩展剔除、线宽或 depth bias。
+
+验收：两 backend 线框出图（opt-in GPU readback 断言）；特性缺失路径返回显式错误。
+
+### MV3b — Forward 渲染模式（线框）
+
 - Forward 增加线框绘制路径，按 view 选择 Lit / Wireframe；线框颜色来自 theme token。
 - 4 视图默认：透视 Lit + 三个正交 Wireframe；用户修改持久化到 workspace。
 - selection outline 与 grid 在线框模式下仍可用。

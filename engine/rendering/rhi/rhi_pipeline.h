@@ -96,6 +96,8 @@ struct ColorBlendState {
     }
 };
 
+enum class FillMode : std::uint8_t { Solid, Wireframe };
+
 struct GraphicsPipelineDesc {
     ShaderHandle vertexShader{};
     ShaderHandle fragmentShader{};
@@ -107,6 +109,7 @@ struct GraphicsPipelineDesc {
     // Color blend state for the single color attachment.
     // Default: blendEnable = false (preserves existing pipeline behavior).
     ColorBlendState colorBlend{};
+    FillMode fillMode = FillMode::Solid;
     const char* debugName = nullptr;
 };
 
@@ -168,6 +171,11 @@ struct GraphicsPipelineDesc {
 
 // Validate graphics pipeline descriptor.
 [[nodiscard]] inline auto Validate(const GraphicsPipelineDesc& desc) -> Result<void> {
+    if (desc.fillMode != FillMode::Solid && desc.fillMode != FillMode::Wireframe) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "GraphicsPipelineDesc: fillMode is invalid",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (!desc.vertexShader.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GraphicsPipelineDesc: vertexShader handle is invalid",

@@ -1,3 +1,4 @@
+#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_shader.h"
 
@@ -5,6 +6,7 @@
 #include <cstring>
 #include <gtest/gtest.h>
 #include <span>
+#include <string_view>
 
 namespace {
 
@@ -253,6 +255,37 @@ TEST(RhiShaderPipeline, GraphicsPipelineDescDepthFormatAsColorFails) {
 TEST(RhiShaderPipeline, GraphicsPipelineDescDefaultTopology) {
     duct::rhi::GraphicsPipelineDesc desc;
     EXPECT_TRUE(desc.topology == duct::rhi::PrimitiveTopology::TriangleList);
+}
+
+TEST(RhiShaderPipeline, GraphicsPipelineDescRejectsInvalidFillMode) {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+        .fillMode = static_cast<duct::rhi::FillMode>(255),
+    };
+    auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("fillMode"), std::string_view::npos);
+}
+
+TEST(RhiShaderPipeline, GraphicsPipelineSupportRequiresEnabledWireframeCapability) {
+    using namespace duct::rhi;
+    const FeatureProfile unsupported;
+    EXPECT_FALSE(unsupported.supportsWireframeFill);
+    GraphicsPipelineDesc desc;
+    EXPECT_EQ(desc.fillMode, FillMode::Solid);
+    EXPECT_TRUE(ValidateGraphicsPipelineSupport(desc, unsupported).IsOk());
+
+    desc.fillMode = FillMode::Wireframe;
+    auto rejected = ValidateGraphicsPipelineSupport(desc, unsupported);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(rejected.GetError().Message().find("fillModeNonSolid"), std::string_view::npos);
+    EXPECT_TRUE(ValidateGraphicsPipelineSupport(desc, FeatureProfile{.supportsWireframeFill = true})
+                    .IsOk());
 }
 
 TEST(RhiShaderPipeline, PipelineLayoutDescDefaults) {
