@@ -1050,9 +1050,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         drawContext.managedWindows = impl_->uiHost.get();
         drawContext.viewportTextures = impl_->viewportTextures;
         DUCT_TRY(impl_->workbench->Draw(engine, drawContext));
-        DUCT_TRY_ASSIGN(impl_->renderViews, impl_->workbench->PrepareScenePreviewViews(
-                                                impl_->fallbackViewportSize->width,
-                                                impl_->fallbackViewportSize->height));
+        DUCT_TRY_ASSIGN(impl_->renderViews,
+                        impl_->workbench->PrepareScenePreviewViews(
+                            impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height,
+                            engine.rhiDevice->GetFeatureProfile().supportsWireframeFill));
         return Result<void>::Ok();
     }();
     if (semanticResult.IsOk() && drawingErrorPresentation) {

@@ -594,12 +594,18 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
 }
 
 auto Workbench::PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
-                                         std::uint32_t fallbackViewportHeight)
+                                         std::uint32_t fallbackViewportHeight,
+                                         bool wireframeSupported)
     -> Result<std::vector<render_runtime::ViewRequest>> {
     if (!impl_ || !impl_->initialized) {
         return Result<std::vector<render_runtime::ViewRequest>>::Err(
             ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
             duct::ErrorSubsystem::Editor);
+    }
+    if (impl_->theme == nullptr) {
+        return Result<std::vector<render_runtime::ViewRequest>>::Err(
+            ErrorCode::InvalidState, "Editor scene preview requires an active UI theme",
+            ErrorSubsystem::Editor);
     }
     auto& viewport = impl_->domainSession.Viewport();
     std::vector<render_runtime::ViewRequest> views;
@@ -607,9 +613,12 @@ auto Workbench::PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
         DUCT_TRY_ASSIGN(const auto size,
                         viewport.RenderSize(slot, fallbackViewportWidth, fallbackViewportHeight));
         DUCT_TRY_ASSIGN(auto camera, viewport.BuildCameraView(slot, size));
+        DUCT_TRY_ASSIGN(auto shading,
+                        viewport.BuildViewShading(slot, *impl_->theme, wireframeSupported));
         views.push_back({.outputId = ViewportController::OutputId(slot),
                          .frameKind = render::FrameKind::SceneWithUiComposite,
                          .camera = render_runtime::ViewExternalCamera{.view = camera},
+                         .shading = shading,
                          .extent = {.width = size.width, .height = size.height}});
     }
     return Result<std::vector<render_runtime::ViewRequest>>::Ok(std::move(views));

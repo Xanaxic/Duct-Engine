@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "tests/shared/ui_draw_test_support.h"
@@ -258,6 +259,71 @@ TEST(EditorSceneViewportContract, CellImageDoesNotClaimChrome) {
         chrome, {.x = layout.cells[1].min.x + 12.0F, .y = layout.cells[1].min.y + 12.0F}));
 }
 
+TEST(EditorSceneViewportContract, RenderModeMenuCommitsOnlyAvailableChoices) {
+    for (const bool available : {false, true}) {
+        SCOPED_TRACE(available);
+        duct::dgui::test::ImGuiContextGuard native{1200, 800};
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        duct::dgui::Runtime runtime;
+        auto model = ValidModel();
+        model.wireframeAvailable = available;
+        float triggerX = 0;
+        const auto draw = [&]() -> duct::Result<scene_viewport::DrawResult> {
+            duct::dgui::test::ImGuiWindowScope window{"viewport render modes", 1200, 800};
+            DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(runtime, fixture.ui));
+            DUCT_TRY_ASSIGN(auto canvas, duct::dgui::Canvas::Create(frame));
+            DUCT_TRY_ASSIGN(auto font, frame.Context().ResolveFont(duct::ui_theme::FontRole::Body));
+            DUCT_TRY_ASSIGN(auto projectionSize, canvas.MeasureText(font, "Perspective"));
+            DUCT_TRY_ASSIGN(auto modeSize, canvas.MeasureText(font, "Lit"));
+            triggerX = ValidLayout().viewport.min.x + 8 + projectionSize.x + 19 + 4 +
+                       (modeSize.x + 19) * 0.5F;
+            auto result = scene_viewport::Draw(canvas, {.layout = ValidLayout(),
+                                                        .model = model,
+                                                        .fonts = {.body = font},
+                                                        .uiScale = duct::test::MakeLayoutScale(),
+                                                        .context = frame.Context()});
+            DUCT_TRY_ASSIGN(auto completed, frame.End());
+            (void)completed;
+            return result;
+        };
+        ASSERT_TRUE(draw().IsOk());
+        duct::dgui::test::QueueMousePosition(triggerX, 117);
+        duct::dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        duct::dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(draw().IsOk());
+        ASSERT_TRUE(draw().IsOk());
+        const ImGuiWindow* popup = nullptr;
+        for (const auto* window : GImGui->Windows) {
+            if ((window->Flags & ImGuiWindowFlags_Popup) != 0) {
+                popup = window;
+                break;
+            }
+        }
+        ASSERT_NE(popup, nullptr);
+        const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+        const float y = popup->DC.CursorStartPos.y +
+                        (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) * 0.75F;
+        duct::dgui::test::QueueMousePosition(x, y);
+        duct::dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        duct::dgui::test::QueuePrimaryMouseButton(false);
+        auto result = draw();
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        if (available) {
+            ASSERT_EQ(result.Unwrap().intents.size(), 1U);
+            const auto* mode =
+                std::get_if<scene_viewport::SetRenderModeIntent>(&result.Unwrap().intents.front());
+            ASSERT_NE(mode, nullptr);
+            EXPECT_EQ(mode->slot, 0U);
+            EXPECT_EQ(mode->renderMode, scene_viewport::RenderMode::Wireframe);
+        } else {
+            EXPECT_TRUE(result.Unwrap().intents.empty());
+        }
+    }
+}
+
 TEST(EditorSceneViewportContract, ProjectionRowsAndLayoutSelectShareTheTopBaseline) {
     const auto layout = ValidLayout();
     auto model = ValidModel();
@@ -304,7 +370,7 @@ TEST(EditorSceneViewportContract, ProjectionRowsAndLayoutSelectShareTheTopBaseli
             if (active.stableId != "top") {
                 EXPECT_NEAR(chrome[2].Width(),
                             top.Unwrap().x + lit.Unwrap().x +
-                                (19.0F + 4.0F + 24.0F) * scale.Value(),
+                                (19.0F + 4.0F + 19.0F) * scale.Value(),
                             0.001F);
                 EXPECT_FALSE(scene_viewport::ChromeContainsPointer(
                     chrome, {chrome[2].max.x + 2.0F, chrome[2].min.y + 9.0F * scale.Value()}));

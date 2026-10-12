@@ -17,6 +17,7 @@ struct SelectOptionDesc {
     std::string_view label{};
     std::optional<ui_theme::EditorIconRole> iconRole;
     bool iconOnly = false;
+    bool disabled = false;
 };
 
 struct SelectDesc {
@@ -45,7 +46,7 @@ struct SelectTriggerDesc {
 
 enum class SelectPopupRegion {
     Ordinary,
-    ViewportProjection,
+    ViewportText,
     ViewportLayout,
 };
 

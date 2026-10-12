@@ -39,9 +39,12 @@ enum class LayoutMode : std::uint8_t {
     return 0;
 }
 
+enum class RenderMode : std::uint8_t { Lit, Wireframe };
+
 struct CellModel {
     std::string_view stableId;
     std::string_view viewLabel;
+    RenderMode renderMode = RenderMode::Lit;
 };
 
 struct Model {
@@ -52,6 +55,7 @@ struct Model {
     std::string_view coordinateSummary;
     LayoutMode layoutMode = LayoutMode::Single;
     bool layoutControlEnabled = true;
+    bool wireframeAvailable = false;
 };
 
 struct Layout {
@@ -116,6 +120,11 @@ struct SetProjectionIntent {
     Projection projection = Projection::Perspective;
 };
 
+struct SetRenderModeIntent {
+    std::size_t slot = 0;
+    RenderMode renderMode = RenderMode::Lit;
+};
+
 struct DropAssetIntoSceneIntent {
     AssetDragPayload payload;
     dgui::Vec2 pointerPosition;
@@ -124,8 +133,8 @@ struct DropAssetIntoSceneIntent {
     std::size_t slot = 0;
 };
 
-using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, DropAssetIntoSceneIntent,
-                            ResizeSplitterIntent>;
+using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, SetRenderModeIntent,
+                            DropAssetIntoSceneIntent, ResizeSplitterIntent>;
 
 struct Desc {
     Layout layout{};

@@ -73,6 +73,7 @@ class ViewportController {
     void CancelSplitter() noexcept { splitterGesture_.reset(); }
     [[nodiscard]] auto SetProjection(std::size_t slot, ViewportProjection projection)
         -> Result<void>;
+    [[nodiscard]] auto SetRenderMode(std::size_t slot, ViewportRenderMode mode) -> Result<void>;
     [[nodiscard]] auto Activate(std::size_t slot) -> Result<void>;
     [[nodiscard]] auto ViewCount() const noexcept -> std::size_t;
     [[nodiscard]] static auto OutputId(std::size_t slot) -> render::OutputId;
@@ -102,6 +103,9 @@ class ViewportController {
     [[nodiscard]] auto BuildAnalyticGridOverlayConfig(std::size_t slot,
                                                       const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridConfig>;
+    [[nodiscard]] auto BuildViewShading(std::size_t slot, const ui_theme::RuntimeStore& theme,
+                                        bool wireframeSupported) const
+        -> Result<render_runtime::ViewShading>;
     [[nodiscard]] auto ConstructionPlane(std::size_t slot) const noexcept -> math::Plane;
     [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;

@@ -219,7 +219,7 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     DUCT_TRY(ValidateOptions(desc.options, desc.selectedOption, desc.fontRole));
     const bool viewport = desc.region != SelectPopupRegion::Ordinary;
     const bool layout = desc.region == SelectPopupRegion::ViewportLayout;
-    if (viewport && desc.region != SelectPopupRegion::ViewportProjection && !layout) {
+    if (viewport && desc.region != SelectPopupRegion::ViewportText && !layout) {
         return Result<SelectPopupResult>::Err(
             ErrorCode::InvalidData, "Select popup region is out of range", ErrorSubsystem::Editor);
     }
@@ -316,7 +316,7 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                      {maximum.x - shellPad, y + rowHeight}};
                 const std::string optionId =
                     std::string(desc.id.value) + ".option." + std::string(option.id.value);
-                const bool disabled = !desc.interactionEnabled;
+                const bool disabled = !desc.interactionEnabled || option.disabled;
                 DUCT_TRY_ASSIGN(auto interaction, canvas.HitTarget({.id = {.value = optionId},
                                                                     .rect = row,
                                                                     .disabled = disabled}));

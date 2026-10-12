@@ -212,6 +212,7 @@ auto MakeEditorGraphiteSource() -> SourceTokens {
     SourceColor(tokens, C::GizmoY, 104, 160, 108);
     SourceColor(tokens, C::GizmoZ, 98, 130, 186);
     SourceColor(tokens, C::SelectionOutline, 0xF5, 0x80, 0x20);
+    SourceColor(tokens, C::ViewportWireframe, 0xB0, 0xB0, 0xB0);
 
     tokens.metrics[static_cast<std::size_t>(M::PanelPadding)] = 16.0F;
     tokens.metrics[static_cast<std::size_t>(M::ItemSpacing)] = 8.0F;

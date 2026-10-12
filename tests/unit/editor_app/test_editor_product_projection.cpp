@@ -40,6 +40,7 @@
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 #include <algorithm>
@@ -191,9 +192,24 @@ class EditorProductPathTest : public ::testing::Test {
         ASSERT_TRUE(editorBox.vfs.Mount({"/project", project.contentRoot}).IsOk());
         engine.project = &project;
         engine.jobSystem = &jobs;
+        engine.rhiDevice = &rhiDevice;
     }
 
     void TearDown() override { EXPECT_TRUE(jobs.Shutdown().IsOk()); }
+
+    auto PrepareViews(Workbench& workbench, bool wireframeSupported = false)
+        -> Result<std::vector<render_runtime::ViewRequest>> {
+        dgui::test::ImGuiWindowScope native{"prepare viewport requests", 1280, 720};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(dguiRuntime, fixture.ui));
+        DUCT_TRY(workbench.BeginFrame(
+            engine,
+            {.dguiFrame = &frame, .theme = &fixture.theme, .scenePreview = TestScenePreview()}));
+        auto views = workbench.PrepareScenePreviewViews(640, 480, wireframeSupported);
+        DUCT_TRY(workbench.AbortFrame(engine));
+        DUCT_TRY_ASSIGN(auto completed, frame.End());
+        (void)completed;
+        return views;
+    }
 
     dgui::test::ImGuiContextGuard contextGuard{1280.0F, 720.0F};
     dgui::test_support::NativeDockFixture fixture;
@@ -207,6 +223,7 @@ class EditorProductPathTest : public ::testing::Test {
     scene::World sceneWorld{world};
     test_support::BoxResourceHarness editorBox;
     app::EngineContext engine{};
+    tests::rendering::MockDevice rhiDevice;
     SettingsSession settings;
     ProductInputWindow managedWindow;
 };
@@ -284,6 +301,9 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
                 ui_runtime::UiTextureHandle::Unpack(tests::ui_draw::kDefaultTextureHandleBase));
         auto drawn = workbench.Draw(engine, draw);
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        auto requests = workbench.PrepareScenePreviewViews(640, 480, false);
+        ASSERT_TRUE(requests.IsOk()) << requests.GetError().Message();
+        preparedViews = std::move(requests).Unwrap();
         if (!observeTarget.empty()) {
             const auto target = dguiFrame.Unwrap().ObservedSemanticTarget();
             ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
@@ -353,12 +373,8 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     }
 
     auto CameraPosition() -> math::float3 {
-        const auto camera = workbench.PrepareScenePreviewViews(640, 480);
-        EXPECT_TRUE(camera.IsOk());
-        return camera.IsOk()
-                   ? std::get<render_runtime::ViewExternalCamera>(camera.Unwrap()[0].camera)
-                         .view.cameraPosition
-                   : math::float3{};
+        return std::get<render_runtime::ViewExternalCamera>(preparedViews.at(0).camera)
+            .view.cameraPosition;
     }
 
     void SettleInput() {
@@ -412,7 +428,55 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     // Native platform focus seam; logical Pane focus still comes from actual DGUI interactions.
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
+    std::vector<render_runtime::ViewRequest> preparedViews;
 };
+
+TEST_F(EditorProductPathTest, StoredRenderModesReachRequestsWithoutCapabilityRewrite) {
+    ScenePaneFrameContext frameContext;
+    PaneRegistry registry;
+    auto keys = RegisterScenePanes(registry, frameContext);
+    ASSERT_TRUE(keys.IsOk());
+    auto frozen = registry.Freeze().Unwrap();
+    const auto layout = ResolveProductLayout(1280, 720, duct::test::MakeLayoutScale()).Unwrap();
+    auto defaults =
+        BuildDefaultSceneWorkspaceLayout(frozen, keys.Unwrap(), layout.workspaceMetrics);
+    ASSERT_TRUE(defaults.IsOk());
+    workspace::AcceptedState accepted{.layout = std::move(defaults.Unwrap().layout),
+                                      .anchors = defaults.Unwrap().anchors,
+                                      .toolStation = {}};
+    ViewportWorkspaceState viewport;
+    viewport.layoutMode = scene_viewport::LayoutMode::TwoColumns;
+    viewport.renderModes[0] = ViewportRenderMode::Wireframe;
+    viewport.renderModes[1] = ViewportRenderMode::Lit;
+    const auto path = ResolveUserProjectWorkspacePath(project.id).Unwrap();
+    std::filesystem::create_directories(path.parent_path());
+    ASSERT_TRUE(workspace::SaveAtomic({accepted, viewport}, path, frozen).IsOk());
+    Workbench workbench;
+    ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
+    ASSERT_TRUE(workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
+    for (const bool supported : {false, true}) {
+        auto requests = PrepareViews(workbench, supported);
+        ASSERT_TRUE(requests.IsOk());
+        ASSERT_EQ(requests.Unwrap().size(), 2U);
+        EXPECT_EQ(std::holds_alternative<render_runtime::ViewWireframeShading>(
+                      requests.Unwrap()[0].shading),
+                  supported);
+        EXPECT_TRUE(
+            std::holds_alternative<render_runtime::ViewLitShading>(requests.Unwrap()[1].shading));
+    }
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::PersistUserState);
+    auto saved =
+        workspace::Load(path, {.paneRegistry = frozen,
+                               .workspaceRect = layout.workspace,
+                               .viewportSizeContract = layout.viewportSizeContract,
+                               .splitterThickness = layout.workspaceMetrics.splitterThickness,
+                               .paneTabHeight = kTestPaneTabHeight,
+                               .uiScale = duct::test::MakeLayoutScale()});
+    ASSERT_TRUE(saved.IsOk());
+    EXPECT_EQ(saved.Unwrap().viewport.renderModes, viewport.renderModes);
+    std::filesystem::remove(path);
+    std::filesystem::remove(path.parent_path());
+}
 
 class EditorWorkspaceSchemaFallback : public EditorProductPathTest,
                                       public ::testing::WithParamInterface<int> {};
@@ -435,7 +499,7 @@ TEST_P(EditorWorkspaceSchemaFallback, FallsBackBeforeFirstFrameWithoutRewritingT
     ASSERT_TRUE(workbench.Initialize(engine, {.settings = &settings}).IsOk());
     auto loaded = workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight);
     EXPECT_TRUE(loaded.IsOk());
-    auto requests = workbench.PrepareScenePreviewViews(640, 480);
+    auto requests = PrepareViews(workbench);
     EXPECT_TRUE(requests.IsOk());
     if (requests.IsOk()) {
         ASSERT_EQ(requests.Unwrap().size(), 1U);
@@ -454,7 +518,7 @@ TEST_P(EditorWorkspaceSchemaFallback, FallsBackBeforeFirstFrameWithoutRewritingT
 }
 
 INSTANTIATE_TEST_SUITE_P(UnsupportedVersions, EditorWorkspaceSchemaFallback,
-                         ::testing::Values(4, 5));
+                         ::testing::Values(4, 5, 6));
 
 TEST(EditorViewportSplitter, PreviewIsTransientAndEachLayoutRemembersItsCommit) {
     ViewportController controller;
@@ -719,9 +783,7 @@ TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipbo
 
 TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPitch) {
     RunFrame(true);
-    const auto before = std::get<render_runtime::ViewExternalCamera>(
-                            workbench.PrepareScenePreviewViews(640, 480).Unwrap()[0].camera)
-                            .view;
+    const auto before = std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera).view;
     Navigate(true);
     SettleInput();
     platform::Event motion;
@@ -732,9 +794,7 @@ TEST_F(EditorWorkbenchProductPathTest, RightClickDeadZonePreservesCameraYawAndPi
     SettleInput();
     Navigate(false);
     SettleInput();
-    const auto after = std::get<render_runtime::ViewExternalCamera>(
-                           workbench.PrepareScenePreviewViews(640, 480).Unwrap()[0].camera)
-                           .view;
+    const auto after = std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera).view;
     for (const auto& camera : {before, after}) {
         // Recover yaw/pitch from the public camera view; the default camera faces -Z.
         const auto inverse = camera.viewMatrix.TryInverse().Unwrap();
@@ -989,7 +1049,7 @@ TEST_P(EditorViewportWheelBatch, NativeBatchPreservesEachWheelTargetAndCapture) 
         RunFrame(true);
     }
     const auto heights = [&]() {
-        auto views = workbench.PrepareScenePreviewViews(640, 480).Unwrap();
+        const auto& views = preparedViews;
         EXPECT_EQ(views.size(), 2U);
         return std::array{
             2.0F / std::abs(std::get<render_runtime::ViewExternalCamera>(views[0].camera)
@@ -1041,7 +1101,7 @@ TEST_F(EditorWorkbenchProductPathTest, SplitterWheelAndRightPressCannotNavigateO
     const auto viewport = ContentRect("editor.viewport");
     const dgui::Vec2 divider{(viewport.min.x + viewport.max.x) * 0.5F,
                              viewport.min.y + viewport.Height() * 0.6F};
-    const auto before = workbench.PrepareScenePreviewViews(640, 480).Unwrap();
+    const auto before = preparedViews;
     platform::Event event;
     event.type = platform::EventType::MouseWheel;
     event.data.mouseWheel.dy = 2;
@@ -1065,7 +1125,7 @@ TEST_F(EditorWorkbenchProductPathTest, SplitterWheelAndRightPressCannotNavigateO
     event.type = platform::EventType::MouseButtonUp;
     Queue(event);
     SettleInput();
-    const auto after = workbench.PrepareScenePreviewViews(640, 480).Unwrap();
+    const auto after = preparedViews;
     ASSERT_EQ(after.size(), before.size());
     for (std::size_t slot = 0; slot < after.size(); ++slot)
         EXPECT_EQ(
@@ -1185,7 +1245,7 @@ TEST_F(EditorWorkbenchProductPathTest,
     Workbench reopened;
     ASSERT_TRUE(reopened.Initialize(engine, {.settings = &settings}).IsOk());
     ASSERT_TRUE(reopened.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
-    auto restored = reopened.PrepareScenePreviewViews(640, 480);
+    auto restored = PrepareViews(reopened);
     ASSERT_TRUE(restored.IsOk());
     EXPECT_EQ(std::get<render_runtime::ViewExternalCamera>(restored.Unwrap()[0].camera)
                   .view.cameraPosition,
@@ -1210,7 +1270,7 @@ TEST_F(EditorWorkbenchProductPathTest,
     Workbench defaulted;
     ASSERT_TRUE(defaulted.Initialize(engine, {.settings = &settings}).IsOk());
     ASSERT_TRUE(defaulted.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
-    const auto defaultViews = defaulted.PrepareScenePreviewViews(640, 480);
+    const auto defaultViews = PrepareViews(defaulted);
     ASSERT_TRUE(defaultViews.IsOk());
     ASSERT_EQ(defaultViews.Unwrap().size(), 1U);
     EXPECT_EQ(std::get<render_runtime::ViewExternalCamera>(defaultViews.Unwrap()[0].camera)

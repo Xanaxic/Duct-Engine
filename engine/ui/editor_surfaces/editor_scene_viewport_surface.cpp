@@ -28,7 +28,6 @@ struct ViewControl {
 };
 
 constexpr std::array kPassiveControls{
-    ViewControl{"Lit", ui_theme::EditorIconRole::EditorShading},
     ViewControl{"Show", ui_theme::EditorIconRole::EditorVisibility},
     ViewControl{"Camera", ui_theme::EditorIconRole::EditorCamera},
 };
@@ -113,19 +112,31 @@ struct DrawContext {
            point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
+[[nodiscard]] auto RenderModeLabel(RenderMode mode) noexcept -> std::string_view {
+    switch (mode) {
+    case RenderMode::Lit:
+        return "Lit";
+    case RenderMode::Wireframe:
+        return "Wireframe";
+    }
+    return {};
+}
+
 [[nodiscard]] auto BuildViewControlsLayout(const Rect& cell, std::string_view viewLabel,
-                                           bool active, const Fonts& fonts, float scale)
+                                           std::string_view renderModeLabel, bool active,
+                                           const Fonts& fonts, float scale)
     -> Result<detail::ViewControlsLayout> {
     detail::ViewControlsLayout layout{.count = active ? 4U : 2U};
     const float y = cell.y + 8.0F * scale;
     float x = cell.x + 8.0F * scale;
     for (std::size_t index = 0; index < layout.count; ++index) {
         DUCT_TRY_ASSIGN(auto measured,
-                        dgui::MeasureText(fonts.body, index == 0
-                                                          ? viewLabel
-                                                          : kPassiveControls[index - 1].label));
+                        dgui::MeasureText(fonts.body, index == 0 ? viewLabel
+                                                      : index == 1
+                                                          ? renderModeLabel
+                                                          : kPassiveControls[index - 2].label));
         layout.textSizes[index] = measured;
-        const float width = measured.x + (index == 0 ? 19.0F : 24.0F) * scale;
+        const float width = measured.x + (index < 2 ? 19.0F : 24.0F) * scale;
         layout.controls[index] = {.min = {.x = x, .y = y},
                                   .max = {.x = x + width, .y = y + kViewControlHeight * scale}};
         x += width + 4.0F * scale;
@@ -171,7 +182,7 @@ struct DrawContext {
                                  .options = options,
                                  .selectedOption = {viewLabel},
                                  .fontRole = ui_theme::FontRole::Body,
-                                 .region = editor_widgets::SelectPopupRegion::ViewportProjection,
+                                 .region = editor_widgets::SelectPopupRegion::ViewportText,
                                  .openRequested = trigger.clicked && !open,
                                  .closeRequested = disabled || (trigger.clicked && open),
                                  .interactionEnabled = !disabled}));
@@ -188,11 +199,60 @@ struct DrawContext {
             }
             continue;
         }
+        if (index == 1) {
+            const std::array options{
+                editor_widgets::SelectOptionDesc{.id = {"Lit"}, .label = "Lit"},
+                editor_widgets::SelectOptionDesc{.id = {"Wireframe"},
+                                                 .label = "Wireframe",
+                                                 .disabled =
+                                                     !context.desc.model.wireframeAvailable},
+            };
+            const auto label = RenderModeLabel(context.desc.model.cells[slot].renderMode);
+            const std::string id = "editor.scene_viewport.render_mode." +
+                                   std::string(context.desc.model.cells[slot].stableId);
+            const std::string popupId = id + ".popup";
+            DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, popupId));
+            const bool disabled =
+                !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
+            DUCT_TRY_ASSIGN(auto trigger,
+                            editor_widgets::ToolbarItem(
+                                context.desc.context, context.canvas,
+                                {.id = {id},
+                                 .rect = {.min = Min(button), .max = Max(button)},
+                                 .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                                 .label = label,
+                                 .dropdownRegion = editor_widgets::ContextDropdownRegion::Viewport,
+                                 .selected = open,
+                                 .disabled = disabled,
+                                 .scale = context.desc.uiScale}));
+            DUCT_TRY_ASSIGN(auto selected,
+                            editor_widgets::SelectPopup(
+                                context.desc.context, context.canvas,
+                                {.id = {popupId},
+                                 .anchor = {.min = Min(button), .max = Max(button)},
+                                 .options = options,
+                                 .selectedOption = {label},
+                                 .fontRole = ui_theme::FontRole::Body,
+                                 .region = editor_widgets::SelectPopupRegion::ViewportText,
+                                 .openRequested = trigger.clicked && !open,
+                                 .closeRequested = disabled || (trigger.clicked && open),
+                                 .interactionEnabled = !disabled}));
+            if (selected.committedOption) {
+                constexpr std::array modes{RenderMode::Lit, RenderMode::Wireframe};
+                for (std::size_t option = 0; option < options.size(); ++option) {
+                    if (selected.committedOption->value == options[option].id.value) {
+                        context.result.intents.emplace_back(
+                            SetRenderModeIntent{slot, modes[option]});
+                    }
+                }
+            }
+            continue;
+        }
         const Rect icon{.x = button.x + Scaled(context, 4.0F),
                         .y = button.y + Scaled(context, 3.0F),
                         .width = Scaled(context, 12.0F),
                         .height = Scaled(context, 12.0F)};
-        const auto& control = kPassiveControls[index - 1];
+        const auto& control = kPassiveControls[index - 2];
         DUCT_TRY(context.canvas.AddIcon(control.icon, Min(icon), Max(icon),
                                         context.desc.style.textSecondary));
         const auto size = layout.textSizes[index];
@@ -303,7 +363,8 @@ auto ValidateModel(const Model& model) -> Result<void> {
     bool activeFound = false;
     for (std::size_t index = 0; index < model.cells.size(); ++index) {
         const auto& cell = model.cells[index];
-        if (cell.stableId.empty() || cell.viewLabel.empty()) {
+        if (cell.stableId.empty() || cell.viewLabel.empty() ||
+            RenderModeLabel(cell.renderMode).empty()) {
             return Result<void>::Err(ErrorCode::InvalidData, "Scene Viewport cell is incomplete",
                                      ErrorSubsystem::Editor);
         }
@@ -420,6 +481,7 @@ auto detail::PrepareSurface(const Layout& layout, const Model& model, const Font
         const Rect cell = ToRect(cellCount == 1 ? layout.viewport : layout.cells[index]);
         DUCT_TRY_ASSIGN(result.viewControls[index],
                         BuildViewControlsLayout(cell, model.cells[index].viewLabel,
+                                                RenderModeLabel(model.cells[index].renderMode),
                                                 model.cells[index].stableId == model.activeCellId,
                                                 fonts, scale));
         const auto& controls = result.viewControls[index];

@@ -211,18 +211,22 @@ L0 平台
   revision + dirty 拒绝 stale commit。Close / Show / Reset、Window 菜单、splitter 与单 Pane Dock 已走
   同一 Session。Main/Left/Right/Bottom roots、Viewport/Pane Dock 与 Bottom Strip 控件已经进入正式产品
   路径。固定 `Tool Station | Left? | Main | Right?` 状态/Geometry、Bottom Strip coverage、Local/Outer
-  scope 和 exact schema v6 已进入当前实现；Tool Station 不再保存 placement，旧 schema 不迁移。Outer Side
+  scope 和 exact schema v7 已进入当前实现；Tool Station 不再保存 placement，旧 schema 不迁移。Outer Side
   Dock 与 Bottom Strip coverage 的原子联动、Local `24 x 24`、Outer/Bottom 状态 Target `32 x 32`、统一
   `40 x 40` hit rect 已通过 focused 自动 Gate。正式 Editor 的 100% / 125% / 150% 可见交互人工 Gate 尚未
   完成，因此自动合同已闭合，但仍不得宣称视觉与平台交互已人工签收；
-  InputSystem 接线；`ViewportController` 独占稳定视图槽位、布局/active、每视图相机、尺寸和网格参数，并比较加载/上次保存的持久化基线；相机只提供 const 读取，写入入口建立有效性保证；Session 的 `AcceptedState` 只含工作区状态，Workbench 在保存边界显式组合 codec 的 `PersistenceState`，关闭仅保存脏状态；Workbench 按 slot 累积导航输入，同批跨视图滚轮分别消费，RMB 捕获固定原槽位；相机显式持有 focusDistance，投影切换围绕同一观察点并按 vFOV 换算正交高度/透视距离，Frame Selected / Home 同步距离，v6 缺字段回默认并拒绝 Side；Four 默认为 Perspective / Top / Front / Right，Left / Right 网格均为 ZY；surface 的 typed Projection 在 dispatcher 映射，空 intent 直接返回；一次 pane 绘制复用已验证的布局和文字测量，控件绘制和 chrome 命中共用控件矩形；Surface 绘制要求 DGUI Context，只有标准 dropdown 路径；ContextIconDropdown 的投影文字 / 固定布局 SVG trigger 与 Lit 共用 18 logical px 行，布局 trigger 不随预设变化，trigger 与候选项均无 tooltip，Viewport 区域 trigger 与 SelectPopup 使用目录登记的半透明背景、无长下划线，候选行高 24，布局菜单右锚定且候选项仅显示分格 SVG，Play / Pause / Stop 占位已删除；画面输入路由与同帧 gizmo 前建立 active；正交深度为 [-farPlane, farPlane]，投影与拾取同源，gizmo 显式接收 orthographic；`EditorRenderPath` 在 EndFrame 后采样 selection ids、Extract 前复制进 `ViewRequest.objectMask`，并只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`ChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `SettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
+  InputSystem 接线；`ViewportController` 独占稳定视图槽位、布局/active、每视图相机、渲染模式、尺寸和网格参数，并比较加载/上次保存的持久化基线；相机只提供 const 读取，写入入口建立有效性保证；Session 的 `AcceptedState` 只含工作区状态，Workbench 在保存边界显式组合 codec 的 `PersistenceState`，关闭仅保存脏状态；Workbench 按 slot 累积导航输入，同批跨视图滚轮分别消费，RMB 捕获固定原槽位；相机显式持有 focusDistance，投影切换围绕同一观察点并按 vFOV 换算正交高度/透视距离，Frame Selected / Home 同步距离，v7 缺字段回默认并拒绝 Side；Four 默认为 Perspective / Top / Front / Right，Left / Right 网格均为 ZY；surface 的 typed Projection 与 RenderMode 在 dispatcher 映射，空 intent 直接返回；一次 pane 绘制复用已验证的布局和文字测量，控件绘制和 chrome 命中共用控件矩形；Surface 绘制要求 DGUI Context，只有标准 dropdown 路径；ContextIconDropdown 的投影与渲染模式文字 / 固定布局 SVG trigger 共用 18 logical px 行，布局 trigger 不随预设变化，trigger 与候选项均无 tooltip，Viewport 区域 trigger 与 SelectPopup 使用目录登记的半透明背景、无长下划线，候选行高 24，布局菜单右锚定且候选项仅显示分格 SVG，Play / Pause / Stop 占位已删除；画面输入路由与同帧 gizmo 前建立 active；正交深度为 [-farPlane, farPlane]，投影与拾取同源，gizmo 显式接收 orthographic；`EditorRenderPath` 在 EndFrame 后采样 selection ids、Extract 前复制进 `ViewRequest.objectMask`，保留每 view 的 shading，并只应用这些 runtime adapter policy；device-lost 后 preview environment residency rebuild 诊断仍是后续硬化项；`ChromeController` 从 chrome widget 返回的 button/caption rect snapshot 构造 OS hit-test provider；bootstrap-lifetime `SettingsSession` 作为 Project Manager 与 Editor 共用设置的唯一进程 owner；
   Viewport 分格 splitter 已接入 TwoColumns / TwoRows / Three / Four；Controller 按布局保存比例，
   临时捕获值实时更新几何，松手 / 双击才经 dispatcher 提交并参与脏比较，取消不持久化。
   capture 只由 Controller 实时手势裁决，pane 只保留几何，区域排除共用 ContainsSplitter；
   指针 / 比例锚点按位移计算，原地松手或返回按下位置不污染精确脏比较；反馈消费明确命中轴
   和当前几何，Workspace / Viewport 的中心线共用 editor_widgets::DrawSplitterFeedback。
   Four 中心同时调两轴，DGUI ResizeAll primitive 映射双向光标；splitter 命中和捕获优先排除
-  点选、gizmo、放置、拖放、右键、active 与导航。workspace schema v6 保存各布局比例，v5 回默认；
+  点选、gizmo、放置、拖放、右键、active 与导航。workspace schema v7 保存各布局比例及 renderModes[4]，v6 回默认；
+  渲染模式按稳定槽位持有，默认槽 0 Lit、槽 1/2/3 Wireframe；左上文字下拉与投影共用
+  ContextIconDropdown / ViewportText，Show/Camera 只在 active 显示。设备能力统一投影到
+  capabilities，缺能力禁用 Wireframe；存储值仍保留，UI 与 ViewRequest.shading 生效为 Lit。
+  线框颜色直接来自线性 ColorRole::ViewportWireframe，不修改 Forward、grid 或 selection 接线；
   extent 变化使用既有 ViewportColor 重建 / retirement，未改渲染路径；
   ToolManager + Duct-owned gizmo/result seam 接线（overlay observation → coordinator session transaction）；Local gizmo 方向来自实体与父级的旋转链，不分解缩放后的矩阵；native seam 显式传递有符号轴向增量，显示矩阵下限不截断手势；uniform 按倍率保持非均匀初值比例，多选沿共享 delta；主实体 Local Scale 直接写入候选，轴向结果正数下限 0.001，重复 preview 不累加；
   Scene 的 Toolbox/Viewport/Hierarchy/Inspector/Asset Browser/Console/Output Log 已进入正式 pane tree；

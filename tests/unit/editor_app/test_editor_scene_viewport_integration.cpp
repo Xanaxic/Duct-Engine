@@ -78,6 +78,104 @@ TEST(EditorSceneViewportIntegration, ProjectsOnlyRealFrameAndTextureFacts) {
     EXPECT_EQ(unavailable.Unwrap().View().textures[0].unavailableReason, "GPU device lost");
 }
 
+TEST(EditorViewportController, RenderModesDefaultByStableSlotAndSurviveLayoutChanges) {
+    ViewportController controller;
+    const std::array expected{ViewportRenderMode::Lit, ViewportRenderMode::Wireframe,
+                              ViewportRenderMode::Wireframe, ViewportRenderMode::Wireframe};
+    EXPECT_EQ(controller.State().renderModes, expected);
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    EXPECT_EQ(controller.State().renderModes, expected);
+    ASSERT_TRUE(controller.SetRenderMode(1, ViewportRenderMode::Lit).IsOk());
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Single).IsOk());
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    EXPECT_EQ(controller.State().renderModes[1], ViewportRenderMode::Lit);
+    EXPECT_EQ(controller.State().renderModes[2], ViewportRenderMode::Wireframe);
+    auto invalid = controller.State();
+    invalid.renderModes[3] = static_cast<ViewportRenderMode>(255);
+    EXPECT_TRUE(controller.RestoreState(invalid).IsErr());
+    EXPECT_TRUE(controller.SetRenderMode(0, static_cast<ViewportRenderMode>(255)).IsErr());
+}
+
+TEST(EditorSceneViewportIntegration, RenderModeIntentsRespectCapabilityAndVisibleSlots) {
+    ViewportController controller;
+    const std::array request{scene_viewport::Intent{scene_viewport::SetRenderModeIntent{
+        .slot = 0, .renderMode = scene_viewport::RenderMode::Wireframe}}};
+    const auto before = controller.State();
+    auto unavailable = DispatchSceneViewportIntents(controller, request,
+                                                    {.capabilities = {.layoutControl = true}});
+    ASSERT_TRUE(unavailable.IsErr());
+    EXPECT_EQ(unavailable.GetError().Code(), duct::ErrorCode::InvalidState);
+    EXPECT_EQ(controller.State(), before);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    ASSERT_TRUE(DispatchSceneViewportIntents(
+                    controller, request,
+                    {.capabilities = {.layoutControl = true, .wireframeShading = true}})
+                    .IsOk());
+    EXPECT_EQ(controller.State().renderModes[0], ViewportRenderMode::Wireframe);
+    EXPECT_EQ(controller.State().activeSlot, before.activeSlot);
+    EXPECT_TRUE(controller.PersistenceDirty());
+    controller.AcknowledgePersistenceWrite();
+    ASSERT_TRUE(controller.SetRenderMode(0, ViewportRenderMode::Wireframe).IsOk());
+    EXPECT_FALSE(controller.PersistenceDirty());
+    const std::array hidden{scene_viewport::Intent{scene_viewport::SetRenderModeIntent{
+        .slot = 1, .renderMode = scene_viewport::RenderMode::Lit}}};
+    auto rejected = DispatchSceneViewportIntents(
+        controller, hidden, {.capabilities = {.layoutControl = true, .wireframeShading = true}});
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    const std::array lit{scene_viewport::Intent{scene_viewport::SetRenderModeIntent{
+        .slot = 0, .renderMode = scene_viewport::RenderMode::Lit}}};
+    ASSERT_TRUE(
+        DispatchSceneViewportIntents(controller, lit, {.capabilities = {.layoutControl = true}})
+            .IsOk());
+    EXPECT_EQ(controller.State().renderModes[0], ViewportRenderMode::Lit);
+    EXPECT_TRUE(controller.PersistenceDirty());
+}
+
+TEST(EditorSceneViewportIntegration, ProjectorDisplaysEffectiveShadingWithoutChangingStorage) {
+    ViewportWorkspaceState state;
+    state.renderModes[0] = ViewportRenderMode::Wireframe;
+    for (const bool supported : {false, true}) {
+        SCOPED_TRACE(supported);
+        auto projection = SceneProjection::Project(
+            {.frame = Frame(),
+             .uiState = state,
+             .capabilities = {.layoutControl = true, .wireframeShading = supported},
+             .textures = {{{.state = scene_viewport::TextureState::Valid,
+                            .texture = {.index = 4, .generation = 2}}}}});
+        ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
+        const auto model = projection.Unwrap().View().viewport;
+        EXPECT_EQ(model.cells[0].renderMode, supported ? scene_viewport::RenderMode::Wireframe
+                                                       : scene_viewport::RenderMode::Lit);
+        EXPECT_EQ(model.wireframeAvailable, supported);
+        EXPECT_EQ(state.renderModes[0], ViewportRenderMode::Wireframe);
+    }
+}
+
+TEST(EditorViewportController, BuildViewShadingUsesLinearThemeColorAndCapabilityFallback) {
+    duct::tests::ui_draw::Context draw;
+    ASSERT_TRUE(draw.Initialize().IsOk());
+    ViewportController controller;
+    ASSERT_TRUE(controller.SetRenderMode(0, ViewportRenderMode::Wireframe).IsOk());
+    auto wireframe = controller.BuildViewShading(0, draw.theme, true);
+    ASSERT_TRUE(wireframe.IsOk()) << wireframe.GetError().Message();
+    const auto* mode = std::get_if<duct::render_runtime::ViewWireframeShading>(&wireframe.Unwrap());
+    ASSERT_NE(mode, nullptr);
+    auto color = duct::ui_theme::TryColor(draw.theme, duct::ui_theme::ColorRole::ViewportWireframe);
+    ASSERT_TRUE(color.IsOk());
+    EXPECT_FLOAT_EQ(mode->color.x, color.Unwrap().x);
+    EXPECT_FLOAT_EQ(mode->color.y, color.Unwrap().y);
+    EXPECT_FLOAT_EQ(mode->color.z, color.Unwrap().z);
+    EXPECT_FLOAT_EQ(mode->color.w, color.Unwrap().w);
+    auto unsupported = controller.BuildViewShading(0, draw.theme, false);
+    ASSERT_TRUE(unsupported.IsOk());
+    EXPECT_TRUE(std::holds_alternative<duct::render_runtime::ViewLitShading>(unsupported.Unwrap()));
+    EXPECT_EQ(controller.State().renderModes[0], ViewportRenderMode::Wireframe);
+    duct::ui_theme::RuntimeStore unavailableTheme;
+    EXPECT_TRUE(controller.BuildViewShading(0, unavailableTheme, true).IsErr());
+}
+
 TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsInvalidProjection) {
     ViewportController state;
     const std::array valid{

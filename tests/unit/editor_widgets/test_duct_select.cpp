@@ -174,6 +174,49 @@ TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
     EXPECT_FALSE(followingFrame.Unwrap().committedOption.has_value());
 }
 
+TEST(DuctSelect, DisabledOptionUsesDisabledColorsAndCannotCommit) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    auto options = kOptions;
+    options[1].disabled = true;
+    options[1].iconRole = duct::ui_theme::EditorIconRole::EditorCamera;
+    auto desc = MakeDesc();
+    desc.options = options;
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    duct::dgui::test::QueueMousePosition(80.0F, 46.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
+    const auto* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const auto& theme = *fixture.theme.Current();
+    const auto disabledColor = duct::dgui::PackColor(
+        theme.colors[static_cast<std::size_t>(duct::ui_theme::ColorRole::TextDisabled)]);
+    const auto records = duct::dgui::test::RecordWindowLabelDrawCommands(
+        "Release", theme.fonts[static_cast<std::size_t>(desc.fontRole)].sizePx, popup->Name);
+    ASSERT_EQ(records.size(), 1U);
+    EXPECT_EQ(records[0].textColor, disabledColor);
+    EXPECT_NE(std::ranges::find(records[0].precedingColors, disabledColor),
+              records[0].precedingColors.end());
+    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
+    const float y = popup->DC.CursorStartPos.y +
+                    (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) * 0.75F;
+    duct::dgui::test::QueueMousePosition(x, y);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    auto pressed = DrawSelect(runtime, fixture, desc);
+    ASSERT_TRUE(pressed.IsOk());
+    EXPECT_FALSE(pressed.Unwrap().committedOption);
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto released = DrawSelect(runtime, fixture, desc);
+    ASSERT_TRUE(released.IsOk());
+    EXPECT_TRUE(released.Unwrap().popupVisible);
+    EXPECT_FALSE(released.Unwrap().committedOption);
+}
+
 TEST(DuctSelect, OpenTriggerClosesPopupWithoutCommitting) {
     duct::dgui::test::ImGuiContextGuard guard(320.0F, 220.0F);
     duct::tests::ui_draw::Context fixture;
@@ -296,7 +339,7 @@ TEST(DuctSelect, ViewportPopupKeepsTheSceneVisibleWithCompactRowsAndRegionAnchor
         SelectOptionDesc{{"Four"}, "4 Views", EditorIconRole::ViewportLayoutFour, true}};
     for (const float scale : {1.0F, 1.5F}) {
         for (const auto region :
-             {SelectPopupRegion::ViewportProjection, SelectPopupRegion::ViewportLayout}) {
+             {SelectPopupRegion::ViewportText, SelectPopupRegion::ViewportLayout}) {
             SCOPED_TRACE(scale);
             SCOPED_TRACE(static_cast<int>(region));
             duct::dgui::test::ImGuiContextGuard native{640, 480};

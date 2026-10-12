@@ -88,6 +88,35 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
             DUCT_TRY(next.SetProjection(projection->slot, target));
             continue;
         }
+        if (const auto* mode = std::get_if<scene_viewport::SetRenderModeIntent>(&intent)) {
+            if (!desc.capabilities.layoutControl || mode->slot >= next.ViewCount()) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Scene viewport render mode intent is invalid",
+                                         ErrorSubsystem::Editor);
+            }
+            if (mode->renderMode == scene_viewport::RenderMode::Wireframe &&
+                !desc.capabilities.wireframeShading) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Scene viewport wireframe shading is unavailable on this device",
+                    ErrorSubsystem::Editor);
+            }
+            ViewportRenderMode target;
+            switch (mode->renderMode) {
+            case scene_viewport::RenderMode::Lit:
+                target = ViewportRenderMode::Lit;
+                break;
+            case scene_viewport::RenderMode::Wireframe:
+                target = ViewportRenderMode::Wireframe;
+                break;
+            default:
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Scene viewport render mode intent is invalid",
+                                         ErrorSubsystem::Editor);
+            }
+            DUCT_TRY(next.SetRenderMode(mode->slot, target));
+            continue;
+        }
         if (std::holds_alternative<scene_viewport::DropAssetIntoSceneIntent>(intent))
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Asset drop requires the Scene placement owner",

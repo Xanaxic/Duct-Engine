@@ -40,6 +40,7 @@
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
@@ -170,6 +171,12 @@ struct PendingProductFrame {
     bool assetPathSubmitted = false;
     bool assetPathCancelled = false;
 };
+
+[[nodiscard]] auto SceneViewportDeviceCapabilities(const app::EngineContext& engine)
+    -> SceneViewportCapabilities {
+    return {.layoutControl = true,
+            .wireframeShading = engine.rhiDevice->GetFeatureProfile().supportsWireframeFill};
+}
 
 [[nodiscard]] auto LayoutContainsPane(const workspace::Layout& layout, const PaneStableKey& pane)
     -> bool {
@@ -942,11 +949,12 @@ struct ProductSurface::Impl {
                           .state = scene_viewport::TextureState::Unavailable,
                           .unavailableReason = "Scene preview texture is not ready."};
         }
-        DUCT_TRY_ASSIGN(auto scene,
-                        SceneProjection::Project({.frame = desc.frame,
-                                                  .uiState = desc.domain->Viewport().State(),
-                                                  .capabilities = {.layoutControl = true},
-                                                  .textures = textures}));
+        DUCT_TRY_ASSIGN(
+            auto scene,
+            SceneProjection::Project({.frame = desc.frame,
+                                      .uiState = desc.domain->Viewport().State(),
+                                      .capabilities = SceneViewportDeviceCapabilities(*desc.engine),
+                                      .textures = textures}));
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(
             auto controls,
@@ -1723,8 +1731,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                                         : "Asset placed in Scene.";
             return true;
         });
-        DUCT_TRY(DispatchSceneViewportIntents(desc.domain->Viewport(), viewportIntents,
-                                              {.capabilities = {.layoutControl = true}}));
+        DUCT_TRY(DispatchSceneViewportIntents(
+            desc.domain->Viewport(), viewportIntents,
+            {.capabilities = SceneViewportDeviceCapabilities(*desc.engine)}));
         if (!pending.paneIntents.hierarchy.empty()) {
             if (next.sceneVisualReview.has_value()) {
                 DUCT_TRY(next.sceneVisualReview->Apply(pending.paneIntents.hierarchy));

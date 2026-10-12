@@ -43,6 +43,12 @@ auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Resu
     for (const auto& camera : state.cameras) {
         DUCT_TRY(ValidateViewportCameraState(camera));
     }
+    for (const auto mode : state.renderModes) {
+        if (!IsValidViewportRenderMode(mode)) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Viewport render mode is invalid",
+                                     ErrorSubsystem::Editor);
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -168,6 +174,15 @@ auto ViewportController::Activate(std::size_t slot) -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     state_.activeSlot = slot;
+    return Result<void>::Ok();
+}
+
+auto ViewportController::SetRenderMode(std::size_t slot, ViewportRenderMode mode) -> Result<void> {
+    if (slot >= ViewCount() || !IsValidViewportRenderMode(mode)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport render mode or slot is invalid",
+                                 ErrorSubsystem::Editor);
+    }
+    state_.renderModes[slot] = mode;
     return Result<void>::Ok();
 }
 
@@ -345,6 +360,17 @@ auto ViewportController::BuildActiveCameraView() const -> Result<scene::CameraVi
                                               duct::ErrorSubsystem::Editor);
     }
     return BuildCameraView(state_.activeSlot, *ActiveCameraSize());
+}
+
+auto ViewportController::BuildViewShading(std::size_t slot, const ui_theme::RuntimeStore& theme,
+                                          bool wireframeSupported) const
+    -> Result<render_runtime::ViewShading> {
+    if (state_.renderModes[slot] == ViewportRenderMode::Wireframe && wireframeSupported) {
+        DUCT_TRY_ASSIGN(auto color, ResolveThemeColor(theme, ui_theme::ColorRole::ViewportWireframe,
+                                                      "Editor viewport wireframe color"));
+        return Result<render_runtime::ViewShading>::Ok(render_runtime::ViewWireframeShading{color});
+    }
+    return Result<render_runtime::ViewShading>::Ok(render_runtime::ViewLitShading{});
 }
 
 auto ViewportController::BuildAnalyticGridOverlayConfig(std::size_t slot,

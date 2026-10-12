@@ -41,15 +41,15 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 ## Product paths
 
 - Scene viewport 的布局与投影入口按实际 Body 字体测量生成共用 chrome 几何，使用
-  ContextIconDropdown 家族的投影文字 / 固定布局 SVG 和 chevron，18 logical px 行与 Lit 同字体、
+  ContextIconDropdown 家族的投影与 Lit/Wireframe 文字 / 固定布局 SVG 和 chevron，18 logical px 行同字体、
   同基线；Viewport 区域 trigger 常态透明、hover / open 半透明灰，无长下划线。
   SelectPopup 的 Viewport 区域外壳半透明，保留 24 logical px 行；投影菜单左锚定，布局菜单
   右锚定、候选项仅显示分格 SVG；布局 trigger 和候选项均不显示 tooltip。
   控件参数和 alpha 以 control-catalog 为准。无工作流 owner 的
   Play / Pause / Stop 占位已删除。每视图相机保存 focusDistance，观察点为 position + forward ×
   focusDistance；投影切换保留观察点并按当前 pane 的 vFOV 换算透视距离与正交高度。
-  Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v6 要求
-  focusDistance 与各布局 splitRatios；缺字段、v5 或其他版本按原错误加载路径回默认，不迁移。
+  Frame Selected / Home 更新距离，正交平移只移动观察平面、缩放只改高度。workspace v7 要求
+  focusDistance、各布局 splitRatios 与 renderModes；缺字段、v6 或其他版本按原错误加载路径回默认，不迁移。
   Surface 绘制必须提供 DGUI Context，只有标准控件路径。一次 DrawPane 复用同一份布局、
   控件矩形与文字测量，供 chrome 命中和绘制消费；纯几何入口不要求绘制 Context。
 - SceneEditCoordinator 从实体和父级 Transform 的旋转链建立 Local gizmo 方向；不依赖
@@ -212,7 +212,14 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   空视口 intent 不复制或重建相机。
   正交 near 为 -farPlane，支持相机平面两侧的物体；投影切换使用显式 focusDistance 保留观察点。
   投影为 Perspective / Top / Front / Left / Right，Right 从 +X 看向 -X，Left 反向；两者网格为 ZY，
-  平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v6 拒绝 Side，不提供兼容别名。
+  平移按视角镜像。Four 默认为 Perspective / Top / Front / Right；v7 拒绝 Side，不提供兼容别名。
+  Controller 的 renderModes[4] 按稳定槽位保存 Lit/Wireframe，默认槽 0 Lit、槽 1/2/3 Wireframe，
+  与布局无关，workspace v7 必填四个模式，v6 及其他版本拒绝并回默认。设备能力来自 RHI
+  FeatureProfile；缺线框能力时 UI 生效值与 ViewRequest.shading 为 Lit，存储值不改写，
+  Wireframe 候选项 disabled。用户选择 Lit 才修改存储值。颜色直接使用主题的线性
+  ColorRole::ViewportWireframe，不改变 grid/selection outline 或渲染层的不支持错误合同。
+  Workbench 在有效 UI 帧内准备 ViewRequest；EndFrame / AbortFrame 结束主题借用，
+  此后 PrepareScenePreviewViews 返回 InvalidState，不使用默认主题替代。
   原始鼠标输入与同帧 gizmo 前的画面输入建立 active，点选/右键选中/资产放置只消费 slot。
   Session 的 AcceptedState 只含工作区状态；codec 的 PersistenceState 在 Workbench 保存边界
   显式组合 AcceptedState 与 controller 的视口状态，加载时拆开。关闭时只保存脏状态，

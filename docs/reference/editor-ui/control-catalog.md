@@ -62,6 +62,8 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
 - 外壳使用 SurfacePopup 底色、SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
 - popup 宽度取 trigger（或锚点）宽度与最长标签宽度加两侧各 8 的行边距、两侧各 4 的外壳内边距中的较大值；
 - option row 高 24，文字左右边距 8，字体沿用调用方的 fontRole，文字使用 TextPrimary；
+- 候选项可单独 disabled：行命中禁用，不产生提交，文字和图标使用 TextDisabled；整个
+  popup 禁用时同样作用于所有行。普通 Select 与区域候选菜单共用此规则。
 - 带图标的候选项在文字左侧绘制 18 logical px 图标，图标与文字相隔 8；颜色沿用行的文字语义，宽度计算包含图标与间距；
 - 选中、hover、按下分别使用 SurfaceSelected、SurfaceRaisedHover、SurfaceActive；高亮位于外壳内边距以内，上下各缩 1，圆角 2；
 - 所有尺寸随 UI Scale 缩放；选项行使用 canvas 绘制与 HitTarget 命中，不继承 ImGui 默认 Header 色；
@@ -107,7 +109,7 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - World / Local 使用一个 `27 x 25` logical px 的 `ContextToggleIcon`。图标显示当前状态：World 使用 `EditorWorld`，Local 使用 `EditorLocal`；点击提交另一种空间。Local 为选中态；tooltip 显示完整名称和 Gizmo 坐标轴说明；
 - 轴心使用一个 `40 x 25` logical px 的 `ContextIconDropdown`，只显示当前图标和向下 chevron；图标为 18，chevron 为 7，间距为 6 logical px。关闭时透明，打开时 selected，hover 与 pressed 沿用吸附按钮的画法；不显示常驻文字，不套描边容器；
 - 轴心 popup 复用 `SelectPopup` 外壳与选项行，每行显示当前已批准的图标和完整名称：Median Point / Active Element / Individual Origins。当前没有登记快捷键，本轮留空，不新增绑定；
-- `ContextIconDropdown` 同时承载 Viewport 工具栏的当前文字加 chevron（投影）、正式 SVG 分格图加 chevron（布局）；其 Viewport 区域视觉见下方“Viewport 布局与投影选择”。轴心入口保留本节的 25 px 行和吸附按钮状态画法，不因 Viewport 的半透明视觉改变；
+- `ContextIconDropdown` 同时承载 Viewport 工具栏的当前文字加 chevron（投影和渲染模式）、正式 SVG 分格图加 chevron（布局）；其 Viewport 区域视觉见下方“Viewport 布局与投影选择”。轴心入口保留本节的 25 px 行和吸附按钮状态画法，不因 Viewport 的半透明视觉改变；
 - Viewport popup 仍由 `SelectPopup` 统一持有交互、外壳和 24 logical px 候选行，使用下方登记的半透明区域视觉；不建立第二套下拉 recipe，也不在 Surface 绘制候选菜单；
 - 两个按钮相邻，步进宽度分别为 29 与 42 logical px，组后使用现有分隔线与吸附组分开；所有尺寸随 UI Scale 缩放。Grid Snap、Angle Snap、Grid Size、Angle Step 保留现有画法；
 - 轴心语义不变：Median 为选中根世界原点平均，Active 为 primary 原点，Individual 旋转/缩放绕各自原点，平移一致。控件只提交既有 typed intent，不直接改写 model；
@@ -592,7 +594,7 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
 
 ## Viewport 布局与投影选择
 
-- Owner：ViewportController 持有布局、四个稳定槽位的相机与 active 槽位；Scene Viewport
+- Owner：ViewportController 持有布局、四个稳定槽位的相机、渲染模式与 active 槽位；Scene Viewport
   Surface 组合控件与分格内容并提交 intent；`ContextIconDropdown` 家族拥有 trigger 视觉，
   `SelectPopup` 拥有候选项浮层交互与视觉，均不保存产品值。
   Surface 绘制要求真实 DGUI Context，不保留无交互的手绘 dropdown 分支；同一次 pane
@@ -606,15 +608,20 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
 - 每个 cell 左上角使用同一家族的当前文字加 chevron 内容，选项为
   Perspective / Top / Front / Left / Right；允许多个槽位选择相同投影。Right 从 +X 看向 -X，
   Left 从 -X 看向 +X；两者网格均为 ZY，平移方向按视角镜像。四视图默认为
-  Perspective / Top / Front / Right。Lit / Show / Camera
-  保留既有占位，不在此入口添加行为。
+  Perspective / Top / Front / Right。
+- 投影右侧为同一家族的渲染模式文字加 chevron，不显示图标；候选项只有 Lit / Wireframe。
+  默认按稳定槽位指定：槽 0 为 Lit，槽 1/2/3 为 Wireframe，与布局预设无关。
+  不支持线框的设备禁用 Wireframe 候选项；已存 Wireframe 的槽位保留存储值，渲染请求、
+  trigger 文字与 popup 选中点均生效为 Lit。此时选择 Lit 会真正把存储值改为 Lit。
+  能力拒绝在产品 dispatcher，控件仅解释 disabled 事实，Controller 不绑定设备能力。
 - 播放 / 暂停 / 停止没有产品 owner，移除这组占位及其 chrome 命中区域；顶部各 cell
   的投影行与右上布局入口使用同一 18 logical px 行和垂直基线，不因中央占位换行。
 - trigger 引用 `ContextIconDropdown` 家族的 Viewport 区域视觉：18 logical px 高、Body 字体，
-  常态透明、无常驻描边。投影文字左对齐，宽度由实际字体测量加左右各 4、文字 / 箭头间距 4、
+  常态透明、无常驻描边。投影和渲染模式文字左对齐，宽度由实际字体测量加左右各 4、文字 / 箭头间距 4、
   7 px chevron 求得；布局为 18 px SVG、间距 5、7 px chevron、左右各 5，共 40 px。
-  工具栏左 / 上边距为 8，各控件相隔 4；Lit / Show / Camera 沿用既有显示条件和占位语义，
-  其图标为 12、图文间距 4、左右边距各 4，与 trigger 共用行高和垂直基线。
+  工具栏左 / 上边距为 8，各控件相隔 4。每格始终显示投影与渲染模式，只有 active 格显示
+  Show 和 Camera 两个既有占位；其图标为 12、图文间距 4、左右边距各 4，与 trigger 共用
+  行高和垂直基线。两种文字 trigger 的宽度均为实测文字宽 + 19 logical px。
 - 布局 trigger 距整个 viewport 右边 10 logical px，绘制和 chrome 命中使用同一矩形；
   不保留无产品行为的 Panel 占位图标，也不为它预留空间。
 - hover 使用 TextPrimary 的 31/255 alpha，pressed / open 使用 51/255 alpha，
@@ -622,16 +629,18 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
   使用 TextDisabled。键盘 focus 使用 BorderStrong 的 128/255 alpha 细轮廓。
 - popup 复用 `SelectPopup` 的 24 logical px 行、Body 字体与 4 px 外壳内边距，Viewport
   区域外壳使用 SurfaceSelected 的 153/255 alpha、BorderStrong 的 56/255 alpha 细边框、
-  圆角 3；不模糊背后的场景。投影菜单左锚定、最小外宽 112，按最长标签加左 18 / 右 10
+  圆角 3；不模糊背后的场景。投影与渲染模式菜单共用 SelectPopupRegion::ViewportText，
+  左锚定、最小外宽 112，按最长标签加左 18 / 右 10
   行边距求宽；布局菜单右锚定、外宽 64，18 px SVG 居中，无文字或 tooltip。
   菜单距 trigger 下沿 4，行 hover / pressed 使用同 trigger 的半透明灰，选中只显示 4 px
   Accent 状态点，不铺实心选中底。所有尺寸随 UI Scale 缩放。
 - 固定布局入口及五个候选项的 SVG 形状以已确认图稿为准，使用中性白源与运行时 theme tint，经正式 manifest、
   atlas 和 `Canvas::AddIcon` 绘制；禁止以 canvas 线段拼分格图。active cell 使用现有 Accent
   边框，其他 cell 使用 BorderStrong，不新增色彩语义。
-- 打开、取消 popup 不改变产品值；选择提交 `SetLayoutIntent` 或带槽位的
-  `SetProjectionIntent`，其中投影是 surface 自有的 Projection 枚举，由 dispatcher 映射到相机类型。
-  投影选择不改变 active；布局收起 active 槽位时激活槽位 0；相机保留以便再次显示。
+- 打开、取消 popup 不改变产品值；选择提交 `SetLayoutIntent`、带槽位的
+  `SetProjectionIntent` 或 `SetRenderModeIntent`，投影和渲染模式各用 surface 自有枚举，
+  dispatcher 映射到产品类型。投影和渲染模式选择不改变 active；布局收起 active 槽位时
+  激活槽位 0；相机和渲染模式保留以便再次显示。
   投影切换围绕相机显式观察点，透视距离与正交高度按当前 vFOV 换算，保持观察点处的画面尺度；
   Frame Selected / Home 更新观察距离，正交平移只沿观察平面、缩放只改变正交高度。
 - 画面上的点击、导航、缩放、资产拖放激活对应槽位，F / Home 作用于 active；标准控件的

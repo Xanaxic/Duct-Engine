@@ -113,8 +113,10 @@ class Workbench {
     [[nodiscard]] auto LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHeight)
         -> Result<void>;
 
+    /// Prepare requests during the active workbench frame, while its UI theme is borrowed.
     [[nodiscard]] auto PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
-                                                std::uint32_t fallbackViewportHeight)
+                                                std::uint32_t fallbackViewportHeight,
+                                                bool wireframeSupported)
         -> Result<std::vector<render_runtime::ViewRequest>>;
     [[nodiscard]] auto ViewportViewCount() const noexcept -> std::size_t;
 

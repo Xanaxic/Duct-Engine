@@ -72,11 +72,13 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
     viewport.twoRowsY = 0.7F;
     viewport.threeRatios = {0.4F, 0.6F};
     viewport.fourRatios = {0.2F, 0.8F};
+    viewport.renderModes = {ViewportRenderMode::Wireframe, ViewportRenderMode::Lit,
+                            ViewportRenderMode::Lit, ViewportRenderMode::Wireframe};
 
     const auto encoded = ::duct::editor::workspace::Encode({state, viewport}, registry);
 
     ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
-    EXPECT_NE(encoded.Unwrap().find("\"version\": 6"), std::string::npos);
+    EXPECT_NE(encoded.Unwrap().find("\"version\": 7"), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"mainWorkAreaRoot\""), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"leftSideRoot\""), std::string::npos);
     EXPECT_NE(encoded.Unwrap().find("\"rightSideRoot\""), std::string::npos);
@@ -100,6 +102,7 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
     EXPECT_EQ(restored.anchors.bottomStrip.coverage, BottomStripCoverage::Full);
     EXPECT_EQ(decoded.Unwrap().viewport.layoutMode, scene_viewport::LayoutMode::Three);
     EXPECT_EQ(decoded.Unwrap().viewport.activeSlot, 2U);
+    EXPECT_EQ(decoded.Unwrap().viewport.renderModes, viewport.renderModes);
     EXPECT_FLOAT_EQ(decoded.Unwrap().viewport.twoColumnsX, viewport.twoColumnsX);
     EXPECT_FLOAT_EQ(decoded.Unwrap().viewport.twoRowsY, viewport.twoRowsY);
     EXPECT_FLOAT_EQ(decoded.Unwrap().viewport.threeRatios.x, viewport.threeRatios.x);
@@ -118,6 +121,32 @@ TEST(EditorWorkspaceCodec, CurrentSchemaRoundTripsExplicitProductRootsAndShellSt
         EXPECT_FLOAT_EQ(actual.farPlane, expected.farPlane);
         EXPECT_FLOAT_EQ(actual.orthographicHeight, expected.orthographicHeight);
         EXPECT_FLOAT_EQ(actual.focusDistance, expected.focusDistance);
+    }
+}
+
+TEST(EditorWorkspaceCodec, RequiresFourKnownViewportRenderModes) {
+    auto registry = MakeScenePaneRegistry();
+    const auto encoded = workspace::Encode({BuildDefaultWorkspace(registry), {}}, registry);
+    ASSERT_TRUE(encoded.IsOk());
+    const auto& document = encoded.Unwrap();
+    const auto field = document.find("\"renderModes\"");
+    ASSERT_NE(field, std::string::npos);
+    const auto start = document.find('[', field);
+    const auto end = document.find(']', start);
+    ASSERT_NE(start, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    auto missing = document;
+    const auto comma = document.find(',', end);
+    ASSERT_NE(comma, std::string::npos);
+    missing.erase(field, comma + 1 - field);
+    auto shortArray = document;
+    shortArray.replace(start, end + 1 - start, "[\"Lit\",\"Lit\",\"Lit\"]");
+    auto unknown = document;
+    unknown.replace(start, end + 1 - start, "[\"Lit\",\"Wireframe\",\"Unlit\",\"Lit\"]");
+    for (const auto& invalid : {missing, shortArray, unknown}) {
+        const auto decoded = workspace::Decode(invalid, CodecContext(registry));
+        ASSERT_TRUE(decoded.IsErr());
+        EXPECT_EQ(decoded.GetError().Code(), ErrorCode::InvalidData);
     }
 }
 
@@ -247,13 +276,13 @@ TEST(EditorWorkspaceCodec, FloatingTreeAndPlacementRoundTripWithoutPersistingRun
     EXPECT_EQ(group->tabs, std::vector{ScenePaneKeys().output});
 }
 
-TEST(EditorWorkspaceCodec, RejectsSchemaV4V5AndV7WithoutReinterpretation) {
+TEST(EditorWorkspaceCodec, RejectsSchemaV4V5AndV6WithoutReinterpretation) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode({state, {}}, registry);
     ASSERT_TRUE(encoded.IsOk());
-    for (const auto unsupportedVersion : {3, 4, 5, 7}) {
-        auto unsupported = ReplaceOnce(encoded.Unwrap(), "\"version\": 6",
+    for (const auto unsupportedVersion : {3, 4, 5, 6, 8}) {
+        auto unsupported = ReplaceOnce(encoded.Unwrap(), "\"version\": 7",
                                        "\"version\": " + std::to_string(unsupportedVersion));
 
         const auto decoded = ::duct::editor::workspace::Decode(unsupported, CodecContext(registry));
@@ -264,7 +293,7 @@ TEST(EditorWorkspaceCodec, RejectsSchemaV4V5AndV7WithoutReinterpretation) {
     }
 }
 
-TEST(EditorWorkspaceCodec, RejectsNonLeftmostToolStationPlacementInSchemaV6) {
+TEST(EditorWorkspaceCodec, RejectsNonLeftmostToolStationPlacementInSchemaV7) {
     auto registry = MakeScenePaneRegistry();
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode({state, {}}, registry);
@@ -415,7 +444,7 @@ TEST(EditorWorkspaceCodec, RejectsWrongScalarFieldType) {
     const auto state = BuildDefaultWorkspace(registry);
     const auto encoded = ::duct::editor::workspace::Encode({state, {}}, registry);
     ASSERT_TRUE(encoded.IsOk());
-    const auto wrongType = ReplaceOnce(encoded.Unwrap(), "\"version\": 6", "\"version\": \"6\"");
+    const auto wrongType = ReplaceOnce(encoded.Unwrap(), "\"version\": 7", "\"version\": \"7\"");
 
     const auto decoded = ::duct::editor::workspace::Decode(wrongType, CodecContext(registry));
 

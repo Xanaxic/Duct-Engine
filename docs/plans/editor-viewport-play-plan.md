@@ -84,10 +84,10 @@ ViewportLayout { preset, views[1..4], activeView }
 - 网格平面随视图轴：Top = XZ，Front = XY，Side = ZY；`AnalyticGridConfig` 由 `planeY` 改为轴向平面。
 - 输入按鼠标所在视图路由：导航、点选、gizmo、Frame Selected / All、Box 放置、资产拖放、右键菜单与 Paste 落点都使用该视图相机。构造平面在正交视图中取该视图的网格平面。
 - 有 active 视图概念：最后一次交互的视图，带边框高亮；快捷键（F / Home 等）作用于 active 视图。
-- 布局、每视图投影与相机及分格比例进 workspace 持久化，schema 为 v6（旧文件按现有规则回默认，不迁移）。
+- 布局、每视图投影、相机、分格比例与 renderModes[4] 进 workspace 持久化，当前 schema 为 v7（旧文件按现有规则回默认，不迁移）。
 - 分格调节：TwoColumns.x、TwoRows.y、Three 的列 x / 右列 y、Four 共享十字 x / y；
   各预设分别记忆比例，Four 中心同时调两轴。拖动实时更新几何，松手或双击才提交一次，
-  切布局 / 失焦取消临时捕获。workspace schema 升 v6 保存比例，v5 及其他版本回默认，不迁移。
+  切布局 / 失焦取消临时捕获。workspace schema v7 保存比例及 renderModes[4]，v6 及其他版本回默认，不迁移。
 - 分格 splitter 的视觉与输入优先级按 control-catalog“Viewport 分格 Splitter”；拖动下限
   随 UI Scale，被动缩窗不报错；extent 变化使用已有 ViewportColor retirement。
 - 布局切换入口位置和视觉样式按 UI 合同与控件目录确定；控件目录缺项时先补目录条目，再接线。
@@ -104,8 +104,11 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### MV3b — Forward 渲染模式（线框）
 
+状态：已实现，待用户验收。
+
 - Forward 增加线框绘制路径，按 view 选择 Lit / Wireframe；线框颜色来自 theme token。
-- 4 视图默认：透视 Lit + 三个正交 Wireframe；用户修改持久化到 workspace。
+- 默认按稳定槽位：槽 0 Lit，槽 1/2/3 Wireframe，与布局和投影无关；用户修改持久化到 workspace v7 的 renderModes[4]。
+- 编辑器缺线框能力时禁用 Wireframe 选项，UI 与渲染请求生效为 Lit，保存值仍保留；渲染器不降级。
 - selection outline 与 grid 在线框模式下仍可用。
 
 验收：两 backend 线框出图（opt-in GPU readback 断言）；特性缺失路径返回显式错误；人工视觉检查。

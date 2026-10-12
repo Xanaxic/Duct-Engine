@@ -48,6 +48,11 @@ class RecordingFontResolver final : public IFontResolver {
 
 TEST(UiTheme, EditorSourceUsesTheFormalSurfaceRamp) {
     const SourceTokens source = MakeEditorGraphiteSource();
+    const auto wireframe = source.colors[static_cast<std::size_t>(ColorRole::ViewportWireframe)];
+    EXPECT_EQ(wireframe.r, 0xB0);
+    EXPECT_EQ(wireframe.g, 0xB0);
+    EXPECT_EQ(wireframe.b, 0xB0);
+    EXPECT_FLOAT_EQ(wireframe.a, 1.0F);
 
     EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceChrome)].r, 0x12);
     EXPECT_EQ(source.colors[static_cast<std::size_t>(ColorRole::SurfaceCanvas)].r, 0x14);

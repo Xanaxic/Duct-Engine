@@ -146,6 +146,10 @@ void SceneProjection::RebuildViews() noexcept {
     cells_ = kCells;
     for (std::size_t slot = 0; slot < cells_.size(); ++slot) {
         cells_[slot].viewLabel = ProjectionLabel(uiState_.cameras[slot].projection);
+        cells_[slot].renderMode = uiState_.renderModes[slot] == ViewportRenderMode::Wireframe &&
+                                          capabilities_.wireframeShading
+                                      ? scene_viewport::RenderMode::Wireframe
+                                      : scene_viewport::RenderMode::Lit;
         textures_[slot].unavailableReason = textureUnavailableReasons_[slot];
     }
 }
@@ -158,7 +162,8 @@ auto SceneProjection::View() const noexcept -> SceneProjectionView {
                      .toolLabel = toolLabel_,
                      .coordinateSummary = coordinateSummary_,
                      .layoutMode = uiState_.layoutMode,
-                     .layoutControlEnabled = capabilities_.layoutControl},
+                     .layoutControlEnabled = capabilities_.layoutControl,
+                     .wireframeAvailable = capabilities_.wireframeShading},
         .textures = {textures_.data(), scene_viewport::VisibleCellCount(uiState_.layoutMode)},
     };
 }

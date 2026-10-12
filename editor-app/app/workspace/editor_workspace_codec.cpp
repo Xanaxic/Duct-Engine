@@ -28,7 +28,7 @@ namespace duct::editor::workspace {
 namespace {
 
 constexpr std::string_view kSchema = "duct.editor.workspace.layout";
-constexpr std::uint32_t kSchemaVersion = 6U;
+constexpr std::uint32_t kSchemaVersion = 7U;
 constexpr std::size_t kMaximumJsonDepth = 128U;
 constexpr std::size_t kMaximumJsonValues = 65'536U;
 constexpr std::uintmax_t kMaximumFileBytes = 16U * 1024U * 1024U;
@@ -850,7 +850,14 @@ constexpr std::array<std::string_view, 5> kViewportLayouts{"Single", "TwoColumns
 constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "Top", "Front",
                                                                "Left", "Right"};
 
+constexpr std::array<std::string_view, 2> kViewportRenderModes{"Lit", "Wireframe"};
+
 [[nodiscard]] auto EncodeViewport(const ViewportWorkspaceState& state) -> JsonValue {
+    JsonArray renderModes;
+    for (const auto mode : state.renderModes) {
+        renderModes.push_back(
+            JsonString(std::string(kViewportRenderModes[static_cast<std::size_t>(mode)])));
+    }
     JsonArray cameras;
     for (const auto& camera : state.cameras) {
         cameras.push_back(JsonObjectValue({
@@ -873,6 +880,7 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
          JsonString(std::string(kViewportLayouts[static_cast<std::size_t>(state.layoutMode)]))},
         {"activeSlot", JsonNumber(static_cast<double>(state.activeSlot))},
         {"cameras", JsonArrayValue(std::move(cameras))},
+        {"renderModes", JsonArrayValue(std::move(renderModes))},
         {"splitRatios", JsonObjectValue({
                             {"TwoColumns", JsonObjectValue({{"x", JsonNumber(state.twoColumnsX)}})},
                             {"TwoRows", JsonObjectValue({{"y", JsonNumber(state.twoRowsY)}})},
@@ -887,7 +895,8 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
 [[nodiscard]] auto DecodeViewport(const JsonValue& value) -> Result<ViewportWorkspaceState> {
     DUCT_TRY_ASSIGN(auto objectRef, Object(value, "viewport"));
     const auto& object = objectRef.get();
-    DUCT_TRY(RequireFields(object, {"layout", "activeSlot", "cameras", "splitRatios"}));
+    DUCT_TRY(
+        RequireFields(object, {"layout", "activeSlot", "cameras", "splitRatios", "renderModes"}));
     DUCT_TRY_ASSIGN(auto layoutField, Field(object, "layout"));
     DUCT_TRY_ASSIGN(auto layout, String(layoutField.get(), "viewport.layout"));
     const auto layoutIt = std::find(kViewportLayouts.begin(), kViewportLayouts.end(), layout);
@@ -924,6 +933,21 @@ constexpr std::array<std::string_view, 5> kViewportProjections{"Perspective", "T
     DUCT_TRY_ASSIGN(auto activeField, Field(object, "activeSlot"));
     DUCT_TRY_ASSIGN(state.activeSlot,
                     IntegerValue<std::size_t>(activeField.get(), "viewport.activeSlot"));
+    DUCT_TRY_ASSIGN(auto modesField, Field(object, "renderModes"));
+    DUCT_TRY_ASSIGN(auto modesRef, Array(modesField.get(), "viewport.renderModes"));
+    if (modesRef.get().size() != state.renderModes.size()) {
+        return CodecError<ViewportWorkspaceState>("Viewport requires four render modes");
+    }
+    for (std::size_t slot = 0; slot < state.renderModes.size(); ++slot) {
+        DUCT_TRY_ASSIGN(auto mode, String(modesRef.get()[slot], "viewport.renderMode"));
+        const auto found =
+            std::find(kViewportRenderModes.begin(), kViewportRenderModes.end(), mode);
+        if (found == kViewportRenderModes.end()) {
+            return CodecError<ViewportWorkspaceState>("Viewport render mode is unsupported");
+        }
+        state.renderModes[slot] =
+            static_cast<ViewportRenderMode>(std::distance(kViewportRenderModes.begin(), found));
+    }
     DUCT_TRY_ASSIGN(auto camerasField, Field(object, "cameras"));
     DUCT_TRY_ASSIGN(auto camerasRef, Array(camerasField.get(), "viewport.cameras"));
     if (camerasRef.get().size() != state.cameras.size())

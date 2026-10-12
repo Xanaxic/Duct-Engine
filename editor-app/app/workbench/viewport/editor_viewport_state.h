@@ -5,10 +5,17 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace duct::editor {
 
 inline constexpr std::size_t kViewportSlotCount = 4;
+
+enum class ViewportRenderMode : std::uint8_t { Lit, Wireframe };
+
+[[nodiscard]] constexpr auto IsValidViewportRenderMode(ViewportRenderMode mode) noexcept -> bool {
+    return mode == ViewportRenderMode::Lit || mode == ViewportRenderMode::Wireframe;
+}
 
 struct ViewportWorkspaceState {
     scene_viewport::LayoutMode layoutMode = scene_viewport::LayoutMode::Single;
@@ -17,6 +24,9 @@ struct ViewportWorkspaceState {
     float twoRowsY = 0.5F;
     scene_viewport::SplitRatios threeRatios{};
     scene_viewport::SplitRatios fourRatios{};
+    std::array<ViewportRenderMode, kViewportSlotCount> renderModes{
+        ViewportRenderMode::Lit, ViewportRenderMode::Wireframe, ViewportRenderMode::Wireframe,
+        ViewportRenderMode::Wireframe};
     std::array<ViewportCameraState, kViewportSlotCount> cameras{{
         {},
         {.position = {0, 20, 0}, .projection = ViewportProjection::Top, .focusDistance = 20},
