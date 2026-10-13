@@ -351,11 +351,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
     const Rect settingsButton{toolbar.x + toolbar.width - scaled(36.0F), toolbar.y + scaled(4.0F),
                               scaled(28.0F), scaled(28.0F)};
 
-    const float groupWidth = buttonSize * 2.0F + scaled(4.0F);
-    float groupX = toolbar.x + (toolbar.width - groupWidth) * 0.5F;
-    if (groupX < sessionSeparatorX + scaled(16.0F) ||
-        groupX + groupWidth > settingsButton.x - scaled(16.0F))
-        groupX = sessionSeparatorX + scaled(16.0F);
+    float groupX = sessionSeparatorX + scaled(16.0F);
     struct SessionButton {
         global_toolbar::PlayMode mode;
         GlobalCommand command;

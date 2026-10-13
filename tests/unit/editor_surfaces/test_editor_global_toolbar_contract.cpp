@@ -82,8 +82,9 @@ TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     EXPECT_TRUE(std::holds_alternative<SelectUiScaleIntent>(result.intents[4]));
 }
 
-TEST(EditorGlobalToolbarContract, SessionTogglesStayCenteredAtBothScales) {
-    constexpr std::array targets{"editor.global_toolbar.session.play",
+TEST(EditorGlobalToolbarContract, SessionTogglesFollowWorkspaceTabsAtBothScales) {
+    constexpr std::array targets{"editor.global_toolbar.workspace.profiler",
+                                 "editor.global_toolbar.session.play",
                                  "editor.global_toolbar.session.simulate"};
     for (const auto userScale :
          {ui_runtime::UserScale::Percent100, ui_runtime::UserScale::Percent150}) {
@@ -96,7 +97,7 @@ TEST(EditorGlobalToolbarContract, SessionTogglesStayCenteredAtBothScales) {
                                                    .fontRasterScale = scale.Value()}})
                         .IsOk());
         dgui::Runtime runtime;
-        std::array<dgui::Rect, 2> rects{};
+        std::array<dgui::Rect, 3> rects{};
         for (std::size_t index = 0; index < targets.size(); ++index) {
             dgui::test::ImGuiWindowScope window{"session geometry", 2200, 300};
             auto begun = dgui::test::BeginFrame(runtime, fixture.ui);
@@ -117,11 +118,11 @@ TEST(EditorGlobalToolbarContract, SessionTogglesStayCenteredAtBothScales) {
             rects[index] = observed.Unwrap().logicalRect;
             ASSERT_TRUE(frame.End().IsOk());
         }
-        EXPECT_FLOAT_EQ(rects[0].Width(), 28 * scale.Value());
-        EXPECT_FLOAT_EQ(rects[0].Height(), 28 * scale.Value());
         EXPECT_FLOAT_EQ(rects[1].Width(), 28 * scale.Value());
-        EXPECT_FLOAT_EQ(rects[1].min.x - rects[0].max.x, 4 * scale.Value());
-        EXPECT_FLOAT_EQ((rects[0].min.x + rects[1].max.x) * 0.5F, 1100.0F);
+        EXPECT_FLOAT_EQ(rects[1].Height(), 28 * scale.Value());
+        EXPECT_FLOAT_EQ(rects[2].Width(), 28 * scale.Value());
+        EXPECT_FLOAT_EQ(rects[2].min.x - rects[1].max.x, 4 * scale.Value());
+        EXPECT_FLOAT_EQ(rects[1].min.x - rects[0].max.x, 25 * scale.Value());
     }
 }
 

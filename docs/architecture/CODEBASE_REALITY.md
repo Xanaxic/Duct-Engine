@@ -224,7 +224,8 @@ L0 平台
   Four 中心同时调两轴，DGUI ResizeAll primitive 映射双向光标；splitter 命中和捕获优先排除
   点选、gizmo、放置、拖放、右键、active 与导航。workspace schema v7 保存各布局比例及 renderModes[4]，v6 回默认；
   Global Toolbar 的 Play / Simulate / Stop 经 Workbench → DomainSession → IApplicationControl 请求；
-  正中为 Play／Simulate 两个纯图标切换按钮（Success 绿色／Info 蓝色），短 tooltip 按内容收缩；
+  tabs 后分隔线右侧为 Play／Simulate 两个纯图标切换按钮（Success 绿色／Info 蓝色），
+  短 tooltip 按内容收缩；
   当前运行项换 Danger Stop、另一项禁用，
   无下拉、构建配置或独立 Stop，runningMode 只投影 DomainSession 的实际模式；
   Workbench 在 HandleEvent 交出捕获的游戏输入，统一恢复鼠标、ReleaseGameInput，再提交 Stop；

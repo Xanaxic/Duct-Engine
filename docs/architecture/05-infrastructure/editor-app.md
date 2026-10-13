@@ -248,8 +248,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Hierarchy / Inspector 按冻结选择只读投影 Play 世界，不建立第二份选择或撤销状态。
   创建上下文没有 Application 控制接口；DomainSession 在运行帧同步时从当前 EngineContext
   取得 IApplicationControl，再投影 Toolbar 可用性。开始还需满足 StartupTransaction Ready。
-  Global Toolbar 正中为两个 28px Play／Simulate 切换按钮，复用正式 SVG，Play 为 Success 绿色、
-  Simulate 为 Info 蓝色；短 tooltip 按文字和标准内缩求宽，无最小宽度。
+  Global Toolbar 的 tabs 后分隔线右侧为两个 28px Play／Simulate 切换按钮，复用正式 SVG，
+  Play 为 Success 绿色、Simulate 为 Info 蓝色；短 tooltip 按文字和标准内缩求宽，无最小宽度。
   当前运行项换成 Danger tone 的 Stop 并选中，另一项禁用。无下拉、独立 Stop 或构建配置。
   Surface runningMode 是实际模式的只读投影，产品值仍归 DomainSession，不持久化。
   开始/停止意图回到 Workbench；Stop、失焦和 Shift+F1 共用捕获收尾函数，

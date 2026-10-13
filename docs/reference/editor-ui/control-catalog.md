@@ -839,9 +839,9 @@ Project Manager 的两个 selectable item 必须进入标准家族，同时保�
 本条由用户于 2026-10-13 确认。Surface 只提交操作意图，DomainSession 拥有编辑器会话模式，
 Application 拥有克隆世界及模拟。替换未接通的 debug session toggle，不保存会话到 workspace。
 
-- tabs 后分隔线位置不变。正中只放两个 28×28px 的 Play／Simulate 切换按钮，间距 4px，
+- tabs 后分隔线位置不变。其右侧 16px 起放两个 28×28px 的 Play／Simulate 切换按钮，间距 4px，
   无组底板或分隔线，无下拉、构建配置、独立 Stop 或状态标签。尺寸乘 LayoutScale。
-  居中组若越过 tabs 分隔线右侧 16px 或 Settings 左侧 16px，改放 tabs 分隔线右侧 16px。
+  按钮随 tabs 锚定，不随工具栏宽度或视口停靠位置居中；本摆放由用户于 2026-10-14 验收确认。
 - 复用 GlobalSessionCommand ToolbarItem；20px 正式 EditorPlay / EditorSimulate SVG。
   无会话时 Play 为 Success 绿色，Simulate 为 Info 蓝色，分别请求 Play／Simulate，
   admission=startSessionAvailable；Simulate 使用用户提供的齿轮加三角 SVG。
