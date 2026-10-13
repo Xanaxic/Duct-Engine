@@ -6,17 +6,37 @@
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/camera_view.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
 
 #include <cmath>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace duct::camera {
 
 static constexpr log::Category kLogCategory{"CameraSystem"};
+
+namespace {
+
+auto CameraIdentityPrecedes(const ecs::World& world, ecs::EntityHandle candidate,
+                            ecs::EntityHandle current) -> bool {
+    const auto* candidateId = world.TryGetComponent<scene::SceneId>(candidate);
+    const auto* currentId = world.TryGetComponent<scene::SceneId>(current);
+    const bool candidatePersistent = candidateId && !candidateId->value.IsNull();
+    const bool currentPersistent = currentId && !currentId->value.IsNull();
+    if (candidatePersistent != currentPersistent)
+        return candidatePersistent;
+    if (candidatePersistent)
+        return std::tie(candidateId->value.hi, candidateId->value.lo) <
+               std::tie(currentId->value.hi, currentId->value.lo);
+    return candidate.index < current.index;
+}
+
+} // namespace
 
 CameraSystem::CameraSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
@@ -26,6 +46,7 @@ auto CameraSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     return duct::ecs::SystemAccess{}
         .Reads<CameraComponent>()
         .Reads<duct::scene::LocalToWorld>()
+        .Reads<duct::scene::SceneId>()
         .ReadsResource<duct::scene::Viewport>()
         .WritesResource<duct::scene::CameraView>();
 }
@@ -78,7 +99,7 @@ auto FindActiveCamera(const ecs::World& world, InvalidCameraReporter reportInval
             }
 
             if (!best || camera.priority > bestPriority ||
-                (camera.priority == bestPriority && entity.index < best->index)) {
+                (camera.priority == bestPriority && CameraIdentityPrecedes(world, entity, *best))) {
                 best = entity;
                 bestPriority = camera.priority;
             }

@@ -893,7 +893,7 @@ TEST_F(EditorViewportFrameTest, NavigationCaptureSuppressesFrameCommands) {
                     .RequestSelection({.targets = {*sceneWorld_.GetSceneId(entity)}})
                     .IsOk());
     const platform::Input input;
-    ASSERT_TRUE(session_.ResolveInput(input, {.navigationCaptured = true}, true, false).IsOk());
+    ASSERT_TRUE(session_.ResolveInput(0, input, {.navigationCaptured = true}, true, false).IsOk());
     for (const auto command : {"duct.command.view.frame_selected", "duct.command.view.frame_all"}) {
         ASSERT_TRUE(ExecuteFrame(command).IsOk());
         EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().position.x, 0.0F);
@@ -1142,7 +1142,8 @@ TEST_F(EditorViewportPointerSelectionTest, NavigationCaptureDoesNotPick) {
     SpawnCube();
     platform::Input platformInput;
     platformInput.BeginFrame();
-    auto resolved = session_.ResolveInput(platformInput, {.navigationCaptured = true}, true, false);
+    auto resolved =
+        session_.ResolveInput(0, platformInput, {.navigationCaptured = true}, true, false);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();
 
     const auto pointer = PointerForWorld(imageRect_, 1.0F, {});

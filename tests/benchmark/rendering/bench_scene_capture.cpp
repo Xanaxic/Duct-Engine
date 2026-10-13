@@ -403,4 +403,38 @@ TEST(SceneCaptureBenchmark, MultiviewStorageIsReusedAndRemovedViewsReleaseCapaci
     }
     ASSERT_TRUE(jobs.Shutdown().IsOk());
 }
+TEST(SceneCaptureProfile, WholeWorldCloneAcrossRootShapes) {
+    constexpr int kIterations = 3;
+    for (const bool hierarchy : {false, true}) {
+        for (const std::size_t count : {1000U, 2000U, 4000U}) {
+            duct::ecs::World sourceWorld;
+            duct::scene::World source(sourceWorld);
+            ASSERT_TRUE(source.InitializeSnapshotCodecs().IsOk());
+            auto root = duct::ecs::EntityHandle::Null();
+            for (std::size_t index = 0; index < count; ++index) {
+                auto created = source.CreateEntity();
+                ASSERT_TRUE(created.IsOk());
+                ASSERT_TRUE(source.SetTransform(created.Unwrap(), {}).IsOk());
+                if (index == 0)
+                    root = created.Unwrap();
+                else if (hierarchy)
+                    ASSERT_TRUE(source.SetParent(created.Unwrap(), root).IsOk());
+            }
+            Profile profile{.instrument = AllocationInstrumentationEnabled()};
+            for (int iteration = 0; iteration < kIterations; ++iteration) {
+                duct::ecs::World targetWorld;
+                duct::scene::World target(targetWorld);
+                ASSERT_TRUE(target.InitializeSnapshotCodecs().IsOk());
+                profile.Measure([&] {
+                    auto cloned = source.CloneTo(target);
+                    ASSERT_TRUE(cloned.IsOk()) << cloned.GetError().Message();
+                });
+                ASSERT_EQ(target.EntityCount(), count);
+                ASSERT_EQ(source.EntityCount(), count);
+            }
+            profile.Print(count, hierarchy ? "subtree" : "flat-roots", "world-clone", kIterations);
+        }
+    }
+}
+
 } // namespace

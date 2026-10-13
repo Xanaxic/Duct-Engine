@@ -85,9 +85,11 @@ assetId，cached handle 清空；view-local renderer culling results and SceneCa
 SceneViewport singleton 不进入实体快照。
 
 `CloneTo` 将完整场景复制到空目标世界：先校验源 hierarchy 并捕获所有根，再继承默认及扩展
-codec 注册信息，逐根保留 SceneEntityId、兄弟顺序、组件和 unknown payload 恢复。
+codec 注册信息，保留 SceneEntityId、兄弟顺序、组件和 unknown payload。
+所有根共用一次恢复事务：源世界完整校验一次，目标索引/层级/dirty queue 只保存一次，
+整批恢复后完整校验一次；失败回滚全部根。公开单子树入口仍保留自己的校验与回滚合同。
 运行时资源 handle 不复制，资源仍按 AssetId 解析。任一实体缺持久 ID、组件缺 codec 或恢复失败
-均返回 Err；源世界不变，失败目标由调用 owner 丢弃，不作为可用会话发布。顶层根没有独立
+均返回 Err；源世界不变，失败目标不残留已恢复实体，调用 owner 不发布失败会话。顶层根没有独立
 有序列表；Scene 不增加该状态。运行所需单例由 Application owner 装配，不属于实体快照。
 
 `RestoreSubtreeWithIds` 与原 ID 的 `RestoreSubtree` 共用 PreflightRestore / ApplyRestore /

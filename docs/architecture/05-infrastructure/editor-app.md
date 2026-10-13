@@ -255,13 +255,20 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   开始/停止意图回到 Workbench；Stop、失焦和 Shift+F1 共用捕获收尾函数，
   顺序为恢复鼠标模式、IApplicationControl::ReleaseGameInput、再提交 Stop。ViewportInputRouter
   独占 captureWindow 与按键配对；游戏事件在 HandleEvent 返回 InputOnly，直接进入当轮模拟前
-  的 Application Input。managed-window adapter 借用随 Workbench 生命周期，主辅窗口的相对
-  模式由原生窗口 owner 执行；不保存 native Window 指针或 Play 世界借用到下一帧。
+  的 Application Input。press/repeat/release 共用 control-owner 查询；释放捕获后的旧 Game
+  repeat 与 KeyUp 仍由 Game 消费，不能进入 Native UI。
+  managed-window adapter 借用随 Workbench 生命周期，Workbench 统一迁移主辅窗口指针；
+  Absolute 未确认时保留应释放的 WindowId，held keys 仍无条件清空。首次 Relative 失败进入
+  既有会话错误 Modal，保留 Play 会话且不声称捕获成功，不作为致命 Tick 错误。
+  不保存 native Window 指针或 Play 世界借用到下一帧。
   Play 生效即捕获；Shift+F1 释放后当前画面点击重新捕获，Esc 停止，Alt+G／Alt+S 同按钮
   切换。观察相机的捕获事件直接累计到既有 navigationInputs，返回 Consumed；通过现有
   ResolveInput 传 pointerCaptured，替代 Viewport 导航的 RMB／hover 门槛，Modal 仍优先。
   游戏相机事件仍走 InputOnly，不解析编辑导航。错误 Modal 展示前统一结束捕获。
-  ViewportController 冻结会话 activeSlot，router 保留导航捕获槽位。
+  主窗口关闭经过 OnCloseRequested，进入 Defer/脏文档 Modal 前释放捕获；Cancel 保留会话且
+  不自动重新捕获。DocumentController 独占关闭决定，Workbench 没有未消费的关闭转发 wrapper。
+  ViewportController 冻结会话 activeSlot；导航接收槽位取 router 的 captureSlot，无捕获才取
+  activeSlot。只解析一份动作并交给接收槽位，其他视图的 RMB 导航不受固定 Play 输出影响。
   Play 画面不显示常驻操作提示，捕获操作说明保留在本节。PlayActiveOutputId 排除当前输出的 grid
   和 outline（visible=false / 空 objectMask），Simulate 保留二者；两种会话均不画 gizmo。
   GPU submission confirmation 只确认 lifecycle；SubmitPhysicalizedFrame 将真实提交 token 写入

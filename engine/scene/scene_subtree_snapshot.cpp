@@ -164,6 +164,10 @@ class SceneSnapshotOperations final {
     static auto CaptureEntity(const World& scene, Entity entity,
                               const UnknownComponentStore& unknownStore)
         -> duct::Result<SubtreeSnapshot::EntitySnapshot>;
+    static auto CaptureSubtreeContents(const World& scene, SceneId rootId,
+                                       std::span<const Entity> entities,
+                                       const UnknownComponentStore& unknownStore)
+        -> duct::Result<SubtreeSnapshot>;
     static auto CaptureParentMetadata(const World& scene, Entity entity,
                                       SubtreeSnapshot::EntitySnapshot& snapshot)
         -> duct::Result<void>;
@@ -193,6 +197,9 @@ class SceneSnapshotOperations final {
     static auto RestoreHierarchyLinks(const SubtreeSnapshot& snapshot, RestoreContext& context)
         -> duct::Result<void>;
     static auto ApplyRestore(const SubtreeSnapshot& snapshot, RestoreContext& context)
+        -> duct::Result<void>;
+    static auto RestoreBatch(World& scene, std::span<const SubtreeSnapshot> snapshots,
+                             const SubtreeIdentityMap& ids, const SubtreePlacement* placement)
         -> duct::Result<void>;
     static auto RestoreHierarchyState(RestoreContext& context) -> duct::Result<void>;
     static auto Rollback(RestoreContext& context) -> duct::Result<void>;
@@ -996,10 +1003,16 @@ auto SceneSnapshotOperations::CaptureSubtree(const World& scene, Entity root)
                                                   duct::ErrorSubsystem::Application);
     }
 
+    return CaptureSubtreeContents(scene, *rootId, entities, storeResult.Unwrap().get());
+}
+
+auto SceneSnapshotOperations::CaptureSubtreeContents(const World& scene, SceneId rootId,
+                                                     std::span<const Entity> entities,
+                                                     const UnknownComponentStore& unknownStore)
+    -> duct::Result<SubtreeSnapshot> {
     SubtreeSnapshot snapshot;
-    snapshot.rootId = *rootId;
+    snapshot.rootId = rootId;
     snapshot.entities.reserve(entities.size());
-    const auto& unknownStore = storeResult.Unwrap().get();
     for (const auto entity : entities) {
         auto entityResult = CaptureEntity(scene, entity, unknownStore);
         if (entityResult.IsErr()) {
@@ -1023,6 +1036,7 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
                                        duct::ErrorSubsystem::Application);
     }
     DUCT_TRY(ValidateWorldState(scene));
+    DUCT_TRY_ASSIGN(const auto store, scene.world_->GetSingleton<UnknownComponentStore>());
     std::vector<Entity> roots;
     scene.GetWorld().ForEachEntityWith<duct::scene::SceneId>(
         [&](Entity entity, const duct::scene::SceneId&) {
@@ -1032,13 +1046,18 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
             }
         });
     std::vector<SubtreeSnapshot> snapshots;
-    std::size_t entityCount = 0;
+    snapshots.reserve(roots.size());
+    SubtreeVisitContext forest;
     for (const auto root : roots) {
-        DUCT_TRY_ASSIGN(auto snapshot, CaptureSubtree(scene, root));
-        entityCount += snapshot.EntityCount();
+        const auto begin = forest.entities.size();
+        DUCT_TRY(VisitSubtree(scene, root, forest));
+        DUCT_TRY_ASSIGN(auto snapshot,
+                        CaptureSubtreeContents(
+                            scene, *scene.GetSceneId(root),
+                            std::span<const Entity>{forest.entities}.subspan(begin), store.get()));
         snapshots.push_back(std::move(snapshot));
     }
-    if (entityCount != scene.world_->GetEntityCount()) {
+    if (forest.entities.size() != scene.world_->GetEntityCount()) {
         return duct::Result<void>::Err(
             duct::ErrorCode::InvalidData,
             "Scene clone requires persistent identities for all entities",
@@ -1047,10 +1066,17 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
     destination.snapshotCodecs_ = scene.snapshotCodecs_;
     destination.accountedComponentTypes_ = scene.accountedComponentTypes_;
     destination.snapshotCodecsInitialized_ = true;
+    DUCT_TRY(ValidateWorldState(destination));
+    SubtreeIdentityMap ids;
+    ids.reserve(forest.entities.size());
     for (const auto& snapshot : snapshots) {
-        DUCT_TRY(destination.RestoreSubtree(snapshot));
+        DUCT_TRY(ValidateSnapshot(destination, snapshot));
+        for (const auto& entity : snapshot.entities)
+            ids.emplace(entity.id, SubtreeEntityIdentity{entity.id, true});
     }
-    return duct::Result<void>::Ok();
+    // The validated source forest has unique IDs/tags and no external parents. The empty
+    // destination admits the entire forest; one transaction owns all roots and their rollback.
+    return RestoreBatch(destination, snapshots, ids, nullptr);
 }
 
 auto SceneSnapshotOperations::CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot,
@@ -1169,8 +1195,6 @@ auto SceneSnapshotOperations::SaveRestoreState(World& scene, RestoreContext& con
 auto SceneSnapshotOperations::CreateRestoredEntities(const SubtreeSnapshot& snapshot,
                                                      RestoreContext& context)
     -> duct::Result<void> {
-    context.created.reserve(snapshot.entities.size());
-    context.createdById.reserve(snapshot.entities.size());
     for (const auto& entity : snapshot.entities) {
         DUCT_TRY_ASSIGN(const auto createdEntity,
                         context.scene.CreateEntityWithId(context.ids.at(entity.id).id));
@@ -1271,7 +1295,7 @@ auto SceneSnapshotOperations::ApplyRestore(const SubtreeSnapshot& snapshot, Rest
             DUCT_TRY(context.scene.SetName(root, *context.placement->rootName));
         }
     }
-    return ValidateWorldState(context.scene);
+    return duct::Result<void>::Ok();
 }
 
 auto SceneSnapshotOperations::RestoreHierarchyState(RestoreContext& context) -> duct::Result<void> {
@@ -1347,6 +1371,14 @@ auto SceneSnapshotOperations::RestoreSubtree(World& scene, const SubtreeSnapshot
     -> duct::Result<void> {
     DUCT_TRY(ValidateSnapshot(scene, snapshot));
     DUCT_TRY(ValidateWorldState(scene));
+    DUCT_TRY(PreflightRestore(scene, snapshot, ids, placement));
+    return RestoreBatch(scene, std::span{&snapshot, 1}, ids, placement);
+}
+
+auto SceneSnapshotOperations::RestoreBatch(World& scene, std::span<const SubtreeSnapshot> snapshots,
+                                           const SubtreeIdentityMap& ids,
+                                           const SubtreePlacement* placement)
+    -> duct::Result<void> {
     auto queueResult = scene.world_->GetSingleton<TransformDirtyQueue>();
     if (queueResult.IsErr()) {
         return duct::Result<void>::Err(duct::ErrorCode::ComponentRequired,
@@ -1359,12 +1391,19 @@ auto SceneSnapshotOperations::RestoreSubtree(World& scene, const SubtreeSnapshot
                                        "SceneUnknownComponentStore singleton required",
                                        duct::ErrorSubsystem::Application);
     }
-    DUCT_TRY(PreflightRestore(scene, snapshot, ids, placement));
-
     RestoreContext context{scene, storeResult.Unwrap().get(), queueResult.Unwrap().get(), ids,
                            placement};
     DUCT_TRY(SaveRestoreState(scene, context));
-    auto applyResult = ApplyRestore(snapshot, context);
+    context.created.reserve(ids.size());
+    context.createdById.reserve(ids.size());
+    auto applyResult = duct::Result<void>::Ok();
+    for (const auto& snapshot : snapshots) {
+        applyResult = ApplyRestore(snapshot, context);
+        if (applyResult.IsErr())
+            break;
+    }
+    if (applyResult.IsOk())
+        applyResult = ValidateWorldState(scene);
     if (applyResult.IsOk()) {
         return duct::Result<void>::Ok();
     }

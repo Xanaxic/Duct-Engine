@@ -2,6 +2,7 @@
 
 #include "engine/application/render_path.h"
 #include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/identity/typed_guid.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/time/simulation_step.h"
@@ -369,6 +370,34 @@ TEST_F(ApplicationPlaySessionTest, StopDetachesTheWorldBeforeDestroyingIt) {
     EXPECT_EQ(detached.GetError().Code(), ErrorCode::InvalidData);
     path.source.reset();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST_F(ApplicationPlaySessionTest, EqualPriorityCameraKeepsItsPersistentWinnerAcrossClone) {
+    auto& main = state.mainWorld;
+    const auto parent = main.sceneWorld.CreateEntityWithId({3, 1}).Unwrap();
+    const auto first = main.sceneWorld.CreateEntityWithId({1, 1}).Unwrap();
+    const auto second = main.sceneWorld.CreateEntityWithId({2, 1}).Unwrap();
+    ASSERT_TRUE(main.sceneWorld.SetTransform(parent, {}).IsOk());
+    ASSERT_TRUE(main.sceneWorld.SetTransform(first, {.position = {1, 0, 5}}).IsOk());
+    ASSERT_TRUE(main.sceneWorld.SetTransform(second, {.position = {2, 0, 5}}).IsOk());
+    ASSERT_TRUE(main.world.AddComponent<camera::CameraComponent>(first).IsOk());
+    ASSERT_TRUE(main.world.AddComponent<camera::CameraComponent>(second).IsOk());
+    ASSERT_TRUE(main.sceneWorld.SetParent(second, parent).IsOk());
+    ASSERT_TRUE(main.sceneWorld.SetParent(first, parent).IsOk());
+    main.computeWorldTransforms.OnUpdate();
+    const auto selected = camera::FindActiveCamera(main.world);
+    ASSERT_TRUE(selected);
+    const auto winner = main.sceneWorld.GetSceneId(*selected);
+    ASSERT_TRUE(winner);
+    ASSERT_TRUE(state.RequestPlaySession(app::PlaySessionAction::Start).IsOk());
+    ASSERT_TRUE(state.ApplyPlaySessionRequest(nullptr).IsOk());
+    auto& play = state.playSession->runtime;
+    play.computeWorldTransforms.OnUpdate();
+    const auto clonedWinner = camera::FindActiveCamera(play.world);
+    ASSERT_TRUE(clonedWinner);
+    EXPECT_EQ(play.sceneWorld.GetSceneId(*clonedWinner), winner);
+    EXPECT_EQ(main.sceneWorld.GetChildren(parent), (std::vector{second, first}));
+    EXPECT_EQ(camera::FindActiveCamera(main.world), selected);
 }
 
 } // namespace

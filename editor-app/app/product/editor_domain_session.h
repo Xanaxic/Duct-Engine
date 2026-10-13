@@ -95,7 +95,7 @@ class DomainSession final {
     [[nodiscard]] auto PlaySpectatorCamera() const noexcept
         -> const std::optional<ViewportCameraState>&;
 
-    [[nodiscard]] auto ResolveInput(const platform::Input& input,
+    [[nodiscard]] auto ResolveInput(std::size_t navigationSlot, const platform::Input& input,
                                     const InputOwnershipFacts& ownership, bool viewportHovered,
                                     bool imguiWantsTextInput) -> Result<void>;
     [[nodiscard]] auto TickViewportNavigation(std::size_t slot, const platform::Input& input,

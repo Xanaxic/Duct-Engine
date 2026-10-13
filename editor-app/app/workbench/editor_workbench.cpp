@@ -126,6 +126,8 @@ struct Workbench::Impl {
     ViewportInputRouter viewportInputRouter{};
     std::optional<ViewportContextMenuRequest> viewportContextMenu{};
     std::array<platform::Input, kViewportSlotCount> navigationInputs;
+    // Kept until Absolute is confirmed, even after logical capture ends or native entry fails.
+    platform::WindowId nativePointerWindow{};
     bool relativePointerDegraded = false;
     float frameDeltaSeconds = 1.0F / 60.0F;
     SettingsSession* settings = nullptr;
@@ -232,10 +234,9 @@ struct Workbench::Impl {
             input.BeginFrame();
     }
 
-    [[nodiscard]] auto CancelInput(app::EngineContext& engine) -> Result<void> {
-        Result<void> released = Result<void>::Ok();
+    void CancelInput(app::EngineContext& engine) {
         if (viewportInputRouter.IsGameCaptured()) {
-            released = EndGameInput(engine);
+            EndGameInput(engine);
         }
         inputSession.Suspend();
         viewportInputRouter.Reset();
@@ -246,29 +247,45 @@ struct Workbench::Impl {
         domainSession.Viewport().CancelSplitter();
         if (workspaceSession)
             workspaceSession->CancelWorkspaceGesture();
-        SyncPointerMode(engine.window);
-        return released;
+        SyncPointerMode();
     }
 
     [[nodiscard]] auto AbortDomainAndReleaseFrame(app::EngineContext& engine) -> Result<void> {
         if (productSurface.has_value()) {
             productSurface->AbortFrame();
         }
-        auto inputCancelled = CancelInput(engine);
+        CancelInput(engine);
         auto domainAbort = domainSession.AbortFrame();
         ReleaseFrameLocals();
-        return CombineFrameResults(std::move(domainAbort), std::move(inputCancelled));
+        return domainAbort;
     }
 
-    /// Aligns the platform pointer mode with what the router wants. This is the only place the
-    /// editor changes pointer mode, and it is idempotent so it can be called from the event path,
-    /// the end of the frame, and teardown alike.
-    void SyncPointerMode(platform::Window* window) noexcept {
+    [[nodiscard]] auto ApplyPointerMode(platform::WindowId window,
+                                        platform::WindowRelativePointerMode mode) -> Result<void> {
+        if (managedWindows == nullptr) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Pointer capture requires the managed window owner",
+                                     ErrorSubsystem::Editor);
+        }
+        if (mode == platform::WindowRelativePointerMode::Relative) {
+            if (nativePointerWindow.IsValid() && nativePointerWindow != window) {
+                DUCT_TRY(ApplyPointerMode(nativePointerWindow,
+                                          platform::WindowRelativePointerMode::Absolute));
+            }
+            // A failed native entry may still have changed state; retain the release obligation.
+            nativePointerWindow = window;
+        }
+        DUCT_TRY(managedWindows->SetRelativePointerMode(window, mode));
+        if (mode == platform::WindowRelativePointerMode::Absolute && nativePointerWindow == window)
+            nativePointerWindow = {};
+        return Result<void>::Ok();
+    }
+
+    /// Navigation and Play use the same native handoff. Frame/event boundaries also reconcile an
+    /// unconfirmed release; logical capture never claims that the native release succeeded.
+    void SyncPointerMode() noexcept {
         if (viewportInputRouter.IsGameCaptured())
             return;
-        if (window == nullptr) {
-            return;
-        }
         const bool wantRelative =
             viewportInputRouter.DesiredPointerMode() == ViewportPointerMode::Relative;
         if (!wantRelative) {
@@ -279,18 +296,14 @@ struct Workbench::Impl {
             return;
         }
 
-        auto active = window->IsRelativePointerModeActive();
-        if (active.IsErr()) {
-            DUCT_LOG_ERROR_OBJECT(kLogCategory, active.GetError());
+        const auto target =
+            wantRelative ? viewportInputRouter.CaptureWindow() : nativePointerWindow;
+        if (!target.IsValid() || (wantRelative && nativePointerWindow == target)) {
             return;
         }
-        if (active.Unwrap() == wantRelative) {
-            return;
-        }
-
-        auto applied = window->SetRelativePointerMode(
-            wantRelative ? platform::WindowRelativePointerMode::Relative
-                         : platform::WindowRelativePointerMode::Absolute);
+        auto applied =
+            ApplyPointerMode(target, wantRelative ? platform::WindowRelativePointerMode::Relative
+                                                  : platform::WindowRelativePointerMode::Absolute);
         if (applied.IsErr()) {
             DUCT_LOG_WARN(kLogCategory,
                           "viewport navigation could not %s relative pointer mode: %s",
@@ -306,29 +319,32 @@ struct Workbench::Impl {
                camera::FindActiveCamera(engine.playWorld->sceneWorld.get().GetWorld()).has_value();
     }
 
-    [[nodiscard]] auto StartGameInput(platform::WindowId window) -> Result<void> {
-        if (managedWindows == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Game capture requires the managed window owner",
-                                     ErrorSubsystem::Editor);
+    void StartGameInput(app::EngineContext& engine, platform::WindowId window) {
+        auto started = ApplyPointerMode(window, platform::WindowRelativePointerMode::Relative);
+        if (started.IsErr()) {
+            domainSession.ReportPlaySessionError(std::move(started).TakeError(), PlayMode::Play);
+            EndGameInput(engine);
+            return;
         }
-        DUCT_TRY(managedWindows->SetRelativePointerMode(
-            window, platform::WindowRelativePointerMode::Relative));
         viewportInputRouter.CaptureGameInput(window, domainSession.Viewport().State().activeSlot);
-        return Result<void>::Ok();
     }
 
-    [[nodiscard]] auto EndGameInput(app::EngineContext& engine) -> Result<void> {
-        Result<void> restored = Result<void>::Ok();
-        if (viewportInputRouter.IsCaptured()) {
-            restored = managedWindows->SetRelativePointerMode(
-                viewportInputRouter.CaptureWindow(), platform::WindowRelativePointerMode::Absolute);
+    void EndGameInput(app::EngineContext& engine) {
+        if (nativePointerWindow.IsValid()) {
+            auto restored = ApplyPointerMode(nativePointerWindow,
+                                             platform::WindowRelativePointerMode::Absolute);
+            if (restored.IsErr()) {
+                auto error = std::move(restored).TakeError();
+                if (domainSession.PlaySessionError())
+                    error = Error{*domainSession.PlaySessionError()}.WithRelated(std::move(error));
+                domainSession.ReportPlaySessionError(std::move(error),
+                                                     domainSession.CurrentPlayMode());
+            }
         }
         viewportInputRouter.EndCapture();
         engine.applicationControl->ReleaseGameInput();
         for (auto& input : navigationInputs)
             input.ReleaseAllForFocusLoss();
-        return restored;
     }
 
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
@@ -381,7 +397,7 @@ struct Workbench::Impl {
         }
         if (viewportInputRouter.IsCaptured()) {
             viewportInputRouter.EndCapture();
-            SyncPointerMode(engine.window);
+            SyncPointerMode();
             return Result<void>::Ok();
         }
         if (workspaceSession.has_value() &&
@@ -704,12 +720,12 @@ auto Workbench::SynchronizePlaySession(app::EngineContext& engine) -> Result<voi
     const auto mode = impl_->domainSession.CurrentPlayMode();
     if ((mode != PlayMode::Play || impl_->domainSession.PlaySessionError()) &&
         impl_->viewportInputRouter.IsGameCaptured()) {
-        DUCT_TRY(impl_->EndGameInput(engine));
+        impl_->EndGameInput(engine);
     }
     if (previousMode != PlayMode::Play && mode == PlayMode::Play)
-        DUCT_TRY(impl_->StartGameInput(impl_->domainSession.Viewport().ActivePane()
-                                           ? impl_->domainSession.Viewport().ActivePane()->window
-                                           : engine.primaryWindowId));
+        impl_->StartGameInput(engine, impl_->domainSession.Viewport().ActivePane()
+                                          ? impl_->domainSession.Viewport().ActivePane()->window
+                                          : engine.primaryWindowId);
     return Result<void>::Ok();
 }
 
@@ -729,7 +745,7 @@ auto Workbench::RequestPlayMode(app::EngineContext& engine, PlayMode mode) -> Re
                                  ErrorSubsystem::Editor);
     }
     if (mode == PlayMode::Edit || impl_->viewportInputRouter.IsCaptured()) {
-        DUCT_TRY(impl_->EndGameInput(engine));
+        impl_->EndGameInput(engine);
     }
     DUCT_TRY(impl_->domainSession.RequestPlayMode(mode));
     return Result<void>::Ok();
@@ -805,7 +821,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
     impl_->frameStyle = &style.Unwrap().get();
 
     if (impl_->domainSession.PlaySessionError() && impl_->viewportInputRouter.IsGameCaptured())
-        DUCT_TRY(impl_->EndGameInput(engine));
+        impl_->EndGameInput(engine);
 
     auto domainFrame = impl_->domainSession.BeginFrame(engine);
     if (domainFrame.IsErr()) {
@@ -827,9 +843,11 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
         };
         const bool viewportHovered =
             ownership.navigationCaptured || impl_->domainSession.Viewport().ActivePaneHovered();
+        const auto navigationSlot = impl_->viewportInputRouter.IsCaptured()
+                                        ? impl_->viewportInputRouter.CaptureSlot()
+                                        : impl_->domainSession.Viewport().State().activeSlot;
         auto resolved = impl_->domainSession.ResolveInput(
-            impl_->navigationInputs[impl_->domainSession.Viewport().State().activeSlot], ownership,
-            viewportHovered,
+            navigationSlot, impl_->navigationInputs[navigationSlot], ownership, viewportHovered,
             gameCaptured ||
                 (!spectatorCaptured && impl_->viewportInputRouter.ShouldSuppressViewportActions(
                                            impl_->inputCapture.wantTextInput)));
@@ -938,6 +956,8 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
         impl_->domainSession.DocumentController().PendingDocumentAction();
     if (!impl_->HasPendingNativeDialog() &&
         (pendingClose.has_value() || pendingDocumentAction.has_value())) {
+        if (impl_->viewportInputRouter.IsGameCaptured())
+            impl_->EndGameInput(engine);
         if (servicesValue.dguiFrame == nullptr) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "EditorWorkbench pending-close modal requires a DGUI frame",
@@ -1039,22 +1059,29 @@ auto Workbench::EndFrame(app::EngineContext& engine,
             impl_->domainSession.DocumentController().CompletePendingDirtyDecision(
                 engine, *impl_->pendingDirtyDecisionAction));
     }
-    if (!impl_->domainSession.Viewport().ActivePane().has_value()) {
+    const auto& viewport = impl_->domainSession.Viewport();
+    const bool capturePaneGone =
+        impl_->viewportInputRouter.IsCaptured() &&
+        (impl_->viewportInputRouter.CaptureSlot() >= viewport.ViewCount() ||
+         !viewport.Pane(impl_->viewportInputRouter.CaptureSlot()) ||
+         viewport.Pane(impl_->viewportInputRouter.CaptureSlot())->window !=
+             impl_->viewportInputRouter.CaptureWindow());
+    if (!viewport.ActivePane().has_value() || capturePaneGone) {
         if (impl_->viewportInputRouter.IsGameCaptured()) {
-            result = CombineFrameResults(std::move(result), impl_->EndGameInput(engine));
+            impl_->EndGameInput(engine);
         }
         // The pane can no longer own navigation, but matching releases still need to reach Input.
         impl_->viewportInputRouter.EndCapture();
         impl_->domainSession.Viewport().ClearPaneHover();
     }
-    impl_->SyncPointerMode(engine.window);
+    impl_->SyncPointerMode();
     result = CombineFrameResults(std::move(result), impl_->domainSession.EndFrame());
     if (result.IsOk() && impl_->managedWindows != nullptr) {
         result = impl_->productSurface->PublishInputFocus(
             impl_->inputSession, observations, *impl_->managedWindows, engine.window->Id());
     }
     if (result.IsErr()) {
-        result = CombineFrameResults(std::move(result), impl_->CancelInput(engine));
+        impl_->CancelInput(engine);
     }
     impl_->ReleaseFrameLocals();
     return result;
@@ -1081,7 +1108,7 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
                               (event.type == ET::WindowClose || event.type == ET::WindowMinimized ||
                                (event.type == ET::WindowFocus && !event.data.windowFocus.gained)));
     if (captureLost && impl_->viewportInputRouter.IsGameCaptured()) {
-        DUCT_TRY(impl_->EndGameInput(engine));
+        impl_->EndGameInput(engine);
     }
     impl_->viewportInputRouter.ObserveLifecycleEvent(event);
     if (event.type == ET::Quit ||
@@ -1096,7 +1123,7 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     switch (event.type) {
     case ET::WindowInteractiveResizeBegin:
         if (event.windowId == engine.primaryWindowId) {
-            DUCT_TRY(impl_->CancelInput(engine));
+            impl_->CancelInput(engine);
             DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
                 InteractionCancelReason::FrameAborted));
         }
@@ -1104,12 +1131,12 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
     case ET::Quit:
     case ET::WindowClose:
     case ET::WindowMinimized:
-        impl_->SyncPointerMode(engine.window);
+        impl_->SyncPointerMode();
         DUCT_TRY(
             impl_->domainSession.SceneEdit().CancelActive(InteractionCancelReason::FrameAborted));
         return R::Ok({});
     case ET::WindowFocus:
-        impl_->SyncPointerMode(engine.window);
+        impl_->SyncPointerMode();
         if (!event.data.windowFocus.gained) {
             impl_->domainSession.Viewport().ClearPaneHover();
             DUCT_TRY(impl_->domainSession.SceneEdit().CancelActive(
@@ -1166,7 +1193,7 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
             }
             if (action.stableName == kReleaseGameInputAction &&
                 impl_->viewportInputRouter.IsGameCaptured()) {
-                DUCT_TRY(impl_->EndGameInput(engine));
+                impl_->EndGameInput(engine);
                 return R::Ok({ER::Consumed, false});
             }
         }
@@ -1179,7 +1206,7 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
         DUCT_TRY_ASSIGN(const auto facts, impl_->ResolveViewportInputFacts(event));
         if (facts.target == SceneViewportEventTarget::Pointer &&
             facts.slot == impl_->domainSession.Viewport().State().activeSlot) {
-            DUCT_TRY(impl_->StartGameInput(event.windowId));
+            impl_->StartGameInput(engine, event.windowId);
         }
     }
     if (impl_->viewportInputRouter.GameOwnsEvent(event)) {
@@ -1223,7 +1250,7 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
             for (auto& input : impl_->navigationInputs)
                 input.ReleaseAllForFocusLoss();
         }
-        impl_->SyncPointerMode(engine.window);
+        impl_->SyncPointerMode();
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Native);
     }
     if (type != ET::KeyDown && type != ET::KeyUp && type != ET::TextInput &&
@@ -1238,7 +1265,7 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
         impl_->viewportInputRouter.EndCapture();
         for (auto& input : impl_->navigationInputs)
             input.ReleaseAllForFocusLoss();
-        impl_->SyncPointerMode(engine.window);
+        impl_->SyncPointerMode();
         if (event.type == ET::KeyDown &&
             event.data.key.key == static_cast<int>(platform::KeyCode::Escape)) {
             impl_->domainSession.Viewport().CancelSplitter();
@@ -1251,7 +1278,7 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
                          (impl_->productSurface && impl_->productSurface->HasModal());
     if (blocked) {
         if (impl_->viewportInputRouter.IsGameCaptured()) {
-            DUCT_TRY(impl_->EndGameInput(engine));
+            impl_->EndGameInput(engine);
         }
         impl_->viewportInputRouter.EndCapture();
         impl_->domainSession.Viewport().CancelSplitter();
@@ -1267,7 +1294,9 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
     if (route.contextMenuAt)
         impl_->viewportContextMenu =
             ViewportContextMenuRequest{.window = event.windowId, .position = *route.contextMenuAt};
-    impl_->SyncPointerMode(engine.window);
+    impl_->SyncPointerMode();
+    if (route.route == ViewportInputRoute::Game)
+        return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Handled);
     if (route.route == ViewportInputRoute::Engine) {
         if (event.type == ET::KeyUp || event.type == ET::MouseButtonUp) {
             for (auto& input : impl_->navigationInputs)
@@ -1295,6 +1324,8 @@ auto Workbench::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOr
                                                "EditorWorkbench is not initialized",
                                                duct::ErrorSubsystem::Editor);
     }
+    if (impl_->viewportInputRouter.IsGameCaptured())
+        impl_->EndGameInput(engine);
     if (origin == app::CloseRequestOrigin::OperatingSystemShutdown) {
         // The OS will not wait for an interactive dirty prompt. Save best-effort without a dialog
         // and let the process exit; never enter the interactive close workflow.
@@ -1312,18 +1343,6 @@ auto Workbench::OnCloseRequested(app::EngineContext& engine, app::CloseRequestOr
     }
     return Result<app::CloseDecision>::Ok(
         impl_->domainSession.DocumentController().RequestClose(CloseRequestSource::PlatformClose));
-}
-
-auto Workbench::CompletePendingClose(app::EngineContext& engine, PendingCloseAction action)
-    -> Result<void> {
-    if (!impl_ || !impl_->initialized) {
-        return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
-                                 duct::ErrorSubsystem::Editor);
-    }
-    if (impl_->viewportInputRouter.IsGameCaptured()) {
-        DUCT_TRY(impl_->EndGameInput(engine));
-    }
-    return impl_->domainSession.DocumentController().CompletePendingClose(engine, action);
 }
 
 auto Workbench::PendingClose() const noexcept -> const std::optional<PendingCloseState>& {
@@ -1348,13 +1367,11 @@ void Workbench::Shutdown(app::EngineContext& engine, WorkbenchShutdownPolicy pol
         return;
     }
     if (impl_->viewportInputRouter.IsGameCaptured()) {
-        auto released = impl_->EndGameInput(engine);
-        if (released.IsErr())
-            DUCT_LOG_ERROR_OBJECT(kLogCategory, released.GetError());
+        impl_->EndGameInput(engine);
     }
     impl_->viewportInputRouter.Reset();
     impl_->domainSession.Viewport().CancelSplitter();
-    impl_->SyncPointerMode(engine.window);
+    impl_->SyncPointerMode();
     switch (policy) {
     case WorkbenchShutdownPolicy::PersistUserState:
         if (auto captured = impl_->CaptureWorkbenchSettings(engine.window); captured.IsErr()) {

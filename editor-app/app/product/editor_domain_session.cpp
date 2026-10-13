@@ -180,6 +180,7 @@ struct DomainSession::Impl {
     std::optional<editor_framework::BindingRegistry> bindingRegistry;
     std::optional<editor_framework::InputSystem> inputSystem;
     std::vector<editor_framework::ActionState> frameActionStates;
+    std::size_t navigationSlot = 0;
     editor_framework::CommandRegistry commandRegistry{};
     ::duct::editor::CommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
@@ -649,14 +650,16 @@ auto DomainSession::PlaySpectatorCamera() const noexcept
     return impl_->playSpectatorCamera;
 }
 
-auto DomainSession::ResolveInput(const platform::Input& input, const InputOwnershipFacts& ownership,
-                                 bool viewportHovered, bool imguiWantsTextInput) -> Result<void> {
+auto DomainSession::ResolveInput(std::size_t navigationSlot, const platform::Input& input,
+                                 const InputOwnershipFacts& ownership, bool viewportHovered,
+                                 bool imguiWantsTextInput) -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Editor input resolve requires an active domain frame",
                                  ErrorSubsystem::Editor);
     }
     impl_->navigationCaptured = ownership.navigationCaptured;
+    impl_->navigationSlot = navigationSlot;
     const auto contexts = ActiveInputContexts(ownership);
     DUCT_TRY_ASSIGN(impl_->frameActionStates,
                     impl_->inputSystem->ResolveFrame(editor_framework::InputFrameDesc{
@@ -685,7 +688,7 @@ auto DomainSession::TickViewportNavigation(std::size_t slot, const platform::Inp
     const editor_framework::ViewportNavFrameDesc desc{
         .ids = &impl_->navIds,
         .actionStates =
-            slot == impl_->viewportController.State().activeSlot
+            slot == impl_->navigationSlot
                 ? std::span<const editor_framework::ActionState>{impl_->frameActionStates}
                 : std::span<const editor_framework::ActionState>{},
         .mouseDeltaX = mouseDx,

@@ -8,6 +8,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/scene/transform_dirty_test_helpers.h"
@@ -621,6 +622,32 @@ TEST(ActiveCameraSelection, InvalidHighestPriorityCameraDoesNotHideValidCamera) 
     const auto selected = duct::camera::FindActiveCamera(std::as_const(world));
     ASSERT_TRUE(selected);
     EXPECT_EQ(*selected, valid);
+}
+
+TEST(ActiveCameraSelection, PersistentIdentitySurvivesIndexReuseAndPriorityStillWins) {
+    duct::ecs::World world;
+    const auto runtime = AddActiveCamera(world, {0, 0, 5}, 1, 0.1F);
+    const auto laterId = AddActiveCamera(world, {1, 0, 5}, 1, 0.1F);
+    const auto earlierId = AddActiveCamera(world, {2, 0, 5}, 1, 0.1F);
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::SceneId>(laterId, duct::scene::SceneId{{2, 1}}).IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::SceneId>(earlierId, duct::scene::SceneId{{1, 1}}).IsOk());
+    EXPECT_EQ(duct::camera::FindActiveCamera(world), earlierId);
+    ASSERT_TRUE(world.DestroyEntity(laterId).IsOk());
+    const auto reused = AddActiveCamera(world, {3, 0, 5}, 1, 0.1F);
+    ASSERT_EQ(reused.index, laterId.index);
+    ASSERT_TRUE(
+        world.AddComponent<duct::scene::SceneId>(reused, duct::scene::SceneId{{3, 1}}).IsOk());
+    EXPECT_EQ(duct::camera::FindActiveCamera(world), earlierId);
+    world.GetComponent<duct::camera::CameraComponent>(runtime).Unwrap().get().priority = 2;
+    EXPECT_EQ(duct::camera::FindActiveCamera(world), runtime);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    transforms.OnUpdate();
+    duct::camera::CameraSystem system(world);
+    system.OnUpdate();
+    EXPECT_EQ(world.GetSingleton<duct::scene::CameraView>().Unwrap().get().cameraPosition,
+              (float3{0, 0, 5}));
 }
 
 } // namespace

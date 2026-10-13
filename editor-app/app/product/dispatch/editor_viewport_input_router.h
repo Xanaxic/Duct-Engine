@@ -122,6 +122,8 @@ class ViewportInputRouter final {
         -> std::optional<OwnedControl>;
     [[nodiscard]] static auto ReleasedControl(const platform::Event& event) noexcept
         -> std::optional<OwnedControl>;
+    [[nodiscard]] auto ControlOwner(const platform::Event& event) const noexcept
+        -> std::optional<ViewportInputRoute>;
     void RememberPress(const platform::Event& event, ViewportInputRoute route);
     [[nodiscard]] auto ReleaseControl(const platform::Event& event) noexcept
         -> std::optional<ViewportInputRoute>;

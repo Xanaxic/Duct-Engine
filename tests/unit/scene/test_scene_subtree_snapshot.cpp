@@ -947,4 +947,61 @@ TEST(SceneSubtreeSnapshot, FailedNewIdentityRestoreRollsBackCreatedEntitiesAndHi
     EXPECT_EQ(QueueSnapshot(world), before);
 }
 
+TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourceIntact) {
+    duct::ecs::World sourceWorld;
+    duct::scene::World source(sourceWorld);
+    Initialize(source);
+    duct::ecs::World destinationWorld;
+    duct::scene::World destination(destinationWorld);
+    Initialize(destination);
+    int restored = 0;
+    ASSERT_TRUE(
+        (source.RegisterSnapshotCodec<FailingRestoreComponent, FailingRestoreComponent>(
+             "FailingRestoreComponent",
+             [](const FailingRestoreComponent& value) {
+                 return duct::Result<FailingRestoreComponent>::Ok(value);
+             },
+             [&](duct::ecs::World& world, EntityHandle entity,
+                 const FailingRestoreComponent& value) {
+                 if (++restored == 2)
+                     return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                                    "second root restore failed",
+                                                    duct::ErrorSubsystem::Application);
+                 return world.AddComponent<FailingRestoreComponent>(entity, value).Map([](auto&&) {
+                 });
+             }))
+            .IsOk());
+    std::vector<EntityHandle> roots;
+    std::vector<duct::core::SceneEntityId> ids;
+    for (std::uint32_t value = 0; value < 3; ++value) {
+        const auto root = source.CreateEntity().Unwrap();
+        ASSERT_TRUE(source.SetName(root, "Root " + std::to_string(value)).IsOk());
+        ASSERT_TRUE(source.SetTag(root, "root-" + std::to_string(value)).IsOk());
+        ASSERT_TRUE(
+            sourceWorld.AddComponent<FailingRestoreComponent>(root, FailingRestoreComponent{value})
+                .IsOk());
+        roots.push_back(root);
+        ids.push_back(*source.GetSceneId(root));
+    }
+    const auto before = QueueSnapshot(sourceWorld);
+    const auto cloned = source.CloneTo(destination);
+    ASSERT_TRUE(cloned.IsErr());
+    EXPECT_EQ(cloned.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(restored, 2);
+    EXPECT_EQ(destination.EntityCount(), 0U);
+    EXPECT_TRUE(QueueSnapshot(destinationWorld).first.empty());
+    EXPECT_TRUE(QueueSnapshot(destinationWorld).second.empty());
+    for (std::size_t i = 0; i < roots.size(); ++i) {
+        EXPECT_FALSE(destination.FindBySceneId(ids[i]));
+        EXPECT_EQ(source.FindBySceneId(ids[i]), roots[i]);
+        EXPECT_EQ(source.GetName(roots[i]), "Root " + std::to_string(i));
+        EXPECT_EQ(source.FindByTag("root-" + std::to_string(i)), roots[i]);
+        EXPECT_FALSE(destination.FindByTag("root-" + std::to_string(i)));
+        EXPECT_EQ(sourceWorld.GetComponent<FailingRestoreComponent>(roots[i]).Unwrap().get().value,
+                  i);
+    }
+    EXPECT_EQ(source.EntityCount(), 3U);
+    EXPECT_EQ(QueueSnapshot(sourceWorld), before);
+}
+
 } // namespace

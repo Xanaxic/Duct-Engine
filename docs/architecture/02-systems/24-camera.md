@@ -107,7 +107,9 @@ Inspector 显示/写回使用：
   RenderSceneSource 按 view 在所选世界执行 CameraSystem，找不到有效游戏相机时发布
   hasActiveCamera=false，不以编辑相机替代。
 - `FindActiveCamera(const ecs::World&, InvalidCameraReporter)` 与 CameraSystem 共用有效 active
-  相机的选择规则：校验投影参数和世界变换，优先最高 priority，同优先级取最低 entity index。
+  相机的选择规则：校验投影参数和世界变换，优先最高 priority；同优先级的 Scene 相机按
+  有效 SceneEntityId 的 hi、lo 升序，保证层级克隆或运行时 index 复用不改变胜出者。
+  没有持久身份的 runtime 相机仍取最低 entity index；混合时有效持久身份优先。
   查询不构建矩阵、不缓存；默认不记录无效相机日志，只有 CameraSystem 提供回调发出 warning。
   编辑器据此决定 Play 当前视口使用游戏相机还是自己的编辑相机。
 

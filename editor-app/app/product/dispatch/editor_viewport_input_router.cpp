@@ -107,16 +107,21 @@ void ViewportInputRouter::CaptureGameInput(platform::WindowId window, std::size_
     gameCaptured_ = true;
 }
 
-auto ViewportInputRouter::GameOwnsEvent(const platform::Event& event) const noexcept -> bool {
-    if (gameCaptured_ && event.windowId == captureWindow_) {
-        return true;
-    }
-    const auto control = ReleasedControl(event);
+auto ViewportInputRouter::ControlOwner(const platform::Event& event) const noexcept
+    -> std::optional<ViewportInputRoute> {
+    const auto pressed = PressedControl(event);
+    const auto control = pressed ? pressed : ReleasedControl(event);
     if (!control) {
-        return false;
+        return std::nullopt;
     }
     const auto owned = std::ranges::find(ownedControls_, *control);
-    return owned != ownedControls_.end() && owned->route == ViewportInputRoute::Game;
+    return owned != ownedControls_.end() ? std::optional{owned->route} : std::nullopt;
+}
+
+auto ViewportInputRouter::GameOwnsEvent(const platform::Event& event) const noexcept -> bool {
+    if (const auto owner = ControlOwner(event))
+        return *owner == ViewportInputRoute::Game;
+    return gameCaptured_ && event.windowId == captureWindow_;
 }
 
 void ViewportInputRouter::Reset() noexcept {
@@ -150,15 +155,10 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
             ErrorSubsystem::Editor);
     }
 
+    const auto owner = ControlOwner(event);
     const auto releaseRoute = ReleaseControl(event);
-    std::optional<ViewportInputRoute> repeatRoute;
-    if (!releaseRoute && event.type == platform::EventType::KeyDown) {
-        const auto held = std::ranges::find(ownedControls_, *PressedControl(event));
-        if (held != ownedControls_.end())
-            repeatRoute = held->route;
-    }
 
-    if (!releaseRoute && !repeatRoute && IsCaptured() && event.windowId != captureWindow_) {
+    if (!owner && IsCaptured() && event.windowId != captureWindow_) {
         RememberPress(event, ViewportInputRoute::Editor);
         // A gesture confines the pointer to its own window, so input reported against a different
         // window is not part of it and must follow the normal UI rules.
@@ -168,8 +168,7 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
                                                   .slot = captureSlot_});
     }
 
-    if (!gameCaptured_ && !releaseRoute && !repeatRoute &&
-        event.type == platform::EventType::MouseButtonDown &&
+    if (!gameCaptured_ && !owner && event.type == platform::EventType::MouseButtonDown &&
         event.data.mouseButton.button == kNavigationButtonValue &&
         facts.target == SceneViewportEventTarget::Pointer) {
         if (!event.windowId.IsValid()) {
@@ -190,8 +189,8 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     const bool capturedNow = IsCaptured();
     const auto slot = capturedNow ? captureSlot_ : facts.slot;
     ViewportInputRoute route = ViewportInputRoute::Editor;
-    if (releaseRoute || repeatRoute) {
-        route = releaseRoute ? *releaseRoute : *repeatRoute;
+    if (owner) {
+        route = *owner;
     } else if (capturedNow) {
         // Everything belongs to the gesture while it is running, including keyboard: the WASDQE
         // fly chords are gated on the navigation button being held.
