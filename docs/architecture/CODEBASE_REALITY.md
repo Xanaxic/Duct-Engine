@@ -238,6 +238,8 @@ L0 平台
   Shift+F1 释放、点击重新捕获、Esc 停止，Alt+G／Alt+S 与按钮一样切换。观察相机通过现有
   navigationInputs／ResolveInput／spectatorNav 驱动，捕获事实替代导航 RMB 门槛，事件
   Consumed 不进游戏 Input；游戏相机仍 InputOnly。Play 画面不显示常驻操作提示，
+  已进入 Relative 的 RMB MouseMove 与 Play 捕获一样在 HandleEvent 累计，避免 UI 按键
+  队列推迟鼠标响应；共用同一 mouseSensitivity / Tick，不增加 Play 倍率。
   activeSlot 会话中冻结；Play active 排除 grid/objectMask，Simulate 保留，均不画 gizmo。
   导航动作由 router 捕获槽位解析并只交给该槽位，无捕获才用 activeSlot；不复制输入解析器。
   渲染模式按稳定槽位持有，默认槽 0 Lit、槽 1/2/3 Wireframe；左上文字下拉与投影共用

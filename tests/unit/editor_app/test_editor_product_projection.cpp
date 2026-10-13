@@ -1078,6 +1078,70 @@ TEST_F(EditorPlayInputTest, GameMotionReachesInputBeforeTheUiFrame) {
     EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
 }
 
+TEST_F(EditorPlayInputTest, SpectatorAndRmbApplyTheSameMouseTravelOnceAcrossFrames) {
+    const auto cameraRotation = [&] {
+        return std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera)
+            .view.viewMatrix.TryDecompose()
+            .Unwrap()
+            .rotation;
+    };
+    Navigate(true);
+    RunFrame(true);
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 8;
+    Queue(motion);
+    RunFrame(true);
+    ASSERT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    const auto rmbBefore = cameraRotation();
+    for (int frame = 0; frame < 3; ++frame) {
+        if (frame == 0)
+            Key(platform::KeyCode::W, true);
+        for (int event = 0; event < 4; ++event)
+            Queue(motion);
+        RunFrame(true);
+        if (frame == 0)
+            EXPECT_NE(cameraRotation(), rmbBefore);
+    }
+    const auto rmbAfter = cameraRotation();
+    Key(platform::KeyCode::W, false);
+    RunFrame(true);
+    EXPECT_EQ(cameraRotation(), rmbAfter);
+    Navigate(false);
+    SettleInput();
+    Enter(PlayMode::Play);
+    RunFrame(true);
+    const auto playBefore = cameraRotation();
+    for (int frame = 0; frame < 3; ++frame) {
+        if (frame == 0) {
+            platform::Event key;
+            key.type = platform::EventType::KeyDown;
+            key.data.key.key = static_cast<int>(platform::KeyCode::W);
+            ApplyCapturedEvent(key, app::EventDisposition::Consumed);
+        }
+        for (int event = 0; event < 4; ++event)
+            ApplyCapturedEvent(motion, app::EventDisposition::Consumed);
+        RunFrame(true);
+    }
+    const auto playAfter = cameraRotation();
+    platform::Event release;
+    release.type = platform::EventType::KeyUp;
+    release.data.key.key = static_cast<int>(platform::KeyCode::W);
+    ApplyCapturedEvent(release, app::EventDisposition::Consumed);
+    RunFrame(true);
+    EXPECT_EQ(cameraRotation(), playAfter);
+    const auto rmbTurn = rmbAfter * rmbBefore.Conjugate();
+    const auto playTurn = playAfter * playBefore.Conjugate();
+    ASSERT_NE(rmbAfter, rmbBefore);
+    EXPECT_NEAR(playTurn.x, rmbTurn.x, 0.000001F);
+    EXPECT_NEAR(playTurn.y, rmbTurn.y, 0.000001F);
+    EXPECT_NEAR(playTurn.z, rmbTurn.z, 0.000001F);
+    EXPECT_NEAR(playTurn.w, rmbTurn.w, 0.000001F);
+    ReleaseCapture();
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+    ApplySessionBoundary();
+}
+
 TEST_F(EditorPlayInputTest, MissingGameCameraUsesACapturedSessionSpectatorAndRestoresEditorView) {
     TwoViews();
     const auto original =

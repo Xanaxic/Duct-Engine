@@ -347,6 +347,16 @@ struct Workbench::Impl {
             input.ReleaseAllForFocusLoss();
     }
 
+    void ApplyNavigationInput(const platform::Event& event, std::size_t slot) {
+        if (event.type == platform::EventType::KeyUp ||
+            event.type == platform::EventType::MouseButtonUp) {
+            for (auto& input : navigationInputs)
+                input.ApplyEvent(event);
+        } else {
+            navigationInputs[slot].ApplyEvent(event);
+        }
+    }
+
     [[nodiscard]] auto BuildServices(platform::Window* ownerWindow = nullptr)
         -> Result<editor_framework::Services> {
         if (theme == nullptr) {
@@ -1209,21 +1219,25 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
             impl_->StartGameInput(engine, event.windowId);
         }
     }
-    if (impl_->viewportInputRouter.GameOwnsEvent(event)) {
+    // An admitted relative navigation gesture owns motion before native/UI batching, just as
+    // Play capture does. Starting the RMB gesture still waits for the native boundary.
+    const bool navigationMotion =
+        event.type == ET::MouseMove && !modal && !impl_->viewportInputRouter.IsGameCaptured() &&
+        impl_->viewportInputRouter.DesiredPointerMode() == ViewportPointerMode::Relative &&
+        event.windowId == impl_->viewportInputRouter.CaptureWindow();
+    if (navigationMotion || impl_->viewportInputRouter.GameOwnsEvent(event)) {
         const bool captured = impl_->viewportInputRouter.IsGameCaptured();
         DUCT_TRY_ASSIGN(const auto decision, impl_->viewportInputRouter.Observe(event, {}));
+        if (decision.route == ViewportInputRoute::Engine) {
+            impl_->ApplyNavigationInput(event, decision.slot);
+            return R::Ok({ER::Consumed, false});
+        }
         if (decision.route == ViewportInputRoute::Game) {
             const bool spectator = impl_->domainSession.PlaySpectatorCamera() &&
                                    !impl_->PlayActiveViewUsesGameCamera(engine);
-            if (spectator) {
-                if (event.type == ET::KeyUp || event.type == ET::MouseButtonUp) {
-                    for (auto& input : impl_->navigationInputs)
-                        input.ApplyEvent(event);
-                } else if (captured) {
-                    impl_->navigationInputs[impl_->domainSession.Viewport().State().activeSlot]
-                        .ApplyEvent(event);
-                }
-            }
+            if (spectator &&
+                (captured || event.type == ET::KeyUp || event.type == ET::MouseButtonUp))
+                impl_->ApplyNavigationInput(event, decision.slot);
             return R::Ok({captured && !spectator ? ER::InputOnly : ER::Consumed, false});
         }
     }
@@ -1298,12 +1312,7 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
     if (route.route == ViewportInputRoute::Game)
         return Result<imgui_backend::InputDelivery>::Ok(imgui_backend::InputDelivery::Handled);
     if (route.route == ViewportInputRoute::Engine) {
-        if (event.type == ET::KeyUp || event.type == ET::MouseButtonUp) {
-            for (auto& input : impl_->navigationInputs)
-                input.ApplyEvent(event);
-        } else {
-            impl_->navigationInputs[route.slot].ApplyEvent(event);
-        }
+        impl_->ApplyNavigationInput(event, route.slot);
         // Navigation owns this press and its paired release before native delivery.
         if ((event.type == ET::KeyDown || event.type == ET::KeyUp) &&
             event.data.key.key == static_cast<int>(platform::KeyCode::Escape)) {

@@ -264,6 +264,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Play 生效即捕获；Shift+F1 释放后当前画面点击重新捕获，Esc 停止，Alt+G／Alt+S 同按钮
   切换。观察相机的捕获事件直接累计到既有 navigationInputs，返回 Consumed；通过现有
   ResolveInput 传 pointerCaptured，替代 Viewport 导航的 RMB／hover 门槛，Modal 仍优先。
+  已准入并进入 Relative 的 RMB 导航同样在 HandleEvent 接收 MouseMove，避免 UI 的按键
+  batch 边界推迟鼠标响应。首次 RMB 与待定 context click 保留 Native/UI 准入；两种导航
+  共用 mouseSensitivity 和同一 Tick，事件只累计一次，配对释放由 Workbench 统一写入 Input。
   游戏相机事件仍走 InputOnly，不解析编辑导航。错误 Modal 展示前统一结束捕获。
   主窗口关闭经过 OnCloseRequested，进入 Defer/脏文档 Modal 前释放捕获；Cancel 保留会话且
   不自动重新捕获。DocumentController 独占关闭决定，Workbench 没有未消费的关闭转发 wrapper。
