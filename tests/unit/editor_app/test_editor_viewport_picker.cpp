@@ -508,7 +508,7 @@ class EditorViewportPointerSelectionTest : public ::testing::Test {
         auto camera = session_.Viewport().ActiveCamera();
         camera.position = {0.0F, 0.0F, 4.0F};
         ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
-        auto begun = session_.BeginFrame(sceneWorld_);
+        auto begun = session_.BeginFrame(engine_);
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         auto loaded = resources_.RegisterLoaded<MeshResource>("/meshes/cube", MakeUnitCubeMesh());
         ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
@@ -1098,7 +1098,7 @@ TEST_F(EditorViewportPointerSelectionTest, ViewportOverlayUsesContextBarTranslat
         DUCT_TRY(std::move(overlay));
         DUCT_TRY_ASSIGN([[maybe_unused]] auto drawData, std::move(ended));
         DUCT_TRY(session_.EndFrame());
-        DUCT_TRY_ASSIGN([[maybe_unused]] auto serial, session_.BeginFrame(sceneWorld_));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto serial, session_.BeginFrame(engine_));
         return Result<void>::Ok();
     };
     ASSERT_TRUE(drawAt(345.0F, false).IsOk());

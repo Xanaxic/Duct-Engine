@@ -108,6 +108,10 @@ auto Application::Impl::TakePlaySessionError() -> std::optional<Error> {
     return runtimeState_->worlds.TakePlaySessionError();
 }
 
+void Application::Impl::ReleaseGameInput() noexcept {
+    input_.ReleaseAllForFocusLoss();
+}
+
 namespace {
 
 [[nodiscard]] auto ToRhiValidationPolicy(config::RenderingValidationPolicy policy) noexcept

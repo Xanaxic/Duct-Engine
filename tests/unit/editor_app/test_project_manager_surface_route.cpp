@@ -29,6 +29,7 @@ class RecordingApplicationControl final : public duct::app::IApplicationControl 
                                        duct::ErrorSubsystem::Application);
     }
     auto TakePlaySessionError() -> std::optional<duct::Error> override { return std::nullopt; }
+    void ReleaseGameInput() noexcept override {}
 
     int requestCount = 0;
 };

@@ -12,7 +12,12 @@
 
 namespace duct::editor {
 
-enum class ActionHandler { Command, Cancel, Panel, AssetBrowser };
+inline constexpr std::string_view kReleaseGameInputAction = "duct.action.play.release_input";
+inline constexpr std::string_view kStopPlaySessionAction = "duct.action.play.stop";
+inline constexpr std::string_view kStartPlaySessionAction = "duct.action.play.start";
+inline constexpr std::string_view kStartSimulateSessionAction = "duct.action.play.simulate";
+
+enum class ActionHandler { Command, Cancel, Panel, AssetBrowser, PlayInput };
 [[nodiscard]] auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler;
 [[nodiscard]] auto IsSceneSelectionAction(std::string_view action) noexcept -> bool;
 
@@ -69,6 +74,8 @@ struct InputOwnershipFacts {
     bool navigationCaptured = false;
     bool textInputActive = false;
     bool modalOpen = false;
+    // Play spectator capture stands in for the navigation gate.
+    bool playPointerCaptured = false;
 };
 
 struct GizmoActivationFacts {

@@ -250,13 +250,14 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
         [consoleVisualReview = launchDesc.consoleVisualReview,
          sceneVisualReview = launchDesc.sceneVisualReview,
          assetBrowserVisualReview = launchDesc.assetBrowserVisualReview,
-         settings = launchDesc.settings](
+         startupTransaction = launchDesc.startupTransaction, settings = launchDesc.settings](
             app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         return EditorRenderPath::Create(std::move(context),
                                         {.consoleVisualReview = consoleVisualReview,
                                          .sceneVisualReview = sceneVisualReview,
                                          .assetBrowserVisualReview = assetBrowserVisualReview,
-                                         .settings = settings})
+                                         .settings = settings,
+                                         .startupTransaction = startupTransaction})
             .AndThen([&](auto renderPath) {
                 return app::RenderPathRuntimeContract::CreateManagedPhysicalized(
                     std::move(renderPath));

@@ -9,8 +9,8 @@
 //   RMB + Mouse wheel            → geometric speed adjust (writes back to tuning)
 //   RMB up                       → exit navigation mode
 //
-// ImGui text-capture active → InputSystem already suppresses non-TextEditing
-// actions, so navigation naturally stops.
+// Ordinary text capture suppresses navigation through InputSystem. Play spectator capture
+// resolves Viewport actions and enables Tick through pointerCaptured without a held RMB.
 //
 // The tool does NOT own the camera state or tuning; it mutates them in-place.
 // Callers own the ViewportCameraTuning and must persist it after each
@@ -56,11 +56,13 @@ struct ViewportNavFrameDesc {
     float deltaTimeSeconds = 0.0F;
     float wheelDelta = 0.0F;
     float viewportHeight = 1.0F;
+    // Play capture: navigate without holding the navigate action.
+    bool pointerCaptured = false;
 };
 
 /// Editor fly-camera navigation tool.
 ///
-/// Lifetime: one instance per editor session.
+/// Lifetime: owned separately by each editor or Play spectator camera controller.
 /// Thread safety: main-thread only.
 class ViewportNavigationTool {
   public:

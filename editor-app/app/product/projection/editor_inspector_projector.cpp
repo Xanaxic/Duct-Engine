@@ -158,6 +158,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     const core::SceneEntityId selectedId = *input.frame.primarySelection;
     const auto selected = input.sceneWorld->FindBySceneId(selectedId);
     if (!selected.has_value()) {
+        if (input.readOnly) {
+            projection.emptyMessage_ = "Selected object is no longer present";
+            projection.RebuildViews();
+            DUCT_TRY(inspector::ValidateModel(projection.model_));
+            return Result<InspectorProjection>::Ok(std::move(projection));
+        }
         return Result<InspectorProjection>::Err(
             ErrorCode::EntityNotFound,
             "Inspector primary selection no longer resolves in the active scene",
@@ -171,7 +177,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     projection.identityType_ = "Scene Entity";
     // Minimal marker: only the identity status string is reused.
     projection.identityStatus_ =
-        input.sceneWorld->HasUnknownComponents(selectedId) ? "Has unknown components" : "Editable";
+        input.readOnly
+            ? "Read only"
+            : (input.sceneWorld->HasUnknownComponents(selectedId) ? "Has unknown components"
+                                                                  : "Editable");
 
     std::vector<const core::ComponentTypeDesc*> componentTypes;
     input.reflection->Types().ForEachComponent(
@@ -215,7 +224,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
                 .editing = input.editingProperty == UiKey{nextKey - 1},
             };
-            const bool writable = property.CanWrite();
+            const bool writable = property.CanWrite() && !input.readOnly;
             switch (property.type) {
             case core::PropertyType::Bool: {
                 DUCT_TRY_ASSIGN(const bool value,

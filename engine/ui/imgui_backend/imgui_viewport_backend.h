@@ -56,6 +56,9 @@ class ImGuiViewportBackend {
         -> Result<void>;
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto SetRelativePointerMode(platform::WindowId window,
+                                              platform::WindowRelativePointerMode mode)
+        -> Result<void>;
     [[nodiscard]] auto ProcessEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto HasFocusedWindow() const -> Result<bool>;
     // Capture follows raw arrival and release, independent of ordered UI delivery.

@@ -581,12 +581,6 @@ auto ValidateModel(const Model& model) -> Result<void> {
                                      "Scene hierarchy row keys must be unique",
                                      ErrorSubsystem::Editor);
         }
-        if (row.selected && !row.selectable) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Scene hierarchy cannot select a non-selectable row",
-                                     ErrorSubsystem::Editor);
-        }
-
         if (model.activeTab != Tab::Scene) {
             if (row.depth != 0 || row.expandable || row.expanded) {
                 return Result<void>::Err(

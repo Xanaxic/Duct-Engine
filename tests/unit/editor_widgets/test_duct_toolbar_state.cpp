@@ -156,6 +156,66 @@ TEST(DuctToolbarItem, DetailMaskSharesToggleGeometryAndDimsWhenDisabled) {
     ASSERT_TRUE(frame.End().IsOk());
 }
 
+TEST(DuctToolbarItem, SessionIconsUseThemeTonesIncludingHoverPressAndDisabled) {
+    using Tone = duct::editor_widgets::ToolbarItemTone;
+    using Role = duct::ui_theme::ColorRole;
+    struct State {
+        Tone tone;
+        bool hover;
+        bool press;
+        bool disabled;
+        Role color;
+    };
+    constexpr std::array states{State{Tone::Success, false, false, false, Role::Success},
+                                State{Tone::Success, true, false, false, Role::SuccessHovered},
+                                State{Tone::Success, true, true, false, Role::SuccessActive},
+                                State{Tone::Info, false, false, false, Role::Info},
+                                State{Tone::Info, true, false, false, Role::InfoHovered},
+                                State{Tone::Info, true, true, false, Role::InfoActive},
+                                State{Tone::Danger, false, false, false, Role::Danger},
+                                State{Tone::Danger, true, false, false, Role::DangerHovered},
+                                State{Tone::Danger, true, true, false, Role::DangerActive},
+                                State{Tone::Neutral, false, false, true, Role::TextDisabled}};
+    for (const auto state : states) {
+        duct::dgui::test::ImGuiContextGuard native;
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        duct::dgui::Runtime runtime;
+        for (int pass = 0; pass < 2; ++pass) {
+            duct::dgui::test::QueueMousePosition(state.hover && pass == 1 ? 30.0F : 200.0F, 60.0F);
+            duct::dgui::test::QueuePrimaryMouseButton(state.press && pass == 1);
+            duct::dgui::test::ImGuiWindowScope window{"session tone", 320, 180};
+            auto begun = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+            ASSERT_TRUE(begun.IsOk());
+            auto frame = std::move(begun).Unwrap();
+            auto created = duct::dgui::Canvas::Create(frame);
+            ASSERT_TRUE(created.IsOk());
+            auto canvas = std::move(created).Unwrap();
+            const auto drawn = duct::editor_widgets::ToolbarItem(
+                frame.Context(), canvas,
+                {.id = {"session icon"},
+                 .rect = {{20, 50}, {48, 78}},
+                 .kind = duct::editor_widgets::ToolbarItemKind::GlobalSessionCommand,
+                 .iconRole = duct::ui_theme::EditorIconRole::EditorPlay,
+                 .tone = state.tone,
+                 .disabled = state.disabled,
+                 .scale = duct::test::MakeLayoutScale()});
+            ASSERT_TRUE(drawn.IsOk());
+            if (pass == 1) {
+                const auto expected = duct::dgui::PackColor(
+                    fixture.theme.Current()->colors[static_cast<std::size_t>(state.color)]);
+                const auto& vertices = ImGui::GetWindowDrawList()->VtxBuffer;
+                ASSERT_GE(vertices.Size, 4);
+                for (int vertex = vertices.Size - 4; vertex < vertices.Size; ++vertex)
+                    EXPECT_EQ(vertices[vertex].col, expected);
+                if (state.disabled)
+                    EXPECT_FALSE(drawn.Unwrap().clicked);
+            }
+            ASSERT_TRUE(frame.End().IsOk());
+        }
+    }
+}
+
 TEST(DuctToolbarItem, ViewportDropdownStatesAreTranslucentAndDoNotChangeContextBar) {
     struct State {
         bool hovered;

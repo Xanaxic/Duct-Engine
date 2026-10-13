@@ -304,10 +304,6 @@ TEST(DuctToolRailLayout, RejectsInvalidCapabilityMasks) {
     auto desc = MakeDesc(fixture);
     desc.itemEnabled = wrongSize;
     EXPECT_TRUE(duct::editor_widgets::BuildToolRailLayout(desc).IsErr());
-
-    constexpr std::array disabledSelection{false, true};
-    desc.itemEnabled = disabledSelection;
-    EXPECT_TRUE(duct::editor_widgets::BuildToolRailLayout(desc).IsErr());
 }
 
 TEST(DuctToolRailInteraction, ReturnsActivatedItemWithoutOwningSelectionState) {

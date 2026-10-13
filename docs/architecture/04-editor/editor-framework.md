@@ -60,6 +60,11 @@ surface 不另判断可用性。Router 对不可执行的用户命令返回 Ok�
 
 ## 输入绑定与分发边界
 
+Play 观察相机复用 `ViewportNavigationTool::Tick`，`ViewportNavFrameDesc.pointerCaptured` 代替
+navigate action 的按住状态。`InputFrameDesc.pointerCaptured` 只替代 Viewport context 中
+带 held-button gate 的 hover／按钮门槛，不影响其他 context 或无门槛 chord。
+产品沿已有 ResolveInput 路径传入捕获事实，Modal 优先；框架不拥有会话相机或第二条解析路径。
+
 `ActionRegistry` / `BindingRegistry` / `InputSystem` 继续提供动作身份、chord 和 context 解析。
 文件夹创建、重命名、进入与上一级使用现有 Panel context，Delete 使用已有动作；不按 Pane 扩大
 `InputContext`。这些设施不持有逻辑焦点，也不查询 ImGui active ID。Workbench 在实际原生回执后

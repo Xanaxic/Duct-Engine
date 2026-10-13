@@ -32,6 +32,8 @@ struct InputFrameDesc {
     /// True when the native UI backend reports an active text editor.
     /// Non-TextEditing context actions are fully suppressed when true.
     bool imguiWantsTextInput = false;
+    // Captured navigation replaces held-button and hover gates only in the Viewport context.
+    bool pointerCaptured = false;
 };
 
 struct TriggerEventDesc {
@@ -90,8 +92,8 @@ class InputSystem {
     ///    held this frame.
     ///  - Axis: axisValue = wheel delta; non-zero → non-empty state entry.
     ///  - imguiWantsTextInput suppresses all non-TextEditing context actions.
-    ///  - Chords with a held-mouse-button gate and viewportHovered=false do not
-    ///    fire when the binding context is Viewport.
+    ///  - Viewport chords with a held-mouse-button gate require hover and the held button;
+    ///    pointerCaptured substitutes for both gates. Other contexts/chords keep their gates.
     [[nodiscard]] auto ResolveFrame(const InputFrameDesc& desc) -> Result<std::vector<ActionState>>;
 
   private:

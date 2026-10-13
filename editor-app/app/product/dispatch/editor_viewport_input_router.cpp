@@ -94,9 +94,29 @@ auto ViewportInputRouter::ReleaseControl(const platform::Event& event) noexcept
 
 void ViewportInputRouter::EndCapture() noexcept {
     captureWindow_ = {};
+    gameCaptured_ = false;
     contextPressPosition_.reset();
     contextTravelX_ = contextTravelY_ = 0.0F;
     contextPending_ = false;
+}
+
+void ViewportInputRouter::CaptureGameInput(platform::WindowId window, std::size_t slot) noexcept {
+    EndCapture();
+    captureWindow_ = window;
+    captureSlot_ = slot;
+    gameCaptured_ = true;
+}
+
+auto ViewportInputRouter::GameOwnsEvent(const platform::Event& event) const noexcept -> bool {
+    if (gameCaptured_ && event.windowId == captureWindow_) {
+        return true;
+    }
+    const auto control = ReleasedControl(event);
+    if (!control) {
+        return false;
+    }
+    const auto owned = std::ranges::find(ownedControls_, *control);
+    return owned != ownedControls_.end() && owned->route == ViewportInputRoute::Game;
 }
 
 void ViewportInputRouter::Reset() noexcept {
@@ -144,10 +164,12 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
         // window is not part of it and must follow the normal UI rules.
         return Result<ViewportInputDecision>::Ok({.route = ViewportInputRoute::Editor,
                                                   .desiredPointerMode = DesiredPointerMode(),
-                                                  .captured = true});
+                                                  .captured = true,
+                                                  .slot = captureSlot_});
     }
 
-    if (!releaseRoute && !repeatRoute && event.type == platform::EventType::MouseButtonDown &&
+    if (!gameCaptured_ && !releaseRoute && !repeatRoute &&
+        event.type == platform::EventType::MouseButtonDown &&
         event.data.mouseButton.button == kNavigationButtonValue &&
         facts.target == SceneViewportEventTarget::Pointer) {
         if (!event.windowId.IsValid()) {
@@ -157,6 +179,7 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
                 ErrorSubsystem::Editor);
         }
         captureWindow_ = event.windowId;
+        captureSlot_ = facts.slot;
         contextPressPosition_ = event.data.mouseButton.position.hasLocal
                                     ? std::optional{event.data.mouseButton.position.local}
                                     : std::nullopt;
@@ -165,13 +188,14 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     }
 
     const bool capturedNow = IsCaptured();
+    const auto slot = capturedNow ? captureSlot_ : facts.slot;
     ViewportInputRoute route = ViewportInputRoute::Editor;
     if (releaseRoute || repeatRoute) {
         route = releaseRoute ? *releaseRoute : *repeatRoute;
     } else if (capturedNow) {
         // Everything belongs to the gesture while it is running, including keyboard: the WASDQE
         // fly chords are gated on the navigation button being held.
-        route = ViewportInputRoute::Engine;
+        route = gameCaptured_ ? ViewportInputRoute::Game : ViewportInputRoute::Engine;
     } else if (IsMouseEvent(event.type)) {
         // Native WantCaptureMouse includes the whole hovered host window. That flag
         // cannot represent product ownership inside the viewport. Exact geometry is authoritative;
@@ -202,7 +226,7 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     }
 
     std::optional<platform::WindowLocalLogicalPosition> contextMenuAt;
-    if (releaseRoute && event.type == platform::EventType::MouseButtonUp &&
+    if (!gameCaptured_ && releaseRoute && event.type == platform::EventType::MouseButtonUp &&
         event.data.mouseButton.button == kNavigationButtonValue && capturedNow &&
         event.windowId == captureWindow_) {
         if (contextPending_)
@@ -212,6 +236,7 @@ auto ViewportInputRouter::Observe(const platform::Event& event, const ViewportIn
     return Result<ViewportInputDecision>::Ok({.route = route,
                                               .desiredPointerMode = DesiredPointerMode(),
                                               .captured = IsCaptured(),
+                                              .slot = slot,
                                               .contextMenuAt = contextMenuAt});
 }
 

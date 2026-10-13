@@ -143,7 +143,7 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 | `Button` | canvas-rect §2.1；按目录区域 kind 分皮。生产消费者：PM / Asset / Console·Output / Workspace Empty / modal close | 已改形状并接上消费者。cursor `DuctTextButton` / `DuctIconButton` / `DuctToolButton` 已删除。`dgui::Button` 只服务 ImGui-layout recipe |
 | `DuctCheckbox` | canvas-rect 纯视觉 recipe。生产消费者：Inspector / Project Manager | 已统一 18px inset、正式 check icon 与 indeterminate 状态；行交互仍由 Surface 拥有 |
 | `dgui::SearchBox` | 已删除；产品 Search 走 `SearchField` | UL-13 已删除零消费者 API 与对应单测 |
-| `Toolbar` / `ToolbarItem` | canvas-rect §2.1；生产消费者：Asset、Console/Output、Global/Context | Toolbar chrome、标准工具项和 Context segmented group 已迁；Debug Configuration / Settings / workspace Tab / Command Menu 保持各自家族 |
+| `Toolbar` / `ToolbarItem` | canvas-rect §2.1；生产消费者：Asset、Console/Output、Global/Context | Toolbar chrome、标准工具项和 Context segmented group 已迁；Settings / workspace Tab / Command Menu 保持各自家族 |
 | `FeedbackBanner` | canvas-rect §2.1；正式 `EditorRenderPath` 消费 | UL-12 经用户批准登记为 Editor UI 帧恢复诊断 Banner；只拥有纯显示的恢复诊断内部视觉，不扩展为通用通知系统 |
 | `DuctTabBarItemId`（`uint32_t`） | 已删除 | UL-5 已迁到 `dgui::Id` 并删除；禁止再引入 |
 
@@ -356,12 +356,12 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | `WithAlpha` | `dgui_color` 一处 | surface/widget 多份 + `editor_product_surface.cpp` |
 | Rect 合法性 | `dgui_layout` 一处 | dgui/widget/surface 多份 + `editor_workspace_shell_layout.cpp`（已随 workspace ownership 收口删除，历史条目） + `editor_scene_intent_dispatcher.cpp` |
 | Inset / Center / Align | `dgui_layout` | 各文件手算 `(h - size) * 0.5F` |
-| 标准 Select | `Select` | `DrawDropDownField` 是未接通工作区展示字段，不是普通 Select。Debug Configuration 与 Settings 齿轮是目录特例 |
+| 标准 Select | `Select` | `DrawDropDownField` 是未接通工作区展示字段，不是普通 Select。Settings 齿轮是目录特例 |
 | 标准 Button 交互 + 视觉 | `Button`（§2.1，按目录区域 kind） | PM / dialog / Asset / Console·Output / Workspace Empty / modal close 已迁。ToolRail hit geometry 仍专用 |
 | 标准 Checkbox 视觉 | `DuctCheckbox` | Inspector / Project Manager 已迁；两处局部线段对勾与 `CheckboxOnFill` 专属颜色已删除 |
 | 标准 Search | `SearchField`（canvas + `TextInput`） | Hierarchy / Asset / PM / Console 工具条搜索 / Output Log 已迁。`SearchBox` 不是 owner |
 | 标准 PanelHeader | `PanelHeader`（§2.1） | Inspector `DrawPanelChrome`。**不含** Hierarchy Tab、Console/Asset Toolbar、Work Tray strip |
-| 标准 Toolbar | `Toolbar` + `ToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Debug Configuration / Settings / workspace Tab / Command Menu 不属于本族 |
+| 标准 Toolbar | `Toolbar` + `ToolbarItem` canvas recipe | Asset 29px 条、Console/Output 工具条、Global / Context toolbar 的标准工具项已迁。Settings / workspace Tab / Command Menu 不属于本族 |
 | Tab 视觉核心 | `editor_widgets::Tab`；`PaneTabStrip` 拥有 Pane strip；Workspace 特化只保留 drag/overflow/dirty/context menu | 已收口 Hierarchy 头、Work Tray tab strip、Pane tab strip、`WorkspaceTabStrip` 的 tab chrome。`duct_tab_bar` / `DuctTabBarItemId` 已删除 |
 | 普通 Row chrome | `editor_widgets::Row` canvas foundation | Hierarchy / Inspector / Console / Output Log / PM Projects 已迁；零消费者 cursor `dgui::DenseRow` 已删除 |
 | 标准 Card chrome | `editor_widgets::Card` canvas recipe | Project Manager Template 已迁；内容仍由 PM surface 持有 |
@@ -393,7 +393,6 @@ Tab 禁止 Mega Tab。共享视觉核心，拖拽 / close / overflow / dirty 分
 | Console 工具条搜索 / Output Log 搜索 | `editor_console_surface.cpp` / `editor_output_log_surface.cpp` | **SearchField**（WorkTray kind） | Console 命令行 |
 | Console 命令输入 | `editor_console_surface.cpp` | TextField primitive | SearchField |
 | `Select` 已迁调用 | PM / Asset Sort / Console Context / Output Channel / Inspector enum / Context Toolbar·Deck | **Select** | — |
-| Debug Configuration | `editor_global_toolbar_surface.cpp` | 目录 **Select 特例** | 普通 Select |
 | Settings 齿轮 / UI Scale popup | 同上 | 目录临时入口 | 普通 Select |
 | Asset Filter | [editor_asset_browser_surface_menus.cpp](../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | 目录 **命令型 Filter** | Select |
 | Editor `Window` 菜单 | 产品 chrome | **Command Menu**（`CommandMenu`） | Select |
@@ -412,12 +411,12 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 
 | 家族 | Owner | 形状 | 共享 | 变体 / 区域 recipe | 禁区 | Catalog |
 |------|-------|------|------|---------------------|------|---------|
-| Select | 现有 `Select` | 已是 §2.1 | trigger、chevron、popup、option row、打开/取消不提交 | 普通 Select；Debug Configuration 特例不得扩散 | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select + 特例 |
+| Select | 现有 `Select` | 已是 §2.1 | trigger、chevron、popup、option row、打开/取消不提交 | 普通 Select | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select |
 | SearchField | `SearchField`（`duct_search_field.h`） | §2.1；内部用 `dgui::TextInput`，不用 `SearchBox` | inset/filled chrome、search icon、placeholder、focus 线 | Hierarchy / AssetBrowser / WorkTray / ProjectManager 保持各页现有像素直到用户批目录 | Console 命令行；mock 展示 search | 待补；本批默认像素不变 |
 | PanelHeader | `PanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
 | Button | `Button`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
 | Checkbox | `DuctCheckbox`（`duct_checkbox.h`） | canvas-rect 纯视觉 recipe | 18px inset、checked icon、indeterminate bar、DPI 对齐 | Inspector / Project Manager 共用；Surface 保留行命中与业务 intent | 不得局部手绘对勾、重新引入整块 Accent 填色或让控件拥有产品值 | 已裁定标准 Checkbox |
-| Toolbar | `Toolbar` + `ToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Debug Configuration / Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
+| Toolbar | `Toolbar` + `ToolbarItem` canvas recipe | §2.1 | 工具项几何、hover/selected、组内间距 | Asset / Console·Output / Global·Context 保持目录或既有像素 | 不是 PanelHeader，不是万能 Button；不收 Settings / workspace Tab / Command Menu | Asset/Console 工具条视觉已部分登记 |
 | Tab | `Tab`（单 Tab chrome）+ `PaneTabStrip`（Pane strip） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip；Pane strip 另拥有排列、省略、间距和命中 | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者；Pane 使用正式 strip owner | Mega Tab；让 Tab 控件拥有产品布局状态 | Pane Tab 与 Tab Group Drag 已裁定 |
 | Row | `Row`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log / ProjectManagerProject 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | PM Project 已裁定；其余默认像素不变 |
 | Card | `Card`（`duct_card.h`） | §2.1 | card rect、整块 interaction、hover/selected chrome | ProjectManagerTemplate 保持目录登记的 PM 像素 | 万能 Card；业务内容、layout、选择状态；重新引入 cursor `dgui::Card` | 已裁定 PM Template 区域 recipe |

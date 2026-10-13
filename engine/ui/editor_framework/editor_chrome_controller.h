@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_chrome.h"
+#include "engine/platform/window_types.h"
 #include "engine/ui/dgui/dgui_platform_viewport.h"
 #include "engine/ui/editor_framework/editor_settings.h"
 #include "engine/ui/editor_widgets/duct_tool_window_chrome.h"
@@ -46,6 +47,9 @@ class IManagedWindowPlatform {
         -> Result<void> = 0;
     [[nodiscard]] virtual auto Minimize(dgui::PlatformViewportId viewport) -> Result<void> = 0;
     [[nodiscard]] virtual auto ToggleMaximize(dgui::PlatformViewportId viewport)
+        -> Result<void> = 0;
+    [[nodiscard]] virtual auto SetRelativePointerMode(platform::WindowId window,
+                                                      platform::WindowRelativePointerMode mode)
         -> Result<void> = 0;
 };
 

@@ -193,6 +193,9 @@ duct_add_gtest(duct_test_editor_product_projection
     LABELS "unit;editor_app"
     PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
 )
+set_source_files_properties(test_editor_product_projection.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>"
+)
 
 find_package(imgui CONFIG REQUIRED)
 duct_add_gtest(duct_test_editor_dirty_document_dialog

@@ -1422,6 +1422,24 @@ auto ImGuiViewportOwner::Minimize(ImGuiPlatformViewportId viewport) -> Result<vo
     return window->Minimize();
 }
 
+auto ImGuiViewportOwner::SetRelativePointerMode(platform::WindowId window,
+                                                platform::WindowRelativePointerMode mode)
+    -> Result<void> {
+    if (!impl_->initialized) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Viewport window owner is not initialized",
+                                 ErrorSubsystem::Editor);
+    }
+    auto* record = impl_->FindRecord(window);
+    auto* nativeWindow = record != nullptr ? record->WindowRef() : nullptr;
+    if (nativeWindow == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Relative pointer target is not a live owned window",
+                                 ErrorSubsystem::Editor);
+    }
+    return nativeWindow->SetRelativePointerMode(mode);
+}
+
 auto ImGuiViewportOwner::ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void> {
     if (!impl_->initialized || impl_->policy != MultiViewportPolicy::Required) {
         return Result<void>::Err(

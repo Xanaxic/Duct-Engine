@@ -8,6 +8,7 @@
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -52,7 +53,9 @@ struct ResolvedToolbarItemStyle {
     dgui::Color textMuted = 0;
     dgui::Color accent = 0;
     dgui::Color selected = 0;
-    dgui::Color error = 0;
+    dgui::Color tone = 0;
+    dgui::Color toneHovered = 0;
+    dgui::Color toneActive = 0;
 };
 
 [[nodiscard]] auto KindInRange(ToolbarKind kind) noexcept -> bool {
@@ -71,7 +74,7 @@ struct ResolvedToolbarItemStyle {
     switch (kind) {
     case ToolbarItemKind::GlobalFileCommand:
     case ToolbarItemKind::GlobalHistoryCommand:
-    case ToolbarItemKind::GlobalDebugSession:
+    case ToolbarItemKind::GlobalSessionCommand:
     case ToolbarItemKind::ContextObjectMode:
     case ToolbarItemKind::ContextText:
     case ToolbarItemKind::ContextLeadingIconText:
@@ -103,7 +106,7 @@ struct ResolvedToolbarItemStyle {
         return true;
     case ToolbarItemKind::GlobalFileCommand:
     case ToolbarItemKind::GlobalHistoryCommand:
-    case ToolbarItemKind::GlobalDebugSession:
+    case ToolbarItemKind::GlobalSessionCommand:
     case ToolbarItemKind::ContextToggleIcon:
     case ToolbarItemKind::ContextIconDropdown:
         return false;
@@ -145,6 +148,14 @@ struct ResolvedToolbarItemStyle {
     }
     if (!ItemKindInRange(desc.kind) || !ItemIconToneInRange(desc.iconTone)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Toolbar item kind is out of range",
+                                 ErrorSubsystem::Editor);
+    }
+    if ((desc.tone != ToolbarItemTone::Neutral && desc.tone != ToolbarItemTone::Success &&
+         desc.tone != ToolbarItemTone::Info && desc.tone != ToolbarItemTone::Danger) ||
+        (desc.tone != ToolbarItemTone::Neutral &&
+         desc.kind != ToolbarItemKind::GlobalSessionCommand)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Toolbar item tone is invalid for its kind",
                                  ErrorSubsystem::Editor);
     }
     if (!std::isfinite(desc.scale.Value()) || desc.scale.Value() <= 0.0F ||
@@ -216,7 +227,7 @@ struct ResolvedToolbarItemStyle {
         ErrorCode::InvalidData, "Toolbar kind is out of range", ErrorSubsystem::Editor);
 }
 
-[[nodiscard]] auto ResolveItemStyle(const dgui::Context& context)
+[[nodiscard]] auto ResolveItemStyle(const dgui::Context& context, ToolbarItemTone itemTone)
     -> Result<ResolvedToolbarItemStyle> {
     DUCT_TRY(detail::ValidateContext(context, "Toolbar item"));
     DUCT_TRY_ASSIGN(auto body, context.ResolveFont(ui_theme::FontRole::Body));
@@ -230,7 +241,20 @@ struct ResolvedToolbarItemStyle {
     DUCT_TRY_ASSIGN(auto textMuted, ResolveColor(context, ui_theme::ColorRole::TextDisabled));
     DUCT_TRY_ASSIGN(auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
     DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
-    DUCT_TRY_ASSIGN(auto error, ResolveColor(context, ui_theme::ColorRole::Error));
+    auto tone = text;
+    auto toneHovered = text;
+    auto toneActive = text;
+    if (itemTone != ToolbarItemTone::Neutral) {
+        using Role = ui_theme::ColorRole;
+        auto roles = std::array{Role::Danger, Role::DangerHovered, Role::DangerActive};
+        if (itemTone == ToolbarItemTone::Success)
+            roles = {Role::Success, Role::SuccessHovered, Role::SuccessActive};
+        else if (itemTone == ToolbarItemTone::Info)
+            roles = {Role::Info, Role::InfoHovered, Role::InfoActive};
+        DUCT_TRY_ASSIGN(tone, ResolveColor(context, roles[0]));
+        DUCT_TRY_ASSIGN(toneHovered, ResolveColor(context, roles[1]));
+        DUCT_TRY_ASSIGN(toneActive, ResolveColor(context, roles[2]));
+    }
     return Result<ResolvedToolbarItemStyle>::Ok({.body = body,
                                                  .raisedHover = raisedHover,
                                                  .inset = inset,
@@ -241,7 +265,9 @@ struct ResolvedToolbarItemStyle {
                                                  .textMuted = textMuted,
                                                  .accent = accent,
                                                  .selected = selected,
-                                                 .error = error});
+                                                 .tone = tone,
+                                                 .toneHovered = toneHovered,
+                                                 .toneActive = toneActive});
 }
 
 [[nodiscard]] auto Scale(const ToolbarItemDesc& desc, float value) noexcept -> float {
@@ -461,10 +487,10 @@ auto Toolbar(const dgui::Context& context, dgui::Canvas& canvas, const ToolbarDe
 auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const ToolbarItemDesc& desc)
     -> Result<ToolbarItemResult> {
     DUCT_TRY(ValidateItemDesc(desc));
-    DUCT_TRY_ASSIGN(auto style, ResolveItemStyle(context));
-    const bool textDropdown =
+    DUCT_TRY_ASSIGN(auto style, ResolveItemStyle(context, desc.tone));
+    const bool textContent =
         desc.kind == ToolbarItemKind::ContextIconDropdown && !desc.label.empty();
-    if (ItemHasIcon(desc.kind) && !textDropdown) {
+    if (ItemHasIcon(desc.kind) && !textContent) {
         DUCT_TRY(detail::ValidateIconRole(context, desc.iconRole, "Toolbar item"));
     }
     if (desc.iconDetail) {
@@ -494,21 +520,24 @@ auto ToolbarItem(const dgui::Context& context, dgui::Canvas& canvas, const Toolb
                                 {.x = iconX + iconSize, .y = iconY + iconSize}, iconColor));
         break;
     }
-    case ToolbarItemKind::GlobalDebugSession: {
-        if (desc.selected) {
-            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, PackSrgb(42, 24, 25),
-                                          kGlobalCommandRounding));
-            DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, PackSrgb(108, 48, 52),
-                                    kGlobalCommandRounding));
-        }
+    case ToolbarItemKind::GlobalSessionCommand: {
         DUCT_TRY(DrawGlobalCommandBackground(canvas, hit, desc, style));
+        if (desc.selected) {
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.selected,
+                                          kGlobalCommandRounding));
+            DUCT_TRY(
+                canvas.AddRect(desc.rect.min, desc.rect.max, style.accent, kGlobalCommandRounding));
+        }
+        const auto color = desc.disabled ? style.textMuted
+                           : hit.active  ? style.toneActive
+                           : hit.hovered ? style.toneHovered
+                                         : style.tone;
+        const float pressOffset = hit.active ? Scale(desc, 1.0F) : 0.0F;
         const float iconSize = Scale(desc, 20.0F);
-        const float pressOffset = hit.active ? 1.0F : 0.0F;
-        const float iconX = desc.rect.min.x + Scale(desc, 4.0F);
-        const float iconY = desc.rect.min.y + Scale(desc, 4.0F) + pressOffset;
-        DUCT_TRY(canvas.AddIcon(desc.iconRole, {.x = iconX, .y = iconY},
-                                {.x = iconX + iconSize, .y = iconY + iconSize},
-                                desc.selected ? style.error : 0xFFFFFFFFU));
+        const float iconX = desc.rect.min.x + (desc.rect.Width() - iconSize) * 0.5F;
+        const float iconY = desc.rect.min.y + (desc.rect.Height() - iconSize) * 0.5F + pressOffset;
+        DUCT_TRY(canvas.AddIcon(desc.iconRole, {iconX, iconY}, {iconX + iconSize, iconY + iconSize},
+                                color));
         break;
     }
     case ToolbarItemKind::ContextObjectMode:

@@ -383,12 +383,12 @@ TEST_F(EditorProjectAssetsTest, DomainSnapshotSurvivesFrameCompletionAndAbort) {
     auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const auto snapshot = domain.ProjectAssets().Snapshot();
     ASSERT_TRUE(snapshot) << domain.ProjectAssets().Diagnostic();
     ASSERT_TRUE(domain.EndFrame().IsOk());
     EXPECT_EQ(domain.ProjectAssets().Snapshot(), snapshot);
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     ASSERT_TRUE(domain.AbortFrame().IsOk());
     EXPECT_EQ(domain.ProjectAssets().Snapshot(), snapshot);
     domain.Shutdown();
@@ -702,7 +702,7 @@ TEST_F(EditorProjectAssetsTest, ContentReimportRefreshesSceneAndPlacementResourc
     ASSERT_TRUE(domain.Initialize(engine).IsOk());
     ASSERT_TRUE(domain.ProjectAssets().Snapshot());
     const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     ASSERT_TRUE(domain.PlaceAsset(payload, {2.0F, 0.0F, 3.0F}).IsOk());
     const auto entity = *domain.EditContext().selection.primary;
     const auto* renderer = world.TryGetComponent<scene::MeshRenderer>(entity);
@@ -744,7 +744,7 @@ TEST_F(EditorProjectAssetsTest, ContentReimportRefreshesSceneAndPlacementResourc
 
     ASSERT_TRUE(domain.ProjectAssets().Reimport(id).IsOk());
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     EXPECT_FALSE(engine.resourceRegistry->IsValid(oldMeshHandle));
     EXPECT_FALSE(engine.resourceRegistry->IsValid(oldMaterialHandle));
     const auto* refreshed = world.TryGetComponent<scene::MeshRenderer>(entity);
@@ -792,7 +792,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     ASSERT_TRUE(resources.assets.IsRegistered(id));
     ASSERT_TRUE(domain.ProjectAssets().Snapshot());
     const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     auto placed = domain.PlaceAsset(payload, {2.0F, 0.0F, 3.0F});
     ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
     ASSERT_TRUE(domain.EditContext().selection.primary);
@@ -845,7 +845,7 @@ TEST_F(EditorProjectAssetsTest, PlacedMeshUndoRedoSaveAndStartupReopenKeepPersis
     auto reopenedLoaded =
         scene_renderer::FindLoadedResourceRef(reopenedMesh, resources.assets, resources.resources);
     ASSERT_TRUE(reopenedLoaded.IsOk()) << reopenedLoaded.GetError().Message();
-    ASSERT_TRUE(domain.BeginFrame(reopenedScene).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     EXPECT_TRUE(domain.PlaceAsset(payload, {}).IsErr());
     EXPECT_FALSE(domain.Documents().GetActiveDocument()->IsDirty());
     ASSERT_TRUE(domain.EndFrame().IsOk());
@@ -879,7 +879,7 @@ TEST_F(EditorProjectAssetsTest,
     auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     const auto sessionBaseline = resources.resources.GetLoadedCount();
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
     ASSERT_TRUE(domain.PlaceAsset(payload, {1.0F, 0.0F, 0.0F}).IsOk());
     const auto placedCount = resources.resources.GetLoadedCount();
@@ -917,7 +917,7 @@ TEST_F(EditorProjectAssetsTest, RepeatedPlacementHoldsASingleReferencePerPlacedR
     DomainSession domain;
     auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
     ASSERT_TRUE(domain.PlaceAsset(payload, {1.0F, 0.0F, 0.0F}).IsOk());
     ASSERT_TRUE(domain.PlaceAsset(payload, {2.0F, 0.0F, 0.0F}).IsOk());
@@ -958,7 +958,7 @@ TEST_F(EditorProjectAssetsTest, PlaceMeshFailureReleasesPreparedPlacementReferen
     auto initialized = domain.Initialize(engine);
     ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
     const auto sessionBaseline = resources.resources.GetLoadedCount();
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const AssetDragPayload payload{project.id, domain.ProjectAssets().Snapshot()->sessionEpoch, id};
 
     domain.EditContext().sceneWorld = nullptr;
@@ -1608,7 +1608,7 @@ TEST_F(EditorProjectAssetsTest, BeginFrameSyncsSceneBindingAfterFolderRename) {
                                                     : domain.ProjectAssets().Diagnostic());
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
     EXPECT_EQ(domain.SceneBinding().scenePath.lexically_normal(), scenePath.lexically_normal());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk()) << domain.ProjectAssets().Diagnostic();
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk()) << domain.ProjectAssets().Diagnostic();
     const auto relocated = project.contentRoot / "Levels/Main.ductscene";
     EXPECT_EQ(domain.SceneBinding().scenePath.lexically_normal(), relocated.lexically_normal());
     ASSERT_TRUE(domain.EndFrame().IsOk());
@@ -2062,7 +2062,7 @@ TEST_F(EditorProjectAssetsTest, PlacesMultiMaterialMeshWithOneMaterialPerSlot) {
     box.Bind(engine);
     DomainSession domain;
     ASSERT_TRUE(domain.Initialize(engine).IsOk());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const AssetDragPayload placedPayload{project.id,
                                          domain.ProjectAssets().Snapshot()->sessionEpoch, id};
     ASSERT_TRUE(domain.PlaceAsset(placedPayload, {}).IsOk());

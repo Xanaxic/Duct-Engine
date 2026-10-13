@@ -223,6 +223,9 @@ class ImGuiBackend {
         -> Result<void>;
     [[nodiscard]] auto Minimize(ImGuiPlatformViewportId viewport) -> Result<void>;
     [[nodiscard]] auto ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<void>;
+    [[nodiscard]] auto SetRelativePointerMode(platform::WindowId window,
+                                              platform::WindowRelativePointerMode mode)
+        -> Result<void>;
     [[nodiscard]] bool OwnsSupplementalWindow(platform::WindowId window) const noexcept;
     [[nodiscard]] auto CollectSupplementalTargets() const
         -> Result<std::vector<rhi::PresentationTargetHandle>>;

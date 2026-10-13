@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <utility>
 
 namespace {
 
@@ -582,6 +583,44 @@ TEST(CameraSystem, CameraWithoutLocalToWorldNotIterated) {
     auto viewResult = world.GetSingleton<duct::scene::CameraView>();
     ASSERT_TRUE(viewResult.IsOk());
     EXPECT_TRUE(viewResult.Unwrap().get().hasActiveCamera == false);
+}
+
+TEST(ActiveCameraSelection, MissingOrInactiveCameraHasNoCandidate) {
+    duct::ecs::World world;
+    const auto& readOnly = world;
+    EXPECT_FALSE(duct::camera::FindActiveCamera(readOnly));
+    const auto camera = AddActiveCamera(world, {0, 0, 5}, 1, 0.1F);
+    world.GetComponent<duct::camera::CameraComponent>(camera).Unwrap().get().active = false;
+    EXPECT_FALSE(duct::camera::FindActiveCamera(readOnly));
+}
+
+TEST(ActiveCameraSelection, PriorityAndEntityIndexAgreeWithCameraSystem) {
+    duct::ecs::World world;
+    const auto lowerPriority = AddActiveCamera(world, {1, 0, 5}, 1, 0.1F);
+    const auto winner = AddActiveCamera(world, {2, 0, 5}, 10, 0.1F);
+    const auto samePriority = AddActiveCamera(world, {3, 0, 5}, 10, 0.1F);
+    ASSERT_LT(lowerPriority.index, winner.index);
+    ASSERT_GT(samePriority.index, winner.index);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    transforms.OnUpdate();
+    const auto selected = duct::camera::FindActiveCamera(std::as_const(world));
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(*selected, winner);
+    duct::camera::CameraSystem system(world);
+    system.OnUpdate();
+    const auto& view = world.GetSingleton<duct::scene::CameraView>().Unwrap().get();
+    ASSERT_TRUE(view.hasActiveCamera);
+    EXPECT_FLOAT_EQ(view.cameraPosition.x, 2.0F);
+}
+
+TEST(ActiveCameraSelection, InvalidHighestPriorityCameraDoesNotHideValidCamera) {
+    duct::ecs::World world;
+    const auto invalid = AddActiveCamera(world, {0, 0, 5}, 10, 0.1F);
+    const auto valid = AddActiveCamera(world, {1, 0, 5}, 1, 0.1F);
+    world.GetComponent<duct::camera::CameraComponent>(invalid).Unwrap().get().fovY = 0.0F;
+    const auto selected = duct::camera::FindActiveCamera(std::as_const(world));
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(*selected, valid);
 }
 
 } // namespace

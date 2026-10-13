@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -16,7 +17,13 @@ class AssetRegistry;
 class Registry;
 } // namespace duct::resource
 
+namespace duct::scene {
+class World;
+}
+
 namespace duct::editor {
+
+enum class PlayMode : std::uint8_t;
 
 class DocumentController;
 class SceneEditCoordinator;
@@ -34,6 +41,10 @@ struct CommandRouterDesc {
     resource::AssetRegistry* assets = nullptr;
     resource::Registry* resources = nullptr;
     const bool* navigationCaptured = nullptr;
+    // Mode belongs to DomainSession. Other hosts without Play leave this borrow empty.
+    const PlayMode* playMode = nullptr;
+    const std::optional<PlayMode>* pendingPlayMode = nullptr;
+    const scene::World* const* frameWorld = nullptr;
 };
 
 class CommandRouter {
@@ -41,6 +52,8 @@ class CommandRouter {
     [[nodiscard]] auto Initialize(CommandRouterDesc desc) -> Result<void>;
 
     [[nodiscard]] auto RegisterBuiltinCommands() -> Result<void>;
+
+    [[nodiscard]] auto CanExecute() const -> editor_framework::CommandAvailability;
 
     [[nodiscard]] auto ResolveDefaultCommand(std::string_view actionName) const
         -> Result<std::optional<editor_framework::CommandId>>;

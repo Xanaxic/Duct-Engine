@@ -37,6 +37,14 @@ TEST(EditorInputOwnership, CaptureExcludesToolShortcutContext) {
     EXPECT_FALSE(Contains(contexts, InputContext::Panel));
 }
 
+TEST(EditorInputOwnership, PlayPointerCaptureOverridesTextButNeverModal) {
+    EXPECT_EQ(ActiveInputContexts({.textInputActive = true, .playPointerCaptured = true}),
+              (std::vector{InputContext::Viewport}));
+    EXPECT_EQ(ActiveInputContexts(
+                  {.textInputActive = true, .modalOpen = true, .playPointerCaptured = true}),
+              (std::vector{InputContext::Modal}));
+}
+
 TEST(EditorInputOwnership, ImportTargetsAssetBrowserWhileFolderActionsRetainPanelRouting) {
     EXPECT_EQ(ResolveActionHandler("duct.action.file.import_asset"), ActionHandler::AssetBrowser);
     for (const auto action : {"duct.action.folder.create", "duct.action.edit.rename",

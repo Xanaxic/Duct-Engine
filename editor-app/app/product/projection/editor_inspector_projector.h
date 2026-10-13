@@ -49,6 +49,7 @@ struct InspectorProjectorInput {
     ProductFrameView frame{};
     const InspectorUiState* uiState = nullptr;
     std::optional<UiKey> editingProperty{};
+    bool readOnly = false;
 };
 
 class InspectorProjection final {

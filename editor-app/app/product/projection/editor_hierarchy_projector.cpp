@@ -145,7 +145,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
         if (label.empty()) {
             label = FallbackEntityLabel(record.id);
         }
-        const auto* edit = input.uiState->nameEdit && input.uiState->nameEdit->entity == record.id
+        const auto* edit = !input.readOnly && input.uiState->nameEdit &&
+                                   input.uiState->nameEdit->entity == record.id
                                ? &*input.uiState->nameEdit
                                : nullptr;
         projection.rowStorage_.push_back({
@@ -161,9 +162,9 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
                           record.id) != input.frame.selectedEntities.end(),
             .visible = input.hidden == nullptr || !input.hidden->contains(record.id),
             .locked = input.locked != nullptr && input.locked->contains(record.id),
-            .selectable = true,
-            .visibilityActionEnabled = input.capabilities.visibility,
-            .lockActionEnabled = input.capabilities.locking,
+            .selectable = !input.readOnly,
+            .visibilityActionEnabled = input.capabilities.visibility && !input.readOnly,
+            .lockActionEnabled = input.capabilities.locking && !input.readOnly,
             .editing = edit != nullptr,
             .editingName = edit ? edit->draft : std::string{},
             .editingFocus = edit && edit->focusRequested,

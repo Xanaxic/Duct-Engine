@@ -56,9 +56,15 @@ struct RenderPathFrameContext {
 /// Input::ApplyEvent or gameplay systems.
 /// PassThrough means the event was not consumed and should continue through
 /// the normal application event processing chain.
+/// InputOnly updates gameplay Input but suppresses default application actions such as Escape
+/// shutdown. Close/Quit and other unconsumable system events retain their lifecycle behavior.
+/// For an owned supplemental window, only key and mouse events may enter Input this way. Its
+/// mouse local coordinates belong to that window; gameplay in relative mode must use deltas,
+/// never treat those absolute positions as primary-window coordinates.
 enum class EventDisposition : std::uint8_t {
     PassThrough = 0,
     Consumed = 1,
+    InputOnly = 2,
 };
 
 enum class CloseDecision : std::uint8_t {

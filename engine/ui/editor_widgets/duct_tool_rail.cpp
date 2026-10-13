@@ -158,12 +158,10 @@ auto BuildToolRailLayout(const ToolRailDesc& desc) -> Result<ToolRailLayout> {
                                            "ToolRail requires items and a valid selected index",
                                            ErrorSubsystem::Editor);
     }
-    if ((!desc.itemEnabled.empty() && desc.itemEnabled.size() != desc.items.size()) ||
-        (!desc.itemEnabled.empty() && !desc.itemEnabled[desc.selectedIndex])) {
-        return Result<ToolRailLayout>::Err(
-            ErrorCode::InvalidData,
-            "ToolRail item capability mask must match items and enable the selection",
-            ErrorSubsystem::Editor);
+    if (!desc.itemEnabled.empty() && desc.itemEnabled.size() != desc.items.size()) {
+        return Result<ToolRailLayout>::Err(ErrorCode::InvalidData,
+                                           "ToolRail item capability mask must match items",
+                                           ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateMetrics(desc.metrics));
 

@@ -561,6 +561,14 @@ auto ProductUiHost::ToggleMaximize(dgui::PlatformViewportId viewport) -> Result<
     });
 }
 
+auto ProductUiHost::SetRelativePointerMode(platform::WindowId window,
+                                           platform::WindowRelativePointerMode mode)
+    -> Result<void> {
+    return RequireBackend("SetRelativePointerMode").AndThen([&](auto backend) {
+        return backend->SetRelativePointerMode(window, mode);
+    });
+}
+
 auto ProductUiHost::HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
     -> Result<void> {
     if (state_ == UiHostState::Cold || state_ == UiHostState::RebuildPending ||

@@ -739,6 +739,7 @@ struct QuitControl final : duct::app::IApplicationControl {
                                        duct::ErrorSubsystem::Application);
     }
     auto TakePlaySessionError() -> std::optional<duct::Error> override { return std::nullopt; }
+    void ReleaseGameInput() noexcept override {}
     bool quit = false;
 };
 

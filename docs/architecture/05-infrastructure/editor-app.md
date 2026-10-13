@@ -239,7 +239,31 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `EditorRenderPath` 在 UI 绘制后捕获该帧 N 个 ViewRequest；布局/投影 intent 对下一帧生效。
   一个 Instance/FrameGraph 提交各槽位输出，OutputId 只由槽位派生；消失输出经 Forward/GPU
   retirement 释放，UI texture 在下一 UI frame 开始前注销。引擎已支持按 view 指定挂接世界，
-  EditorRenderPath 转发 Application 的 AttachWorld/DetachWorld；Play 的 UI 路由仍待 P1b。
+  EditorRenderPath 转发 Application 的 AttachWorld/DetachWorld；Workbench 为当前布局各 view
+  填入本帧 Play WorldId。Play 的 active view 使用 ViewEcsCamera，其余及 Simulate 使用各自编辑
+  相机；无有效游戏相机时 active 使用 DomainSession 的会话观察相机，FindActiveCamera 共享
+  引擎选择规则。观察相机复制进入时的编辑机位并用专用 spectatorNav 驱动，Stop 清空，不写
+  ECS 或 workspace，不改编辑相机。投影复用 BuildSceneCameraView，速度共用 cameraTuning。
+  DomainSession 拥有模式、待处理请求和取走的错误；CommandRouter 统一编辑 admission，
+  Hierarchy / Inspector 按冻结选择只读投影 Play 世界，不建立第二份选择或撤销状态。
+  创建上下文没有 Application 控制接口；DomainSession 在运行帧同步时从当前 EngineContext
+  取得 IApplicationControl，再投影 Toolbar 可用性。开始还需满足 StartupTransaction Ready。
+  Global Toolbar 正中为两个 28px Play／Simulate 切换按钮，复用正式 SVG，Play 为 Success 绿色、
+  Simulate 为 Info 蓝色；短 tooltip 按文字和标准内缩求宽，无最小宽度。
+  当前运行项换成 Danger tone 的 Stop 并选中，另一项禁用。无下拉、独立 Stop 或构建配置。
+  Surface runningMode 是实际模式的只读投影，产品值仍归 DomainSession，不持久化。
+  开始/停止意图回到 Workbench；Stop、失焦和 Shift+F1 共用捕获收尾函数，
+  顺序为恢复鼠标模式、IApplicationControl::ReleaseGameInput、再提交 Stop。ViewportInputRouter
+  独占 captureWindow 与按键配对；游戏事件在 HandleEvent 返回 InputOnly，直接进入当轮模拟前
+  的 Application Input。managed-window adapter 借用随 Workbench 生命周期，主辅窗口的相对
+  模式由原生窗口 owner 执行；不保存 native Window 指针或 Play 世界借用到下一帧。
+  Play 生效即捕获；Shift+F1 释放后当前画面点击重新捕获，Esc 停止，Alt+G／Alt+S 同按钮
+  切换。观察相机的捕获事件直接累计到既有 navigationInputs，返回 Consumed；通过现有
+  ResolveInput 传 pointerCaptured，替代 Viewport 导航的 RMB／hover 门槛，Modal 仍优先。
+  游戏相机事件仍走 InputOnly，不解析编辑导航。错误 Modal 展示前统一结束捕获。
+  ViewportController 冻结会话 activeSlot，router 保留导航捕获槽位。
+  Play 画面不显示常驻操作提示，捕获操作说明保留在本节。PlayActiveOutputId 排除当前输出的 grid
+  和 outline（visible=false / 空 objectMask），Simulate 保留二者；两种会话均不画 gizmo。
   GPU submission confirmation 只确认 lifecycle；SubmitPhysicalizedFrame 将真实提交 token 写入
   活视图后，RetireFrame 才调用 scene EndFrame，退休替换/消失的输出并清除该帧数据。
   主窗口 Present 尺寸使用 outputSet 最后一项，不随视图数改变。

@@ -13,6 +13,7 @@ namespace duct::app {
 auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, EngineContext& ctx)
     -> EventRouteDecision {
     EventRouteDecision d;
+    bool inputOnly = false;
 
     // Determine whether this is an unconsumable system event.
     const bool isCloseEvent =
@@ -34,8 +35,9 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
             // Error → treat as PassThrough; do not silently drop the event.
             d.handleEventErrored = true;
             d.handleEventError = FormatError(routeResult.GetError());
-        } else if (!isSystemEvent && routeResult.Unwrap() == EventDisposition::Consumed) {
-            d.consumed = true;
+        } else if (!isSystemEvent) {
+            inputOnly = routeResult.Unwrap() == EventDisposition::InputOnly;
+            d.consumed = routeResult.Unwrap() == EventDisposition::Consumed;
         }
     }
 
@@ -69,7 +71,7 @@ auto RouteEventDecision(const platform::Event& event, IRenderPath* renderPath, E
 
     // Escape key requests shutdown (default runtime behaviour).
     // A render path may have already consumed this event above.
-    if (!d.consumed && event.type == platform::EventType::KeyDown) {
+    if (!d.consumed && !inputOnly && event.type == platform::EventType::KeyDown) {
         auto keyCode = static_cast<platform::KeyCode>(event.data.key.key);
         if (keyCode == platform::KeyCode::Escape) {
             d.requestQuit = true;
@@ -125,9 +127,22 @@ auto RouteApplicationEventDecision(const platform::Event& event, IRenderPath* re
     EventRouteDecision decision;
     decision.consumed = handled.Unwrap() == EventDisposition::Consumed;
     decision.routedToSupplementalOwner = true;
-    // Supplemental events never enter primary/global Input and never request process quit. The
-    // owner converts close/resize/focus facts into its own viewport/target state machine.
-    decision.applyToInput = false;
+    // Lifecycle events stay with the supplemental owner, even if it returns InputOnly. Gameplay
+    // may admit only key/mouse input; local pointer coordinates still belong to this window.
+    if (handled.Unwrap() == EventDisposition::InputOnly) {
+        switch (event.type) {
+        case platform::EventType::KeyDown:
+        case platform::EventType::KeyUp:
+        case platform::EventType::MouseButtonDown:
+        case platform::EventType::MouseButtonUp:
+        case platform::EventType::MouseMove:
+        case platform::EventType::MouseWheel:
+            decision.applyToInput = true;
+            break;
+        default:
+            break;
+        }
+    }
     return Result<EventRouteDecision>::Ok(std::move(decision));
 }
 

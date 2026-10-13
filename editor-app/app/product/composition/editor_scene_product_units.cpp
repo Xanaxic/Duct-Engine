@@ -1,4 +1,5 @@
 #include "editor_scene_product_units.h"
+#include "editor-app/app/workbench/command/editor_command_router.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -179,7 +180,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         -> Result<scene_viewport::OverlayResult> override {
         auto& viewport = domain_->Viewport();
         DUCT_TRY_ASSIGN(const bool pointerOwned, dgui::QueryPointerHover(context, frame.imageRect));
-        const bool activationAllowed = frame.activationAllowed && pointerOwned;
+        const bool sceneEditing = domain_->CommandRouter().CanExecute().executable;
+        const bool activationAllowed = frame.activationAllowed && pointerOwned && sceneEditing;
         if (frame.slot != viewport.State().activeSlot) {
             if (activationAllowed && frame.input.primaryPointerPressed &&
                 !domain_->SceneEdit().HasActiveInteraction()) {
@@ -187,6 +189,9 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             } else {
                 return Result<scene_viewport::OverlayResult>::Ok({});
             }
+        }
+        if (!sceneEditing) {
+            return Result<scene_viewport::OverlayResult>::Ok({});
         }
         const editor_widgets::ViewportRect viewportRect{
             .x = frame.imageRect.min.x,

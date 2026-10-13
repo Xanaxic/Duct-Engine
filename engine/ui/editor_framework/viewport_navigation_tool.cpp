@@ -70,7 +70,7 @@ void ViewportNavigationTool::Tick(const ViewportNavFrameDesc& desc,
     const auto& states = desc.actionStates;
 
     // ---- Navigation mode entry/exit ----------------------------------------
-    const bool navHeld = IsHeld(states, ids.navigate);
+    const bool navHeld = desc.pointerCaptured || IsHeld(states, ids.navigate);
     const bool navReleased = IsReleased(states, ids.navigate);
 
     if (!navigating_ && navHeld) {

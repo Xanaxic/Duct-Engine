@@ -27,6 +27,7 @@
 namespace duct::app {
 struct EngineContext;
 class StartupGateWriter;
+class StartupTransaction;
 } // namespace duct::app
 
 namespace duct::render_runtime {
@@ -56,6 +57,7 @@ namespace duct::editor {
 
 class SettingsSession;
 class IManagedWindowPlatform;
+enum class PlayMode : std::uint8_t;
 
 enum class WorkbenchShutdownPolicy : std::uint8_t {
     PersistUserState,
@@ -67,6 +69,7 @@ struct WorkbenchDesc {
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;
+    std::shared_ptr<const app::StartupTransaction> startupTransaction;
 };
 
 struct WorkbenchFrameDesc {
@@ -80,6 +83,7 @@ struct WorkbenchFrameDesc {
 
 struct WorkbenchDrawContext {
     render_runtime::Instance* scenePreview = nullptr;
+    // The host outlives Workbench; its borrow also serves the early HandleEvent capture path.
     IManagedWindowPlatform* managedWindows = nullptr;
     std::array<ui_runtime::UiTextureHandle, kViewportSlotCount> viewportTextures{};
 };
@@ -114,11 +118,14 @@ class Workbench {
         -> Result<void>;
 
     /// Prepare requests during the active workbench frame, while its UI theme is borrowed.
-    [[nodiscard]] auto PrepareScenePreviewViews(std::uint32_t fallbackViewportWidth,
-                                                std::uint32_t fallbackViewportHeight,
-                                                bool wireframeSupported)
+    [[nodiscard]] auto
+    PrepareScenePreviewViews(const app::EngineContext& engine, std::uint32_t fallbackViewportWidth,
+                             std::uint32_t fallbackViewportHeight, bool wireframeSupported)
         -> Result<std::vector<render_runtime::ViewRequest>>;
     [[nodiscard]] auto ViewportViewCount() const noexcept -> std::size_t;
+    [[nodiscard]] auto PlayActiveOutputId() const -> std::optional<render::OutputId>;
+    [[nodiscard]] auto SynchronizePlaySession(app::EngineContext& engine) -> Result<void>;
+    [[nodiscard]] auto RequestPlayMode(app::EngineContext& engine, PlayMode mode) -> Result<void>;
 
     [[nodiscard]] auto BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
         -> Result<void>;

@@ -8,6 +8,7 @@
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <cstdint>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -17,25 +18,27 @@ class Frame;
 
 namespace duct::editor {
 
-enum class BuildConfiguration : std::uint8_t {
-    Debug,
-    Development,
-    Release,
-};
-
 enum class GlobalCommand : std::uint8_t {
     NewDocument,
     OpenDocument,
     SaveDocument,
     Undo,
     Redo,
+    Play,
+    Simulate,
+    Stop,
 };
+namespace global_toolbar {
+enum class PlayMode : std::uint8_t { Play, Simulate };
+}
 
 struct GlobalToolbarModel {
     WorkspacePage activePage = WorkspacePage::Scene;
-    BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
-    bool debugSessionActive = false;
+    std::optional<global_toolbar::PlayMode> runningMode;
+    bool startSessionAvailable = false;
+    bool stopSessionAvailable = false;
+    bool sceneEditAvailable = true;
     // Defaults preserve existing consumers. Product hosts must project live command availability.
     bool saveDocumentAvailable = true;
     bool undoAvailable = true;
@@ -57,8 +60,6 @@ struct GlobalToolbarStyle {
     dgui::Color secondary = 0;
     dgui::Color accent = 0;
     dgui::Color surfaceSelected = 0;
-    dgui::Color success = 0;
-    dgui::Color error = 0;
 };
 
 struct GlobalToolbarShellAnchors {
@@ -84,19 +85,11 @@ struct SelectWorkspacePageIntent {
     WorkspacePage page = WorkspacePage::Scene;
 };
 
-struct ToggleDebugSessionIntent {};
-
-struct SelectBuildConfigurationIntent {
-    BuildConfiguration configuration = BuildConfiguration::Debug;
-};
-
 struct SelectUiScaleIntent {
     ui_runtime::UserScale scale = ui_runtime::UserScale::Percent100;
 };
-
 using GlobalToolbarIntent =
-    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent, ToggleDebugSessionIntent,
-                 SelectBuildConfigurationIntent, SelectUiScaleIntent>;
+    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent, SelectUiScaleIntent>;
 
 struct GlobalToolbarResult {
     std::vector<GlobalToolbarIntent> intents;

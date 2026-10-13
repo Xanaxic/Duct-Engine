@@ -110,7 +110,7 @@ enum class ViewportFrameScope : std::uint8_t {
 };
 
 /// Selected includes root subtrees; an empty selection leaves the camera unchanged.
-[[nodiscard]] auto FrameViewportScene(ViewportController& viewport, scene::World& world,
+[[nodiscard]] auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
                                       resource::AssetRegistry& assets,
                                       resource::Registry& resources, ViewportFrameScope scope,
                                       std::span<const core::SceneEntityId> selected)

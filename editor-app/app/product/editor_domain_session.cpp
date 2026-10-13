@@ -19,6 +19,7 @@
 #include "engine/application/engine_context.h"
 #include "engine/application/startup_transaction.h"
 #include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
@@ -62,6 +63,7 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -138,6 +140,7 @@ void LogSceneLoadReport(const scene::LoadReport& report) {
 } // namespace
 
 struct DomainSession::Impl {
+
     ~Impl() {
         if (resources != nullptr) {
             if (resources->IsValid(editorBoxMaterial)) {
@@ -154,6 +157,13 @@ struct DomainSession::Impl {
     bool frameActive = false;
     std::uint64_t frameSerial = 0;
     scene::World* sceneWorld = nullptr;
+    const scene::World* frameWorld = nullptr;
+    app::IApplicationControl* applicationControl = nullptr;
+    std::shared_ptr<const app::StartupTransaction> startupTransaction;
+    PlayMode playMode = PlayMode::Edit;
+    std::optional<PlayMode> pendingPlayMode;
+    std::optional<Error> playSessionError;
+    std::string_view playSessionErrorTitle;
 
     std::optional<editor_framework::ReflectionContext> reflection;
     std::optional<scene::Serializer> sceneSerializer;
@@ -174,6 +184,8 @@ struct DomainSession::Impl {
     ::duct::editor::CommandRouter commandRouter{};
     editor_framework::ViewportNavIds navIds{};
     std::array<editor_framework::ViewportNavigationTool, kViewportSlotCount> navTools{};
+    std::optional<ViewportCameraState> playSpectatorCamera;
+    editor_framework::ViewportNavigationTool spectatorNav;
     ToolManager toolManager{};
     SceneInteractionSession sceneInteraction{};
     SelectionController sceneSelection{};
@@ -329,6 +341,36 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
     next->bindingRegistry.emplace(next->actionRegistry);
     DUCT_TRY(editor_framework::RegisterBuiltinActionsAndBindings(next->actionRegistry,
                                                                  *next->bindingRegistry));
+    DUCT_TRY_ASSIGN([[maybe_unused]] auto releaseInputAction,
+                    next->actionRegistry.Register({.stableName = kReleaseGameInputAction,
+                                                   .displayName = "Release game input"}));
+    DUCT_TRY(next->bindingRegistry->Bind(
+        {.actionName = kReleaseGameInputAction,
+         .context = editor_framework::InputContext::Viewport,
+         .chord = {.key = platform::KeyCode::F1,
+                   .modifiers = editor_framework::ModifierFlag::Shift}}));
+    for (const auto& binding :
+         std::array{editor_framework::ActionDesc{.stableName = kStopPlaySessionAction,
+                                                 .displayName = "Stop Play session"},
+                    editor_framework::ActionDesc{.stableName = kStartPlaySessionAction,
+                                                 .displayName = "Play in Active Viewport"},
+                    editor_framework::ActionDesc{.stableName = kStartSimulateSessionAction,
+                                                 .displayName = "Simulate"}}) {
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto action, next->actionRegistry.Register(binding));
+    }
+    DUCT_TRY(next->bindingRegistry->Bind({.actionName = kStopPlaySessionAction,
+                                          .context = editor_framework::InputContext::Workspace,
+                                          .chord = {.key = platform::KeyCode::Escape}}));
+    DUCT_TRY(
+        next->bindingRegistry->Bind({.actionName = kStartSimulateSessionAction,
+                                     .context = editor_framework::InputContext::Global,
+                                     .chord = {.key = platform::KeyCode::S,
+                                               .modifiers = editor_framework::ModifierFlag::Alt}}));
+    DUCT_TRY(
+        next->bindingRegistry->Bind({.actionName = kStartPlaySessionAction,
+                                     .context = editor_framework::InputContext::Global,
+                                     .chord = {.key = platform::KeyCode::G,
+                                               .modifiers = editor_framework::ModifierFlag::Alt}}));
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
     DUCT_TRY_ASSIGN(next->navIds, editor_framework::ResolveViewportNavIds(next->actionRegistry));
     DUCT_TRY(RegisterDefaultTools(next->toolManager));
@@ -345,6 +387,9 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
         .assets = next->assets,
         .resources = next->resources,
         .navigationCaptured = &next->navigationCaptured,
+        .playMode = &next->playMode,
+        .pendingPlayMode = &next->pendingPlayMode,
+        .frameWorld = &next->frameWorld,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
     DUCT_TRY(ValidateTriggerCommandRoutes(next->actionRegistry, *next->bindingRegistry,
@@ -427,15 +472,16 @@ void DomainSession::Shutdown() noexcept {
     impl_.reset();
 }
 
-auto DomainSession::BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t> {
+auto DomainSession::BeginFrame(const app::EngineContext& engine) -> Result<std::uint64_t> {
     DUCT_TRY(Validate());
-    if (impl_->frameActive || &sceneWorld != impl_->sceneWorld ||
+    if (impl_->frameActive || engine.sceneWorld != impl_->sceneWorld ||
         impl_->frameSerial == std::numeric_limits<std::uint64_t>::max()) {
         return Result<std::uint64_t>::Err(
             ErrorCode::InvalidState,
             "EditorDomainSession cannot begin this frame or exhausted frame serials",
             ErrorSubsystem::Editor);
     }
+    auto& sceneWorld = *engine.sceneWorld;
     auto assets = impl_->projectAssets.Poll();
     if (assets.IsErr()) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, assets.GetError());
@@ -452,6 +498,7 @@ auto DomainSession::BeginFrame(scene::World& sceneWorld) -> Result<std::uint64_t
         }
     }
     DUCT_TRY(impl_->documentController.SyncBindingFromActiveDocument(&sceneWorld));
+    impl_->frameWorld = engine.playWorld ? &engine.playWorld->sceneWorld.get() : &sceneWorld;
     ++impl_->frameSerial;
     impl_->frameActive = true;
     impl_->editContext.sceneWorld = &sceneWorld;
@@ -468,6 +515,7 @@ auto DomainSession::EndFrame() -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     auto ended = impl_->sceneEdit->EndFrame();
+    impl_->frameWorld = nullptr;
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
     return ended;
@@ -483,6 +531,7 @@ auto DomainSession::AbortFrame() -> Result<void> {
         aborted = impl_->sceneEdit->AbortFrame(InteractionCancelReason::FrameAborted);
     }
     impl_->frameActionStates.clear();
+    impl_->frameWorld = nullptr;
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
     return aborted;
@@ -494,6 +543,110 @@ auto DomainSession::FrameSerial() const noexcept -> std::uint64_t {
 
 auto DomainSession::IsFrameActive() const noexcept -> bool {
     return impl_ && impl_->frameActive;
+}
+
+void DomainSession::SetStartupTransaction(
+    std::shared_ptr<const app::StartupTransaction> transaction) {
+    impl_->startupTransaction = std::move(transaction);
+}
+
+auto DomainSession::SynchronizePlaySession(const app::EngineContext& engine) -> Result<void> {
+    DUCT_TRY(Validate());
+    const auto previousMode = impl_->playMode;
+    // Application only supplies its control interface in the running frame context.
+    impl_->applicationControl = engine.applicationControl;
+    if (impl_->applicationControl) {
+        if (auto error = impl_->applicationControl->TakePlaySessionError()) {
+            ReportPlaySessionError(std::move(*error),
+                                   impl_->pendingPlayMode.value_or(impl_->playMode));
+            impl_->pendingPlayMode.reset();
+        }
+    }
+    if (engine.playWorld) {
+        if (impl_->pendingPlayMode && *impl_->pendingPlayMode != PlayMode::Edit) {
+            impl_->playMode = *impl_->pendingPlayMode;
+            impl_->pendingPlayMode.reset();
+        }
+        if (impl_->playMode == PlayMode::Edit) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Play world has no editor session mode",
+                                     ErrorSubsystem::Editor);
+        }
+    } else if (!impl_->pendingPlayMode || *impl_->pendingPlayMode == PlayMode::Edit) {
+        impl_->playMode = PlayMode::Edit;
+        impl_->pendingPlayMode.reset();
+    }
+    impl_->viewportController.FreezeActiveSlot(impl_->playMode != PlayMode::Edit ||
+                                               impl_->pendingPlayMode.has_value());
+    if (previousMode != PlayMode::Play && impl_->playMode == PlayMode::Play &&
+        !camera::FindActiveCamera(engine.playWorld->sceneWorld.get().GetWorld())) {
+        BeginPlaySpectator(impl_->viewportController.State().activeSlot);
+    }
+    if (impl_->playMode == PlayMode::Edit)
+        EndPlaySpectator();
+    return Result<void>::Ok();
+}
+
+auto DomainSession::CanRequestPlayMode(PlayMode mode) const noexcept -> bool {
+    if (!impl_ || !impl_->initialized || !impl_->applicationControl || impl_->pendingPlayMode ||
+        impl_->playSessionError)
+        return false;
+    if (mode == PlayMode::Edit)
+        return impl_->playMode != PlayMode::Edit;
+    return (mode == PlayMode::Play || mode == PlayMode::Simulate) &&
+           impl_->playMode == PlayMode::Edit &&
+           (!impl_->startupTransaction ||
+            impl_->startupTransaction->State() == app::StartupTransactionState::Ready);
+}
+
+auto DomainSession::RequestPlayMode(PlayMode mode) -> Result<void> {
+    DUCT_TRY(Validate());
+    if (!CanRequestPlayMode(mode))
+        return Result<void>::Err(ErrorCode::InvalidState, "Editor session request is unavailable",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(impl_->sceneEdit->CancelActive(InteractionCancelReason::DocumentChanging));
+    DUCT_TRY(impl_->applicationControl->RequestPlaySession(
+        mode == PlayMode::Edit ? app::PlaySessionAction::Stop : app::PlaySessionAction::Start));
+    impl_->pendingPlayMode = mode;
+    impl_->viewportController.FreezeActiveSlot(true);
+    return Result<void>::Ok();
+}
+
+auto DomainSession::CurrentPlayMode() const noexcept -> PlayMode {
+    return impl_->playMode;
+}
+auto DomainSession::HasPendingPlayRequest() const noexcept -> bool {
+    return impl_->pendingPlayMode.has_value();
+}
+auto DomainSession::PlaySessionError() const noexcept -> const std::optional<Error>& {
+    return impl_->playSessionError;
+}
+auto DomainSession::PlaySessionErrorTitle() const noexcept -> std::string_view {
+    return impl_->playSessionErrorTitle;
+}
+void DomainSession::ReportPlaySessionError(Error error, PlayMode requestedMode) {
+    impl_->playSessionErrorTitle = requestedMode == PlayMode::Edit       ? "Stop failed"
+                                   : requestedMode == PlayMode::Simulate ? "Simulate session failed"
+                                                                         : "Play session failed";
+    impl_->playSessionError = std::move(error);
+}
+void DomainSession::DismissPlaySessionError() noexcept {
+    impl_->playSessionError.reset();
+}
+
+void DomainSession::BeginPlaySpectator(std::size_t slot) {
+    impl_->playSpectatorCamera = impl_->viewportController.Camera(slot);
+    impl_->spectatorNav.Reset();
+}
+
+void DomainSession::EndPlaySpectator() noexcept {
+    impl_->playSpectatorCamera.reset();
+    impl_->spectatorNav.Reset();
+}
+
+auto DomainSession::PlaySpectatorCamera() const noexcept
+    -> const std::optional<ViewportCameraState>& {
+    return impl_->playSpectatorCamera;
 }
 
 auto DomainSession::ResolveInput(const platform::Input& input, const InputOwnershipFacts& ownership,
@@ -511,13 +664,15 @@ auto DomainSession::ResolveInput(const platform::Input& input, const InputOwners
                         .activeContexts = contexts,
                         .viewportHovered = viewportHovered,
                         .imguiWantsTextInput = imguiWantsTextInput,
+                        .pointerCaptured = ownership.playPointerCaptured,
                     }));
 
     return Result<void>::Ok();
 }
 
 auto DomainSession::TickViewportNavigation(std::size_t slot, const platform::Input& input,
-                                           float deltaSeconds) -> Result<void> {
+                                           float deltaSeconds, bool pointerCaptured)
+    -> Result<void> {
     if (!impl_ || !impl_->frameActive || !impl_->inputSystem.has_value() ||
         slot >= impl_->viewportController.ViewCount()) {
         return Result<void>::Err(ErrorCode::InvalidState,
@@ -527,22 +682,29 @@ auto DomainSession::TickViewportNavigation(std::size_t slot, const platform::Inp
     const auto [mouseDx, mouseDy] = input.GetMouseDelta();
     const auto [wheelDx, wheelDy] = input.GetMouseWheelDelta();
     const auto& pane = impl_->viewportController.Pane(slot);
+    const editor_framework::ViewportNavFrameDesc desc{
+        .ids = &impl_->navIds,
+        .actionStates =
+            slot == impl_->viewportController.State().activeSlot
+                ? std::span<const editor_framework::ActionState>{impl_->frameActionStates}
+                : std::span<const editor_framework::ActionState>{},
+        .mouseDeltaX = mouseDx,
+        .mouseDeltaY = mouseDy,
+        .deltaTimeSeconds = deltaSeconds,
+        // Workbench supplies only events accepted by the viewport input router.
+        .wheelDelta = wheelDy,
+        .viewportHeight = pane ? pane->geometry.imageRect.Height() : 1.0F,
+        .pointerCaptured = pointerCaptured,
+    };
+    if (slot == impl_->viewportController.State().activeSlot && impl_->playSpectatorCamera) {
+        if (pointerCaptured)
+            impl_->spectatorNav.Tick(desc, *impl_->playSpectatorCamera, impl_->cameraTuning);
+        else
+            impl_->spectatorNav.Reset();
+        return Result<void>::Ok();
+    }
     auto camera = impl_->viewportController.Camera(slot);
-    impl_->navTools[slot].Tick(
-        editor_framework::ViewportNavFrameDesc{
-            .ids = &impl_->navIds,
-            .actionStates =
-                slot == impl_->viewportController.State().activeSlot
-                    ? std::span<const editor_framework::ActionState>{impl_->frameActionStates}
-                    : std::span<const editor_framework::ActionState>{},
-            .mouseDeltaX = mouseDx,
-            .mouseDeltaY = mouseDy,
-            .deltaTimeSeconds = deltaSeconds,
-            // Workbench supplies only events accepted by the viewport input router.
-            .wheelDelta = wheelDy,
-            .viewportHeight = pane ? pane->geometry.imageRect.Height() : 1.0F,
-        },
-        camera, impl_->cameraTuning);
+    impl_->navTools[slot].Tick(desc, camera, impl_->cameraTuning);
     return impl_->viewportController.SetCamera(slot, camera);
 }
 
@@ -556,6 +718,9 @@ auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Contex
                                  ErrorSubsystem::Editor);
     }
     if (viewportRect.width <= 0.0F || viewportRect.height <= 0.0F) {
+        return Result<void>::Ok();
+    }
+    if (!impl_->commandRouter.CanExecute().executable) {
         return Result<void>::Ok();
     }
     DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(
@@ -591,6 +756,9 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Viewport picking requires an active domain frame",
                                  ErrorSubsystem::Editor);
+    }
+    if (!impl_->commandRouter.CanExecute().executable) {
+        return Result<void>::Ok();
     }
 
     const std::string_view toolName = impl_->toolManager.ActiveToolName();
@@ -710,6 +878,9 @@ auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelection
             ErrorCode::InvalidState, "Viewport context picking requires an active scene frame",
             ErrorSubsystem::Editor);
     }
+    if (!impl_->commandRouter.CanExecute().executable) {
+        return Result<std::optional<math::float3>>::Ok(std::nullopt);
+    }
     DUCT_TRY_ASSIGN(auto pickRequest, BuildViewportPickRequest(request));
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
                                                             *impl_->assets, *impl_->resources));
@@ -737,6 +908,9 @@ auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 wor
             ErrorCode::InvalidState,
             "Asset placement requires an active, idle Scene frame and finite position",
             ErrorSubsystem::Editor);
+    if (!impl_->commandRouter.CanExecute().executable) {
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto assets,
                     impl_->projectAssets.PrepareMeshPlacement(payload, *impl_->resources));
     auto placed = impl_->sceneEdit->PlaceMesh(
@@ -754,6 +928,9 @@ auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoScen
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Asset drop is outside the active viewport",
                                  ErrorSubsystem::Editor);
+    if (!impl_->commandRouter.CanExecute().executable) {
+        return Result<void>::Ok();
+    }
     DUCT_TRY_ASSIGN(auto request,
                     BuildViewportPickRequest({.imageRect = drop.imageRect,
                                               .dpiScale = drop.dpiScale,
@@ -813,6 +990,9 @@ auto DomainSession::SceneBinding() const noexcept -> const ::duct::editor::Scene
     return impl_->binding;
 }
 auto DomainSession::CommandRouter() noexcept -> ::duct::editor::CommandRouter& {
+    return impl_->commandRouter;
+}
+auto DomainSession::CommandRouter() const noexcept -> const ::duct::editor::CommandRouter& {
     return impl_->commandRouter;
 }
 auto DomainSession::Actions() const noexcept -> const editor_framework::ActionRegistry& {

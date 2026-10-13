@@ -114,7 +114,6 @@ auto ToolboxContextDeckRect(const ToolboxSurfaceDesc& desc) noexcept -> dgui::Re
 auto ValidateToolbox(const ToolboxSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteRect(desc.contentRect) || desc.contentRect.Width() < 0.0F ||
         desc.contentRect.Height() < 0.0F || !IsValidSceneTool(desc.model.selectedTool) ||
-        !desc.model.toolEnabled[SceneToolIndex(desc.model.selectedTool)] ||
         !std::isfinite(desc.uiScale.Value()) || desc.uiScale.Value() <= 0.0F ||
         !std::isfinite(desc.metrics.toolRailWidth) || desc.metrics.toolRailWidth <= 0.0F ||
         !std::isfinite(desc.metrics.paneGap) || desc.metrics.paneGap < 0.0F ||

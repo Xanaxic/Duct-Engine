@@ -13,6 +13,9 @@ auto IsSceneSelectionAction(std::string_view action) noexcept -> bool {
 }
 
 auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
+    if (action == kReleaseGameInputAction || action == kStopPlaySessionAction ||
+        action == kStartPlaySessionAction || action == kStartSimulateSessionAction)
+        return ActionHandler::PlayInput;
     if (action == editor_framework::kImportAssetAction)
         return ActionHandler::AssetBrowser;
     if (action == "duct.action.interaction.cancel")
@@ -158,6 +161,9 @@ auto ActiveInputContexts(const InputOwnershipFacts& facts)
 
     if (facts.modalOpen) {
         return {Ctx::Modal};
+    }
+    if (facts.playPointerCaptured) {
+        return {Ctx::Viewport};
     }
     if (facts.textInputActive) {
         return {Ctx::TextEditing};

@@ -125,7 +125,6 @@ struct ProductChromeInteractions {
 // leaves it unchanged.
 struct ProductUiState {
     WorkspacePage activePage = WorkspacePage::Scene;
-    BuildConfiguration buildConfiguration = BuildConfiguration::Debug;
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     std::optional<math::float3> viewportPastePosition{};
@@ -170,6 +169,7 @@ struct PendingProductFrame {
     bool resetCancelled = false;
     bool assetPathSubmitted = false;
     bool assetPathCancelled = false;
+    bool dismissPlayError = false;
 };
 
 [[nodiscard]] auto SceneViewportDeviceCapabilities(const app::EngineContext& engine)
@@ -887,8 +887,68 @@ struct ResetConfirmationResult {
     return Result<ResetConfirmationResult>::Ok(result);
 }
 
-[[nodiscard]] auto ExecuteGlobalCommand(GlobalCommand command, DomainSession& domain,
-                                        editor_framework::Services& services) -> Result<void> {
+[[nodiscard]] auto DrawPlaySessionFailure(dgui::Frame& frame, const DomainSession& domain,
+                                          ui_runtime::LayoutScale scale) -> Result<bool> {
+    constexpr std::string_view kPopup = "editor.play_session.failure";
+    const float unit = scale.Value();
+    DUCT_TRY(dgui::OpenPopup(frame.Context(), kPopup));
+    DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::BeginModal(
+                                    frame.Context(), {.stableId = kPopup,
+                                                      .title = domain.PlaySessionErrorTitle(),
+                                                      .initialSize = {560.0F * unit, 256.0F * unit},
+                                                      .noResize = true,
+                                                      .noScrollbar = true,
+                                                      .closeOnEscape = true}));
+    if (!popup.IsVisible())
+        return Result<bool>::Ok(false);
+    DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+    const auto origin = canvas.WindowPosition();
+    const dgui::Rect rect{origin, {origin.x + 560.0F * unit, origin.y + 256.0F * unit}};
+    DUCT_TRY_ASSIGN(const auto regions, editor_widgets::ResolveStructuredModalRegions(
+                                            rect, 40.0F * unit, 60.0F * unit));
+    DUCT_TRY_ASSIGN(auto shell, editor_widgets::StructuredModal(
+                                    frame.Context(), canvas,
+                                    {.id = {.value = "editor.play_session.failure.shell"},
+                                     .title = domain.PlaySessionErrorTitle(),
+                                     .titleFontRole = ui_theme::FontRole::PanelTitleStrong,
+                                     .modalRect = rect,
+                                     .headerRect = regions.headerRect,
+                                     .bodyRect = regions.bodyRect,
+                                     .footerRect = regions.footerRect}));
+    DUCT_TRY(
+        dgui::SetCursorScreenPosition(frame.Context(), {regions.bodyRect.min.x + 16.0F * unit,
+                                                        regions.bodyRect.min.y + 8.0F * unit}));
+    DUCT_TRY_ASSIGN(auto body,
+                    dgui::ChildScope::Begin(frame.Context(),
+                                            {.stableId = "editor.play_session.failure.body",
+                                             .size = {regions.bodyRect.Width() - 32.0F * unit,
+                                                      regions.bodyRect.Height() - 16.0F * unit}}));
+    DUCT_TRY(dgui::TextWrapped(frame.Context(), FormatError(*domain.PlaySessionError()),
+                               ui_theme::FontRole::Body));
+    DUCT_TRY(body.End());
+    const dgui::Rect button{{rect.max.x - 108.0F * unit, regions.footerRect.min.y + 14.0F * unit},
+                            {rect.max.x - 20.0F * unit, regions.footerRect.min.y + 46.0F * unit}};
+    DUCT_TRY_ASSIGN(auto close, editor_widgets::Button(
+                                    frame.Context(), canvas,
+                                    {.id = {.value = "editor.play_session.failure.close"},
+                                     .rect = button,
+                                     .kind = editor_widgets::ButtonKind::Dialog,
+                                     .semantics = {.role = editor_widgets::ActionRole::Secondary,
+                                                   .effect = editor_widgets::ActionEffect::Normal},
+                                     .label = "Close",
+                                     .fontRole = ui_theme::FontRole::Body,
+                                     .scale = scale}));
+    const bool dismissed = close.clicked || shell.closeClicked || popup.Interaction().escapePressed;
+    if (dismissed)
+        DUCT_TRY(dgui::CloseCurrentPopup(frame.Context()));
+    DUCT_TRY(popup.End());
+    return Result<bool>::Ok(dismissed);
+}
+
+[[nodiscard]] auto
+ExecuteGlobalCommand(GlobalCommand command, DomainSession& domain,
+                     editor_framework::Services& services,
+                     const std::function<Result<void>(PlayMode)>& requestPlayMode) -> Result<void> {
     switch (command) {
     case GlobalCommand::NewDocument:
         DUCT_LOG_WARN(kLogCategory,
@@ -902,6 +962,23 @@ struct ResetConfirmationResult {
         return domain.CommandRouter().ExecuteByName("duct.command.edit.undo", services);
     case GlobalCommand::Redo:
         return domain.CommandRouter().ExecuteByName("duct.command.edit.redo", services);
+    case GlobalCommand::Play:
+    case GlobalCommand::Simulate:
+    case GlobalCommand::Stop: {
+        const auto mode = command == GlobalCommand::Play       ? PlayMode::Play
+                          : command == GlobalCommand::Simulate ? PlayMode::Simulate
+                                                               : PlayMode::Edit;
+        if (!requestPlayMode) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Session controls require the Workbench owner",
+                                     ErrorSubsystem::Editor);
+        }
+        auto request = requestPlayMode(mode);
+        if (request.IsErr()) {
+            domain.ReportPlaySessionError(std::move(request).TakeError(), mode);
+        }
+        return Result<void>::Ok();
+    }
     }
     return Result<void>::Err(ErrorCode::InvalidData, "Global Editor command is invalid",
                              ErrorSubsystem::Editor);
@@ -962,15 +1039,20 @@ struct ProductSurface::Impl {
                                  state.sceneControls, desc.domain->SceneEdit().ToolSettings(),
                                  desc.domain->Commands(), desc.domain->Bindings(),
                                  {.services = desc.services}));
+        const auto* displayedWorld = desc.engine->playWorld
+                                         ? &desc.engine->playWorld->sceneWorld.get()
+                                         : desc.engine->sceneWorld;
+        const bool sceneReadOnly = !desc.domain->CommandRouter().CanExecute().executable;
         if (!state.sceneVisualReview.has_value()) {
-            DUCT_TRY_ASSIGN(auto hierarchy,
-                            HierarchyProjection::Project(
-                                {.sceneWorld = desc.engine->sceneWorld,
-                                 .frame = desc.frame,
-                                 .uiState = &state.hierarchy,
-                                 .capabilities = kHierarchyCapabilities,
-                                 .hidden = &desc.domain->SceneEdit().HiddenSceneIds(),
-                                 .locked = &desc.domain->SceneEdit().LockedSceneIds()}));
+            DUCT_TRY_ASSIGN(
+                auto hierarchy,
+                HierarchyProjection::Project({.sceneWorld = displayedWorld,
+                                              .frame = desc.frame,
+                                              .uiState = &state.hierarchy,
+                                              .capabilities = kHierarchyCapabilities,
+                                              .hidden = &desc.domain->SceneEdit().HiddenSceneIds(),
+                                              .locked = &desc.domain->SceneEdit().LockedSceneIds(),
+                                              .readOnly = sceneReadOnly}));
             next.hierarchy.emplace(std::move(hierarchy));
         }
         std::optional<UiKey> editingProperty;
@@ -978,11 +1060,12 @@ struct ProductSurface::Impl {
             editingProperty = *key;
         }
         DUCT_TRY_ASSIGN(auto inspector,
-                        InspectorProjection::Project({.sceneWorld = desc.engine->sceneWorld,
+                        InspectorProjection::Project({.sceneWorld = displayedWorld,
                                                       .reflection = desc.domain->Reflection(),
                                                       .frame = desc.frame,
                                                       .uiState = &state.inspector,
-                                                      .editingProperty = editingProperty}));
+                                                      .editingProperty = editingProperty,
+                                                      .readOnly = sceneReadOnly}));
         next.inspector.emplace(std::move(inspector));
         const auto& assets = desc.domain->ProjectAssets();
         assetUnavailableReason = std::string(assets.Diagnostic());
@@ -1071,8 +1154,9 @@ auto DrawSceneContextMenus(const ProductSurfaceDrawDesc& desc, dgui::Canvas& can
             remainingHierarchyIntents.push_back(intent);
             continue;
         }
-        if (!productInteractionEnabled || desc.domain->SceneEdit().HasActiveInteraction() ||
-            !next.hierarchy || state.sceneVisualReview)
+        if (!productInteractionEnabled || !desc.domain->CommandRouter().CanExecute().executable ||
+            desc.domain->SceneEdit().HasActiveInteraction() || !next.hierarchy ||
+            state.sceneVisualReview)
             continue;
         DUCT_TRY(DispatchHierarchyIntents(state.hierarchy, *next.hierarchy, std::span{&intent, 1},
                                           desc.domain->SceneEdit(), *desc.engine->sceneWorld));
@@ -1285,6 +1369,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
 
     const auto globalToolbarRect = ToDguiRect(layout.globalToolbar);
     if (dgui::IsFiniteNonEmptyRect(globalToolbarRect)) {
+        const auto playMode = desc.domain->CurrentPlayMode();
         DUCT_TRY_ASSIGN(
             auto global,
             DrawGlobalToolbar(
@@ -1292,14 +1377,20 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                 {.rect = globalToolbarRect,
                  .shellAnchors = {.primaryDividerX = chromeGeometry.primaryDividerX,
                                   .primaryContentX = chromeGeometry.primaryContentX},
-                 .model = {.activePage = impl_->state.activePage,
-                           .buildConfiguration = impl_->state.buildConfiguration,
-                           .uiScale = impl_->state.uiScale,
-                           .debugSessionActive = false,
-                           .saveDocumentAvailable =
-                               desc.domain->DocumentController().CanSaveSceneNow(),
-                           .undoAvailable = desc.domain->EditContext().commandStack.CanUndo(),
-                           .redoAvailable = desc.domain->EditContext().commandStack.CanRedo()},
+                 .model =
+                     {.activePage = impl_->state.activePage,
+                      .uiScale = impl_->state.uiScale,
+                      .runningMode = playMode == PlayMode::Edit
+                                         ? std::nullopt
+                                         : std::optional{playMode == PlayMode::Play
+                                                             ? global_toolbar::PlayMode::Play
+                                                             : global_toolbar::PlayMode::Simulate},
+                      .startSessionAvailable = desc.domain->CanRequestPlayMode(PlayMode::Play),
+                      .stopSessionAvailable = desc.domain->CanRequestPlayMode(PlayMode::Edit),
+                      .sceneEditAvailable = desc.domain->CommandRouter().CanExecute().executable,
+                      .saveDocumentAvailable = desc.domain->DocumentController().CanSaveSceneNow(),
+                      .undoAvailable = desc.domain->EditContext().commandStack.CanUndo(),
+                      .redoAvailable = desc.domain->EditContext().commandStack.CanRedo()},
                  .fonts = {.label = desc.style->typography.panelTitle,
                            .body = desc.style->typography.body},
                  .style = {.background = palette.panel,
@@ -1310,9 +1401,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                            .text = palette.text,
                            .secondary = palette.textSecondary,
                            .accent = palette.accent,
-                           .surfaceSelected = palette.surfaceSelected,
-                           .success = palette.success,
-                           .error = palette.error},
+                           .surfaceSelected = palette.surfaceSelected},
                  .uiScale = layoutScale,
                  .interactionEnabled = productInteractionEnabled}));
         next.globalIntents = std::move(global.intents);
@@ -1628,6 +1717,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         next.resetConfirmed = confirmation.confirmed;
         next.resetCancelled = confirmation.cancelled;
     }
+    if (desc.domain->PlaySessionError()) {
+        DUCT_TRY_ASSIGN(next.dismissPlayError,
+                        DrawPlaySessionFailure(*desc.dguiFrame, *desc.domain, layoutScale));
+    }
     DUCT_TRY(root.End());
     impl_->pending.emplace(std::move(next));
     for (const auto& intent : impl_->pending->menuIntents) {
@@ -1693,13 +1786,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         if (const auto* page = std::get_if<SelectWorkspacePageIntent>(&intent)) {
             next.activePage = page->page;
         } else if (const auto* command = std::get_if<GlobalCommandIntent>(&intent)) {
-            DUCT_TRY(ExecuteGlobalCommand(command->command, *desc.domain, *desc.services));
-        } else if (std::holds_alternative<ToggleDebugSessionIntent>(intent)) {
-            DUCT_LOG_WARN(kLogCategory,
-                          "Debug session controls are unavailable on the product path");
-        } else if (std::holds_alternative<SelectBuildConfigurationIntent>(intent)) {
-            DUCT_LOG_WARN(kLogCategory,
-                          "Build configuration controls are unavailable on the product path");
+            DUCT_TRY(ExecuteGlobalCommand(command->command, *desc.domain, *desc.services,
+                                          desc.requestPlayMode));
         } else if (const auto* scale = std::get_if<SelectUiScaleIntent>(&intent)) {
             DUCT_TRY_ASSIGN(const float selectedScale,
                             ui_runtime::ResolveUserScaleMultiplier(scale->scale));
@@ -1708,18 +1796,30 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             next.uiScale = scale->scale;
         }
     }
-    DUCT_TRY(DispatchContextToolbarIntents(pending.contextIntents, desc.domain->SceneEdit()));
+    const bool sceneEditing = desc.domain->CommandRouter().CanExecute().executable;
+    if (pending.dismissPlayError) {
+        desc.domain->DismissPlaySessionError();
+    }
+    if (sceneEditing) {
+        DUCT_TRY(DispatchContextToolbarIntents(pending.contextIntents, desc.domain->SceneEdit()));
+    } else {
+        next.hierarchy.nameEdit.reset();
+    }
 
     if (pending.sceneUnits.has_value()) {
         auto& units = *pending.sceneUnits;
-        DUCT_TRY(DispatchToolboxIntents(next.sceneControls, units.toolboxIntents,
-                                        desc.domain->SceneEdit(), units.contextDeckTool));
+        if (sceneEditing) {
+            DUCT_TRY(DispatchToolboxIntents(next.sceneControls, units.toolboxIntents,
+                                            desc.domain->SceneEdit(), units.contextDeckTool));
+        }
         next.sceneControls.toolRailScrollOffset = units.nextToolRailScrollOffset;
         auto viewportIntents = units.viewportIntents;
         std::erase_if(viewportIntents, [&](const auto& intent) {
             const auto* drop = std::get_if<scene_viewport::DropAssetIntoSceneIntent>(&intent);
             if (!drop)
                 return false;
+            if (!sceneEditing)
+                return true;
             auto placed =
                 pending.sceneDocumentGeneration == desc.domain->SceneEdit().DocumentGeneration()
                     ? desc.domain->PlaceAssetAtViewport(*drop)
@@ -1734,6 +1834,17 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         DUCT_TRY(DispatchSceneViewportIntents(
             desc.domain->Viewport(), viewportIntents,
             {.capabilities = SceneViewportDeviceCapabilities(*desc.engine)}));
+        if (!sceneEditing) {
+            std::erase_if(pending.paneIntents.hierarchy, [](const auto& intent) {
+                return !std::holds_alternative<hierarchy::SelectTabIntent>(intent) &&
+                       !std::holds_alternative<hierarchy::SetFilterIntent>(intent) &&
+                       !std::holds_alternative<hierarchy::SetScrollIntent>(intent) &&
+                       !std::holds_alternative<hierarchy::SetRowExpandedIntent>(intent);
+            });
+            std::erase_if(pending.paneIntents.inspector, [](const auto& intent) {
+                return std::holds_alternative<inspector::EditPropertyIntent>(intent);
+            });
+        }
         if (!pending.paneIntents.hierarchy.empty()) {
             if (next.sceneVisualReview.has_value()) {
                 DUCT_TRY(next.sceneVisualReview->Apply(pending.paneIntents.hierarchy));
@@ -1745,11 +1856,14 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                 }
                 DUCT_TRY(DispatchHierarchyIntents(
                     next.hierarchy, *pending.hierarchy, pending.paneIntents.hierarchy,
-                    desc.domain->SceneEdit(), *desc.engine->sceneWorld, kHierarchyCapabilities));
+                    desc.domain->SceneEdit(),
+                    desc.engine->playWorld ? desc.engine->playWorld->sceneWorld.get()
+                                           : *desc.engine->sceneWorld,
+                    kHierarchyCapabilities));
             }
         }
         if (!pending.paneIntents.inspector.empty() ||
-            pending.paneIntents.inspectorOwner.paneDrawn) {
+            (sceneEditing && pending.paneIntents.inspectorOwner.paneDrawn)) {
             desc.domain->SceneEdit().SetActiveDocument(
                 desc.domain->Documents().GetActiveDocument());
             DUCT_TRY(RouteInspectorIntents(
@@ -1758,9 +1872,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                  .dispatcher = &impl_->inspectorDispatcher,
                  .state = &next.inspector,
                  .projection = pending.inspector.has_value() ? &*pending.inspector : nullptr,
-                 .sceneEdit = &desc.domain->SceneEdit(),
+                 .sceneEdit = sceneEditing ? &desc.domain->SceneEdit() : nullptr,
                  .intents = pending.paneIntents.inspector,
-                 .owner = &pending.paneIntents.inspectorOwner,
+                 .owner = sceneEditing ? &pending.paneIntents.inspectorOwner : nullptr,
                  .reflection = desc.domain->Reflection()}));
         }
         if (!pending.paneIntents.assetBrowser.empty()) {
@@ -1977,6 +2091,8 @@ auto ProductSurface::PublishInputFocus(InputSession& session,
 auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view action,
                                      const DomainSession& domain) -> Result<void> {
     if (pane == impl_->paneKeys.hierarchy) {
+        if (!domain.CommandRouter().CanExecute().executable)
+            return Result<void>::Ok();
         if (action != editor_framework::kRenameAction || !impl_->pending ||
             !impl_->pending->hierarchy || HasModal() || impl_->state.sceneVisualReview) {
             return Result<void>::Ok();

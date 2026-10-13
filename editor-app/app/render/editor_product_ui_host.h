@@ -144,6 +144,9 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
         -> Result<void> override;
     [[nodiscard]] auto Minimize(dgui::PlatformViewportId viewport) -> Result<void> override;
     [[nodiscard]] auto ToggleMaximize(dgui::PlatformViewportId viewport) -> Result<void> override;
+    [[nodiscard]] auto SetRelativePointerMode(platform::WindowId window,
+                                              platform::WindowRelativePointerMode mode)
+        -> Result<void> override;
     [[nodiscard]] auto HandleFramebufferResized(std::uint32_t width, std::uint32_t height)
         -> Result<void>;
     void NotifyPresentSucceeded(std::uint32_t width, std::uint32_t height) noexcept;

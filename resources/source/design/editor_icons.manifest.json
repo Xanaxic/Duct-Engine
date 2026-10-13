@@ -1430,6 +1430,22 @@
       ]
     },
     {
+      "role": "EditorSimulate",
+      "displayName": "Editor Simulate",
+      "class": "icon",
+      "source": "icons/20/icon-editor-simulate-20-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "ProjectManagerSettings",
       "displayName": "Project Manager Settings",
       "class": "icon",

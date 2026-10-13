@@ -24,7 +24,7 @@ enum class ToolbarKind : std::uint8_t {
 enum class ToolbarItemKind : std::uint8_t {
     GlobalFileCommand,
     GlobalHistoryCommand,
-    GlobalDebugSession,
+    GlobalSessionCommand,
     ContextObjectMode,
     ContextText,
     ContextLeadingIconText,
@@ -36,6 +36,7 @@ enum class ToolbarItemIconTone : std::uint8_t {
     Default,
     Muted,
 };
+enum class ToolbarItemTone : std::uint8_t { Neutral, Success, Info, Danger };
 
 enum class ContextDropdownRegion : std::uint8_t {
     ContextBar,
@@ -62,6 +63,7 @@ struct ToolbarItemDesc {
     ToolbarItemKind kind = ToolbarItemKind::GlobalFileCommand;
     ui_theme::EditorIconRole iconRole = ui_theme::EditorIconRole::DuctLogo;
     ToolbarItemIconTone iconTone = ToolbarItemIconTone::Default;
+    ToolbarItemTone tone = ToolbarItemTone::Neutral;
     // Same canvas and geometry as the main glyph; used for approved two-tone toggle icons.
     std::optional<ToolbarIconDetail> iconDetail;
     std::string_view label{};

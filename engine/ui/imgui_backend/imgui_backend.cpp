@@ -665,6 +665,12 @@ auto ImGuiBackend::ToggleMaximize(ImGuiPlatformViewportId viewport) -> Result<vo
     return impl_->viewports_.ToggleMaximize(viewport);
 }
 
+auto ImGuiBackend::SetRelativePointerMode(platform::WindowId window,
+                                          platform::WindowRelativePointerMode mode)
+    -> Result<void> {
+    return impl_->viewports_.SetRelativePointerMode(window, mode);
+}
+
 bool ImGuiBackend::OwnsSupplementalWindow(platform::WindowId window) const noexcept {
     return impl_->viewports_.OwnsSupplementalWindow(window);
 }

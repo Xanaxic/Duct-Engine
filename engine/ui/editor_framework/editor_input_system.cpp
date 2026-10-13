@@ -159,7 +159,7 @@ auto InputSystem::ResolveFrame(const InputFrameDesc& desc) -> Result<std::vector
                 // Viewport-context chords with a held-mouse-button gate: suppress
                 // when mouse is not inside the viewport (spec §5.1).
                 if (ctx == InputContext::Viewport && chord.hasHeldMouseButton &&
-                    !desc.viewportHovered) {
+                    !desc.pointerCaptured && !desc.viewportHovered) {
                     return;
                 }
 
@@ -179,7 +179,9 @@ auto InputSystem::ResolveFrame(const InputFrameDesc& desc) -> Result<std::vector
                 const ActionKind kind = kindResult.Unwrap();
 
                 const bool modsOk = IsChordModifiersHeld(chord, desc.input);
-                const bool gateOk = IsChordGateHeld(chord, desc.input);
+                const bool gateOk = (desc.pointerCaptured && ctx == InputContext::Viewport &&
+                                     chord.hasHeldMouseButton) ||
+                                    IsChordGateHeld(chord, desc.input);
 
                 ActionState state;
                 state.action = actionId;

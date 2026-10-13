@@ -88,6 +88,29 @@ class ViewportContextClickTest : public ::testing::Test {
     }
 };
 
+TEST(EditorViewportInputRouter, GameCaptureKeepsOwnershipAfterTheNavigationButtonIsReleased) {
+    ViewportInputRouter router;
+    router.CaptureGameInput(Window(1), 0);
+    auto pressed = router.Observe(
+        MouseButtonEvent(duct::platform::EventType::MouseButtonDown, Window(1), kNavigationButton),
+        OverViewport());
+    ASSERT_TRUE(pressed.IsOk());
+    EXPECT_EQ(pressed.Unwrap().route, ViewportInputRoute::Game);
+    const auto released = router.Observe(
+        MouseButtonEvent(duct::platform::EventType::MouseButtonUp, Window(1), kNavigationButton),
+        OverViewport());
+    ASSERT_TRUE(released.IsOk());
+    EXPECT_EQ(released.Unwrap().route, ViewportInputRoute::Game);
+    EXPECT_TRUE(router.IsGameCaptured());
+    EXPECT_EQ(released.Unwrap().desiredPointerMode, ViewportPointerMode::Relative);
+    EXPECT_FALSE(released.Unwrap().contextMenuAt.has_value());
+    const auto key = router.Observe(
+        KeyEvent(duct::platform::EventType::KeyDown, Window(1), duct::platform::KeyCode::W),
+        OverPanel());
+    ASSERT_TRUE(key.IsOk());
+    EXPECT_EQ(key.Unwrap().route, ViewportInputRoute::Game);
+}
+
 TEST_F(ViewportContextClickTest, StationaryReleaseRequestsThePressPositionOnce) {
     Press();
     const auto released = Release();

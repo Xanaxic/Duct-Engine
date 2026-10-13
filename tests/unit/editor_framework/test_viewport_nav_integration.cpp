@@ -125,6 +125,30 @@ TEST(ViewportNavIntegration, RmbForwardMovesCameraAlongForward) {
     EXPECT_LT(camera.position.z, startZ);
 }
 
+TEST(ViewportNavIntegration, PointerCaptureFliesWithoutRmb) {
+    NavHarness harness;
+    platform::Input input;
+    FeedFrame(input, false, platform::KeyCode::W, true, 0.0F);
+    auto states = harness.inputSystem.ResolveFrame(
+        {.input = input, .activeContexts = kContexts, .pointerCaptured = true});
+    ASSERT_TRUE(states.IsOk());
+    duct::editor::ViewportCameraState camera;
+    duct::editor::ViewportCameraTuning tuning;
+    const auto original = camera;
+    harness.tool.Tick({.ids = &harness.navIds,
+                       .actionStates = states.Unwrap(),
+                       .mouseDeltaX = 10,
+                       .mouseDeltaY = -5,
+                       .deltaTimeSeconds = 1.0F / 60.0F,
+                       .pointerCaptured = true},
+                      camera, tuning);
+    EXPECT_TRUE(harness.tool.IsNavigating());
+    EXPECT_NE(camera.position, original.position);
+    EXPECT_NE(camera.yawRadians, original.yawRadians);
+    EXPECT_NE(camera.pitchRadians, original.pitchRadians);
+    EXPECT_FALSE(input.IsMouseButtonDown(platform::MouseButton::Right));
+}
+
 // Same input but viewport NOT hovered: the Viewport-context RMB gate blocks
 // movement entirely (no navigation).
 TEST(ViewportNavIntegration, NotHoveredBlocksMovement) {

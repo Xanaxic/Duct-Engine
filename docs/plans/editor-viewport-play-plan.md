@@ -20,7 +20,7 @@
 | U3 | 采用克隆 Play 世界（PIE 式）：进入时复制编辑世界，Stop 直接丢弃，不做"原地运行 + 恢复快照" |
 | U4 | 非 active 视图在 Play 期间显示 Play 世界，用各自编辑相机 |
 | U5 | 正交视图支持线框模式（Hammer / Unreal 式） |
-| U6 | Simulate 与 Play 共用克隆世界会话（Unreal SIE 式）：Simulate 全部视图用编辑相机、不捕获游戏输入、无游戏相机不提示；两种会话期间编辑命令都不可用 |
+| U6 | Simulate 与 Play 共用克隆世界会话（Unreal SIE 式）：Simulate 全部视图用编辑相机、不捕获输入；Play 生效即捕获，无游戏相机时用会话观察相机，Stop 后恢复编辑机位；Esc 停止、Shift+F1 释放、点击当前画面重新捕获。两种会话都禁用编辑命令和 gizmo，Play 当前视口不画 grid／描边；Toolbar 为 Play／Simulate 两个切换按钮 |
 | U7 | 编辑器中编辑世界任何时候不跑 fixed-step 模拟；runtime-app 主世界照常模拟 |
 | U8 | Play 世界及其模拟由 Application 拥有；game loop 仍是唯一 fixed-step 驱动，编辑器只请求开始 / 结束会话 |
 
@@ -118,24 +118,28 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### P1 — Play Mode
 
-状态：P1a 已实现，待用户验收；P1b 未实现。
+状态：P1a 已实现；P1b 已返工并执行本轮产品路径验收，待用户最终验收。
 
 拆为 P1a（引擎：克隆世界、Application 模拟目标、按 view 选世界与相机来源，headless 验证）与
-P1b（编辑器：Global Toolbar Play / Simulate / Stop、只读、输入捕获、无相机提示、人工验收）。
+P1b（编辑器：Global Toolbar Play / Simulate / Stop、只读、输入捕获、无游戏相机时的观察相机、人工验收）。
 克隆走 `CaptureSubtree` / `RestoreSubtree`：`Serializer::Save` 把 `CameraComponent` 视为 Forbidden，
 内存序列化往返不可用。
 
 - 进入 Play：从编辑世界克隆出独立 Play 世界（新 ECS World + `scene::World`），保持 SceneEntityId；`SimulationDomain` 绑定 Play 世界并以 fixed-step 驱动。
 - 每个 view 可指定渲染 Edit 或 Play 世界（MV1 的单世界绑定在本批扩展）；Play 期间所有视图显示 Play 世界，active 视图用场景中的游戏相机，其余用编辑相机。
-- 场景无可用游戏相机时，active 视图显示显式提示，不回退为编辑相机。
+- 场景无有效游戏相机时，active 视图使用 DomainSession 的会话观察相机，由进入时的编辑机位初始化；只驱动观察相机，Stop 后编辑机位不变。
 - Play 期间编辑命令（创建、删除、变换、重命名、Paste 等）不可用，Hierarchy / Inspector 只读显示 Play 世界；撤销栈与 dirty 不变。
 - Stop：销毁 Play 世界及其渲染 / residency 引用，视图回到编辑世界；编辑世界、选择、hidden / locked 集合保持进入前状态。
-- 输入：Play 时 active 视图捕获游戏输入，提供释放鼠标的快捷键；具体键位按现有 BindingRegistry 登记。
-- Play / Stop 入口放在 Global Toolbar；视觉按控件目录。
+- 输入：Play 生效即捕获；Shift+F1 释放后点击当前画面重新捕获，Esc 停止。会话中
+  activeSlot 冻结，未捕获时其他 pane 保留编辑导航；Simulate 不捕获。
+- Play 当前视口不画 grid 和描边；Play / Simulate 都不画 gizmo，Simulate 保留 grid/outline。
+- Alt+G／Alt+S 与 Play／Simulate 按钮一样切换开始和停止，保留 Alt+P 清除父级。
+- Global Toolbar 正中为 Play／Simulate 两个纯图标切换按钮；无下拉或独立 Stop，视觉按控件目录。
 
-待 P1 开工前核实：克隆方式（逐根 `CaptureSubtree` + 新世界 `RestoreSubtree`，或内存序列化往返）对未知组件、环境单例和资源引用的保真度；`RenderSceneSource` 支持多世界的最小改法。
 
-验收：Play → 修改 Play 世界 → Stop 后编辑世界逐实体不变；Play 期间编辑命令不可用；多视图同时显示 Play 世界；无相机路径显示提示。
+验收：Play → 修改 Play 世界 → Stop 后编辑世界逐实体不变；Play 期间编辑命令不可用；多视图同时显示 Play 世界；无游戏相机时使用会话观察相机；Play 画面不显示常驻操作提示。
+
+后续项：游戏相机来源（持久化决定 + Create > Camera 接线）——待用户决定。
 
 ## 6. 不在本计划内
 

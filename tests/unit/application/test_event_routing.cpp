@@ -101,7 +101,7 @@ class ControlledSupplementalRenderPath final : public duct::tests::StubRenderPat
                                                  "supplemental event failure",
                                                  ErrorSubsystem::Application);
         }
-        return Result<EventDisposition>::Ok(EventDisposition::PassThrough);
+        return Result<EventDisposition>::Ok(disposition);
     }
 
     bool OwnsSupplementalWindow(WindowId window) const noexcept override {
@@ -123,6 +123,7 @@ class ControlledSupplementalRenderPath final : public duct::tests::StubRenderPat
     }
 
     WindowId supplementalWindow{2, 1};
+    EventDisposition disposition = EventDisposition::PassThrough;
     bool failHandleEvent = false;
     int handleEventCallCount = 0;
 };
@@ -574,4 +575,71 @@ TEST(EventRouting, PrimaryFocusLossRequestsGlobalInputReset) {
     ASSERT_TRUE(routed.IsOk());
     EXPECT_TRUE(routed.Unwrap().releasePrimaryInputForFocusLoss);
     EXPECT_FALSE(routed.Unwrap().routedToSupplementalOwner);
+}
+
+TEST(EventRouting, InputOnlyEscapeReachesGameplayWithoutRequestingQuit) {
+    ControlledSupplementalRenderPath path;
+    path.disposition = EventDisposition::InputOnly;
+    Input input;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}, .input = &input};
+    auto event = MakeKeyDown(KeyCode::Escape);
+    event.windowId = context.primaryWindowId;
+    const auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_FALSE(routed.Unwrap().requestQuit);
+    ASSERT_TRUE(routed.Unwrap().applyToInput);
+    input.ApplyEvent(event);
+    EXPECT_TRUE(input.IsKeyDown(KeyCode::Escape));
+    EXPECT_TRUE(input.WasKeyPressed(KeyCode::Escape));
+}
+
+TEST(EventRouting, InputOnlySupplementalAdmissionIncludesOnlyKeysAndMouse) {
+    ControlledSupplementalRenderPath path;
+    path.disposition = EventDisposition::InputOnly;
+    Input input;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}, .input = &input};
+    auto key = MakeKeyDown(KeyCode::W);
+    key.windowId = path.supplementalWindow;
+    auto routed = RouteApplicationEventDecision(key, &path, &path, context);
+    ASSERT_TRUE(routed.IsOk());
+    ASSERT_TRUE(routed.Unwrap().applyToInput);
+    input.ApplyEvent(key);
+    EXPECT_TRUE(input.IsKeyDown(KeyCode::W));
+    for (const auto type :
+         {EventType::KeyUp, EventType::MouseButtonDown, EventType::MouseButtonUp,
+          EventType::MouseMove, EventType::MouseWheel, EventType::WindowFocus,
+          EventType::WindowClose, EventType::WindowFramebufferResize, EventType::TextInput}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        Event event{};
+        event.type = type;
+        event.windowId = path.supplementalWindow;
+        routed = RouteApplicationEventDecision(event, &path, &path, context);
+        ASSERT_TRUE(routed.IsOk());
+        const bool lifecycleOrText =
+            type == EventType::WindowFocus || type == EventType::WindowClose ||
+            type == EventType::WindowFramebufferResize || type == EventType::TextInput;
+        EXPECT_EQ(routed.Unwrap().applyToInput, !lifecycleOrText);
+        EXPECT_FALSE(routed.Unwrap().requestQuit);
+        EXPECT_FALSE(routed.Unwrap().releasePrimaryInputForFocusLoss);
+    }
+    key.windowId = WindowId{9, 3};
+    routed = RouteApplicationEventDecision(key, &path, &path, context);
+    ASSERT_TRUE(routed.IsErr());
+    EXPECT_EQ(routed.GetError().Code(), ErrorCode::InvalidState);
+}
+
+TEST(EventRouting, InputOnlyCannotConsumePrimaryCloseOrQuit) {
+    ControlledSupplementalRenderPath path;
+    path.disposition = EventDisposition::InputOnly;
+    EngineContext context{.primaryWindowId = WindowId{1, 1}};
+    for (const auto type : {EventType::Quit, EventType::WindowClose}) {
+        Event event{};
+        event.type = type;
+        event.windowId = context.primaryWindowId;
+        const auto routed = RouteApplicationEventDecision(event, &path, &path, context);
+        ASSERT_TRUE(routed.IsOk());
+        EXPECT_TRUE(routed.Unwrap().requestQuit);
+        EXPECT_FALSE(routed.Unwrap().applyToInput);
+        EXPECT_FALSE(routed.Unwrap().consumed);
+    }
 }

@@ -11,6 +11,7 @@
 #include "engine/ui/editor_surfaces/editor_global_toolbar_surface.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -37,6 +38,7 @@ class Session;
 }
 class FrozenPaneRegistry;
 class IManagedWindowPlatform;
+enum class PlayMode : std::uint8_t;
 
 struct ProductSurfaceCreateDesc {
     bool consoleVisualReview = false;
@@ -77,6 +79,7 @@ struct ProductSurfaceCommitDesc {
     IManagedWindowPlatform* managedWindows = nullptr;
     editor_framework::Services* services = nullptr;
     SettingsSession* settings = nullptr;
+    std::function<Result<void>(PlayMode)> requestPlayMode;
 };
 
 // Formal owner of the Editor product UI. Builds projections from DomainSession and commits

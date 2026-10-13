@@ -59,6 +59,7 @@ struct HierarchyProjectorInput {
     HierarchyCapabilities capabilities{};
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden = nullptr;
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked = nullptr;
+    bool readOnly = false;
 };
 
 class HierarchyProjection final {

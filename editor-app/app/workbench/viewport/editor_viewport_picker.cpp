@@ -101,7 +101,7 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
 
 } // namespace
 
-auto FrameViewportScene(ViewportController& viewport, scene::World& world,
+auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
                         resource::AssetRegistry& assets, resource::Registry& resources,
                         ViewportFrameScope scope, std::span<const core::SceneEntityId> selected)
     -> Result<void> {
@@ -119,8 +119,6 @@ auto FrameViewportScene(ViewportController& viewport, scene::World& world,
             entities.push_back(*world.FindBySceneId(id));
         }
     }
-    scene::ComputeWorldTransforms(world.GetWorld()).OnUpdate();
-
     std::optional<math::AABB> bounds;
     while (!entities.empty()) {
         const auto entity = entities.back();

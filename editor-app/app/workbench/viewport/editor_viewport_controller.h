@@ -75,6 +75,7 @@ class ViewportController {
         -> Result<void>;
     [[nodiscard]] auto SetRenderMode(std::size_t slot, ViewportRenderMode mode) -> Result<void>;
     [[nodiscard]] auto Activate(std::size_t slot) -> Result<void>;
+    void FreezeActiveSlot(bool frozen) noexcept { activeSlotFrozen_ = frozen; }
     [[nodiscard]] auto ViewCount() const noexcept -> std::size_t;
     [[nodiscard]] static auto OutputId(std::size_t slot) -> render::OutputId;
 
@@ -124,6 +125,7 @@ class ViewportController {
     };
     ViewportWorkspaceState state_{};
     ViewportWorkspaceState persistedState_{};
+    bool activeSlotFrozen_ = false;
     std::optional<scene_viewport::SplitterGesture> splitterGesture_{};
     std::array<ViewState, kViewportSlotCount> views_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};

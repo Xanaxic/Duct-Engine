@@ -21,7 +21,8 @@
 
 namespace duct::app {
 struct RenderPathCreateContext;
-}
+class StartupTransaction;
+} // namespace duct::app
 
 namespace duct::editor {
 
@@ -33,6 +34,7 @@ struct EditorRenderPathDesc {
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;
+    std::shared_ptr<const app::StartupTransaction> startupTransaction;
 };
 
 [[nodiscard]] auto

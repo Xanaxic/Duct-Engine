@@ -83,16 +83,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Too
 
 特殊视觉只允许用于语义本身明显不同、需要更高识别权重的下拉选择框。特殊样式必须在本目录中逐项登记；不得因为控件位于新的 panel、toolbar 或 window 就创建新样式。
 
-#### Debug Configuration
-
-Editor Global Toolbar 的 Debug Configuration 绑定运行与构建配置语义，保留独立于普通下拉选择框的强调样式：
-
-- trigger 与 Debug 运行控制形成同一语义组；
-- 当前配置与 chevron 保持紧凑 toolbar 表达；
-- popup 选中行使用 graphite selected surface、橙色语义强调和左侧强调 rail；
-- 该样式只属于 Debug Configuration，不得扩散到同一 toolbar 的 UI Scale 或其他普通选择。
-
-Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，不属于本条目的 Debug Configuration 特例，也不得暂时套用普通下拉选择框。
+Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，不得暂时套用普通下拉选择框。
 
 ### 交互契约
 
@@ -192,7 +183,7 @@ Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、
 
 - 底板为 palette `popup` α248，边框 palette `borderStrong` α210、`1` logical px，圆角 `2`（即 ToolRail 现有 `tooltipSurface` / `tooltipBorder`）；
 - 标题 `Body` 字体、palette `text`；快捷键与标题同行右对齐，palette `accentHigh`；说明另起一行，`Annotation` 字体、palette `textMuted`；文字内缩 `9` logical px；
-- 宽度：ToolRail 保持现有固定 `174 × 43`；其他消费者按内容求宽，最小 `174`、最大 `280` logical px，超出时说明文字省略，不换行；无说明时只有标题行，高度随之收缩；
+- 宽度：ToolRail 保持现有固定 `174 × 43`；CommandMenu 按内容求宽，最小 `174`、最大 `280` logical px；Global Toolbar 的运行按钮没有最小宽度，按单行文字加两侧各 `9` logical px 内缩求宽。超出最大宽度时省略，不换行；无说明时只有标题行，高度随之收缩；
 - 位置：ToolRail 保持现有位置；CommandMenu 在当前 popup 外沿右侧 `7` logical px、与该行上沿对齐，屏幕右侧放不下时翻到左侧；
 - 所有尺寸随 UI Scale 缩放。
 
@@ -842,3 +833,44 @@ Project Manager 的两个 selectable item 必须进入标准家族，同时保�
   layout 或业务内容 owner。
 
 本条由用户于 2026-08-17 明确批准。
+
+## Editor Global Toolbar Play / Simulate
+
+本条由用户于 2026-10-13 确认。Surface 只提交操作意图，DomainSession 拥有编辑器会话模式，
+Application 拥有克隆世界及模拟。替换未接通的 debug session toggle，不保存会话到 workspace。
+
+- tabs 后分隔线位置不变。正中只放两个 28×28px 的 Play／Simulate 切换按钮，间距 4px，
+  无组底板或分隔线，无下拉、构建配置、独立 Stop 或状态标签。尺寸乘 LayoutScale。
+  居中组若越过 tabs 分隔线右侧 16px 或 Settings 左侧 16px，改放 tabs 分隔线右侧 16px。
+- 复用 GlobalSessionCommand ToolbarItem；20px 正式 EditorPlay / EditorSimulate SVG。
+  无会话时 Play 为 Success 绿色，Simulate 为 Info 蓝色，分别请求 Play／Simulate，
+  admission=startSessionAvailable；Simulate 使用用户提供的齿轮加三角 SVG。
+- 当前运行项换 EditorStop、Danger tone、SurfaceSelected 底和 Accent 1px 边框，点击停止，
+  admission=stopSessionAvailable；另一项保留图标并禁用。hover/pressed 分别用
+  对应 tone 的 Hovered/Active token，disabled 为 TextDisabled，其余沿用 Global chrome。
+- 标准 Tooltip：Play (Alt+G) / Simulate (Alt+S)，运行项为 Stop (Esc)。
+  宽度随文字加标准内缩收缩，不保留 174px 的空白。
+  Alt+G / Alt+S 用 BindingRegistry 的 Global context；Alt+P 保留既有清除父级绑定。
+- 只有启动握手 Ready 后才允许开始；请求待处理或错误模态未关闭时禁止新的开始请求。
+  实际会话存在且没有待处理请求时允许 Stop。Stop 失败保留原模式，关闭错误后可再次 Stop。
+- Play 在帧边界生效后立即捕获，Shift+F1 释放，左键点击当前画面重新捕获，Esc 停止。
+  无游戏相机时使用 DomainSession 会话观察相机，编辑机位保持。Stop、失焦、关闭、pane 消失
+  与错误 Modal 展示前统一释放鼠标与游戏 Input。Simulate 不捕获。
+- 会话期间 ToolRail 保留当前工具标记、Hierarchy 保留冻结选择标记，但均不可重新激活或选择；
+  “已选中”是显示状态，“可操作”是 admission，不能把二者绑定为模型校验条件。
+
+- Play 画面不显示常驻操作提示；捕获、释放和停止的操作说明保留在文档。
+- Play 当前视口的 grid.visible=false，objectMask 省略选中集合；其他视口保留 grid/outline。
+  Play / Simulate 都禁用 gizmo，Simulate 保留 grid/outline。
+- Hierarchy / Inspector 按冻结的选择 id 只读显示 Play 世界。选择目标在 Play 世界中消失时，
+  Inspector 按正常缺失显示，不报错，也不更改编辑选择；本批不提供独立的 Play 选择。
+
+## Editor Play 会话失败
+
+本条由用户于 2026-10-13 确认。复用既有 ModalFrame 与标准 dialog button row：
+
+- 标题按失败操作为 `Play session failed` / `Simulate session failed` / `Stop failed`；
+  正文由 FormatError 提供，保留根因和上下文。
+- Close 为 Secondary + Normal；关闭只清除展示错误，不改变实际会话。
+  失败的 Stop 不伪装成 Edit，仍可在关闭后再次 Stop。
+- 不新增 toast、通知栈、通用反馈生命周期或第二份错误 owner。

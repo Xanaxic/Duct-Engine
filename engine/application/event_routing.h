@@ -20,7 +20,8 @@ namespace duct::app {
 /// Output of the per-event routing decision.
 struct EventRouteDecision {
     /// Whether the render path consumed the event.
-    /// True only when HandleEvent returned Consumed for a non-system event.
+    /// True only when HandleEvent returned Consumed for a non-system event. InputOnly is separate:
+    /// it admits gameplay input while suppressing the Application's default shortcut behavior.
     bool consumed = false;
 
     /// Whether the event should be passed to Input::ApplyEvent.
@@ -80,7 +81,8 @@ struct EventRouteDecision {
 /// Strict product routing with explicit primary/supplemental ownership. Process Quit and primary
 /// events preserve the existing close/input behavior. Every non-primary event must be claimed by
 /// the creation-time supplemental owner; it is routed only to IRenderPath::HandleEvent and never
-/// enters global Input or the primary close workflow. Supplemental handler failures and unowned
+/// enters the primary close workflow. Explicit InputOnly admits only key/mouse events to global
+/// Input; supplemental lifecycle events remain isolated. Supplemental handler failures and unowned
 /// window events fail closed through Result.
 [[nodiscard]] auto
 RouteApplicationEventDecision(const platform::Event& event, IRenderPath* renderPath,

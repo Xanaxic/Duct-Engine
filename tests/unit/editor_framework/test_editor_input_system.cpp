@@ -484,6 +484,41 @@ TEST(EditorInputSystem, ContinuousActionHeld) {
     EXPECT_EQ(s.kind, ActionKind::Continuous);
 }
 
+TEST(EditorInputSystem, PointerCaptureReplacesOnlyViewportHeldButtonGates) {
+    for (const auto context : {InputContext::Viewport, InputContext::Panel}) {
+        for (const bool gated : {false, true}) {
+            for (const bool captured : {false, true}) {
+                SCOPED_TRACE(static_cast<int>(context));
+                SCOPED_TRACE(gated);
+                SCOPED_TRACE(captured);
+                ActionRegistry actions = MakeBasicRegistry();
+                BindingRegistry bindings(actions);
+                ASSERT_TRUE(bindings
+                                .Bind({"duct.action.viewport.move_forward",
+                                       context,
+                                       {.kind = InputTriggerKind::Key,
+                                        .key = platform::KeyCode::W,
+                                        .hasHeldMouseButton = gated,
+                                        .heldMouseButton = platform::MouseButton::Right}})
+                                .IsOk());
+                InputSystem system(actions, bindings);
+                FakeInput fake;
+                fake.PressKey(platform::KeyCode::W);
+                ASSERT_FALSE(fake.input.IsMouseButtonDown(platform::MouseButton::Right));
+                auto states = system.ResolveFrame({.input = fake.input,
+                                                   .activeContexts = {&context, 1},
+                                                   .viewportHovered = false,
+                                                   .pointerCaptured = captured});
+                ASSERT_TRUE(states.IsOk());
+                const bool expected = !gated || (context == InputContext::Viewport && captured);
+                ASSERT_EQ(states.Unwrap().size(), expected ? 1U : 0U);
+                if (expected)
+                    EXPECT_TRUE(states.Unwrap().front().held);
+            }
+        }
+    }
+}
+
 // Axis action: axisValue set when wheel delta is non-zero.
 TEST(EditorInputSystem, AxisActionWheelDelta) {
     ActionRegistry actions = MakeBasicRegistry();

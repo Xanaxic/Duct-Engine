@@ -76,6 +76,11 @@ auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<vo
         return Result<void>::Err(ErrorCode::InvalidData, "Viewport layout is invalid",
                                  ErrorSubsystem::Editor);
     }
+    if (activeSlotFrozen_ && state_.activeSlot >= scene_viewport::VisibleCellCount(mode)) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Viewport layout cannot remove the session's active view",
+                                 ErrorSubsystem::Editor);
+    }
     state_.layoutMode = mode;
     CancelSplitter();
     if (state_.activeSlot >= ViewCount())
@@ -173,7 +178,8 @@ auto ViewportController::Activate(std::size_t slot) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "Viewport slot is not visible",
                                  ErrorSubsystem::Editor);
     }
-    state_.activeSlot = slot;
+    if (!activeSlotFrozen_)
+        state_.activeSlot = slot;
     return Result<void>::Ok();
 }
 

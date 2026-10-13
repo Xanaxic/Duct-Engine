@@ -55,6 +55,12 @@ auto ImGuiViewportBackend::ToggleMaximize(ImGuiPlatformViewportId viewport) -> R
     return owner_->ToggleMaximize(viewport);
 }
 
+auto ImGuiViewportBackend::SetRelativePointerMode(platform::WindowId window,
+                                                  platform::WindowRelativePointerMode mode)
+    -> Result<void> {
+    return owner_->SetRelativePointerMode(window, mode);
+}
+
 auto ImGuiViewportBackend::ArmFailureInjection(SupplementalFaultStage stage) -> Result<void> {
     return owner_->ArmFailureInjection(stage);
 }

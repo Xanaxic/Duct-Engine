@@ -57,6 +57,7 @@ struct Application::Impl final : IApplicationControl {
     void RequestQuit() override;
     [[nodiscard]] auto RequestPlaySession(PlaySessionAction action) -> Result<void> override;
     [[nodiscard]] auto TakePlaySessionError() -> std::optional<Error> override;
+    void ReleaseGameInput() noexcept override;
 
     config::EngineConfig config_;
     std::optional<config::Project> project_;

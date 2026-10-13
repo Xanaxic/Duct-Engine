@@ -75,6 +75,9 @@ class IApplicationControl {
     virtual void RequestQuit() = 0;
     [[nodiscard]] virtual auto RequestPlaySession(PlaySessionAction action) -> Result<void> = 0;
     [[nodiscard]] virtual auto TakePlaySessionError() -> std::optional<Error> = 0;
+    // Synchronous capture teardown. Releases held keys/buttons and modifiers in the Application's
+    // Input snapshot; it does not change the Play session or own product capture state.
+    virtual void ReleaseGameInput() noexcept = 0;
 };
 
 // Non-owning view over application-owned engine services used by render paths.

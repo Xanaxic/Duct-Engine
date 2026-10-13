@@ -54,7 +54,10 @@ resize 与 quit 后、当轮模拟和渲染抽取前应用一次请求；渲染�
 Stop 先经 IRenderPath → Instance 解除 WorldId、撤销已发布帧及 pipeline 输入，再销毁 Play 世界；
 解除失败保留会话。Application shutdown 同样先释放 render path 的借用，再销毁世界。
 Headless 没有渲染路径时只持有世界；不支持世界挂接的 render path 显式返回 Err。
-Toolbar、只读门禁与游戏输入捕获由 editor-app 后续接线，Application 不拥有这些产品状态。
+Toolbar、只读门禁与游戏输入捕获由 editor-app 接线，Application 不拥有这些产品状态。
+IApplicationControl::ReleaseGameInput 同步调用已有 Input::ReleaseAllForFocusLoss，释放按键、
+鼠标按钮和修饰键状态；Stop、失焦和释放快捷键的产品收尾都由编辑器发起。Application 不另存
+activeSlot / captureWindow，也不在 Play 会话结束时自动释放输入；主窗口失焦路径保持原样。
 
 RF-00 rendering architecture lock：`duct::app::IRenderPath` 是 application adapter，只负责把
 Application game loop、window/viewport 输出、event route、resize、shutdown 和 FrameGraph build
@@ -302,10 +305,14 @@ Application safe point. Returned vectors are Application-owned; references do no
 
 Event order is process `Quit`, primary close/resize/input, then supplemental ownership. A valid
 non-primary WindowId must be claimed by the captured owner or the frame fails closed; it is never
-broadcast to global `Input`. Supplemental close/resize/focus/input enters only the owning render path;
+broadcast to global `Input`. Supplemental close/resize/focus enters only the owning render path;
 aux close cannot set process quit, and the primary resize coordinator ignores it. Primary unconsumed
 input retains the existing global Input path. Primary focus loss explicitly releases global down state;
-aux key-up is not used as a hidden repair mechanism.
+aux key-up is not used as a hidden repair mechanism. After ownership admission, a render path may
+explicitly return InputOnly for supplemental KeyDown/KeyUp, MouseButtonDown/MouseButtonUp,
+MouseMove or MouseWheel. Only those input events enter gameplay Input; Focus, Close, Resize and
+TextInput remain isolated and do not trigger primary focus-loss release. Supplemental mouse local
+coordinates belong to their own window: relative gameplay uses delta, not absolute positions.
 
 For every frame, Application returns complete owner-local facts even when no target is acquired.
 `SupplementalFrameInactive` contains unavailable and failed-acquire facts without a fake
@@ -401,6 +408,7 @@ submit `scene::CameraView` via `SetExternalCameraView` before extraction; if the
 enum class EventDisposition : std::uint8_t {
     PassThrough = 0,
     Consumed = 1,
+    InputOnly = 2,
 };
 
 enum class RenderPathShutdownDisposition : std::uint8_t {
@@ -421,6 +429,7 @@ class IRenderPath {
     /// Route a platform event BEFORE it reaches Input::ApplyEvent.
     /// Return Consumed to prevent the event entering the global Input system.
     /// Return PassThrough (or Err) to let normal processing continue.
+    /// InputOnly updates gameplay Input but suppresses default actions such as Escape shutdown.
     ///
     /// System events (Quit, WindowClose, WindowFramebufferResize) are NEVER
     /// passed to HandleEvent — the game loop bypasses Consumed for those.
@@ -669,7 +678,7 @@ while (!shouldQuit) {
       Input.ApplyEvent(event)
 
     if Quit or WindowClose → shouldQuit = true
-    if not consumed and KeyDown(Escape) → shouldQuit = true
+    if not consumed and result != InputOnly and KeyDown(Escape) → shouldQuit = true
 
     // Keep only the newest framebuffer extent. During interactive resize rebuild at most
     // every 33 ms; WindowInteractiveResizeEnd forces the final extent immediately.
@@ -750,6 +759,7 @@ restore events never mutate the primary presentation target.
 - Close/framebuffer system events bypass `HandleEvent`; interactive-resize begin/end also notify the render path but cannot be consumed.
 - System events never enter the ordinary `Input` state.
 - A `Consumed` result prevents the event from entering the `Input` system and from triggering the `Escape` quit shortcut.
+- `InputOnly` enters gameplay Input and suppresses Escape quit; it cannot consume system events.
 - `Consumed` cannot suppress close, framebuffer resize, or interactive-resize lifecycle events.
 - `HandleEvent` errors are non-fatal: they log at WARN level and fall through to PassThrough.
 

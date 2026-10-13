@@ -14,6 +14,7 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
+#include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
@@ -23,7 +24,11 @@
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
+#include "engine/application/application_worlds.h"
 #include "engine/application/engine_context.h"
+#include "engine/application/event_routing.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/math/projection.h"
 #include "engine/ecs/world.h"
@@ -31,15 +36,19 @@
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_input_system.h"
 #include "engine/ui/editor_framework/editor_services.h"
+#include "engine/ui/editor_framework/viewport_navigation_tool.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/imgui_backend/imgui_platform_input.h"
+#include "tests/shared/application/render_path_test_support.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -56,6 +65,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <tuple>
 
 namespace duct::editor {
 namespace {
@@ -149,6 +159,16 @@ class ProductInputWindow final : public IManagedWindowPlatform {
     auto ToggleMaximize(dgui::PlatformViewportId) -> Result<void> override {
         return Result<void>::Ok();
     }
+    auto SetRelativePointerMode(platform::WindowId target, platform::WindowRelativePointerMode mode)
+        -> Result<void> override {
+        pointerModeWindow = target;
+        pointerMode = mode;
+        ++pointerModeChanges;
+        return Result<void>::Ok();
+    }
+    platform::WindowId pointerModeWindow;
+    platform::WindowRelativePointerMode pointerMode = platform::WindowRelativePointerMode::Absolute;
+    int pointerModeChanges = 0;
 };
 
 class EditorProductPathTest : public ::testing::Test {
@@ -204,7 +224,7 @@ class EditorProductPathTest : public ::testing::Test {
         DUCT_TRY(workbench.BeginFrame(
             engine,
             {.dguiFrame = &frame, .theme = &fixture.theme, .scenePreview = TestScenePreview()}));
-        auto views = workbench.PrepareScenePreviewViews(640, 480, wireframeSupported);
+        auto views = workbench.PrepareScenePreviewViews(engine, 640, 480, wireframeSupported);
         DUCT_TRY(workbench.AbortFrame(engine));
         DUCT_TRY_ASSIGN(auto completed, frame.End());
         (void)completed;
@@ -284,7 +304,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         if (!selectionToInstall.empty()) {
             std::vector<ecs::EntityHandle> handles;
             for (const auto id : selectionToInstall) {
-                const auto entity = sceneWorld.FindBySceneId(id);
+                const auto entity = engine.sceneWorld->FindBySceneId(id);
                 ASSERT_TRUE(entity.has_value());
                 handles.push_back(*entity);
             }
@@ -301,9 +321,12 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
                 ui_runtime::UiTextureHandle::Unpack(tests::ui_draw::kDefaultTextureHandleBase));
         auto drawn = workbench.Draw(engine, draw);
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-        auto requests = workbench.PrepareScenePreviewViews(640, 480, false);
+        auto requests = workbench.PrepareScenePreviewViews(engine, 640, 480, false);
         ASSERT_TRUE(requests.IsOk()) << requests.GetError().Message();
         preparedViews = std::move(requests).Unwrap();
+        auto grids = workbench.BuildAnalyticGridOverlayConfigs();
+        ASSERT_TRUE(grids.IsOk()) << grids.GetError().Message();
+        preparedGrids = std::move(grids).Unwrap();
         if (!observeTarget.empty()) {
             const auto target = dguiFrame.Unwrap().ObservedSemanticTarget();
             ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
@@ -429,7 +452,641 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
     std::vector<render_runtime::ViewRequest> preparedViews;
+    std::vector<render_overlays::AnalyticGridViewConfig> preparedGrids;
 };
+
+enum class GameInputReleaseTrigger { Shortcut, FocusLoss, Stop };
+
+class EditorPlayInputTest : public EditorWorkbenchProductPathTest,
+                            public ::testing::WithParamInterface<GameInputReleaseTrigger> {
+  protected:
+    class Control final : public app::IApplicationControl {
+      public:
+        Control(app::ApplicationWorlds& worlds, platform::Input& input, ProductInputWindow& windows)
+            : worlds(worlds), input(input), windows(windows) {}
+        void RequestQuit() override {}
+        auto RequestPlaySession(app::PlaySessionAction action) -> Result<void> override {
+            if (action == app::PlaySessionAction::Stop) {
+                releasedBeforeStop =
+                    releaseCount > 0 && !input.IsKeyDown(platform::KeyCode::W) &&
+                    windows.pointerMode == platform::WindowRelativePointerMode::Absolute;
+            }
+            return worlds.RequestPlaySession(action);
+        }
+        auto TakePlaySessionError() -> std::optional<Error> override {
+            return worlds.TakePlaySessionError();
+        }
+        void ReleaseGameInput() noexcept override {
+            restoredBeforeRelease =
+                windows.pointerMode == platform::WindowRelativePointerMode::Absolute;
+            ++releaseCount;
+            input.ReleaseAllForFocusLoss();
+        }
+        app::ApplicationWorlds& worlds;
+        platform::Input& input;
+        ProductInputWindow& windows;
+        int releaseCount = 0;
+        bool restoredBeforeRelease = false;
+        bool releasedBeforeStop = false;
+    };
+
+    class AttachmentPath final : public tests::StubRenderPath {
+      public:
+        scene_renderer::RenderSceneSource* source = nullptr;
+        Workbench* workbench = nullptr;
+        WorkbenchInputResult lastInput{};
+        auto HandleEvent(app::EngineContext& context, const platform::Event& event)
+            -> Result<app::EventDisposition> override {
+            auto handled = workbench->HandleEvent(context, event);
+            if (handled.IsErr())
+                return Result<app::EventDisposition>::Err(std::move(handled).TakeError());
+            lastInput = handled.Unwrap();
+            return Result<app::EventDisposition>::Ok(lastInput.disposition);
+        }
+        auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+            -> Result<render::WorldId> override {
+            return source->AttachWorld(desc);
+        }
+        auto DetachWorld(render::WorldId id) -> Result<void> override {
+            return source->DetachWorld(id);
+        }
+    };
+
+    void SetUp() override {
+        EditorProductPathTest::SetUp();
+        if (IsSkipped() || HasFatalFailure())
+            return;
+        ASSERT_TRUE(worlds.mainWorld.Initialize().IsOk());
+        engine.applicationControl = nullptr;
+        engine.input = &gameInput;
+        engine.world = &worlds.mainWorld.world;
+        engine.sceneWorld = &worlds.mainWorld.sceneWorld;
+        engine.computeWorldTransforms = &worlds.mainWorld.computeWorldTransforms;
+        engine.cameraSystem = &worlds.mainWorld.cameraSystem;
+        const auto initialized = workbench.Initialize(engine, {.settings = &settings});
+        ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+        workbenchInitialized = true;
+        engine.applicationControl = &control;
+        managedWindow.window = window->Id();
+        ASSERT_TRUE(nativeInput.Initialize(ImGui::GetCurrentContext()).IsOk());
+        workbench.SetInputCaptureState({.imguiInitialized = true});
+        ASSERT_TRUE(workbench.LoadWorkspaceIfNeeded(*window, kTestPaneTabHeight).IsOk());
+        auto created = scene_renderer::RenderSceneSource::Create(
+            {.mainWorld = {.world = engine.world,
+                           .sceneWorld = engine.sceneWorld,
+                           .computeWorldTransforms = engine.computeWorldTransforms,
+                           .cameraSystem = engine.cameraSystem},
+             .jobSystem = &jobs,
+             .vfs = &editorBox.vfs,
+             .assetRegistry = engine.assetRegistry,
+             .resourceRegistry = engine.resourceRegistry});
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        source = std::move(created).Unwrap();
+        attachment.source = source.get();
+        attachment.workbench = &workbench;
+        ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+        viewportTextureAvailable = true;
+        RunFrame(true);
+    }
+
+    void Enter(PlayMode mode) {
+        ASSERT_TRUE(workbench.RequestPlayMode(engine, mode).IsOk());
+        ApplySessionBoundary();
+        ASSERT_TRUE(engine.playWorld);
+    }
+
+    void ApplySessionBoundary() {
+        ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsOk());
+        engine.playWorld = worlds.PlayWorld();
+        ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+    }
+
+    void ClickTarget(std::string_view id) {
+        SCOPED_TRACE(id);
+        RunFrame(true, id);
+        ASSERT_TRUE(observedTarget) << id;
+        Click({(observedTarget->min.x + observedTarget->max.x) * 0.5F,
+               (observedTarget->min.y + observedTarget->max.y) * 0.5F});
+        SettleInput();
+    }
+
+    void TwoViews() {
+        ClickTarget("editor.scene_viewport.layout");
+        ClickTarget("editor.scene_viewport.layout.popup.option.TwoColumns");
+        ASSERT_EQ(preparedViews.size(), 2U);
+    }
+
+    void AddGameCamera() {
+        auto created = worlds.mainWorld.sceneWorld.CreateEntity();
+        ASSERT_TRUE(created.IsOk());
+        ASSERT_TRUE(
+            worlds.mainWorld.sceneWorld.SetTransform(created.Unwrap(), {.position = {0, 0, 5}})
+                .IsOk());
+        ASSERT_TRUE(
+            worlds.mainWorld.world.AddComponent<camera::CameraComponent>(created.Unwrap()).IsOk());
+        worlds.mainWorld.computeWorldTransforms.OnUpdate();
+    }
+
+    void Capture() {
+        const auto rect = ContentRect("editor.viewport");
+        ASSERT_GT(rect.Width(), 0.0F);
+        platform::Event click;
+        click.type = platform::EventType::MouseButtonDown;
+        click.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Left);
+        click.data.mouseButton.position = {.local = {rect.min.x + 20, rect.min.y + 60},
+                                           .desktop = {rect.min.x + 20, rect.min.y + 60},
+                                           .hasLocal = true,
+                                           .hasDesktop = true};
+        ApplyCapturedEvent(click,
+                           camera::FindActiveCamera(engine.playWorld->sceneWorld.get().GetWorld())
+                               ? app::EventDisposition::InputOnly
+                               : app::EventDisposition::Consumed);
+    }
+
+    void ReleaseCapture() {
+        platform::Event event;
+        event.type = platform::EventType::KeyDown;
+        event.windowId = window->Id();
+        event.data.key.key = static_cast<int>(platform::KeyCode::F1);
+        event.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
+        const auto routed = workbench.HandleEvent(engine, event);
+        ASSERT_TRUE(routed.IsOk());
+        EXPECT_FALSE(routed.Unwrap().deliverToUi);
+        EXPECT_EQ(routed.Unwrap().disposition, app::EventDisposition::Consumed);
+        EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    }
+
+    void ApplyCapturedEvent(platform::Event event,
+                            app::EventDisposition expected = app::EventDisposition::InputOnly) {
+        event.windowId = window->Id();
+        const auto routed = workbench.HandleEvent(engine, event);
+        ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
+        EXPECT_FALSE(routed.Unwrap().deliverToUi);
+        ASSERT_EQ(routed.Unwrap().disposition, expected);
+        if (expected == app::EventDisposition::InputOnly)
+            gameInput.ApplyEvent(event);
+    }
+
+    app::ApplicationWorlds worlds;
+    platform::Input gameInput;
+    Control control{worlds, gameInput, managedWindow};
+    AttachmentPath attachment;
+    std::unique_ptr<scene_renderer::RenderSceneSource> source;
+};
+
+TEST_F(EditorPlayInputTest, ToolbarStartsSessionAfterRuntimeControlBecomesAvailable) {
+    auto created = worlds.mainWorld.sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    const auto entity = created.Unwrap();
+    ASSERT_TRUE(worlds.mainWorld.sceneWorld.SetName(entity, "Frozen selection").IsOk());
+    selectionToInstall = {*worlds.mainWorld.sceneWorld.GetSceneId(entity)};
+    RunFrame(true, "editor.global_toolbar.session.play");
+    ASSERT_TRUE(observedTarget);
+    Click({(observedTarget->min.x + observedTarget->max.x) * 0.5F,
+           (observedTarget->min.y + observedTarget->max.y) * 0.5F});
+    SettleInput();
+    ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsOk());
+    engine.playWorld = worlds.PlayWorld();
+    ASSERT_TRUE(engine.playWorld);
+    ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+    RunFrame(true);
+    ASSERT_FALSE(preparedViews.empty());
+    for (const auto& view : preparedViews) {
+        ASSERT_TRUE(std::holds_alternative<render_runtime::ViewAttachedWorld>(view.world));
+        EXPECT_EQ(std::get<render_runtime::ViewAttachedWorld>(view.world).id,
+                  *engine.playWorld->renderWorldId);
+    }
+}
+
+TEST_F(EditorPlayInputTest, RejectedStartAndCloneFailureNeverCaptureThePointer) {
+    ASSERT_TRUE(worlds.RequestPlaySession(app::PlaySessionAction::Start).IsOk());
+    EXPECT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Play).IsErr());
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    struct ComponentWithoutSnapshot {
+        int value = 1;
+    };
+    const auto entity = worlds.mainWorld.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(worlds.mainWorld.world.AddComponent<ComponentWithoutSnapshot>(entity).IsOk());
+    ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsErr());
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Play).IsOk());
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    auto rejected = worlds.ApplyPlaySessionRequest(&attachment);
+    ASSERT_TRUE(rejected.IsErr());
+    // Application's frame boundary stores this error for its render-path consumer.
+    worlds.playSessionError = std::move(rejected).TakeError();
+    ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+    RunFrame(true);
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    EXPECT_FALSE(engine.playWorld);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    EXPECT_EQ(managedWindow.pointerModeChanges, 0);
+}
+
+TEST_F(EditorPlayInputTest, SessionShortcutsToggleTheSameModesAsToolbarButtons) {
+    for (const auto key : {platform::KeyCode::G, platform::KeyCode::S}) {
+        platform::Event event;
+        event.windowId = window->Id();
+        event.type = platform::EventType::KeyDown;
+        event.data.key.key = static_cast<int>(key);
+        event.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Alt;
+        auto routed = workbench.HandleEvent(engine, event);
+        ASSERT_TRUE(routed.IsOk());
+        EXPECT_EQ(routed.Unwrap().disposition, app::EventDisposition::Consumed);
+        ApplySessionBoundary();
+        ASSERT_TRUE(engine.playWorld);
+        EXPECT_EQ(workbench.PlayActiveOutputId().has_value(), key == platform::KeyCode::G);
+        event.type = platform::EventType::KeyUp;
+        ASSERT_TRUE(workbench.HandleEvent(engine, event).IsOk());
+        event.type = platform::EventType::KeyDown;
+        ASSERT_TRUE(workbench.HandleEvent(engine, event).IsOk());
+        ApplySessionBoundary();
+        EXPECT_FALSE(engine.playWorld);
+        EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+        event.type = platform::EventType::KeyUp;
+        ASSERT_TRUE(workbench.HandleEvent(engine, event).IsOk());
+    }
+}
+
+TEST_F(EditorPlayInputTest, FailedStopReleasesCaptureBeforeShowingTheErrorAndAllowsRetry) {
+    Enter(PlayMode::Play);
+    ASSERT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    // Remove the real source attachment so the next frame boundary reports a failed detach.
+    ASSERT_TRUE(source->DetachWorld(*engine.playWorld->renderWorldId).IsOk());
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+    auto failed = worlds.ApplyPlaySessionRequest(&attachment);
+    ASSERT_TRUE(failed.IsErr());
+    worlds.playSessionError = std::move(failed).TakeError();
+    engine.playWorld = worlds.PlayWorld();
+    ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+    RunFrame(true);
+    EXPECT_TRUE(engine.playWorld);
+    EXPECT_TRUE(workbench.PlayActiveOutputId());
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    EXPECT_TRUE(control.restoredBeforeRelease);
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    ClickTarget("editor.play_session.failure.close");
+    EXPECT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+}
+
+TEST_F(EditorPlayInputTest, DomainSpectatorUsesCapturedActionsWithoutChangingEditorCamera) {
+    workbench.Shutdown(engine, WorkbenchShutdownPolicy::DiscardTransientState);
+    workbenchInitialized = false;
+    DomainSession domain;
+    ASSERT_TRUE(domain.Initialize(engine).IsOk());
+    ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    const auto slot = domain.Viewport().State().activeSlot;
+    const auto original = domain.Viewport().Camera(slot);
+    ASSERT_TRUE(domain.RequestPlayMode(PlayMode::Play).IsOk());
+    ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsOk());
+    engine.playWorld = worlds.PlayWorld();
+    ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    ASSERT_TRUE(domain.PlaySpectatorCamera());
+    platform::Input input;
+    platform::Event key;
+    key.type = platform::EventType::KeyDown;
+    key.data.key.key = static_cast<int>(platform::KeyCode::W);
+    input.ApplyEvent(key);
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 12;
+    motion.data.mouseMove.dy = -5;
+    input.ApplyEvent(motion);
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    ASSERT_TRUE(domain
+                    .ResolveInput(input, {.textInputActive = true, .playPointerCaptured = true},
+                                  false, false)
+                    .IsOk());
+    ASSERT_TRUE(domain.TickViewportNavigation(slot, input, 1.0F / 60.0F, true).IsOk());
+    EXPECT_NE(domain.PlaySpectatorCamera()->position, original.position);
+    EXPECT_NE(domain.PlaySpectatorCamera()->yawRadians, original.yawRadians);
+    EXPECT_NE(domain.PlaySpectatorCamera()->pitchRadians, original.pitchRadians);
+    EXPECT_EQ(domain.Viewport().Camera(slot).position, original.position);
+    EXPECT_EQ(domain.Viewport().Camera(slot).yawRadians, original.yawRadians);
+    EXPECT_EQ(domain.Viewport().Camera(slot).pitchRadians, original.pitchRadians);
+    EXPECT_FALSE(input.IsMouseButtonDown(platform::MouseButton::Right));
+    const auto released = *domain.PlaySpectatorCamera();
+    ASSERT_TRUE(domain.TickViewportNavigation(slot, input, 1.0F / 60.0F, false).IsOk());
+    EXPECT_EQ(domain.PlaySpectatorCamera()->position, released.position);
+    EXPECT_EQ(domain.PlaySpectatorCamera()->yawRadians, released.yawRadians);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    ASSERT_TRUE(domain.RequestPlayMode(PlayMode::Edit).IsOk());
+    ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsOk());
+    engine.playWorld = worlds.PlayWorld();
+    ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    EXPECT_FALSE(domain.PlaySpectatorCamera());
+    EXPECT_EQ(domain.Viewport().Camera(slot).position, original.position);
+}
+
+TEST_P(EditorPlayInputTest, CaptureTeardownRestoresPointerThenReleasesButtonsAndModifiers) {
+    AddGameCamera();
+    Enter(PlayMode::Play);
+    ASSERT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    platform::Event key;
+    key.type = platform::EventType::KeyDown;
+    key.data.key.key = static_cast<int>(platform::KeyCode::W);
+    key.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Shift;
+    key.data.key.mods = 1;
+    ApplyCapturedEvent(key);
+    platform::Event button;
+    button.type = platform::EventType::MouseButtonDown;
+    button.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Right);
+    ApplyCapturedEvent(button);
+    ASSERT_TRUE(gameInput.IsKeyDown(platform::KeyCode::W));
+    ASSERT_TRUE(gameInput.IsMouseButtonDown(platform::MouseButton::Right));
+    ASSERT_TRUE(gameInput.IsShiftDown());
+    if (GetParam() == GameInputReleaseTrigger::Stop) {
+        ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+        EXPECT_TRUE(control.releasedBeforeStop);
+    } else {
+        auto release = key;
+        release.windowId = window->Id();
+        if (GetParam() == GameInputReleaseTrigger::Shortcut) {
+            release.data.key.key = static_cast<int>(platform::KeyCode::F1);
+        } else {
+            release.type = platform::EventType::WindowFocus;
+            release.data.windowFocus.gained = false;
+        }
+        const auto routed = workbench.HandleEvent(engine, release);
+        ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
+    }
+    EXPECT_EQ(control.releaseCount, 1);
+    EXPECT_TRUE(control.restoredBeforeRelease);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    EXPECT_FALSE(gameInput.IsKeyDown(platform::KeyCode::W));
+    EXPECT_TRUE(gameInput.WasKeyReleased(platform::KeyCode::W));
+    EXPECT_FALSE(gameInput.IsMouseButtonDown(platform::MouseButton::Right));
+    EXPECT_TRUE(gameInput.WasMouseButtonReleased(platform::MouseButton::Right));
+    EXPECT_FALSE(gameInput.IsShiftDown());
+    EXPECT_EQ(gameInput.GetModifierMask(), 0);
+    button.type = platform::EventType::MouseButtonUp;
+    button.windowId = window->Id();
+    const auto lateRelease = workbench.HandleEvent(engine, button);
+    ASSERT_TRUE(lateRelease.IsOk());
+    EXPECT_EQ(lateRelease.Unwrap().disposition, app::EventDisposition::Consumed);
+    if (GetParam() != GameInputReleaseTrigger::FocusLoss)
+        EXPECT_FALSE(lateRelease.Unwrap().deliverToUi);
+    ApplySessionBoundary();
+    EXPECT_EQ(engine.playWorld.has_value(), GetParam() != GameInputReleaseTrigger::Stop);
+}
+
+INSTANTIATE_TEST_SUITE_P(GameInputRelease, EditorPlayInputTest,
+                         ::testing::Values(GameInputReleaseTrigger::Shortcut,
+                                           GameInputReleaseTrigger::FocusLoss,
+                                           GameInputReleaseTrigger::Stop));
+
+TEST_F(EditorPlayInputTest, SimulateNeverCapturesGameplayInput) {
+    Enter(PlayMode::Simulate);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.windowId = window->Id();
+    event.data.key.key = static_cast<int>(platform::KeyCode::W);
+    const auto routed = workbench.HandleEvent(engine, event);
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_EQ(routed.Unwrap().disposition, app::EventDisposition::Consumed);
+    EXPECT_TRUE(routed.Unwrap().deliverToUi);
+    EXPECT_FALSE(gameInput.IsKeyDown(platform::KeyCode::W));
+    EXPECT_EQ(control.releaseCount, 0);
+}
+
+TEST_F(EditorPlayInputTest, GameMotionReachesInputBeforeTheUiFrame) {
+    AddGameCamera();
+    Enter(PlayMode::Play);
+    gameInput.BeginFrame();
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 7.5F;
+    motion.data.mouseMove.dy = -4.0F;
+    ApplyCapturedEvent(motion);
+    EXPECT_FLOAT_EQ(gameInput.GetMouseDelta().first, 7.5F);
+    EXPECT_FLOAT_EQ(gameInput.GetMouseDelta().second, -4.0F);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+}
+
+TEST_F(EditorPlayInputTest, MissingGameCameraUsesACapturedSessionSpectatorAndRestoresEditorView) {
+    TwoViews();
+    const auto original =
+        std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera).view;
+    const auto other = std::get<render_runtime::ViewExternalCamera>(preparedViews[1].camera).view;
+    workbench.SetInputCaptureState({.imguiInitialized = true, .wantTextInput = true});
+    Enter(PlayMode::Play);
+    RunFrame(true);
+    ASSERT_EQ(preparedViews.size(), 2U);
+    for (const auto& view : preparedViews)
+        EXPECT_TRUE(std::holds_alternative<render_runtime::ViewExternalCamera>(view.camera));
+    EXPECT_EQ(CameraPosition(), original.cameraPosition);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    ASSERT_EQ(preparedGrids.size(), 2U);
+    EXPECT_FALSE(preparedGrids[0].config.visible);
+    EXPECT_TRUE(preparedGrids[1].config.visible);
+    EXPECT_EQ(workbench.PlayActiveOutputId(), preparedViews[0].outputId);
+    platform::Event motion;
+    motion.type = platform::EventType::MouseMove;
+    motion.data.mouseMove.dx = 15;
+    motion.data.mouseMove.dy = -8;
+    ApplyCapturedEvent(motion, app::EventDisposition::Consumed);
+    platform::Event key;
+    key.type = platform::EventType::KeyDown;
+    key.data.key.key = static_cast<int>(platform::KeyCode::W);
+    ApplyCapturedEvent(key, app::EventDisposition::Consumed);
+    RunFrame(true);
+    EXPECT_NE(CameraPosition(), original.cameraPosition);
+    EXPECT_FALSE(gameInput.IsKeyDown(platform::KeyCode::W));
+    EXPECT_FALSE(gameInput.IsMouseButtonDown(platform::MouseButton::Right));
+    EXPECT_EQ(
+        std::get<render_runtime::ViewExternalCamera>(preparedViews[1].camera).view.cameraPosition,
+        other.cameraPosition);
+    EXPECT_EQ(control.releaseCount, 0);
+    ReleaseCapture();
+    const auto released = CameraPosition();
+    Queue(motion);
+    Queue(key);
+    RunFrame(true);
+    EXPECT_EQ(CameraPosition(), released);
+    ASSERT_TRUE(engine.playWorld);
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+    ApplySessionBoundary();
+    RunFrame(true);
+    const auto restored =
+        std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera).view;
+    EXPECT_EQ(restored.cameraPosition, original.cameraPosition);
+    for (std::size_t row = 0; row < 4; ++row)
+        for (std::size_t column = 0; column < 4; ++column)
+            EXPECT_FLOAT_EQ(restored.viewProjectionMatrix.m[row][column],
+                            original.viewProjectionMatrix.m[row][column]);
+}
+
+TEST_F(EditorPlayInputTest, ClonedGameCameraCapturesOnStartAndRecapturesOnlyTheFrozenActiveView) {
+    TwoViews();
+    AddGameCamera();
+    const auto editCamera = camera::FindActiveCamera(worlds.mainWorld.world);
+    ASSERT_TRUE(editCamera);
+    auto& authoredCamera =
+        worlds.mainWorld.world.GetComponent<camera::CameraComponent>(*editCamera).Unwrap().get();
+    authoredCamera.fovY = 1.1F;
+    authoredCamera.nearPlane = 0.3F;
+    authoredCamera.farPlane = 320.0F;
+    authoredCamera.orthoSize = 18.0F;
+    authoredCamera.priority = 9;
+    const auto cameraValues = [](const camera::CameraComponent& value) {
+        return std::tuple{value.projection, value.fovY,     value.nearPlane, value.farPlane,
+                          value.orthoSize,  value.priority, value.active};
+    };
+    const auto originalCamera = cameraValues(authoredCamera);
+    const auto id = worlds.mainWorld.sceneWorld.GetSceneId(*editCamera);
+    ASSERT_TRUE(id);
+    const auto original = *worlds.mainWorld.world.TryGetComponent<scene::Transform>(*editCamera);
+    Enter(PlayMode::Play);
+    RunFrame(true);
+    const auto& play = engine.playWorld->sceneWorld.get();
+    const auto playCamera = camera::FindActiveCamera(play.GetWorld());
+    ASSERT_TRUE(playCamera);
+    EXPECT_EQ(play.GetSceneId(*playCamera), id);
+    const auto* clone = play.GetWorld().TryGetComponent<camera::CameraComponent>(*playCamera);
+    ASSERT_NE(clone, nullptr);
+    EXPECT_TRUE(clone->active);
+    EXPECT_EQ(cameraValues(*clone), originalCamera);
+    EXPECT_EQ(cameraValues(authoredCamera), originalCamera);
+    EXPECT_EQ(worlds.mainWorld.sceneWorld.FindBySceneId(*id), editCamera);
+    EXPECT_EQ(worlds.mainWorld.world.TryGetComponent<scene::Transform>(*editCamera)->position,
+              original.position);
+    EXPECT_TRUE(std::holds_alternative<render_runtime::ViewEcsCamera>(preparedViews[0].camera));
+    EXPECT_TRUE(
+        std::holds_alternative<render_runtime::ViewExternalCamera>(preparedViews[1].camera));
+    ASSERT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    ReleaseCapture();
+    const auto rect = ContentRect("editor.viewport");
+    Click({rect.min.x + rect.Width() * 0.75F, rect.min.y + rect.Height() * 0.5F});
+    SettleInput();
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    EXPECT_EQ(workbench.PlayActiveOutputId(), preparedViews[0].outputId);
+    Capture();
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+}
+
+TEST_F(EditorPlayInputTest, EscapeStopsCapturedAndUncapturedSessionsBeforeApplicationInput) {
+    AddGameCamera();
+    for (const bool captured : {false, true}) {
+        SCOPED_TRACE(captured);
+        Enter(PlayMode::Play);
+        if (!captured)
+            ReleaseCapture();
+        platform::Event escape;
+        escape.type = platform::EventType::KeyDown;
+        escape.windowId = window->Id();
+        escape.data.key.key = static_cast<int>(platform::KeyCode::Escape);
+        const auto route = app::RouteEventDecision(escape, &attachment, engine);
+        EXPECT_TRUE(route.consumed);
+        EXPECT_FALSE(route.applyToInput);
+        EXPECT_FALSE(route.requestQuit);
+        EXPECT_FALSE(attachment.lastInput.deliverToUi);
+        EXPECT_FALSE(gameInput.IsKeyDown(platform::KeyCode::Escape));
+        EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+        // A second press before the boundary must not submit a duplicate Stop.
+        EXPECT_FALSE(app::RouteEventDecision(escape, &attachment, engine).handleEventErrored);
+        escape.type = platform::EventType::KeyUp;
+        const auto released = app::RouteEventDecision(escape, &attachment, engine);
+        EXPECT_TRUE(released.consumed);
+        EXPECT_FALSE(released.applyToInput);
+        EXPECT_FALSE(released.requestQuit);
+        ApplySessionBoundary();
+        EXPECT_FALSE(engine.playWorld);
+        EXPECT_FALSE(workbench.PlayActiveOutputId());
+    }
+}
+
+TEST_F(EditorPlayInputTest, ModalOwnsEscapeInsteadOfStoppingTheSession) {
+    Enter(PlayMode::Play);
+    ReleaseCapture();
+    RunFrame(true);
+    ClickTarget("editor.product.main_menu.Window.popup.trigger");
+    ClickTarget("editor.product.main_menu.Window.popup.item.window.reset_workspace_layout");
+    ASSERT_NE(ImGui::GetTopMostPopupModal(), nullptr);
+    platform::Event escape;
+    escape.type = platform::EventType::KeyDown;
+    escape.windowId = window->Id();
+    escape.data.key.key = static_cast<int>(platform::KeyCode::Escape);
+    const auto routed = workbench.HandleEvent(engine, escape);
+    ASSERT_TRUE(routed.IsOk());
+    EXPECT_TRUE(routed.Unwrap().deliverToUi);
+    ApplySessionBoundary();
+    EXPECT_TRUE(engine.playWorld);
+}
+
+TEST_F(EditorPlayInputTest, SessionToolbarTogglesEitherModeAndDisablesTheOther) {
+    TwoViews();
+    ClickTarget("editor.global_toolbar.session.simulate");
+    ApplySessionBoundary();
+    ASSERT_TRUE(engine.playWorld);
+    RunFrame(true);
+    EXPECT_FALSE(workbench.PlayActiveOutputId());
+    for (const auto& view : preparedViews)
+        EXPECT_TRUE(std::holds_alternative<render_runtime::ViewExternalCamera>(view.camera));
+    for (const auto& grid : preparedGrids)
+        EXPECT_TRUE(grid.config.visible);
+    EXPECT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Absolute);
+    const auto worldId = engine.playWorld->renderWorldId;
+    ClickTarget("editor.global_toolbar.session.play");
+    ApplySessionBoundary();
+    ASSERT_TRUE(engine.playWorld);
+    EXPECT_EQ(engine.playWorld->renderWorldId, worldId);
+    ClickTarget("editor.global_toolbar.session.simulate");
+    ApplySessionBoundary();
+    EXPECT_FALSE(engine.playWorld);
+    ClickTarget("editor.global_toolbar.session.play");
+    ApplySessionBoundary();
+    ASSERT_TRUE(engine.playWorld);
+    ASSERT_EQ(managedWindow.pointerMode, platform::WindowRelativePointerMode::Relative);
+    ReleaseCapture();
+    const auto playWorld = engine.playWorld->renderWorldId;
+    ClickTarget("editor.global_toolbar.session.simulate");
+    ApplySessionBoundary();
+    ASSERT_TRUE(engine.playWorld);
+    EXPECT_EQ(engine.playWorld->renderWorldId, playWorld);
+    ClickTarget("editor.global_toolbar.session.play");
+    ApplySessionBoundary();
+    EXPECT_FALSE(engine.playWorld);
+}
+
+TEST_F(EditorPlayInputTest, SessionEditsAreDisabledAndStopPreservesTheAuthoredSceneAndSelection) {
+    const auto entity = worlds.mainWorld.sceneWorld.CreateEntity().Unwrap();
+    const auto id = *worlds.mainWorld.sceneWorld.GetSceneId(entity);
+    ASSERT_TRUE(worlds.mainWorld.sceneWorld.SetName(entity, "Authored").IsOk());
+    const auto rect = ContentRect("editor.viewport");
+    Click({rect.min.x + 20, rect.min.y + 60});
+    SettleInput();
+    selectionToInstall = {id};
+    RunFrame(true);
+    for (const auto mode : {PlayMode::Play, PlayMode::Simulate}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        Enter(mode);
+        const auto runtimeEntity = worlds.playSession->runtime.sceneWorld.FindBySceneId(id);
+        ASSERT_TRUE(runtimeEntity);
+        if (mode == PlayMode::Play)
+            ReleaseCapture();
+        Key(platform::KeyCode::Delete, true);
+        Key(platform::KeyCode::Delete, false);
+        SettleInput();
+        ClickTarget("editor.product.main_menu.Create.popup.trigger");
+        ClickTarget("editor.product.main_menu.Create.popup.item.Mesh");
+        ClickTarget(
+            "editor.product.main_menu.Create.popup.group.Mesh.item.duct.command.create.mesh.box");
+        ClickTarget("editor.global_toolbar.workspace.scene");
+        Click({rect.min.x + 20, rect.min.y + 60});
+        SettleInput();
+        EXPECT_EQ(worlds.mainWorld.sceneWorld.EntityCount(), 1U);
+        EXPECT_EQ(worlds.mainWorld.sceneWorld.GetName(entity), "Authored");
+        EXPECT_EQ(workbench.SnapshotSelectedSceneEntities().Unwrap(),
+                  (std::vector<core::SceneEntityId>{id}));
+        EXPECT_FALSE(canUndo);
+        ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+        ApplySessionBoundary();
+        EXPECT_EQ(worlds.mainWorld.sceneWorld.GetName(entity), "Authored");
+        EXPECT_EQ(
+            worlds.mainWorld.world.GetComponent<scene::Transform>(entity).Unwrap().get().position,
+            (math::float3{}));
+    }
+}
 
 TEST_F(EditorProductPathTest, StoredRenderModesReachRequestsWithoutCapabilityRewrite) {
     ScenePaneFrameContext frameContext;
@@ -1642,7 +2299,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         if (!observeTarget.empty()) {
             ASSERT_TRUE(frame.Unwrap().ObserveSemanticTarget(observeTarget).IsOk());
         }
-        auto begun = domain.BeginFrame(sceneWorld);
+        auto begun = domain.BeginFrame(engine);
         ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
         domain.Viewport().BeginViewportLayoutFrame();
         auto snapshot = CaptureProductFrameSnapshot(domain);
@@ -1693,7 +2350,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
     }
 
     auto SpawnContextBox(math::float3 position, std::string_view name) -> ecs::EntityHandle {
-        EXPECT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+        EXPECT_TRUE(domain.BeginFrame(engine).IsOk());
         EXPECT_TRUE(domain.SceneEdit().CreateBox().IsOk());
         const auto entity = *domain.EditContext().selection.primary;
         EXPECT_TRUE(sceneWorld.SetTransform(entity, {.position = position}).IsOk());
@@ -1705,7 +2362,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
     }
 
     void SelectContextEntities(std::span<const ecs::EntityHandle> entities) {
-        EXPECT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+        EXPECT_TRUE(domain.BeginFrame(engine).IsOk());
         SelectionRequest request{.source = SelectionSource::Command};
         for (const auto entity : entities)
             request.targets.push_back(*sceneWorld.GetSceneId(entity));
@@ -2113,7 +2770,7 @@ TEST_F(EditorCommandMenusTest, ViewportPasteUsesFrozenPointAndMovesRootsAroundTh
     camera.yawRadians = 0;
     camera.pitchRadians = -0.7853981634F;
     ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
     ASSERT_TRUE(domain.EndFrame().IsOk());
     const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
@@ -2159,7 +2816,7 @@ TEST_F(EditorCommandMenusTest, ViewportPasteWithoutTargetPointPreservesCopiedWor
     camera.yawRadians = 0;
     camera.pitchRadians = 0;
     ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.copy", services).IsOk());
     ASSERT_TRUE(domain.EndFrame().IsOk());
     const auto rect = domain.Viewport().ActivePane()->geometry.imageRect;
@@ -2375,7 +3032,7 @@ TEST_F(EditorCommandMenusTest, UndoBecomesAvailableAfterUndoableDelete) {
     ASSERT_NE(undo, nullptr);
     EXPECT_TRUE(undo->disabled);
     EXPECT_EQ(undo->disabledReason, "Nothing to undo");
-    auto begun = domain.BeginFrame(sceneWorld);
+    auto begun = domain.BeginFrame(engine);
     ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     auto selected =
@@ -2543,7 +3200,7 @@ TEST_F(EditorCommandMenusTest, ResetRowOpensConfirmationWithoutChangingLayout) {
 }
 
 TEST_F(EditorCommandMenusTest, SceneToolsProjectRegisteredAvailability) {
-    ASSERT_TRUE(domain.BeginFrame(sceneWorld).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     auto snapshot = CaptureProductFrameSnapshot(domain);
     ASSERT_TRUE(snapshot.IsOk());
     auto projected =

@@ -447,9 +447,8 @@ auto detail::DrawPreparedSurface(dgui::Canvas& canvas, const Desc& desc,
             Min(cell), Max(cell), selected && multiple ? desc.style.accent : cellBorder,
             multiple ? 0.0F : Scaled(context, kPanelRounding), Scaled(context, 1.0F)));
         DUCT_TRY(DrawViewControls(context, index, geometry.viewControls[index]));
-        if (selected) {
+        if (selected)
             DUCT_TRY(DrawHud(context, cell));
-        }
     }
 
     DUCT_TRY(DrawLayoutControls(context, viewport));

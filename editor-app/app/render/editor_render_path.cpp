@@ -918,7 +918,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         {.consoleVisualReview = desc.consoleVisualReview,
          .sceneVisualReview = desc.sceneVisualReview,
          .assetBrowserVisualReview = desc.assetBrowserVisualReview,
-         .settings = desc.settings},
+         .settings = desc.settings,
+         .startupTransaction = desc.startupTransaction},
         startupGates);
     if (workbenchResult.IsErr()) {
         return duct::PropagateError(std::move(workbenchResult).TakeError(),
@@ -973,6 +974,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (initResult.IsErr()) {
         return initResult;
     }
+    DUCT_TRY(impl_->workbench->SynchronizePlaySession(engine));
 
     // Compute deltaSeconds once with a steady clock. Used for both the fly-camera
     // movement integration (Workbench) and the ImGui frame (requires > 0).
@@ -1070,7 +1072,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         DUCT_TRY(impl_->workbench->Draw(engine, drawContext));
         DUCT_TRY_ASSIGN(impl_->renderViews,
                         impl_->workbench->PrepareScenePreviewViews(
-                            impl_->fallbackViewportSize->width, impl_->fallbackViewportSize->height,
+                            engine, impl_->fallbackViewportSize->width,
+                            impl_->fallbackViewportSize->height,
                             engine.rhiDevice->GetFeatureProfile().supportsWireframeFill));
         return Result<void>::Ok();
     }();
@@ -1186,11 +1189,14 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     if (sceneBegin.IsErr()) {
         return discardFinalizedError(std::move(sceneBegin).TakeError());
     }
+    const auto playOutput = impl_->workbench->PlayActiveOutputId();
     for (auto& view : impl_->renderViews) {
         view.clearColor = impl_->previewClearColor;
         view.environmentFallback = impl_->previewEnvironment;
-        view.objectMask =
-            render::ObjectMaskRequest{.selectedSceneEntityIds = selectedEntities.Unwrap()};
+        view.objectMask = render::ObjectMaskRequest{.selectedSceneEntityIds =
+                                                        playOutput == view.outputId
+                                                            ? std::vector<core::SceneEntityId>{}
+                                                            : selectedEntities.Unwrap()};
         view.hiddenSceneEntityIds = hiddenEntities.Unwrap();
     }
     auto sceneResult =
