@@ -2,7 +2,12 @@
 
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
+#include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/rhi/rhi_handles.h"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
 
 namespace duct::camera {
 class CameraSystem;
@@ -54,10 +59,22 @@ class Sampler;
 
 namespace duct::app {
 
+enum class PlaySessionAction : std::uint8_t {
+    Start,
+    Stop,
+};
+
+struct PlayWorldView {
+    std::reference_wrapper<const scene::World> sceneWorld;
+    std::optional<render::WorldId> renderWorldId;
+};
+
 class IApplicationControl {
   public:
     virtual ~IApplicationControl() = default;
     virtual void RequestQuit() = 0;
+    [[nodiscard]] virtual auto RequestPlaySession(PlaySessionAction action) -> Result<void> = 0;
+    [[nodiscard]] virtual auto TakePlaySessionError() -> std::optional<Error> = 0;
 };
 
 // Non-owning view over application-owned engine services used by render paths.
@@ -80,6 +97,8 @@ struct EngineContext {
     scene::World* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
+    // This frame only. A successful Stop invalidates the previous frame's borrow.
+    std::optional<PlayWorldView> playWorld;
 
     gpu_runtime::Runtime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;

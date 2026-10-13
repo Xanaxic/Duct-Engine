@@ -16,6 +16,14 @@
 
 namespace duct::render_runtime {
 
+struct ViewMainWorld {};
+
+struct ViewAttachedWorld {
+    render::WorldId id{};
+};
+
+using ViewWorld = std::variant<ViewMainWorld, ViewAttachedWorld>;
+
 struct ViewEcsCamera {};
 
 struct ViewExternalCamera {
@@ -39,6 +47,7 @@ struct EnvironmentOverride {
 
 struct ViewRequest {
     render::OutputId outputId{};
+    ViewWorld world{};
     render::FrameKind frameKind = render::FrameKind::Scene;
     ViewCamera camera{};
     ViewShading shading{};

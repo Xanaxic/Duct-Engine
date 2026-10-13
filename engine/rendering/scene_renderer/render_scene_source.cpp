@@ -26,6 +26,7 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -54,15 +55,29 @@ namespace {
 } // namespace
 
 struct RenderSceneSource::Impl {
+    struct Services {
+        jobs::JobSystem* jobSystem = nullptr;
+        io::VFS* vfs = nullptr;
+        resource::AssetRegistry* assetRegistry = nullptr;
+        resource::Registry* resourceRegistry = nullptr;
+    };
+    struct WorldState;
+
+    Services services;
+    std::map<render::WorldId, std::unique_ptr<WorldState>> worlds;
+    render::WorldId mainWorldId{};
+    std::uint64_t nextWorldId = 1;
+    std::vector<RenderSceneFrame> publishedFrames;
+};
+
+struct RenderSceneSource::Impl::WorldState {
+    explicit WorldState(const Services& shared) : services(shared) {}
+
+    const Services& services;
     ecs::World* world = nullptr;
     scene::World* sceneWorld = nullptr;
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     ecs::System* cameraSystem = nullptr;
-    jobs::JobSystem* jobSystem = nullptr;
-    io::VFS* vfs = nullptr;
-    resource::AssetRegistry* assetRegistry = nullptr;
-    resource::Registry* resourceRegistry = nullptr;
-    RenderSceneCameraMode cameraMode = RenderSceneCameraMode::EcsWorldCamera;
 
     std::unique_ptr<ecs::Scheduler> scheduler;
     std::unique_ptr<RenderLightingSystem> renderLightingSystem;
@@ -80,20 +95,22 @@ struct RenderSceneSource::Impl {
             : registry(owner), assetId(id), handle(resource) {}
         EnvironmentLease(const EnvironmentLease&) = delete;
         auto operator=(const EnvironmentLease&) -> EnvironmentLease& = delete;
-        ~EnvironmentLease() {
+        auto Release() -> Result<void> {
             if (registry.IsValid(handle)) {
-                auto released = registry.Unload(handle);
-                if (released.IsErr()) {
-                    DUCT_LOG_ERROR(log::Category{"RenderSceneSource"},
-                                   "Fallback environment release failed: %s",
-                                   std::string(released.GetError().Message()).c_str());
-                }
+                DUCT_TRY(registry.Unload(handle));
+            }
+            handle = {};
+            return Result<void>::Ok();
+        }
+        ~EnvironmentLease() {
+            auto released = Release();
+            if (released.IsErr()) {
+                DUCT_LOG_ERROR_OBJECT(log::Category{"RenderSceneSource"}, released.GetError());
             }
         }
     };
 
     std::unordered_map<std::string, std::unique_ptr<EnvironmentLease>> fallbackLeases;
-    std::vector<RenderSceneFrame> publishedFrames;
     struct ViewStorage {
         std::vector<RenderSceneCandidate> candidates;
         RenderItemBatch items;
@@ -106,7 +123,7 @@ struct RenderSceneSource::Impl {
                                             const EnvironmentLease* fallbackLease,
                                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<resource::Handle<resource::EnvironmentResource>> {
-        auto typeResult = assetRegistry->GetRegisteredTypeHash(assetId);
+        auto typeResult = services.assetRegistry->GetRegisteredTypeHash(assetId);
         if (typeResult.IsErr()) {
             return duct::PropagateError(std::move(typeResult).TakeError(),
                                         std::string(label) + " asset is not registered");
@@ -117,24 +134,25 @@ struct RenderSceneSource::Impl {
                 std::string(label) + " asset is registered with the wrong type",
                 duct::ErrorSubsystem::Rendering);
         }
-        auto pathResult = assetRegistry->GetPath(assetId);
+        auto pathResult = services.assetRegistry->GetPath(assetId);
         if (pathResult.IsErr()) {
             return duct::PropagateError(std::move(pathResult).TakeError(),
                                         std::string(label) + " asset path lookup failed");
         }
         if (fallbackLease && fallbackLease->assetId == assetId &&
-            resourceRegistry->IsValid(fallbackLease->handle)) {
+            services.resourceRegistry->IsValid(fallbackLease->handle)) {
             return Result<resource::Handle<resource::EnvironmentResource>>::Ok(
                 fallbackLease->handle);
         }
         auto loadResult =
-            resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
+            services.resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
         if (loadResult.IsErr()) {
             return duct::PropagateError(std::move(loadResult).TakeError(),
                                         std::string(label) + " resource load failed");
         }
         const auto handle = std::move(loadResult).Unwrap();
-        pendingLease = std::make_unique<EnvironmentLease>(*resourceRegistry, assetId, handle);
+        pendingLease =
+            std::make_unique<EnvironmentLease>(*services.resourceRegistry, assetId, handle);
         return Result<resource::Handle<resource::EnvironmentResource>>::Ok(handle);
     }
 
@@ -163,7 +181,7 @@ struct RenderSceneSource::Impl {
                     return;
                 }
                 auto meshResolve = FindLoadedResourceRef<resource::MeshResource>(
-                    meshRenderer.meshRef, *assetRegistry, *resourceRegistry);
+                    meshRenderer.meshRef, *services.assetRegistry, *services.resourceRegistry);
                 if (meshResolve.IsErr()) {
                     if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                         candidates.push_back(std::move(candidate));
@@ -172,7 +190,8 @@ struct RenderSceneSource::Impl {
                     gatherError = Result<void>::Err(std::move(meshResolve).TakeError());
                     return;
                 }
-                auto meshGet = resourceRegistry->Get<resource::MeshResource>(meshResolve.Unwrap());
+                auto meshGet =
+                    services.resourceRegistry->Get<resource::MeshResource>(meshResolve.Unwrap());
                 if (meshGet.IsErr()) {
                     if (IsOptionalResourceMissing(meshGet.GetError().Code())) {
                         candidates.push_back(std::move(candidate));
@@ -218,7 +237,7 @@ struct RenderSceneSource::Impl {
         }
         if (state.scene.hasEnvironment && state.scene.status == RenderEnvironmentStatus::Valid) {
             auto handleResult = FindLoadedResourceRef<resource::EnvironmentResource>(
-                state.scene.environment, *assetRegistry, *resourceRegistry);
+                state.scene.environment, *services.assetRegistry, *services.resourceRegistry);
             if (handleResult.IsErr()) {
                 return duct::PropagateError(std::move(handleResult).TakeError(),
                                             "RenderSceneSource environment resolve failed");
@@ -265,14 +284,6 @@ struct RenderSceneSource::Impl {
 
 auto RenderSceneSource::Create(const RenderSceneSourceDesc& desc)
     -> Result<std::unique_ptr<RenderSceneSource>> {
-    if (desc.world == nullptr || desc.sceneWorld == nullptr ||
-        desc.computeWorldTransforms == nullptr) {
-        return Result<std::unique_ptr<RenderSceneSource>>::Err(
-            ErrorCode::InvalidData,
-            "RenderSceneSource requires World, SceneWorld, and "
-            "ComputeWorldTransforms",
-            duct::ErrorSubsystem::Rendering);
-    }
     if (desc.jobSystem == nullptr || desc.assetRegistry == nullptr ||
         desc.resourceRegistry == nullptr) {
         return Result<std::unique_ptr<RenderSceneSource>>::Err(
@@ -280,39 +291,14 @@ auto RenderSceneSource::Create(const RenderSceneSourceDesc& desc)
             "RenderSceneSource requires JobSystem, AssetRegistry, and ResourceRegistry",
             duct::ErrorSubsystem::Rendering);
     }
-    if (desc.cameraMode == RenderSceneCameraMode::EcsWorldCamera && desc.cameraSystem == nullptr) {
-        return Result<std::unique_ptr<RenderSceneSource>>::Err(
-            ErrorCode::InvalidData, "RenderSceneSource ECS camera mode requires CameraSystem",
-            duct::ErrorSubsystem::Rendering);
-    }
-
     auto impl = std::make_unique<Impl>();
-    impl->world = desc.world;
-    impl->sceneWorld = desc.sceneWorld;
-    impl->computeWorldTransforms = desc.computeWorldTransforms;
-    impl->cameraSystem = desc.cameraSystem;
-    impl->jobSystem = desc.jobSystem;
-    impl->vfs = desc.vfs;
-    impl->assetRegistry = desc.assetRegistry;
-    impl->resourceRegistry = desc.resourceRegistry;
-    impl->cameraMode = desc.cameraMode;
-
-    impl->renderLightingSystem = std::make_unique<RenderLightingSystem>(*impl->world);
-    impl->renderEnvironmentSystem = std::make_unique<RenderEnvironmentSystem>(*impl->world);
-    impl->cullingSystem = std::make_unique<CullingSystem>(*impl->jobSystem);
-    impl->sceneRenderer = std::make_unique<SceneRenderer>(*impl->world, *impl->resourceRegistry,
-                                                          *impl->assetRegistry);
-
-    impl->scheduler = std::make_unique<ecs::Scheduler>(*impl->world);
-    impl->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *impl->computeWorldTransforms);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderLightingSystem);
-    impl->scheduler->RegisterSystem(ecs::Stage::PreRender, *impl->renderEnvironmentSystem);
-    if (auto buildResult = impl->scheduler->Build(); buildResult.IsErr()) {
-        return Result<std::unique_ptr<RenderSceneSource>>::Err(std::move(buildResult).TakeError());
-    }
-
-    return Result<std::unique_ptr<RenderSceneSource>>::Ok(
-        std::unique_ptr<RenderSceneSource>(new RenderSceneSource(std::move(impl))));
+    impl->services = {.jobSystem = desc.jobSystem,
+                      .vfs = desc.vfs,
+                      .assetRegistry = desc.assetRegistry,
+                      .resourceRegistry = desc.resourceRegistry};
+    auto source = std::unique_ptr<RenderSceneSource>(new RenderSceneSource(std::move(impl)));
+    DUCT_TRY_ASSIGN(source->impl_->mainWorldId, source->AttachWorld(desc.mainWorld));
+    return Result<std::unique_ptr<RenderSceneSource>>::Ok(std::move(source));
 }
 
 RenderSceneSource::RenderSceneSource(std::unique_ptr<Impl> impl) noexcept
@@ -320,8 +306,49 @@ RenderSceneSource::RenderSceneSource(std::unique_ptr<Impl> impl) noexcept
 
 RenderSceneSource::~RenderSceneSource() = default;
 
-auto RenderSceneSource::CameraMode() const noexcept -> RenderSceneCameraMode {
-    return impl_->cameraMode;
+auto RenderSceneSource::MainWorldId() const noexcept -> render::WorldId {
+    return impl_->mainWorldId;
+}
+
+auto RenderSceneSource::AttachWorld(const RenderSceneWorldDesc& desc) -> Result<render::WorldId> {
+    if (!desc.world || !desc.sceneWorld || !desc.computeWorldTransforms ||
+        &desc.sceneWorld->GetWorld() != desc.world) {
+        return Result<render::WorldId>::Err(ErrorCode::InvalidData,
+                                            "RenderSceneSource requires coherent world services",
+                                            ErrorSubsystem::Rendering);
+    }
+    auto state = std::make_unique<Impl::WorldState>(impl_->services);
+    state->world = desc.world;
+    state->sceneWorld = desc.sceneWorld;
+    state->computeWorldTransforms = desc.computeWorldTransforms;
+    state->cameraSystem = desc.cameraSystem;
+    state->renderLightingSystem = std::make_unique<RenderLightingSystem>(*desc.world);
+    state->renderEnvironmentSystem = std::make_unique<RenderEnvironmentSystem>(*desc.world);
+    state->cullingSystem = std::make_unique<CullingSystem>(*impl_->services.jobSystem);
+    state->sceneRenderer = std::make_unique<SceneRenderer>(
+        *desc.world, *impl_->services.resourceRegistry, *impl_->services.assetRegistry);
+    state->scheduler = std::make_unique<ecs::Scheduler>(*desc.world);
+    state->scheduler->RegisterSystem(ecs::Stage::PostUpdate, *state->computeWorldTransforms);
+    state->scheduler->RegisterSystem(ecs::Stage::PreRender, *state->renderLightingSystem);
+    state->scheduler->RegisterSystem(ecs::Stage::PreRender, *state->renderEnvironmentSystem);
+    DUCT_TRY(state->scheduler->Build());
+    const render::WorldId id{impl_->nextWorldId++};
+    impl_->worlds.emplace(id, std::move(state));
+    return Result<render::WorldId>::Ok(id);
+}
+
+auto RenderSceneSource::DetachWorld(render::WorldId id) -> Result<void> {
+    const auto found = impl_->worlds.find(id);
+    if (found == impl_->worlds.end()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Render world is not attached",
+                                 ErrorSubsystem::Rendering);
+    }
+    InvalidateFrame();
+    for (auto& [outputId, lease] : found->second->fallbackLeases) {
+        DUCT_TRY(lease->Release(), "Releasing detached world environment");
+    }
+    impl_->worlds.erase(found);
+    return Result<void>::Ok();
 }
 
 auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& requests)
@@ -332,6 +359,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                  duct::ErrorSubsystem::Rendering);
     }
     std::unordered_set<std::string> outputIds;
+    std::map<render::WorldId, std::unordered_set<std::string>> worldOutputs;
     for (const auto& request : requests) {
         if (request.serial != requests.front().serial ||
             !outputIds.insert(request.outputId.value).second) {
@@ -339,20 +367,16 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                      "RenderSceneSource requires unique outputs in one serial",
                                      duct::ErrorSubsystem::Rendering);
         }
-        const bool ecsRequest = std::holds_alternative<EcsCameraRequest>(request.camera);
-        const bool externalRequest = std::holds_alternative<ExternalCameraRequest>(request.camera);
-        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera && !ecsRequest) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "RenderSceneSource ECS camera mode requires an ECS camera request",
-                duct::ErrorSubsystem::Rendering);
+        const auto world = impl_->worlds.find(request.worldId);
+        if (world == impl_->worlds.end()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Render world is not attached",
+                                     ErrorSubsystem::Rendering);
         }
-        if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView &&
-            !externalRequest) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "RenderSceneSource external camera mode requires an external camera request",
-                duct::ErrorSubsystem::Rendering);
+        if (std::holds_alternative<EcsCameraRequest>(request.camera) &&
+            !world->second->cameraSystem) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "RenderSceneSource ECS camera request requires CameraSystem",
+                                     duct::ErrorSubsystem::Rendering);
         }
         if (request.extent.width == 0 || request.extent.height == 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -364,50 +388,55 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                      "RenderSceneSource capture requires a valid output id",
                                      duct::ErrorSubsystem::Rendering);
         }
+        worldOutputs[request.worldId].insert(request.outputId.value);
     }
     InvalidateFrame();
-    std::erase_if(impl_->viewStorage,
-                  [&](const auto& view) { return !outputIds.contains(view.first); });
-    DUCT_TRY(impl_->scheduler->Execute(), "RenderSceneSource scheduler execute failed");
+    for (auto& [id, state] : impl_->worlds) {
+        const auto outputs = worldOutputs.find(id);
+        std::erase_if(state->viewStorage, [&](const auto& view) {
+            return outputs == worldOutputs.end() || !outputs->second.contains(view.first);
+        });
+        if (outputs != worldOutputs.end()) {
+            DUCT_TRY(state->scheduler->Execute(), "RenderSceneSource scheduler execute failed");
+        }
+    }
     std::vector<RenderSceneFrame> frames;
-    std::vector<std::unique_ptr<Impl::EnvironmentLease>> pendingLeases;
+    std::vector<std::unique_ptr<Impl::WorldState::EnvironmentLease>> pendingLeases;
     for (const auto& request : requests) {
-        const auto lease = impl_->fallbackLeases.find(request.outputId.value);
+        auto& world = *impl_->worlds.at(request.worldId);
+        const auto lease = world.fallbackLeases.find(request.outputId.value);
         const auto* fallbackLease =
-            lease != impl_->fallbackLeases.end() ? lease->second.get() : nullptr;
-        auto& hiddenSceneIds = impl_->hiddenSceneIdScratch;
+            lease != world.fallbackLeases.end() ? lease->second.get() : nullptr;
+        auto& hiddenSceneIds = world.hiddenSceneIdScratch;
         hiddenSceneIds.clear();
         hiddenSceneIds.insert(request.hiddenSceneEntityIds.begin(),
                               request.hiddenSceneEntityIds.end());
 
-        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
-            impl_->world->SetSingleton<scene::Viewport>(
+        if (std::holds_alternative<EcsCameraRequest>(request.camera)) {
+            world.world->SetSingleton<scene::Viewport>(
                 scene::Viewport{AspectFromExtent(request.extent)});
-        }
-
-        if (impl_->cameraMode == RenderSceneCameraMode::EcsWorldCamera) {
-            impl_->cameraSystem->OnUpdate();
-            DUCT_TRY(impl_->cameraSystem->LastError(), "RenderSceneSource camera update failed");
+            world.cameraSystem->OnUpdate();
+            DUCT_TRY(world.cameraSystem->LastError(), "RenderSceneSource camera update failed");
         }
         RenderViewData viewData{};
-        if (impl_->cameraMode == RenderSceneCameraMode::ExternalSceneCameraView) {
+        if (std::holds_alternative<ExternalCameraRequest>(request.camera)) {
             viewData = ToRenderViewData(std::get<ExternalCameraRequest>(request.camera).view);
         } else {
-            auto sceneViewResult = impl_->world->GetSingleton<scene::CameraView>();
+            auto sceneViewResult = world.world->GetSingleton<scene::CameraView>();
             if (sceneViewResult.IsOk()) {
                 viewData = ToRenderViewData(sceneViewResult.Unwrap().get());
             }
         }
 
-        auto& storage = impl_->viewStorage[request.outputId.value];
+        auto& storage = world.viewStorage[request.outputId.value];
         auto candidates = std::move(storage.candidates);
         auto collect =
-            impl_->CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
+            world.CollectCandidates(candidates, viewData.hasActiveCamera, hiddenSceneIds);
         if (collect.IsErr()) {
             return collect;
         }
 
-        auto& cullingCandidates = impl_->cullingScratch;
+        auto& cullingCandidates = world.cullingScratch;
         cullingCandidates.clear();
         cullingCandidates.reserve(candidates.size());
         for (const auto& candidate : candidates) {
@@ -418,24 +447,24 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                 });
             }
         }
-        DUCT_TRY_ASSIGN(auto visibility, impl_->cullingSystem->Run(viewData, cullingCandidates));
+        DUCT_TRY_ASSIGN(auto visibility, world.cullingSystem->Run(viewData, cullingCandidates));
 
-        impl_->sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
-        auto extract = impl_->sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
-        const auto extractionMetrics = impl_->sceneRenderer->GetFrameMetrics();
-        storage.items = impl_->sceneRenderer->TakeRenderItemBatch();
+        world.sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
+        auto extract = world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
+        const auto extractionMetrics = world.sceneRenderer->GetFrameMetrics();
+        storage.items = world.sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
             return extract;
         }
 
-        std::unique_ptr<Impl::EnvironmentLease> pendingLease;
+        std::unique_ptr<Impl::WorldState::EnvironmentLease> pendingLease;
         auto environment =
-            impl_->ResolveEnvironment(request.environmentFallback, fallbackLease, pendingLease);
+            world.ResolveEnvironment(request.environmentFallback, fallbackLease, pendingLease);
         if (environment.IsErr()) {
             return Result<void>::Err(std::move(environment).TakeError());
         }
 
-        auto lightingResult = impl_->world->GetSingleton<RenderLightingData>();
+        auto lightingResult = world.world->GetSingleton<RenderLightingData>();
         if (lightingResult.IsErr()) {
             return Result<void>::Err(std::move(lightingResult).TakeError().Code(),
                                      "RenderSceneSource missing RenderLightingData",
@@ -449,6 +478,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.environment = std::move(environment).Unwrap();
         frame.scene.extraction = extractionMetrics;
         frame.view.camera = viewData;
+        frame.view.worldId = request.worldId;
         frame.view.outputId = request.outputId;
         frame.view.extent = request.extent;
         frame.view.frameKind = request.frameKind;
@@ -459,14 +489,19 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
     }
     for (std::size_t i = 0; i < frames.size(); ++i) {
         const auto& id = frames[i].view.outputId.value;
+        auto& world = *impl_->worlds.at(frames[i].view.worldId);
         if (pendingLeases[i]) {
-            impl_->fallbackLeases[id] = std::move(pendingLeases[i]);
+            world.fallbackLeases[id] = std::move(pendingLeases[i]);
         } else if (!frames[i].scene.environment.usedFallback) {
-            impl_->fallbackLeases.erase(id);
+            world.fallbackLeases.erase(id);
         }
     }
-    std::erase_if(impl_->fallbackLeases,
-                  [&](const auto& lease) { return !outputIds.contains(lease.first); });
+    for (auto& [id, world] : impl_->worlds) {
+        const auto outputs = worldOutputs.find(id);
+        std::erase_if(world->fallbackLeases, [&](const auto& lease) {
+            return outputs == worldOutputs.end() || !outputs->second.contains(lease.first);
+        });
+    }
     impl_->publishedFrames = std::move(frames);
     return Result<void>::Ok();
 }
@@ -487,7 +522,9 @@ auto RenderSceneSource::ReadFrame(render::FrameSerial serial,
 
 void RenderSceneSource::InvalidateFrame() noexcept {
     for (auto& frame : impl_->publishedFrames) {
-        auto& storage = impl_->viewStorage.find(frame.view.outputId.value)->second;
+        auto& storage = impl_->worlds.at(frame.view.worldId)
+                            ->viewStorage.find(frame.view.outputId.value)
+                            ->second;
         storage.candidates = std::move(frame.scene.candidates);
         storage.candidates.clear();
         storage.items = std::move(frame.visibility.items);

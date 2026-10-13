@@ -931,6 +931,24 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
 
 // ── IRenderPath interface ────────────────────────────────────────────────────
 
+auto EditorRenderPath::AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+    -> Result<render::WorldId> {
+    if (!impl_ || !impl_->scene) {
+        return Result<render::WorldId>::Err(ErrorCode::NotInitialized,
+                                            "Editor render path is not initialized",
+                                            ErrorSubsystem::Editor);
+    }
+    return impl_->scene->AttachWorld(desc);
+}
+
+auto EditorRenderPath::DetachWorld(render::WorldId id) -> Result<void> {
+    if (!impl_ || !impl_->scene) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Editor render path is not initialized",
+                                 ErrorSubsystem::Editor);
+    }
+    return impl_->scene->DetachWorld(id);
+}
+
 auto EditorRenderPath::Name() const noexcept -> std::string_view {
     return "editor";
 }

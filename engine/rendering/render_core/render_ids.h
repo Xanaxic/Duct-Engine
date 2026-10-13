@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 
+#include <compare>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -34,6 +35,12 @@ struct FrameSerial {
 
 struct FrameSlot {
     std::uint32_t value = 0;
+};
+
+// Attachment identity scoped to one RenderSceneSource, never reused during its lifetime.
+struct WorldId {
+    std::uint64_t value = 0;
+    auto operator<=>(const WorldId&) const = default;
 };
 
 struct FrameResourceIdentity {

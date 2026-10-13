@@ -930,7 +930,6 @@ void RunForwardDepthCapture(bool composition) {
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     options.preserveSceneDepth = composition;
-    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     const auto started = testScene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
@@ -1431,7 +1430,6 @@ void RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel pre
 
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
-    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     const auto started = testScene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
@@ -1572,7 +1570,6 @@ void RunLitAndWireframeCapture() {
     AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
-    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
     ASSERT_TRUE(started.IsOk()) << started.GetError().Message();

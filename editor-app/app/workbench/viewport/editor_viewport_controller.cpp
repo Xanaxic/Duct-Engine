@@ -221,7 +221,6 @@ auto ViewportController::BuildScenePreviewCreateOptions() noexcept
     -> render_runtime::CreateOptions {
     render_runtime::CreateOptions options;
     options.output = render_runtime::ViewportOutput::ViewportTexture;
-    options.cameraSource = render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     options.preserveSceneDepth = true;
     return options;

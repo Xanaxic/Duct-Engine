@@ -60,8 +60,8 @@ class ComponentSnapshotRegistry final {
     ComponentSnapshotRegistry() = default;
     ~ComponentSnapshotRegistry() = default;
 
-    ComponentSnapshotRegistry(const ComponentSnapshotRegistry&) = delete;
-    auto operator=(const ComponentSnapshotRegistry&) -> ComponentSnapshotRegistry& = delete;
+    ComponentSnapshotRegistry(const ComponentSnapshotRegistry&) = default;
+    auto operator=(const ComponentSnapshotRegistry&) -> ComponentSnapshotRegistry& = default;
     ComponentSnapshotRegistry(ComponentSnapshotRegistry&&) noexcept = default;
     auto operator=(ComponentSnapshotRegistry&&) noexcept -> ComponentSnapshotRegistry& = default;
 

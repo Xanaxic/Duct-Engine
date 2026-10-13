@@ -437,7 +437,7 @@ auto MakeExternalCameraView() -> duct::Result<duct::scene::CameraView> {
     return duct::Result<duct::scene::CameraView>::Ok(view);
 }
 
-auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std::string& shaderDir)
+auto RunExternalCameraChecks(duct::app::EngineContext baseContext, const std::string& shaderDir)
     -> int {
     duct::ecs::World world;
     duct::scene::World sceneWorld(world);
@@ -451,7 +451,6 @@ auto RunExternalCameraModeChecks(duct::app::EngineContext baseContext, const std
 
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::Swapchain;
-    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(shaderDir);
@@ -665,7 +664,7 @@ auto RunSceneRendererIntegration() -> duct::tests::rendering::GpuTestOutcome {
         .jobSystem = &jobSystem,
     };
 
-    const int externalCameraResult = RunExternalCameraModeChecks(context, DUCT_SHADER_DIR);
+    const int externalCameraResult = RunExternalCameraChecks(context, DUCT_SHADER_DIR);
     if (externalCameraResult != 0) {
         auto jobShutdownResult = jobSystem.Shutdown();
         if (jobShutdownResult.IsErr()) {

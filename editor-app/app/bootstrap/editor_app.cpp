@@ -227,6 +227,7 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
     }
     app::ApplicationDesc desc;
     desc.projectPath = launchDesc.projectPath;
+    desc.simulateMainWorld = false;
     desc.expectedProjectId = launchDesc.expectedProjectId;
     desc.engineResourceRoot = launchDesc.engineResourceRoot;
     desc.renderPathRequiresEngineResources = true;
@@ -291,6 +292,7 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
         const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
         app::ApplicationDesc desc;
         desc.configPath = "config/project_manager.toml";
+        desc.simulateMainWorld = false;
         desc.projectPath.reset();
         desc.engineResourceRoot = launchDesc.engineResourceRoot;
         desc.renderPathRequiresEngineResources = true;

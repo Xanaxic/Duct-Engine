@@ -99,8 +99,19 @@ pipeline share world updates, residency, one upload transaction, shaders/PSOs an
 Capture and GPU draw preparation remain view-local, and all passes enter one graph and submission.
 The source publishes only after every capture succeeds; any capture/build failure follows whole-frame
 abort. Persistent output and graph-binding queries require `OutputId`. Application and editor product
-paths currently supply one view. `SourceDesc` still binds one world; per-view world selection remains
-unimplemented (P1).
+paths select views explicitly. `ViewRequest.world` selects the initial main world or an attached
+`WorldId`; `ViewRequest.camera` alone selects ECS game-camera resolution or an external camera.
+There is no instance-wide camera-source option. AttachWorld/DetachWorld are admitted only outside an
+active frame transaction; unknown or detached world requests return InvalidData. Detach invalidates
+all published CPU frames and pipeline frame inputs before releasing the world's systems, storage
+and fallback leases. World transforms and scene systems run once per participating world, while
+residency, shaders and the upload transaction remain shared by the single Instance.
+
+An ECS view without an active game camera succeeds with published `view.camera.hasActiveCamera=false`
+and no geometry items. It never substitutes an external camera. Existing environment admission and
+Lit sky behavior still apply; without an environment, the view contains its clear/postprocess output
+and configured overlays. Wireframe continues to omit sky. ReadPublishedFrame(serial, OutputId)
+exposes the camera result to consumers.
 
 `ViewRequest.shading` is `ViewShading = variant<ViewLitShading, ViewWireframeShading>` and defaults
 to Lit. Wireframe carries only its linear, scene-referred RGBA color; Instance rejects any non-finite

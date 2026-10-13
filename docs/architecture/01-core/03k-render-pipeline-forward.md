@@ -193,6 +193,9 @@ the XZ/XY/ZY axis plane and offset, keyed by OutputId. SetConfigs validates and 
 table, removing omitted views; Build selects it with OverlayFrameContext.expectedIdentity.outputId
 and rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
 view request and generic rendering contracts. Selection input bindings distinguish (frameSlot,
-viewIndex). Any view capture/build failure aborts the whole frame before submission. SourceDesc still
-binds one world;
-per-view world selection remains unimplemented (P1).
+viewIndex). Any view capture/build failure aborts the whole frame before submission. Views may select
+different explicitly attached worlds and ECS/external camera sources in the same frame. CPU source
+systems and storage belong to each WorldId; Forward consumes published frame values and asset handles
+without borrowing the ECS world. Detaching a world invalidates pipeline inputs before its owner may
+destroy it. Shared residency and upload ownership do not change. No-active-game-camera frames contain
+no geometry; Lit may still draw an admitted environment sky, while Wireframe retains its clear color.

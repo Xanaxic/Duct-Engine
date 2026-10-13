@@ -77,12 +77,18 @@ Scene-owned 默认 codec。Camera codec 由 `duct_camera` 的
 codec registry 使用现有 `ComponentTypeIdOf<T>()` 身份域，并提供只读 diagnostic name 查询；不同
 diagnostic name 的同类型冲突会显式失败；同名但不同实现无法通过当前诊断身份区分，这是当前限制。
 
-`CaptureSubtree` / `RestoreSubtree` 是会话内 undo 原语，不是 Scene v6 文件格式：Capture
+`CaptureSubtree` 是 const 读取；它与 `RestoreSubtree` 是会话内 undo 原语，不是 Scene v6 文件格式：Capture
 fail-closed 校验完整 hierarchy，保存已登记组件、unknown payload、persistent ID、Name/Tag、
 parent 与 sibling order；Restore 先做无 mutation preflight，再提交并在意外失败时恢复
 entity count、SceneId/Tag index、unknown store、hierarchy 与 dirty queue。ResourceRef 只保留
 assetId，cached handle 清空；view-local renderer culling results and SceneCameraView/
 SceneViewport singleton 不进入实体快照。
+
+`CloneTo` 将完整场景复制到空目标世界：先校验源 hierarchy 并捕获所有根，再继承默认及扩展
+codec 注册信息，逐根保留 SceneEntityId、兄弟顺序、组件和 unknown payload 恢复。
+运行时资源 handle 不复制，资源仍按 AssetId 解析。任一实体缺持久 ID、组件缺 codec 或恢复失败
+均返回 Err；源世界不变，失败目标由调用 owner 丢弃，不作为可用会话发布。顶层根没有独立
+有序列表；Scene 不增加该状态。运行所需单例由 Application owner 装配，不属于实体快照。
 
 `RestoreSubtreeWithIds` 与原 ID 的 `RestoreSubtree` 共用 PreflightRestore / ApplyRestore /
 Rollback。调用方提供覆盖快照的旧→新 ID 映射及逐实体 Tag 保留决定，根以指定 parent 追加，

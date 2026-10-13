@@ -327,6 +327,7 @@ flowchart TB
   m_application --> m_render_core
   m_application --> m_render_runtime
   m_application --> m_render_pipeline_forward
+  m_application --> m_scene_renderer
   m_application --> m_pipeline_cache
   m_application --> m_gpu_runtime
   m_application --> m_job_system
@@ -613,7 +614,7 @@ flowchart TB
 | editor | L11 | Editor | v0 |  | [04-editor/11-editor.md](04-editor/11-editor.md) | core, camera, editor-framework, editor-documents, ecs, scene |
 | editor-tools | L11 | Editor Tools | v0 | duct_editor_tools | [04-editor/editor-tools.md](04-editor/editor-tools.md) | core, ecs, scene, editor-framework, editor-widgets |
 | sequencer | L11 | Sequencer | planned |  | [04-editor/22-sequencer.md](04-editor/22-sequencer.md) | ecs, camera, animation, audio, scripting |
-| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
+| application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, scene-renderer, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
 | editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |

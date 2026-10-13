@@ -733,6 +733,12 @@ TEST(EditorSceneDocumentController, OpenSceneSwitchDoesNotLeakPreviousUnknownSto
 
 struct QuitControl final : duct::app::IApplicationControl {
     void RequestQuit() override { quit = true; }
+    auto RequestPlaySession(duct::app::PlaySessionAction) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                       "Document test does not own a Play session",
+                                       duct::ErrorSubsystem::Application);
+    }
+    auto TakePlaySessionError() -> std::optional<duct::Error> override { return std::nullopt; }
     bool quit = false;
 };
 

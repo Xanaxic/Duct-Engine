@@ -30,6 +30,9 @@ class SceneRenderPathAdapter final : public IRenderPath,
 
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;
     auto Tick(EngineContext& engine) -> Result<void> override;
+    [[nodiscard]] auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+        -> Result<render::WorldId> override;
+    [[nodiscard]] auto DetachWorld(render::WorldId id) -> Result<void> override;
     auto BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> override;
     void OnFramebufferResized(EngineContext& engine, std::uint32_t width,
                               std::uint32_t height) override;

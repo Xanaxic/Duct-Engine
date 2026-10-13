@@ -23,6 +23,12 @@ using namespace duct::editor;
 class RecordingApplicationControl final : public duct::app::IApplicationControl {
   public:
     void RequestQuit() override { ++requestCount; }
+    auto RequestPlaySession(duct::app::PlaySessionAction) -> duct::Result<void> override {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                       "Manager test does not own a Play session",
+                                       duct::ErrorSubsystem::Application);
+    }
+    auto TakePlaySessionError() -> std::optional<duct::Error> override { return std::nullopt; }
 
     int requestCount = 0;
 };

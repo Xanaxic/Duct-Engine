@@ -206,6 +206,24 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
     return Result<std::unique_ptr<SceneRenderPathAdapter>>::Ok(std::move(adapter));
 }
 
+auto SceneRenderPathAdapter::AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+    -> Result<render::WorldId> {
+    if (!impl_ || !impl_->renderRuntime) {
+        return Result<render::WorldId>::Err(ErrorCode::NotInitialized,
+                                            "Scene render path is not initialized",
+                                            ErrorSubsystem::Application);
+    }
+    return impl_->renderRuntime->AttachWorld(desc);
+}
+
+auto SceneRenderPathAdapter::DetachWorld(render::WorldId id) -> Result<void> {
+    if (!impl_ || !impl_->renderRuntime) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Scene render path is not initialized",
+                                 ErrorSubsystem::Application);
+    }
+    return impl_->renderRuntime->DetachWorld(id);
+}
+
 auto SceneRenderPathAdapter::Name() const noexcept -> std::string_view {
     return "scene";
 }

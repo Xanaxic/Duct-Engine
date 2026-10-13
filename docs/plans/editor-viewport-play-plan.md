@@ -20,6 +20,9 @@
 | U3 | 采用克隆 Play 世界（PIE 式）：进入时复制编辑世界，Stop 直接丢弃，不做"原地运行 + 恢复快照" |
 | U4 | 非 active 视图在 Play 期间显示 Play 世界，用各自编辑相机 |
 | U5 | 正交视图支持线框模式（Hammer / Unreal 式） |
+| U6 | Simulate 与 Play 共用克隆世界会话（Unreal SIE 式）：Simulate 全部视图用编辑相机、不捕获游戏输入、无游戏相机不提示；两种会话期间编辑命令都不可用 |
+| U7 | 编辑器中编辑世界任何时候不跑 fixed-step 模拟；runtime-app 主世界照常模拟 |
+| U8 | Play 世界及其模拟由 Application 拥有；game loop 仍是唯一 fixed-step 驱动，编辑器只请求开始 / 结束会话 |
 
 ## 3. 立项时已核实的现状
 
@@ -77,7 +80,7 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### MV2 — 编辑器多视图
 
-状态：已实现，待用户验收。
+状态：已完成（`92826226`）。
 
 - 布局预设 1 / 2 横 / 2 竖 / 3 / 4，每视图可切 Perspective / Top / Front / Side。
 - 正交编辑相机：只平移和缩放（正交尺寸），不旋转；透视视图沿用现有导航。
@@ -96,7 +99,7 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### MV3a — RHI 线框填充模式
 
-状态：已实现，待用户验收。
+状态：已完成（`5016e7d5`，设备丢失修正 `6be58ec8`）。
 
 - RHI `GraphicsPipelineDesc` 增加 `FillMode::{Solid, Wireframe}`，默认 Solid；Vulkan 与 D3D12 均接通。Device 的 `supportsWireframeFill` 表示实际启用能力，创建线框管线前统一校验，缺失时显式返回 Err，不静默退回实体；不扩展剔除、线宽或 depth bias。
 
@@ -104,7 +107,7 @@ ViewportLayout { preset, views[1..4], activeView }
 
 ### MV3b — Forward 渲染模式（线框）
 
-状态：已实现，待用户验收。
+状态：已完成（渲染 `fb6f51ea`，编辑器接线 `736f2013`，上传对齐修正 `cfded126`）；用户已视觉验收。
 
 - Forward 增加线框绘制路径，按 view 选择 Lit / Wireframe；线框颜色来自 theme token。
 - 默认按稳定槽位：槽 0 Lit，槽 1/2/3 Wireframe，与布局和投影无关；用户修改持久化到 workspace v7 的 renderModes[4]。
@@ -114,6 +117,13 @@ ViewportLayout { preset, views[1..4], activeView }
 验收：两 backend 线框出图（opt-in GPU readback 断言）；特性缺失路径返回显式错误；人工视觉检查。
 
 ### P1 — Play Mode
+
+状态：P1a 已实现，待用户验收；P1b 未实现。
+
+拆为 P1a（引擎：克隆世界、Application 模拟目标、按 view 选世界与相机来源，headless 验证）与
+P1b（编辑器：Global Toolbar Play / Simulate / Stop、只读、输入捕获、无相机提示、人工验收）。
+克隆走 `CaptureSubtree` / `RestoreSubtree`：`Serializer::Save` 把 `CameraComponent` 视为 Forbidden，
+内存序列化往返不可用。
 
 - 进入 Play：从编辑世界克隆出独立 Play 世界（新 ECS World + `scene::World`），保持 SceneEntityId；`SimulationDomain` 绑定 Play 世界并以 fixed-step 驱动。
 - 每个 view 可指定渲染 Edit 或 Play 世界（MV1 的单世界绑定在本批扩展）；Play 期间所有视图显示 Play 世界，active 视图用场景中的游戏相机，其余用编辑相机。
@@ -130,7 +140,7 @@ ViewportLayout { preset, views[1..4], activeView }
 ## 6. 不在本计划内
 
 - 物理、脚本、gameplay module（P1 之后另立计划）。
-- 独立 Play 窗口、多人 PIE、Simulate（不 possess）模式。
+- 独立 Play 窗口、多人 PIE、在编辑世界原地模拟。
 - Brush / CSG 建模、网格吸附、测量工具（建模计划另立，复用 MV2 正交视图与 MV3 线框）。
 - 任意视图拆分、视图浮出为独立窗口。
 - Forward+（tiled / clustered 光源剔除）另立渲染计划。立项时事实：场景只有单个 `DirectionalLight`，无点光 / 聚光；RHI `BindingType` 只有 UniformBuffer / CombinedImageSampler，命令列表无 compute pipeline / Dispatch。前置依次为局部光源组件与着色、RHI compute + storage buffer（两 backend）、depth prepass。光源网格按 view 构建，挂在 MV1 的 per-view 阶段，因此 MV1 先行不产生返工。

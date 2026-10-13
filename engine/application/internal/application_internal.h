@@ -5,16 +5,14 @@
 
 #include "engine/application/application.h"
 
+#include "engine/application/application_worlds.h"
 #include "engine/application/engine_context.h"
 #include "engine/application/memory_sampling.h"
 #include "engine/application/render_path_runtime_contract.h"
-#include "engine/camera/camera_system.h"
 #include "engine/core/config/engine_config.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/result.h"
 #include "engine/core/io/vfs.h"
-#include "engine/ecs/simulation_domain.h"
-#include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
@@ -25,9 +23,6 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
-#include "engine/scene/scene_world.h"
-#include "engine/scene/systems/compute_world_transforms.h"
-#include "engine/scene/systems/velocity_integrator.h"
 
 #include <chrono>
 #include <memory>
@@ -43,17 +38,7 @@ struct ApplicationRuntimeState {
     resource::AssetRegistry assetRegistry;
     std::unique_ptr<resource::Registry> resourceRegistry;
 
-    ecs::World world;
-    std::unique_ptr<scene::World> sceneWorld;
-    std::unique_ptr<scene::ComputeWorldTransforms> computeWorldTransforms;
-    std::unique_ptr<camera::CameraSystem> cameraSystem;
-
-    // Fixed-step simulation domain. Application owns the built-in pilot system,
-    // but scheduling and SimulationStep publication live behind SimulationDomain.
-    // Future simulation systems register with this domain instead of adding new
-    // scheduler special cases to ApplicationRuntimeState.
-    std::unique_ptr<scene::VelocityIntegrator> velocityIntegrator;
-    std::unique_ptr<ecs::SimulationDomain> simulationDomain;
+    ApplicationWorlds worlds;
 
     std::unique_ptr<gpu_runtime::Runtime> gpuRuntime;
 };
@@ -70,6 +55,8 @@ struct Application::Impl final : IApplicationControl {
 
     [[nodiscard]] auto BuildEngineContext() -> EngineContext;
     void RequestQuit() override;
+    [[nodiscard]] auto RequestPlaySession(PlaySessionAction action) -> Result<void> override;
+    [[nodiscard]] auto TakePlaySessionError() -> std::optional<Error> override;
 
     config::EngineConfig config_;
     std::optional<config::Project> project_;

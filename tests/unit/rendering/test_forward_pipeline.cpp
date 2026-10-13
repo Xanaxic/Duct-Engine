@@ -79,15 +79,14 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
     -> duct::Result<std::unique_ptr<duct::scene_renderer::RenderSceneSource>> {
     return duct::scene_renderer::RenderSceneSource::Create(
         duct::scene_renderer::RenderSceneSourceDesc{
-            .world = &world,
-            .sceneWorld = &sceneWorld,
-            .computeWorldTransforms = &transforms,
-            .cameraSystem = &cameraSystem,
+            .mainWorld = {.world = &world,
+                          .sceneWorld = &sceneWorld,
+                          .computeWorldTransforms = &transforms,
+                          .cameraSystem = &cameraSystem},
             .jobSystem = &jobs,
             .vfs = &vfs,
             .assetRegistry = &assets,
             .resourceRegistry = &resources,
-            .cameraMode = duct::scene_renderer::RenderSceneCameraMode::EcsWorldCamera,
         });
 }
 
@@ -95,6 +94,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
     -> duct::Result<void> {
     return source.Capture({duct::scene_renderer::RenderSceneCaptureRequest{
         .serial = kForwardTestSerial,
+        .worldId = source.MainWorldId(),
         .outputId = duct::render::OutputId{"test.swapchain"},
         .frameKind = duct::render::FrameKind::Scene,
         .extent = duct::render::Extent2D{.width = 1280, .height = 720},

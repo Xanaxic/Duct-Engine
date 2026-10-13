@@ -196,6 +196,13 @@ auto Run(Application& app) -> Result<void> {
             break;
         }
 
+        auto playRequest = impl->runtimeState_->worlds.ApplyPlaySessionRequest(
+            impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr);
+        if (playRequest.IsErr()) {
+            impl->runtimeState_->worlds.playSessionError = std::move(playRequest).TakeError();
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, *impl->runtimeState_->worlds.playSessionError);
+        }
+
         // A placement or DPI change can occur before the corresponding event is delivered. During
         // startup, reconcile the primary target against the live framebuffer before every render.
         if (startupPending) {
@@ -226,16 +233,11 @@ auto Run(Application& app) -> Result<void> {
                                                ? 0
                                                : simAccumulator.Advance(frameDelta.scaledSeconds);
             if (simSteps > 0) {
-                if (!impl->runtimeState_->simulationDomain) {
-                    return Result<void>::Err(ErrorCode::NotInitialized,
-                                             "Simulation domain is not initialized",
-                                             duct::ErrorSubsystem::Application);
-                }
                 const float fixedDt = simAccumulator.FixedDeltaSeconds();
                 for (std::uint32_t step = 0; step < simSteps; ++step) {
                     DUCT_PROFILE_SCOPE("FixedUpdate");
                     if (auto execResult =
-                            impl->runtimeState_->simulationDomain->Step(fixedDt, simTick++);
+                            impl->runtimeState_->worlds.StepSimulation(fixedDt, simTick++);
                         execResult.IsErr()) {
                         DUCT_LOG_ERROR(kLogCategory, "Simulation domain step failed: %s",
                                        std::string(execResult.GetError().Message()).c_str());

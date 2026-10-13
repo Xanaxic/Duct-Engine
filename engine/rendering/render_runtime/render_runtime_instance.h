@@ -68,6 +68,9 @@ class Instance final {
     auto operator=(const Instance&) -> Instance& = delete;
 
     [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId;
+    [[nodiscard]] auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+        -> Result<render::WorldId>;
+    [[nodiscard]] auto DetachWorld(render::WorldId id) -> Result<void>;
     [[nodiscard]] auto BeginFrame(const render::FrameSnapshot& snapshot,
                                   const render::FrameToken& frameToken) -> Result<void>;
     [[nodiscard]] auto Extract(const render::FrameSnapshot& snapshot,
@@ -112,8 +115,7 @@ class Instance final {
   private:
     Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
              std::unique_ptr<render::PipelineInstance> instance,
-             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
-             CameraSource cameraSource) noexcept;
+             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId) noexcept;
 
     void ClearInputSlot() noexcept;
 
@@ -121,7 +123,6 @@ class Instance final {
     std::unique_ptr<render::PipelineInstance> instance_;
     std::unique_ptr<PipelineControls> controls_;
     render::PipelineId pipelineId_;
-    CameraSource cameraSource_ = CameraSource::EcsWorldCamera;
     render::FrameLifecycle* lifecycle_ = nullptr;
     FrameInputState inputState_ = FrameInputState::NoActiveInputs;
     std::optional<render::FrameSerial> transactionSerial_;

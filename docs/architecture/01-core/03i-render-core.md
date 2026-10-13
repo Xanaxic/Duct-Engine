@@ -30,6 +30,10 @@ standards:
 shader library、material/mesh schema、Forward pipeline、render runtime composition 或具体 backend
 实现。
 
+`render::WorldId` 是 RenderSceneSource/Instance 内单调分配的世界挂接身份，生命周期覆盖
+AttachWorld 到 DetachWorld；不是持久实体 GUID，也不按对象地址生成。ViewRequest 用该身份
+选择世界，解除后的身份不复用；render-core 只定义值类型，不拥有 ECS 世界或其缓存。
+
 ## 依赖
 
 - `core`：`Result<T>`、错误码、数学矩阵基础类型。

@@ -2238,7 +2238,6 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     };
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
-    options.cameraSource = duct::render_runtime::CameraSource::ExternalSceneCameraView;
     options.preserveSceneDepth = true;
 
     world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{

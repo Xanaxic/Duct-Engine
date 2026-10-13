@@ -46,8 +46,10 @@ class World {
 
     [[nodiscard]] auto InitializeSnapshotCodecs() -> duct::Result<void>;
 
-    [[nodiscard]] auto CaptureSubtree(duct::ecs::EntityHandle root)
+    [[nodiscard]] auto CaptureSubtree(duct::ecs::EntityHandle root) const
         -> duct::Result<SubtreeSnapshot>;
+    // The destination must be empty. On failure its owner discards the unpublished destination.
+    [[nodiscard]] auto CloneTo(World& destination) const -> duct::Result<void>;
     [[nodiscard]] auto RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void>;
     // Instantiates a snapshot with caller-owned identities. The root appends to parentId;
     // internal parents and Tag retention follow the mapping. Failure rolls back the world.

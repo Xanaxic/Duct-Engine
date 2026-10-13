@@ -57,6 +57,7 @@ struct ApplicationDesc {
     std::optional<core::ProjectId> expectedProjectId;
     std::optional<std::filesystem::path> engineResourceRoot;
     bool enableRendering = true;
+    bool simulateMainWorld = true;
     bool renderPathRequiresEngineResources = false;
     // Optional presentation capability required by capture/diagnostic render paths. Product
     // paths leave this disabled; enabling it requires the primary swapchain to support CopySrc.

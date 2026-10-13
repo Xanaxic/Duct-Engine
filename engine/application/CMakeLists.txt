@@ -1,6 +1,7 @@
 set(DUCT_APPLICATION_SOURCES
     scene_render_path_adapter.cpp
     application.cpp
+    application_worlds.cpp
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
@@ -28,6 +29,7 @@ set(DUCT_APPLICATION_HEADERS
     event_routing.h
     game_loop.h
     internal/application_internal.h
+    application_worlds.h
     internal/render_frame_transaction.h
     memory_sampling.h
     prepared_render_frame_cleanup.h
@@ -76,6 +78,7 @@ target_link_libraries(duct_application PRIVATE
     duct_frame_graph
     duct_gpu_runtime
     duct_render_pipeline_forward_runtime_provider
+    duct_scene_renderer
     duct_shader_system
     duct_ecs
     duct_jobs

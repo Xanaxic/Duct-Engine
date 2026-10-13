@@ -101,6 +101,11 @@ Inspector 显示/写回使用：
   ComponentInspectorRegistry、mutable accessor 注册进 ComponentEditorRegistry；幂等，可在编辑器启动时安全调用。
   `duct_camera` 为此依赖 `duct_serialization`。
 - editor framework 的 `ReflectionContext` 在启动时调用该 helper（见 `11-editor.md` / `04-ecs.md`）。
+- `RegisterSceneSnapshot(scene::World&)` 登记相机的会话快照 codec；Application 的 WorldRuntime
+  初始化与 editor DomainSession 均调用它。Play 世界通过 Scene 整体克隆保留全部相机字段；
+  Serializer 仍将 CameraComponent 视为 Forbidden，不用持久文件往返克隆。
+  RenderSceneSource 按 view 在所选世界执行 CameraSystem，找不到有效游戏相机时发布
+  hasActiveCamera=false，不以编辑相机替代。
 
 ---
 

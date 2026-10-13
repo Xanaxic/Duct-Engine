@@ -64,6 +64,7 @@ struct RenderSceneData {
 
 struct RenderSceneView {
     RenderViewData camera{};
+    render::WorldId worldId{};
     render::OutputId outputId{};
     render::Extent2D extent{};
     render::FrameKind frameKind = render::FrameKind::Scene;

@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
     }
 
     app::ApplicationDesc desc;
+    desc.simulateMainWorld = true;
     desc.projectPath = std::move(launchArgs.projectPath);
     desc.engineResourceRoot = std::move(launchArgs.engineResourceRoot);
     auto appResult = app::Application::Create(desc);

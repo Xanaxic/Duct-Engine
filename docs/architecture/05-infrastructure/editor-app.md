@@ -238,7 +238,8 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   gizmo 由 active cell tick，所有 cell 共享选择并显示各自的 selection outline。
   `EditorRenderPath` 在 UI 绘制后捕获该帧 N 个 ViewRequest；布局/投影 intent 对下一帧生效。
   一个 Instance/FrameGraph 提交各槽位输出，OutputId 只由槽位派生；消失输出经 Forward/GPU
-  retirement 释放，UI texture 在下一 UI frame 开始前注销。按 view 指定世界未实现（P1）。
+  retirement 释放，UI texture 在下一 UI frame 开始前注销。引擎已支持按 view 指定挂接世界，
+  EditorRenderPath 转发 Application 的 AttachWorld/DetachWorld；Play 的 UI 路由仍待 P1b。
   GPU submission confirmation 只确认 lifecycle；SubmitPhysicalizedFrame 将真实提交 token 写入
   活视图后，RetireFrame 才调用 scene EndFrame，退休替换/消失的输出并清除该帧数据。
   主窗口 Present 尺寸使用 outputSet 最后一项，不随视图数改变。

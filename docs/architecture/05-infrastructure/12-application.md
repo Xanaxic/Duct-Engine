@@ -6,7 +6,7 @@ status: v0
 path: engine/application/
 group: infrastructure
 cmake_targets: [duct_application]
-depends_on: [core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera]
+depends_on: [core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, scene-renderer, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera]
 depends_on_planned: [foundation-lifetime, threading-model, ecs-scheduler]
 standards:
   layer-discipline: implements
@@ -33,6 +33,28 @@ Application 是当前 runtime 的最外层生命周期 owner 和 game loop drive
    owner-local Inactive/Submitted facts 在 cleanup 后完整回传；Application 不依赖 ImGui/panel 类型。
 
 Application 可以依赖下层 engine modules 并编排它们；下层模块不得 include application 头文件、反向持有 Application 状态，或缓存 `EngineContext` 指针。
+
+### 主世界与 Play 会话
+
+ApplicationRuntimeState 拥有 ApplicationWorlds；后者拥有主 WorldRuntime 和可选独立 Play 会话。
+ApplicationWorlds 不依赖原生窗口初始化，headless 测试直接使用真实 owner。每个 WorldRuntime 拥有 ECS/Scene
+World、变换、相机、VelocityIntegrator、绑定该世界的 SimulationDomain。ApplicationDesc.simulateMainWorld
+显式控制无会话时的主世界模拟：Editor/Project Manager 为 false，runtime-app 为 true。
+有会话时 fixed-step 只推进 Play 世界。初始化登记 Scene 默认 codec 及 Camera codec；克隆通过
+Scene::CloneTo 保留实体身份、层级、组件与 unknown 记录，并复制存在的 Viewport 输入单例。
+渲染缓存单例由新世界系统产生，SimulationStep 由选定 SimulationDomain 发布。
+
+EngineContext.applicationControl 的 RequestPlaySession(Start/Stop) 只排队。game_loop 在处理事件/
+resize 与 quit 后、当轮模拟和渲染抽取前应用一次请求；渲染回调中的请求在下一轮生效。
+重复开始、无会话停止或已有待应用请求返回 InvalidState。边界失败保持原有效会话状态，
+保存根错误供 TakePlaySessionError 消费并记录日志，不重试。EngineContext.playWorld 是当前帧
+只读 Scene World 借用及可选渲染 WorldId，不能跨帧缓存。
+
+开始会话先完成候选世界克隆和 render path 挂接，再发布；失败候选销毁，编辑世界不变。
+Stop 先经 IRenderPath → Instance 解除 WorldId、撤销已发布帧及 pipeline 输入，再销毁 Play 世界；
+解除失败保留会话。Application shutdown 同样先释放 render path 的借用，再销毁世界。
+Headless 没有渲染路径时只持有世界；不支持世界挂接的 render path 显式返回 Err。
+Toolbar、只读门禁与游戏输入捕获由 editor-app 后续接线，Application 不拥有这些产品状态。
 
 RF-00 rendering architecture lock：`duct::app::IRenderPath` 是 application adapter，只负责把
 Application game loop、window/viewport 输出、event route、resize、shutdown 和 FrameGraph build
@@ -78,7 +100,8 @@ Application
 |---|---|---|
 | `engine/application/application.h` | `duct::app` | Public `Application` / `ApplicationDesc` API and move-only owner type. |
 | `engine/application/application.cpp` | `duct::app` | `Create()`, move operations, destructor, `Run()`, `RequestQuit()`, scene-only product render path creation. |
-| `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, `ApplicationRuntimeState`, and `BuildEngineContext()`. |
+| `engine/application/internal/application_internal.h` | `duct::app` | Internal `Application::Impl`, service ownership and `BuildEngineContext()`. |
+| `engine/application/application_worlds.h/.cpp` | `duct::app` | ApplicationWorlds owns main/Play state, queued requests, per-world systems and codec assembly, candidate cloning, renderer attachment lifetime, frame-boundary transitions and simulation target selection. |
 | `engine/application/rendering_backend_selection.h/.cpp` | `duct::app::detail` | Single config-to-Window/RHI backend selection contract; exposed for pure contract tests and rejects unknown Core enum values before platform startup. |
 | `engine/application/startup_transaction.h/.cpp` | `duct::app` | Owner-thread startup state machine, frozen gate plan, owned progress snapshots, observer lifetime/error policy, and move-only weak segment writer capability. It does not execute startup work or own product text/presentation. |
 | `engine/application/startup_gates.h/.cpp` | `duct::app` | Stable Application-owned gate IDs and ordered creation/readiness segments. |
@@ -667,6 +690,8 @@ while (!shouldQuit) {
     rawFrameDelta = Timer.Tick()        // physical steady-clock delta
     frameDelta = GameClock.Advance(rawFrameDelta)
 
+  runtimeState.ApplyPlaySessionRequest(renderPath) // before simulation/extract; errors remain observable
+
   // ── Fixed-timestep simulation ──
   // Decouples simulation rate from the variable render rate (accumulator
   // pattern). Steps run at config.simulation.tickRate (default 60 Hz),
@@ -674,13 +699,12 @@ while (!shouldQuit) {
   simSteps = startupPending ? 0 :
              (interactiveResize ? 0 : simAccumulator.Advance(frameDelta.scaledSeconds))
   for step in [0 .. simSteps):
-    simulationDomain.Step(fixedDt, simTick++)
+    runtimeState.StepSimulation(fixedDt, simTick++) // Play, else explicitly enabled main world
 
   // Pre-render transform propagation is currently forward runtime owned:
   // Instance drives the forward pipeline extraction after transforms
   // before render extraction so render systems read up-to-date LocalToWorld.
-  // Runtime scene mode then runs CameraSystem; editor external-camera mode
-  // consumes the scene::CameraView submitted by the editor app instead.
+  // Each view chooses its attached world and ECS or external camera independently.
 
   completion = product_render_runtime::RenderOneFrame(app)
 

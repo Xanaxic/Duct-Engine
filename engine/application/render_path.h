@@ -17,6 +17,10 @@ class Graph;
 struct Physicalization;
 } // namespace duct::frame_graph
 
+namespace duct::scene_renderer {
+struct RenderSceneWorldDesc;
+}
+
 namespace duct::app {
 
 struct FrameResourceContext {
@@ -93,6 +97,9 @@ class IRenderPath {
 
     [[nodiscard]] virtual auto Name() const noexcept -> std::string_view = 0;
     virtual auto Tick(EngineContext& engine) -> Result<void> = 0;
+    [[nodiscard]] virtual auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+        -> Result<render::WorldId>;
+    [[nodiscard]] virtual auto DetachWorld(render::WorldId id) -> Result<void>;
     /// Consume a frame-local failure that Tick already recovered inside the concrete path.
     ///
     /// A returned diagnostic requests that the application abort the still-unsubmitted render

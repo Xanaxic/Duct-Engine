@@ -1438,6 +1438,7 @@
         "render-core",
         "render-runtime",
         "render-pipeline-forward",
+        "scene-renderer",
         "pipeline-cache",
         "gpu-runtime",
         "job-system",
@@ -2890,6 +2891,11 @@
     {
       "from": "application",
       "to": "render-pipeline-forward",
+      "kind": "depends_on"
+    },
+    {
+      "from": "application",
+      "to": "scene-renderer",
       "kind": "depends_on"
     },
     {

@@ -1,6 +1,7 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 
@@ -13,22 +14,6 @@
 namespace duct::render_runtime {
 
 namespace {
-
-[[nodiscard]] auto ToPipelineCreateOptions(const CreateOptions& options) noexcept
-    -> PipelineCreateOptions {
-    return PipelineCreateOptions{
-        .output = options.output,
-        .preserveSceneDepth = options.preserveSceneDepth,
-        .environmentPolicy = options.environmentPolicy,
-    };
-}
-
-[[nodiscard]] auto ToSceneCameraMode(CameraSource source) noexcept
-    -> scene_renderer::RenderSceneCameraMode {
-    return source == CameraSource::ExternalSceneCameraView
-               ? scene_renderer::RenderSceneCameraMode::ExternalSceneCameraView
-               : scene_renderer::RenderSceneCameraMode::EcsWorldCamera;
-}
 
 [[nodiscard]] auto FindOutput(const render::OutputSetDesc& outputSet,
                               const render::OutputId& outputId)
@@ -53,28 +38,19 @@ namespace {
     return Result<const render::OutputDesc*>::Ok(found);
 }
 
-[[nodiscard]] auto ToCaptureRequest(const ViewRequest& request, CameraSource cameraSource)
-    -> Result<scene_renderer::RenderSceneCaptureRequest> {
+[[nodiscard]] auto ToCaptureRequest(const ViewRequest& request, render::WorldId mainWorld)
+    -> scene_renderer::RenderSceneCaptureRequest {
     scene_renderer::RenderSceneCaptureRequest capture;
     capture.serial = {};
+    const auto* attached = std::get_if<ViewAttachedWorld>(&request.world);
+    capture.worldId = attached ? attached->id : mainWorld;
     capture.outputId = request.outputId;
     capture.frameKind = request.frameKind;
     capture.extent = request.extent;
     capture.hiddenSceneEntityIds = request.hiddenSceneEntityIds;
-    if (cameraSource == CameraSource::EcsWorldCamera) {
-        if (!std::holds_alternative<ViewEcsCamera>(request.camera)) {
-            return Result<scene_renderer::RenderSceneCaptureRequest>::Err(
-                ErrorCode::InvalidData,
-                "RenderViewRequest camera does not match ECS camera create mode",
-                duct::ErrorSubsystem::Rendering);
-        }
+    if (std::holds_alternative<ViewEcsCamera>(request.camera)) {
         capture.camera = scene_renderer::EcsCameraRequest{};
     } else {
-        if (!std::holds_alternative<ViewExternalCamera>(request.camera)) {
-            return Result<scene_renderer::RenderSceneCaptureRequest>::Err(
-                ErrorCode::InvalidData, "RenderViewRequest omitted the required external camera",
-                duct::ErrorSubsystem::Rendering);
-        }
         capture.camera = scene_renderer::ExternalCameraRequest{
             .view = std::get<ViewExternalCamera>(request.camera).view,
         };
@@ -85,18 +61,17 @@ namespace {
             .drawSkybox = request.environmentFallback->drawSkybox,
         };
     }
-    return Result<scene_renderer::RenderSceneCaptureRequest>::Ok(std::move(capture));
+    return capture;
 }
 
 } // namespace
 
 Instance::Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
                    std::unique_ptr<render::PipelineInstance> instance,
-                   std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
-                   CameraSource cameraSource) noexcept
+                   std::unique_ptr<PipelineControls> controls,
+                   render::PipelineId pipelineId) noexcept
     : sceneSource_(std::move(sceneSource)), instance_(std::move(instance)),
-      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)),
-      cameraSource_(cameraSource) {}
+      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)) {}
 
 auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     if (desc.pipelineRegistry == nullptr) {
@@ -123,15 +98,14 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     }
 
     auto source = scene_renderer::RenderSceneSource::Create(scene_renderer::RenderSceneSourceDesc{
-        .world = desc.context.world,
-        .sceneWorld = desc.context.sceneWorld,
-        .computeWorldTransforms = desc.context.computeWorldTransforms,
-        .cameraSystem = desc.context.cameraSystem,
+        .mainWorld = {.world = desc.context.world,
+                      .sceneWorld = desc.context.sceneWorld,
+                      .computeWorldTransforms = desc.context.computeWorldTransforms,
+                      .cameraSystem = desc.context.cameraSystem},
         .jobSystem = desc.context.jobSystem,
         .vfs = desc.context.vfs,
         .assetRegistry = desc.context.assetRegistry,
         .resourceRegistry = desc.context.resourceRegistry,
-        .cameraMode = ToSceneCameraMode(desc.options.cameraSource),
     });
     if (source.IsErr()) {
         return duct::PropagateError(std::move(source).TakeError(),
@@ -149,7 +123,7 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
                 .primaryPresentationTarget = desc.context.primaryPresentationTarget,
             },
         .shaderLibrary = desc.shaderLibrary,
-        .options = ToPipelineCreateOptions(desc.options),
+        .options = desc.options,
         .pipelineId = desc.pipelineId,
         .capabilities = desc.capabilities,
         .sceneSource = *sceneSource,
@@ -161,8 +135,7 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     auto pipelineCreation = std::move(creation).Unwrap();
     return Result<std::unique_ptr<Instance>>::Ok(std::unique_ptr<Instance>(
         new Instance(std::move(sceneSource), std::move(pipelineCreation.instance),
-                     std::move(pipelineCreation.controls), std::move(desc.pipelineId),
-                     desc.options.cameraSource)));
+                     std::move(pipelineCreation.controls), std::move(desc.pipelineId))));
 }
 
 Instance::~Instance() {
@@ -171,6 +144,37 @@ Instance::~Instance() {
 
 auto Instance::PipelineId() const noexcept -> render::PipelineId {
     return pipelineId_;
+}
+
+auto Instance::AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
+    -> Result<render::WorldId> {
+    if (!controls_) {
+        return Result<render::WorldId>::Err(
+            ErrorCode::NotInitialized, "Render runtime is shut down", ErrorSubsystem::Rendering);
+    }
+    if (transactionSerial_) {
+        return Result<render::WorldId>::Err(ErrorCode::InvalidState,
+                                            "World attachment requires a frame boundary",
+                                            ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto id, sceneSource_->AttachWorld(desc));
+    InvalidateFrameInputs();
+    return Result<render::WorldId>::Ok(id);
+}
+
+auto Instance::DetachWorld(render::WorldId id) -> Result<void> {
+    if (!controls_) {
+        return Result<void>::Err(ErrorCode::NotInitialized, "Render runtime is shut down",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (transactionSerial_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "World detachment requires a frame boundary",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(sceneSource_->DetachWorld(id));
+    InvalidateFrameInputs();
+    return Result<void>::Ok();
 }
 
 void Instance::ClearInputSlot() noexcept {
@@ -307,12 +311,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
                                          duct::ErrorSubsystem::Rendering);
             }
         }
-        auto captureRequest = ToCaptureRequest(request, cameraSource_);
-        if (captureRequest.IsErr()) {
-            return Result<void>::Err(std::move(captureRequest).TakeError());
-        }
-
-        auto capture = std::move(captureRequest).Unwrap();
+        auto capture = ToCaptureRequest(request, sceneSource_->MainWorldId());
         capture.serial = snapshot.serial;
         captures.push_back(std::move(capture));
         frameSettings.views.push_back(PipelineViewSettings{

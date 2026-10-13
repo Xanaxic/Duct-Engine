@@ -91,26 +91,14 @@ enum class ViewportOutput : std::uint8_t {
     ViewportTexture,
 };
 
-enum class CameraSource : std::uint8_t {
-    EcsWorldCamera = 0,
-    ExternalSceneCameraView,
-};
-
 enum class EnvironmentPolicy : std::uint8_t {
     RequireActiveEnvironment = 0,
     AllowNoEnvironment,
 };
 
-struct PipelineCreateOptions {
-    ViewportOutput output = ViewportOutput::Swapchain;
-    bool preserveSceneDepth = false;
-    EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
-};
-
 struct CreateOptions {
     ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
-    CameraSource cameraSource = CameraSource::EcsWorldCamera;
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
 };
 
@@ -166,7 +154,7 @@ class PipelineControls {
 struct PipelineCreateRequest {
     PipelineDeviceServices device;
     const shader::Library& shaderLibrary;
-    PipelineCreateOptions options;
+    CreateOptions options;
     render::PipelineId pipelineId;
     render::CapabilityReport capabilities;
     const scene_renderer::RenderSceneSource& sceneSource;

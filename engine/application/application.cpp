@@ -85,10 +85,11 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
         .assetRegistry = &runtimeState_->assetRegistry,
         .resourceRegistry = runtimeState_->resourceRegistry.get(),
         .project = project_ ? &*project_ : nullptr,
-        .world = &runtimeState_->world,
-        .sceneWorld = runtimeState_->sceneWorld.get(),
-        .computeWorldTransforms = runtimeState_->computeWorldTransforms.get(),
-        .cameraSystem = runtimeState_->cameraSystem.get(),
+        .world = &runtimeState_->worlds.mainWorld.world,
+        .sceneWorld = &runtimeState_->worlds.mainWorld.sceneWorld,
+        .computeWorldTransforms = &runtimeState_->worlds.mainWorld.computeWorldTransforms,
+        .cameraSystem = &runtimeState_->worlds.mainWorld.cameraSystem,
+        .playWorld = runtimeState_->worlds.PlayWorld(),
         .gpuRuntime = runtimeState_->gpuRuntime.get(),
         .jobSystem = &runtimeState_->jobSystem,
         .memorySampler = &memorySampler_,
@@ -97,6 +98,14 @@ auto Application::Impl::BuildEngineContext() -> EngineContext {
 
 void Application::Impl::RequestQuit() {
     shouldQuit_ = true;
+}
+
+auto Application::Impl::RequestPlaySession(PlaySessionAction action) -> Result<void> {
+    return runtimeState_->worlds.RequestPlaySession(action);
+}
+
+auto Application::Impl::TakePlaySessionError() -> std::optional<Error> {
+    return runtimeState_->worlds.TakePlaySessionError();
 }
 
 namespace {
@@ -630,18 +639,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     DUCT_TRY(runtimeState->jobSystem.Initialize(jobs::JobSystemDesc{}),
              "Failed to initialize JobSystem");
     runtimeState->resourceRegistry = std::make_unique<resource::Registry>(runtimeState->vfs);
-    runtimeState->sceneWorld = std::make_unique<scene::World>(runtimeState->world);
-    runtimeState->computeWorldTransforms =
-        std::make_unique<scene::ComputeWorldTransforms>(runtimeState->world);
-    runtimeState->cameraSystem = std::make_unique<camera::CameraSystem>(runtimeState->world);
-
-    runtimeState->velocityIntegrator =
-        std::make_unique<scene::VelocityIntegrator>(runtimeState->world);
-    runtimeState->simulationDomain = std::make_unique<ecs::SimulationDomain>(runtimeState->world);
-    const ecs::SystemId velocityIntegratorId = runtimeState->simulationDomain->RegisterSystem(
-        ecs::Stage::Update, *runtimeState->velocityIntegrator);
-    (void)velocityIntegratorId;
-    DUCT_TRY(runtimeState->simulationDomain->Build(), "Simulation domain build failed");
+    runtimeState->worlds.simulateMainWorld = desc.simulateMainWorld;
+    DUCT_TRY(runtimeState->worlds.mainWorld.Initialize(), "Application world initialization");
 
     DUCT_TRY(completeApplicationGate());
 
@@ -676,10 +675,10 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .assetRegistry = &runtimeState->assetRegistry,
             .resourceRegistry = runtimeState->resourceRegistry.get(),
             .project = project ? &*project : nullptr,
-            .world = &runtimeState->world,
-            .sceneWorld = runtimeState->sceneWorld.get(),
-            .computeWorldTransforms = runtimeState->computeWorldTransforms.get(),
-            .cameraSystem = runtimeState->cameraSystem.get(),
+            .world = &runtimeState->worlds.mainWorld.world,
+            .sceneWorld = &runtimeState->worlds.mainWorld.sceneWorld,
+            .computeWorldTransforms = &runtimeState->worlds.mainWorld.computeWorldTransforms,
+            .cameraSystem = &runtimeState->worlds.mainWorld.cameraSystem,
             .gpuRuntime = runtimeState->gpuRuntime.get(),
             .jobSystem = &runtimeState->jobSystem,
         };

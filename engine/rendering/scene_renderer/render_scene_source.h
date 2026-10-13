@@ -42,21 +42,19 @@ class World;
 
 namespace duct::scene_renderer {
 
-enum class RenderSceneCameraMode : std::uint8_t {
-    EcsWorldCamera = 0,
-    ExternalSceneCameraView,
-};
-
-struct RenderSceneSourceDesc {
+struct RenderSceneWorldDesc {
     duct::ecs::World* world = nullptr;
     duct::scene::World* sceneWorld = nullptr;
     duct::scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     duct::ecs::System* cameraSystem = nullptr;
+};
+
+struct RenderSceneSourceDesc {
+    RenderSceneWorldDesc mainWorld{};
     duct::jobs::JobSystem* jobSystem = nullptr;
     duct::io::VFS* vfs = nullptr;
     duct::resource::AssetRegistry* assetRegistry = nullptr;
     duct::resource::Registry* resourceRegistry = nullptr;
-    RenderSceneCameraMode cameraMode = RenderSceneCameraMode::EcsWorldCamera;
 };
 
 struct EcsCameraRequest {};
@@ -74,6 +72,7 @@ struct RenderSceneEnvironmentFallback {
 
 struct RenderSceneCaptureRequest {
     render::FrameSerial serial{};
+    render::WorldId worldId{};
     render::OutputId outputId{};
     render::FrameKind frameKind = render::FrameKind::Scene;
     render::Extent2D extent{};
@@ -92,7 +91,9 @@ class RenderSceneSource {
     RenderSceneSource(const RenderSceneSource&) = delete;
     auto operator=(const RenderSceneSource&) -> RenderSceneSource& = delete;
 
-    [[nodiscard]] auto CameraMode() const noexcept -> RenderSceneCameraMode;
+    [[nodiscard]] auto MainWorldId() const noexcept -> render::WorldId;
+    [[nodiscard]] auto AttachWorld(const RenderSceneWorldDesc& desc) -> Result<render::WorldId>;
+    [[nodiscard]] auto DetachWorld(render::WorldId id) -> Result<void>;
     auto Capture(const std::vector<RenderSceneCaptureRequest>& requests) -> Result<void>;
     auto ReadFrame(render::FrameSerial serial, const render::OutputId& outputId) const
         -> Result<std::reference_wrapper<const RenderSceneFrame>>;

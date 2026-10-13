@@ -711,7 +711,7 @@ auto cameras = world.Query<Read<Camera>, Read<LocalToWorld>>();
 
 ### Fallback CPU reference ownership
 
-`RenderSceneSource` owns fallback environment leases keyed by OutputId. Captures borrow each
+`RenderSceneSource` owns fallback environment leases keyed by (WorldId, OutputId). Captures borrow each
 resolved handle while valid; successful replacement, unset, view removal, or scene-environment
 precedence releases its prior reference. Acquisition is staged until all views publish successfully;
 failure keeps prior leases and publishes no new frame. Source destruction releases its leases on the
@@ -740,8 +740,14 @@ SceneRenderer 的集合指针默认为空，表示没有会话隐藏排除项。
 
 ### Multi-view capture
 
-Capture accepts a nonempty same-serial request list with unique OutputId values. Scheduler updates
-world transforms, lighting and scene environment once per frame. Camera resolution, hidden filtering,
-culling and extract run separately for each view. Published owning frames are addressed by
-(serial, OutputId); a failure in any view invalidates the whole publication. The world remains bound
-through SourceDesc; per-view world selection is unimplemented (P1).
+Capture accepts a nonempty same-serial request list with unique OutputId values and an attached
+WorldId per view. SourceDesc binds the initial main world; AttachWorld allocates a source-scoped,
+monotonic WorldId and owns that world's scheduler, lighting/environment systems, renderer, culling,
+view storage and leases. World services are borrowed until DetachWorld; identity never uses addresses.
+Scheduler updates transforms, lighting and environment once per participating world per frame.
+Camera resolution, hidden filtering, culling and extract run separately for each view, using either
+that world's CameraSystem or the request's external camera. No active ECS camera is an observable
+hasActiveCamera=false frame with no geometry, never a camera fallback. Published owning frames are
+addressed by (serial, OutputId); a failure in any view invalidates the whole publication. DetachWorld
+invalidates all publications, releases the world's fallback references and erases all its systems and
+CPU storage before the caller can destroy the borrowed world. Unknown attachment requests fail.

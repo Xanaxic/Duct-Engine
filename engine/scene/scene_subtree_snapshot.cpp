@@ -33,8 +33,9 @@ class SceneSnapshotOperations final {
     static auto GetSnapshotCodecDiagnosticName(const World& scene,
                                                duct::ecs::ComponentTypeId type) noexcept
         -> std::optional<std::string_view>;
-    static auto CaptureSubtree(World& scene, duct::ecs::EntityHandle root)
+    static auto CaptureSubtree(const World& scene, duct::ecs::EntityHandle root)
         -> duct::Result<SubtreeSnapshot>;
+    static auto CloneTo(const World& scene, World& destination) -> duct::Result<void>;
     static auto RestoreSubtree(World& scene, const SubtreeSnapshot& snapshot,
                                const SubtreeIdentityMap& ids, const SubtreePlacement* placement)
         -> duct::Result<void>;
@@ -973,7 +974,7 @@ auto SceneSnapshotOperations::CaptureEntity(const World& scene, Entity entity,
     return duct::Result<SubtreeSnapshot::EntitySnapshot>::Ok(std::move(snapshot));
 }
 
-auto SceneSnapshotOperations::CaptureSubtree(World& scene, Entity root)
+auto SceneSnapshotOperations::CaptureSubtree(const World& scene, Entity root)
     -> duct::Result<SubtreeSnapshot> {
     if (!scene.snapshotCodecsInitialized_) {
         return duct::Result<SubtreeSnapshot>::Err(duct::ErrorCode::NotInitialized,
@@ -1007,6 +1008,49 @@ auto SceneSnapshotOperations::CaptureSubtree(World& scene, Entity root)
         snapshot.entities.push_back(std::move(entityResult).Unwrap());
     }
     return duct::Result<SubtreeSnapshot>::Ok(std::move(snapshot));
+}
+
+auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
+    -> duct::Result<void> {
+    if (!scene.snapshotCodecsInitialized_) {
+        return duct::Result<void>::Err(duct::ErrorCode::NotInitialized,
+                                       "Scene snapshot codecs are not initialized",
+                                       duct::ErrorSubsystem::Application);
+    }
+    if (destination.world_->GetEntityCount() != 0) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                       "Scene clone requires an empty destination world",
+                                       duct::ErrorSubsystem::Application);
+    }
+    DUCT_TRY(ValidateWorldState(scene));
+    std::vector<Entity> roots;
+    scene.GetWorld().ForEachEntityWith<duct::scene::SceneId>(
+        [&](Entity entity, const duct::scene::SceneId&) {
+            const auto parent = scene.GetParent(entity);
+            if (!parent || parent->IsNull()) {
+                roots.push_back(entity);
+            }
+        });
+    std::vector<SubtreeSnapshot> snapshots;
+    std::size_t entityCount = 0;
+    for (const auto root : roots) {
+        DUCT_TRY_ASSIGN(auto snapshot, CaptureSubtree(scene, root));
+        entityCount += snapshot.EntityCount();
+        snapshots.push_back(std::move(snapshot));
+    }
+    if (entityCount != scene.world_->GetEntityCount()) {
+        return duct::Result<void>::Err(
+            duct::ErrorCode::InvalidData,
+            "Scene clone requires persistent identities for all entities",
+            duct::ErrorSubsystem::Application);
+    }
+    destination.snapshotCodecs_ = scene.snapshotCodecs_;
+    destination.accountedComponentTypes_ = scene.accountedComponentTypes_;
+    destination.snapshotCodecsInitialized_ = true;
+    for (const auto& snapshot : snapshots) {
+        DUCT_TRY(destination.RestoreSubtree(snapshot));
+    }
+    return duct::Result<void>::Ok();
 }
 
 auto SceneSnapshotOperations::CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot,
@@ -1456,8 +1500,12 @@ auto World::GetSnapshotCodecDiagnosticName(duct::ecs::ComponentTypeId type) cons
     return detail::SceneSnapshotOperations::GetSnapshotCodecDiagnosticName(*this, type);
 }
 
-auto World::CaptureSubtree(duct::ecs::EntityHandle root) -> duct::Result<SubtreeSnapshot> {
+auto World::CaptureSubtree(duct::ecs::EntityHandle root) const -> duct::Result<SubtreeSnapshot> {
     return detail::SceneSnapshotOperations::CaptureSubtree(*this, root);
+}
+
+auto World::CloneTo(World& destination) const -> duct::Result<void> {
+    return detail::SceneSnapshotOperations::CloneTo(*this, destination);
 }
 
 auto World::RestoreSubtree(const SubtreeSnapshot& snapshot) -> duct::Result<void> {

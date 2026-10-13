@@ -174,15 +174,14 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
             entities.push_back(addMesh());
         }
         auto sourceResult = duct::scene_renderer::RenderSceneSource::Create({
-            .world = &world,
-            .sceneWorld = &sceneWorld,
-            .computeWorldTransforms = &transforms,
-            .cameraSystem = &cameraSystem,
+            .mainWorld = {.world = &world,
+                          .sceneWorld = &sceneWorld,
+                          .computeWorldTransforms = &transforms,
+                          .cameraSystem = &cameraSystem},
             .jobSystem = &jobs,
             .vfs = &vfs,
             .assetRegistry = &assets,
             .resourceRegistry = &resources,
-            .cameraMode = duct::scene_renderer::RenderSceneCameraMode::ExternalSceneCameraView,
         });
         ASSERT_TRUE(sourceResult.IsOk()) << sourceResult.GetError().Message();
         auto source = std::move(sourceResult).Unwrap();
@@ -230,6 +229,7 @@ TEST(SceneCaptureProfile, MeasuresCaptureCullingAndMockGpuPrepare) {
                         .Unwrap();
                 duct::scene_renderer::RenderSceneCaptureRequest request{
                     .serial = duct::render::FrameSerial{1},
+                    .worldId = source->MainWorldId(),
                     .outputId = duct::render::OutputId{"profile.viewport"},
                     .extent = {.width = 1280, .height = 720},
                     .camera =
@@ -323,20 +323,19 @@ TEST(SceneCaptureBenchmark, MultiviewStorageIsReusedAndRemovedViewsReleaseCapaci
     }
     for (std::size_t viewCount : {2U, 4U}) {
         auto created = duct::scene_renderer::RenderSceneSource::Create(
-            {.world = &world,
-             .sceneWorld = &sceneWorld,
-             .computeWorldTransforms = &transforms,
-             .cameraSystem = nullptr,
+            {.mainWorld = {.world = &world,
+                           .sceneWorld = &sceneWorld,
+                           .computeWorldTransforms = &transforms},
              .jobSystem = &jobs,
              .vfs = &vfs,
              .assetRegistry = &assets,
-             .resourceRegistry = &resources,
-             .cameraMode = duct::scene_renderer::RenderSceneCameraMode::ExternalSceneCameraView});
+             .resourceRegistry = &resources});
         ASSERT_TRUE(created.IsOk());
         auto source = std::move(created).Unwrap();
         std::vector<duct::scene_renderer::RenderSceneCaptureRequest> requests;
         for (std::size_t view = 0; view < viewCount; ++view) {
             requests.push_back({.serial = {1},
+                                .worldId = source->MainWorldId(),
                                 .outputId = {"capacity." + std::to_string(view)},
                                 .extent = {128, 128},
                                 .camera = duct::scene_renderer::ExternalCameraRequest{

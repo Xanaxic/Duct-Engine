@@ -63,7 +63,7 @@ struct CameraComponent {
 
 /// Registers CameraComponent's session-only subtree snapshot codec. Camera
 /// remains Forbidden for Serializer persistence; this codec exists only
-/// for editor delete/restore transactions. Idempotent for the owning type.
+/// for scene transactions and cloned Play worlds. Idempotent for the owning type.
 [[nodiscard]] auto RegisterSceneSnapshot(duct::scene::World& sceneWorld) -> duct::Result<void>;
 
 } // namespace duct::camera

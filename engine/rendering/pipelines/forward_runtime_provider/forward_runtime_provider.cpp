@@ -23,7 +23,7 @@ namespace {
     };
 }
 
-[[nodiscard]] auto ToForwardOptions(const render_runtime::PipelineCreateOptions& options)
+[[nodiscard]] auto ToForwardOptions(const render_runtime::CreateOptions& options)
     -> render_pipeline_forward::PipelineCreateOptions {
     return render_pipeline_forward::PipelineCreateOptions{
         .output = options.output == render_runtime::ViewportOutput::ViewportTexture
