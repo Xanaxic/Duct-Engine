@@ -1,0 +1,51 @@
+#pragma once
+
+#include "engine/application/gpu_frame_timing.h"
+#include "engine/core/error/result.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/rhi/rhi_device.h"
+
+#include <memory>
+#include <vector>
+
+namespace duct::app {
+
+// Application owns this across product transactions. Destruction follows its existing GPU
+// retirement boundary; the timer never waits for a frame or owns a second query pool.
+class GpuFrameTimer final {
+  public:
+    static auto Create(rhi::Device& device, std::uint32_t framesInFlight)
+        -> Result<std::unique_ptr<GpuFrameTimer>>;
+    ~GpuFrameTimer();
+    auto BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList& commandList)
+        -> Result<frame_graph::PassTimestamps>;
+    auto EndFrame(rhi::FrameResourceContext frame, rhi::CommandList& commandList) -> Result<void>;
+    auto Latest() const noexcept -> const GpuFrameTiming& { return latest_; }
+
+  private:
+    GpuFrameTimer(rhi::Device& device, rhi::TimestampQueryPoolHandle pool,
+                  std::uint32_t framesInFlight);
+    // Forward views combine geometry, skybox, tonemap and optional overlays, followed by product
+    // composition. 64 keeps room for multiple views and supplemental targets;
+    // graphs exceeding the bound explicitly report truncation rather than overrunning the pool.
+    static constexpr std::uint32_t kPassLimit = 64;
+    struct Slot {
+        std::uint64_t serial = 0;
+        std::vector<std::string> names;
+        bool truncated = false;
+        bool recorded = false;
+    };
+    rhi::Device& device_;
+    rhi::TimestampQueryPoolHandle pool_;
+    std::vector<Slot> slots_;
+    std::vector<std::uint64_t> ticks_;
+    GpuFrameTiming latest_;
+#ifdef DUCT_ENABLE_PROFILING
+    auto InitializeTracy() -> Result<void>;
+    std::uint64_t tracyInitialCpuNs_ = 0;
+    std::uint8_t tracyContext_ = 0;
+    bool tracyEnabled_ = false;
+#endif
+};
+
+} // namespace duct::app

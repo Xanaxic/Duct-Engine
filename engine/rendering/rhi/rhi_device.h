@@ -11,6 +11,7 @@
 #include "rhi_presentation.h"
 #include "rhi_resource_desc.h"
 #include "rhi_shader.h"
+#include "rhi_timestamp.h"
 #include "rhi_types.h"
 
 #include "engine/core/error/result.h"
@@ -28,7 +29,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 5;
+inline constexpr std::uint32_t kApiVersion = 6;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -42,6 +43,9 @@ struct DeviceLimits {
     std::uint64_t placedBufferAlignment = 1;
     std::uint64_t placedTextureAlignment = 1;
     std::uint64_t backingBlockAlignment = 1;
+    double timestampPeriodNs = 0.0;
+    std::uint32_t timestampValidBits = 0;
+    bool timestampQueries = false;
 };
 
 // Backend-neutral capability contract for features exposed through the public RHI API.
@@ -182,6 +186,20 @@ class Device {
     [[nodiscard]] virtual auto BeginCommandList() -> Result<CommandList*> = 0;
 
     // ── Resource creation / destruction (RHI public API) ─────────────
+
+    // Optional calibrated clock for profiling. Unsupported native calibration returns
+    // InvalidData; timestamp frame measurement itself does not depend on this capability.
+    [[nodiscard]] virtual auto ReadTimestampClock() -> Result<TimestampClock> = 0;
+
+    [[nodiscard]] virtual auto CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
+        -> Result<TimestampQueryPoolHandle> = 0;
+    // The owner must retire all recorded uses before destroying the pool.
+    virtual void DestroyTimestampQueryPool(TimestampQueryPoolHandle pool) noexcept = 0;
+    // Non-blocking. Read only after the associated frame slot has retired. Ok(false) means that
+    // no completed result is available; it does not modify out. No buffer mapping API is required.
+    [[nodiscard]] virtual auto ReadTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
+                                              std::uint32_t count, std::span<std::uint64_t> out)
+        -> Result<bool> = 0;
 
     [[nodiscard]] virtual auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> = 0;
     virtual void DestroyBuffer(BufferHandle handle) noexcept = 0;

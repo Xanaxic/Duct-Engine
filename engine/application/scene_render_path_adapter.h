@@ -21,6 +21,11 @@ class SceneRenderPathAdapter final : public IRenderPath,
   public:
     [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir)
         -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
+    // One scene view, using either the window swapchain or a fixed viewport texture. The
+    // default product factory delegates to this same setup boundary.
+    [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir,
+                                     render::SetupDesc setupDesc)
+        -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
 
     SceneRenderPathAdapter() noexcept;
     ~SceneRenderPathAdapter() override;

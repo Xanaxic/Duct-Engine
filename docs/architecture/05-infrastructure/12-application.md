@@ -275,6 +275,10 @@ RF-00/RF-02 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are
 backend smoke paths only, not production `Application` built-ins. Product scene rendering now enters
 through `SceneRenderPathAdapter`, which constructs and validates a `SetupDesc`, owns a
 `FrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
+The explicit `Create(context, shaderDir, SetupDesc)` overload uses this same validated scene
+boundary for one swapchain view or a fixed-extent viewport texture. The default product factory
+delegates to it; the GPU benchmark uses the fixed texture while retaining normal product
+presentation through a small window.
 `product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
 move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
 `Tick()` / runtime extraction, obtains the completed rollback token required by transient
@@ -288,6 +292,14 @@ executes, submits/presents once, binds transient records to common GPU progress,
 primary target outcome to `FrameOutcome`, dispatches one owner-local Inactive or Submitted
 supplemental report, and retires the lifecycle frame. Supplemental Presented never advances startup
 readiness; only the primary outcome can do so.
+
+`Application::Impl` owns the default GPU frame timer and its single timestamp pool for the device
+lifetime. The transaction reads the previous slot after the existing backend fence retirement,
+records frame/pass ranges, and resolves before command-list end. `Application::GetGpuFrameTiming()`
+returns the latest completed snapshot with an explicit Unavailable/Waiting/Ready status; unsupported
+devices keep the ordinary product submission path. The timer is destroyed after the existing
+Application GPU-idle shutdown boundary. Timestamp scope and barrier/UI accounting are defined in
+[the RHI timestamp contract](../01-core/03a-rendering-rhi.md#gpu-timestamp-合同).
 
 The transaction phase is the cleanup source of truth. Its single exhaustive phase table decides
 RHI abort, physicalized-resource abort, and early versus prepared lifecycle abort. The original

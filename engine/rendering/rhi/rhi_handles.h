@@ -48,6 +48,7 @@ DUCT_RHI_HANDLE(CommandListHandle)
 DUCT_RHI_HANDLE(BackingBlockHandle)
 DUCT_RHI_HANDLE(AccelerationStructureHandle)
 DUCT_RHI_HANDLE(PresentationTargetHandle)
+DUCT_RHI_HANDLE(TimestampQueryPoolHandle)
 
 #undef DUCT_RHI_HANDLE
 

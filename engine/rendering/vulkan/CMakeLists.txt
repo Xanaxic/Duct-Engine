@@ -9,6 +9,7 @@ add_library(duct_rhi_vulkan STATIC
     vk_device.h
     vk_device_internal.h
     vk_device.cpp
+    vk_timestamp.cpp
     vk_device_presentation.cpp
     vk_debug_internal.h
     vk_debug.cpp
@@ -91,6 +92,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     vk_device.h
     vk_device_internal.h
     vk_device.cpp
+    vk_timestamp.cpp
     vk_device_presentation.cpp
     vk_debug_internal.h
     vk_debug.cpp

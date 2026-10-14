@@ -6,6 +6,7 @@
 
 #include "engine/camera/camera_system.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
@@ -29,6 +30,7 @@ constexpr std::uint32_t kSceneFramesInFlight = 2;
     return {
         render::Capability::SwapchainOutput,
         render::Capability::OffscreenOutput,
+        render::Capability::ViewportTextureOutput,
         render::Capability::FrameGraphBuild,
     };
 }
@@ -140,7 +142,19 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
             std::move(setupDescResult).TakeError());
     }
 
-    auto setupDesc = std::move(setupDescResult).Unwrap();
+    return Create(context, shaderDir, std::move(setupDescResult).Unwrap());
+}
+
+auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir,
+                                    render::SetupDesc setupDesc)
+    -> Result<std::unique_ptr<SceneRenderPathAdapter>> {
+    if (setupDesc.outputSet.outputs.size() != 1 ||
+        (setupDesc.outputSet.outputs.front().kind != render::OutputKind::Swapchain &&
+         setupDesc.outputSet.outputs.front().kind != render::OutputKind::ViewportTexture)) {
+        return Result<std::unique_ptr<SceneRenderPathAdapter>>::Err(
+            ErrorCode::InvalidData, "Scene adapter requires one swapchain or viewport output",
+            ErrorSubsystem::Application);
+    }
     auto setupValidation = render::ValidateSetupDesc(setupDesc, AvailableSceneCapabilities());
     if (setupValidation.IsErr()) {
         return duct::PropagateError(std::move(setupValidation).TakeError(),
@@ -167,8 +181,12 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
     auto sceneResult = render_runtime::Instance::Create(render_runtime::CreateDesc{
         .context = runtimeContext,
         .shaderLibrary = shaderService,
-        .options = render_runtime::CreateOptions{},
-        .pipelineId = render_pipeline_forward::kRenderPipelineId,
+        .options =
+            render_runtime::CreateOptions{
+                .output = setupDesc.outputSet.outputs.front().kind == render::OutputKind::Swapchain
+                              ? render_runtime::ViewportOutput::Swapchain
+                              : render_runtime::ViewportOutput::ViewportTexture},
+        .pipelineId = setupDesc.pipelineId,
         .pipelineRegistry = &pipelineRegistry,
         .capabilities = setupReport.capabilities,
     });
@@ -237,7 +255,7 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
     return impl_->renderRuntime->Extract(
         *impl_->activeSnapshot, impl_->frameContext,
         {render_runtime::ViewRequest{
-            .outputId = render::OutputId{"scene.swapchain"},
+            .outputId = impl_->activeSnapshot->outputSet.outputs.front().outputId,
             .frameKind = render::FrameKind::Scene,
             .camera = render_runtime::ViewEcsCamera{},
             .extent = impl_->activeSnapshot->outputSet.outputs.front().extent,
@@ -268,8 +286,46 @@ auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) ->
                                  "Scene product BuildFrameGraph requires an active snapshot",
                                  duct::ErrorSubsystem::Application);
     }
-    return impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
-                                                 sceneContext);
+    DUCT_TRY(impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
+                                                   sceneContext));
+    if (impl_->setupDesc.outputSet.outputs.front().kind == render::OutputKind::Swapchain) {
+        return Result<void>::Ok();
+    }
+    // A viewport scene still uses the present-capable Application frame ring. Its small host
+    // window has an independent presentation attachment; it never sets the scene view extent.
+    const auto* acquired =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (acquired == nullptr || !context.renderFrameResource.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Scene viewport frame requires an acquired host target",
+                                 ErrorSubsystem::Application);
+    }
+    DUCT_TRY_ASSIGN(auto target, context.frameGraph.GetBuilder().ImportPresentationTarget(
+                                     "scene.host", acquired->target, acquired->info,
+                                     {.frameSlot = context.renderFrameResource->frameSlot,
+                                      .framesInFlight = context.renderFrameResource->framesInFlight,
+                                      .frameSerial = context.renderFrameResource->frameSerial}));
+    DUCT_TRY(context.frameGraph.GetBuilder().BeginPass(
+        "scene_presentation", frame_graph::PassType::Graphics,
+        [target, info = acquired->info](frame_graph::ExecuteContext& execute) -> Result<void> {
+            DUCT_TRY_ASSIGN(auto presentation, execute.ResolvePresentationTarget(
+                                                   target, frame_graph::FrameAccessIntent::Write));
+            rhi::RenderingInfo rendering;
+            rendering.colorAttachment.target.kind =
+                rhi::RenderingAttachmentTargetKind::PresentationTarget;
+            rendering.colorAttachment.target.presentationTarget = presentation;
+            rendering.colorAttachment.format = info.colorFormat;
+            rendering.colorAttachment.loadOp = rhi::LoadOp::Clear;
+            rendering.colorAttachment.storeOp = rhi::StoreOp::Store;
+            rendering.colorAttachment.finalState = rhi::ResourceState::Present;
+            rendering.renderWidth = info.width;
+            rendering.renderHeight = info.height;
+            rendering.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+            DUCT_TRY(execute.commandList.BeginRendering(rendering));
+            return execute.commandList.EndRendering();
+        }));
+    return context.frameGraph.GetBuilder().SetColorAttachment(target, rhi::LoadOp::Clear,
+                                                              rhi::StoreOp::Store);
 }
 
 void SceneRenderPathAdapter::OnFramebufferResized(EngineContext&, std::uint32_t width,
@@ -348,11 +404,12 @@ auto SceneRenderPathAdapter::BeginFrame(EngineContext& engine) -> Result<void> {
     impl_->activeSnapshot.reset();
     impl_->frameContext = render::FrameContext{};
 
-    auto outputSetResult = BuildSceneOutputSet(engine);
-    if (outputSetResult.IsErr()) {
-        return Result<void>::Err(std::move(outputSetResult).TakeError());
+    auto& output = impl_->setupDesc.outputSet.outputs.front();
+    if (output.kind == render::OutputKind::Swapchain) {
+        DUCT_TRY_ASSIGN(auto refreshed, BuildSceneOutputSet(engine));
+        output.extent = refreshed.outputs.front().extent;
+        output.format = refreshed.outputs.front().format;
     }
-    impl_->setupDesc.outputSet = std::move(outputSetResult).Unwrap();
     auto validation = render::ValidateSetupDesc(impl_->setupDesc, AvailableSceneCapabilities());
     if (validation.IsErr()) {
         return duct::PropagateError(std::move(validation).TakeError(),

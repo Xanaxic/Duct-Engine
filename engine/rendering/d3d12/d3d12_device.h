@@ -8,6 +8,12 @@ namespace duct::rhi::d3d12 {
 
 class Device final : public rhi::Device {
   public:
+    auto ReadTimestampClock() -> Result<TimestampClock> override;
+    auto CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
+        -> Result<TimestampQueryPoolHandle> override;
+    void DestroyTimestampQueryPool(TimestampQueryPoolHandle pool) noexcept override;
+    auto ReadTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count,
+                        std::span<std::uint64_t> out) -> Result<bool> override;
     static auto Create(const Config& config, const AdapterInfo& adapter,
                        const platform::Window& window) -> Result<DeviceCreateResult>;
 

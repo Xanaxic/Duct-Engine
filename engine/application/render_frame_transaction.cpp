@@ -1,6 +1,7 @@
 #include "engine/application/internal/render_frame_transaction.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/gpu_frame_timer.h"
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/supplemental_presentation_path.h"
 #include "engine/core/error/assert.h"
@@ -105,9 +106,11 @@ struct RenderFrameTransaction::Impl {
         bool cleanupFailed = false;
     };
 
-    Impl(rhi::Device& deviceRef, RenderPathRuntimeContract& runtimeRef, EngineContext& contextRef)
+    Impl(rhi::Device& deviceRef, RenderPathRuntimeContract& runtimeRef, EngineContext& contextRef,
+         GpuFrameTimer* timerRef)
         : device(deviceRef), runtime(runtimeRef), path(runtimeRef.Path()),
-          supplemental(runtimeRef.SupplementalPresentation()), context(contextRef) {
+          supplemental(runtimeRef.SupplementalPresentation()), context(contextRef),
+          timer(timerRef) {
         std::visit(
             [&](auto& services) {
                 using Services = std::remove_cvref_t<decltype(services)>;
@@ -525,6 +528,15 @@ struct RenderFrameTransaction::Impl {
             return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
         }
 
+        std::optional<frame_graph::PassTimestamps> timestamps;
+        if (timer != nullptr) {
+            auto beginTiming = timer->BeginFrame(active.frame, *cmdList);
+            if (beginTiming.IsErr()) {
+                return AbortUnsubmitted(std::move(beginTiming).TakeError(),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+            timestamps = std::move(beginTiming).Unwrap();
+        }
         frame_graph::Graph graph;
         if (lifecycle != nullptr) {
             auto graphBegin = lifecycle->BeginFrameGraphBuild(context);
@@ -600,7 +612,8 @@ struct RenderFrameTransaction::Impl {
         }
         phase = Phase::ResourcesReady;
 
-        auto executeResult = graph.Execute(device, *cmdList, physicalization);
+        auto executeResult =
+            graph.Execute(device, *cmdList, physicalization, timestamps ? &*timestamps : nullptr);
         if (executeResult.IsErr()) {
             auto error =
                 std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
@@ -608,6 +621,13 @@ struct RenderFrameTransaction::Impl {
                                     "Physicalized frame abort after execute failure failed");
         }
 
+        if (timer != nullptr) {
+            auto endTiming = timer->EndFrame(active.frame, *cmdList);
+            if (endTiming.IsErr()) {
+                return AbortUnsubmitted(std::move(endTiming).TakeError(),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+        }
         auto recEnd = cmdList->End();
         if (recEnd.IsErr()) {
             auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
@@ -1086,6 +1106,7 @@ struct RenderFrameTransaction::Impl {
     IRenderPath& path;
     ISupplementalPresentationPath* supplemental = nullptr;
     EngineContext& context;
+    GpuFrameTimer* timer = nullptr;
     IFrameLifecyclePath* lifecycle = nullptr;
     IFramePhysicalizationPath* physicalizationService = nullptr;
     Phase phase = Phase::Created;
@@ -1102,8 +1123,9 @@ struct RenderFrameTransaction::Impl {
 
 auto RenderFrameTransaction::Begin(rhi::Device& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
-                                   EngineContext& context) -> Result<RenderFrameTransaction> {
-    auto impl = std::make_unique<Impl>(device, renderPathRuntime, context);
+                                   EngineContext& context, GpuFrameTimer* timer)
+    -> Result<RenderFrameTransaction> {
+    auto impl = std::make_unique<Impl>(device, renderPathRuntime, context, timer);
     DUCT_TRY(impl->BeginPath());
     return Result<RenderFrameTransaction>::Ok(RenderFrameTransaction(std::move(impl)));
 }

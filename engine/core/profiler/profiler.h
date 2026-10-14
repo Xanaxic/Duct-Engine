@@ -25,6 +25,8 @@ void FrameMark();
 
 #ifdef DUCT_ENABLE_PROFILING
 #include <tracy/Tracy.hpp>
+// Keep Tracy's macro from replacing the public profiler function at call sites.
+#undef FrameMark
 
 #define DUCT_PROFILE_SCOPE(name) ZoneScopedN(name)
 #define DUCT_PROFILE_FUNCTION() ZoneScoped

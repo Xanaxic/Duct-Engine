@@ -4,6 +4,7 @@
 // NOT part of the public API.
 
 #include "engine/application/application.h"
+#include "engine/application/gpu_frame_timer.h"
 
 #include "engine/application/application_worlds.h"
 #include "engine/application/engine_context.h"
@@ -69,6 +70,7 @@ struct Application::Impl final : IApplicationControl {
     rhi::PresentationTargetHandle primaryPresentationTarget_{};
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;
+    std::unique_ptr<GpuFrameTimer> gpuFrameTimer_;
     // The sole cross-frame startup capability. It never enters EngineContext or render paths.
     std::shared_ptr<StartupTransaction> startupTransaction_;
     std::optional<StartupGateWriter> startupHandoffWriter_;

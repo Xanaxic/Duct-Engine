@@ -1,4 +1,5 @@
 #include "engine/application/application.h"
+#include "engine/application/gpu_frame_timer.h"
 #include "engine/application/internal/render_frame_transaction.h"
 #include "engine/application/prepared_render_frame_cleanup.h"
 #include "engine/application/product_render_frame_driver_detail.h"
@@ -616,6 +617,22 @@ TEST(ApplicationRenderPathLifecycle, MovingRuntimePreservesItsBorrowedServices) 
     ASSERT_TRUE(
         duct::app::product_render_runtime::detail::RunFrame(device, contract, context).IsOk());
     EXPECT_EQ(path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, UnsupportedTimestampsLeaveProductSubmissionUsable) {
+    MockDevice device;
+    EXPECT_FALSE(device.GetFeatureProfile().limits.timestampQueries);
+    auto timerResult = duct::app::GpuFrameTimer::Create(device, 2);
+    ASSERT_TRUE(timerResult.IsOk()) << duct::FormatError(timerResult.GetError());
+    auto timer = std::move(timerResult).Unwrap();
+    EXPECT_EQ(timer.get(), nullptr);
+    auto runtime = MakeTestRenderRuntime();
+    auto context = MakeProductContext(device);
+    auto frame = duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract,
+                                                                     context, timer.get());
+    ASSERT_TRUE(frame.IsOk()) << duct::FormatError(frame.GetError());
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+    EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
 }
 
 TEST(ApplicationRenderPathLifecycle, MovingTransactionTransfersSingleTerminalization) {

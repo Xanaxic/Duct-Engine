@@ -83,6 +83,18 @@ struct MockPipeline {
 
 class MockCommandList final : public duct::rhi::CommandList {
   public:
+    auto ResetTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto WriteTimestamp(duct::rhi::TimestampQueryPoolHandle, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto ResolveTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
     auto Begin() -> duct::Result<void> override {
         if (failNextBegin_) {
             failNextBegin_ = false;
@@ -335,6 +347,22 @@ struct MockPresentationTargetRecord {
 
 class MockDevice final : public duct::rhi::Device {
   public:
+    auto ReadTimestampClock() -> duct::Result<duct::rhi::TimestampClock> override {
+        return duct::Result<duct::rhi::TimestampClock>::Err(
+            duct::ErrorCode::InvalidData, "mock device has no calibrated GPU clock",
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto CreateTimestampQueryPool(const duct::rhi::TimestampQueryPoolDesc&)
+        -> duct::Result<duct::rhi::TimestampQueryPoolHandle> override {
+        return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Err(
+            duct::ErrorCode::InvalidData, "mock device does not support timestamp queries",
+            duct::ErrorSubsystem::Rendering);
+    }
+    void DestroyTimestampQueryPool(duct::rhi::TimestampQueryPoolHandle) noexcept override {}
+    auto ReadTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t,
+                        std::span<std::uint64_t>) -> duct::Result<bool> override {
+        return duct::Result<bool>::Ok(false);
+    }
     MockDevice() {
         buffers_.emplace_back();
         textures_.emplace_back();

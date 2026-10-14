@@ -15,6 +15,18 @@ namespace {
 
 class MockCommandList final : public duct::rhi::CommandList {
   public:
+    auto ResetTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto WriteTimestamp(duct::rhi::TimestampQueryPoolHandle, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto ResolveTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
     struct Event {
         std::string name;
         duct::rhi::ResourceState before = duct::rhi::ResourceState::Undefined;

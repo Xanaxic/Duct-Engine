@@ -11,6 +11,7 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_device_util.h
     d3d12_device_resource_util_internal.h
     d3d12_device.cpp
+    d3d12_timestamp.cpp
     d3d12_command_list.cpp
     d3d12_device_binding.cpp
     d3d12_device_memory.cpp
@@ -103,6 +104,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_device_util.h
     d3d12_device_resource_util_internal.h
     d3d12_device.cpp
+    d3d12_timestamp.cpp
     d3d12_command_list.cpp
     d3d12_device_binding.cpp
     d3d12_device_memory.cpp

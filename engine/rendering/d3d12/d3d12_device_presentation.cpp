@@ -233,6 +233,13 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     const std::uint64_t submittedFence = signalResult.Unwrap();
     const GpuProgressValue submittedProgress{submittedFence};
     impl_->frameExecutor_.MarkSubmittedProgress(submittedProgress);
+    for (auto& pool : impl_->timestampPools_) {
+        for (std::uint32_t index = 0; index < pool.count && pool.heap != nullptr; ++index) {
+            if (pool.recordedSerials[index] == d3d12CommandList->FrameSerial()) {
+                pool.progress[index] = submittedProgress;
+            }
+        }
+    }
 
     for (BufferHandle buffer : d3d12CommandList->UsedBuffers()) {
         auto recordResult = impl_->registries_.buffers.Lookup(buffer, "SubmitAndPresent buffer");

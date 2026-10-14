@@ -6,6 +6,22 @@ else()
     set(DUCT_GPU_TEST_DISABLED 1)
 endif()
 
+duct_add_gtest(duct_test_vulkan_timestamps
+    SOURCES test_gpu_timestamps.cpp
+    LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_frame_graph duct_gpu_runtime
+    LABELS "integration;vulkan;gpu;window"
+    PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
+)
+if(DUCT_RHI_ENABLE_D3D12)
+    duct_add_gtest(duct_test_d3d12_timestamps
+        SOURCES test_gpu_timestamps.cpp
+        LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_frame_graph duct_gpu_runtime
+        LABELS "integration;d3d12;gpu;window"
+        PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
+    )
+    target_compile_definitions(duct_test_d3d12_timestamps PRIVATE DUCT_TIMESTAMP_TEST_D3D12=1)
+endif()
+
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_resource_contract
         SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp

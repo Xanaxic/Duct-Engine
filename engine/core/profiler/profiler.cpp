@@ -1,9 +1,5 @@
 #include "engine/core/profiler/profiler.h"
 
-#if defined(DUCT_ENABLE_PROFILING) && defined(FrameMark)
-#undef FrameMark
-#endif
-
 namespace duct::profiler {
 
 #ifdef DUCT_ENABLE_PROFILING

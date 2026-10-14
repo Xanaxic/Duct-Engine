@@ -210,7 +210,7 @@ baseline artifacts and thresholds.
 
 - Logging/diagnostics: separate v0 sink/global state from async/ring-buffer/minidump future.
 - VFS/path/time: canonical virtual paths, case rules, symlink policy, mtime/hash policy, steady/game/simulation time split.
-- GPU debug markers/profiling: command labels, GPU timestamp queries, Tracy integration, capture workflow.
+- GPU timestamp queries、产品逐 pass 计时及可选 Tracy GPU 接线缺口已解决；command labels 和 capture workflow 仍属后续。
 - Asset dependency expansion: broaden manifest edges beyond material albedo texture.
 - Hot reload editor UX and rollback status reporting.
 - Benchmark gates: stable runner, baseline artifacts, thresholds, trend reporting.

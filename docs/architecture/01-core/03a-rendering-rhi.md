@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 5`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 6`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -98,7 +98,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 > caller 显式负责；`CopyBuffer*` / readback 等会提交并同步内部 GPU work 的 blocking helper 继续拒绝 active
 > frame。Vulkan 与 D3D12 遵守同一公共语义。
 >
-> RHI v5 增加 backend-neutral `ExecuteBlockingCopyBatch()` setup/tooling seam。调用方提交
+> RHI v6 包含 backend-neutral `ExecuteBlockingCopyBatch()` setup/tooling seam。调用方提交
 > `BlockingBufferCopyCommand` / `BlockingBufferToTextureCopyCommand` 的显式序列；非空批次在 Vulkan 与
 > D3D12 都只录制一个 native command buffer/list、提交一次并等待一次。后端必须先完成整批 handle、范围、
 > usage、layout 与冲突校验，验证失败不得录制或产生部分 copy；空批次直接成功且不提交，active frame
@@ -765,12 +765,15 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)（`kApiVersion = 5`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 6`）。
 
 `CommandList` 的纯虚方法：
 
 - `Begin`
 - `End`
+- `ResetTimestamps`
+- `WriteTimestamp`
+- `ResolveTimestamps`
 - `BeginRendering`
 - `EndRendering`
 - `TransitionResources`
@@ -828,6 +831,59 @@ struct ShaderReflection {
 ```
 
 ---
+
+### GPU timestamp 合同
+
+- `DeviceLimits` 的 `timestampQueries`、`timestampPeriodNs`、`timestampValidBits` 描述当前
+  graphics queue 的真实 timestamp 能力。Vulkan 取所选 queue family 的有效位数与设备
+  `timestampPeriod`；D3D12 取 direct queue 的 `GetTimestampFrequency()`，周期为
+  `1e9 / frequency` ns，有效位宽 64。所有读出计数按有效位宽 mask，时间差按无符号回绕换算；
+  一次测量范围必须短于计数器的完整周期。
+- `CreateTimestampQueryPool({count, debugName})` 返回 generation-checked
+  `TimestampQueryPoolHandle`。未初始化、设备丢失、unsupported/非法描述和 native 创建失败分别
+  按错误策略返回；当前 unsupported 对应 `InvalidData`，不返回空句柄。池销毁前调用者必须退休
+  所有已录制/提交的使用；Application 在现有 GPU shutdown 退休边界之后销毁计时器。
+- `ResetTimestamps` 在 rendering scope 外录制。Vulkan 使用 `vkCmdResetQueryPool`；D3D12
+  没有 timestamp reset 命令，验证并清除结果跟踪后不录 native 命令，`EndQuery` 会覆盖槽。
+  `WriteTimestamp` 在 Vulkan 使用 `vkCmdWriteTimestamp2(ALL_COMMANDS)`，在 D3D12 使用
+  `EndQuery(TIMESTAMP)`。
+- `ResolveTimestamps` 也在 rendering scope 外录制。D3D12 使用 `ResolveQueryData` 写入池创建时
+  分配并 persistent-map 的专用 readback buffer；Vulkan host query read 直接读取池，resolve
+  是经过验证的空操作。不扩通用 map API，不使用 `ReadBuffer` 作逐帧读回。
+- `ReadTimestamps(pool, first, count, out)` 非阻塞，调用者只在关联 slot 的已提交工作退休后读取。
+  未提交、尚未退休或 native availability 未就绪返回 `Ok(false)`，不改输出 span。Vulkan 使用
+  `64_BIT | WITH_AVAILABILITY`，不带 `WAIT`；D3D12 在 fence progress 证明完成后读取 mapped
+  内存。错误保持 `Err`，不把 native 故障当成“未就绪”。
+- `Application::Impl` 跨帧持有一个 `GpuFrameTimer`，默认开启。池按 frame slot 分段，每段
+  `2 + 2 * passLimit` 个查询，当前 passLimit 为 64，为 Forward 多视图及产品组合留余量；超过
+  上限显式报告 `truncated`，不越界。复用 slot 时，在既有 fence 等待之后先读上一轮，再 reset
+  并写 frameBegin；frameEnd/resolve 在 `CommandList::End` 前录制。结果携带 RHI frameSerial，
+  延迟 framesInFlight 帧读回。Application 的只读快照显式区分 Unavailable/Waiting/Ready。
+  unsupported 不创建计时器，启动只记一条 INFO，产品帧继续正常提交。
+- `Graph::Execute` 接收可空的计时 span，统一包围每个执行 pass；pass 声明不增加计时字段。
+  passBegin 在本 pass 的前置屏障（包括 aliasing barrier）之前，passEnd 在回调成功返回之后。
+  因此每个 pass 自己承担前置屏障时间。`editor_swapchain` 内的 `RenderFinalizedFrame` 按现有
+  接线计入这一 pass，没有按名称过滤或将 UI 移出图。
+- `unattributedGpuNs = frameGpuNs - Σpass.gpuNs` 只表示整帧 timestamp 范围中没有被任何
+  已计时 pass 范围覆盖的工作，正常包括 `ExecuteFinalBarriers` 和图外录制工作，不代表全部屏障
+  或全部 UI 时间。截断时还包含未计时 pass 的工作，不能把截断结果当完整分解。Σpass 大于
+  frame 返回明确错误，不夹成零、不分摊余量。frame 范围不包含 Present、排队等待和 CPU 时间。
+- `ReadTimestampClock()` 是 profiling 所需的可选 native CPU/GPU 时钟相关样本，不测量帧时间。
+  D3D12 使用 `GetClockCalibration`，Vulkan profiling 构建在支持时启用 calibrated timestamps
+  扩展并使用 QPC（Windows）/CLOCK_MONOTONIC（Linux）域。native calibration 不可用显式报告，
+  不影响引擎 timestamp 计时。`DUCT_ENABLE_PROFILING` 下，Tracy 通过 `TracyC.h` 手动接口创建
+  context、做一次 calibration，并消费同一池的 pass timestamp；不创建第二套 query，也不引入
+  `TracyVulkan.hpp` 或 `TracyD3D12.hpp`。关闭 profiling 时 zone 接线不参与编译。
+- `PresentationTargetInfo::actualPresentMode` 是实际协商的呈现模式。Vulkan 的 FIFO fallback
+  保持原策略；D3D12 在 tearing 支持时为创建/ResizeBuffers 保留 ALLOW_TEARING，Immediate、
+  syncInterval=0 且非全屏独占时 Present 使用 ALLOW_TEARING。tearing 不支持时将请求 Immediate
+  的实际模式报告为 FIFO。基准读取实际值，非 Immediate 显式失败。
+- `duct_bench_gpu_frame_timing` 使用 `Application::Create → RenderOneFrame →
+  RenderFrameTransaction → Graph::Execute` 与默认 scene adapter 的 setup 边界。固定
+  ViewportTexture extent 独立于 320×240 host window；该路径没有编辑器 UI，CSV 不包含
+  `editor_swapchain` 是正常结果。CSV/summary 的 P50/P99 为 nearest-rank，1% low 为最慢
+  `ceil(n/100)` 个 GPU 帧的平均毫秒数与 `1000 / 平均毫秒数` FPS。完整口径见
+  [样例场景计划 §5](../../plans/rendering-sample-scenes-plan.md#5-性能预算)。
 
 ### 20. Frame Graph Builder 接口 (Frame Graph Builder API)
 

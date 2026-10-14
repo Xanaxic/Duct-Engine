@@ -119,6 +119,8 @@ class PresentationTarget {
     UINT rtvDescriptorSize_ = 0;
     bool enableDebugLabels_ = true;
     bool resizePending_ = false;
+    bool allowTearing_ = false;
+    UINT swapchainFlags_ = 0;
     std::uint32_t pendingWidth_ = 0;
     std::uint32_t pendingHeight_ = 0;
 };

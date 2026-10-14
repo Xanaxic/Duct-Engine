@@ -6,6 +6,12 @@ duct_add_gtest(duct_test_rhi_types
     LABELS unit
 )
 
+duct_add_gtest(duct_test_gpu_frame_timing
+    SOURCES test_gpu_frame_timing.cpp
+    LIBS duct_core duct_rhi
+    LABELS unit
+)
+
 duct_add_gtest(duct_test_rhi_adapter
     SOURCES test_rhi_adapter.cpp
     LIBS

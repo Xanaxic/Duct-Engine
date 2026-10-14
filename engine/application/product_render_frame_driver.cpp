@@ -67,11 +67,11 @@ void SampleGpuLedgerIfDue(memory_sampling::Sampler& sampler, gpu_runtime::Runtim
 } // namespace
 
 auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime,
-                      EngineContext& context) -> Result<FrameOutcome> {
+                      EngineContext& context, GpuFrameTimer* timer) -> Result<FrameOutcome> {
     if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
         context.gpuRuntime->CollectRetired();
     }
-    auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context);
+    auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context, timer);
     if (transaction.IsErr()) {
         return Result<FrameOutcome>::Err(std::move(transaction).TakeError());
     }
@@ -104,10 +104,18 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
                                          ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
-    auto outcome = detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context);
+    auto outcome = detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context,
+                                    impl.gpuFrameTimer_.get());
     SampleGpuLedgerIfDue(impl.memorySampler_, impl.runtimeState_->gpuRuntime.get(),
                          *impl.rhiDevice_, impl.nextGpuMemorySampleTime_);
     return outcome;
 }
 
 } // namespace duct::app::product_render_runtime
+
+namespace duct::app {
+auto Application::GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& {
+    static const GpuFrameTiming kUnavailable;
+    return impl_ && impl_->gpuFrameTimer_ ? impl_->gpuFrameTimer_->Latest() : kUnavailable;
+}
+} // namespace duct::app

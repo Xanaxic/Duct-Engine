@@ -228,6 +228,15 @@ class Builder {
 
 // FrameGraph compiles builder declarations into an explicit, queryable plan.
 // C2 keeps declaration-order execution and does not generate barriers or allocate resources yet.
+// Optional product timing span. The owner retains names until the frame slot retires.
+struct PassTimestamps {
+    rhi::TimestampQueryPoolHandle pool;
+    std::uint32_t first = 0;
+    std::uint32_t passLimit = 0;
+    std::vector<std::string>* names = nullptr;
+    bool* truncated = nullptr;
+};
+
 class Graph {
   public:
     Graph() = default;
@@ -261,7 +270,8 @@ class Graph {
     // pass an empty Physicalization{} when no transient resources have been
     // physicalized (imported/history resources resolve from the compile plan).
     auto Execute(rhi::Device& device, rhi::CommandList& commandList,
-                 const Physicalization& physicalization) -> Result<void>;
+                 const Physicalization& physicalization, PassTimestamps* timestamps = nullptr)
+        -> Result<void>;
 
     // Retain CPU objects borrowed by recorded callbacks until Reset/destruction.
     // GPU resource owners must additionally obey their submission retirement contract.

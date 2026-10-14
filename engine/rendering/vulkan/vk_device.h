@@ -39,6 +39,12 @@ struct PresentationImageBinding {
 // PIMPL — Vulkan types are hidden from the public RHI header.
 class Device final : public rhi::Device {
   public:
+    auto ReadTimestampClock() -> Result<TimestampClock> override;
+    auto CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
+        -> Result<TimestampQueryPoolHandle> override;
+    void DestroyTimestampQueryPool(TimestampQueryPoolHandle pool) noexcept override;
+    auto ReadTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count,
+                        std::span<std::uint64_t> out) -> Result<bool> override;
     // Factory — creates the device and explicitly named primary presentation target.
     static auto Create(const Config& config, const AdapterInfo& adapter,
                        const platform::Window& window) -> Result<DeviceCreateResult>;
@@ -190,6 +196,7 @@ class Device final : public rhi::Device {
         -> Result<VkDescriptorSet>;
 
   private:
+    friend class CommandList;
     friend struct DeviceTestAccess;
     struct Impl;
     std::unique_ptr<Impl> impl_;

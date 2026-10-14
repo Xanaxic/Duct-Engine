@@ -189,6 +189,12 @@ class CommandList final : public rhi::CommandList {
     // ── CommandList overrides ─────────────────────────────
     auto Begin() -> Result<void> override;
     auto End() -> Result<void> override;
+    auto ResetTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)
+        -> Result<void> override;
+    auto WriteTimestamp(TimestampQueryPoolHandle pool, std::uint32_t index)
+        -> Result<void> override;
+    auto ResolveTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)
+        -> Result<void> override;
     auto BeginRendering(const RenderingInfo& info) -> Result<void> override;
     auto EndRendering() -> Result<void> override;
     auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)

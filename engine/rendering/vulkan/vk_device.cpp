@@ -49,6 +49,13 @@ void Device::Impl::Destroy() noexcept {
 
     frameExecutor_.Shutdown();
 
+    for (auto& record : timestampPools_) {
+        if (record.pool != VK_NULL_HANDLE) {
+            vkDestroyQueryPool(device_, record.pool, nullptr);
+        }
+    }
+    timestampPools_.clear();
+
     copyService_.Shutdown();
     pipelineManager_.Shutdown();
     descriptorBinder_.Shutdown();
@@ -239,6 +246,12 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     impl->graphicsQueueFamily_ = physicalInfo.graphicsQueueFamily;
     impl->presentQueueFamily_ = physicalInfo.presentQueueFamily;
     impl->preferredDepthFormat_ = physicalInfo.preferredDepthFormat;
+    std::uint32_t queueFamilyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(physicalInfo.device, &queueFamilyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(physicalInfo.device, &queueFamilyCount,
+                                             queueFamilies.data());
+    const auto timestampBits = queueFamilies[physicalInfo.graphicsQueueFamily].timestampValidBits;
     auto memoryBudgetSupport = detail::DeviceExtensionSupported(
         impl->physicalDevice_, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     if (memoryBudgetSupport.IsErr()) {
@@ -297,6 +310,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .placedBufferAlignment = physicalInfo.properties.limits.bufferImageGranularity,
                 .placedTextureAlignment = physicalInfo.properties.limits.bufferImageGranularity,
                 .backingBlockAlignment = physicalInfo.properties.limits.bufferImageGranularity,
+                .timestampPeriodNs = physicalInfo.properties.limits.timestampPeriod,
+                .timestampValidBits = timestampBits,
+                .timestampQueries = timestampBits != 0,
             },
     };
 
@@ -374,11 +390,19 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     deviceCreateInfo.pEnabledFeatures = &deviceFeatures;
 
     // Required device extensions.
+#ifdef DUCT_ENABLE_PROFILING
+    DUCT_TRY_ASSIGN(impl->timestampClockCalibration_,
+                    detail::DeviceExtensionSupported(physicalInfo.device,
+                                                     VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME));
+#endif
     std::vector<const char*> deviceExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };
     if (supportsMemoryBudget) {
         deviceExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    }
+    if (impl->timestampClockCalibration_) {
+        deviceExtensions.push_back(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME);
     }
 #if defined(VK_EXT_swapchain_maintenance1)
     if (supportsPresentFences) {

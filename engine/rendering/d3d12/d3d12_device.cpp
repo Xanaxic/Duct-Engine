@@ -85,6 +85,7 @@ void Device::Impl::Destroy() noexcept {
 
     currentCommandList_.reset();
     frameExecutor_.Shutdown();
+    timestampPools_.clear();
     presentationOwner_.reset();
     commandQueue_.Reset();
     ReleaseAllRegisteredResources();
@@ -318,6 +319,16 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     }
     SetObjectName(*impl->commandQueue_.Get(), "Duct D3D12 graphics queue",
                   config.enableDebugLabels);
+    UINT64 timestampFrequency = 0;
+    result = impl->commandQueue_->GetTimestampFrequency(&timestampFrequency);
+    if (FAILED(result)) {
+        return Result<DeviceCreateResult>::Err(MakeError(
+            impl->deviceLostTracker_, "GetTimestampFrequency", result, impl->device_.Get()));
+    }
+    impl->featureProfile_.limits.timestampQueries = timestampFrequency != 0;
+    impl->featureProfile_.limits.timestampValidBits = timestampFrequency != 0 ? 64U : 0U;
+    impl->featureProfile_.limits.timestampPeriodNs =
+        timestampFrequency != 0 ? 1.0e9 / static_cast<double>(timestampFrequency) : 0.0;
 
     auto frameExecutorInit = impl->frameExecutor_.Init(FrameExecutorInitInfo{
         .device = *impl->device_.Get(),

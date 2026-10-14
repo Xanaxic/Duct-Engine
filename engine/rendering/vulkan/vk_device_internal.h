@@ -115,6 +115,17 @@ struct Device::Impl {
     Format preferredDepthFormat_ = Format::Undefined;
 
     FeatureProfile featureProfile_{};
+    bool timestampClockCalibration_ = false;
+    struct TimestampPool {
+        VkQueryPool pool = VK_NULL_HANDLE;
+        std::uint32_t generation = 1;
+        std::uint32_t count = 0;
+        std::vector<std::uint64_t> recordedSerials;
+        std::vector<GpuProgressValue> progress;
+    };
+    std::vector<TimestampPool> timestampPools_;
+    auto GetTimestampPool(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)
+        -> Result<VkQueryPool>;
     DeviceLostObserverRegistry deviceLostObservers_{};
 
     FrameExecutor frameExecutor_;

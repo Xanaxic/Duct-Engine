@@ -46,6 +46,18 @@ using duct::tests::rendering::MockDevice;
 
 class PostprocessCommandList final : public CommandList {
   public:
+    auto ResetTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto WriteTimestamp(duct::rhi::TimestampQueryPoolHandle, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto ResolveTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
     auto Begin() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
     auto End() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
 

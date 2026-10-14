@@ -12,6 +12,7 @@ class Device;
 namespace duct::app {
 
 struct EngineContext;
+class GpuFrameTimer;
 class RenderPathRuntimeContract;
 
 namespace product_render_runtime::detail {
@@ -22,7 +23,8 @@ class RenderFrameTransaction final {
   public:
     [[nodiscard]] static auto Begin(rhi::Device& device,
                                     RenderPathRuntimeContract& renderPathRuntime,
-                                    EngineContext& context) -> Result<RenderFrameTransaction>;
+                                    EngineContext& context, GpuFrameTimer* timer = nullptr)
+        -> Result<RenderFrameTransaction>;
 
     ~RenderFrameTransaction();
     RenderFrameTransaction(RenderFrameTransaction&&) noexcept;

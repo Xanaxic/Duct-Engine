@@ -564,6 +564,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
     // 5. Create RHI Device (if rendering enabled)
     DUCT_TRY(beginApplicationGate(CreateRhiDeviceGate()));
     std::unique_ptr<rhi::Device> rhiDevice;
+    std::unique_ptr<GpuFrameTimer> gpuFrameTimer;
     rhi::PresentationTargetHandle primaryPresentationTarget{};
     if (desc.enableRendering) {
         rhi::Config rhiConfig{
@@ -605,6 +606,8 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             }
             DUCT_LOG_INFO(kLogCategory, "RHI device created (backend: %s)",
                           rhi::BackendName(rhiDevice->GetBackend()));
+            DUCT_TRY_ASSIGN(gpuFrameTimer,
+                            GpuFrameTimer::Create(*rhiDevice, rhiConfig.maxFramesInFlight));
         } else {
             DUCT_LOG_ERROR(kLogCategory, "RHI device creation failed: %s",
                            std::string(deviceResult.GetError().Message()).c_str());
@@ -749,6 +752,7 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
                                        std::move(startupHandoffWriter), desc.initialFramePolicy);
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
+    impl->gpuFrameTimer_ = std::move(gpuFrameTimer);
     return Result<Application>::Ok(Application(std::move(impl)));
 }
 
@@ -782,6 +786,7 @@ Application::~Application() {
             impl_->rhiDevice_->WaitIdle();
         }
         auto context = impl_->BuildEngineContext();
+        impl_->gpuFrameTimer_.reset();
         if (impl_->renderPathRuntime_) {
             impl_->renderPathRuntime_->Path().Shutdown(RenderPathShutdownContext{
                 context,

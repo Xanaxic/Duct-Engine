@@ -69,9 +69,11 @@ GPU/WSL gate 按实际模块及平台影响执行；环境不可用时报告原�
 
 记录 CPU capture/preparation/build 与 GPU 时间、draw/pass/upload-submit 数、persistent/transient
 峰值。在相同内容下 pass/draw/upload-submit 数不得因拆模块无故增加；抽样 CPU/GPU 时间显著
-变化须复测并定位。性能噪声不编造硬阈值，不为满足计划新加 benchmark 产品功能。
-现有工具未提供的 GPU timestamp/内存峰值明确记“未测量”和原因，不以 CPU wall time 冒充
-GPU 时间，不为补一栏数据引入 profiler/新 RHI 功能。一次 residency transaction 不代表本帧只有
+变化须复测并定位。性能噪声不编造硬阈值。GPU 时间以 `duct_bench_gpu_frame_timing` 的整帧与
+逐 pass timestamp 为准，统计口径按 [rendering-sample-scenes-plan §5](../../plans/rendering-sample-scenes-plan.md#5-性能预算)。
+授权来源：用户同意 rendering-sample-scenes-plan P0 及其 UI/屏障归属修正。每个 pass 含前置
+屏障，editor_swapchain 含其 UI；unattributed 只含计时 pass 范围之外的工作。未提供的内存峰值
+明确记“未测量”和原因，不以 CPU wall time 冒充 GPU 时间。一次 residency transaction 不代表本帧只有
 一次 GPU upload：当前 frame UBO 另有 UploadBuffer/ConsumeUpload，按类别对比实际提交次数。
 graph 图和 mock 证明声明/错误合同，真实 GPU 图像证明渲染，用户操作证明人工体验；三者分列。
 

@@ -464,6 +464,16 @@ class CommandList {
     // End recording commands. After this, the command list can be submitted.
     virtual auto End() -> Result<void> = 0;
 
+    // Reset/resolve are recorded outside rendering scopes. D3D12 reset is a validated no-op:
+    // EndQuery overwrites timestamp slots. Vulkan resolve is a validated no-op: host query reads
+    // already retrieve the native pool. Neither operation waits for the GPU.
+    virtual auto ResetTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
+                                 std::uint32_t count) -> Result<void> = 0;
+    virtual auto WriteTimestamp(TimestampQueryPoolHandle pool, std::uint32_t index)
+        -> Result<void> = 0;
+    virtual auto ResolveTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
+                                   std::uint32_t count) -> Result<void> = 0;
+
     // Begin a dynamic rendering pass.
     // v0: single color attachment.
     virtual auto BeginRendering(const RenderingInfo& info) -> Result<void> = 0;

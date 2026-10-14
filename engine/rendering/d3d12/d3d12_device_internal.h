@@ -41,6 +41,12 @@ struct Device::Impl {
 
         auto Begin() -> Result<void> override;
         auto End() -> Result<void> override;
+        auto ResetTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
+                             std::uint32_t count) -> Result<void> override;
+        auto WriteTimestamp(TimestampQueryPoolHandle pool, std::uint32_t index)
+            -> Result<void> override;
+        auto ResolveTimestamps(TimestampQueryPoolHandle pool, std::uint32_t first,
+                               std::uint32_t count) -> Result<void> override;
         auto BeginRendering(const RenderingInfo& info) -> Result<void> override;
         auto EndRendering() -> Result<void> override;
         auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
@@ -196,6 +202,19 @@ struct Device::Impl {
 
     FeatureProfile featureProfile_{};
     BackendCapabilitySnapshot capabilities_{};
+
+    struct TimestampPool {
+        Microsoft::WRL::ComPtr<ID3D12QueryHeap> heap;
+        Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+        std::uint64_t* mapped = nullptr;
+        std::uint32_t generation = 1;
+        std::uint32_t count = 0;
+        std::vector<std::uint64_t> recordedSerials;
+        std::vector<GpuProgressValue> progress;
+    };
+    std::vector<TimestampPool> timestampPools_;
+    auto GetTimestampPool(TimestampQueryPoolHandle pool, std::uint32_t first, std::uint32_t count)
+        -> Result<std::reference_wrapper<TimestampPool>>;
 };
 
 } // namespace duct::rhi::d3d12

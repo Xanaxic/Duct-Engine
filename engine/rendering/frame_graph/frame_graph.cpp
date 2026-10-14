@@ -1136,7 +1136,8 @@ auto Graph::RequiresTransientPhysicalization() const -> Result<bool> {
 }
 
 auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
-                    const Physicalization& physicalization) -> Result<void> {
+                    const Physicalization& physicalization, PassTimestamps* timestamps)
+    -> Result<void> {
     auto planResult = GetCompilePlan();
     if (planResult.IsErr()) {
         return Result<void>::Err(std::move(planResult).TakeError());
@@ -1164,6 +1165,17 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
         const auto& pass = plan.passes[passIndex];
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
+        const bool timed =
+            timestamps != nullptr && timestamps->names->size() < timestamps->passLimit;
+        std::uint32_t timestampIndex = 0;
+        if (timed) {
+            timestampIndex =
+                timestamps->first + 1 + 2 * static_cast<std::uint32_t>(timestamps->names->size());
+            timestamps->names->push_back(pass.name);
+            DUCT_TRY(commandList.WriteTimestamp(timestamps->pool, timestampIndex));
+        } else if (timestamps != nullptr) {
+            *timestamps->truncated = true;
+        }
 
         // Emit aliasing barriers for any reused backing range whose after-resource first
         // becomes live in this pass. The physicalize step produced these; Execute is the
@@ -1221,8 +1233,12 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
             return failWithDebugDump(std::move(result).TakeError().WithContext(
                 "FrameGraph pass '" + pass.name + "' failed"));
         }
+        if (timed) {
+            DUCT_TRY(commandList.WriteTimestamp(timestamps->pool, timestampIndex + 1));
+        }
     }
 
+    // Final graph barriers deliberately remain outside pass ranges.
     auto finalBarriers = ExecuteFinalBarriers(plan, physicalization, commandList);
     if (finalBarriers.IsErr()) {
         return failWithDebugDump(finalBarriers.GetError());

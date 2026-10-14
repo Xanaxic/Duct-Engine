@@ -95,6 +95,15 @@ auto PresentationTarget::Create(PresentationTargetCreateInfo info)
     target->bufferCount_ = info.bufferCount;
     target->presentMode_ = presentMode.Unwrap();
     target->enableDebugLabels_ = info.enableDebugLabels;
+    BOOL tearingSupported = FALSE;
+    const HRESULT tearingResult = target->factory_->CheckFeatureSupport(
+        DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearingSupported, sizeof(tearingSupported));
+    target->allowTearing_ = SUCCEEDED(tearingResult) && tearingSupported == TRUE;
+    target->swapchainFlags_ = kPresentationSwapchainFlags |
+                              (target->allowTearing_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0U);
+    if (target->presentMode_ == PresentMode::Immediate && !target->allowTearing_) {
+        target->presentMode_ = PresentMode::Fifo;
+    }
 
     D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
     rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -122,7 +131,7 @@ auto PresentationTarget::Create(PresentationTargetCreateInfo info)
                                                   : DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode =
         info.transparentFramebuffer ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_UNSPECIFIED;
-    desc.Flags = kPresentationSwapchainFlags;
+    desc.Flags = target->swapchainFlags_;
 
     Microsoft::WRL::ComPtr<IDXGISwapChain1> swapchain1;
     result =
@@ -245,7 +254,7 @@ auto PresentationTarget::ApplyPendingResizeAfterGpuCompletion() -> Result<void> 
 
     renderTargets_.clear();
     const HRESULT result = swapchain_->ResizeBuffers(bufferCount_, pendingWidth_, pendingHeight_,
-                                                     swapchainFormat_, kPresentationSwapchainFlags);
+                                                     swapchainFormat_, swapchainFlags_);
     if (FAILED(result)) {
         Error error = MakeError(*deviceLostTracker_, "IDXGISwapChain::ResizeBuffers", result,
                                 device_, ErrorCode::SwapchainCreationFailed);
@@ -295,7 +304,13 @@ auto PresentationTarget::Present(PresentationPacingRole pacingRole) noexcept -> 
     DUCT_ASSERT(IsInitialized(), "D3D12 presentation target must be initialized before Present");
     const bool follower = pacingRole == PresentationPacingRole::Follower;
     const UINT syncInterval = follower || presentMode_ == PresentMode::Immediate ? 0U : 1U;
-    const UINT flags = follower ? DXGI_PRESENT_DO_NOT_WAIT : 0U;
+    UINT flags = follower ? DXGI_PRESENT_DO_NOT_WAIT : 0U;
+    BOOL fullscreen = FALSE;
+    const HRESULT fullscreenResult = swapchain_->GetFullscreenState(&fullscreen, nullptr);
+    if (allowTearing_ && syncInterval == 0 && SUCCEEDED(fullscreenResult) && !fullscreen &&
+        presentMode_ == PresentMode::Immediate) {
+        flags |= DXGI_PRESENT_ALLOW_TEARING;
+    }
     return swapchain_->Present(syncInterval, flags);
 }
 

@@ -1,0 +1,481 @@
+#include "engine/application/application.h"
+#include "engine/application/engine_context.h"
+#include "engine/application/product_render_frame_driver.h"
+#include "engine/application/scene_render_path_adapter.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
+#include "engine/core/io/vfs.h"
+#include "engine/core/math/geometry.h"
+#include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/resource/asset_manifest.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/material_resource.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/viewport.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/benchmark/rendering/frame_timing_statistics.h"
+#include "tests/benchmark/rendering/gpu_benchmark_content.h"
+#include "tests/shared/temp_dir.h"
+#include "tools/asset_database/asset_database.h"
+#include "tools/asset_importer/material_asset_output.h"
+#include "tools/asset_importer/mesh_import.h"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#ifdef _MSC_VER
+#include <crtdbg.h>
+#endif
+
+namespace {
+using namespace duct;
+
+struct Options {
+    std::string backend = "vulkan";
+    std::uint32_t width = 1920;
+    std::uint32_t height = 1080;
+    std::uint32_t warmupFrames = 120;
+    std::uint32_t frames = 600;
+    std::filesystem::path output = "gpu_frame_timing.csv";
+};
+
+auto ParseOptions(int argc, char** argv) -> Result<Options> {
+    Options result;
+    for (int index = 1; index < argc; index += 2) {
+        const std::string_view key(argv[index]);
+        if (index + 1 >= argc) {
+            return Result<Options>::Err(ErrorCode::InvalidData, "Missing option value",
+                                        ErrorSubsystem::Rendering);
+        }
+        const std::string_view value(argv[index + 1]);
+        if (key == "--backend") {
+            result.backend = value;
+            if (value != "vulkan" && value != "d3d12") {
+                return Result<Options>::Err(ErrorCode::InvalidData, "Unknown benchmark backend",
+                                            ErrorSubsystem::Rendering);
+            }
+        } else if (key == "--out") {
+            result.output = argv[index + 1];
+        } else {
+            std::uint32_t number = 0;
+            const auto parsed = std::from_chars(value.data(), value.data() + value.size(), number);
+            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+                (number == 0 && key != "--warmup-frames")) {
+                return Result<Options>::Err(ErrorCode::InvalidData, "Invalid numeric option",
+                                            ErrorSubsystem::Rendering);
+            }
+            if (key == "--width")
+                result.width = number;
+            else if (key == "--height")
+                result.height = number;
+            else if (key == "--warmup-frames")
+                result.warmupFrames = number;
+            else if (key == "--frames")
+                result.frames = number;
+            else
+                return Result<Options>::Err(ErrorCode::InvalidData, "Unknown benchmark option",
+                                            ErrorSubsystem::Rendering);
+        }
+    }
+    if (result.frames > 1'000'000 || result.warmupFrames > 1'000'000) {
+        return Result<Options>::Err(ErrorCode::InvalidData, "Benchmark frame count is too large",
+                                    ErrorSubsystem::Rendering);
+    }
+    return Result<Options>::Ok(std::move(result));
+}
+
+auto WriteBytes(const std::filesystem::path& path, std::span<const std::byte> bytes)
+    -> Result<void> {
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    if (!stream) {
+        return Result<void>::Err(ErrorCode::PlatformFailure, "Writing benchmark asset failed",
+                                 ErrorSubsystem::IO);
+    }
+    return Result<void>::Ok();
+}
+
+struct Content {
+    resource::AssetManifest manifest;
+    std::vector<core::AssetId> materials;
+    math::float3 center;
+    float radius = 0.0F;
+};
+
+auto ImportContent(const std::filesystem::path& source, const std::filesystem::path& directory)
+    -> Result<Content> {
+    std::ifstream stream(source, std::ios::binary | std::ios::ate);
+    if (!stream || stream.tellg() <= 0) {
+        return Result<Content>::Err(ErrorCode::FileCorrupted, "Cannot read DamagedHelmet.glb",
+                                    ErrorSubsystem::Rendering);
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(stream.tellg()));
+    stream.seekg(0);
+    stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!stream) {
+        return Result<Content>::Err(ErrorCode::PlatformFailure, "Reading DamagedHelmet failed",
+                                    ErrorSubsystem::IO);
+    }
+    const auto localSource = directory / "DamagedHelmet.glb";
+    const auto meshPath = directory / "damaged_helmet.ductmesh";
+    DUCT_TRY(WriteBytes(localSource, bytes));
+    DUCT_TRY_ASSIGN(auto imported, asset_importer::ImportMesh(localSource));
+    DUCT_TRY_ASSIGN(auto meshBytes, resource::WriteMeshToBytes(imported.mesh));
+    DUCT_TRY(WriteBytes(meshPath, meshBytes));
+    DUCT_TRY_ASSIGN(auto database, asset_database::CreateDatabase(directory));
+    DUCT_TRY_ASSIGN(
+        auto meshId,
+        database.PrepareAsset(localSource, resource::ManifestAssetKind::Mesh, 0,
+                              std::string(resource::Traits<resource::MeshResource>::GetTypeName()),
+                              meshPath));
+    const auto hash = core::Sha256(bytes);
+    DUCT_TRY_ASSIGN(auto sidecars, asset_importer::BuildSidecarOutputs(
+                                       imported, localSource, meshPath, hash,
+                                       asset_importer::kDefaultImporterProfile, database));
+    for (const auto& plan : sidecars.plans) {
+        DUCT_TRY(WriteBytes(plan.finalPath, plan.bytes));
+    }
+    DUCT_TRY_ASSIGN(auto artifact,
+                    database.RecordArtifact(
+                        meshId, hash, std::string(asset_importer::kDefaultImporterProfile),
+                        std::string(asset_importer::kImporterPlatform), "ductmesh.v2", meshPath));
+    DUCT_TRY_ASSIGN(auto manifest, asset_importer::BuildImportManifest(
+                                       meshId, artifact, sidecars.assetInfos, meshPath,
+                                       asset_importer::MakeManifestOutputPath(meshPath)));
+    Content result;
+    result.manifest = std::move(manifest);
+    DUCT_TRY_ASSIGN(result.materials, tests::rendering::SelectMeshMaterials(
+                                          imported.materialSlotCount, sidecars.assetInfos));
+    std::cout << "DamagedHelmet: vertices=" << imported.mesh.GetVertexCount()
+              << " indices=" << imported.mesh.GetIndexCount()
+              << " mesh material slots=" << imported.materialSlotCount << '\n';
+    const auto bounds = imported.mesh.GetAsset().bounds.aabb;
+    result.center = math::Center(bounds);
+    result.radius = 3.0F * math::Length(math::Extents(bounds));
+    return Result<Content>::Ok(std::move(result));
+}
+
+struct SceneServices {
+    ecs::World* world = nullptr;
+    scene::World* sceneWorld = nullptr;
+    scene::ComputeWorldTransforms* transforms = nullptr;
+    camera::CameraSystem* cameraSystem = nullptr;
+    ecs::EntityHandle camera;
+};
+
+auto PopulateScene(app::EngineContext& context, const Content& content,
+                   const std::filesystem::path& directory, SceneServices& services)
+    -> Result<void> {
+    DUCT_TRY(context.vfs->Mount({.virtualRoot = "/benchmark", .physicalRoot = directory}));
+    DUCT_TRY_ASSIGN(auto mounted,
+                    resource::MountAssetManifest(content.manifest, *context.assetRegistry,
+                                                 {.virtualRoot = "/benchmark"}));
+    DUCT_TRY_ASSIGN(auto meshPath, context.assetRegistry->GetPath(mounted.rootMeshAssetId));
+    DUCT_TRY_ASSIGN(auto mesh, context.resourceRegistry->Load<resource::MeshResource>(meshPath));
+    (void)mesh;
+    for (const auto& asset : content.manifest.assets) {
+        if (asset.typeName == resource::Traits<resource::TextureResource>::GetTypeName()) {
+            DUCT_TRY_ASSIGN(auto path, context.assetRegistry->GetPath(asset.assetId));
+            DUCT_TRY_ASSIGN(auto loaded,
+                            context.resourceRegistry->Load<resource::TextureResource>(path));
+            (void)loaded;
+        }
+    }
+    DUCT_TRY_ASSIGN(auto brdfPath, context.assetRegistry->GetPath(scene_renderer::kBrdfLutAssetId));
+    DUCT_TRY_ASSIGN(auto brdf, context.resourceRegistry->Load<resource::TextureResource>(brdfPath));
+    (void)brdf;
+    for (const auto material : content.materials) {
+        DUCT_TRY_ASSIGN(auto path, context.assetRegistry->GetPath(material));
+        DUCT_TRY_ASSIGN(auto loaded,
+                        context.resourceRegistry->Load<resource::MaterialResource>(path));
+        (void)loaded;
+    }
+    DUCT_TRY_ASSIGN(auto model, context.sceneWorld->CreateEntity());
+    DUCT_TRY_ASSIGN(auto renderer, context.world->AddComponent<scene::MeshRenderer>(model));
+    renderer.get().meshRef.assetId = mounted.rootMeshAssetId;
+    for (const auto material : content.materials) {
+        renderer.get().materials.push_back({.assetId = material});
+    }
+    DUCT_TRY_ASSIGN(auto light, context.sceneWorld->CreateEntity());
+    DUCT_TRY_ASSIGN(auto lighting, context.world->AddComponent<scene::DirectionalLight>(light));
+    lighting.get() = scene::DirectionalLight{};
+    DUCT_TRY_ASSIGN(auto environmentPath,
+                    context.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId));
+    DUCT_TRY_ASSIGN(auto environmentResource,
+                    context.resourceRegistry->Load<resource::EnvironmentResource>(environmentPath));
+    (void)environmentResource;
+    DUCT_TRY_ASSIGN(auto environment, context.sceneWorld->CreateEntity());
+    DUCT_TRY_ASSIGN(auto environmentComponent,
+                    context.world->AddComponent<scene::EnvironmentComponent>(environment));
+    environmentComponent.get().environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+    environmentComponent.get().isActive = true;
+    DUCT_TRY_ASSIGN(auto cameraEntity, context.sceneWorld->CreateEntity());
+    DUCT_TRY_ASSIGN(auto cameraComponent,
+                    context.world->AddComponent<camera::CameraComponent>(cameraEntity));
+    cameraComponent.get().active = true;
+    services = {.world = context.world,
+                .sceneWorld = context.sceneWorld,
+                .transforms = context.computeWorldTransforms,
+                .cameraSystem = context.cameraSystem,
+                .camera = cameraEntity};
+    return Result<void>::Ok();
+}
+
+auto SetOrbitCamera(SceneServices& services, const Content& content, std::uint32_t frame)
+    -> Result<void> {
+    // A 600-frame measured run covers exactly one orbit, independent of wall-clock pacing.
+    constexpr float kOrbitStep = 2.0F * math::kPi / 600.0F;
+    const float angle = static_cast<float>(frame) * kOrbitStep;
+    const auto position = content.center + math::float3{content.radius * std::sin(angle), 0.0F,
+                                                        content.radius * std::cos(angle)};
+    DUCT_TRY_ASSIGN(auto view, math::float4x4::TryLookAt(position, content.center, {0, 1, 0}));
+    DUCT_TRY_ASSIGN(auto inverse, view.TryInverse());
+    DUCT_TRY_ASSIGN(auto pose, inverse.TryDecompose());
+    DUCT_TRY(services.sceneWorld->SetTransform(services.camera,
+                                               {.position = position, .rotation = pose.rotation}));
+    services.transforms->OnUpdate();
+    services.cameraSystem->OnUpdate();
+    return Result<void>::Ok();
+}
+
+struct Row {
+    std::uint32_t frame = 0;
+    double cpuMs = 0.0;
+    app::GpuFrameTiming gpu;
+};
+
+auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Result<void> {
+    std::error_code error;
+    if (!options.output.parent_path().empty()) {
+        std::filesystem::create_directories(options.output.parent_path(), error);
+        if (error) {
+            return Result<void>::Err(ErrorCode::PlatformFailure, "Creating result directory failed",
+                                     ErrorSubsystem::IO);
+        }
+    }
+    std::ofstream csv(options.output);
+    csv << std::setprecision(12) << "frame,cpuFrameMs,gpuFrameMs,unattributedMs";
+    for (const auto& pass : rows.front().gpu.passes) {
+        csv << ',' << std::quoted(pass.name);
+    }
+    csv << '\n';
+    std::vector<std::vector<double>> columns(3 + rows.front().gpu.passes.size());
+    for (const auto& row : rows) {
+        csv << row.frame << ',' << row.cpuMs << ',' << row.gpu.frameGpuNs / 1.0e6 << ','
+            << row.gpu.unattributedGpuNs / 1.0e6;
+        columns[0].push_back(row.cpuMs);
+        columns[1].push_back(row.gpu.frameGpuNs / 1.0e6);
+        columns[2].push_back(row.gpu.unattributedGpuNs / 1.0e6);
+        if (row.gpu.passes.size() != rows.front().gpu.passes.size()) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Scene pass set changed during benchmark",
+                                     ErrorSubsystem::Rendering);
+        }
+        for (std::size_t index = 0; index < row.gpu.passes.size(); ++index) {
+            if (row.gpu.passes[index].name != rows.front().gpu.passes[index].name) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Scene pass order changed during benchmark",
+                                         ErrorSubsystem::Rendering);
+            }
+            const auto milliseconds = row.gpu.passes[index].gpuNs / 1.0e6;
+            columns[index + 3].push_back(milliseconds);
+            csv << ',' << milliseconds;
+        }
+        csv << '\n';
+    }
+    std::ostringstream summary;
+    summary
+        << std::setprecision(12) << "backend=" << options.backend << " extent=" << options.width
+        << 'x' << options.height << " frames=" << options.frames
+        << " warmup=" << options.warmupFrames << '\n'
+        << "Scene: DamagedHelmet + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
+        << "Requested present mode=Immediate; actual present mode=Immediate.\n"
+        << "GPU timestamps measure the command-list frame range, excluding Present and CPU waits.\n"
+        << "Each pass includes its preceding barriers. Unattributed includes ExecuteFinalBarriers\n"
+        << "and command recording outside all pass ranges; it does not represent all barriers.\n"
+        << "Editor UI belongs to editor_swapchain when present. This Application scene benchmark\n"
+        << "has no editor UI, so it has no editor_swapchain column.\n"
+        << "P50/P99: nearest-rank, sorted sample at ceil(p * n), one-based.\n"
+        << "1% low: mean GPU frame ms of the slowest ceil(n / 100) frames, at least one;\n"
+        << "FPS = 1000 / that mean GPU frame ms.\n"
+        << "column,avgMs,P50Ms,P99Ms,maxMs\n";
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+        const auto statistics = tests::rendering::SummarizeFrameTimings(columns[index]);
+        const auto name = index == 0   ? "cpuFrameMs"
+                          : index == 1 ? "gpuFrameMs"
+                          : index == 2 ? "unattributedMs"
+                                       : rows.front().gpu.passes[index - 3].name;
+        summary << name << ',' << statistics.average << ',' << statistics.p50 << ','
+                << statistics.p99 << ',' << statistics.maximum << '\n';
+        if (index == 1) {
+            summary << "1% low GPU frame ms=" << statistics.slowestOnePercentAverage
+                    << " FPS=" << statistics.onePercentLowFps << '\n';
+        }
+    }
+    auto summaryPath = options.output;
+    summaryPath += ".summary.txt";
+    std::ofstream summaryFile(summaryPath);
+    summaryFile << summary.str();
+    csv.flush();
+    summaryFile.flush();
+    if (!csv || !summaryFile) {
+        return Result<void>::Err(ErrorCode::PlatformFailure, "Writing benchmark results failed",
+                                 ErrorSubsystem::IO);
+    }
+    std::cout << summary.str();
+    return Result<void>::Ok();
+}
+
+auto Run(const Options& options, const std::filesystem::path& model) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto temporary, tests::TempDir::Create("gpu_frame_timing"));
+    DUCT_TRY_ASSIGN(auto content, ImportContent(model, temporary.Path()));
+    const auto configurationPath = temporary.Subpath("engine.toml");
+    {
+        std::ofstream config(configurationPath);
+        config << "[window]\ntitle = \"Duct GPU Frame Benchmark\"\nwidth = 320\nheight = 240\n"
+                  "resizable = false\nhigh_dpi = false\n[rendering]\nbackend = \""
+               << options.backend
+               << "\"\nvsync = \"off\"\nmode = \"scene\"\n"
+                  "validation = \"disabled\"\ngpu_based_validation = false\n";
+        if (!config) {
+            return Result<void>::Err(ErrorCode::PlatformFailure, "Writing benchmark config failed",
+                                     ErrorSubsystem::IO);
+        }
+    }
+    SceneServices services;
+    const auto configuration = configurationPath.string();
+    app::ApplicationDesc desc;
+    desc.configPath = configuration.c_str();
+    desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
+    desc.renderPathRequiresEngineResources = true;
+    desc.simulateMainWorld = false;
+    desc.renderPathFactory =
+        [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
+        DUCT_TRY(PopulateScene(context.engine, content, temporary.Path(), services));
+        auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
+            context.engine.primaryPresentationTarget);
+        if (targetInfo.IsErr()) {
+            return PropagateError(std::move(targetInfo).TakeError());
+        }
+        std::cout << "Requested present mode=Immediate, actual="
+                  << static_cast<unsigned>(targetInfo.Unwrap().actualPresentMode) << '\n';
+        if (targetInfo.Unwrap().actualPresentMode != rhi::PresentMode::Immediate) {
+            return Result<app::RenderPathRuntimeContract>::Err(
+                ErrorCode::InvalidState, "P0 stop condition: actual present mode is not Immediate",
+                ErrorSubsystem::Rendering);
+        }
+        if (!context.engine.rhiDevice->GetFeatureProfile().limits.timestampQueries) {
+            return Result<app::RenderPathRuntimeContract>::Err(
+                ErrorCode::InvalidState, "P0 stop condition: GPU timestamps unavailable",
+                ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY_ASSIGN(auto setup, app::BuildSceneRenderSetupDesc(context.engine));
+        setup.capabilityRequest.required.push_back(render::Capability::ViewportTextureOutput);
+        setup.outputSet.outputs.front() =
+            render::OutputDesc{.outputId = render::OutputId{"benchmark.viewport"},
+                               .surfaceId = render::SurfaceId{"benchmark.view"},
+                               .kind = render::OutputKind::ViewportTexture,
+                               .format = rhi::Format::B8G8R8A8_UNorm,
+                               .extent = {.width = options.width, .height = options.height},
+                               .extentPolicy = render::ViewportExtentPolicy::Fixed};
+        services.world->SetSingleton<scene::Viewport>(scene::Viewport{
+            static_cast<float>(options.width) / static_cast<float>(options.height)});
+        return app::SceneRenderPathAdapter::Create(
+                   context.engine, std::string(context.shaderDirectory), std::move(setup))
+            .AndThen([](auto path) {
+                return app::RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(path));
+            });
+    };
+    DUCT_TRY_ASSIGN(auto application, app::Application::Create(desc));
+    const auto submittedFrames = options.warmupFrames + options.frames;
+    std::vector<double> cpuTimes(submittedFrames + 3);
+    std::vector<Row> rows;
+    rows.reserve(options.frames);
+    std::uint64_t lastSerial = 0;
+    // Two ordinary product frames read the final measured slots. They are outside the dataset;
+    // no WaitIdle, readback wait, or special command recording loop is introduced.
+    for (std::uint32_t frame = 0; frame < submittedFrames + 2; ++frame) {
+        const auto cpuBegin = std::chrono::steady_clock::now();
+        const auto orbitFrame = frame < options.warmupFrames ? frame : frame - options.warmupFrames;
+        DUCT_TRY(SetOrbitCamera(services, content, orbitFrame));
+        DUCT_TRY_ASSIGN(auto outcome, app::product_render_runtime::RenderOneFrame(application));
+        if (!std::holds_alternative<app::FramePresented>(outcome)) {
+            return Result<void>::Err(ErrorCode::InvalidState, "Benchmark frame was not presented",
+                                     ErrorSubsystem::Rendering);
+        }
+        cpuTimes[frame + 1] =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuBegin)
+                .count();
+        const auto& timing = application.GetGpuFrameTiming();
+        if (timing.status == app::GpuTimingStatus::Ready && timing.frameSerial > lastSerial) {
+            lastSerial = timing.frameSerial;
+            if (timing.truncated) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Benchmark GPU timing was truncated",
+                                         ErrorSubsystem::Rendering);
+            }
+            if (timing.frameSerial > options.warmupFrames &&
+                timing.frameSerial <= submittedFrames) {
+                rows.push_back({.frame = static_cast<std::uint32_t>(timing.frameSerial) -
+                                         options.warmupFrames - 1,
+                                .cpuMs = cpuTimes[timing.frameSerial],
+                                .gpu = timing});
+            }
+        }
+    }
+    if (rows.size() != options.frames) {
+        return Result<void>::Err(ErrorCode::InvalidState, "Not all measured GPU frames completed",
+                                 ErrorSubsystem::Rendering);
+    }
+    return WriteResults(options, rows);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+#ifdef _MSC_VER
+    // Benchmarks are non-interactive. Preserve the assertion and failing exit, but report to
+    // stderr instead of opening a modal CRT dialog that blocks CTest/watchdog execution.
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+#endif
+    std::cout << std::unitbuf;
+    auto parsed = ParseOptions(argc, argv);
+    if (parsed.IsErr()) {
+        std::cerr << duct::FormatError(parsed.GetError()) << '\n';
+        return 1;
+    }
+    const auto model = std::filesystem::path(DUCT_GLTF_SAMPLE_ASSETS_DIR) /
+                       "Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb";
+    if (!std::filesystem::exists(model)) {
+        std::cout << "SKIP: DamagedHelmet asset is missing: " << model.string() << '\n';
+        return 77;
+    }
+    auto result = Run(parsed.Unwrap(), model);
+    if (result.IsErr()) {
+        std::cerr << duct::FormatError(result.GetError()) << '\n';
+        return 1;
+    }
+    return 0;
+}

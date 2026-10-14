@@ -5,6 +5,7 @@ set(DUCT_APPLICATION_SOURCES
     event_routing.cpp
     engine_context.cpp
     game_loop.cpp
+    gpu_frame_timer.cpp
     memory_sampling.cpp
     prepared_render_frame_cleanup.cpp
     product_render_frame_driver.cpp
@@ -22,6 +23,8 @@ set(DUCT_APPLICATION_SOURCES
 
 set(DUCT_APPLICATION_HEADERS
     application.h
+    gpu_frame_timing.h
+    gpu_frame_timer.h
     scene_render_path_adapter.h
     create_render_path.h
     engine_context.h
