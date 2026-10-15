@@ -101,6 +101,15 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
 
 } // namespace
 
+auto FrameCameraBounds(const math::AABB& bounds, math::float3 forward, float horizontalFov,
+                       float verticalFov, float minimumRadius) -> BoundsFraming {
+    const float radius = std::max(math::Length(math::Extents(bounds)), minimumRadius);
+    const float distance = radius / std::sin(std::min(horizontalFov, verticalFov) * 0.5F);
+    return {.position = math::Center(bounds) - forward * distance,
+            .radius = radius,
+            .distance = distance};
+}
+
 auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
                         resource::AssetRegistry& assets, resource::Registry& resources,
                         ViewportFrameScope scope, std::span<const core::SceneEntityId> selected)
@@ -160,11 +169,11 @@ auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
     const float aspectRatio = static_cast<float>(size.width) / static_cast<float>(size.height);
     const float verticalFov = VerticalFovFromHorizontal(camera.horizontalFovRadians, aspectRatio);
     // Bounds and distance are in metres; 1.0F is the minimum radius.
-    const float radius = std::max(math::Length(math::Extents(*bounds)), 1.0F);
-    const float distance =
-        radius / std::sin(std::min(camera.horizontalFovRadians, verticalFov) * 0.5F);
-    const auto position =
-        math::Center(*bounds) - BuildViewportCameraAxes(camera).forward * distance;
+    const auto fitting = FrameCameraBounds(*bounds, BuildViewportCameraAxes(camera).forward,
+                                           camera.horizontalFovRadians, verticalFov, 1.0F);
+    const float radius = fitting.radius;
+    const float distance = fitting.distance;
+    const auto position = fitting.position;
     if (!math::IsFinite(position)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Frame target produced a non-finite camera position",

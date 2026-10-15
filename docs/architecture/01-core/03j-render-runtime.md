@@ -139,6 +139,30 @@ rejects null pipeline instances or null neutral controls.
 pipelines may adapt their richer internal diagnostics into it, but application/editor code must not
 include concrete pipeline diagnostic types through the render-runtime public header.
 
+`Instance::GetOutputContent(OutputId)` returns `Result<optional<render::OutputContent>>` for the
+active frame, after its `BuildFrameGraph` attempt and before `EndFrame`. Calling outside that
+interval returns InvalidState. An output not requested in this frame is normally absent, including
+an output whose persistent texture still exists from an earlier frame. The Forward provider
+publishes one view-local result during graph build, using that view's extraction skip counters and
+the distinct objects admitted to its geometry draws; other outputs and worlds do not contribute.
+Complete requires zero skipped renderable objects and at least one drawn object. An empty view or
+any extraction resource skip is Incomplete. Hidden and culled objects are not resource skips.
+
+Optional null StandardPBR texture slots use their declared defaults and do not make content
+incomplete. Non-null texture resolution errors remain hard errors. Forward prepares all views in
+the one residency owner's upload transaction, submits the existing synchronous upload batch, then
+consumes it and marks its records Resident before graph construction. Uploading records returned
+during transaction assembly are therefore never drawn as pending uploads or replaced by
+placeholders. GPU/descriptor/upload errors still abort the whole frame; the runtime preserves the
+original capture/prepare/build error as Failed for every requested output, without publishing a
+partial Complete result. The failure query is available after the graph-build attempt even when
+that attempt cannot proceed because Extract failed. EndFrame and the next BeginFrame retire this
+report interval. This describes graph content, not a GPU completion fence or proof of presentation.
+
+Preview consumers must synchronously load and lease their mesh, materials and non-null textures
+before submitting a view request. A load failure makes that preview unavailable without adding
+its request to the shared frame; it must not downgrade the runtime's whole-frame failure policy.
+
 Overlay passes are configured through `OverlaySetDesc`, not an arbitrary callback list.
 Each `OverlayPassDesc` has a stable non-empty id, an explicit phase list, declared scene-depth /
 scene-color / viewport-color requirements, and a non-null `OverlayPass`. Forward supports

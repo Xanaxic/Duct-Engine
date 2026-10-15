@@ -9,10 +9,12 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
@@ -86,6 +88,40 @@ using duct::Result;
                                             0.4F);
 }
 
+[[nodiscard]] auto MakePreviewSphere() -> duct::resource::MeshResource {
+    constexpr std::uint32_t kLongitudeSegments = 32;
+    constexpr std::uint32_t kLatitudeSegments = 16;
+    constexpr float kRadius = 0.5F;
+    std::vector<duct::resource::StaticMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    for (std::uint32_t row = 0; row <= kLatitudeSegments; ++row) {
+        const float v = float(row) / float(kLatitudeSegments);
+        const float theta = v * std::numbers::pi_v<float>;
+        for (std::uint32_t column = 0; column <= kLongitudeSegments; ++column) {
+            const float u = float(column) / float(kLongitudeSegments);
+            const float phi = u * 2.0F * std::numbers::pi_v<float>;
+            const duct::math::float3 normal{std::sin(theta) * std::cos(phi), std::cos(theta),
+                                            std::sin(theta) * std::sin(phi)};
+            vertices.push_back({.position = normal * kRadius,
+                                .normal = normal,
+                                .texCoord0 = {u, v},
+                                .tangent = {-std::sin(phi), 0.0F, std::cos(phi), 1.0F}});
+        }
+    }
+    for (std::uint32_t row = 0; row < kLatitudeSegments; ++row) {
+        for (std::uint32_t column = 0; column < kLongitudeSegments; ++column) {
+            const auto a = row * (kLongitudeSegments + 1) + column;
+            const auto b = a + kLongitudeSegments + 1;
+            if (row != 0)
+                indices.insert(indices.end(), {a, a + 1, b});
+            if (row + 1 != kLatitudeSegments)
+                indices.insert(indices.end(), {a + 1, b + 1, b});
+        }
+    }
+    const auto count = static_cast<std::uint32_t>(indices.size());
+    return duct::resource::MeshResource(std::move(vertices), std::move(indices), {{0, count, 0}});
+}
+
 [[nodiscard]] auto WriteBytes(const std::filesystem::path& path, std::span<const std::byte> bytes)
     -> Result<void> {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -106,10 +142,12 @@ using duct::Result;
 
 [[nodiscard]] auto WriteMetadata(const std::filesystem::path& outputPath,
                                  std::span<const std::byte> bytes, std::string_view magic,
-                                 std::uint32_t version, nlohmann::json parameters) -> Result<void> {
+                                 std::uint32_t version, nlohmann::json parameters,
+                                 std::string_view recipe = "editor-box-procedural-v1")
+    -> Result<void> {
     const nlohmann::json metadata{
         {"tool", "duct_generate_editor_box"},
-        {"baker_version", "editor-box-procedural-v1"},
+        {"baker_version", recipe},
         {"output", outputPath.generic_string()},
         {"output_sha256", duct::core::FormatSha256Hex(duct::core::Sha256(bytes))},
         {"format", {{"magic", magic}, {"version", version}}},
@@ -163,11 +201,23 @@ using duct::Result;
     DUCT_TRY(WriteMetadata(
         meshPath, meshBytes.Unwrap(), "DMSH", 2,
         {{"shape", "unit_box"}, {"half_extent", 0.5F}, {"vertex_count", 24}, {"index_count", 36}}));
-    return WriteMetadata(materialPath, materialBytes.Unwrap(), "DMAT", 3,
-                         {{"material_model", "StandardPBR"},
-                          {"base_color", {0.72, 0.72, 0.72, 1.0}},
-                          {"metallic", 0.0},
-                          {"roughness", 0.4}});
+    DUCT_TRY(WriteMetadata(materialPath, materialBytes.Unwrap(), "DMAT", 3,
+                           {{"material_model", "StandardPBR"},
+                            {"base_color", {0.72, 0.72, 0.72, 1.0}},
+                            {"metallic", 0.0},
+                            {"roughness", 0.4}}));
+    DUCT_TRY_ASSIGN(auto sphereBytes, duct::resource::WriteMeshToBytes(MakePreviewSphere()));
+    const auto spherePath = outputDirectory / "preview_sphere.ductmesh";
+    DUCT_TRY(WriteBytes(spherePath, sphereBytes));
+    return WriteMetadata(spherePath, sphereBytes, "DMSH", 2,
+                         {{"shape", "uv_sphere"},
+                          {"radius", 0.5},
+                          {"longitude_segments", 32},
+                          {"latitude_segments", 16},
+                          {"vertex_count", 561},
+                          {"index_count", 2880},
+                          {"submesh_count", 1}},
+                         "preview-sphere-procedural-v1");
 }
 
 } // namespace

@@ -552,6 +552,11 @@ class RecordingProvider final : public duct::render_runtime::PipelineProvider {
             return {};
         }
 
+        [[nodiscard]] auto GetOutputContent(const duct::render::OutputId&) const
+            -> std::optional<duct::render::OutputContent> override {
+            return std::nullopt;
+        }
+
         [[nodiscard]] auto SetFrameSettings(duct::render_runtime::PipelineFrameSettings)
             -> duct::Result<void> override {
             return duct::Result<void>::Ok();
@@ -3767,6 +3772,226 @@ TEST(RenderRuntimeInstance, MixedWorldViewsSelectCameraAndDetachInvalidatesFrame
                 harness.runtime->ReadPublishedFrame(snapshot.serial, views[1].outputId).IsErr());
         }
     }
+    harness.Shutdown();
+}
+
+TEST(RenderRuntimeInstance, OutputContentDistinguishesMissingMeshEmptySceneAndOptionalTextures) {
+    for (const int scenario : {0, 1, 2}) {
+        SCOPED_TRACE(scenario); // Loaded mesh, unloaded mesh, no renderable object.
+        SceneRuntimeHarness harness;
+        ASSERT_TRUE(harness.CreateRuntime(false, nullptr,
+                                          duct::render_runtime::ViewportOutput::ViewportTexture));
+        MountPreviewSampleAssets(harness.vfs, harness.assets);
+        if (scenario == 0) {
+            ASSERT_TRUE(
+                harness.resources
+                    .Load<duct::resource::MeshResource>(duct::scene_renderer::kPreviewMeshVfsPath)
+                    .IsOk());
+        }
+        ASSERT_TRUE(harness.resources
+                        .RegisterLoaded(duct::scene_renderer::kPreviewMaterialVfsPath,
+                                        duct::resource::MaterialResource{})
+                        .IsOk());
+        if (scenario != 2) {
+            const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+            harness.world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position = {
+                0.0F, 0.0F, -4.0F};
+            auto& renderer =
+                harness.world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+            renderer.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
+            renderer.materials = {{duct::scene_renderer::kPreviewMaterialAssetId}};
+        }
+        const auto view = MakeOppositeViews().front();
+        auto begun = harness.BeginSceneFrame(MakeViewOutputs({view}));
+        ASSERT_TRUE(begun.IsOk());
+        auto [token, snapshot] = std::move(begun).Unwrap();
+        ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+        EXPECT_TRUE(harness.runtime->GetOutputContent(view.outputId).IsErr());
+        duct::render::FrameContext context;
+        auto extracted = harness.runtime->Extract(snapshot, context, {view});
+        ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
+        EXPECT_TRUE(harness.runtime->GetOutputContent(view.outputId).IsErr());
+        duct::frame_graph::Graph graph;
+        const duct::rhi::FrameResourceContext frame{token.GetFrameSlot().Unwrap().value, 2,
+                                                    snapshot.serial.value};
+        const duct::rhi::AcquiredPresentationTarget acquired[]{
+            {.target = harness.device.PrimaryPresentationTarget(),
+             .info = harness.device
+                         .GetPresentationTargetInfo(harness.device.PrimaryPresentationTarget())
+                         .Unwrap()}};
+        auto built = harness.runtime->BuildFrameGraph(
+            snapshot, context,
+            {.frameGraph = graph, .frameResource = frame, .acquiredPresentationTargets = acquired});
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        auto report = harness.runtime->GetOutputContent(view.outputId);
+        ASSERT_TRUE(report.IsOk());
+        ASSERT_TRUE(report.Unwrap().has_value());
+        const auto& content = *report.Unwrap();
+        EXPECT_EQ(content.completeness, scenario == 0
+                                            ? duct::render::OutputCompleteness::Complete
+                                            : duct::render::OutputCompleteness::Incomplete);
+        EXPECT_EQ(content.skippedObjectCount, scenario == 1 ? 1U : 0U);
+        EXPECT_EQ(content.drawnObjectCount, scenario == 0 ? 1U : 0U);
+        EXPECT_FALSE(content.failure.has_value());
+        auto absent = harness.runtime->GetOutputContent({"not-requested"});
+        ASSERT_TRUE(absent.IsOk());
+        EXPECT_FALSE(absent.Unwrap().has_value());
+        ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
+        EXPECT_TRUE(harness.runtime->GetOutputContent(view.outputId).IsErr());
+        ASSERT_TRUE(
+            harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
+                .IsOk());
+        ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+        ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
+        graph.Reset();
+        harness.Shutdown();
+    }
+}
+
+TEST(RenderRuntimeInstance, OutputContentRetainsExplicitTextureAndUploadFailureCauses) {
+    for (const bool failUpload : {false, true}) {
+        SCOPED_TRACE(failUpload);
+        SceneRuntimeHarness harness;
+        ASSERT_TRUE(harness.CreateRuntime(false, nullptr,
+                                          duct::render_runtime::ViewportOutput::ViewportTexture));
+        MountPreviewSampleAssets(harness.vfs, harness.assets);
+        ASSERT_TRUE(
+            harness.resources
+                .Load<duct::resource::MeshResource>(duct::scene_renderer::kPreviewMeshVfsPath)
+                .IsOk());
+        duct::resource::MaterialTextureSlots textures;
+        if (!failUpload) {
+            textures.baseColorMap.assetId = duct::scene_renderer::kPreviewTextureAssetId;
+        }
+        ASSERT_TRUE(harness.resources
+                        .RegisterLoaded(duct::scene_renderer::kPreviewMaterialVfsPath,
+                                        duct::resource::MaterialResource{
+                                            {1, 1, 1, 1}, 0, 0.5F, 1, {}, textures})
+                        .IsOk());
+        const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+        harness.world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position = {0, 0,
+                                                                                              -4};
+        auto& renderer =
+            harness.world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+        renderer.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
+        renderer.materials = {{duct::scene_renderer::kPreviewMaterialAssetId}};
+        const auto views = MakeOppositeViews();
+        auto begun = harness.BeginSceneFrame(MakeViewOutputs(views));
+        ASSERT_TRUE(begun.IsOk());
+        auto [token, snapshot] = std::move(begun).Unwrap();
+        ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+        harness.device.SetFailNextCopyBatch(failUpload);
+        duct::render::FrameContext context;
+        auto extracted = harness.runtime->Extract(snapshot, context, views);
+        ASSERT_TRUE(extracted.IsErr());
+        duct::frame_graph::Graph graph;
+        EXPECT_TRUE(
+            harness.runtime->BuildFrameGraph(snapshot, context, {.frameGraph = graph}).IsErr());
+        for (const auto& view : views) {
+            auto report = harness.runtime->GetOutputContent(view.outputId);
+            ASSERT_TRUE(report.IsOk());
+            ASSERT_TRUE(report.Unwrap().has_value());
+            EXPECT_EQ(report.Unwrap()->completeness, duct::render::OutputCompleteness::Failed);
+            ASSERT_TRUE(report.Unwrap()->failure.has_value());
+            EXPECT_EQ(duct::FormatError(*report.Unwrap()->failure),
+                      duct::FormatError(extracted.GetError()));
+        }
+        ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
+        ASSERT_TRUE(
+            harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
+                .IsOk());
+        ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+        ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
+        harness.Shutdown();
+    }
+}
+
+TEST(RenderRuntimeInstance, OutputContentCountsEachWorldAndDoesNotReuseUnrequestedView) {
+    SceneRuntimeHarness harness;
+    ASSERT_TRUE(harness.CreateRuntime(false, nullptr,
+                                      duct::render_runtime::ViewportOutput::ViewportTexture));
+    MountPreviewSampleAssets(harness.vfs, harness.assets);
+    ASSERT_TRUE(harness.resources
+                    .Load<duct::resource::MeshResource>(duct::scene_renderer::kPreviewMeshVfsPath)
+                    .IsOk());
+    ASSERT_TRUE(harness.resources
+                    .RegisterLoaded(duct::scene_renderer::kPreviewMaterialVfsPath,
+                                    duct::resource::MaterialResource{})
+                    .IsOk());
+    ASSERT_TRUE(
+        harness.assets
+            .RegisterAsset(duct::scene_renderer::kEditorBoxMeshAssetId,
+                           duct::scene_renderer::kEditorBoxMeshVfsPath,
+                           duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash())
+            .IsOk());
+    duct::ecs::World previewWorld;
+    duct::scene::World previewScene(previewWorld);
+    duct::scene::ComputeWorldTransforms previewTransforms(previewWorld);
+    for (const bool preview : {false, true}) {
+        auto& scene = preview ? previewScene : harness.sceneWorld;
+        auto& world = preview ? previewWorld : harness.world;
+        const auto entity = scene.CreateEntity().Unwrap();
+        world.GetComponent<duct::scene::Transform>(entity).Unwrap().get().position = {0, 0, -4};
+        auto& renderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+        renderer.meshRef.assetId = preview ? duct::scene_renderer::kEditorBoxMeshAssetId
+                                           : duct::scene_renderer::kPreviewMeshAssetId;
+        renderer.materials = {{duct::scene_renderer::kPreviewMaterialAssetId}};
+    }
+    auto attached = harness.runtime->AttachWorld({.world = &previewWorld,
+                                                  .sceneWorld = &previewScene,
+                                                  .computeWorldTransforms = &previewTransforms});
+    ASSERT_TRUE(attached.IsOk());
+    auto main = MakeOppositeViews().front();
+    auto preview = main;
+    preview.outputId = {"test.preview"};
+    preview.world = duct::render_runtime::ViewAttachedWorld{attached.Unwrap()};
+    const auto outputs = MakeViewOutputs({main, preview});
+    for (const bool requestPreview : {true, false}) {
+        auto begun = harness.BeginSceneFrame(outputs);
+        ASSERT_TRUE(begun.IsOk());
+        auto [token, snapshot] = std::move(begun).Unwrap();
+        ASSERT_TRUE(harness.runtime->BeginFrame(snapshot, token).IsOk());
+        duct::render::FrameContext context;
+        std::vector views{main};
+        if (requestPreview)
+            views.push_back(preview);
+        ASSERT_TRUE(harness.runtime->Extract(snapshot, context, views).IsOk());
+        duct::frame_graph::Graph graph;
+        const duct::rhi::FrameResourceContext frame{token.GetFrameSlot().Unwrap().value, 2,
+                                                    snapshot.serial.value};
+        const duct::rhi::AcquiredPresentationTarget acquired[]{
+            {.target = harness.device.PrimaryPresentationTarget(),
+             .info = harness.device
+                         .GetPresentationTargetInfo(harness.device.PrimaryPresentationTarget())
+                         .Unwrap()}};
+        auto built = harness.runtime->BuildFrameGraph(
+            snapshot, context,
+            {.frameGraph = graph, .frameResource = frame, .acquiredPresentationTargets = acquired});
+        ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+        auto mainReport = harness.runtime->GetOutputContent(main.outputId);
+        ASSERT_TRUE(mainReport.IsOk());
+        ASSERT_TRUE(mainReport.Unwrap().has_value());
+        EXPECT_EQ(mainReport.Unwrap()->completeness, duct::render::OutputCompleteness::Complete);
+        EXPECT_EQ(mainReport.Unwrap()->skippedObjectCount, 0U);
+        EXPECT_EQ(mainReport.Unwrap()->drawnObjectCount, 1U);
+        auto previewReport = harness.runtime->GetOutputContent(preview.outputId);
+        ASSERT_TRUE(previewReport.IsOk());
+        ASSERT_EQ(previewReport.Unwrap().has_value(), requestPreview);
+        if (requestPreview) {
+            EXPECT_EQ(previewReport.Unwrap()->completeness,
+                      duct::render::OutputCompleteness::Incomplete);
+            EXPECT_EQ(previewReport.Unwrap()->skippedObjectCount, 1U);
+            EXPECT_EQ(previewReport.Unwrap()->drawnObjectCount, 0U);
+        }
+        ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());
+        ASSERT_TRUE(
+            harness.lifecycle->Abort(token, duct::render::FrameAbortReason::ValidationFailed)
+                .IsOk());
+        ASSERT_TRUE(harness.lifecycle->RetireFrame(snapshot.serial).IsOk());
+        ASSERT_TRUE(harness.lifecycle->CancelUnsubmittedFrame(snapshot.serial).IsOk());
+        graph.Reset();
+    }
+    ASSERT_TRUE(harness.runtime->DetachWorld(attached.Unwrap()).IsOk());
     harness.Shutdown();
 }
 

@@ -186,6 +186,11 @@ auto InitializeEngineResources(resource::AssetRegistry& assetRegistry, io::VFS& 
                                          resource::Traits<resource::MeshResource>::GetTypeHash()),
              "Failed to register editor box mesh builtin asset");
 
+    DUCT_TRY(assetRegistry.RegisterAsset(scene_renderer::kPreviewSphereMeshAssetId,
+                                         scene_renderer::kPreviewSphereMeshVfsPath,
+                                         resource::Traits<resource::MeshResource>::GetTypeHash()),
+             "Failed to register preview sphere builtin asset");
+
     DUCT_TRY(
         assetRegistry.RegisterAsset(scene_renderer::kEditorBoxMaterialAssetId,
                                     scene_renderer::kEditorBoxMaterialVfsPath,

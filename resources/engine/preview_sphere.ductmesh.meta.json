@@ -1,0 +1,19 @@
+{
+  "baker_version": "preview-sphere-procedural-v1",
+  "format": {
+    "magic": "DMSH",
+    "version": 2
+  },
+  "output": "resources/engine/preview_sphere.ductmesh",
+  "output_sha256": "68d63d2b1b6591417679552282de0adf181cbf1192d0791c15e77cc6512b149c",
+  "parameters": {
+    "index_count": 2880,
+    "latitude_segments": 16,
+    "longitude_segments": 32,
+    "radius": 0.5,
+    "shape": "uv_sphere",
+    "submesh_count": 1,
+    "vertex_count": 561
+  },
+  "tool": "duct_generate_editor_box"
+}

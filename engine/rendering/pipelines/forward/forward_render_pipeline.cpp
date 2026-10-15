@@ -957,6 +957,27 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
         if (build.IsErr()) {
             break;
         }
+        DUCT_TRY_ASSIGN(auto published,
+                        sceneSource_->ReadFrame(context.snapshot.serial, view->settings.outputId));
+        const auto& frame = published.get();
+        const auto& extraction = frame.scene.extraction;
+        render::OutputContent content;
+        content.skippedObjectCount = extraction.skippedNullMeshCount +
+                                     extraction.skippedMissingMeshCount +
+                                     extraction.skippedInvalidResourceCount;
+        if (view->camera.hasActiveCamera) {
+            std::unordered_set<ecs::EntityHandle, ecs::EntityHandle::Hash> objects;
+            for (const auto& item : frame.visibility.items.GetItems()) {
+                objects.insert(item.sourceRuntimeEntity);
+            }
+            content.drawnObjectCount = objects.size();
+        }
+        // PrepareGpuFrame submits and consumes the shared upload transaction before graph build.
+        // No pending-upload draw is replaced or skipped; only extraction skips remain incomplete.
+        if (content.skippedObjectCount == 0 && content.drawnObjectCount != 0) {
+            content.completeness = render::OutputCompleteness::Complete;
+        }
+        view->content = std::move(content);
     }
     if (build.IsErr()) {
         if (frameSettings_.has_value()) {
@@ -1117,6 +1138,15 @@ auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiag
     return diagnostics;
 }
 
+auto PipelineInstance::GetOutputContent(const render::OutputId& outputId) const
+    -> std::optional<render::OutputContent> {
+    if (frameState_.State() != PipelineFrameState::GraphBuilt) {
+        return std::nullopt;
+    }
+    const auto found = views_.find(outputId.value);
+    return found != views_.end() ? found->second->content : std::nullopt;
+}
+
 void PipelineInstance::InvalidateFrameInputs() noexcept {
     ClearFramePublication();
     frameDiagnostics_.preparedGeometryCount = 0;
@@ -1165,6 +1195,7 @@ void PipelineInstance::ClearFramePublication() noexcept {
         view->draws.transparent.clear();
         view->draws.geometry.clear();
         view->environment = {};
+        view->content.reset();
     }
     frameSettings_.reset();
     activeViews_.clear();

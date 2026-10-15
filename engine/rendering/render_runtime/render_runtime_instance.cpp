@@ -235,6 +235,9 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
         return begin;
     }
     transactionSerial_ = snapshot.serial;
+    requestedOutputs_.clear();
+    frameFailure_.reset();
+    graphBuildAttempted_ = false;
     activeToken_ = frameToken;
     activeFrameKind_ = snapshot.kind;
     activeOutputSet_ = snapshot.outputSet;
@@ -322,14 +325,17 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
         });
     }
     inputState_ = FrameInputState::Consuming;
+    requestedOutputs_ = std::move(outputIds);
     auto captured = sceneSource_->Capture(captures);
     if (captured.IsErr()) {
+        frameFailure_ = captured.GetError();
         sceneSource_->InvalidateFrame();
         inputState_ = FrameInputState::Failed;
         return captured;
     }
     auto settings = controls_->SetFrameSettings(std::move(frameSettings));
     if (settings.IsErr()) {
+        frameFailure_ = settings.GetError();
         sceneSource_->InvalidateFrame();
         controls_->InvalidateFrameInputs();
         inputState_ = FrameInputState::Failed;
@@ -340,6 +346,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
         .frameContext = frameContext,
     });
     if (extract.IsErr()) {
+        frameFailure_ = extract.GetError();
         sceneSource_->InvalidateFrame();
         if (controls_) {
             controls_->InvalidateFrameInputs();
@@ -354,6 +361,9 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
 auto Instance::BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                render::FrameContext& frameContext, FrameGraphContext context)
     -> Result<void> {
+    if (transactionSerial_ && snapshot.serial == *transactionSerial_) {
+        graphBuildAttempted_ = true;
+    }
     if (inputState_ != FrameInputState::Prepared) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "RenderRuntimeInstance BuildFrameGraph requires a prepared frame",
@@ -376,6 +386,7 @@ auto Instance::BuildFrameGraph(const render::FrameSnapshot& snapshot,
         .failedPresentationTargets = context.failedPresentationTargets,
     });
     if (build.IsErr()) {
+        frameFailure_ = build.GetError();
         InvalidateFrameInputs();
         return build;
     }
@@ -407,6 +418,9 @@ auto Instance::EndFrame(render::FrameSerial serial, bool submitted) -> Result<vo
     });
     InvalidateFrameInputs();
     transactionSerial_.reset();
+    requestedOutputs_.clear();
+    frameFailure_.reset();
+    graphBuildAttempted_ = false;
     return end;
 }
 
@@ -419,6 +433,9 @@ void Instance::OnFramebufferResized(std::uint32_t width, std::uint32_t height) {
 void Instance::Shutdown() {
     InvalidateFrameInputs();
     transactionSerial_.reset();
+    requestedOutputs_.clear();
+    frameFailure_.reset();
+    graphBuildAttempted_ = false;
     if (controls_) {
         controls_->Shutdown();
     }
@@ -450,6 +467,30 @@ auto Instance::GetPublishedDisplayColor(const render::OutputId& outputId) const 
 
 auto Instance::GetFrameDiagnostics() const noexcept -> FrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : FrameDiagnostics{};
+}
+
+auto Instance::GetOutputContent(const render::OutputId& outputId) const
+    -> Result<std::optional<render::OutputContent>> {
+    if (!transactionSerial_ || !graphBuildAttempted_) {
+        return Result<std::optional<render::OutputContent>>::Err(
+            ErrorCode::InvalidState, "Output content requires this frame's graph build attempt",
+            ErrorSubsystem::Rendering);
+    }
+    if (!requestedOutputs_.contains(outputId.value)) {
+        return Result<std::optional<render::OutputContent>>::Ok(std::nullopt);
+    }
+    if (frameFailure_) {
+        // Capture/prepare/build failures abort the whole frame. Preserve the original resource
+        // error for every requested output; no partially built output may be published as complete.
+        return Result<std::optional<render::OutputContent>>::Ok(render::OutputContent{
+            .completeness = render::OutputCompleteness::Failed, .failure = frameFailure_});
+    }
+    if (inputState_ != FrameInputState::GraphBuilt) {
+        return Result<std::optional<render::OutputContent>>::Err(
+            ErrorCode::InvalidState, "Output content is no longer published",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<std::optional<render::OutputContent>>::Ok(controls_->GetOutputContent(outputId));
 }
 
 auto Instance::ReadPublishedFrame(render::FrameSerial serial,

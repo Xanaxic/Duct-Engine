@@ -23,6 +23,9 @@ inline constexpr std::size_t kThumbnailUploadsPerFrame = 2;
     -> resource::TextureResource;
 [[nodiscard]] auto TextureThumbnailKey(core::AssetId asset, const core::Sha256Digest& content,
                                        core::ArtifactId artifact) -> std::string;
+[[nodiscard]] auto ForwardThumbnailKey(core::AssetId asset,
+                                       std::span<const core::ArtifactId> dependencies)
+    -> std::string;
 
 struct TextureThumbnailLoad {
     resource::TextureResource texture;

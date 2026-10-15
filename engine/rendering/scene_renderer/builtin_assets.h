@@ -21,6 +21,9 @@ inline constexpr const char* kPreviewMaterialVfsPath = "/engine/scene_preview_0.
 inline constexpr duct::core::AssetId kEditorBoxMeshAssetId{0x3c8a1e72b6d04f19ULL,
                                                            0x91f4c7a05e2b486dULL};
 inline constexpr const char* kEditorBoxMeshVfsPath = "/engine/editor_box.ductmesh";
+inline constexpr duct::core::AssetId kPreviewSphereMeshAssetId{0x8540661e3db04566ULL,
+                                                               0xa583343eb76bd991ULL};
+inline constexpr const char* kPreviewSphereMeshVfsPath = "/engine/preview_sphere.ductmesh";
 inline constexpr duct::core::AssetId kEditorBoxMaterialAssetId{0x8d21f9a04c7e4316ULL,
                                                                0xb6e35d18a0479c2fULL};
 inline constexpr const char* kEditorBoxMaterialVfsPath = "/engine/editor_box.ductmat";

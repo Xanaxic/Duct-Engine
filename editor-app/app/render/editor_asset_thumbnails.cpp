@@ -3,10 +3,13 @@
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/editor_texture_thumbnail.h"
 #include "editor_product_ui_host.h"
+#include "editor_thumbnail_preview.h"
+#include "editor_thumbnail_render_pass.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/jobs/job_system.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <algorithm>
@@ -19,6 +22,15 @@
 namespace duct::editor {
 namespace {
 constexpr log::Category kLogCategory{"AssetThumbnails"};
+// Fallback for a persistently incomplete preview, never a substitute for OutputContent.
+constexpr std::uint32_t kIncompletePreviewFrameLimit = 120;
+auto PreviewKey(core::AssetId asset, std::span<const ThumbnailDependency> dependencies)
+    -> std::string {
+    std::vector<core::ArtifactId> artifacts;
+    for (const auto& dependency : dependencies)
+        artifacts.push_back(dependency.artifact);
+    return ForwardThumbnailKey(asset, artifacts);
+}
 auto Align(std::uint64_t value, std::uint64_t alignment) -> std::uint64_t {
     return (value + alignment - 1) / alignment * alignment;
 }
@@ -41,6 +53,9 @@ struct AssetThumbnails::Impl {
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         bool unavailable = false;
+        core::AssetId asset;
+        bool texture = true;
+        std::vector<ThumbnailDependency> dependencies;
     };
     struct Work {
         std::string id;
@@ -58,6 +73,19 @@ struct AssetThumbnails::Impl {
         std::size_t cell;
         std::uint64_t offset;
     };
+    struct PreviewItem {
+        std::string id;
+        std::string key;
+        std::uint32_t incompleteFrames = 0;
+        std::optional<std::size_t> cell;
+        bool recorded = false;
+        bool finished = false;
+    };
+    render_runtime::Instance* runtime = nullptr;
+    ThumbnailPreview preview;
+    ThumbnailRenderPass renderPass;
+    std::optional<PreviewItem> current;
+    std::uint64_t loadPeakNs = 0;
     rhi::Device* device = nullptr;
     jobs::JobSystem* jobs = nullptr;
     rhi::TextureHandle atlas;
@@ -89,11 +117,13 @@ AssetThumbnails::AssetThumbnails() : impl_(std::make_unique<Impl>()) {}
 AssetThumbnails::~AssetThumbnails() = default;
 
 auto AssetThumbnails::Initialize(rhi::Device& device, ProductUiHost& host, jobs::JobSystem& jobs,
-                                 std::uint32_t frameSlots) -> Result<void> {
+                                 std::uint32_t frameSlots, const shader::Library& shaders,
+                                 render_runtime::Instance& runtime) -> Result<void> {
     if (impl_->uiTexture.IsValid())
         return Result<void>::Ok();
     impl_->device = &device;
     impl_->jobs = &jobs;
+    impl_->runtime = &runtime;
     auto initialize = [&]() -> Result<void> {
         const auto& limits = device.GetFeatureProfile().limits;
         impl_->pitch = static_cast<std::uint32_t>(
@@ -101,12 +131,13 @@ auto AssetThumbnails::Initialize(rhi::Device& device, ProductUiHost& host, jobs:
         impl_->cellBytes = Align(static_cast<std::uint64_t>(impl_->pitch) * kThumbnailExtent,
                                  limits.textureUploadOffsetAlignment);
         DUCT_TRY_ASSIGN(impl_->atlas,
-                        device.CreateTexture(
-                            {.width = kThumbnailAtlasExtent,
-                             .height = kThumbnailAtlasExtent,
-                             .format = rhi::Format::R8G8B8A8_SRGB,
-                             .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
-                             .debugName = "editor_thumbnail_atlas"}));
+                        device.CreateTexture({.width = kThumbnailAtlasExtent,
+                                              .height = kThumbnailAtlasExtent,
+                                              .format = rhi::Format::R8G8B8A8_SRGB,
+                                              .usage = rhi::TextureUsage::Sampled |
+                                                       rhi::TextureUsage::TransferDst |
+                                                       rhi::TextureUsage::ColorAttachment,
+                                              .debugName = "editor_thumbnail_atlas"}));
         // Setup-only initialization: the helper completes before staging destruction and leaves
         // a Sampled texture in ShaderRead on both backends. Frame uploads never call this helper.
         const auto initialPitch =
@@ -142,6 +173,7 @@ auto AssetThumbnails::Initialize(rhi::Device& device, ProductUiHost& host, jobs:
                                               .debugName = "editor_thumbnail_staging"}));
             impl_->staging.push_back(buffer);
         }
+        DUCT_TRY(impl_->renderPass.Initialize(device, shaders, frameSlots));
         DUCT_TRY(RegisterUiTexture(host));
         return Result<void>::Ok();
     }();
@@ -175,6 +207,8 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
         ++impl_->epoch;
         impl_->slots.Reset(impl_->epoch);
         impl_->entries.clear();
+        impl_->preview.Clear();
+        impl_->current.reset();
     }
     std::unordered_map<std::string, Impl::Entry> entries;
     if (project) {
@@ -182,16 +216,43 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
             if (!asset.assetId || !asset.artifact ||
                 asset.presence != asset_database::AssetSourcePresence::Present ||
                 asset.artifactState != asset_database::AssetArtifactState::Recorded ||
-                asset.artifact->format != "ducttex.v1")
+                (asset.artifact->format != "ducttex.v1" &&
+                 asset.artifact->kind != resource::ManifestAssetKind::Mesh &&
+                 asset.artifact->kind != resource::ManifestAssetKind::Material))
                 continue;
             const auto& artifact = *asset.artifact;
             const auto id = "asset:" + core::FormatGuid(*asset.assetId);
-            const auto key = TextureThumbnailKey(*asset.assetId, artifact.sourceContentHash,
-                                                 artifact.artifactId);
+            const bool texture = artifact.format == "ducttex.v1";
+            std::vector<ThumbnailDependency> dependencies{{*asset.assetId, artifact.artifactId}};
+            if (!texture) {
+                if (const auto previous = impl_->entries.find(id);
+                    previous != impl_->entries.end()) {
+                    dependencies = previous->second.dependencies;
+                    for (auto& dependency : dependencies) {
+                        const auto found =
+                            std::ranges::find_if(project->catalog.assets, [&](const auto& value) {
+                                return value.assetId == dependency.asset;
+                            });
+                        dependency.artifact =
+                            found != project->catalog.assets.end() && found->artifact
+                                ? found->artifact->artifactId
+                                : core::ArtifactId{};
+                    }
+                }
+            }
+            const auto key = texture
+                                 ? TextureThumbnailKey(*asset.assetId, artifact.sourceContentHash,
+                                                       artifact.artifactId)
+                                 : PreviewKey(*asset.assetId, dependencies);
             DUCT_TRY_ASSIGN(auto outputPath, io::PathFromUtf8(artifact.latestOutputPath));
             auto entry = Impl::Entry{key, project->catalog.projectRoot / outputPath,
                                      project->catalog.projectRoot / ".duct/thumbnails" /
                                          core::FormatGuid(*asset.assetId) / (key + ".ducttex")};
+            entry.asset = *asset.assetId;
+            entry.texture = texture;
+            entry.dependencies = std::move(dependencies);
+            if (!texture)
+                entry.width = entry.height = kThumbnailExtent;
             if (auto previous = impl_->entries.find(id);
                 previous != impl_->entries.end() && previous->second.key == key) {
                 entry.width = previous->second.width;
@@ -276,7 +337,7 @@ auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) ->
     }
     for (const auto& id : browserIds) {
         const auto entry = impl_->entries.find(id);
-        if (entry == impl_->entries.end() || entry->second.unavailable ||
+        if (entry == impl_->entries.end() || entry->second.unavailable || !entry->second.texture ||
             impl_->slots.Find(entry->second.key))
             continue;
         if (std::any_of(impl_->work.begin(), impl_->work.end(), [&](const auto& job) {
@@ -301,6 +362,57 @@ auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) ->
         *free = {counter, std::move(work), false};
     }
     return Result<void>::Ok();
+}
+
+auto AssetThumbnails::PreparePreview(resource::Registry& resources, resource::AssetRegistry& assets,
+                                     render::FrameKind kind, rhi::ClearColor clear)
+    -> Result<std::optional<render_runtime::ViewRequest>> {
+    const CpuTimeScope measured{impl_->cpuNs};
+    if (impl_->current) {
+        const auto entry = impl_->entries.find(impl_->current->id);
+        if (impl_->current->finished || entry == impl_->entries.end() ||
+            entry->second.key != impl_->current->key ||
+            std::ranges::find(impl_->visible, impl_->current->id) == impl_->visible.end()) {
+            impl_->preview.Clear();
+            impl_->current.reset();
+        }
+    }
+    if (!impl_->current && impl_->project) {
+        for (const auto& id : impl_->visible) {
+            auto found = impl_->entries.find(id);
+            if (found == impl_->entries.end())
+                continue;
+            auto& entry = found->second;
+            if (entry.texture || entry.unavailable || impl_->slots.Find(entry.key))
+                continue;
+            DUCT_TRY(impl_->preview.Initialize(*impl_->runtime));
+            auto loaded = impl_->preview.Prepare(entry.asset, impl_->project->catalog, resources,
+                                                 assets, impl_->loadPeakNs);
+            if (loaded.IsErr()) {
+                entry.unavailable = true;
+                DUCT_LOG_WARN(kLogCategory, "Thumbnail preview unavailable: %s: %s", id.c_str(),
+                              FormatError(loaded.GetError()).c_str());
+                return Result<std::optional<render_runtime::ViewRequest>>::Ok(std::nullopt);
+            }
+            entry.dependencies = std::move(loaded).Unwrap();
+            const auto key = PreviewKey(entry.asset, entry.dependencies);
+            if (entry.key != key)
+                impl_->slots.Remove(entry.key);
+            entry.key = key;
+            impl_->current = Impl::PreviewItem{.id = id, .key = key};
+            // The dependency-complete key can differ from the unloaded entry's initial key.
+            std::vector<std::string> keys;
+            for (const auto& visible : impl_->visible)
+                if (const auto value = impl_->entries.find(visible); value != impl_->entries.end())
+                    keys.push_back(value->second.key);
+            impl_->slots.SetVisible(keys);
+            break;
+        }
+    }
+    if (!impl_->current)
+        return Result<std::optional<render_runtime::ViewRequest>>::Ok(std::nullopt);
+    return Result<std::optional<render_runtime::ViewRequest>>::Ok(
+        impl_->preview.Request(kind, clear));
 }
 
 auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
@@ -350,7 +462,8 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
         "editor.thumbnail_atlas", impl_->atlas,
         {.width = kThumbnailAtlasExtent,
          .height = kThumbnailAtlasExtent,
-         .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
+         .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst |
+                  rhi::TextureUsage::ColorAttachment,
          .format = rhi::Format::R8G8B8A8_SRGB,
          .initialState = rhi::ResourceState::ShaderRead,
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
@@ -396,6 +509,38 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
                                frame_graph::FrameAccessStage::Transfer,
                                frame_graph::FrameQueueIntent::Graphics));
     }
+    if (impl_->current && !impl_->current->finished) {
+        auto& current = *impl_->current;
+        current.recorded = false;
+        DUCT_TRY_ASSIGN(auto report,
+                        impl_->runtime->GetOutputContent(ThumbnailPreview::OutputId()));
+        if (report && report->completeness == render::OutputCompleteness::Complete) {
+            const auto output =
+                impl_->runtime->GetPublishedDisplayColor(ThumbnailPreview::OutputId());
+            const auto persistent =
+                impl_->runtime->GetPersistentOutput(ThumbnailPreview::OutputId());
+            if (!output || !persistent)
+                return Result<frame_graph::ResourceHandle>::Err(
+                    ErrorCode::InvalidState, "Complete thumbnail output has no display binding",
+                    ErrorSubsystem::Editor);
+            current.cell = impl_->slots.Reserve(current.key, impl_->epoch);
+            if (current.cell)
+                DUCT_TRY(impl_->renderPass.Build(builder, output->texture.resource,
+                                                 persistent->texture, atlas, frame, *current.cell,
+                                                 current.recorded, kThumbnailAtlasExtent));
+        } else if (report && report->completeness == render::OutputCompleteness::Failed) {
+            impl_->entries.at(current.id).unavailable = true;
+            current.finished = true;
+            DUCT_LOG_WARN(kLogCategory, "Thumbnail preview failed: %s: %s", current.id.c_str(),
+                          report->failure ? FormatError(*report->failure).c_str()
+                                          : "unknown failure");
+        } else if (++current.incompleteFrames >= kIncompletePreviewFrameLimit) {
+            impl_->entries.at(current.id).unavailable = true;
+            current.finished = true;
+            DUCT_LOG_WARN(kLogCategory, "Thumbnail preview remained incomplete for %u frames: %s",
+                          kIncompletePreviewFrameLimit, current.id.c_str());
+        }
+    }
     return Result<frame_graph::ResourceHandle>::Ok(atlas);
 }
 
@@ -405,6 +550,9 @@ void AssetThumbnails::ConfirmSubmission() {
         DUCT_LOG_INFO(kLogCategory, "Thumbnail CPU mean %.3f us/frame (%llu frames)",
                       double(impl_->cpuNs) / double(impl_->frames) / 1000.0,
                       static_cast<unsigned long long>(impl_->frames));
+        DUCT_LOG_INFO(kLogCategory, "Thumbnail LoadResourceNow CPU peak %.3f us",
+                      double(impl_->loadPeakNs) / 1000.0);
+        impl_->loadPeakNs = 0;
         impl_->cpuNs = 0;
         impl_->frames = 0;
         impl_->lastReport = std::chrono::steady_clock::now();
@@ -418,14 +566,30 @@ void AssetThumbnails::ConfirmSubmission() {
     }
     impl_->uploadsRecorded = false;
     impl_->uploads.clear();
+    if (impl_->current && impl_->current->cell) {
+        if (impl_->current->recorded) {
+            impl_->slots.Confirm(*impl_->current->cell);
+            impl_->current->finished = true;
+        } else
+            impl_->slots.Discard(*impl_->current->cell);
+        impl_->current->cell.reset();
+    }
 }
 void AssetThumbnails::AbortFrame() {
     for (const auto& upload : impl_->uploads)
         impl_->slots.Discard(upload.cell);
     impl_->uploads.clear();
     impl_->uploadsRecorded = false;
+    if (impl_->current && impl_->current->cell) {
+        impl_->slots.Discard(*impl_->current->cell);
+        impl_->current->cell.reset();
+        impl_->current->recorded = false;
+    }
 }
 auto AssetThumbnails::ShutdownAfterDrain(ProductUiHost& host, bool deviceLost) -> Result<void> {
+    if (impl_->runtime)
+        DUCT_TRY(impl_->preview.Shutdown(*impl_->runtime));
+    impl_->renderPass.ShutdownAfterDrain(deviceLost);
     impl_->CancelJobs();
     for (auto& job : impl_->work)
         if (job.work) {

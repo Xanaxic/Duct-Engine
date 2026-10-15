@@ -7,6 +7,7 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/object_mask.h"
+#include "engine/rendering/render_core/render_output_content.h"
 #include "engine/rendering/render_core/render_output_texture.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_pipeline.h"
@@ -131,6 +132,8 @@ class PipelineControls {
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
+        -> std::optional<render::OutputContent> = 0;
 
     [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings) -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)

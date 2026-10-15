@@ -19,6 +19,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace duct::frame_graph {
@@ -94,6 +96,9 @@ class Instance final {
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
+    // After this frame's BuildFrameGraph attempt, until EndFrame. An unrequested output is absent.
+    [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
+        -> Result<std::optional<render::OutputContent>>;
     [[nodiscard]] auto ReadPublishedFrame(render::FrameSerial serial,
                                           const render::OutputId& outputId) const
         -> Result<std::reference_wrapper<const scene_renderer::RenderSceneFrame>>;
@@ -129,6 +134,9 @@ class Instance final {
     std::optional<render::FrameToken> activeToken_;
     render::FrameKind activeFrameKind_ = render::FrameKind::Scene;
     render::OutputSetDesc activeOutputSet_{};
+    std::unordered_set<std::string> requestedOutputs_;
+    std::optional<Error> frameFailure_;
+    bool graphBuildAttempted_ = false;
 };
 
 } // namespace duct::render_runtime

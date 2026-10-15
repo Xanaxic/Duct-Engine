@@ -34,7 +34,7 @@ if(WIN32)
     )
 
     duct_add_gtest(duct_test_editor_render_path_startup_failure_gpu
-        SOURCES test_editor_render_path_startup_failure_gpu.cpp
+        SOURCES test_editor_render_path_startup_failure_gpu.cpp test_editor_thumbnail_gpu.cpp
         LIBS
             duct_editor_app
             duct_application
@@ -51,7 +51,8 @@ endif()
 if(WIN32 AND DUCT_RHI_ENABLE_D3D12)
     foreach(application_gpu_target IN ITEMS
             duct_test_application_backend_selection_gpu
-            duct_test_application_startup_handoff_gpu)
+            duct_test_application_startup_handoff_gpu
+            duct_test_editor_render_path_startup_failure_gpu)
         target_compile_definitions(${application_gpu_target} PRIVATE
             DUCT_TEST_APPLICATION_D3D12_PRESENT_READY=1
         )

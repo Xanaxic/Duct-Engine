@@ -1525,7 +1525,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             if (desc.assetThumbnails) {
                 thumbnailModels.assign(browserModel.assets.begin(), browserModel.assets.end());
                 for (auto& asset : thumbnailModels) {
-                    if (asset.preview == asset_browser::PreviewKind::Texture) {
+                    if (asset.preview == asset_browser::PreviewKind::Texture ||
+                        asset.preview == asset_browser::PreviewKind::Mesh ||
+                        asset.preview == asset_browser::PreviewKind::Material) {
                         asset.thumbnail = desc.assetThumbnails->Lookup(asset.stableId);
                     }
                 }

@@ -101,6 +101,15 @@ auto ResizeTextureThumbnail(const resource::TextureResource& source) -> resource
                                      std::move(pixels));
 }
 
+auto ForwardThumbnailKey(core::AssetId asset, std::span<const core::ArtifactId> dependencies)
+    -> std::string {
+    std::string input = "duct.thumbnail.forward-preview.128.recipe1:" + core::FormatGuid(asset);
+    for (const auto artifact : dependencies)
+        input += ":" + core::FormatGuid(artifact);
+    return core::FormatSha256Hex(
+        core::Sha256(std::as_bytes(std::span(input.data(), input.size()))));
+}
+
 auto TextureThumbnailKey(core::AssetId asset, const core::Sha256Digest& content,
                          core::ArtifactId artifact) -> std::string {
     const std::string recipe =

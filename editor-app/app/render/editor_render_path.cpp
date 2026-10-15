@@ -1,5 +1,6 @@
 #include "editor_render_path.h"
 #include "editor_asset_thumbnails.h"
+#include "editor_thumbnail_preview.h"
 
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/editor_workbench.h"
@@ -303,6 +304,8 @@ struct EditorRenderPath::Impl {
     std::unique_ptr<render_runtime::Instance> scene;
     std::unique_ptr<ProductUiHost> uiHost;
     AssetThumbnails thumbnails;
+    std::optional<shader::Library> thumbnailShaders;
+    std::optional<render_runtime::ViewRequest> thumbnailView;
     std::optional<ui_runtime::UserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::SetupDesc setupDesc;
@@ -678,11 +681,20 @@ struct EditorRenderPath::Impl {
         if (targetInfo.IsErr()) {
             return Result<void>::Err(std::move(targetInfo).TakeError());
         }
+        auto requestedViews = renderViews;
+        if (thumbnailView)
+            requestedViews.push_back(*thumbnailView);
         auto outputSet =
-            BuildEditorCompositeOutputSet(scene.get(), renderViews, targetInfo.Unwrap());
+            BuildEditorCompositeOutputSet(scene.get(), requestedViews, targetInfo.Unwrap());
         if (outputSet.IsErr()) {
             return Result<void>::Err(std::move(outputSet).TakeError());
         }
+        for (auto& output : outputSet.Unwrap().outputs)
+            if (output.outputId == ThumbnailPreview::OutputId()) {
+                output.kind = render::OutputKind::Offscreen;
+                output.surfaceId = {};
+                output.extentPolicy = render::ViewportExtentPolicy::Fixed;
+            }
         setupDesc.outputSet = std::move(outputSet).Unwrap();
         auto validation = render::ValidateSetupDesc(setupDesc, EditorCompositeCapabilities());
         if (validation.IsErr()) {
@@ -896,6 +908,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     }
 
     path->impl_->shaderDir = shaderDir;
+    path->impl_->thumbnailShaders = std::move(shaderService);
     path->impl_->scene = std::move(scene);
     path->impl_->gridOverlay = std::move(gridOverlayPass);
     path->impl_->selectionOutline = std::move(selectionOutlinePass);
@@ -1047,6 +1060,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                 return duct::PropagateError(std::move(gridConfig).TakeError(),
                                             "EditorRenderPath analytic grid config");
             }
+            gridConfig.Unwrap().push_back(
+                {.outputId = ThumbnailPreview::OutputId(), .config = {.visible = false}});
             auto gridApply = impl_->gridOverlay->SetConfigs(gridConfig.Unwrap());
             if (gridApply.IsErr()) {
                 return duct::PropagateError(std::move(gridApply).TakeError(),
@@ -1068,7 +1083,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
         DUCT_TRY(impl_->EnsureViewportTexturesRegistered(impl_->workbench->ViewportViewCount()));
         DUCT_TRY(impl_->thumbnails.Initialize(*engine.rhiDevice, *impl_->uiHost, *engine.jobSystem,
-                                              impl_->setupDesc.framesInFlight.maxFramesInFlight));
+                                              impl_->setupDesc.framesInFlight.maxFramesInFlight,
+                                              *impl_->thumbnailShaders, *impl_->scene));
 
         WorkbenchDrawContext drawContext;
         drawContext.assetThumbnails = &impl_->thumbnails;
@@ -1081,6 +1097,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                             engine, impl_->fallbackViewportSize->width,
                             impl_->fallbackViewportSize->height,
                             engine.rhiDevice->GetFeatureProfile().supportsWireframeFill));
+        DUCT_TRY_ASSIGN(impl_->thumbnailView,
+                        impl_->thumbnails.PreparePreview(
+                            *engine.resourceRegistry, *engine.assetRegistry,
+                            render::FrameKind::SceneWithUiComposite, impl_->previewClearColor));
         return Result<void>::Ok();
     }();
     if (semanticResult.IsOk() && drawingErrorPresentation) {
@@ -1205,8 +1225,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                                             : selectedEntities.Unwrap()};
         view.hiddenSceneEntityIds = hiddenEntities.Unwrap();
     }
-    auto sceneResult =
-        impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext, impl_->renderViews);
+    auto requestedViews = impl_->renderViews;
+    if (impl_->thumbnailView)
+        requestedViews.push_back(*impl_->thumbnailView);
+    auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext,
+                                             std::move(requestedViews));
     if (sceneResult.IsErr()) {
         return discardFinalizedError(std::move(sceneResult).TakeError());
     }

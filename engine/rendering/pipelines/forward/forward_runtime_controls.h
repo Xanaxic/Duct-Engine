@@ -4,6 +4,7 @@
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/render_core/render_output_content.h"
 #include "engine/rendering/render_core/render_output_texture.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -47,6 +48,8 @@ class RuntimeControls {
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
+    [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
+        -> std::optional<render::OutputContent> = 0;
 
     [[nodiscard]] virtual auto SetFrameSettings(PipelineFrameSettings settings) -> Result<void> = 0;
     [[nodiscard]] virtual auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)

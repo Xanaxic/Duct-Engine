@@ -3,6 +3,7 @@
 #include "engine/core/error/error.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/geometry.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_controls.h"
@@ -26,6 +27,16 @@ class World;
 namespace duct::editor {
 
 class ViewportController;
+
+struct BoundsFraming {
+    math::float3 position{};
+    float radius = 0.0F;
+    float distance = 0.0F;
+};
+
+[[nodiscard]] auto FrameCameraBounds(const math::AABB& bounds, math::float3 forward,
+                                     float horizontalFov, float verticalFov, float minimumRadius)
+    -> BoundsFraming;
 
 #if defined(_MSC_VER)
 #pragma warning(push)

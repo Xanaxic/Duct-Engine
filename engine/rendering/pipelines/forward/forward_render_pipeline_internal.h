@@ -95,6 +95,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
+    [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
+        -> std::optional<render::OutputContent> override;
 
     [[nodiscard]] auto SetFrameSettings(PipelineFrameSettings settings) -> Result<void> override;
     [[nodiscard]] auto ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
@@ -127,6 +129,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         scene_renderer::RenderViewData camera;
         PipelineViewSettings settings;
         std::optional<rhi::GpuRetirementToken> lastSubmission;
+        std::optional<render::OutputContent> content;
     };
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
         -> Result<void>;

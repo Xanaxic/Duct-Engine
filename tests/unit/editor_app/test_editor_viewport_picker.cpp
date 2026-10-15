@@ -59,6 +59,25 @@ using resource::MeshResource;
 using resource::StaticMeshVertex;
 using resource::Traits;
 
+TEST(EditorViewportFraming, FitsBoundsAndPreservesViewportMinimumRadius) {
+    const math::AABB bounds{{-1, -2, -3}, {3, 2, 5}};
+    const auto fit = FrameCameraBounds(bounds, {0, 0, -1}, math::kPi / 2, math::kPi / 3, 1);
+    const float radius = math::Length(math::Extents(bounds));
+    const float distance = radius / std::sin(math::kPi / 6);
+    EXPECT_FLOAT_EQ(fit.radius, radius);
+    EXPECT_FLOAT_EQ(fit.distance, distance);
+    EXPECT_FLOAT_EQ(fit.position.x, 1);
+    EXPECT_FLOAT_EQ(fit.position.y, 0);
+    EXPECT_FLOAT_EQ(fit.position.z, 1 + distance);
+    const math::AABB tiny{{-1e-4F, -1e-4F, -1e-4F}, {1e-4F, 1e-4F, 1e-4F}};
+    const auto viewport = FrameCameraBounds(tiny, {0, 0, -1}, math::kPi / 3, math::kPi / 3, 1);
+    EXPECT_FLOAT_EQ(viewport.radius, 1);
+    EXPECT_NEAR(viewport.position.z, 2, 1e-6F);
+    const auto thumbnail = FrameCameraBounds(tiny, {0, 0, -1}, math::kPi / 6, math::kPi / 6, 1e-3F);
+    EXPECT_FLOAT_EQ(thumbnail.radius, 1e-3F);
+    EXPECT_NEAR(thumbnail.position.z, 1e-3F / std::sin(math::kPi / 12), 1e-7F);
+}
+
 [[nodiscard]] auto MakeUnitCubeMesh() -> MeshResource {
     const math::float3 normal{0.0F, 1.0F, 0.0F};
     const math::float2 uv{};

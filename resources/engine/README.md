@@ -88,6 +88,10 @@ baker contract, format version, procedural inputs, and output hash. Regenerate w
 .\build\debug-msvc-ninja\duct_generate_editor_box.exe resources\engine
 ```
 
+The same baker generates `preview_sphere.ductmesh`: a radius-0.5 UV sphere with 32×16 segments,
+normals, tangents, UVs and one submesh, registered as `scene_renderer::kPreviewSphereMeshAssetId`
+at `/engine/preview_sphere.ductmesh` for material thumbnails.
+
 Source gap: no commit-time check regenerates the baker output and compares it with the checked-in
 binaries, so the sidecar hashes are the only reference for the current bytes. Reproduction depends
 on the canonical local build tree above; the gap is recorded here instead of hand-editing the

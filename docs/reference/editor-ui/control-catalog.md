@@ -527,9 +527,11 @@ Settings 齿轮图标作为临时入口：
   一段，所有网格单元格尺寸一致；不绘制向下增高的子面板。列表和左树保留缩进子行。
   展开三角、意图和 session 状态沿用，不新增 popup / 下拉。贴图标题为“材质名 · 用途”
   （Albedo / Normal / MetallicRoughness / Emissive / Occlusion），空材质名沿用原有标题。
-- Texture 资产和贴图子卡在缩略图 Ready 时，按原图宽高比居中显示实际图像；Pending / Unavailable
-  沿用现有占位图，不绘制旋转进度动画。Mesh / Material 卡仍用占位图。surface 只显示产品传入的
-  UI 纹理句柄、UV 和状态，并回报可见卡片身份；后台读取、缓存和 GPU 上传由产品 owner 调度。
+- Texture 资产和贴图子卡在缩略图 Ready 时，按原图宽高比居中显示实际图像；Mesh 显示携带导入材质的
+  网格，Material（含子资产）显示内置球体上的材质。Pending / Unavailable 沿用现有占位图，不绘制
+  旋转进度动画；Prefab / Scene 保留占位图。surface 只显示产品传入的 UI 纹理句柄、UV 和状态，
+  并回报可见卡片身份；后台读取、缓存、GPU 上传和离屏预览由产品 owner 调度。预览使用专用 world
+  和输出，不进入编辑场景或四个视口槽；网格及材质缩略图只在会话内缓存，与贴图共用一张图集。
 - 资产拖放使用现有 Viewport 放置政策；表面只提交意图，合法性和 Scene 命令由业务 owner 处理。
 - 原生拖拽提示使用 Body 字体、中性色背景和边框，长名称在 240 logical px 内中间省略；原生
   放置目标框消费主题 Accent 橙色，字体、间距和边框随统一 UI Scale 缩放。

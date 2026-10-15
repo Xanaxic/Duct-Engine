@@ -92,6 +92,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());
     }
 
+    [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
+        -> std::optional<render::OutputContent> override {
+        return controls_->GetOutputContent(outputId);
+    }
+
     [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
         render_pipeline_forward::PipelineFrameSettings forward{.serial = settings.serial};

@@ -1,6 +1,8 @@
 #include "editor-app/app/product/editor_texture_thumbnail.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/math/packing.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/temp_dir.h"
 
 #include <cstring>
@@ -8,6 +10,54 @@
 
 namespace duct::editor {
 namespace {
+
+TEST(EditorTextureThumbnail, BuiltinMaterialSphereHasRequestedGeometryAndOutwardFaces) {
+    io::VFS files;
+    ASSERT_TRUE(
+        files.Mount({.virtualRoot = "/engine", .physicalRoot = DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+    auto bytes = files.ReadBinary("/engine/preview_sphere.ductmesh");
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    auto loaded = resource::Traits<resource::MeshResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto& sphere = loaded.Unwrap();
+    const auto vertices = sphere.GetVertices();
+    const auto indices = sphere.GetIndices();
+    ASSERT_EQ(vertices.size(), 33U * 17U);
+    ASSERT_EQ(indices.size(), 32U * 30U * 3U);
+    ASSERT_EQ(sphere.GetSubMeshes().size(), 1U);
+    EXPECT_EQ(sphere.GetSubMeshes()[0].materialSlot, 0U);
+    for (const auto& vertex : vertices) {
+        EXPECT_NEAR(math::Length(vertex.position), .5F, 1e-5F);
+        EXPECT_NEAR(math::Length(vertex.normal), 1, 1e-5F);
+        EXPECT_GT(math::Dot(vertex.position, vertex.normal), .49F);
+        const math::float3 tangent{vertex.tangent.x, vertex.tangent.y, vertex.tangent.z};
+        EXPECT_NEAR(math::Length(tangent), 1, 1e-5F);
+        EXPECT_NEAR(math::Dot(vertex.normal, tangent), 0, 1e-5F);
+        EXPECT_GE(vertex.texCoord0.x, 0);
+        EXPECT_LE(vertex.texCoord0.x, 1);
+        EXPECT_GE(vertex.texCoord0.y, 0);
+        EXPECT_LE(vertex.texCoord0.y, 1);
+    }
+    for (std::size_t index = 0; index < indices.size(); index += 3) {
+        const auto a = vertices[indices[index]].position;
+        const auto b = vertices[indices[index + 1]].position;
+        const auto c = vertices[indices[index + 2]].position;
+        EXPECT_GT(math::Dot(math::Cross(b - a, c - a), a + b + c), 0);
+    }
+}
+
+TEST(EditorTextureThumbnail, ForwardKeyTracksAssetAndEveryDependencyArtifact) {
+    const core::AssetId asset{1, 2};
+    const std::array<core::ArtifactId, 3> dependencies{{{3, 4}, {5, 6}, {7, 8}}};
+    const auto key = ForwardThumbnailKey(asset, dependencies);
+    EXPECT_EQ(key, ForwardThumbnailKey(asset, dependencies));
+    EXPECT_NE(key, ForwardThumbnailKey(core::AssetId{2, 1}, dependencies));
+    for (std::size_t index = 0; index < dependencies.size(); ++index) {
+        auto changed = dependencies;
+        changed[index] = core::ArtifactId{10, 11};
+        EXPECT_NE(key, ForwardThumbnailKey(asset, changed)) << index;
+    }
+}
 
 TEST(EditorTextureThumbnail, FitsLongestEdgeWithoutUpscaling) {
     resource::TextureResource wide(256, 64, resource::TextureFormat::R8G8B8A8_UNorm,
