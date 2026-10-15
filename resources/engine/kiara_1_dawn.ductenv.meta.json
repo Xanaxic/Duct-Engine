@@ -1,10 +1,10 @@
 {
   "tool": "generate_ductenv_from_hdr.py",
   "baker_version": "ductenv-cpu-ibl-v2",
-  "input": "build/tmp-demo/polyhaven/kiara_1_dawn_1k.hdr",
-  "input_sha256": "ee70fb8c8fb3e34566802191d83b299e179ecc392b97639e6c750f66e161c8e2",
+  "input": "build/verification/HDR/source/kiara_1_dawn_4k.hdr",
+  "input_sha256": "61f024d80f21bc9800bfdd5bf5d4034bc36d7a10494da73185edc40e1b81dc8b",
   "output": "resources/engine/kiara_1_dawn.ductenv",
-  "output_sha256": "e36d634da521f2aae0c6ab896dbfc4e8d0e0e9877707db36d9316de8d196646e",
+  "output_sha256": "9397daaf4fefebba9f79659ef85a61801e41029fce5ce7dd37065008e9e1b0f7",
   "format": {
     "magic": "DENV",
     "version": 1,
@@ -12,8 +12,8 @@
     "pixel_format": "RGBA16F"
   },
   "parameters": {
-    "env_size": 512,
-    "env_mips": 10,
+    "env_size": 1024,
+    "env_mips": 11,
     "irradiance_size": 32,
     "irradiance_samples": 128,
     "prefilter_size": 256,

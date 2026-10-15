@@ -28,17 +28,17 @@ The generated `.ducttex` is a 256x256 `R16G16_SFloat` split-sum GGX BRDF LUT.
 
 ## `kiara_1_dawn.ductenv`
 
-- Source: Poly Haven `Kiara 1 Dawn`, downloaded as `kiara_1_dawn_1k.hdr`.
+- Source: Poly Haven `Kiara 1 Dawn`, downloaded as `kiara_1_dawn_4k.hdr` (4096×2048).
 - Source URL: `https://polyhaven.com/a/kiara_1_dawn`
-- Download URL: `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kiara_1_dawn_1k.hdr`
+- Download URL: `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kiara_1_dawn_4k.hdr`
 - License: CC0, per Poly Haven asset page.
 - Generated with:
 
 ```powershell
 python tools\generate_ductenv_from_hdr.py `
-  --input build\tmp-demo\polyhaven\kiara_1_dawn_1k.hdr `
+  --input build\verification\HDR\source\kiara_1_dawn_4k.hdr `
   --output resources\engine\kiara_1_dawn.ductenv `
-  --env-size 512 `
+  --env-size 1024 `
   --irradiance-size 32 `
   --prefilter-size 256 `
   --irradiance-samples 128 `
@@ -52,6 +52,12 @@ The generated `.ductenv` contains RGBA16F cubemap payloads for skybox, diffuse i
 GGX-prefiltered specular lookup. Cube blobs are face-major (`+X, -X, +Y, -Y, +Z, -Z`), with each face
 storing its complete mip chain. `kiara_1_dawn.ductenv.meta.json` records the baker version, input,
 input SHA-256, source URL/license, parameters, and output SHA-256.
+
+The 1024px sky cubemap preserves background detail from the 4K source. Diffuse irradiance (32px)
+and GGX prefilter (256px) sizes and sample counts stay fixed. The environment identity and format
+are unchanged; the baked resource is about 68 MiB. The sample comparison uses a 60° vertical
+camera FOV to avoid the previous 30° telephoto magnification; sky projection still follows the
+same camera as the model.
 
 ## Preview sample resources
 

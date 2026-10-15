@@ -122,8 +122,8 @@ TEST(EnvironmentResource, BuiltinPolyHavenEnvironmentLoads) {
     ASSERT_TRUE(loadedResult.IsOk()) << loadedResult.GetError().Message();
     const auto& loaded = loadedResult.Unwrap();
 
-    EXPECT_TRUE(loaded.GetEnvCubemapSize() == 512U);
-    EXPECT_TRUE(loaded.GetEnvCubemapMipLevels() == 10U);
+    EXPECT_EQ(loaded.GetEnvCubemapSize(), 1024U);
+    EXPECT_EQ(loaded.GetEnvCubemapMipLevels(), 11U);
     EXPECT_TRUE(loaded.GetIrradianceSize() == 32U);
     EXPECT_TRUE(loaded.GetPrefilterSize() == 256U);
     EXPECT_TRUE(loaded.GetPrefilterMipLevels() == 9U);
