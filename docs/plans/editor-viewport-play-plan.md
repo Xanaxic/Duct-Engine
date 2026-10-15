@@ -133,13 +133,16 @@ P1b（编辑器：Global Toolbar Play / Simulate / Stop、只读、输入捕获�
 - 输入：Play 生效即捕获；Shift+F1 释放后点击当前画面重新捕获，Esc 停止。会话中
   activeSlot 冻结，未捕获时其他 pane 保留编辑导航；Simulate 不捕获。
 - Play 当前视口不画 grid 和描边；Play / Simulate 都不画 gizmo，Simulate 保留 grid/outline。
-- Alt+G／Alt+S 与 Play／Simulate 按钮一样切换开始和停止，保留 Alt+P 清除父级。
+- Alt+G／Alt+S 与 Play／Simulate 按钮一样切换开始和停止；Alt+P 已用于清除父级，不复用（用户确认）。
 - Global Toolbar 正中为 Play／Simulate 两个纯图标切换按钮；无下拉或独立 Stop，视觉按控件目录。
 
 
 验收：Play → 修改 Play 世界 → Stop 后编辑世界逐实体不变；Play 期间编辑命令不可用；多视图同时显示 Play 世界；无游戏相机时使用会话观察相机；Play 画面不显示常驻操作提示。
 
-后续项：游戏相机来源（持久化决定 + Create > Camera 接线）——待用户决定。
+操作提示：不做常驻提示。Esc 停止是业界通用约定，Shift+F1 释放沿用 UE 习惯；释放后点击画面即重新捕获。
+
+游戏相机来源：推迟到 gameplay / 脚本计划。`CameraComponent` 仍是场景持久化 Forbidden 类型，本计划不改持久化；
+Play 一律使用会话观察相机。`duct.command.create.camera` 已注册但无 handler，属菜单残留，随该计划接线或删除。
 
 ## 6. 不在本计划内
 
