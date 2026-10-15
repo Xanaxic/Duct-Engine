@@ -201,6 +201,9 @@ class CommandList final : public rhi::CommandList {
         -> Result<void> override;
     auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
                            const TextureCopyRegion& region) -> Result<void> override;
+    auto CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
+                             std::uint32_t srcRowPitchBytes, TextureHandle dst,
+                             const TextureCopyRegion& dstRegion) -> Result<void> override;
     auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;

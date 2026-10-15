@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace duct::editor::test {
@@ -308,6 +309,40 @@ TEST(EditorAssetBrowserModelContract, TypeSortUsesNameAsStableTieBreaker) {
 
     const std::vector<std::size_t> expected{1, 2, 0};
     EXPECT_EQ(projected, expected);
+}
+
+TEST(EditorAssetBrowserModelContract, NameSortComparesNumericRunsInRootsAndExpandedChildren) {
+    constexpr std::array labels{"Texture 10",
+                                "Texture 2",
+                                "Texture 1",
+                                "Texture 100000000000000000000",
+                                "Texture 99999999999999999999",
+                                "Texture 2 part 10",
+                                "Texture 2 part 2",
+                                "Texture 02"};
+    std::vector<asset_browser::AssetModel> assets;
+    for (std::size_t index = 0; index < labels.size(); ++index) {
+        assets.push_back({.stableId = "texture:" + std::to_string(index),
+                          .parentFolderId = "content",
+                          .label = labels[index],
+                          .type = "Texture",
+                          .extension = ".ducttex"});
+    }
+    auto model = MakeModel();
+    model.assets = assets;
+    model.sort = asset_browser::Sort::Name;
+    const std::vector<std::size_t> natural{2, 7, 1, 6, 5, 0, 4, 3};
+    EXPECT_EQ(asset_browser::ProjectAssets(model), natural);
+    EXPECT_EQ(asset_browser::ProjectSourceTreeAssets(model, "content"), natural);
+
+    model.sort = asset_browser::Sort::Type;
+    const std::vector<std::size_t> lexical{7, 2, 0, 3, 1, 5, 6, 4};
+    EXPECT_EQ(asset_browser::ProjectAssets(model), lexical);
+
+    model.sort = asset_browser::Sort::Name;
+    for (auto& asset : assets)
+        asset.parentStableId = "mesh.parent";
+    EXPECT_EQ(asset_browser::GroupChildAssets(model).at("mesh.parent"), natural);
 }
 
 TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBreaker) {

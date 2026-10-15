@@ -5,6 +5,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -40,6 +41,9 @@ class GpuFrameTimer final {
     std::vector<Slot> slots_;
     std::vector<std::uint64_t> ticks_;
     GpuFrameTiming latest_;
+    // Optional diagnostics requested through DUCT_GPU_TIMING_CSV; no extra queries or waits.
+    std::ofstream capture_;
+    void CaptureLatest();
 #ifdef DUCT_ENABLE_PROFILING
     auto InitializeTracy() -> Result<void>;
     std::uint64_t tracyInitialCpuNs_ = 0;

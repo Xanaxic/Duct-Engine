@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 6`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 7`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -765,7 +765,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 6`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 7`）。
 
 `CommandList` 的纯虚方法：
 
@@ -1051,3 +1051,44 @@ validation rejects another builder or a prior Reset even when handle and texture
 Appending declarations preserves scope. Move transfers scope and declarations together; a moved-from
 builder requires Reset before reuse. Tokens keep only identity alive, not graph/GPU resources, and
 persistent OutputTexture lifetime remains independent. FrameGraph has no global token registry.
+
+
+### 帧内纹理区域上传
+
+`CommandList::CopyBufferToTexture(src, srcOffset, srcRowPitchBytes, dst, dstRegion)` 是 RHI v7
+帧命令，只录制，不提交、不等待。必须在 rendering scope 外调用，源需 TransferSrc，目标需
+TransferDst；目标 CopyDst 由调用方或 FrameGraph 声明，方法不偷偷插入屏障。源缓冲的保活及
+CPU 写入安全由产品 owner 负责；GPU-only 源还需 CopySrc 状态。
+
+区域使用 `TextureCopyRegion` 的 destinationSubresource、destinationOffset 和 extent；source
+字段须为零。当前支持单采样、未压缩 color 2D 纹理，拒绝 depth、错误 mip/layer、越界及无效
+pitch。`DeviceLimits::textureUploadOffsetAlignment` / `textureUploadRowPitchAlignment` 是
+帧内上传对齐基数，调用方还须满足格式 texel-block 字节数。D3D12 为 512 / 256；Vulkan 基数
+为 1 / 1，当前格式约束取 4 或 8 字节。源 offset、row pitch 不对齐时返回 InvalidData，不在
+内部修正。D3D12 使用 PLACED_FOOTPRINT 的 CopyTextureRegion，Vulkan 使用 vkCmdCopyBufferToImage。
+
+Editor 缩略图服务在每个 RHI frame slot 持有 CpuToGpu buffer，容量是两个按上述约束对齐的
+128×128 RGBA8 格子。只有 BeginFrame 已等待该 slot fence 后才写入；Vulkan 的依据为
+`vk_frame_executor.cpp` 的 AcquireFrameSlot fence wait，D3D12 为 BeginFrame 调用
+WaitForFrameSlot。服务不增加每帧等待，不使用或修改 gpu_runtime staging ring / UploadTexture2D。
+setup 工具接口的 Sampled 目标终态按下述统一合同执行。
+
+Sampled 纹理的 setup CopyBufferToTexture / ExecuteBlockingCopyBatch 成功后，两后端均处于
+ShaderRead；失败不发布成功状态。D3D12 非 Sampled 目标继续恢复原态。缩略图 owner 在创建
+图集时用 setup helper 一次性写入全零 RGBA，此后不再调用阻塞上传。
+
+FrameGraph 每帧按真实 ShaderRead 初态导入 atlas，discardContentsBeforeFirstWrite=false；存在待上传格子时录制
+editor_thumbnail_upload，声明暂存 buffer CopySrc 与 atlas CopyDst。所有采样 atlas 的 UI
+pass 声明 ShaderRead，包括单窗口 editor_swapchain 和 supplemental UI。没有待上传格子时
+不增加 upload pass。格子只在实际提交确认后变成 Ready；取消未提交帧使其映射失效。
+
+依据：[Vulkan copy contract](https://docs.vulkan.org/spec/latest/chapters/copies.html)、
+[D3D12 texture upload alignment](https://learn.microsoft.com/en-us/windows/win32/direct3d12/upload-and-readback-of-texture-data)。
+
+
+P0 timestamp 的可选观测输出：设置 `DUCT_GPU_TIMING_CSV` 为已有目录下的 CSV 路径，在产品
+运行期间追加 long-form frame/pass 记录。默认不输出；不增加 timestamp query 或 GPU wait。
+`observed_cpu_ns` 仅是 CPU 读取结果的墙钟时间，用于和操作阶段对齐，GPU 耗时仍来自原有
+frame/pass timestamp。一次进程中的多个 Application 顺序追加同一文件，frame serial 仅在
+各 Application 内有效；分析时应按实际 pass 名与 serial 重启分段。CPU 主线程缩略图服务开销
+由其独立 steady_clock 记录，不计入或冒充 GPU 时间。

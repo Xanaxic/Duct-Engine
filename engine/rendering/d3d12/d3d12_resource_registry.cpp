@@ -162,6 +162,8 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
                 .dynamicStorageBufferOffsetAlignment = 1,
                 .bufferCopyOffsetAlignment = capabilities.copyOffsetAlignment,
                 .bufferCopyRowPitchAlignment = capabilities.copyRowPitchAlignment,
+                .textureUploadOffsetAlignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT,
+                .textureUploadRowPitchAlignment = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT,
                 .placedBufferAlignment = capabilities.placedBufferAlignment,
                 .placedTextureAlignment = capabilities.placedTextureAlignment,
                 .backingBlockAlignment = capabilities.backingBlockAlignment,

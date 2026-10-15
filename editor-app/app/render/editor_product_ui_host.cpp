@@ -601,6 +601,19 @@ auto ProductUiHost::RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHand
     });
 }
 
+auto ProductUiHost::RegisterTexture(ui_runtime::TextureRole role, rhi::TextureHandle texture,
+                                    rhi::SamplerHandle sampler)
+    -> Result<ui_runtime::UiTextureHandle> {
+    DUCT_TRY_ASSIGN(const auto policy, UiRuntime().TexturePolicy().Role(role));
+    // Optional Session roles may use unreserved capacity. The backend owns the total ceiling.
+    if (policy.textureClass != ui_runtime::TextureClass::Session) {
+        return Result<ui_runtime::UiTextureHandle>::Err(
+            ErrorCode::InvalidData, "Dynamic UI texture registration requires a Session role",
+            ErrorSubsystem::Editor);
+    }
+    return RegisterTexture(texture, sampler);
+}
+
 auto ProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
                                                  rhi::TextureHandle texture,
                                                  rhi::SamplerHandle sampler,

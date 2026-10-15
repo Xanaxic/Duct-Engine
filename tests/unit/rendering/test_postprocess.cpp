@@ -76,6 +76,22 @@ class PostprocessCommandList final : public CommandList {
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
+    auto CopyBufferToTexture(duct::rhi::BufferHandle src, std::uint64_t srcOffset,
+                             std::uint32_t rowPitch, duct::rhi::TextureHandle dst,
+                             const duct::rhi::TextureCopyRegion& region)
+        -> duct::Result<void> override {
+        bufferTextureCopies.push_back({src, srcOffset, rowPitch, dst, region});
+        return duct::Result<void>::Ok();
+    }
+    struct BufferTextureCopy {
+        duct::rhi::BufferHandle src;
+        std::uint64_t offset;
+        std::uint32_t rowPitch;
+        duct::rhi::TextureHandle dst;
+        duct::rhi::TextureCopyRegion region;
+    };
+    std::vector<BufferTextureCopy> bufferTextureCopies;
+
     auto CopyTextureRegion(const duct::rhi::RenderingAttachmentTarget& source,
                            TextureHandle destination, const duct::rhi::TextureCopyRegion& region)
         -> duct::Result<void> override {

@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor_project_assets.h"
 
 #include "editor-app/app/bootstrap/editor_settings_session.h"
@@ -1469,6 +1470,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         WorkspaceIntentAccumulator workspaceIntents;
 
         const auto productUnitsStyle = BuildSceneProductUnitsStyle(palette);
+        std::vector<asset_browser::AssetModel> thumbnailModels;
+        if (desc.assetThumbnails) {
+            DUCT_TRY(desc.assetThumbnails->Prepare(desc.domain->ProjectAssets().Snapshot()));
+        }
         const auto ready = SurfaceAvailability{.state = SurfaceAvailabilityState::Ready};
         const auto unavailable = [](std::string_view reason) {
             return SurfaceAvailability{
@@ -1517,6 +1522,15 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                             .input = input}};
         } else if (next.assetBrowser.has_value()) {
             auto browserModel = next.assetBrowser->Model();
+            if (desc.assetThumbnails) {
+                thumbnailModels.assign(browserModel.assets.begin(), browserModel.assets.end());
+                for (auto& asset : thumbnailModels) {
+                    if (asset.preview == asset_browser::PreviewKind::Texture) {
+                        asset.thumbnail = desc.assetThumbnails->Lookup(asset.stableId);
+                    }
+                }
+                browserModel.assets = thumbnailModels;
+            }
             if (impl_->assetBrowserSession.NameEdit() &&
                 !impl_->assetBrowserSession.NameEdit()->awaitingCatalog) {
                 browserModel.editingItemId = impl_->assetBrowserSession.NameEdit()->itemId;
@@ -1669,6 +1683,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             return Result<void>::Err(std::move(composeScene).TakeError());
         }
         DUCT_TRY(impl_->paneFrameContext->FinishFrame(paneFrameSerial));
+        if (desc.assetThumbnails) {
+            DUCT_TRY(desc.assetThumbnails->ObserveVisible(next.paneIntents.visibleAssetIds));
+        }
         auto unitsResult = std::move(*composedUnits);
         std::vector<ToolboxIntent> remainingToolboxIntents;
         remainingToolboxIntents.reserve(unitsResult.toolboxIntents.size());

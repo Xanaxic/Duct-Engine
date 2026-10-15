@@ -646,6 +646,47 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
     return Result<void>::Ok();
 }
 
+auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
+                                      std::uint32_t srcRowPitchBytes, TextureHandle dst,
+                                      const TextureCopyRegion& dstRegion) -> Result<void> {
+    if (!isRecording_ || isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: must record outside a rendering pass",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(const auto sourceInfo, device_.GetBufferInfo(src));
+    DUCT_TRY_ASSIGN(const auto destinationInfo, device_.GetTextureInfo(dst));
+    const auto& limits = device_.GetFeatureProfile().limits;
+    DUCT_TRY_ASSIGN(const auto texelBytes,
+                    ValidateBufferTextureUpload(sourceInfo, srcOffset, srcRowPitchBytes,
+                                                destinationInfo, dstRegion,
+                                                limits.textureUploadOffsetAlignment,
+                                                limits.textureUploadRowPitchAlignment));
+    auto layout = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, dst);
+    if (!layout) {
+        DUCT_TRY_ASSIGN(const auto currentLayout, device_.GetTextureLayout(dst));
+        layout = currentLayout;
+    }
+    if (*layout != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: destination requires CopyDst state",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto source, device_.GetBuffer(src));
+    DUCT_TRY_ASSIGN(auto destination, device_.GetTexture(dst));
+    VkBufferImageCopy copy{};
+    copy.bufferOffset = srcOffset;
+    copy.bufferRowLength = srcRowPitchBytes / texelBytes;
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, dstRegion.destinationSubresource.mipLevel,
+                             dstRegion.destinationSubresource.arrayLayer, 1};
+    copy.imageOffset = {static_cast<std::int32_t>(dstRegion.destinationOffsetX),
+                        static_cast<std::int32_t>(dstRegion.destinationOffsetY), 0};
+    copy.imageExtent = {dstRegion.width, dstRegion.height, 1};
+    vkCmdCopyBufferToImage(commandBuffer_, source.get().GetVkBuffer(),
+                           destination.get().GetVkImage(), *layout, 1, &copy);
+    return Result<void>::Ok();
+}
+
 auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                     TextureHandle destination, const TextureCopyRegion& region)
     -> Result<void> {

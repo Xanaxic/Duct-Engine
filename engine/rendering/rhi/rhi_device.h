@@ -29,7 +29,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 6;
+inline constexpr std::uint32_t kApiVersion = 7;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -40,6 +40,9 @@ struct DeviceLimits {
     std::uint64_t dynamicStorageBufferOffsetAlignment = 1;
     std::uint64_t bufferCopyOffsetAlignment = 4;
     std::uint64_t bufferCopyRowPitchAlignment = 1;
+    // Frame command texture uploads also require alignment to the format's texel block size.
+    std::uint64_t textureUploadOffsetAlignment = 1;
+    std::uint64_t textureUploadRowPitchAlignment = 1;
     std::uint64_t placedBufferAlignment = 1;
     std::uint64_t placedTextureAlignment = 1;
     std::uint64_t backingBlockAlignment = 1;
@@ -248,6 +251,7 @@ class Device {
     // src must have TransferSrc, dst must have TransferDst.
     // Blocking setup/tooling/offline helper: submits copy work and waits internally. Row padding is
     // described by BufferTextureCopyRegion::bufferRowLength and must satisfy device limits.
+    // On success, a destination with Sampled usage is in ShaderRead on every backend.
     [[nodiscard]] virtual auto CopyBufferToTexture(BufferHandle src, TextureHandle dst,
                                                    const BufferTextureCopyRegion& region)
         -> Result<void> = 0;
@@ -256,6 +260,7 @@ class Device {
     // submission and one completion wait. Backends preflight every command before recording, so
     // validation failure leaves every destination unchanged. An empty batch is a successful no-op
     // and performs no native submission.
+    // Successful texture destinations with Sampled usage finish in ShaderRead.
     [[nodiscard]] virtual auto
     ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> commands)
         -> Result<BlockingCopyBatchCompletion> = 0;

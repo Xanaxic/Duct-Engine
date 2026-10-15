@@ -885,6 +885,50 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
     return Result<void>::Ok();
 }
 
+auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
+                                                    std::uint32_t srcRowPitchBytes,
+                                                    TextureHandle dst,
+                                                    const TextureCopyRegion& dstRegion)
+    -> Result<void> {
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: must record outside a rendering pass",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto source, owner_.registries_.buffers.Lookup(src, "CopyBufferToTexture src"));
+    DUCT_TRY_ASSIGN(auto destination,
+                    owner_.registries_.textures.Lookup(dst, "CopyBufferToTexture dst"));
+    const auto& limits = owner_.featureProfile_.limits;
+    DUCT_TRY(ValidateBufferTextureUpload(
+                 source.get().info, srcOffset, srcRowPitchBytes, destination.get().info, dstRegion,
+                 limits.textureUploadOffsetAlignment, limits.textureUploadRowPitchAlignment)
+                 .Map([](auto) {}));
+    if (destination.get().currentState != ResourceState::CopyDst ||
+        (source.get().info.memoryUsage != MemoryUsage::CpuToGpu &&
+         source.get().currentState != ResourceState::CopySrc)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferToTexture: source/destination require CopySrc/CopyDst",
+                                 ErrorSubsystem::Rendering);
+    }
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
+    sourceLocation.pResource = source.get().resource.Get();
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    sourceLocation.PlacedFootprint.Offset = srcOffset;
+    sourceLocation.PlacedFootprint.Footprint = {destination.get().resource->GetDesc().Format,
+                                                dstRegion.width, dstRegion.height, 1,
+                                                srcRowPitchBytes};
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
+    destinationLocation.pResource = destination.get().resource.Get();
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    destinationLocation.SubresourceIndex =
+        SubresourceIndex(destination.get().desc, dstRegion.destinationSubresource);
+    commandList_.CopyTextureRegion(&destinationLocation, dstRegion.destinationOffsetX,
+                                   dstRegion.destinationOffsetY, 0, &sourceLocation, nullptr);
+    TrackBufferUse(src);
+    TrackTextureUse(dst);
+    return Result<void>::Ok();
+}
+
 auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                                   TextureHandle destination,
                                                   const TextureCopyRegion& region) -> Result<void> {

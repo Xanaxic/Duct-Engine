@@ -3,6 +3,7 @@
 
 #include "editor_asset_drag_payload.h"
 #include "engine/core/error/result.h"
+#include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_context.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include <optional>
@@ -69,6 +70,15 @@ struct FolderModel {
     bool contentFolder = true;
 };
 
+enum class ThumbnailState : std::uint8_t { Pending, Ready, Unavailable };
+
+struct Thumbnail {
+    ui_runtime::UiTextureHandle texture{};
+    dgui::UvRect uv{};
+    float aspectRatio = 1.0F;
+    ThumbnailState state = ThumbnailState::Unavailable;
+};
+
 struct AssetModel {
     std::string_view stableId{};
     std::string_view parentStableId{};
@@ -89,6 +99,7 @@ struct AssetModel {
     std::optional<AssetDragPayload> dragPayload{};
     ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorMesh;
     PreviewKind preview = PreviewKind::Mesh;
+    Thumbnail thumbnail{};
 };
 
 // The caller owns all business state and borrowed strings. `assets` is the catalog copy for this

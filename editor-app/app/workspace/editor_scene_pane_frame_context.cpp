@@ -51,6 +51,7 @@ void ScenePaneIntentCollector::Clear() noexcept {
     inspector.clear();
     inspectorOwner = {};
     assetBrowser.clear();
+    visibleAssetIds.clear();
     console.clear();
     outputLog.clear();
 }
@@ -197,6 +198,8 @@ auto ScenePaneFrameContext::DrawAssetBrowser(const PaneDrawContext& context) con
     desc.interactionEnabled = context.interactionEnabled;
     DUCT_TRY_ASSIGN(auto result, asset_browser::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.assetBrowser, std::move(result.intents));
+    auto& visible = frame.get().intents.visibleAssetIds;
+    visible.insert(visible.end(), result.visibleAssetIds.begin(), result.visibleAssetIds.end());
     return Result<void>::Ok();
 }
 

@@ -4,12 +4,47 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <iomanip>
+
 #ifdef DUCT_ENABLE_PROFILING
 #include <client/TracyProfiler.hpp>
 #include <tracy/TracyC.h>
 #endif
 
 namespace duct::app {
+
+namespace {
+auto OpenTimingCapture() -> Result<std::ofstream> {
+    std::filesystem::path path;
+#if defined(_MSC_VER) && defined(_WIN32)
+    wchar_t* value = nullptr;
+    std::size_t size = 0;
+    if (_wdupenv_s(&value, &size, L"DUCT_GPU_TIMING_CSV") == 0 && value)
+        path = value;
+    std::free(value);
+#else
+    if (const auto* value = std::getenv("DUCT_GPU_TIMING_CSV"))
+        path = value;
+#endif
+    if (path.empty())
+        return Result<std::ofstream>::Ok(std::ofstream{});
+    std::ofstream output(path, std::ios::app);
+    if (!output) {
+        return Result<std::ofstream>::Err(ErrorCode::PlatformFailure,
+                                          "Cannot open requested GPU timing CSV",
+                                          ErrorSubsystem::Application);
+    }
+    if (output.tellp() == 0) {
+        output << "observed_cpu_ns,frame_serial,frame_gpu_ns,unattributed_gpu_ns,truncated,pass,"
+                  "pass_gpu_ns\n";
+    }
+    output << std::setprecision(17);
+    return Result<std::ofstream>::Ok(std::move(output));
+}
+} // namespace
 
 auto GpuFrameTimer::Create(rhi::Device& device, std::uint32_t framesInFlight)
     -> Result<std::unique_ptr<GpuFrameTimer>> {
@@ -23,6 +58,7 @@ auto GpuFrameTimer::Create(rhi::Device& device, std::uint32_t framesInFlight)
                         {.count = framesInFlight * rhi::TimestampSegmentLength(kPassLimit),
                          .debugName = "Product frame timestamps"}));
     auto timer = std::unique_ptr<GpuFrameTimer>(new GpuFrameTimer(device, pool, framesInFlight));
+    DUCT_TRY_ASSIGN(timer->capture_, OpenTimingCapture());
 #ifdef DUCT_ENABLE_PROFILING
     DUCT_TRY(timer->InitializeTracy());
 #endif
@@ -38,6 +74,32 @@ GpuFrameTimer::GpuFrameTimer(rhi::Device& device, rhi::TimestampQueryPoolHandle 
 
 GpuFrameTimer::~GpuFrameTimer() {
     device_.DestroyTimestampQueryPool(pool_);
+}
+
+void GpuFrameTimer::CaptureLatest() {
+    if (!capture_.is_open())
+        return;
+    const auto observed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              std::chrono::system_clock::now().time_since_epoch())
+                              .count();
+    const auto row = [&](std::string_view name, double gpuNs) {
+        capture_ << observed << ',' << latest_.frameSerial << ',' << latest_.frameGpuNs << ','
+                 << latest_.unattributedGpuNs << ',' << latest_.truncated << ",\"";
+        for (char c : name) {
+            if (c == '"')
+                capture_ << '"';
+            capture_ << c;
+        }
+        capture_ << "\"," << gpuNs << '\n';
+    };
+    if (latest_.passes.empty())
+        row({}, 0);
+    for (const auto& pass : latest_.passes)
+        row(pass.name, pass.gpuNs);
+    if (!capture_) {
+        DUCT_LOG_WARN(log::Category{"GpuTiming"}, "GPU timing CSV write failed; capture stopped");
+        capture_.close();
+    }
 }
 
 #ifdef DUCT_ENABLE_PROFILING
@@ -127,6 +189,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
             }
             completed.unattributedGpuNs = completed.frameGpuNs - passSum;
             latest_ = std::move(completed);
+            CaptureLatest();
         }
     }
     slot.serial = frame.frameSerial;

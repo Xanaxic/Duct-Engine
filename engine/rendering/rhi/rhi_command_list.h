@@ -496,6 +496,13 @@ class CommandList {
                                    TextureHandle destination, const TextureCopyRegion& region)
         -> Result<void> = 0;
 
+    // Records a buffer upload outside rendering scopes; never submits or waits. The caller owns
+    // source lifetime and CopySrc / destination CopyDst transitions. Only destination fields of
+    // dstRegion are used; its source subresource and offsets must be zero. Pitch is explicit bytes.
+    virtual auto CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
+                                     std::uint32_t srcRowPitchBytes, TextureHandle dst,
+                                     const TextureCopyRegion& dstRegion) -> Result<void> = 0;
+
     // Bind a graphics pipeline.
     virtual auto SetPipeline(PipelineHandle pipeline) -> Result<void> = 0;
 

@@ -1,6 +1,8 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/mat4.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -68,12 +70,16 @@ class RhiResourceContract : public testing::Test {
             batch_.reset();
         }
         device_->WaitIdle();
+        for (auto group : bindGroups_)
+            device_->FreeBindGroup(group);
         for (const auto pipeline : pipelines_) {
             device_->DestroyGraphicsPipeline(pipeline);
         }
         for (const auto layout : layouts_) {
             device_->DestroyPipelineLayout(layout);
         }
+        for (auto layout : bindGroupLayouts_)
+            device_->DestroyBindGroupLayout(layout);
         for (const auto shader : shaders_) {
             device_->DestroyShaderModule(shader);
         }
@@ -141,8 +147,312 @@ class RhiResourceContract : public testing::Test {
     std::vector<SamplerHandle> samplers_;
     std::vector<PipelineHandle> pipelines_;
     std::vector<PipelineHandle> layouts_;
+    std::vector<BindGroupHandle> bindGroups_;
+    std::vector<BindGroupLayoutHandle> bindGroupLayouts_;
     std::vector<ShaderHandle> shaders_;
 };
+
+TEST_F(RhiResourceContract, SetupSampledTextureImportsAsShaderReadAndSamplesInFrameGraph) {
+    namespace fg = duct::frame_graph;
+    constexpr std::uint32_t size = 16;
+    const auto pitch = std::max<std::uint64_t>(
+        size * 4, device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    std::vector<std::byte> bytes(pitch * size);
+    const std::array pattern{std::byte{32}, std::byte{96}, std::byte{160}, std::byte{255}};
+    for (std::size_t y = 0; y < size; ++y)
+        for (std::size_t x = 0; x < size; ++x)
+            std::copy(pattern.begin(), pattern.end(), bytes.begin() + y * pitch + x * 4);
+    const auto upload = Buffer({.size = bytes.size(),
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(upload, 0, bytes).IsOk());
+    auto source =
+        device_->CreateTexture({.width = size,
+                                .height = size,
+                                .format = Format::R8G8B8A8_UNorm,
+                                .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
+    textures_.push_back(source.Unwrap());
+    auto setupCopy = device_->CopyBufferToTexture(
+        upload, source.Unwrap(),
+        {.bufferRowLength = static_cast<std::uint32_t>(pitch / 4), .width = size, .height = size});
+    ASSERT_TRUE(setupCopy.IsOk()) << setupCopy.GetError().Message();
+    auto output = device_->CreateTexture(
+        {.width = size,
+         .height = size,
+         .format = Format::R8G8B8A8_UNorm,
+         .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc | TextureUsage::Sampled,
+         .optimizedClearValue = TextureOptimizedClearValue{}});
+    ASSERT_TRUE(output.IsOk()) << output.GetError().Message();
+    textures_.push_back(output.Unwrap());
+    auto library = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const duct::shader::VariantKey key{.shader = duct::shader::Id{"ui.imgui"},
+                                       .variant = "default",
+                                       .entryPoint = duct::shader::EntryPointId{"main"}};
+    for (auto stage : {duct::shader::Stage::Vertex, duct::shader::Stage::Fragment}) {
+        auto shader = library.Unwrap().FindVariantStage(key, stage, kBackend);
+        ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
+        const auto& data = shader.Unwrap();
+        auto module = device_->CreateShaderModule({.format = data.bytecode.format,
+                                                   .stage = stage == duct::shader::Stage::Vertex
+                                                                ? ShaderStage::Vertex
+                                                                : ShaderStage::Fragment,
+                                                   .bytecode = data.bytecode.bytes,
+                                                   .entryPoint = data.entryPoint.value.c_str()});
+        ASSERT_TRUE(module.IsOk()) << module.GetError().Message();
+        shaders_.push_back(module.Unwrap());
+    }
+    const BindGroupLayoutEntry binding{.binding = 0,
+                                       .type = BindingType::CombinedImageSampler,
+                                       .stages = ShaderStageMask::Fragment};
+    auto groupLayout = device_->CreateBindGroupLayout({.bindings = std::span{&binding, 1}});
+    ASSERT_TRUE(groupLayout.IsOk()) << groupLayout.GetError().Message();
+    bindGroupLayouts_.push_back(groupLayout.Unwrap());
+    const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = 16};
+    auto layout =
+        device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&bindGroupLayouts_.back(), 1},
+                                       .pushConstantRanges = std::span{&push, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    layouts_.push_back(layout.Unwrap());
+    const std::array attributes{
+        VertexAttributeDesc{.location = 0, .format = VertexFormat::Float32x2, .offset = 0},
+        VertexAttributeDesc{.location = 1, .format = VertexFormat::Float32x2, .offset = 8},
+        VertexAttributeDesc{.location = 2, .format = VertexFormat::Float32x4, .offset = 16}};
+    const VertexBufferLayoutDesc vertexLayout{.stride = 32, .attributes = attributes};
+    auto pipeline =
+        device_->CreateGraphicsPipeline({.vertexShader = shaders_[0],
+                                         .fragmentShader = shaders_[1],
+                                         .pipelineLayout = layout.Unwrap(),
+                                         .colorAttachmentFormat = Format::R8G8B8A8_UNorm,
+                                         .vertexBuffers = std::span{&vertexLayout, 1}});
+    ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+    pipelines_.push_back(pipeline.Unwrap());
+    const std::array<float, 24> vertices{-1, -1, .5F, .5F, 1,  1, 1,   1,   3, -1, .5F, .5F,
+                                         1,  1,  1,   1,   -1, 3, .5F, .5F, 1, 1,  1,   1};
+    const auto vertexBuffer = Buffer({.size = sizeof(vertices),
+                                      .usage = BufferUsage::Vertex,
+                                      .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(vertexBuffer, 0, std::as_bytes(std::span{vertices})).IsOk());
+    auto sampler = device_->CreateSampler({});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+    auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
+    ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+    bindGroups_.push_back(group.Unwrap());
+    const BindGroupWrite write{.bindGroup = group.Unwrap(),
+                               .binding = 0,
+                               .type = BindingType::CombinedImageSampler,
+                               .image = {.texture = source.Unwrap(), .sampler = sampler.Unwrap()}};
+    ASSERT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    // Also validates backend tracking; Common's implicit D3D12 promotion must not mask a stale
+    // record.
+    const ResourceBarrierDesc stateProof{
+        .texture = {.kind = RenderingAttachmentTargetKind::Texture, .texture = source.Unwrap()},
+        .before = ResourceState::ShaderRead,
+        .after = ResourceState::ShaderRead};
+    auto state = commands->TransitionResources(std::span{&stateProof, 1});
+    ASSERT_TRUE(state.IsOk()) << state.GetError().Message();
+    RenderingInfo rendering;
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = output.Unwrap()};
+    rendering.colorAttachment.format = Format::R8G8B8A8_UNorm;
+    rendering.colorAttachment.finalState = ResourceState::ColorAttachment;
+    rendering.renderWidth = rendering.renderHeight = size;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto sampled =
+        builder.ImportTexture("setup_sampled", source.Unwrap(),
+                              {.width = size,
+                               .height = size,
+                               .usage = TextureUsage::Sampled | TextureUsage::TransferDst,
+                               .format = Format::R8G8B8A8_UNorm,
+                               .initialState = ResourceState::ShaderRead,
+                               .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                               .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                               .outputKind = fg::FrameOutputKind::Offscreen,
+                               .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+    const auto target = builder.ImportTexture(
+        "sample_output", output.Unwrap(),
+        {.width = size,
+         .height = size,
+         .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc | TextureUsage::Sampled,
+         .format = Format::R8G8B8A8_UNorm,
+         .initialState = ResourceState::ColorAttachment,
+         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+         .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+         .outputKind = fg::FrameOutputKind::Offscreen,
+         .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+    ASSERT_TRUE(
+        builder
+            .BeginPass(
+                "sample_setup_texture", fg::PassType::Graphics,
+                [&](fg::ExecuteContext& context) -> duct::Result<void> {
+                    auto info = rendering;
+                    info.transitionPolicy = RenderingTransitionPolicy::External;
+                    DUCT_TRY(context.commandList.BeginRendering(info));
+                    DUCT_TRY(context.commandList.SetPipeline(pipeline.Unwrap()));
+                    DUCT_TRY(context.commandList.SetViewport({.width = size, .height = size}));
+                    DUCT_TRY(context.commandList.SetScissor({.width = size, .height = size}));
+                    DUCT_TRY(context.commandList.SetVertexBuffer(vertexBuffer));
+                    DUCT_TRY(context.commandList.SetBindGroup(0, layout.Unwrap(), group.Unwrap()));
+                    const std::array<float, 4> transform{1, 1, 0, 0};
+                    DUCT_TRY(
+                        context.commandList.PushConstants(layout.Unwrap(), ShaderStageMask::Vertex,
+                                                          0, std::as_bytes(std::span{transform})));
+                    DUCT_TRY(context.commandList.Draw(3));
+                    return context.commandList.EndRendering();
+                },
+                {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(sampled, ResourceState::ShaderRead, fg::FrameAccessStage::FragmentShader,
+                          fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(builder.SetColorAttachment(target, LoadOp::Clear, StoreOp::Store).IsOk());
+    auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    auto executed = graph.Execute(*device_, *commands, {});
+    ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+    auto targetInfo = device_->GetPresentationTargetInfo(target_);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                        .presentationTarget = target_};
+    rendering.colorAttachment.format = targetInfo.Unwrap().colorFormat;
+    rendering.colorAttachment.finalState = ResourceState::Present;
+    rendering.renderWidth = targetInfo.Unwrap().width;
+    rendering.renderHeight = targetInfo.Unwrap().height;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+    batch_.reset();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    const auto readback = Buffer({.size = bytes.size(),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(device_
+                    ->CopyTextureToBuffer(output.Unwrap(), readback,
+                                          {.bufferRowLength = static_cast<std::uint32_t>(pitch / 4),
+                                           .width = size,
+                                           .height = size})
+                    .IsOk());
+    ASSERT_TRUE(device_->ReadBuffer(readback, 0, bytes).IsOk());
+    for (std::size_t channel = 0; channel < 4; ++channel)
+        EXPECT_NEAR(std::to_integer<int>(bytes[(size / 2) * pitch + (size / 2) * 4 + channel]),
+                    std::to_integer<int>(pattern[channel]), 1)
+            << "channel=" << channel;
+}
+
+TEST_F(RhiResourceContract, FrameTextureUploadPreservesPixelsOutsideDestinationRegion) {
+    const auto& limits = device_->GetFeatureProfile().limits;
+    const auto offset = std::max<std::uint64_t>(8, limits.textureUploadOffsetAlignment);
+    const auto pitch = static_cast<std::uint32_t>(
+        std::max<std::uint64_t>(16, limits.textureUploadRowPitchAlignment));
+    std::vector<std::byte> upload(offset + pitch * 3, std::byte{0});
+    for (std::size_t y = 0; y < 3; ++y) {
+        for (std::size_t x = 0; x < 4; ++x) {
+            upload[offset + y * pitch + x * 4] = std::byte{static_cast<unsigned char>(40 + x)};
+            upload[offset + y * pitch + x * 4 + 1] = std::byte{static_cast<unsigned char>(60 + y)};
+            upload[offset + y * pitch + x * 4 + 3] = std::byte{255};
+        }
+    }
+    const auto source = Buffer({.size = upload.size(),
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(device_->WriteBuffer(source, 0, upload).IsOk());
+    auto texture = device_->CreateTexture(
+        {.width = 16,
+         .height = 16,
+         .format = Format::R8G8B8A8_UNorm,
+         .usage = TextureUsage::ColorAttachment | TextureUsage::TransferDst |
+                  TextureUsage::TransferSrc | TextureUsage::Sampled,
+         .optimizedClearValue = TextureOptimizedClearValue{.color = {0, 0, 1, 1}}});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    RenderingInfo rendering;
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = texture.Unwrap()};
+    rendering.colorAttachment.format = Format::R8G8B8A8_UNorm;
+    rendering.colorAttachment.clearColor = {0, 0, 1, 1};
+    rendering.colorAttachment.finalState = ResourceState::ColorAttachment;
+    rendering.renderWidth = rendering.renderHeight = 16;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    const ResourceBarrierDesc barrier{.texture = rendering.colorAttachment.target,
+                                      .before = ResourceState::ColorAttachment,
+                                      .after = ResourceState::CopyDst};
+    ASSERT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+    auto copy = commands->CopyBufferToTexture(
+        source, offset, pitch, texture.Unwrap(),
+        {.destinationOffsetX = 3, .destinationOffsetY = 5, .width = 4, .height = 3});
+    ASSERT_TRUE(copy.IsOk()) << copy.GetError().Message();
+    auto targetInfo = device_->GetPresentationTargetInfo(target_);
+    ASSERT_TRUE(targetInfo.IsOk()) << targetInfo.GetError().Message();
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                        .presentationTarget = target_};
+    rendering.colorAttachment.format = targetInfo.Unwrap().colorFormat;
+    rendering.colorAttachment.finalState = ResourceState::Present;
+    rendering.renderWidth = targetInfo.Unwrap().width;
+    rendering.renderHeight = targetInfo.Unwrap().height;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+    batch_.reset();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    ASSERT_TRUE(std::holds_alternative<SubmittedPresentationBatch>(submitted.Unwrap()));
+    const auto readPitch = std::max<std::uint64_t>(64, limits.bufferCopyRowPitchAlignment);
+    const auto readback = Buffer({.size = readPitch * 16,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    auto copied = device_->CopyTextureToBuffer(
+        texture.Unwrap(), readback,
+        {.bufferRowLength = static_cast<std::uint32_t>(readPitch / 4), .width = 16, .height = 16});
+    ASSERT_TRUE(copied.IsOk()) << copied.GetError().Message();
+    std::vector<std::byte> pixels(readPitch * 16);
+    ASSERT_TRUE(device_->ReadBuffer(readback, 0, pixels).IsOk());
+    for (std::size_t y = 0; y < 16; ++y) {
+        for (std::size_t x = 0; x < 16; ++x) {
+            const bool inside = x >= 3 && x < 7 && y >= 5 && y < 8;
+            const std::array expected =
+                inside ? std::array{std::byte{static_cast<unsigned char>(40 + x - 3)},
+                                    std::byte{static_cast<unsigned char>(60 + y - 5)}, std::byte{0},
+                                    std::byte{255}}
+                       : std::array{std::byte{0}, std::byte{0}, std::byte{255}, std::byte{255}};
+            for (std::size_t channel = 0; channel < 4; ++channel) {
+                EXPECT_EQ(pixels[y * readPitch + x * 4 + channel], expected[channel])
+                    << "x=" << x << " y=" << y << " channel=" << channel;
+            }
+        }
+    }
+}
+
+TEST_F(RhiResourceContract, FrameTextureUploadRejectsMisalignedSourceLayout) {
+    const auto source = Buffer(
+        {.size = 4096, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
+    auto texture = device_->CreateTexture({.width = 8,
+                                           .height = 8,
+                                           .format = Format::R8G8B8A8_UNorm,
+                                           .usage = TextureUsage::TransferDst});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    const TextureCopyRegion region{.width = 4, .height = 2};
+    ExpectInvalid(commands->CopyBufferToTexture(source, 1, 256, texture.Unwrap(), region));
+    ExpectInvalid(commands->CopyBufferToTexture(source, 0, 17, texture.Unwrap(), region));
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+    ExpectInvalid(commands->CopyBufferToTexture(source, 4, 256, texture.Unwrap(), region));
+    ExpectInvalid(commands->CopyBufferToTexture(source, 0, 16, texture.Unwrap(), region));
+#endif
+}
 
 TEST_F(RhiResourceContract, WireframeFillLeavesTriangleInteriorClear) {
     const bool supportsWireframe = device_->GetFeatureProfile().supportsWireframeFill;

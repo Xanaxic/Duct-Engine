@@ -44,6 +44,7 @@ struct ScenePaneIntentCollector {
     std::vector<inspector::Intent> inspector;
     inspector::OwnerObservation inspectorOwner{};
     std::vector<asset_browser::Intent> assetBrowser;
+    std::vector<std::string> visibleAssetIds;
     std::vector<ConsoleIntent> console;
     std::vector<OutputLogIntent> outputLog;
 

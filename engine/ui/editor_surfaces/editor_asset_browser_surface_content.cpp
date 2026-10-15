@@ -23,6 +23,16 @@ namespace {
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const Rect& preview,
                                     const AssetModel& asset) -> Result<void> {
     DUCT_TRY(Fill(context, preview, context.desc.style.thumbnail, Scaled(context, 3.0F)));
+    if (asset.thumbnail.state == ThumbnailState::Ready) {
+        const float ratio = asset.thumbnail.aspectRatio;
+        const float width = std::min(preview.width, preview.height * ratio);
+        const float height = width / ratio;
+        const dgui::Vec2 min{preview.x + (preview.width - width) * 0.5F,
+                             preview.y + (preview.height - height) * 0.5F};
+        return context.canvas.AddImage(asset.thumbnail.texture, min,
+                                       {min.x + width, min.y + height}, asset.thumbnail.uv,
+                                       0xFFFFFFFFU);
+    }
     const dgui::Vec2 center{.x = preview.x + preview.width * 0.5F,
                             .y = preview.y + preview.height * 0.5F};
     switch (asset.preview) {
@@ -502,6 +512,7 @@ struct ContentItem {
             const auto& asset = context.desc.model.assets[item.index];
             const std::string cardId =
                 "editor.asset_browser.asset.card." + std::string(asset.stableId);
+            context.result.visibleAssetIds.emplace_back(asset.stableId);
             const float previewHeight =
                 std::max(Scaled(context, 38.0F), card.height - Scaled(context, 38.0F));
             const Rect preview{card.x + Scaled(context, 4.0F), card.y + Scaled(context, 4.0F),

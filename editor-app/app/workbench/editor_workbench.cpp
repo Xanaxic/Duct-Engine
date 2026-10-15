@@ -944,7 +944,8 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
     }
 
     auto drawResult = impl_->productSurface->Draw(
-        {.engine = &engine,
+        {.assetThumbnails = drawContext.assetThumbnails,
+         .engine = &engine,
          .domain = &impl_->domainSession,
          .services = &servicesValue,
          .chrome = &impl_->chromeController,

@@ -82,6 +82,7 @@ struct WorkbenchFrameDesc {
 };
 
 struct WorkbenchDrawContext {
+    class AssetThumbnails* assetThumbnails = nullptr;
     render_runtime::Instance* scenePreview = nullptr;
     // The host outlives Workbench; its borrow also serves the early HandleEvent capture path.
     IManagedWindowPlatform* managedWindows = nullptr;

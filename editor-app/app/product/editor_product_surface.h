@@ -63,6 +63,7 @@ struct ViewportContextMenuRequest {
 };
 
 struct ProductSurfaceDrawDesc {
+    class AssetThumbnails* assetThumbnails = nullptr;
     app::EngineContext* engine = nullptr;
     DomainSession* domain = nullptr;
     editor_framework::Services* services = nullptr;

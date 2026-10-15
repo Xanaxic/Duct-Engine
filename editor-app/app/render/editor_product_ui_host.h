@@ -153,6 +153,9 @@ class ProductUiHost final : public render::IFrameRetirementSubscriber,
 
     [[nodiscard]] auto RegisterTexture(rhi::TextureHandle texture, rhi::SamplerHandle sampler)
         -> Result<ui_runtime::UiTextureHandle>;
+    [[nodiscard]] auto RegisterTexture(ui_runtime::TextureRole role, rhi::TextureHandle texture,
+                                       rhi::SamplerHandle sampler)
+        -> Result<ui_runtime::UiTextureHandle>;
     [[nodiscard]] auto UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle handle,
                                                     rhi::TextureHandle texture,
                                                     rhi::SamplerHandle sampler,

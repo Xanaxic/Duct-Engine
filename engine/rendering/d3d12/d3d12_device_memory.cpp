@@ -924,10 +924,14 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
         }
     }
     for (const auto& destination : destinationTextures) {
+        const auto finalState = HasAnyFlag(destination.record->info.usage, TextureUsage::Sampled)
+                                    ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                          D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                                    : destination.record->nativeState;
         AddTransitionBarrier(beforeBarriers, destination.record->resource.Get(),
                              destination.record->nativeState, D3D12_RESOURCE_STATE_COPY_DEST);
         AddTransitionBarrier(afterBarriers, destination.record->resource.Get(),
-                             D3D12_RESOURCE_STATE_COPY_DEST, destination.record->nativeState);
+                             D3D12_RESOURCE_STATE_COPY_DEST, finalState);
     }
     if (!beforeBarriers.empty()) {
         command.commandList->ResourceBarrier(static_cast<UINT>(beforeBarriers.size()),
@@ -964,6 +968,13 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
                                              afterBarriers.data());
     }
     DUCT_TRY(impl_->SubmitAndWaitInternalCopy(command, "ExecuteBlockingCopyBatch"));
+    for (const auto& destination : destinationTextures) {
+        if (HasAnyFlag(destination.record->info.usage, TextureUsage::Sampled)) {
+            destination.record->currentState = ResourceState::ShaderRead;
+            destination.record->nativeState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        }
+    }
     return Result<BlockingCopyBatchCompletion>::Ok(
         {.copyOperationCount = static_cast<std::uint64_t>(commands.size())});
 }

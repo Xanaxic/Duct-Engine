@@ -55,6 +55,46 @@ constexpr float kSourceRowHeight = 29.0F;
                        }) != value.end();
 }
 
+[[nodiscard]] auto NameLess(std::string_view left, std::string_view right, Sort sort) -> bool {
+    if (sort != Sort::Name)
+        return left < right;
+    const auto isDigit = [](char value) { return value >= '0' && value <= '9'; };
+    std::size_t l = 0;
+    std::size_t r = 0;
+    while (l < left.size() && r < right.size()) {
+        if (isDigit(left[l]) && isDigit(right[r])) {
+            auto leftEnd = l;
+            auto rightEnd = r;
+            while (leftEnd < left.size() && isDigit(left[leftEnd]))
+                ++leftEnd;
+            while (rightEnd < right.size() && isDigit(right[rightEnd]))
+                ++rightEnd;
+            while (l < leftEnd && left[l] == '0')
+                ++l;
+            while (r < rightEnd && right[r] == '0')
+                ++r;
+            // Compare significant digits without an integer conversion or overflow limit.
+            const auto leftDigits = left.substr(l, leftEnd - l);
+            const auto rightDigits = right.substr(r, rightEnd - r);
+            if (leftDigits.size() != rightDigits.size())
+                return leftDigits.size() < rightDigits.size();
+            if (leftDigits != rightDigits)
+                return leftDigits < rightDigits;
+            l = leftEnd;
+            r = rightEnd;
+        } else {
+            if (left[l] != right[r])
+                return static_cast<unsigned char>(left[l]) < static_cast<unsigned char>(right[r]);
+            ++l;
+            ++r;
+        }
+    }
+    if (l != left.size() || r != right.size())
+        return l == left.size();
+    // Equal numeric values retain a deterministic spelling order, including leading zeros.
+    return left < right;
+}
+
 [[nodiscard]] auto ComputeGridMetrics(float width, std::size_t itemCount,
                                       ThumbnailSize thumbnailSize, float uiScale) -> ContentLayout {
     ContentLayout layout{};
@@ -107,6 +147,14 @@ constexpr float kSourceRowHeight = 29.0F;
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset browser preview kind is outside its supported domain",
                                      ErrorSubsystem::Editor);
+        }
+        if (asset.thumbnail.state == ThumbnailState::Ready &&
+            (!asset.thumbnail.texture.IsValid() || !std::isfinite(asset.thumbnail.aspectRatio) ||
+             asset.thumbnail.aspectRatio <= 0.0F)) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "Ready asset thumbnail requires a texture and positive aspect ratio",
+                ErrorSubsystem::Editor);
         }
     }
     return Result<void>::Ok();
@@ -339,7 +387,7 @@ auto ProjectAssets(const Model& model) -> std::vector<std::size_t> {
             return a.type < b.type;
         }
         if (a.label != b.label) {
-            return a.label < b.label;
+            return NameLess(a.label, b.label, model.sort);
         }
         return a.stableId < b.stableId;
     });
@@ -359,7 +407,8 @@ auto ProjectChildFolders(const Model& model) -> std::vector<std::size_t> {
     std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
         const auto& a = model.folders[left];
         const auto& b = model.folders[right];
-        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+        return a.label != b.label ? NameLess(a.label, b.label, model.sort)
+                                  : a.stableId < b.stableId;
     });
     return projected;
 }
@@ -386,7 +435,8 @@ auto ProjectSourceTreeAssets(const Model& model, std::string_view folderId)
     std::sort(projected.begin(), projected.end(), [&](std::size_t left, std::size_t right) {
         const auto& a = model.assets[left];
         const auto& b = model.assets[right];
-        return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+        return a.label != b.label ? NameLess(a.label, b.label, model.sort)
+                                  : a.stableId < b.stableId;
     });
     return projected;
 }
@@ -403,7 +453,8 @@ auto GroupChildAssets(const Model& model) -> ChildAssetIndex {
         std::sort(indices.begin(), indices.end(), [&](std::size_t left, std::size_t right) {
             const auto& a = model.assets[left];
             const auto& b = model.assets[right];
-            return a.label != b.label ? a.label < b.label : a.stableId < b.stableId;
+            return a.label != b.label ? NameLess(a.label, b.label, model.sort)
+                                      : a.stableId < b.stableId;
         });
     }
     return children;

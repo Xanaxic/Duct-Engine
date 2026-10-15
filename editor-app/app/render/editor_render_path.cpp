@@ -1,4 +1,5 @@
 #include "editor_render_path.h"
+#include "editor_asset_thumbnails.h"
 
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/editor_workbench.h"
@@ -301,6 +302,7 @@ struct EditorRenderPath::Impl {
 
     std::unique_ptr<render_runtime::Instance> scene;
     std::unique_ptr<ProductUiHost> uiHost;
+    AssetThumbnails thumbnails;
     std::optional<ui_runtime::UserScale> windowSizeScaleChoice;
     bool uiHostRetirementSubscriberRegistered = false;
     render::SetupDesc setupDesc;
@@ -628,6 +630,7 @@ struct EditorRenderPath::Impl {
                 viewportSampler.Reset();
             }
             viewportTextures = {};
+            DUCT_TRY(thumbnails.RegisterUiTexture(*uiHost));
             auto sampler = EnsureViewportSampler(engine);
             if (sampler.IsErr()) {
                 return duct::PropagateError(std::move(sampler).TakeError(),
@@ -1064,8 +1067,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         }
 
         DUCT_TRY(impl_->EnsureViewportTexturesRegistered(impl_->workbench->ViewportViewCount()));
+        DUCT_TRY(impl_->thumbnails.Initialize(*engine.rhiDevice, *impl_->uiHost, *engine.jobSystem,
+                                              impl_->setupDesc.framesInFlight.maxFramesInFlight));
 
         WorkbenchDrawContext drawContext;
+        drawContext.assetThumbnails = &impl_->thumbnails;
         drawContext.scenePreview = impl_->scene.get();
         drawContext.managedWindows = impl_->uiHost.get();
         drawContext.viewportTextures = impl_->viewportTextures;
@@ -1323,6 +1329,9 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
         }
     }
 
+    DUCT_TRY_ASSIGN(auto thumbnailAtlas,
+                    impl_->thumbnails.BuildFrameGraph(builder, rhiFrameResource));
+    viewportColorResources.push_back(thumbnailAtlas);
     if (impl_->uiHost->IsMultiViewportRequired()) {
         auto built = impl_->uiHost->BuildMultiViewportFrameGraph(
             context.frameGraph, context.acquiredPresentationTargets, rhiFrameResource,
@@ -1519,6 +1528,15 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
         impl_->workbench->Shutdown(engine, shutdownPolicy.Unwrap());
     }
     if (impl_->uiHost) {
+        auto closed =
+            impl_->thumbnails.ShutdownAfterDrain(*impl_->uiHost, deviceLost || frameLifecycleLost);
+        if (closed.IsErr()) {
+            DUCT_LOG_FATAL(kLogCategory, "Thumbnail shutdown failed: %s",
+                           std::string(closed.GetError().Message()).c_str());
+            std::terminate();
+        }
+    }
+    if (impl_->uiHost) {
         if (impl_->uiHostRetirementSubscriberRegistered) {
             auto unregistered =
                 impl_->lifecycle->UnregisterRetirementSubscriber(impl_->uiHost.get());
@@ -1640,6 +1658,7 @@ auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void>
 }
 
 auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
+    impl_->thumbnails.AbortFrame();
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
@@ -1763,7 +1782,9 @@ auto EditorRenderPath::PrepareFrameSubmission() -> Result<void> {
 }
 
 auto EditorRenderPath::ConfirmFrameGpuSubmission() -> Result<void> {
-    return impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial);
+    DUCT_TRY(impl_->lifecycle->ConfirmGpuSubmission(impl_->activeSerial));
+    impl_->thumbnails.ConfirmSubmission();
+    return Result<void>::Ok();
 }
 
 auto EditorRenderPath::PresentFrame() -> Result<void> {

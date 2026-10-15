@@ -1569,6 +1569,74 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentati
     EXPECT_TRUE(began);
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, ReadyThumbnailUsesItsUvAndAspectRatio) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto assets = kAssets;
+    const duct::ui_runtime::UiTextureHandle texture{314, 1};
+    assets[0].preview = asset_browser::PreviewKind::Texture;
+    assets[0].thumbnail = {.texture = texture,
+                           .uv = {.25F, .5F, .75F, 1.0F},
+                           .aspectRatio = 4.0F,
+                           .state = asset_browser::ThumbnailState::Ready};
+    const asset_browser::Model model{
+        .folders = kFolders, .assets = assets, .currentFolderId = "content"};
+    auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {500, 400}}, 1.0F,
+                                   {.sourcesOpen = false}, {}, &model);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto* window = ImGui::FindWindowByName("asset-browser");
+    ASSERT_NE(window, nullptr);
+    const auto& list = *window->DrawList;
+    bool found = false;
+    for (const auto& command : list.CmdBuffer) {
+        if (command.GetTexID() != static_cast<ImTextureID>(texture.Pack()))
+            continue;
+        ASSERT_EQ(command.ElemCount, 6U);
+        const auto& a = list.VtxBuffer[list.IdxBuffer[command.IdxOffset] + command.VtxOffset];
+        const auto& c = list.VtxBuffer[list.IdxBuffer[command.IdxOffset + 2] + command.VtxOffset];
+        EXPECT_NEAR((c.pos.x - a.pos.x) / (c.pos.y - a.pos.y), 4.0F, .001F);
+        EXPECT_FLOAT_EQ(a.uv.x, .25F);
+        EXPECT_FLOAT_EQ(a.uv.y, .5F);
+        EXPECT_FLOAT_EQ(c.uv.x, .75F);
+        EXPECT_FLOAT_EQ(c.uv.y, 1.0F);
+        found = true;
+    }
+    EXPECT_TRUE(found);
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, ReportsOnlyOnscreenGridCards) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    std::array<std::string, 20> ids;
+    std::array<asset_browser::AssetModel, 20> assets;
+    for (std::size_t i = 0; i < assets.size(); ++i) {
+        ids[i] = "texture." + std::to_string(i);
+        assets[i] = kAssets[0];
+        assets[i].stableId = ids[i];
+        assets[i].label = ids[i];
+        assets[i].parentFolderId = "meshes";
+        assets[i].preview = asset_browser::PreviewKind::Texture;
+    }
+    const asset_browser::Model model{
+        .folders = kFolders, .assets = assets, .currentFolderId = "meshes"};
+    auto first = DrawAssetBrowser(runtime, fixture, {{10, 10}, {310, 240}}, 1.0F,
+                                  {.sourcesOpen = false}, {}, &model);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ASSERT_GT(first.Unwrap().visibleAssetIds.size(), 0U);
+    EXPECT_LT(first.Unwrap().visibleAssetIds.size(), assets.size());
+    const auto firstId = first.Unwrap().visibleAssetIds.front();
+    auto scrolled = DrawAssetBrowser(runtime, fixture, {{10, 10}, {310, 240}}, 1.0F,
+                                     {.contentScroll = 10000, .sourcesOpen = false}, {}, &model);
+    ASSERT_TRUE(scrolled.IsOk()) << scrolled.GetError().Message();
+    const auto& visible = scrolled.Unwrap().visibleAssetIds;
+    EXPECT_GT(visible.size(), 0U);
+    EXPECT_EQ(std::find(visible.begin(), visible.end(), firstId), visible.end());
+}
+
 TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildCardsOnIdleAll) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;

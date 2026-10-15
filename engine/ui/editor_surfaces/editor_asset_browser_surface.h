@@ -207,6 +207,8 @@ template <typename> inline constexpr bool kUnhandledIntent = false;
 
 struct DrawResult {
     std::vector<Intent> intents;
+    // Observation only. Product ownership decides whether to schedule thumbnail work.
+    std::vector<std::string> visibleAssetIds;
 };
 
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
