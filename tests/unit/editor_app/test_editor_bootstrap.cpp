@@ -195,6 +195,36 @@ TEST(EditorProductResourceRoot, ResolvesDefaultProductConfigBeforeApplicationHan
     EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(resourceRoot));
 }
 
+TEST(EditorProductResourceRoot, DefaultConfigDoesNotDependOnWorkingDirectory) {
+    auto temp = duct::tests::TempDir::Create("editor_product_working_directory").Unwrap();
+    const auto originalDirectory = std::filesystem::current_path();
+    std::filesystem::current_path(temp.Path());
+
+    auto result = duct::editor::ResolveProductResourceRoot();
+    const auto directoryAfterResolution = std::filesystem::current_path();
+    std::filesystem::current_path(originalDirectory);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(DUCT_ENGINE_RESOURCE_DIR));
+    EXPECT_EQ(directoryAfterResolution, temp.Path());
+}
+
+TEST(EditorProductResourceRoot, ExplicitRelativeConfigUsesWorkingDirectory) {
+    auto temp = duct::tests::TempDir::Create("editor_product_relative_config").Unwrap();
+    const auto resourceRoot = temp.Subpath("custom_resources");
+    ASSERT_TRUE(std::filesystem::create_directories(resourceRoot));
+    WriteTextFile(temp.Subpath("config/product.toml"),
+                  "[resources]\nengine_resource_dir = \"../custom_resources\"\n");
+    const auto originalDirectory = std::filesystem::current_path();
+    std::filesystem::current_path(temp.Path());
+
+    auto result = duct::editor::ResolveProductResourceRoot(std::nullopt, "config/product.toml");
+    std::filesystem::current_path(originalDirectory);
+
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_EQ(result.Unwrap(), std::filesystem::weakly_canonical(resourceRoot));
+}
+
 TEST(EditorBootstrap, NoProjectOpensProjectManager) {
     const duct::editor::BootstrapDesc desc{};
 

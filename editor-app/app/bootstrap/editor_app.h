@@ -89,10 +89,11 @@ class ProjectManagerLaunchRequestSink final {
 
 /// Resolve the editor product's engine-owned resource root before launching either product
 /// surface. An explicit root takes precedence; otherwise the product config is authoritative.
+/// An empty config path uses the build's product config independently of the working directory.
 [[nodiscard]] auto
 ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot = std::nullopt,
-                           std::filesystem::path productConfigPath = std::filesystem::path{
-                               "config/engine.toml"}) -> Result<std::filesystem::path>;
+                           std::filesystem::path productConfigPath = {})
+    -> Result<std::filesystem::path>;
 
 struct WorkspaceLaunchDesc {
     std::optional<std::filesystem::path> projectPath;

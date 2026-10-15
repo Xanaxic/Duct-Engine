@@ -207,6 +207,10 @@ target_include_directories(duct_editor_app PUBLIC
 
 target_compile_features(duct_editor_app PUBLIC cxx_std_20)
 
+target_compile_definitions(duct_editor_app PRIVATE
+    DUCT_EDITOR_CONFIG_DIR="${PROJECT_SOURCE_DIR}/config"
+)
+
 # duct_editor_app is the only library in the editor stack that may depend on
 # duct_application. All lower editor libraries must NOT.
 target_link_libraries(duct_editor_app

@@ -71,6 +71,12 @@ Windows editors and shells must use this same daily tree. Do not configure `debu
 or any other Debug binaryDir for local work. GPU, clang-cl, and WSL trees are opt-in gates, not
 second daily workspaces.
 
+Launch the editor by double-clicking `build/debug-msvc-ninja/editor-app/duct_editor.exe` or by
+running that executable from any working directory. The editor uses build-configured absolute
+paths for its default `config/engine.toml` and `config/project_manager.toml`; launching from the
+repository root is not required. Opening a project still uses that project's engine config.
+Relative resource paths in a config resolve against the config file's directory.
+
 ## Optional Build Profiling
 
 Use `tools/build_test/profile_build.ps1` when clean or incremental build time needs evidence before

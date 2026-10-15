@@ -13,6 +13,7 @@
 #include "engine/core/config/engine_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 #include "engine/platform/window_chrome.h"
 
@@ -23,6 +24,9 @@
 namespace duct::editor {
 
 namespace {
+
+constexpr char kEngineConfigPath[] = DUCT_EDITOR_CONFIG_DIR "/engine.toml";
+constexpr char kProjectManagerConfigPath[] = DUCT_EDITOR_CONFIG_DIR "/project_manager.toml";
 
 [[nodiscard]] auto ValidateWorkspaceLaunchOrigin(ProjectManagerWorkspaceLaunchOrigin origin)
     -> Result<void> {
@@ -117,6 +121,9 @@ auto ProjectManagerLaunchRequestSink::TakeRunResult() -> ProjectManagerRunResult
 auto ResolveProductResourceRoot(std::optional<std::filesystem::path> explicitRoot,
                                 std::filesystem::path productConfigPath)
     -> Result<std::filesystem::path> {
+    if (productConfigPath.empty()) {
+        DUCT_TRY_ASSIGN(productConfigPath, io::PathFromUtf8(kEngineConfigPath));
+    }
     config::EngineConfig productConfig;
     if (!explicitRoot.has_value()) {
         auto configResult = config::LoadEngineConfig(productConfigPath);
@@ -226,6 +233,7 @@ auto RunEditor(const WorkspaceLaunchDesc& launchDesc) -> duct::Result<WorkspaceR
             ErrorSubsystem::Editor);
     }
     app::ApplicationDesc desc;
+    desc.configPath = kEngineConfigPath;
     desc.projectPath = launchDesc.projectPath;
     desc.simulateMainWorld = false;
     desc.expectedProjectId = launchDesc.expectedProjectId;
@@ -292,7 +300,7 @@ auto RunProjectManager(const ProjectManagerLaunchDesc& launchDesc)
     {
         const platform::WindowChromeMode windowChromeMode = DefaultProjectManagerWindowChromeMode();
         app::ApplicationDesc desc;
-        desc.configPath = "config/project_manager.toml";
+        desc.configPath = kProjectManagerConfigPath;
         desc.simulateMainWorld = false;
         desc.projectPath.reset();
         desc.engineResourceRoot = launchDesc.engineResourceRoot;
