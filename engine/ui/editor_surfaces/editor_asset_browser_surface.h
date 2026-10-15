@@ -98,7 +98,6 @@ struct Desc {
     Fonts fonts{};
     Style style{};
     SurfaceAvailability availability{};
-    std::string_view feedback{};
     Capabilities capabilities{};
     dgui::InputState input{};
     bool interactionEnabled = true;

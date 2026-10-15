@@ -693,5 +693,33 @@ TEST(EditorAssetBrowserProjector, AssetIdFromBrowserKeyRejectsMalformedText) {
     EXPECT_EQ(parsed.GetError().Message(), "Asset Browser key is not an asset identity");
 }
 
+TEST(EditorAssetBrowserProjector, TextureTitlesUseMaterialNameAndRoleOrTheExistingFallback) {
+    for (const auto& [key, role] : std::array<std::pair<std::string_view, std::string_view>, 5>{
+             {{"albedo:0", "Albedo"},
+              {"normal:0", "Normal"},
+              {"metallic_roughness:0", "MetallicRoughness"},
+              {"emissive:0", "Emissive"},
+              {"occlusion:0", "Occlusion"}}}) {
+        SCOPED_TRACE(key);
+        auto source = MakeHelmetCatalog();
+        auto& texture = source.assets[2];
+        texture.subassetKey = key;
+        texture.objectName = "HelmetPaint";
+        const auto id = texture.assetId;
+        auto projected = AssetBrowserCatalog::FromCatalog(source);
+        ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+        const auto expected = std::string("HelmetPaint · ") + std::string(role);
+        EXPECT_TRUE(std::ranges::any_of(projected.Unwrap().Assets(),
+                                        [&](const auto& item) { return item.label == expected; }));
+        EXPECT_EQ(texture.assetId, id);
+    }
+    auto source = MakeHelmetCatalog();
+    source.assets[2].objectName.clear();
+    auto fallback = AssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(fallback.IsOk()) << fallback.GetError().Message();
+    EXPECT_TRUE(std::ranges::any_of(fallback.Unwrap().Assets(),
+                                    [](const auto& item) { return item.label == "Albedo"; }));
+}
+
 } // namespace
 } // namespace duct::editor

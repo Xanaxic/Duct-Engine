@@ -592,12 +592,17 @@ auto ProjectAssets::Move(core::AssetId selectedId,
         request.relocatedDefaultScene = pendingDefaultScene_;
         request.expectedProjectId = project_->id;
     }
-    auto submitted =
-        SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<std::string> {
-            DUCT_TRY_ASSIGN(auto moved, asset_importer::MoveProjectAsset(request, cancelled));
-            return Result<std::string>::Ok(
-                moved.cleanupDiagnostic.empty() ? "Asset relocated." : moved.cleanupDiagnostic);
-        });
+    auto submitted = SubmitWrite([request](
+                                     const std::atomic_bool& cancelled) -> Result<std::string> {
+        auto validate = [&](std::span<const std::filesystem::path> deletion) {
+            return ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
+                                               request.projectRoot / request.sourcePath, {}, {},
+                                               cancelled, deletion);
+        };
+        DUCT_TRY_ASSIGN(auto moved, asset_importer::MoveProjectAsset(request, cancelled, validate));
+        return Result<std::string>::Ok(moved.cleanupDiagnostic.empty() ? "Asset relocated."
+                                                                       : moved.cleanupDiagnostic);
+    });
     if (submitted.IsErr()) {
         pendingFolderRelocation_ = false;
         pendingDocumentRelocations_.clear();
@@ -620,10 +625,11 @@ auto ProjectAssets::Trash(core::AssetId selectedId, const scene::World& sceneWor
     sceneMutationBlocked_ = true;
     auto submitted = SubmitWrite([request, activeScene = std::move(activeScene)](
                                      const std::atomic_bool& cancelled) -> Result<std::string> {
-        auto validate = [&](std::span<const core::AssetId> ids) {
+        auto validate = [&](std::span<const core::AssetId> ids,
+                            std::span<const std::filesystem::path> deletion) {
             return ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
                                                request.projectRoot / request.sourcePath, ids,
-                                               activeScene, cancelled);
+                                               activeScene, cancelled, deletion);
         };
         DUCT_TRY_ASSIGN(auto trashed,
                         asset_importer::TrashProjectAsset(request, validate, cancelled));
@@ -1005,7 +1011,7 @@ auto ProjectAssets::Poll() -> Result<void> {
     diagnostic_ = next->catalog.indexDiagnostic;
     if (diagnostic_.empty())
         diagnostic_ = operation->feedback;
-    if (!next->catalog.indexDiagnostic.empty()) {
+    if (operation->receipt.operationId == 0 && !next->catalog.indexDiagnostic.empty()) {
         DUCT_LOG_ERROR(log::Category{"AssetBrowser"}, "%s", next->catalog.indexDiagnostic.c_str());
     }
     snapshot_ = std::move(next);

@@ -426,6 +426,9 @@ constexpr std::array kTextureKindDescriptors{
                                    {"materialSlots", meta.imported->materialSlots}};
         }
     }
+    if (version >= 3) {
+        payload["attachedFiles"] = meta.attachedFiles;
+    }
     return payload;
 }
 
@@ -458,7 +461,7 @@ constexpr std::array kTextureKindDescriptors{
                                        duct::ErrorSubsystem::Tooling);
     }
     const auto version = json["metaVersion"].get<std::uint64_t>();
-    if (version != 1 && version != kSourceMetaVersion) {
+    if (version < 1 || version > kSourceMetaVersion) {
         return Result<SourceMeta>::Err(ErrorCode::InvalidData, "Unsupported source metaVersion",
                                        duct::ErrorSubsystem::Tooling);
     }
@@ -501,6 +504,32 @@ constexpr std::array kTextureKindDescriptors{
         meta.subassets.emplace(it.key(), subassetId);
     }
 
+    if (version >= 3) {
+        try {
+            meta.attachedFiles = json.at("attachedFiles").get<std::vector<std::string>>();
+        } catch (const nlohmann::json::exception& error) {
+            return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                           "Invalid attached files: " + std::string(error.what()),
+                                           ErrorSubsystem::Tooling);
+        }
+        if (meta.attachedFiles.size() > 4096) {
+            return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                           "Source has too many attached files",
+                                           ErrorSubsystem::Tooling);
+        }
+        std::unordered_set<std::string> attached;
+        for (const auto& locator : meta.attachedFiles) {
+            DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(locator));
+            DUCT_TRY_ASSIGN(auto normalized, io::PathToGenericUtf8(path.lexically_normal()));
+            if (path.empty() || path.is_absolute() || path.has_root_name() ||
+                std::ranges::any_of(path, [](const auto& part) { return part == ".."; }) ||
+                normalized == "." || normalized != locator || !attached.insert(locator).second) {
+                return Result<SourceMeta>::Err(ErrorCode::InvalidData,
+                                               "Invalid attached file locator",
+                                               ErrorSubsystem::Tooling);
+            }
+        }
+    }
     if (version >= 2) {
         try {
             const auto& imported = json.at("imported");
@@ -672,7 +701,8 @@ auto WriteSourceMeta(const std::filesystem::path& sourcePath, const SourceMeta& 
 }
 
 auto AssetDatabase::RecordSourceImport(const std::filesystem::path& sourcePath,
-                                       SourceImportRecord record) -> Result<void> {
+                                       SourceImportRecord record,
+                                       std::vector<std::string> attachedFiles) -> Result<void> {
     const auto absolute = sourcePath.is_absolute() ? sourcePath : projectRoot_ / sourcePath;
     auto prepared =
         std::ranges::find(sourceMetadataUpdates_, absolute, &PreparedSourceMetadata::sourcePath);
@@ -685,6 +715,7 @@ auto AssetDatabase::RecordSourceImport(const std::filesystem::path& sourcePath,
     }
     auto metadata = prepared->metadata;
     metadata.imported = std::move(record);
+    metadata.attachedFiles = std::move(attachedFiles);
     auto serialized = SerializeSourceMeta(metadata);
     if (serialized.IsErr())
         return Result<void>::Err(std::move(serialized).TakeError());

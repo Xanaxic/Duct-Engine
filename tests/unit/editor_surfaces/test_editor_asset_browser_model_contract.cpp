@@ -516,4 +516,23 @@ TEST(EditorAssetBrowserLayoutContract, BreadcrumbCollapsesMiddleBeforeRoot) {
     EXPECT_EQ(root.hiddenEnd, segmentWidths.size() - 1);
 }
 
+TEST(EditorAssetBrowserModelContract, GridCellsHaveUniformSizeAndWrapByColumnCount) {
+    for (const auto scale :
+         {ui_runtime::UserScale::Percent100, ui_runtime::UserScale::Percent125}) {
+        const auto layoutScale = duct::test::MakeLayoutScale(scale);
+        const float unit = layoutScale.Value();
+        auto result = asset_browser::ComputeContentLayout(
+            300.0F * unit, 500.0F * unit, 5, asset_browser::ViewMode::Grid,
+            asset_browser::ThumbnailSize::Medium, layoutScale);
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        const auto& layout = result.Unwrap();
+        EXPECT_EQ(layout.columns, 2U);
+        EXPECT_FLOAT_EQ(layout.itemWidth, 112.0F * unit);
+        EXPECT_NEAR(layout.itemHeight, 107.44F * unit, 0.001F);
+        ASSERT_EQ(layout.gridRowTop.size(), 3U);
+        EXPECT_NEAR(layout.gridRowTop[1] - layout.gridRowTop[0], 117.44F * unit, 0.001F);
+        EXPECT_NEAR(layout.gridRowTop[2] - layout.gridRowTop[1], 117.44F * unit, 0.001F);
+    }
+}
+
 } // namespace duct::editor::test

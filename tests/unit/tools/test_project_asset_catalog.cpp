@@ -617,5 +617,44 @@ TEST_F(ProjectAssetQueryTest, RecordedArtifactIsStaleWhenSourcePackageDigestDiff
     EXPECT_TRUE(std::filesystem::is_regular_file(directory->Subpath("Cooked/box.ductmesh")));
 }
 
+TEST_F(ProjectAssetQueryTest, OwnedInputsAreNotIndependentCatalogAssets) {
+    Write("model.gltf");
+    Write("model.bin");
+    Write("textures/base.png");
+    Write("unrelated.bin");
+    SourceMeta metadata;
+    metadata.assetId = core::GenerateAssetIdV4();
+    metadata.attachedFiles = {"model.bin", "textures/base.png"};
+    ASSERT_TRUE(WriteSourceMeta(query.contentRoot / "model.gltf", metadata).IsOk());
+    auto catalog = Read();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    ASSERT_EQ(catalog.Unwrap().assets.size(), 2U);
+    EXPECT_TRUE(std::ranges::none_of(catalog.Unwrap().assets, [](const auto& record) {
+        return record.sourcePath == "Content/model.bin" ||
+               record.sourcePath == "Content/textures/base.png";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(catalog.Unwrap().assets, [](const auto& record) {
+        return record.sourcePath == "Content/unrelated.bin";
+    }));
+}
+
+TEST_F(ProjectAssetQueryTest, TextureObjectNameUsesTheMatchingMaterialSlotFingerprint) {
+    Write("model.gltf");
+    SourceMeta metadata;
+    metadata.assetId = core::GenerateAssetIdV4();
+    const auto texture = core::GenerateAssetIdV4();
+    metadata.subassets.emplace("albedo:2", texture);
+    metadata.imported = SourceImportRecord{"gltf-default-v1",
+                                           {{"model.gltf", HashText("source")}},
+                                           {"0:4:Root:absent", "1:0::absent", "2:5:Paint:present"}};
+    ASSERT_TRUE(WriteSourceMeta(query.contentRoot / "model.gltf", metadata).IsOk());
+    auto catalog = Read();
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    const auto* record = Find(catalog.Unwrap(), texture);
+    ASSERT_NE(record, nullptr);
+    EXPECT_EQ(record->objectName, "Paint");
+    EXPECT_EQ(record->subassetKey, "albedo:2");
+}
+
 } // namespace
 } // namespace duct::asset_database

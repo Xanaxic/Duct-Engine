@@ -338,14 +338,21 @@ TEST_F(ProjectAssetImportTest, CopyPackagePreservesSourceAndSubassetIdentities) 
     for (std::size_t index = 0; index < first.Unwrap().assets.size(); ++index)
         EXPECT_EQ(first.Unwrap().assets[index].assetId, copied.Unwrap().assets[index].assetId);
     EXPECT_EQ(ReadBytes(directory->Subpath("Content/mesh.bin")),
-              ReadBytes(target.Unwrap().Subpath("Content/Imported/mesh.bin")));
+              ReadBytes(target.Unwrap().Subpath("Content/Imported/mesh/mesh.bin")));
+    EXPECT_TRUE(
+        std::filesystem::exists(target.Unwrap().Subpath("Content/Imported/mesh/mesh.gltf")));
+    EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath("Content/Imported/mesh.gltf")));
+    auto metadata =
+        asset_database::LoadSourceMeta(target.Unwrap().Subpath("Content/Imported/mesh/mesh.gltf"));
+    ASSERT_TRUE(metadata.IsOk()) << metadata.GetError().Message();
+    EXPECT_EQ(metadata.Unwrap().attachedFiles, std::vector<std::string>{"mesh.bin"});
 }
 
 TEST_F(ProjectAssetImportTest, DependencyDestinationConflictPreservesTheCompleteProject) {
     auto target = tests::TempDir::Create("asset_copy_conflict");
     ASSERT_TRUE(target.IsOk());
     ASSERT_TRUE(
-        io::WriteTextFileAtomic(target.Unwrap().Subpath("Content/mesh.bin"), "retain").IsOk());
+        io::WriteTextFileAtomic(target.Unwrap().Subpath("Content/mesh/mesh.bin"), "retain").IsOk());
     auto request = Request();
     request.projectRoot = target.Unwrap().Path();
     request.inputPath = directory->Subpath("Content/mesh.gltf");
@@ -355,8 +362,60 @@ TEST_F(ProjectAssetImportTest, DependencyDestinationConflictPreservesTheComplete
     EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath("Content/mesh.gltf")));
     EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath("Content/mesh.gltf.ductmeta")));
     EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath(".duct/assets.json")));
-    EXPECT_EQ(ReadBytes(target.Unwrap().Subpath("Content/mesh.bin")), "retain");
+    EXPECT_EQ(ReadBytes(target.Unwrap().Subpath("Content/mesh/mesh.bin")), "retain");
 }
+TEST_F(ProjectAssetImportTest, ExternalPackageRejectsAnExistingEmptyDirectory) {
+    auto target = tests::TempDir::Create("asset_copy_empty_directory");
+    ASSERT_TRUE(target.IsOk());
+    ASSERT_TRUE(std::filesystem::create_directories(target.Unwrap().Subpath("Content/mesh")));
+    auto request = Request();
+    request.projectRoot = target.Unwrap().Path();
+    request.inputPath = directory->Subpath("Content/mesh.gltf");
+    request.destinationSourcePath = "Content/mesh.gltf";
+    auto result = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::AlreadyExists);
+    EXPECT_TRUE(std::filesystem::is_empty(target.Unwrap().Subpath("Content/mesh")));
+    EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath("Content/mesh1")));
+    EXPECT_FALSE(std::filesystem::exists(target.Unwrap().Subpath(".duct/assets.json")));
+}
+
+TEST_F(ProjectAssetImportTest, AttachedInputsFollowTrashRestoreAndCanBeReimported) {
+    WriteTexturedSource("Surface", 16, 32, 64);
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto metadata = asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_TRUE(metadata.IsOk()) << metadata.GetError().Message();
+    const auto id = metadata.Unwrap().assetId;
+    const auto buffer = ReadBytes(directory->Subpath("Content/mesh.bin"));
+    const auto image = ReadBytes(directory->Subpath("Content/albedo.bmp"));
+    std::vector<std::filesystem::path> removed;
+    auto check = [&](std::span<const core::AssetId> identities,
+                     std::span<const std::filesystem::path> deletion) {
+        EXPECT_NE(std::ranges::find(identities, id), identities.end());
+        removed.assign(deletion.begin(), deletion.end());
+        return Result<void>::Ok();
+    };
+    auto trashed = TrashProjectAsset({directory->Path(), "Content", "Content/mesh.gltf", {}, id},
+                                     check, cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
+    for (const auto* name : {"mesh.gltf", "mesh.bin", "albedo.bmp"}) {
+        const auto path = directory->Subpath("Content") / name;
+        EXPECT_FALSE(std::filesystem::exists(path)) << path;
+        EXPECT_NE(std::ranges::find(removed, path), removed.end()) << path;
+    }
+    auto restored = RestoreProjectAsset(directory->Path(), "Content", id, cancelled);
+    ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/mesh.bin")), buffer);
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/albedo.bmp")), image);
+    auto live = asset_database::LoadSourceMeta(directory->Subpath("Content/mesh.gltf"));
+    ASSERT_TRUE(live.IsOk()) << live.GetError().Message();
+    EXPECT_EQ(live.Unwrap().assetId, id);
+    EXPECT_EQ(live.Unwrap().attachedFiles, metadata.Unwrap().attachedFiles);
+    auto reimported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(reimported.IsOk()) << reimported.GetError().Message();
+}
+
 TEST_F(ProjectAssetImportTest, ReimportRejectsReplacedSourceIdentity) {
     auto imported = ImportProjectAsset(Request(), cancelled);
     ASSERT_TRUE(imported.IsOk());
@@ -391,6 +450,7 @@ TEST_F(ProjectAssetImportTest, MovePreservesIdentityArtifactsAndRelativeInputs) 
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf")));
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf.ductmeta")));
     EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Models/mesh.bin")));
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/mesh.bin")));
     EXPECT_TRUE(std::filesystem::exists(oldOutput));
     auto after = asset_database::LoadSourceMeta(directory->Subpath("Content/Models/renamed.gltf"));
     ASSERT_TRUE(after.IsOk());
@@ -1092,7 +1152,9 @@ TEST_F(ProjectAssetImportTest, RestoreFailsWhenAnotherIdentityOccupiesThePath) {
     const auto idB = core::GenerateAssetIdV4();
     ASSERT_TRUE(io::WriteTextFileAtomic(path, bytes).IsOk());
     ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
-    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    const auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
     auto trashed = TrashProjectAsset(
         {directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow, cancelled);
     ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
@@ -1124,7 +1186,9 @@ TEST_F(ProjectAssetImportTest, RestoreFailsWhenASidecarOccupiesThePath) {
     const auto occupantId = core::GenerateAssetIdV4();
     ASSERT_TRUE(io::WriteTextFileAtomic(path, "scene-a").IsOk());
     ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
-    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    const auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
     auto trashed = TrashProjectAsset(
         {directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow, cancelled);
     ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();
@@ -1147,7 +1211,9 @@ TEST_F(ProjectAssetImportTest, RestoreSucceedsWhenTheOriginalPathIsVacant) {
     const auto idA = core::GenerateAssetIdV4();
     ASSERT_TRUE(io::WriteTextFileAtomic(path, bytes).IsOk());
     ASSERT_TRUE(asset_database::WriteSourceMeta(path, asset_database::SourceMeta{idA, {}}).IsOk());
-    const auto allow = [](std::span<const core::AssetId>) { return Result<void>::Ok(); };
+    const auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
     auto trashed = TrashProjectAsset(
         {directory->Path(), "Content", "Content/Main.ductscene", {}, idA}, allow, cancelled);
     ASSERT_TRUE(trashed.IsOk()) << trashed.GetError().Message();

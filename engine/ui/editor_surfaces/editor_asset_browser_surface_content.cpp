@@ -126,8 +126,28 @@ constexpr std::array<ListColumn, 5> kListColumns{{
     const std::string countLabel = std::string(context.desc.model.folders[currentFolder].label) +
                                    " · " + std::to_string(folderCount) + " folders · " +
                                    std::to_string(assetCount) + " assets";
-    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, titleRow, countLabel,
+    const auto* selected = FindAsset(context.desc.model, context.desc.model.selectedAssetId);
+    const bool hasPath = selected != nullptr && !selected->sourcePath.empty();
+    DUCT_TRY_ASSIGN(auto countSize, Measure(context, context.desc.fonts.body, countLabel));
+    const float countWidth = hasPath
+                                 ? std::min(titleRow.width * 0.5F,
+                                            countSize.x + Scaled(context, countLabelOffset + 9.0F))
+                                 : titleRow.width;
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body,
+                                {titleRow.x, titleRow.y, countWidth, titleRow.height}, countLabel,
                                 context.desc.style.textSecondary, countLabelOffset));
+    const float pathWidth = titleRow.width - countWidth - Scaled(context, 9.0F);
+    if (hasPath && pathWidth > 0.0F) {
+        DUCT_TRY_ASSIGN(auto path,
+                        context.canvas.ElideText(context.desc.fonts.body, selected->sourcePath,
+                                                 pathWidth, dgui::TextElideMode::Middle));
+        DUCT_TRY_ASSIGN(auto pathSize, Measure(context, context.desc.fonts.body, path.text));
+        DUCT_TRY(
+            TextVerticalCenter(context, context.desc.fonts.body,
+                               {titleRow.x + titleRow.width - Scaled(context, 9.0F) - pathSize.x,
+                                titleRow.y, pathSize.x, titleRow.height},
+                               path.text, context.desc.style.textSecondary, 0.0F));
+    }
     if (list) {
         const Rect columns{titleRow.x, titleRow.y + titleRow.height, titleRow.width,
                            Scaled(context, 25.0F)};
@@ -157,14 +177,6 @@ constexpr std::array<ListColumn, 5> kListColumns{{
         return {};
     }
     return std::string(folderRelativePath) + "/";
-}
-
-[[nodiscard]] auto GridChildPanelHeight(const DrawContext& context, std::size_t childCount)
-    -> float {
-    if (childCount == 0) {
-        return 0.0F;
-    }
-    return Scaled(context, 20.0F) * static_cast<float>(childCount) + Scaled(context, 6.0F);
 }
 
 [[nodiscard]] auto DrawAssetExpandControl(DrawContext& context, const Rect& rect,
@@ -266,7 +278,7 @@ struct ContentItem {
 };
 
 [[nodiscard]] auto BuildContentItems(const Model& model, std::span<const std::size_t> folders,
-                                     std::span<const std::size_t> assets, bool list,
+                                     std::span<const std::size_t> assets,
                                      const ChildAssetIndex& childAssets)
     -> std::vector<ContentItem> {
     std::vector<ContentItem> items;
@@ -274,7 +286,7 @@ struct ContentItem {
     for (const auto folder : folders) {
         items.push_back({.folder = true, .index = folder});
     }
-    const bool attachChildren = list && IsUnfiltered(model);
+    const bool attachChildren = IsUnfiltered(model);
     for (const auto assetIndex : assets) {
         items.push_back({.index = assetIndex});
         if (!attachChildren) {
@@ -383,52 +395,13 @@ struct ContentItem {
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawInfoOverlay(DrawContext& context, const Rect& content,
-                                   const AssetModel* selected) -> Result<void> {
-    const auto& desc = context.desc;
-    std::string message{desc.feedback};
-    if (message.empty() && selected != nullptr)
-        message = selected->status;
-    if (selected != nullptr && !selected->diagnostic.empty()) {
-        if (!message.empty())
-            message += " · ";
-        message += selected->diagnostic;
-    }
-    const bool showingPath = message.empty();
-    if (showingPath && selected != nullptr)
-        message = selected->sourcePath.empty() ? selected->label : selected->sourcePath;
-
-    const float margin = Scaled(context, 10.0F);
-    const float padding = Scaled(context, 10.0F);
-    const float height = Scaled(context, 28.0F);
-    const float maximumTextWidth = content.width - (margin + padding) * 2.0F;
-    if (message.empty() || maximumTextWidth <= 0.0F || content.height < height + margin * 2.0F) {
-        return Result<void>::Ok();
-    }
-    DUCT_TRY_ASSIGN(auto label, context.canvas.ElideText(desc.fonts.body, message, maximumTextWidth,
-                                                         showingPath ? dgui::TextElideMode::Middle
-                                                                     : dgui::TextElideMode::End));
-    DUCT_TRY_ASSIGN(auto measured, Measure(context, desc.fonts.body, label.text));
-    const Rect rect{content.x + margin, content.y + content.height - margin - height,
-                    measured.x + padding * 2.0F, height};
-    DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
-    // Blend over the already drawn items; the overlay does not reserve space or take input.
-    DUCT_TRY(Fill(context, rect, dgui::WithAlpha(desc.style.popup, 176), Scaled(context, 6.0F)));
-    DUCT_TRY(Text(context, desc.fonts.body,
-                  {.x = rect.x + padding, .y = rect.y + (height - measured.y) * 0.5F}, label.text,
-                  desc.style.textSecondary));
-    return clip.End();
-}
-
 } // namespace
 
 [[nodiscard]] auto DrawContent(DrawContext& context, const Rect& content,
                                std::span<const std::size_t> assets) -> Result<void> {
     DUCT_TRY(Fill(context, content, context.desc.style.canvas));
     const auto folders = context.contentFolders;
-    const bool list = context.desc.model.viewMode == ViewMode::List;
-    const auto items =
-        BuildContentItems(context.desc.model, folders, assets, list, *context.childAssets);
+    const auto items = BuildContentItems(context.desc.model, folders, assets, *context.childAssets);
     const auto entryCount = items.size();
     DUCT_TRY_ASSIGN(auto headerHeight,
                     DrawContentHeader(context, content, assets.size(), folders.size()));
@@ -437,26 +410,10 @@ struct ContentItem {
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
         return Result<void>::Ok();
     }
-    std::vector<float> itemExtraHeights(entryCount, 0.0F);
-    if (!list && IsUnfiltered(context.desc.model)) {
-        for (std::size_t index = 0; index < entryCount; ++index) {
-            const auto& item = items[index];
-            if (item.folder) {
-                continue;
-            }
-            const auto& asset = context.desc.model.assets[item.index];
-            if (asset.expanded && asset.childCount > 0) {
-                const auto childCount =
-                    FindChildAssetIndices(*context.childAssets, asset.stableId).size();
-                itemExtraHeights[index] = std::max(0.0F, GridChildPanelHeight(context, childCount) -
-                                                             Scaled(context, 2.0F));
-            }
-        }
-    }
-    DUCT_TRY_ASSIGN(auto layout, ComputeContentLayout(viewport.width, viewport.height, entryCount,
-                                                      context.desc.model.viewMode,
-                                                      context.desc.model.thumbnailSize,
-                                                      context.scale, itemExtraHeights));
+    DUCT_TRY_ASSIGN(auto layout,
+                    ComputeContentLayout(viewport.width, viewport.height, entryCount,
+                                         context.desc.model.viewMode,
+                                         context.desc.model.thumbnailSize, context.scale));
     const float requestedScroll = context.desc.uiState.contentScroll * context.scale.Value();
     float scroll = std::clamp(requestedScroll, 0.0F, layout.maxScroll);
     if (context.desc.interactionEnabled && scroll != requestedScroll) {
@@ -478,11 +435,9 @@ struct ContentItem {
     const Rect itemViewport{viewport.x, viewport.y, layout.contentWidth, viewport.height};
     if (entryCount == 0) {
         const auto emptyMessage =
-            !context.desc.feedback.empty()
-                ? context.desc.feedback
-                : (context.desc.model.search.empty() && context.desc.model.filter == Filter::All
-                       ? std::string_view{"This folder is empty."}
-                       : std::string_view{"No matching items."});
+            context.desc.model.search.empty() && context.desc.model.filter == Filter::All
+                ? std::string_view{"This folder is empty."}
+                : std::string_view{"No matching items."};
         DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, itemViewport, emptyMessage,
                                     context.desc.style.textMuted, 12.0F));
     }
@@ -496,15 +451,34 @@ struct ContentItem {
         RequestContextMenu(context, ContextMenuKind::Content, RenamePresentation::Content,
                            std::string(context.desc.model.currentFolderId));
     }
-    struct GridOverlay {
-        Rect card{};
-        std::size_t assetIndex = 0;
-        bool selected = false;
-        float attachedHeight = 0.0F;
-    };
-    std::vector<GridOverlay> overlays;
     if (context.desc.model.viewMode == ViewMode::Grid) {
         const float gap = Scaled(context, 10.0F);
+        for (std::size_t first = 0; first < entryCount; ++first) {
+            if (items[first].folder || items[first].childRow) {
+                continue;
+            }
+            std::size_t last = first;
+            while (last + 1 < entryCount && items[last + 1].childRow) {
+                ++last;
+            }
+            if (last == first) {
+                continue;
+            }
+            for (std::size_t row = first / layout.columns; row <= last / layout.columns; ++row) {
+                const auto begin = std::max(first, row * layout.columns);
+                const auto end = std::min(last, (row + 1) * layout.columns - 1);
+                const float x =
+                    itemViewport.x + gap +
+                    static_cast<float>(begin % layout.columns) * (layout.itemWidth + gap);
+                DUCT_TRY(Fill(context,
+                              {x - gap * 0.5F,
+                               itemViewport.y + layout.gridRowTop[row] - scroll - gap * 0.5F,
+                               static_cast<float>(end - begin + 1) * (layout.itemWidth + gap),
+                               layout.itemHeight + gap},
+                              context.desc.style.browser));
+            }
+            first = last;
+        }
         for (std::size_t visibleIndex = 0; visibleIndex < entryCount; ++visibleIndex) {
             const std::size_t column = visibleIndex % layout.columns;
             const std::size_t rowIndex = visibleIndex / layout.columns;
@@ -516,8 +490,7 @@ struct ContentItem {
                 layout.itemWidth,
                 layout.itemHeight,
             };
-            const float attachedHeight = itemExtraHeights[visibleIndex];
-            if (card.y + card.height + attachedHeight < itemViewport.y ||
+            if (card.y + card.height < itemViewport.y ||
                 card.y > itemViewport.y + itemViewport.height) {
                 continue;
             }
@@ -584,53 +557,6 @@ struct ContentItem {
                                                expand.y + Scaled(context, 2.0F),
                                                Scaled(context, 12.0F), Scaled(context, 12.0F)},
                                               asset, context.desc.style.textSecondary));
-            }
-            if (asset.expanded && asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
-                overlays.push_back({.card = card,
-                                    .assetIndex = item.index,
-                                    .selected = selected,
-                                    .attachedHeight = attachedHeight});
-            }
-        }
-        for (const auto& overlay : overlays) {
-            const auto& parent = context.desc.model.assets[overlay.assetIndex];
-            const auto children = FindChildAssetIndices(*context.childAssets, parent.stableId);
-            const float rowHeight = Scaled(context, 20.0F);
-            const Rect panel{overlay.card.x,
-                             overlay.card.y + overlay.card.height - Scaled(context, 2.0F),
-                             overlay.card.width, overlay.attachedHeight + Scaled(context, 2.0F)};
-            DUCT_TRY(Fill(context, panel,
-                          overlay.selected ? context.desc.style.surfaceSelected
-                                           : context.desc.style.raised));
-            for (std::size_t childIndex = 0; childIndex < children.size(); ++childIndex) {
-                const auto& child = context.desc.model.assets[children[childIndex]];
-                const Rect row{panel.x + Scaled(context, 8.0F),
-                               panel.y + Scaled(context, 3.0F) +
-                                   rowHeight * static_cast<float>(childIndex),
-                               panel.width - Scaled(context, 12.0F), rowHeight};
-                const std::string rowId =
-                    "editor.asset_browser.asset.child." + std::string(child.stableId);
-                DUCT_TRY_ASSIGN(auto entry, DrawAssetEntry(context, child, row, rowId, {},
-                                                           popupOpen, RenamePresentation::Content));
-                const bool selected = entry.selected;
-                if (selected || entry.hovered) {
-                    DUCT_TRY(Fill(context, row,
-                                  selected ? context.desc.style.surfaceSelected
-                                           : context.desc.style.raisedHover,
-                                  Scaled(context, 2.0F)));
-                }
-                DUCT_TRY(Icon(context, child.icon,
-                              {row.x, row.y + Scaled(context, 4.0F), Scaled(context, 12.0F),
-                               Scaled(context, 12.0F)},
-                              selected ? context.desc.style.text : 0xFFFFFFFFU));
-                const Rect label{row.x, row.y, row.width - Scaled(context, 58.0F), row.height};
-                DUCT_TRY(TextVerticalCenter(
-                    context, context.desc.fonts.annotation, label, child.label,
-                    selected ? context.desc.style.text : context.desc.style.textSecondary, 16.0F));
-                DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.annotation,
-                                            {row.x + row.width - Scaled(context, 56.0F), row.y,
-                                             Scaled(context, 56.0F), row.height},
-                                            child.type, context.desc.style.textMuted, 0.0F));
             }
         }
     } else {
@@ -717,8 +643,7 @@ struct ContentItem {
                 SetContentScrollIntent{.offset = scrollbar.offset / context.scale.Value()});
         }
     }
-    return DrawInfoOverlay(context, itemViewport,
-                           FindAsset(context.desc.model, context.desc.model.selectedAssetId));
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::asset_browser

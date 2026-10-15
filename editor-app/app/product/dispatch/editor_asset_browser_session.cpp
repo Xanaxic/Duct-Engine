@@ -4,6 +4,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/core/log/log.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include "tools/asset_database/asset_database.h"
@@ -729,6 +730,21 @@ void AssetBrowserSession::PrepareFolderTrash(std::string_view folderId,
 
 auto AssetBrowserSession::Poll(AssetBrowserProductState& state, ProjectAssets& assets)
     -> Result<void> {
+    const auto& completed = assets.OperationReceipt();
+    if (completed.terminal && completed.operationId != 0 &&
+        (completed.operationId != feedbackOperationId_ ||
+         completed.sessionEpoch != feedbackSessionEpoch_)) {
+        feedbackOperationId_ = completed.operationId;
+        feedbackSessionEpoch_ = completed.sessionEpoch;
+        feedback_ = assets.Diagnostic();
+        if (completed.commitState != AssetCommitState::Committed ||
+            completed.catalogState == AssetCatalogState::Failed ||
+            (assets.Snapshot() && !assets.Snapshot()->catalog.indexDiagnostic.empty())) {
+            DUCT_LOG_WARN(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
+        } else {
+            DUCT_LOG_INFO(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
+        }
+    }
     // Receipts for in-flight asset waits are applied here, before this frame's pending exists.
     if (pathForm_ && pathForm_->dialog.phase == AssetPathDialogPhase::Preparing) {
         if (PublishFolderTrashPreview(pathForm_->dialog, assets.TrashPreview()) &&

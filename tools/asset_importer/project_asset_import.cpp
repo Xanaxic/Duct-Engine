@@ -39,20 +39,12 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath, ec.message(),
                                                       ErrorSubsystem::Tooling);
     const bool copyPackage = !request.destinationSourcePath.empty();
-    const auto identityPath = copyPackage ? root / request.destinationSourcePath : input;
+    auto identityPath = copyPackage ? root / request.destinationSourcePath : input;
     if (copyPackage && (request.destinationSourcePath.is_absolute() ||
                         request.destinationSourcePath.has_root_name()))
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath,
                                                       "Asset destination must be project-relative",
                                                       ErrorSubsystem::Tooling);
-    if (copyPackage) {
-        const bool identityExists = std::filesystem::exists(SourceMetaPathFor(identityPath), ec);
-        if (ec || identityExists)
-            return Result<ProjectAssetImportOutcome>::Err(
-                ErrorCode::AlreadyExists,
-                "Asset destination identity already exists or cannot be inspected",
-                ErrorSubsystem::Tooling);
-    }
     auto output = request.outputPath.is_absolute() ? request.outputPath : root / request.outputPath;
     if (request.outputPath.is_absolute()) {
         std::error_code outputEc;
@@ -69,6 +61,29 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(input, writer->StagingRoot() / "inputs", cancelled));
+    std::vector<std::filesystem::path> sourceDirectories;
+    if (copyPackage) {
+        if (package.files.size() > 1) {
+            const auto directory = identityPath.parent_path() / identityPath.stem();
+            const bool exists = std::filesystem::exists(directory, ec);
+            if (ec)
+                return Result<ProjectAssetImportOutcome>::Err(
+                    ErrorCode::PlatformFailure, ec.message(), ErrorSubsystem::Tooling);
+            if (exists)
+                return Result<ProjectAssetImportOutcome>::Err(
+                    ErrorCode::AlreadyExists,
+                    "Asset package directory already exists: " + directory.string(),
+                    ErrorSubsystem::Tooling);
+            identityPath = directory / identityPath.filename();
+            sourceDirectories.push_back(directory.lexically_relative(root));
+        }
+        const bool identityExists = std::filesystem::exists(SourceMetaPathFor(identityPath), ec);
+        if (ec || identityExists)
+            return Result<ProjectAssetImportOutcome>::Err(
+                ErrorCode::AlreadyExists,
+                "Asset destination identity already exists or cannot be inspected",
+                ErrorSubsystem::Tooling);
+    }
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
     const auto profile = request.importerProfile + "+source-package-v1+gltf-texcoords-v1+assimp-" +
                          std::to_string(aiGetVersionMajor()) + "." +
@@ -176,7 +191,13 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         importRecord.inputFingerprints.erase(previousName);
         importRecord.inputFingerprints.emplace(std::move(destinationName), fingerprint);
     }
-    DUCT_TRY(database.RecordSourceImport(identityPath, std::move(importRecord)));
+    std::vector<std::string> attachedFiles;
+    for (std::size_t index = 1; index < package.files.size(); ++index) {
+        DUCT_TRY_ASSIGN(auto locator, io::PathToGenericUtf8(package.files[index].relativePath));
+        attachedFiles.push_back(std::move(locator));
+    }
+    DUCT_TRY(database.RecordSourceImport(identityPath, std::move(importRecord),
+                                         std::move(attachedFiles)));
     DUCT_TRY_ASSIGN(auto databaseBytes, WriteDatabaseToJson(database));
     std::vector<FileUpdate> updates;
     const auto appendArtifact = [&](const std::filesystem::path& target,
@@ -251,7 +272,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     }
     CommitOutcome committed;
     if (!updates.empty()) {
-        DUCT_TRY_ASSIGN(committed, writer->Commit(updates, cancelled));
+        DUCT_TRY_ASSIGN(committed, writer->Commit(updates, cancelled, sourceDirectories));
     }
     ProjectAssetImportOutcome outcome{std::move(imported), {}, {}, {}, {}, {}};
     outcome.outputPath = output;

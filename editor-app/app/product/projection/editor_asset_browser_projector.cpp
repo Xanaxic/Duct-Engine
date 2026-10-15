@@ -153,6 +153,21 @@ struct ClassifiedAsset {
 
 [[nodiscard]] auto ChildTitle(const asset_database::CatalogRecord& asset) -> std::string {
     if (!asset.objectName.empty()) {
+        const auto prefix = asset.subassetKey.substr(0, asset.subassetKey.find(':'));
+        std::string_view role;
+        if (prefix == "albedo")
+            role = "Albedo";
+        else if (prefix == "normal")
+            role = "Normal";
+        else if (prefix == "metallic_roughness")
+            role = "MetallicRoughness";
+        else if (prefix == "emissive")
+            role = "Emissive";
+        else if (prefix == "occlusion")
+            role = "Occlusion";
+        if (!role.empty()) {
+            return asset.objectName + " · " + std::string(role);
+        }
         return asset.objectName;
     }
     return HumanizeSubassetKey(asset.subassetKey);

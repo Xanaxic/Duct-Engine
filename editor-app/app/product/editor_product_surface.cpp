@@ -81,6 +81,12 @@
 
 namespace duct::editor {
 
+auto ProjectStatusBarFeedback(StatusBarModel model, std::string_view operationFeedback,
+                              std::string_view assetDiagnostic) noexcept -> StatusBarModel {
+    model.message = operationFeedback.empty() ? assetDiagnostic : operationFeedback;
+    return model;
+}
+
 namespace {
 
 constexpr log::Category kLogCategory{"EditorProductSurface"};
@@ -596,7 +602,9 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
 [[nodiscard]] auto DrawStatusBar(dgui::Canvas& canvas, const dgui::Rect& rect,
                                  const ProductFrameView& frame, WorkspacePage activePage,
                                  const ProductTypography& typography, const ProductPalette& palette,
-                                 ui_runtime::LayoutScale layoutScale) -> Result<void> {
+                                 ui_runtime::LayoutScale layoutScale,
+                                 std::string_view operationFeedback,
+                                 std::string_view assetDiagnostic) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
@@ -630,15 +638,17 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
               : (frame.viewportDiagnosticMessage.empty() ? std::string_view{"Viewport unavailable"}
                                                          : frame.viewportDiagnosticMessage);
     return ::duct::editor::DrawStatusBar(
-        canvas, {.layout = {.rect = rect, .topBorderY = std::floor(rect.min.y)},
-                 .model = {.leftSegments = left,
-                           .rightSegments = right,
-                           .readinessLabel = readiness,
-                           .readinessTone = ready ? StatusBarReadinessTone::Ready
-                                                  : StatusBarReadinessTone::Error},
-                 .fonts = {.body = typography.body, .annotation = typography.annotation},
-                 .style = BuildStatusBarStyle(palette),
-                 .uiScale = layoutScale});
+        canvas,
+        {.layout = {.rect = rect, .topBorderY = std::floor(rect.min.y)},
+         .model = ProjectStatusBarFeedback({.leftSegments = left,
+                                            .rightSegments = right,
+                                            .readinessLabel = readiness,
+                                            .readinessTone = ready ? StatusBarReadinessTone::Ready
+                                                                   : StatusBarReadinessTone::Error},
+                                           operationFeedback, assetDiagnostic),
+         .fonts = {.body = typography.body, .annotation = typography.annotation},
+         .style = BuildStatusBarStyle(palette),
+         .uiScale = layoutScale});
 }
 
 struct AssetPathFormResult {
@@ -1524,10 +1534,6 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                       .annotation = desc.style->typography.annotation},
                             .style = productUnitsStyle.assetBrowser,
                             .availability = ready,
-                            .feedback =
-                                impl_->assetBrowserSession.Feedback().empty()
-                                    ? std::string_view{impl_->assetUnavailableReason}
-                                    : std::string_view{impl_->assetBrowserSession.Feedback()},
                             .capabilities = OverlayAssetBrowserSessionCapabilities(
                                 next.assetBrowser->Capabilities(),
                                 !desc.domain->ProjectAssets().IsScanning(),
@@ -1696,7 +1702,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                  desc.style->typography, palette, layoutScale));
     }
     DUCT_TRY(DrawStatusBar(canvas, ToDguiRect(layout.statusBar), desc.frame,
-                           impl_->state.activePage, desc.style->typography, palette, layoutScale));
+                           impl_->state.activePage, desc.style->typography, palette, layoutScale,
+                           impl_->assetBrowserSession.Feedback(), impl_->assetUnavailableReason));
     if (width >= 1.0F && height >= 1.0F) {
         DUCT_TRY(canvas.AddRect({rootOrigin.x + 0.5F, rootOrigin.y + 0.5F},
                                 {rootOrigin.x + width - 0.5F, rootOrigin.y + height - 0.5F},

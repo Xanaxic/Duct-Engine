@@ -88,6 +88,23 @@ auto ValidateSourceMetadataUnchanged(const std::filesystem::path& source,
             Error(ErrorCode::InvalidState, std::string(message), ErrorSubsystem::Tooling));
     return Result<void>::Ok();
 }
+
+auto ValidateAttachedFilesCaptured(const asset_database::SourceMeta& metadata,
+                                   const SourcePackage& package) -> Result<void> {
+    for (const auto& locator : metadata.attachedFiles) {
+        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
+        if (std::ranges::none_of(package.files, [&](const auto& file) {
+                return &file != &package.files.front() && file.relativePath == relative;
+            })) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Recorded attached input is not in the current package; reimport before moving "
+                "or deleting the source",
+                ErrorSubsystem::Tooling);
+        }
+    }
+    return Result<void>::Ok();
+}
 auto ContentReferenceKind(std::string_view extension) -> std::string_view {
     if (extension == ".gltf" || extension == ".glb")
         return "gltf";
@@ -311,6 +328,7 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     DUCT_TRY_ASSIGN(auto inputs, ListSourcePackageInputs(source, budget));
     DUCT_TRY(ChargePackageSnapshot(budget, inputs));
     DUCT_TRY_ASSIGN(auto package, CaptureSourcePackage(source, stagingInputs, cancelled));
+    DUCT_TRY(ValidateAttachedFilesCaptured(metadata, package));
     PreparedTrashArchive prepared;
     prepared.identities.push_back(metadata.assetId);
     for (const auto& [key, id] : metadata.subassets) {
@@ -328,6 +346,13 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
         prepared.updates.push_back(
             {(archive / "package" / file.relativePath).lexically_relative(root), file.bytes});
         prepared.packageContentFiles.push_back(file.sourcePath);
+        if (std::ranges::find(metadata.attachedFiles, locator) != metadata.attachedFiles.end()) {
+            DUCT_TRY(budget.ConsumeCount());
+            prepared.updates.push_back({file.sourcePath.lexically_relative(root),
+                                        std::nullopt,
+                                        {},
+                                        core::FormatSha256Hex(core::Sha256(file.bytes))});
+        }
     }
     DUCT_TRY(budget.ConsumeCount());
     prepared.updates.push_back(
@@ -375,7 +400,9 @@ auto PrepareRelocatedDefaultSceneUpdate(const std::filesystem::path& root,
 }
 } // namespace
 
-auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_bool& cancelled)
+auto MoveProjectAsset(
+    const ProjectAssetMoveRequest& request, const std::atomic_bool& cancelled,
+    const std::function<Result<void>(std::span<const std::filesystem::path>)>& validateReferences)
     -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     std::error_code ec;
@@ -424,6 +451,7 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
     DUCT_TRY_ASSIGN(auto metadataBefore, SerializeSourceMeta(metadata));
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(source, writer->StagingRoot() / "inputs", cancelled));
+    DUCT_TRY(ValidateAttachedFilesCaptured(metadata, package));
     std::vector<FileUpdate> updates;
     for (const auto& file : package.files) {
         const bool sourceFile = file.sourcePath == package.files.front().sourcePath;
@@ -444,6 +472,16 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
              caseOnly && sourceFile ? std::optional{request.sourcePath} : std::nullopt,
              caseOnly && sourceFile ? core::FormatSha256Hex(core::Sha256(file.bytes))
                                     : std::string{}});
+        if (!sourceFile) {
+            DUCT_TRY_ASSIGN(auto locator, io::PathToGenericUtf8(file.relativePath));
+            if (std::ranges::find(metadata.attachedFiles, locator) !=
+                metadata.attachedFiles.end()) {
+                updates.push_back({file.sourcePath.lexically_relative(root),
+                                   std::nullopt,
+                                   {},
+                                   core::FormatSha256Hex(core::Sha256(file.bytes))});
+            }
+        }
     }
     if (!caseOnly) {
         updates.push_back({request.sourcePath,
@@ -503,6 +541,15 @@ auto MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_
                             root, request.projectManifestRelativePath,
                             *request.relocatedDefaultScene, *request.expectedProjectId, budget));
         updates.push_back(std::move(manifestUpdate));
+    }
+    if (validateReferences && !metadata.attachedFiles.empty() &&
+        source.parent_path() != destination.parent_path()) {
+        std::vector<std::filesystem::path> deletion;
+        for (const auto& update : updates) {
+            if (!update.bytes)
+                deletion.push_back(root / update.relativePath);
+        }
+        DUCT_TRY(validateReferences(deletion));
     }
     return writer->Commit(updates, cancelled);
 }
@@ -816,6 +863,14 @@ auto RenameProjectFolder(
         const auto& file = sidecar.file;
         auto& metadata = sidecar.metadata;
         bool changed = false;
+        for (auto& locator : metadata.attachedFiles) {
+            DUCT_TRY_ASSIGN(auto relocated, RelocateRelativeLocator(file.parent_path(), locator,
+                                                                    folder, destination));
+            if (relocated) {
+                locator = std::move(*relocated);
+                changed = true;
+            }
+        }
         if (metadata.imported) {
             std::map<std::string, std::string> nextFingerprints;
             for (const auto& [locator, hash] : metadata.imported->inputFingerprints) {
@@ -1153,7 +1208,8 @@ auto TrashProjectFolder(
 
 auto TrashProjectAsset(
     const ProjectAssetMoveRequest& request,
-    const std::function<Result<void>(std::span<const core::AssetId>)>& validateReferences,
+    const std::function<Result<void>(std::span<const core::AssetId>,
+                                     std::span<const std::filesystem::path>)>& validateReferences,
     const std::atomic_bool& cancelled) -> Result<asset_database::CommitOutcome> {
     using namespace asset_database;
     if (!validateReferences || request.expectedSourceId.IsNull())
@@ -1179,7 +1235,12 @@ auto TrashProjectAsset(
     DUCT_TRY_ASSIGN(auto prepared,
                     PrepareTrashArchive(root, source, request.sourcePath, request.expectedSourceId,
                                         writer->StagingRoot() / "inputs", cancelled, budget));
-    DUCT_TRY(validateReferences(prepared.identities));
+    std::vector<std::filesystem::path> deletion;
+    for (const auto& update : prepared.updates) {
+        if (!update.bytes)
+            deletion.push_back(root / update.relativePath);
+    }
+    DUCT_TRY(validateReferences(prepared.identities, deletion));
     DUCT_TRY(ValidateSourcePackage(prepared.package, cancelled));
     DUCT_TRY(ValidateSourceMetadataUnchanged(source, prepared.metadataBytes,
                                              "Trash metadata changed before publication"));

@@ -30,6 +30,9 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 - `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`<project>/.duct/assets.json`
   schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
   importer profile、platform、format 和 latest output path。
+- `.ductmeta` 的 `attachedFiles` 记录实际源包中的附属输入归属；外部多文件导入先进入当前
+  Content 目录下的同名源文件夹（不含扩展名），目录已存在则 AlreadyExists；Content 内导入
+  不复制，单文件导入不加目录。登记附属随源的文件事务移动、删除和恢复，不作为独立资产。
 - `.ductmanifest` v3 记录本次导入产生的 assets、artifactId、typeName、relative path、
   kind、slot，以及当前 material -> albedo/normal/metallic_roughness/emissive texture role
   dependencies。

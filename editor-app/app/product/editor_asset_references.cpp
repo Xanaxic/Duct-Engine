@@ -174,7 +174,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
     };
     std::set<std::string> referrers;
     const bool activeSceneInternal = !activeSceneSource.empty() && removed(activeSceneSource);
-    if (!activeSceneInternal) {
+    if (!activeSceneInternal && !identities.empty()) {
         DUCT_TRY_ASSIGN(auto activeIds, InspectSceneAssetReferences(activeScene));
         if (std::ranges::any_of(activeIds, referenced))
             referrers.insert("The open Scene");
@@ -191,7 +191,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
     std::map<std::filesystem::path, core::Sha256Digest> inspected;
     std::size_t total = 0;
     for (const auto& path : files) {
-        if (path.extension() != ".ductmanifest")
+        if (identities.empty() || path.extension() != ".ductmanifest")
             continue;
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
@@ -230,6 +230,9 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                           ErrorSubsystem::Editor));
             continue;
         }
+        // The other supported formats reference AssetIds; a path-only query needs glTF URIs.
+        if (identities.empty() && !gltf)
+            continue;
         DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
         total += bytes.size();
         if (total > kMaxReferenceScanBytes)

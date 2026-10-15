@@ -61,10 +61,11 @@ struct ProjectAssetFolderTrashPlan {
     std::vector<ProjectAssetFolderTrashSource> sources{};
 };
 
-/// Relocates a source and identity, preserving artifacts and copying required relative inputs.
-[[nodiscard]] auto MoveProjectAsset(const ProjectAssetMoveRequest& request,
-                                    const std::atomic_bool& cancelled)
-    -> Result<asset_database::CommitOutcome>;
+/// Relocates a source, identity and owned attachments; copies unowned relative inputs.
+[[nodiscard]] auto
+MoveProjectAsset(const ProjectAssetMoveRequest& request, const std::atomic_bool& cancelled,
+                 const std::function<Result<void>(std::span<const std::filesystem::path>)>&
+                     validateReferences = {}) -> Result<asset_database::CommitOutcome>;
 /// Relocates a Content folder and every source locator in its subtree as one write set.
 [[nodiscard]] auto RenameProjectFolder(
     const ProjectAssetFolderRenameRequest& request, const std::atomic_bool& cancelled,
@@ -84,7 +85,8 @@ struct ProjectAssetFolderTrashPlan {
 /// The Editor provides a complete reference check under the project writer lock.
 [[nodiscard]] auto TrashProjectAsset(
     const ProjectAssetMoveRequest& request,
-    const std::function<Result<void>(std::span<const core::AssetId>)>& validateReferences,
+    const std::function<Result<void>(std::span<const core::AssetId>,
+                                     std::span<const std::filesystem::path>)>& validateReferences,
     const std::atomic_bool& cancelled) -> Result<asset_database::CommitOutcome>;
 [[nodiscard]] auto RestoreProjectAsset(const std::filesystem::path& projectRoot,
                                        const std::filesystem::path& contentRoot,

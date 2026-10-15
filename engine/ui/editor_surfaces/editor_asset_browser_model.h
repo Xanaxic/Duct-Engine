@@ -191,13 +191,10 @@ using ChildAssetIndex = std::unordered_map<std::string_view, std::vector<std::si
 [[nodiscard]] auto RenameEditorStartsHere(const Model& model, RenamePresentation presentation,
                                           bool itemVisibleInOtherPresentation) noexcept -> bool;
 
-/// Extra heights and row tops use the same physical units as the available dimensions.
-/// A non-empty extra-height span supplies one entry per item; list layout ignores it.
-[[nodiscard]] auto
-ComputeContentLayout(float availableWidth, float availableHeight, std::size_t itemCount,
-                     ViewMode viewMode, ThumbnailSize thumbnailSize,
-                     ui_runtime::LayoutScale uiScale, std::span<const float> itemExtraHeights = {})
-    -> Result<ContentLayout>;
+[[nodiscard]] auto ComputeContentLayout(float availableWidth, float availableHeight,
+                                        std::size_t itemCount, ViewMode viewMode,
+                                        ThumbnailSize thumbnailSize,
+                                        ui_runtime::LayoutScale uiScale) -> Result<ContentLayout>;
 [[nodiscard]] auto ComputeSourceLayout(float availableWidth, float availableHeight,
                                        std::size_t visibleFolderCount,
                                        ui_runtime::LayoutScale uiScale) -> Result<SourceLayout>;

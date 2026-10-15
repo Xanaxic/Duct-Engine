@@ -5,6 +5,7 @@
 #include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
+#include "editor-app/app/product/editor_product_surface.h"
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_output_log_projector.h"
@@ -14,6 +15,7 @@
 #include "engine/core/identity/project_id.h"
 #include "engine/jobs/job_system.h"
 #include "engine/resource/asset_manifest.h"
+#include "engine/ui/editor_surfaces/editor_status_bar_surface.h"
 
 #include "tests/shared/temp_dir.h"
 #include "tests/support/ui_layout_scale_test_support.h"
@@ -751,6 +753,22 @@ TEST(EditorUtilityPaneIntegration, SearchHitInsideCurrentSubtreeDoesNotNavigate)
                     .IsOk());
     EXPECT_EQ(state.currentFolderId, kProjectContentRootId);
     EXPECT_EQ(state.selectedAssetId, helmet.stableId);
+}
+
+TEST(EditorUtilityPaneIntegration, StatusBarModelBorrowsOperationFeedbackBeforeAssetDiagnostic) {
+    const std::string feedback = "Asset import published.";
+    const std::string diagnostic = "Asset catalog is unavailable.";
+    const std::array right{StatusBarSegmentModel{"document", "Main", StatusBarTextTone::Standard}};
+    const StatusBarModel base{.rightSegments = right, .readinessLabel = "Editor Ready"};
+    const auto completed = ProjectStatusBarFeedback(base, feedback, diagnostic);
+    EXPECT_EQ(completed.message, feedback);
+    EXPECT_EQ(completed.message.data(), feedback.data());
+    EXPECT_EQ(completed.rightSegments.data(), right.data());
+    EXPECT_EQ(completed.readinessLabel, "Editor Ready");
+    const auto unavailable = ProjectStatusBarFeedback(base, {}, diagnostic);
+    EXPECT_EQ(unavailable.message, diagnostic);
+    EXPECT_EQ(unavailable.message.data(), diagnostic.data());
+    EXPECT_TRUE(ProjectStatusBarFeedback(base, {}, {}).message.empty());
 }
 
 } // namespace

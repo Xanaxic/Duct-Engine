@@ -39,6 +39,12 @@ class Session;
 class FrozenPaneRegistry;
 class IManagedWindowPlatform;
 enum class PlayMode : std::uint8_t;
+struct StatusBarModel;
+
+[[nodiscard]] auto ProjectStatusBarFeedback(StatusBarModel model,
+                                            std::string_view operationFeedback,
+                                            std::string_view assetDiagnostic) noexcept
+    -> StatusBarModel;
 
 struct ProductSurfaceCreateDesc {
     bool consoleVisualReview = false;

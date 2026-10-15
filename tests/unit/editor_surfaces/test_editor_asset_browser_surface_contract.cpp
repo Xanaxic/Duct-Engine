@@ -69,7 +69,7 @@ struct AssetBrowserFixture : duct::tests::ui_draw::Context {
     float uiScale = 1.0F, const duct::editor::asset_browser::UiState& uiState = {},
     const duct::editor::asset_browser::Capabilities& capabilities = {},
     const duct::editor::asset_browser::Model* modelOverride = nullptr,
-    std::optional<duct::dgui::DragDropPayload>* delivery = nullptr, std::string_view feedback = {})
+    std::optional<duct::dgui::DragDropPayload>* delivery = nullptr)
     -> duct::Result<duct::editor::asset_browser::DrawResult> {
     duct::dgui::test::ImGuiWindowScope window{"asset-browser", 1024.0F, 420.0F};
     auto ui = fixture.ui;
@@ -134,7 +134,6 @@ struct AssetBrowserFixture : duct::tests::ui_draw::Context {
                                                                .materialMid = 0xFF383838U,
                                                                .materialHighlight = 0xFF707070U,
                                                                .textureNeutral = 0xFF403830U},
-                                                     .feedback = feedback,
                                                      .capabilities = capabilities,
                                                      .input = input.Unwrap()});
     if (delivery) {
@@ -273,8 +272,7 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
     }
 }
 
-TEST(EditorAssetBrowserSurfaceContract,
-     InfoOverlaySupportsFeedbackWithAndWithoutAnAssetAtNarrowWidth) {
+TEST(EditorAssetBrowserSurfaceContract, SelectedPathUsesHeaderWithoutContentOverlayAtNarrowWidth) {
     for (const bool selected : {false, true}) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
         AssetBrowserFixture fixture;
@@ -288,15 +286,19 @@ TEST(EditorAssetBrowserSurfaceContract,
                                    .assets = assets,
                                    .currentFolderId = "content",
                                    .selectedAssetId = selected ? "mesh.pipe" : ""};
-        const auto drawn =
-            DrawAssetBrowser(runtime, fixture, {{10, 10}, {300, 160}}, 1.0F, {.sourcesOpen = false},
-                             {}, &model, nullptr, "Asset operation could not be completed.");
+        const auto drawn = DrawAssetBrowser(runtime, fixture, {{10, 10}, {300, 160}}, 1.0F,
+                                            {.sourcesOpen = false}, {}, &model);
         ASSERT_TRUE(drawn.IsOk()) << "selected=" << selected << " " << drawn.GetError().Message();
         EXPECT_TRUE(drawn.Unwrap().intents.empty());
+        const auto* window = ImGui::FindWindowByName("asset-browser");
+        ASSERT_NE(window, nullptr);
+        EXPECT_TRUE(std::ranges::none_of(window->DrawList->VtxBuffer, [](const auto& vertex) {
+            return vertex.col == dgui::WithAlpha(0xFF242424U, 176);
+        })) << "content must not draw an information overlay";
     }
 }
 
-TEST(EditorAssetBrowserSurfaceContract, InfoOverlayDoesNotChangeContentScrollRange) {
+TEST(EditorAssetBrowserSurfaceContract, SelectedPathDoesNotChangeContentScrollRange) {
     std::array<float, 2> scrollLimits{};
     for (std::size_t index = 0; index < scrollLimits.size(); ++index) {
         dgui::test::ImGuiContextGuard guard(1024.0F, 420.0F);
@@ -1567,7 +1569,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentati
     EXPECT_TRUE(began);
 }
 
-TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) {
+TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildCardsOnIdleAll) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;
     auto fixtureInitialized = fixture.Initialize();
@@ -1577,7 +1579,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
         asset_browser::AssetModel{
             .stableId = "mesh.helmet",
             .parentFolderId = "meshes",
-            .label = "DamagedHelmet",
+            .label = "Qparent",
             .type = "Static Mesh",
             .extension = ".glb",
             .childCount = 2,
@@ -1589,7 +1591,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
             .stableId = "material.helmet",
             .parentStableId = "mesh.helmet",
             .parentFolderId = "meshes",
-            .label = "DefaultMaterial",
+            .label = "Xmaterial",
             .type = "Material",
             .extension = ".ductmat",
             .icon = duct::ui_theme::EditorIconRole::EditorMaterial,
@@ -1599,7 +1601,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
             .stableId = "texture.helmet",
             .parentStableId = "mesh.helmet",
             .parentFolderId = "meshes",
-            .label = "Albedo",
+            .label = "Ztexture",
             .type = "Texture",
             .extension = ".png",
             .icon = duct::ui_theme::EditorIconRole::EditorTexture,
@@ -1607,8 +1609,22 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildRowsOnIdleAll) 
         },
     };
     asset_browser::Model model{.folders = kFolders, .assets = assets, .currentFolderId = "meshes"};
-    ASSERT_TRUE(
-        DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F, {}, {}, &model).IsOk());
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, {{10, 10}, {310, 410}}, 1.0F,
+                                 {.sourcesOpen = false}, {}, &model)
+                    .IsOk());
+    const auto parent =
+        dgui::test::FindWindowGlyphRect("asset-browser", 'Q', fixture.fonts.body.sizePx);
+    const auto material =
+        dgui::test::FindWindowGlyphRect("asset-browser", 'X', fixture.fonts.body.sizePx);
+    const auto texture =
+        dgui::test::FindWindowGlyphRect("asset-browser", 'Z', fixture.fonts.body.sizePx);
+    ASSERT_TRUE(parent.has_value());
+    ASSERT_TRUE(material.has_value());
+    ASSERT_TRUE(texture.has_value());
+    EXPECT_NEAR(material->min.x - parent->min.x, 122.0F, 1.0F);
+    EXPECT_NEAR(material->min.y, parent->min.y, 1.0F);
+    EXPECT_NEAR(texture->min.x, parent->min.x, 1.0F);
+    EXPECT_NEAR(texture->min.y - parent->min.y, 117.44F, 1.0F);
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, RightClickUnselectedAssetKeepsTargetPopupOpen) {
@@ -1711,7 +1727,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourcesRenameRemainsEditableWhenTreeI
     }
 }
 
-TEST(EditorAssetBrowserSurfaceContract, ExpandedGridChildrenReserveScrollbarGutter) {
+TEST(EditorAssetBrowserSurfaceContract, ExpandedGridCardsReserveScrollbarGutter) {
     for (const float scale : {1.0F, 1.25F}) {
         SCOPED_TRACE(scale);
         dgui::test::ImGuiContextGuard guard(1024, 420);
@@ -1719,12 +1735,14 @@ TEST(EditorAssetBrowserSurfaceContract, ExpandedGridChildrenReserveScrollbarGutt
         auto initialized = fixture.Initialize(scale);
         ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
         dgui::Runtime runtime;
-        std::array assets{kAssets[0], kAssets[0], kAssets[0], kAssets[0], kAssets[0]};
+        std::array<asset_browser::AssetModel, 13> assets;
+        assets.fill(kAssets[0]);
         assets[0].stableId = "parent";
-        assets[0].childCount = 4;
+        assets[0].childCount = 12;
         assets[0].expanded = true;
-        const std::array<std::string_view, 4> childIds{"child.a", "child.b", "child.c", "child.d"};
+        std::array<std::string, 12> childIds;
         for (std::size_t index = 1; index < assets.size(); ++index) {
+            childIds[index - 1] = "child." + std::to_string(index);
             assets[index].stableId = childIds[index - 1];
             assets[index].parentStableId = "parent";
         }

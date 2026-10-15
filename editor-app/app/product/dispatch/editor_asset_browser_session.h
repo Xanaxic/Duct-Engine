@@ -91,6 +91,8 @@ class AssetBrowserSession {
     std::optional<AssetBrowserNameEdit> nameEdit_{};
     std::optional<AssetPathForm> pathForm_{};
     std::string feedback_{};
+    std::uint64_t feedbackOperationId_ = 0;
+    std::uint64_t feedbackSessionEpoch_ = 0;
 };
 
 } // namespace duct::editor

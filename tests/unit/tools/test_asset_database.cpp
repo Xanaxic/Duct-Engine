@@ -671,9 +671,39 @@ TEST(AssetDatabase, SourceMetaGoldenRead) {
     auto metaResult = duct::asset_database::LoadSourceMeta(sourcePath);
     ASSERT_TRUE(metaResult.IsOk());
     auto meta = std::move(metaResult).Unwrap();
+    EXPECT_TRUE(meta.attachedFiles.empty());
     EXPECT_TRUE(duct::core::FormatGuid(meta.assetId) == "550e8400-e29b-41d4-a716-446655440000");
     EXPECT_TRUE(duct::core::FormatGuid(meta.subassets.at("material:0")) ==
                 "550e8400-e29b-41d4-a716-446655440001");
+}
+
+TEST(AssetDatabase, SourceMetaVersionTwoDoesNotInferAttachmentOwnership) {
+    constexpr std::string_view bytes =
+        R"({"metaVersion":2,"assetId":"550e8400-e29b-41d4-a716-446655440000","subassets":{},"imported":{"importerProfile":"gltf-default-v1","inputFingerprints":{"asset.gltf":"0000000000000000000000000000000000000000000000000000000000000000","mesh.bin":"1111111111111111111111111111111111111111111111111111111111111111"},"materialSlots":[]},"checksum":"crc32:369ff58d"})";
+    auto result = duct::asset_database::ParseSourceMeta(MakeBytes(bytes));
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    EXPECT_TRUE(result.Unwrap().attachedFiles.empty());
+    ASSERT_TRUE(result.Unwrap().imported.has_value());
+    EXPECT_TRUE(result.Unwrap().imported->inputFingerprints.contains("mesh.bin"));
+}
+
+TEST(AssetDatabase, SourceMetaRoundTripsOwnedAttachmentsAndProtectsTheirChecksum) {
+    duct::asset_database::SourceMeta metadata;
+    metadata.assetId = duct::core::GenerateAssetIdV4();
+    metadata.attachedFiles = {"mesh.bin", "textures/base.png"};
+    auto bytes = duct::asset_database::SerializeSourceMeta(metadata);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    auto parsed = duct::asset_database::ParseSourceMeta(bytes.Unwrap());
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
+    EXPECT_EQ(parsed.Unwrap().assetId, metadata.assetId);
+    EXPECT_EQ(parsed.Unwrap().attachedFiles, metadata.attachedFiles);
+    std::string text(reinterpret_cast<const char*>(bytes.Unwrap().data()), bytes.Unwrap().size());
+    const auto offset = text.find("mesh.bin");
+    ASSERT_NE(offset, std::string::npos);
+    text[offset] = 'x';
+    auto corrupt = duct::asset_database::ParseSourceMeta(MakeBytes(text));
+    ASSERT_TRUE(corrupt.IsErr());
+    EXPECT_NE(corrupt.GetError().Message().find("checksum"), std::string_view::npos);
 }
 
 TEST(AssetDatabase, SourceMetaUnknownVersionRejected) {

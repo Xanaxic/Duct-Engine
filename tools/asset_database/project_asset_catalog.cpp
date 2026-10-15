@@ -68,12 +68,12 @@ CurrentSourcePackageDigest(std::string_view sourceFileName,
 [[nodiscard]] auto ChildObjectName(std::string_view subassetKey,
                                    const std::optional<SourceImportRecord>& imported)
     -> std::string {
-    constexpr std::string_view kMaterialPrefix = "material:";
-    if (!subassetKey.starts_with(kMaterialPrefix) || !imported) {
+    const auto colon = subassetKey.find(':');
+    if (colon == std::string_view::npos || !imported) {
         return {};
     }
     std::size_t slot = 0;
-    const auto slotText = subassetKey.substr(kMaterialPrefix.size());
+    const auto slotText = subassetKey.substr(colon + 1);
     const auto* const begin = slotText.data();
     const auto* const end = begin + slotText.size();
     const auto parsed = std::from_chars(begin, end, slot);
@@ -355,6 +355,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
     for (const auto& trash : trashSources)
         observations.push_back({trash.original, &trash});
     std::unordered_map<core::AssetId, std::vector<std::size_t>, core::AssetIdHash> identities;
+    std::set<std::string> attachedSources;
     std::unordered_map<std::string, std::optional<core::Sha256Digest>> currentPackageDigests;
     std::uintmax_t fingerprintBytes = 0;
     bool fingerprintBudgetExhausted = false;
@@ -411,7 +412,15 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                 record.diagnostic = std::string(meta.GetError().Message());
             } else {
                 if (trashed) {
-                    DUCT_TRY_ASSIGN(auto bytes, SerializeSourceMeta(meta.Unwrap()));
+                    std::ifstream stream(metaPath, std::ios::binary);
+                    std::vector<std::byte> bytes(static_cast<std::size_t>(metaBytes));
+                    stream.read(reinterpret_cast<char*>(bytes.data()),
+                                static_cast<std::streamsize>(bytes.size()));
+                    if (!stream || stream.peek() != std::char_traits<char>::eof()) {
+                        return Result<Catalog>::Err(ErrorCode::InvalidData,
+                                                    "Trash identity metadata changed while reading",
+                                                    ErrorSubsystem::Tooling);
+                    }
                     if (meta.Unwrap().assetId != archived->id ||
                         core::FormatSha256Hex(core::Sha256(bytes)) != archived->metadataHash)
                         return Result<Catalog>::Err(
@@ -422,6 +431,17 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                 record.assetId = meta.Unwrap().assetId;
                 record.sourceAssetId = meta.Unwrap().assetId;
                 record.identity = AssetIdentityState::Valid;
+                if (!trashed) {
+                    for (const auto& locator : meta.Unwrap().attachedFiles) {
+                        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
+                        const auto attached = (source.parent_path() / relative).lexically_normal();
+                        DUCT_TRY(ValidateContainedPath(catalog.projectRoot, attached));
+                        DUCT_TRY_ASSIGN(auto path,
+                                        io::PathToGenericUtf8(
+                                            attached.lexically_relative(catalog.projectRoot)));
+                        attachedSources.insert(std::move(path));
+                    }
+                }
                 if (meta.Unwrap().imported && !trashed) {
                     if (fingerprintBudgetExhausted) {
                         record.inputState = AssetInputState::Unknown;
@@ -587,6 +607,10 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
             record.diagnostic = "Recorded artifact does not match the current source package";
         }
     }
+    std::erase_if(catalog.assets, [&](const auto& record) {
+        return record.presence != AssetSourcePresence::Trashed &&
+               attachedSources.contains(record.sourcePath);
+    });
     DUCT_TRY(CheckCancelled(cancelled));
     DUCT_TRY(readSession->ValidatePublication());
     return Result<Catalog>::Ok(std::move(catalog));

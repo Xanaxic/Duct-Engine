@@ -14,6 +14,7 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
@@ -2116,6 +2117,127 @@ TEST_F(EditorProjectAssetsTest, PlacementRejectsMissingSlotMaterial) {
     EXPECT_NE(
         placed.GetError().Message().find("Mesh material slot has no imported material identity"),
         std::string_view::npos);
+}
+
+TEST_F(EditorProjectAssetsTest, ExternalMultiFileImportCreatesOneSourceFolder) {
+    WriteMeshSource();
+    auto external = tests::TempDir::Create("external_model_package");
+    ASSERT_TRUE(external.IsOk()) << external.GetError().Message();
+    for (const auto* name : {"mesh.gltf", "mesh.bin"}) {
+        std::filesystem::rename(project.contentRoot / name, external.Unwrap().Path() / name);
+    }
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(external.Unwrap().Subpath("mesh.gltf"), {}).IsOk());
+    Complete();
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh/mesh.gltf"));
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh/mesh.bin"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "mesh.gltf"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "mesh.bin"));
+}
+
+TEST_F(EditorProjectAssetsTest, AttachmentsAreAbsentFromContentSearchAndSourceTree) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    auto catalog = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& model = projected.Unwrap().Model();
+    const auto content = asset_browser::ProjectAssets(model);
+    const auto tree = asset_browser::ProjectSourceTreeAssets(model, state.currentFolderId);
+    ASSERT_FALSE(content.empty());
+    ASSERT_FALSE(tree.empty());
+    for (const auto index : content) {
+        EXPECT_NE(model.assets[index].sourcePath, "Content/mesh.bin");
+    }
+    for (const auto index : tree) {
+        EXPECT_NE(model.assets[index].sourcePath, "Content/mesh.bin");
+    }
+    state.search = "mesh.bin";
+    auto searched = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(searched.IsOk()) << searched.GetError().Message();
+    EXPECT_TRUE(asset_browser::ProjectAssets(searched.Unwrap().Model()).empty());
+    const auto& searchedModel = searched.Unwrap().Model();
+    for (const auto index :
+         asset_browser::ProjectSourceTreeAssets(searchedModel, state.currentFolderId)) {
+        EXPECT_NE(searchedModel.assets[index].sourcePath, "Content/mesh.bin");
+    }
+}
+
+TEST_F(EditorProjectAssetsTest, ImportCompletionPublishesFeedbackAndLogsExactlyOnce) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    AssetBrowserSession session;
+    AssetBrowserProductState state;
+    const auto sequence = log::SnapshotRecentEntries().nextSequence - 1;
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    Complete();
+    for (int frame = 0; frame < 8; ++frame) {
+        ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    }
+    EXPECT_EQ(session.Feedback(), "Asset import published.");
+    const auto delta = log::ReadRecentDelta(sequence);
+    std::size_t entries = 0;
+    for (const auto& entry : delta.entries) {
+        if (entry.entry.category == "AssetBrowser") {
+            ++entries;
+            EXPECT_EQ(entry.entry.level, log::Level::Info);
+            EXPECT_EQ(entry.entry.message, session.Feedback());
+        }
+    }
+    EXPECT_EQ(entries, 1U);
+}
+
+TEST_F(EditorProjectAssetsTest, FailedOperationLogsOneWarningWhenItsReceiptIsReceived) {
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot / "Exists"));
+    AssetBrowserSession session;
+    AssetBrowserProductState state;
+    const auto sequence = log::SnapshotRecentEntries().nextSequence - 1;
+    ASSERT_TRUE(assets.CreateFolder("Exists").IsOk());
+    Complete(true);
+    for (int frame = 0; frame < 8; ++frame) {
+        ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    }
+    EXPECT_FALSE(session.Feedback().empty());
+    const auto delta = log::ReadRecentDelta(sequence);
+    std::size_t entries = 0;
+    for (const auto& entry : delta.entries) {
+        if (entry.entry.category == "AssetBrowser") {
+            ++entries;
+            EXPECT_EQ(entry.entry.level, log::Level::Warn);
+        }
+    }
+    EXPECT_EQ(entries, 1U);
+}
+
+TEST_F(EditorProjectAssetsTest, MoveRejectsAnExternalGltfReferenceToAnOwnedAttachment) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    auto metadata = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf");
+    ASSERT_TRUE(metadata.IsOk()) << metadata.GetError().Message();
+    std::filesystem::copy_file(project.contentRoot / "mesh.gltf",
+                               project.contentRoot / "other.gltf");
+    ASSERT_TRUE(assets.Move(metadata.Unwrap().assetId, "Moved/mesh.gltf").IsOk());
+    Complete(true);
+    EXPECT_NE(assets.Diagnostic().find("other.gltf"), std::string_view::npos);
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh.gltf"));
+    EXPECT_TRUE(std::filesystem::exists(project.contentRoot / "mesh.bin"));
+    EXPECT_FALSE(std::filesystem::exists(project.contentRoot / "Moved/mesh.gltf"));
+    auto retained = asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf");
+    ASSERT_TRUE(retained.IsOk());
+    EXPECT_EQ(retained.Unwrap().assetId, metadata.Unwrap().assetId);
 }
 
 } // namespace duct::editor

@@ -197,6 +197,18 @@ auto DrawStatusBar(dgui::Canvas& canvas, const StatusBarDesc& desc) -> Result<vo
 
     DUCT_TRY_ASSIGN(auto readySize, canvas.MeasureText(desc.fonts.body, desc.model.readinessLabel));
     const float readyX = rightX - readySize.x / desc.uiScale.Value() - 26.0F;
+    const float messageWidth = (readyX - leftX - 16.0F) * desc.uiScale.Value();
+    if (!desc.model.message.empty() && messageWidth > 0.0F) {
+        DUCT_TRY_ASSIGN(auto message, canvas.ElideText(desc.fonts.annotation, desc.model.message,
+                                                       messageWidth, dgui::TextElideMode::End));
+        DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(desc.fonts.annotation, message.text));
+        DUCT_TRY(canvas.AddText(
+            desc.fonts.annotation,
+            {.x = (leftX + 8.0F) * desc.uiScale.Value(),
+             .y = (logicalRect.y + (logicalRect.height - size.y / desc.uiScale.Value()) * 0.5F) *
+                  desc.uiScale.Value()},
+            desc.style.textSecondary, message.text));
+    }
     DUCT_TRY(canvas.AddCircleFilled(
         {.x = (readyX + 9.0F) * desc.uiScale.Value(),
          .y = (logicalRect.y + logicalRect.height * 0.5F) * desc.uiScale.Value()},

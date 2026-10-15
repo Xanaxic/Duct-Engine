@@ -28,7 +28,7 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 
 - `duct_asset_database` 是项目所属的离线可重建索引。`duct_asset_importer --project`
   先加载 `.ductproj`，再从项目根推导唯一数据库路径；身份权威不在 DB 铸造。
-- 源身份保存在 `<source>.ductmeta`：`metaVersion: 2`、source `assetId`、可持久引用
+- 源身份保存在 `<source>.ductmeta`：`metaVersion: 3`、source `assetId`、可持久引用
   subasset `AssetId` 表和 CRC32 checksum。源文件与 `.ductmeta` 一起移动/改名时，
   `AssetId` 不变。
 - `.ductscene` 是原生作者源。保存进 Content 时登记 `SourceMeta{assetId, subassets = {},
@@ -92,7 +92,9 @@ Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保�
 源包输入 SHA-256 与 metadata SHA-256；package 保存完整输入和 sidecar。文件夹删除把子树内每个
 已登记源写入同一套 per-AssetId 归档，一次 write session 提交后再去掉空的 Content 目录。Trash 保留索引与产物，
 Restore 校验归档、身份和目标冲突后原子恢复。源及 sidecar 的移动更新索引 locator，保留所有
-source/subasset AssetId；跨目录移动保留原始依赖供其他消费者使用，在目标位置复制完整依赖。
+source/subasset AssetId；跨目录移动在目标保持完整包的相对布局，登记在 `attachedFiles` 中的
+附属文件随源移动或删除。未登记的依赖仍在目标复制、原件保留。恢复还原完整归档包和归属。
+编辑器移动/删除前检查实际移除集合；其他 glTF 仍引用登记附属时拒绝操作，不能遗留断开的 URI。
 未知引用不能视为无引用；引用检查覆盖打开的 Scene 快照、保存的 Scene、glTF URI、manifest
 与 material。Scene Undo 栈不承担文件事务回滚。
 
@@ -104,9 +106,12 @@ source files, and `.ductmeta`. It does not rewrite or delete `assets.json`.
 
 ### Source metadata migration
 
-metaVersion 2 在身份表之外保存可为空的 imported：导入 profile、输入相对路径及 SHA-256、
-材料槽身份匹配记录。CRC32 覆盖规范化的完整 payload。读取 metaVersion 1 使用该版本的
-checksum；下一次显式成功写入升级到 2，保留全部 AssetId。仅浏览不迁移。已具有子资产但
+metaVersion 3 在身份表和可为空的 imported（导入 profile、输入 SHA-256、材料槽指纹）之外，
+保存顶层 `attachedFiles` 数组：源父目录内、由实际源包捕获确定的规范化相对路径，不含根源
+和生成产物。catalog 不输出这些附属路径的独立资产行，内容、搜索和左树共用这一结果。
+CRC32 覆盖规范化完整 payload。读取 metaVersion 1/2 使用对应版本 checksum，附属数组明确
+为空，不根据旧指纹或目录猜测所有权；不迁移旧平铺项目。下一次显式成功写入升级到 3，
+保留全部 AssetId；成功导入才登记捕获的附属输入。仅浏览不迁移。已具有子资产但
 没有匹配记录的源，重导入返回 NeedsRemap，不根据当前位置悄悄复用身份。
 
 ## Storage

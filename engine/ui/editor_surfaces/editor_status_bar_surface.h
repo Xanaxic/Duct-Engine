@@ -36,6 +36,7 @@ struct StatusBarModel {
     std::span<const StatusBarSegmentModel> rightSegments{};
     std::string_view readinessLabel{};
     StatusBarReadinessTone readinessTone = StatusBarReadinessTone::Ready;
+    std::string_view message{}; // Borrowed operation feedback; the product owns its lifetime.
 };
 
 struct StatusBarLayout {

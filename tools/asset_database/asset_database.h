@@ -37,7 +37,7 @@ namespace duct::asset_database {
                                            const std::filesystem::path& right) -> int;
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
-inline constexpr std::uint32_t kSourceMetaVersion = 2;
+inline constexpr std::uint32_t kSourceMetaVersion = 3;
 inline constexpr std::string_view kAssetDatabaseDirectoryName = ".duct";
 inline constexpr std::string_view kAssetDatabaseFileName = "assets.json";
 
@@ -52,6 +52,7 @@ struct SourceMeta {
     duct::core::AssetId assetId{};
     std::unordered_map<std::string, duct::core::AssetId> subassets{};
     std::optional<SourceImportRecord> imported{};
+    std::vector<std::string> attachedFiles{}; // Source-parent-relative owned package inputs.
 };
 
 struct AssetDatabaseEntry {
@@ -127,7 +128,9 @@ class AssetDatabase {
     }
     void ClearSourceMetadataUpdates() { sourceMetadataUpdates_.clear(); }
     [[nodiscard]] auto RecordSourceImport(const std::filesystem::path& sourcePath,
-                                          SourceImportRecord record) -> Result<void>;
+                                          SourceImportRecord record,
+                                          std::vector<std::string> attachedFiles = {})
+        -> Result<void>;
 
     void SetEntries(std::vector<AssetDatabaseEntry> entries) { entries_ = std::move(entries); }
     [[nodiscard]] auto SetProjectRoot(std::filesystem::path projectRoot) -> Result<void>;
