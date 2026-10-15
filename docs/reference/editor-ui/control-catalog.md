@@ -682,6 +682,7 @@ native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI polic
 
 Scrollbar 只在内容真实溢出时出现，并占用 surface 已预留的固定 gutter；当前不批准 overlay
 scrollbar，也不改变原有内容宽度、滚轮方向或滚动范围。
+滚动内容的命中同样裁剪在当前有效可见区域内，不得穿过头部或相邻 Pane。
 
 ### 既有区域视觉族
 

@@ -2,17 +2,21 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "editor-app/app/workspace/editor_pane_context.h"
+#include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
+#include "editor-app/app/workspace/editor_scene_pane_providers.h"
 #include "editor-app/app/workspace/editor_workspace_composition.h"
 #include "editor-app/app/workspace/editor_workspace_session.h"
 #include "editor_workspace_test_fixture.h"
 #include "engine/core/error/error_code.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 #include "tests/support/ui_layout_scale_test_support.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -329,6 +333,126 @@ TEST(EditorWorkspaceComposition, ShellSplitterEmitsTypedShellResizeIntent) {
     EXPECT_EQ(target->splitter, ::duct::editor::workspace::ShellSplitter::RightSide);
     EXPECT_EQ(resize->baseRevision, session.Revision());
     EXPECT_EQ(resize->geometryGeneration, 7U);
+}
+
+TEST(EditorWorkspaceComposition, ClippedHierarchyRowLeavesSplitterAndInspectorTabInteractive) {
+    namespace ws = duct::editor::workspace;
+    for (const bool clickTab : {false, true}) {
+        SCOPED_TRACE(clickTab ? "Inspector Tab bottom edge" : "half-visible Hierarchy row");
+        dgui::test::ImGuiContextGuard context(1200, 800);
+        duct::tests::ui_draw::Context ui;
+        ASSERT_TRUE(ui.Initialize().IsOk());
+        dgui::Runtime runtime;
+        ScenePaneFrameContext paneContext;
+        PaneRegistry mutableRegistry;
+        auto registered = RegisterScenePanes(mutableRegistry, paneContext);
+        ASSERT_TRUE(registered.IsOk());
+        auto frozen = mutableRegistry.Freeze();
+        ASSERT_TRUE(frozen.IsOk());
+        auto registry = std::move(frozen).Unwrap();
+        auto built =
+            BuildDefaultSceneWorkspaceLayout(registry, registered.Unwrap(), DefaultMetrics());
+        ASSERT_TRUE(built.IsOk());
+        auto defaults = std::move(built).Unwrap();
+        auto created = ws::Session::Create(
+            {.layout = std::move(defaults.layout), .anchors = defaults.anchors}, registry);
+        ASSERT_TRUE(created.IsOk());
+        auto session = std::move(created).Unwrap();
+        const auto geometry = SolveGeometry(session.AcceptedState(), registry);
+        const auto hierarchyGroup =
+            FindPaneGroupContaining(session.AcceptedState().layout, registered.Unwrap().hierarchy);
+        const auto inspectorGroup =
+            FindPaneGroupContaining(session.AcceptedState().layout, registered.Unwrap().inspector);
+        ASSERT_TRUE(hierarchyGroup.has_value());
+        ASSERT_TRUE(inspectorGroup.has_value());
+        const auto hierarchyRect = NodeRect(geometry, *hierarchyGroup);
+        const auto inspectorRect = NodeRect(geometry, *inspectorGroup);
+        ASSERT_EQ(geometry.tree.splitters.size(), 1U);
+        const auto splitter = geometry.tree.splitters.front();
+        EXPECT_FLOAT_EQ(splitter.rect.height, 4.0F);
+        auto tabStyle = editor_widgets::ResolvePaneTabStyle(*ui.theme.Current());
+        ASSERT_TRUE(tabStyle.IsOk());
+        const float tabHeight = tabStyle.Unwrap().tabHeight;
+        // The content joins the Tab by 1px; end the last visible 23px row halfway.
+        const float viewportHeight = hierarchyRect.height - (tabHeight - 1.0F) - 59.0F;
+        const float scroll = std::fmod(11.5F - std::fmod(viewportHeight, 23.0F) + 23.0F, 23.0F);
+        std::array<hierarchy::RowModel, 40> rows;
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            rows[index] = {.key = UiKey{index + 1}, .label = "Object"};
+        }
+        const auto& fonts = ui.theme.Current()->fonts;
+        const auto bodyFont = fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)];
+        const auto annotation = fonts[static_cast<std::size_t>(ui_theme::FontRole::Annotation)];
+        const auto title = fonts[static_cast<std::size_t>(ui_theme::FontRole::PanelTitle)];
+        auto pointer =
+            clickTab ? ws::LogicalPoint{inspectorRect.x + 70, inspectorRect.y + tabHeight - 0.5F}
+                     : ws::LogicalPoint{splitter.rect.x + 70,
+                                        splitter.rect.y + splitter.rect.height * 0.5F};
+        bool tabPressed = false;
+        bool resizePressed = false;
+        bool resizeMoved = false;
+        bool resizeReleased = false;
+        for (int step = 0; step < 5; ++step) {
+            dgui::test::QueueMousePosition(pointer.x + (step >= 3 && !clickTab ? 16 : 0),
+                                           pointer.y + (step >= 3 && !clickTab ? 16 : 0));
+            dgui::test::QueuePrimaryMouseButton(step == 2 || step == 3);
+            dgui::test::ImGuiWindowScope window("clipped workspace", 1100, 760);
+            auto begun = dgui::test::BeginFrame(runtime, ui.ui);
+            ASSERT_TRUE(begun.IsOk());
+            auto frame = std::move(begun).Unwrap();
+            auto input = dgui::QueryInputState(frame.Context());
+            ASSERT_TRUE(input.IsOk());
+            ScenePaneIntentCollector intents;
+            const ScenePaneFrame paneFrame{
+                .frameSerial = frame.HostToken().Serial(),
+                .hierarchy =
+                    SceneHierarchyPaneFrame{
+                        .surface = {.model = {.rows = rows, .scrollOffset = scroll},
+                                    .fonts = {.body = bodyFont, .annotation = annotation},
+                                    .input = input.Unwrap()}},
+                .inspector =
+                    InspectorPaneFrame{.surface = {.model = {.emptyMessage = "No selection"},
+                                                   .fonts = {.body = bodyFont, .panelTitle = title},
+                                                   .input = input.Unwrap()}},
+                .intents = intents};
+            ASSERT_TRUE(paneContext.BeginFrame(paneFrame).IsOk());
+            const auto roots = SceneWorkspaceProductRoots(session.AcceptedState().anchors);
+            auto composed = ws::ComposeFrame({.paneRegistry = registry,
+                                              .acceptedState = session.AcceptedState(),
+                                              .geometry = geometry,
+                                              .roots = roots,
+                                              .frame = frame,
+                                              .input = input.Unwrap(),
+                                              .feedback = session.Feedback(),
+                                              .revision = session.Revision(),
+                                              .geometryGeneration = 7,
+                                              .frameDeltaSeconds = 1.0F / 60.0F,
+                                              .uiScale = duct::test::MakeLayoutScale(),
+                                              .productShell = true});
+            ASSERT_TRUE(composed.IsOk()) << composed.GetError().Message();
+            for (const auto& intent : intents.hierarchy)
+                EXPECT_FALSE(std::holds_alternative<hierarchy::SelectRowIntent>(intent));
+            for (const auto& intent : composed.Unwrap().intents) {
+                if (const auto* pressed = std::get_if<ws::PressResizeIntent>(&intent)) {
+                    resizePressed = true;
+                    EXPECT_EQ(step, 2);
+                    ASSERT_TRUE(session.PressResize(*pressed, geometry).IsOk());
+                }
+                if (const auto* pressed = std::get_if<ws::PressPaneTabIntent>(&intent)) {
+                    tabPressed = true;
+                    EXPECT_EQ(pressed->pane, registered.Unwrap().inspector);
+                }
+                resizeMoved |= std::holds_alternative<ws::MoveResizeIntent>(intent);
+                resizeReleased |= std::holds_alternative<ws::ReleaseResizeIntent>(intent);
+            }
+            ASSERT_TRUE(paneContext.FinishFrame(frame.HostToken().Serial()).IsOk());
+            ASSERT_TRUE(frame.End().IsOk());
+        }
+        EXPECT_EQ(tabPressed, clickTab);
+        EXPECT_EQ(resizePressed, !clickTab);
+        EXPECT_EQ(resizeMoved, !clickTab);
+        EXPECT_EQ(resizeReleased, !clickTab);
+    }
 }
 
 TEST(EditorWorkspaceComposition, BottomStripShellResizeIntentRequiresExpandedState) {

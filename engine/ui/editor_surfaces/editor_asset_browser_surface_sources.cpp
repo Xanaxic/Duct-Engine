@@ -115,11 +115,8 @@ namespace duct::editor::asset_browser {
             if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 const Rect chevron{row.x + indent, row.y + Scaled(context, 8.5F),
                                    Scaled(context, 11.0F), Scaled(context, 11.0F)};
-                const std::string chevronId =
-                    "editor.asset_browser.source_asset.chevron." + std::string(asset.stableId);
-                DUCT_TRY_ASSIGN(auto chevronInteraction,
-                                Hit(context, chevronId, chevron, popupOpen));
-                chevronClicked = chevronInteraction.pressed;
+                chevronClicked =
+                    interaction.pressed && Contains(chevron, context.desc.input.pointerPosition);
                 if (chevronClicked) {
                     context.result.intents.emplace_back(SetAssetExpandedIntent{
                         .stableId = std::string(asset.stableId), .expanded = !asset.expanded});
@@ -176,10 +173,8 @@ namespace duct::editor::asset_browser {
         if (folder.expandable) {
             const Rect chevron{row.x + indent, row.y + Scaled(context, 8.5F),
                                Scaled(context, 11.0F), Scaled(context, 11.0F)};
-            const std::string chevronId =
-                "editor.asset_browser.source.chevron." + std::string(folder.stableId);
-            DUCT_TRY_ASSIGN(auto chevronInteraction, Hit(context, chevronId, chevron, popupOpen));
-            chevronClicked = chevronInteraction.pressed;
+            chevronClicked =
+                interaction.pressed && Contains(chevron, context.desc.input.pointerPosition);
             if (chevronClicked) {
                 context.result.intents.emplace_back(SetFolderExpandedIntent{
                     .stableId = std::string(folder.stableId), .expanded = !folder.expanded});

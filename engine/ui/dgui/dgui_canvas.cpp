@@ -493,13 +493,30 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
     }
     DUCT_TRY(ValidateActive("DGUI hit target"));
 
-    auto recorded =
-        frame_->RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget, desc.rect);
-    if (recorded.IsErr()) {
-        return Result<HitTargetResult>::Err(std::move(recorded).TakeError());
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImRect clip = window->ClipRect;
+    // A drawing-only clip reset must not expand a nested hit scope.
+    for (const ImVec4& bounds : BoundDrawList(*this)->_ClipRectStack) {
+        clip.ClipWith(ImRect{bounds.x, bounds.y, bounds.z, bounds.w});
+    }
+    ImRect visible{ToImVec2(desc.rect.min), ToImVec2(desc.rect.max)};
+    visible.ClipWith(clip);
+    const bool clippedOut = visible.GetWidth() <= 0.0F || visible.GetHeight() <= 0.0F;
+    if (!clippedOut) {
+        // Semantic observations retain requested geometry; only the native hit is clipped.
+        DUCT_TRY(
+            frame_->RecordSemanticTarget(desc.id.value, SemanticTargetKind::HitTarget, desc.rect));
     }
 
-    ImGui::SetCursorScreenPos(ToImVec2(desc.rect.min));
+    DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(frame_->Context(), desc.id));
+    if (clippedOut && GImGui->ActiveId != window->GetID("##dgui.hit_target")) {
+        DUCT_TRY(activeIdScope.End());
+        return Result<HitTargetResult>::Ok({});
+    }
+    // Keep an existing capture alive even when scrolling hides the entire target.
+    const ImRect bounds =
+        clippedOut ? ImRect{ToImVec2(desc.rect.min), ToImVec2(desc.rect.max)} : visible;
+    ImGui::SetCursorScreenPos(bounds.Min);
     DisabledScope disabledScope;
     if (desc.disabled) {
         auto disabled = DisabledScope::Begin(frame_->Context());
@@ -508,16 +525,19 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
         }
         disabledScope = std::move(disabled).Unwrap();
     }
-    DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(frame_->Context(), desc.id));
     if (desc.allowOverlap) {
         ImGui::SetNextItemAllowOverlap();
     }
+    const ImRect savedClip = window->ClipRect;
+    // Native hover checks use the window clip, independently of the draw-list clip stack.
+    window->ClipRect = clip;
     const InteractionResult interaction = detail::SubmitNativeInvisibleButton(
-        "##dgui.hit_target", desc.rect.Width(), desc.rect.Height(), desc.disabled);
-    DUCT_TRY(activeIdScope.End());
+        "##dgui.hit_target", bounds.GetWidth(), bounds.GetHeight(), desc.disabled);
+    window->ClipRect = savedClip;
     if (disabledScope.IsActive()) {
         DUCT_TRY(disabledScope.End());
     }
+    DUCT_TRY(activeIdScope.End());
     return Result<HitTargetResult>::Ok(interaction);
 }
 

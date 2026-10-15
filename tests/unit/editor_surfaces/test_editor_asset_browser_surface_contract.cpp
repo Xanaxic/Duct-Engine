@@ -1499,6 +1499,96 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeSelectsNestedAssets) {
     EXPECT_TRUE(selected);
 }
 
+TEST(EditorAssetBrowserSurfaceInteraction, SourceRowsRouteArrowAndBodyClicksThroughOneHit) {
+    struct Case {
+        float x;
+        float y;
+        bool asset;
+        bool arrow;
+    };
+    for (const auto test : {Case{25, 76, false, true}, Case{60, 76, false, false},
+                            Case{40, 105, true, true}, Case{75, 105, true, false}}) {
+        SCOPED_TRACE(testing::Message() << test.x << "," << test.y);
+        dgui::test::ImGuiContextGuard guard(1024, 420);
+        AssetBrowserFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        auto assets = std::array{kAssets[0], kAssets[0]};
+        assets[0].childCount = 1;
+        assets[1].stableId = "material.pipe";
+        assets[1].parentStableId = assets[0].stableId;
+        asset_browser::Model model{.folders = std::span{kFolders}.first(1),
+                                   .assets = assets,
+                                   .currentFolderId = "content"};
+        for (int step = 0; step < 4; ++step) {
+            dgui::test::QueueMousePosition(test.x, test.y);
+            dgui::test::QueuePrimaryMouseButton(step == 2);
+            auto drawn =
+                DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1, {}, {}, &model);
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            if (step != 3)
+                continue;
+            ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
+            const auto& intent = drawn.Unwrap().intents.front();
+            if (test.asset && test.arrow) {
+                const auto* expanded = std::get_if<asset_browser::SetAssetExpandedIntent>(&intent);
+                ASSERT_NE(expanded, nullptr);
+                EXPECT_EQ(expanded->stableId, "mesh.pipe");
+                EXPECT_TRUE(expanded->expanded);
+            } else if (test.asset) {
+                const auto* selected = std::get_if<asset_browser::SelectAssetIntent>(&intent);
+                ASSERT_NE(selected, nullptr);
+                EXPECT_EQ(selected->stableId, "mesh.pipe");
+            } else if (test.arrow) {
+                const auto* expanded = std::get_if<asset_browser::SetFolderExpandedIntent>(&intent);
+                ASSERT_NE(expanded, nullptr);
+                EXPECT_EQ(expanded->stableId, "content");
+                EXPECT_FALSE(expanded->expanded);
+            } else {
+                const auto* navigated = std::get_if<asset_browser::NavigateFolderIntent>(&intent);
+                ASSERT_NE(navigated, nullptr);
+                EXPECT_EQ(navigated->stableId, "content");
+            }
+        }
+    }
+}
+
+TEST(EditorAssetBrowserSurfaceInteraction, ScrolledGridAndListDoNotHitThroughContentHeader) {
+    for (const auto mode : {asset_browser::ViewMode::Grid, asset_browser::ViewMode::List}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        dgui::test::ImGuiContextGuard guard(1024, 420);
+        AssetBrowserFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        std::array<std::string, 40> ids;
+        std::array<asset_browser::AssetModel, 40> assets;
+        for (std::size_t index = 0; index < assets.size(); ++index) {
+            ids[index] = "mesh." + std::to_string(index);
+            assets[index] = kAssets[0];
+            assets[index].stableId = ids[index];
+        }
+        const asset_browser::Model model{.folders = std::span{kFolders}.first(1),
+                                         .assets = assets,
+                                         .currentFolderId = "content",
+                                         .viewMode = mode};
+        const bool grid = mode == asset_browser::ViewMode::Grid;
+        for (int step = 0; step < 4; ++step) {
+            dgui::test::QueueMousePosition(320, grid ? 60.0F : 86.0F);
+            dgui::test::QueuePrimaryMouseButton(step == 2);
+            auto drawn = DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1,
+                                          {.contentScroll = grid ? 40.0F : 12.0F}, {}, &model);
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            EXPECT_TRUE(drawn.Unwrap().intents.empty());
+            if (step == 1)
+                EXPECT_EQ(GImGui->HoveredId, 0U);
+            if (step == 2) {
+                // Clicking empty window space may capture its move handle, never a card/row.
+                EXPECT_EQ(GImGui->ActiveId, ImGui::FindWindowByName("asset-browser")->MoveId);
+            }
+        }
+    }
+}
+
 TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentation) {
     dgui::test::ImGuiContextGuard guard(1024, 420);
     AssetBrowserFixture fixture;

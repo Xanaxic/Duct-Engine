@@ -123,6 +123,132 @@ TEST(DguiDrawContracts, InvalidContextReturnsErr) {
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(DguiDrawContracts, OverlappingHitsShareHoverAndFirstOwnsPressAndActive) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    const duct::dgui::Rect rect{{16, 32}, {112, 68}};
+    for (int step = 0; step < 4; ++step) {
+        ImGui::GetIO().AddMousePosEvent(48, 48);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, step == 2);
+        BeginTestWindow();
+        auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+        ASSERT_TRUE(begun.IsOk()) << begun.GetError().Message();
+        auto frame = std::move(begun).Unwrap();
+        auto created = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(created.IsOk());
+        auto canvas = std::move(created).Unwrap();
+        auto first = canvas.HitTarget({.id = {"first"}, .rect = rect});
+        auto second = canvas.HitTarget({.id = {"second"}, .rect = rect});
+        ASSERT_TRUE(first.IsOk());
+        ASSERT_TRUE(second.IsOk());
+        if (step == 1 || step == 3) {
+            EXPECT_TRUE(first.Unwrap().hovered) << step;
+            EXPECT_TRUE(second.Unwrap().hovered) << step;
+        }
+        if (step == 2) {
+            EXPECT_TRUE(first.Unwrap().active);
+            EXPECT_FALSE(second.Unwrap().active);
+        }
+        if (step == 3) {
+            EXPECT_TRUE(first.Unwrap().pressed);
+            EXPECT_FALSE(second.Unwrap().pressed);
+        }
+        ASSERT_TRUE(frame.End().IsOk());
+        EndTestWindow();
+    }
+}
+
+TEST(DguiDrawContracts, HitTargetsUseVisibleIntersectionOfNestedClips) {
+    const duct::dgui::Rect target{{16, 32}, {112, 90}};
+    struct Case {
+        duct::dgui::Rect outer;
+        duct::dgui::Rect inner;
+        duct::dgui::Vec2 pointer;
+        bool visibleHit;
+        bool intersect = true;
+    };
+    const Case cases[] = {
+        {{{120, 32}, {160, 90}}, {{120, 32}, {160, 90}}, {48, 48}, false},
+        {{{40, 40}, {100, 80}}, {{40, 40}, {100, 80}}, {24, 48}, false},
+        {{{40, 40}, {100, 80}}, {{40, 40}, {100, 80}}, {48, 48}, true},
+        {{{40, 40}, {80, 80}}, {{60, 50}, {100, 90}}, {48, 60}, false},
+        {{{40, 40}, {80, 80}}, {{60, 50}, {100, 90}}, {90, 60}, false},
+        {{{40, 40}, {80, 80}}, {{60, 50}, {100, 90}}, {70, 60}, true},
+        {{{40, 40}, {80, 80}}, {{60, 50}, {100, 90}}, {90, 60}, false, false},
+    };
+    for (const auto& test : cases) {
+        SCOPED_TRACE(testing::Message() << test.pointer.x << "," << test.pointer.y);
+        ImGuiContextGuard guard;
+        duct::dgui::Runtime runtime;
+        duct::tests::ui_draw::Context support;
+        ASSERT_TRUE(support.Initialize().IsOk());
+        for (int step = 0; step < 4; ++step) {
+            ImGui::GetIO().AddMousePosEvent(test.pointer.x, test.pointer.y);
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, step == 2);
+            BeginTestWindow();
+            auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+            ASSERT_TRUE(begun.IsOk());
+            auto frame = std::move(begun).Unwrap();
+            auto created = duct::dgui::Canvas::Create(frame);
+            ASSERT_TRUE(created.IsOk());
+            auto canvas = std::move(created).Unwrap();
+            auto outer = canvas.BeginClipScope({.min = test.outer.min, .max = test.outer.max});
+            ASSERT_TRUE(outer.IsOk());
+            auto inner = canvas.BeginClipScope(
+                {.min = test.inner.min, .max = test.inner.max, .intersect = test.intersect});
+            ASSERT_TRUE(inner.IsOk());
+            auto hit = canvas.HitTarget({.id = {"clipped"}, .rect = target});
+            ASSERT_TRUE(hit.IsOk());
+            if (step > 0) {
+                EXPECT_EQ(hit.Unwrap().hovered, test.visibleHit) << step;
+                EXPECT_EQ(hit.Unwrap().active, test.visibleHit && step == 2) << step;
+                EXPECT_EQ(hit.Unwrap().pressed, test.visibleHit && step == 3) << step;
+            }
+            ASSERT_TRUE(inner.Unwrap().End().IsOk());
+            ASSERT_TRUE(outer.Unwrap().End().IsOk());
+            ASSERT_TRUE(frame.End().IsOk());
+            EndTestWindow();
+        }
+    }
+}
+
+TEST(DguiDrawContracts, CapturedHitReceivesReleaseAfterLeavingClipAndBecomingFullyClipped) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    for (int step = 0; step < 6; ++step) {
+        ImGui::GetIO().AddMousePosEvent(step < 3 ? 48.0F : 150.0F, 48);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, step == 2 || step == 3);
+        BeginTestWindow();
+        auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+        ASSERT_TRUE(begun.IsOk());
+        auto frame = std::move(begun).Unwrap();
+        auto created = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(created.IsOk());
+        auto canvas = std::move(created).Unwrap();
+        auto clip = canvas.BeginClipScope({.min = {40, 40}, .max = {80, 80}});
+        ASSERT_TRUE(clip.IsOk());
+        const duct::dgui::Rect rect = step < 3 ? duct::dgui::Rect{{16, 32}, {112, 90}}
+                                               : duct::dgui::Rect{{120, 32}, {180, 90}};
+        auto hit = canvas.HitTarget({.id = {"drag"}, .rect = rect});
+        ASSERT_TRUE(hit.IsOk());
+        EXPECT_EQ(hit.Unwrap().active, step == 2 || step == 3) << step;
+        if (step >= 3) {
+            EXPECT_FALSE(hit.Unwrap().hovered);
+            EXPECT_FALSE(hit.Unwrap().pressed);
+        }
+        if (step == 4) {
+            EXPECT_TRUE(hit.Unwrap().deactivated);
+        }
+        ASSERT_TRUE(clip.Unwrap().End().IsOk());
+        ASSERT_TRUE(frame.End().IsOk());
+        EndTestWindow();
+    }
+}
+
 TEST(DguiDrawContracts, CanvasImageAddsDrawGeometryWithoutSubmittingAnItem) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;
