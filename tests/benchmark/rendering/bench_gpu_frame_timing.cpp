@@ -24,6 +24,7 @@
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "gltf_sample_manifest_data.h"
 #include "tests/benchmark/rendering/frame_timing_statistics.h"
 #include "tests/benchmark/rendering/gpu_benchmark_content.h"
 #include "tests/shared/temp_dir.h"
@@ -53,6 +54,7 @@ using namespace duct;
 
 struct Options {
     std::string backend = "vulkan";
+    std::string sample = "DamagedHelmet";
     std::uint32_t width = 1920;
     std::uint32_t height = 1080;
     std::uint32_t warmupFrames = 120;
@@ -77,6 +79,8 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
             }
         } else if (key == "--out") {
             result.output = argv[index + 1];
+        } else if (key == "--sample") {
+            result.sample = value;
         } else {
             std::uint32_t number = 0;
             const auto parsed = std::from_chars(value.data(), value.data() + value.size(), number);
@@ -124,24 +128,31 @@ struct Content {
     float radius = 0.0F;
 };
 
-auto ImportContent(const std::filesystem::path& source, const std::filesystem::path& directory)
-    -> Result<Content> {
+auto ImportContent(const tests::rendering::GltfSample& sample,
+                   const std::filesystem::path& directory) -> Result<Content> {
+    DUCT_TRY_ASSIGN(auto localSource, tests::rendering::CopyGltfSample(
+                                          sample, DUCT_GLTF_SAMPLE_ASSETS_DIR, directory));
+    const auto source = sample.ModelPath(DUCT_GLTF_SAMPLE_ASSETS_DIR);
     std::ifstream stream(source, std::ios::binary | std::ios::ate);
     if (!stream || stream.tellg() <= 0) {
-        return Result<Content>::Err(ErrorCode::FileCorrupted, "Cannot read DamagedHelmet.glb",
+        return Result<Content>::Err(ErrorCode::FileCorrupted, "Cannot read " + source.string(),
                                     ErrorSubsystem::Rendering);
     }
     std::vector<std::byte> bytes(static_cast<std::size_t>(stream.tellg()));
     stream.seekg(0);
     stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!stream) {
-        return Result<Content>::Err(ErrorCode::PlatformFailure, "Reading DamagedHelmet failed",
-                                    ErrorSubsystem::IO);
+        return Result<Content>::Err(ErrorCode::PlatformFailure,
+                                    "Reading " + source.string() + " failed", ErrorSubsystem::IO);
     }
-    const auto localSource = directory / "DamagedHelmet.glb";
-    const auto meshPath = directory / "damaged_helmet.ductmesh";
-    DUCT_TRY(WriteBytes(localSource, bytes));
+    auto meshPath = localSource;
+    meshPath.replace_extension(".ductmesh");
+    const auto importBegin = std::chrono::steady_clock::now();
     DUCT_TRY_ASSIGN(auto imported, asset_importer::ImportMesh(localSource));
+    std::cout
+        << sample.name << ": ImportMeshSeconds="
+        << std::chrono::duration<double>(std::chrono::steady_clock::now() - importBegin).count()
+        << '\n';
     DUCT_TRY_ASSIGN(auto meshBytes, resource::WriteMeshToBytes(imported.mesh));
     DUCT_TRY(WriteBytes(meshPath, meshBytes));
     DUCT_TRY_ASSIGN(auto database, asset_database::CreateDatabase(directory));
@@ -154,6 +165,12 @@ auto ImportContent(const std::filesystem::path& source, const std::filesystem::p
     DUCT_TRY_ASSIGN(auto sidecars, asset_importer::BuildSidecarOutputs(
                                        imported, localSource, meshPath, hash,
                                        asset_importer::kDefaultImporterProfile, database));
+    for (const auto& warning : imported.warnings) {
+        std::cout << "Import warning: " << warning.message << '\n';
+    }
+    for (const auto& warning : sidecars.warnings) {
+        std::cout << "Sidecar warning: " << warning << '\n';
+    }
     for (const auto& plan : sidecars.plans) {
         DUCT_TRY(WriteBytes(plan.finalPath, plan.bytes));
     }
@@ -168,7 +185,7 @@ auto ImportContent(const std::filesystem::path& source, const std::filesystem::p
     result.manifest = std::move(manifest);
     DUCT_TRY_ASSIGN(result.materials, tests::rendering::SelectMeshMaterials(
                                           imported.materialSlotCount, sidecars.assetInfos));
-    std::cout << "DamagedHelmet: vertices=" << imported.mesh.GetVertexCount()
+    std::cout << sample.name << ": vertices=" << imported.mesh.GetVertexCount()
               << " indices=" << imported.mesh.GetIndexCount()
               << " mesh material slots=" << imported.materialSlotCount << '\n';
     const auto bounds = imported.mesh.GetAsset().bounds.aabb;
@@ -310,7 +327,8 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
         << std::setprecision(12) << "backend=" << options.backend << " extent=" << options.width
         << 'x' << options.height << " frames=" << options.frames
         << " warmup=" << options.warmupFrames << '\n'
-        << "Scene: DamagedHelmet + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
+        << "Scene: " << options.sample
+        << " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
         << "Requested present mode=Immediate; actual present mode=Immediate.\n"
         << "GPU timestamps measure the command-list frame range, excluding Present and CPU waits.\n"
         << "Each pass includes its preceding barriers. Unattributed includes ExecuteFinalBarriers\n"
@@ -348,9 +366,9 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
     return Result<void>::Ok();
 }
 
-auto Run(const Options& options, const std::filesystem::path& model) -> Result<void> {
+auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> Result<void> {
     DUCT_TRY_ASSIGN(auto temporary, tests::TempDir::Create("gpu_frame_timing"));
-    DUCT_TRY_ASSIGN(auto content, ImportContent(model, temporary.Path()));
+    DUCT_TRY_ASSIGN(auto content, ImportContent(sample, temporary.Path()));
     const auto configurationPath = temporary.Subpath("engine.toml");
     {
         std::ofstream config(configurationPath);
@@ -466,13 +484,22 @@ int main(int argc, char** argv) {
         std::cerr << duct::FormatError(parsed.GetError()) << '\n';
         return 1;
     }
-    const auto model = std::filesystem::path(DUCT_GLTF_SAMPLE_ASSETS_DIR) /
-                       "Models/DamagedHelmet/glTF-Binary/DamagedHelmet.glb";
-    if (!std::filesystem::exists(model)) {
-        std::cout << "SKIP: DamagedHelmet asset is missing: " << model.string() << '\n';
+    const auto entries = duct::tests::rendering::GltfSamples();
+    const auto sample = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) {
+        return entry.name == parsed.Unwrap().sample;
+    });
+    if (sample == entries.end()) {
+        std::cerr << "Unknown sample: " << parsed.Unwrap().sample << '\n';
+        return 1;
+    }
+    if (std::any_of(sample->files.begin(), sample->files.end(), [](const auto& file) {
+            return !std::filesystem::is_regular_file(
+                std::filesystem::path(DUCT_GLTF_SAMPLE_ASSETS_DIR) / file);
+        })) {
+        std::cout << "SKIP: " << sample->name << " asset files are missing\n";
         return 77;
     }
-    auto result = Run(parsed.Unwrap(), model);
+    auto result = Run(parsed.Unwrap(), *sample);
     if (result.IsErr()) {
         std::cerr << duct::FormatError(result.GetError()) << '\n';
         return 1;

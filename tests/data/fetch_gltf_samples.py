@@ -10,7 +10,6 @@ import pathlib
 import sys
 import tempfile
 import urllib.request
-import zipfile
 
 
 def parse_args() -> argparse.Namespace:
@@ -28,48 +27,51 @@ def sha256_file(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
-def main() -> int:
-    args = parse_args()
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+def fetch_samples(manifest_path: pathlib.Path, output: pathlib.Path) -> None:
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
     repository = manifest["repository"]
     commit = manifest["commit"]
-    samples = manifest["samples"]
+    samples = manifest["samples"] + manifest.get("fixtures", [])
+    stamp = output / ".stamp"
+    stamp_content = f"{commit}\n{hashlib.sha256(manifest_bytes).hexdigest()}\n"
+    files = [file for sample in samples for file in sample["files"]]
+    if (
+        stamp.is_file()
+        and stamp.read_text(encoding="utf-8") == stamp_content
+        and all((output / file["path"]).is_file() for file in files)
+    ):
+        print(f"glTF samples cache hit: {output}", flush=True)
+        return
 
-    archive_url = f"https://github.com/{repository}/archive/{commit}.zip"
-    archive_prefix = f"{repository.split('/')[-1]}-{commit}/"
+    output.mkdir(parents=True, exist_ok=True)
+    stamp.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="duct_gltf_samples_", dir=output) as tmp:
+        temporary = pathlib.Path(tmp) / "download"
+        for file in files:
+            path = file["path"]
+            url = f"https://raw.githubusercontent.com/{repository}/{commit}/{path}"
+            print(f"fetching {path}", flush=True)
+            urllib.request.urlretrieve(url, temporary)
+            actual = sha256_file(temporary)
+            if actual.lower() != file["sha256"].lower():
+                raise ValueError(
+                    f"sha256 mismatch for {path}: expected {file['sha256']}, got {actual}"
+                )
+            destination = output / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temporary.replace(destination)
+    stamp.write_text(stamp_content, encoding="utf-8")
+    print(f"fetched {len(files)} verified files: {output}", flush=True)
 
-    args.output.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="duct_gltf_samples_", dir=args.output) as tmp:
-        archive_path = pathlib.Path(tmp) / "samples.zip"
-        urllib.request.urlretrieve(archive_url, archive_path)
-
-        with zipfile.ZipFile(archive_path) as archive:
-            names = set(archive.namelist())
-            for sample in samples:
-                source_name = archive_prefix + sample["path"]
-                if source_name not in names:
-                    print(f"missing sample in archive: {sample['path']}", file=sys.stderr)
-                    return 1
-
-                output_path = args.output / sample["path"]
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(source_name) as src, output_path.open("wb") as dst:
-                    dst.write(src.read())
-
-                expected_sha256 = sample.get("sha256")
-                if expected_sha256 is not None:
-                    actual_sha256 = sha256_file(output_path)
-                    if actual_sha256.lower() != expected_sha256.lower():
-                        print(
-                            f"sha256 mismatch for {sample['name']}: "
-                            f"expected {expected_sha256}, got {actual_sha256}",
-                            file=sys.stderr,
-                        )
-                        return 1
-
-                print(f"fetched {sample['name']}: {output_path}")
-
+def main() -> int:
+    args = parse_args()
+    try:
+        fetch_samples(args.manifest, args.output)
+    except (OSError, ValueError) as error:
+        print(f"glTF sample fetch failed: {error}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -468,3 +468,12 @@ if(DUCT_RHI_ENABLE_D3D12)
         DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
     )
 endif()
+
+foreach(target IN ITEMS duct_test_gpu_real_model_e2e duct_test_forward_real_model_golden
+                        duct_test_d3d12_real_model_e2e)
+    if(TARGET ${target})
+        target_compile_definitions(${target} PRIVATE
+            DUCT_REAL_MODEL_BASELINE_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden/real_model"
+            DUCT_REAL_MODEL_ACTUAL_DIR="${CMAKE_BINARY_DIR}/verification/real_model_golden")
+    endif()
+endforeach()

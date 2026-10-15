@@ -23,6 +23,14 @@ CPU mock、构建成功和人工视觉验收分别表达，不互相替代。
 target 不等于 CTest case 名。聚合 target 不能代替实际测试执行；新行为优先进入对应已有 suite。
 执行时核对当前接线，逐组确认过滤器匹配非零，不用一个大 regex 掩盖漏测。
 
+real-model golden 的 `Manifest/RealModelGolden` 参数来自
+[`gltf_samples_manifest.json`](../../../tests/data/gltf_samples_manifest.json)，由 CMake 配置时生成
+共享样例数据；清单变化会触发重配置。样例档位与基线许可范围遵循
+[R-U1a / R-U3](../../plans/rendering-sample-scenes-plan.md#2-评审裁定)。资产缺失沿用 skip，
+基线缺失必须失败并保留实际图像。基线路径为 `tests/data/golden/real_model/<backend>/<name>.ppm`，
+实际图像为构建树的 `verification/real_model_golden/<backend>/<name>.ppm`；只有用户视觉验收后才入基线。
+既有 Helmet 专用纹理/材质断言仍由非基线 e2e 用例覆盖。
+
 ## 2. Windows 执行方式
 
 工作目录使用已确认 checkout；日常只走 `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`，
@@ -61,7 +69,15 @@ GPU/WSL gate 按实际模块及平台影响执行；环境不可用时报告原�
 原始输出放忽略的 `build/verification/<task>/`，正式参考只保留版本、配置、场景、结果和必要精简证据。
 用户保留的人工视觉验收不能被自动测试替代。
 
+样例获取目标按清单逐文件下载 pinned raw URL 并校验 SHA256；构建树 `.stamp` 记录 commit 与
+清单字节的 SHA256。stamp 相同且所有列出的文件存在时才跳过下载，失败不保留成功 stamp。
+
 ## 4. 图像与性能判定
+
+`duct_bench_gpu_frame_timing --sample <name>` 从同一份生成的清单数据选择模型，默认
+`DamagedHelmet`；例如 `--sample Sponza --backend d3d12 --width 2560 --height 1440`。
+glTF 多文件依赖与 GLB 均按清单装配，材质按 mesh 实际槽号选择；仍走
+`Application::Create` / `RenderOneFrame` 的 scene 产品路径。
 
 同后端、同驱动、同 scene/assets/shaders/config、同 extent/camera/time 比较迁移前后图像。
 优先逐像素一致；若已有 fixture 的确定性噪声要求容差，在修改前测定并记录，不能事后放宽。

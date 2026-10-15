@@ -1,0 +1,12 @@
+#pragma once
+
+#include "tests/shared/rendering/gltf_sample_manifest.h"
+
+namespace duct::tests::rendering {
+
+[[nodiscard]] inline auto GltfSamples() -> std::vector<GltfSample> {
+    return {
+@GLTF_SAMPLE_ENTRIES@    };
+}
+
+} // namespace duct::tests::rendering

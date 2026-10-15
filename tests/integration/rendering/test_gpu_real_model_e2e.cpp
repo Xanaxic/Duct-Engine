@@ -119,6 +119,9 @@
 
 #include <SDL3/SDL.h>
 
+#include "gltf_sample_manifest_data.h"
+#include "tests/benchmark/rendering/gpu_benchmark_content.h"
+
 #ifndef DUCT_GLTF_SAMPLE_ASSETS_DIR
 #define DUCT_GLTF_SAMPLE_ASSETS_DIR ""
 #endif
@@ -186,20 +189,6 @@ auto ResolveEngineResourceRootForRealModelTest() -> duct::Result<std::filesystem
             duct::ErrorSubsystem::Rendering);
     }
     return duct::Result<std::filesystem::path>::Ok(root);
-}
-
-// Resolve the fetched DamagedHelmet.glb; empty path if assets were not fetched.
-auto FindSampleModel() -> std::filesystem::path {
-    const std::filesystem::path baseDir{DUCT_GLTF_SAMPLE_ASSETS_DIR};
-    if (baseDir.empty()) {
-        return {};
-    }
-    auto modelPath = baseDir / "Models" / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb";
-    std::error_code ec;
-    if (!std::filesystem::exists(modelPath, ec)) {
-        return {};
-    }
-    return modelPath;
 }
 
 auto ReadBinaryFileBytes(const std::filesystem::path& path)
@@ -2863,8 +2852,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
                              duct::rhi::Device& device,
                              duct::rhi::PresentationTargetHandle primaryTarget,
                              duct::gpu_runtime::Runtime& gpuRuntime,
-                             const std::filesystem::path& modelPath,
-                             duct::tests::rendering::GpuFailureEvidence* failureEvidence) {
+                             const duct::tests::rendering::GltfSample& sample,
+                             duct::tests::rendering::GpuFailureEvidence* failureEvidence,
+                             bool compareSampleBaseline) {
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     (void)window;
     (void)failureEvidence;
@@ -2872,14 +2862,17 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     auto tempDir = std::move(tempDirResult).Unwrap();
+    const auto modelPath = sample.ModelPath(DUCT_GLTF_SAMPLE_ASSETS_DIR);
     auto sourceBytesResult = ReadBinaryFileBytes(modelPath);
     ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetError().Message();
     auto sourceBytes = std::move(sourceBytesResult).Unwrap();
     const auto sourceContentHash =
         duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
 
-    const auto sourcePath = tempDir.Path() / "DamagedHelmet.glb";
-    WriteBinaryFile(sourcePath, sourceBytes);
+    auto copyResult =
+        duct::tests::rendering::CopyGltfSample(sample, DUCT_GLTF_SAMPLE_ASSETS_DIR, tempDir.Path());
+    ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
+    const auto sourcePath = copyResult.Unwrap();
 
     std::printf("[TEST] Importing real model: %s\n", sourcePath.string().c_str());
 
@@ -2903,7 +2896,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
     // sidecars, then an asset manifest that runtime resource resolution can mount.
-    const auto meshOutputPath = tempDir.Path() / "damaged_helmet.ductmesh";
+    auto meshOutputPath = sourcePath;
+    meshOutputPath.replace_extension(".ductmesh");
 
     auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
     ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
@@ -2957,20 +2951,22 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         sidecarData.assetInfos, duct::resource::ManifestAssetKind::EmissiveTexture, 0);
 
     ASSERT_NE(materialInfo, nullptr);
-    ASSERT_NE(albedoInfo, nullptr);
-    ASSERT_NE(normalInfo, nullptr);
-    ASSERT_NE(mrInfo, nullptr);
-    ASSERT_NE(emissiveInfo, nullptr);
+    if (!compareSampleBaseline) {
+        ASSERT_NE(albedoInfo, nullptr);
+        ASSERT_NE(normalInfo, nullptr);
+        ASSERT_NE(mrInfo, nullptr);
+        ASSERT_NE(emissiveInfo, nullptr);
 
-    const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
-        sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
-            return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
-        }));
-    EXPECT_EQ(textureInfoCount, 4u);
-    EXPECT_EQ(manifest.dependencies.size(), 4u);
+        const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
+            sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
+                return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
+                       info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
+                       info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
+                       info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
+            }));
+        EXPECT_EQ(textureInfoCount, 4u);
+        EXPECT_EQ(manifest.dependencies.size(), 4u);
+    }
 
     duct::io::VFS vfs;
     duct::io::MountDesc mount;
@@ -3025,6 +3021,27 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_EQ(brdfLut.GetHeight(), 256U);
     EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
 
+    if (compareSampleBaseline) {
+        for (const auto& info : sidecarData.assetInfos) {
+            if (info.kind == duct::resource::ManifestAssetKind::Material) {
+                auto loaded = LoadRegisteredAsset<duct::resource::MaterialResource>(
+                    assetRegistry, registry, info.assetId);
+                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+                auto material = registry.Get<duct::resource::MaterialResource>(loaded.Unwrap());
+                ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
+                std::printf("[INFO] Material slot %u: alphaMode=%u cutoff=%.3f doubleSided=%u\n",
+                            info.slot,
+                            static_cast<unsigned>(material.Unwrap().get().GetAlphaMode()),
+                            static_cast<double>(material.Unwrap().get().GetAlphaCutoff()),
+                            static_cast<unsigned>(material.Unwrap().get().IsDoubleSided()));
+            } else {
+                auto loaded = LoadRegisteredAsset<duct::resource::TextureResource>(
+                    assetRegistry, registry, info.assetId);
+                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+            }
+        }
+    }
+
     auto verifyTexture = [&](const duct::asset_importer::ProducedAssetInfo* info,
                              duct::resource::TextureFormat expectedFormat,
                              std::string_view filenameSuffix) -> bool {
@@ -3057,14 +3074,16 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         return true;
     };
 
-    ASSERT_TRUE(
-        verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB, "_albedo.ducttex"));
-    ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                              "_emissive.ducttex"));
-    ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                              "_normal.ducttex"));
-    ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                              "_metallic_roughness.ducttex"));
+    if (!compareSampleBaseline) {
+        ASSERT_TRUE(verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                                  "_albedo.ducttex"));
+        ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                                  "_emissive.ducttex"));
+        ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                  "_normal.ducttex"));
+        ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                  "_metallic_roughness.ducttex"));
+    }
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
@@ -3073,10 +3092,12 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
     ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetError().Message();
     const auto& loadedMaterial = materialGet.Unwrap().get();
-    EXPECT_TRUE(loadedMaterial.GetBaseColorMap().assetId == albedoInfo->assetId);
-    EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
-    EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
-    EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
+    if (!compareSampleBaseline) {
+        EXPECT_TRUE(loadedMaterial.GetBaseColorMap().assetId == albedoInfo->assetId);
+        EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
+        EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
+        EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
+    }
 
     // Round-trip preserves geometry exactly.
     EXPECT_EQ(loadedMesh.GetVertexCount(), importedVerts);
@@ -3111,8 +3132,13 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
         duct::scene::MeshRenderer meshRenderer;
         meshRenderer.meshRef.assetId = meshAssetId;
-        meshRenderer.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
-        meshRenderer.materials.back().assetId = materialInfo->assetId;
+        auto materials = duct::tests::rendering::SelectMeshMaterials(importData.materialSlotCount,
+                                                                     sidecarData.assetInfos);
+        ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
+        for (const auto& id : materials.Unwrap()) {
+            meshRenderer.materials.push_back(
+                duct::resource::Ref<duct::resource::MaterialResource>{.assetId = id});
+        }
         meshRenderer.visible = true;
         EXPECT_TRUE(
             world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer).IsOk());
@@ -3198,6 +3224,43 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto actualEvidence = failureEvidence->WriteRgba8Ppm(
         "actual/viewport.ppm", forwardCapture.width, forwardCapture.height, forwardCapture.pixels);
     ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+
+    if (compareSampleBaseline) {
+        const auto backend = device.GetBackend() == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan";
+        const auto actualRoot = std::filesystem::path(DUCT_REAL_MODEL_ACTUAL_DIR) / backend;
+        const auto filename = sample.name + ".ppm";
+        const std::string header = "P6\n" + std::to_string(forwardCapture.width) + " " +
+                                   std::to_string(forwardCapture.height) + "\n255\n";
+        std::vector<std::byte> ppm;
+        const auto headerBytes = std::as_bytes(std::span{header.data(), header.size()});
+        ppm.insert(ppm.end(), headerBytes.begin(), headerBytes.end());
+        for (std::size_t i = 0; i < forwardCapture.pixels.size(); i += 4) {
+            ppm.insert(ppm.end(), forwardCapture.pixels.begin() + i,
+                       forwardCapture.pixels.begin() + i + 3);
+        }
+        auto writeActual =
+            duct::tests::rendering::detail::WriteEvidenceBytes(actualRoot, filename, ppm);
+        ASSERT_TRUE(writeActual.IsOk()) << writeActual.GetError().Message();
+        const auto baseline =
+            std::filesystem::path(DUCT_REAL_MODEL_BASELINE_DIR) / backend / filename;
+        const std::string metadata = "{\"sample\":\"" + sample.name +
+                                     "\",\"comparison\":\"exact-rgb-ppm\",\"baseline\":\"" +
+                                     baseline.generic_string() + "\"}\n";
+        auto comparison = failureEvidence->WriteText("metadata/comparison.json", metadata);
+        ASSERT_TRUE(comparison.IsOk()) << comparison.GetError().Message();
+        auto ready = failureEvidence->MarkEvidenceReady();
+        ASSERT_TRUE(ready.IsOk()) << ready.GetError().Message();
+        ASSERT_TRUE(std::filesystem::is_regular_file(baseline))
+            << "Missing golden baseline: " << baseline
+            << "; actual image: " << actualRoot / filename;
+        auto expected = ReadBinaryFileBytes(baseline);
+        ASSERT_TRUE(expected.IsOk()) << expected.GetError().Message();
+        EXPECT_EQ(expected.Unwrap(), ppm)
+            << "Golden image differs; actual: " << actualRoot / filename;
+        auto completed = failureEvidence->MarkCompleted();
+        EXPECT_TRUE(completed.IsOk()) << completed.GetError().Message();
+        return;
+    }
 
     const std::array<Rgba8Pixel, 8> borderSamples{{
         ReadRgba8Pixel(forwardCapture, 8, 8),
@@ -3486,7 +3549,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
 } // namespace
 
-auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
+auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample,
+                                bool compareSampleBaseline = false)
+    -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
     std::printf("[INFO] test_gpu_real_model_e2e starting.\n");
@@ -3502,8 +3567,10 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     failureEvidence.emplace(std::move(evidenceResult).Unwrap());
 #endif
 
-    auto modelPath = FindSampleModel();
-    if (modelPath.empty()) {
+    if (std::any_of(sample.files.begin(), sample.files.end(), [](const auto& file) {
+            return !std::filesystem::is_regular_file(
+                std::filesystem::path(DUCT_GLTF_SAMPLE_ASSETS_DIR) / file);
+        })) {
         std::printf("[SKIP] glTF sample model not found. Configure with "
                     "-DDUCT_FETCH_TEST_ASSETS=ON and build duct_fetch_gltf_samples.\n");
         return duct::tests::rendering::GpuTestOutcome::Skipped("glTF sample model is unavailable");
@@ -3572,9 +3639,9 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
 #endif
 
-    TestRenderImportedModel(platform, window, device, gpuSetup.context.primaryPresentationTarget,
-                            gpuRuntime, modelPath,
-                            failureEvidence.has_value() ? &*failureEvidence : nullptr);
+    TestRenderImportedModel(
+        platform, window, device, gpuSetup.context.primaryPresentationTarget, gpuRuntime, sample,
+        failureEvidence.has_value() ? &*failureEvidence : nullptr, compareSampleBaseline);
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
         device.WaitIdle();
@@ -3595,11 +3662,40 @@ auto RunRealModelE2EIntegration() -> duct::tests::rendering::GpuTestOutcome {
     return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
+#if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN) || defined(DUCT_D3D12_REAL_MODEL_E2E)
 TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
-    const auto outcome = RunRealModelE2EIntegration();
+    const auto entries = duct::tests::rendering::GltfSamples();
+    const auto helmet = std::find_if(entries.begin(), entries.end(), [](const auto& sample) {
+        return sample.name == "DamagedHelmet";
+    });
+    ASSERT_NE(helmet, entries.end());
+    const auto outcome = RunRealModelE2EIntegration(*helmet);
     if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
         GTEST_SKIP() << outcome.Reason();
     }
     EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
         << outcome.Reason();
 }
+#endif
+
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+class RealModelGolden : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
+
+TEST_P(RealModelGolden, ImportsRendersAndMatchesBaseline) {
+    const auto outcome = RunRealModelE2EIntegration(GetParam(), true);
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
+}
+
+auto GoldenManifestSamples() -> std::vector<duct::tests::rendering::GltfSample> {
+    auto samples = duct::tests::rendering::GltfSamples();
+    std::erase_if(samples, [](const auto& sample) { return !sample.IsGoldenEligible(); });
+    return samples;
+}
+
+INSTANTIATE_TEST_SUITE_P(Manifest, RealModelGolden, ::testing::ValuesIn(GoldenManifestSamples()),
+                         [](const auto& info) { return info.param.name; });
+#endif

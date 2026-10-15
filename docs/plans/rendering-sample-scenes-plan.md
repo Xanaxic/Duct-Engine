@@ -1,0 +1,163 @@
+# 渲染样例场景与缺陷收敛计划
+
+> Status: planned（2026-10-14 立项）。P0 → R0 → R8 顺序执行，每批交付并验收后再开下一批。
+> 角色：评审写计划与提示词并验收；执行者写代码；用户提交与人工验收。
+> 本文件记录目标、裁定、依赖与验收；逐批执行细节由任务消息给出。
+
+## 1. 目标
+
+1. 用业界公认的 glTF 样例分三档（单项 / 标准 / 完整场景）检验渲染，替代目前唯一的测试模型。
+2. 先如实列出缺陷，再按缺陷影响逐批修复；不为样例临时改渲染路径。
+3. 人工验收通过的样例才进入 golden 基线，防止回退。
+
+## 2. 评审裁定
+
+| # | 裁定 |
+|---|------|
+| R-U1 | 样例不入仓库：沿用 `tests/data/gltf_samples_manifest.json` + `fetch_gltf_samples.py`，固定 commit 下载到构建树，仓库只存清单、来源与许可 |
+| R-U1a | 许可只记录、不作准入门槛（用户裁定：素材只留本地，不再分发）。清单逐样例写原样 SPDX；非 CC0 / CC-BY-4.0 的样例（如 Sponza 的 `LicenseRef-CRYENGINE-Agreement`、含 CC-BY-NC 的 DamagedHelmet）不入 golden 基线、不把截图或渲染图提交进仓库，只在本地 `build/` 下使用 |
+| R-U2 | 三档样例全部来自 KhronosGroup/glTF-Sample-Assets（同一固定 commit）；Intel Sponza、Amazon Bistro 推迟到性能批，届时另核许可与格式 |
+| R-U3 | golden 基线是本引擎自身输出，只在用户视觉验收后入库；Khronos 官方截图只作人工对照，不做像素比较 |
+| R-U4 | 固定对照条件：现有单方向光 + `kiara_1_dawn` 环境，按包围盒自动取景；对照条件变化必须重拍全部基线 |
+| R-U5 | 不支持的 glTF 特性必须在导入或渲染时可见地报告，不静默降级成“看起来差不多” |
+| R-U6 | 多灯直接做 Clustered Forward，不先做逐物体灯列表的朴素多灯；现有 Forward 几何 / 材质 / 着色路径保留，clustered 只替换局部光源的选取方式 |
+| R-U7 | 只有一条 Forward 管线；烘焙间接光与实时 GI 是同一间接光输入的两种实现，不各开 `PipelineProvider`。`PipelineProvider` 只留给几何 / 着色组织真正不同的管线 |
+| R-U8 | 间接光输入按 [RF-14D](batch-rf-14-lighting-shadows-gi-sky-spec.md) 区分 irradiance / radiance / AO；第二种实现必须声明替换、残差或权重，不得与第一种直接相加 |
+| R-U9 | 先做烘焙（起源 2 式：局部反射探针、照明探针、方向性 lightmap），以此确立画风；实时 GI 在 compute 与 clustered 落地后作为第二实现，与烘焙并存可切换 |
+| R-U10 | 性能以毫秒计，不以帧数计；基准一律不锁帧（Immediate present），只认 GPU timestamp 测得的时间，CPU 计时不得冒充 GPU 时间 |
+| R-U11 | 从 R2 起每批必须先交单独规格（算法选型与理由、业界参考、pass 预算、验收方法），用户确认后才实现；本文件只管顺序、依赖与总预算 |
+
+## 3. 立项时已核实的现状
+
+| 事实 | 位置 |
+|------|------|
+| 下载设施已存在：固定 commit、sha256 校验，仅 Box、DamagedHelmet 两个样例；`DUCT_FETCH_TEST_ASSETS` 默认关，`debug-msvc-vcpkg-ninja-gpu-assets` 预设开 | `tests/data/` |
+| 下载脚本每次运行都整包下载，只能复制单文件，不支持多文件 `.gltf` 目录 | `tests/data/fetch_gltf_samples.py` |
+| 导入器基于 assimp，把节点层级烘焙进一个网格的多个 submesh；只读 TexCoord0；拒绝 Draco | `tools/asset_importer/assimp_mesh_import.cpp`、`gltf_preflight.cpp` |
+| 材质导入 base / metallicRoughness / normal / occlusion / emissive、alphaMode、alphaCutoff、doubleSided；无 KHR_texture_transform、无 sampler wrap 读取 | `assimp_mesh_import.cpp:392-470` |
+| 项目导入的纹理依赖列表不含 occlusion（待核实是否丢失） | `tools/asset_importer/project_asset_import.cpp:99` |
+| 真实模型 golden 只有 DamagedHelmet | `tests/integration/rendering/test_gpu_real_model_e2e.cpp` |
+| 只有一盏方向光；`ShadowCaster` 队列被 Forward 拒绝；后处理只有固定曝光 ACES tonemap；无 AA / bloom / SSAO；无 LOD / instancing | CODEBASE_REALITY、`forward_geometry_pass.cpp` |
+| CPU profiling 已接 Tracy（vcpkg 依赖），但 `DUCT_ENABLE_PROFILING` 默认关；只有 CPU zone 与帧标记 | `engine/core/profiler/profiler.h`、`engine/core/CMakeLists.txt:130-135` |
+| RHI 无 GPU timestamp / query：`CommandList` 没有任何查询接口 | `engine/rendering/rhi/rhi_command_list.h:457` |
+| “锁 60”来源：D3D12 把 Mailbox 解析为 Fifo（垂直同步）；编辑器附属窗口固定 Fifo；`Immediate` 两后端都已支持 | `d3d12_presentation_target.cpp:46-55`、`editor_product_ui_host.cpp:76`、`config/engine.toml:23` |
+
+## 4. 样例分档
+
+| 档 | 样例 | 用途 |
+|---|---|---|
+| 单项 | BoxTextured、MetalRoughSpheres、NormalTangentMirrorTest、AlphaBlendModeTest、TextureSettingsTest、TextureCoordinateTest、MultiUVTest、VertexColorTest、OrientationTest、TextureTransformTest、EmissiveStrengthTest | 每个只测一项特性，定位缺陷 |
+| 标准 | DamagedHelmet、FlightHelmet、SciFiHelmet、WaterBottle | 完整 PBR 资产，业界通用对照 |
+| 完整 | Sponza（Khronos 版） | 多材质、alpha 遮罩、室内光照、规模 |
+| 性能（推迟） | Intel Sponza、Amazon Bistro | LOD / 剔除 / 实例化落地后再引入 |
+
+## 5. 性能预算
+
+参考硬件：RTX 5060 Ti。数值为初值，P0 首次实测后修订一次并报用户确认；之后只在规格批里调整。
+
+| 分辨率 | 目标 | GPU 帧时间上限 |
+|---|---|---|
+| 1080p | 稳定 60 FPS 以上 | 10 ms |
+| 1440p | 稳定 60 FPS | 14 ms（余量留给 CPU 与波动） |
+| 4K 原生 | 30 FPS | 33 ms；4K 60 FPS 依赖超分，前置为 R6 的 TAA，超分另立批 |
+
+统计口径：固定场景 + 固定相机路线，预热后记录平均、P99 与 1% low；每个 pass 单独计时。
+各 pass 的毫秒预算在对应批的规格里给出，合计不得超过上表。
+
+## 6. 分批
+
+### P0 — 性能测量
+
+状态：已完成（`e47229d9`）。两后端逐 pass timestamp、Application scene 路径基准 `duct_bench_gpu_frame_timing`；
+DamagedHelmet 基线 1440p 约 0.19–0.25 ms，两遍差 ≤ 1.65%，只证明测量链路，不用于修订预算。
+缺口：外部 PresentMon 对拍未完成（本机 FrameViewSDK 附带 1.8 版 exit 1 无 CSV，根因未定）。
+
+- RHI 在 Vulkan / D3D12 加 GPU timestamp query（查询池、写入、延迟回读、tick→ns 换算）。
+- render graph 按 pass 自动计时；结果按帧延迟回读，不阻塞提交。
+- Tracy GPU zone 作为可选查看器接入（受 `DUCT_ENABLE_PROFILING` 控制）；引擎自身计时不依赖 Tracy。
+- 基准模式：指定场景、相机路线、分辨率，Immediate present，输出逐帧 CPU / GPU / 逐 pass CSV
+  与汇总（平均 / P99 / 1% low）。编辑器 Profiler 页面不在本批。
+- 验收：两后端真实 GPU 上逐 pass 时间之和与整帧 GPU 时间吻合；同场景两次运行结果稳定；
+  以 PresentMon 或 Nsight 外部工具对拍一次整帧时间；产出现有 DamagedHelmet 场景
+  1080p / 1440p / 4K 的第一份基线。
+
+### R0 — 样例库、导入与缺陷清单
+
+扩展清单与下载脚本，三档样例沿编辑器产品路径导入并截图；golden harness 改为按清单驱动；
+输出逐样例缺陷清单（现象、根因定位、归属模块、建议批次）。不修渲染缺陷。
+
+下载改为按清单逐文件（P0 实测整仓 zip 超时）；基准程序改为按清单取模型，产出 Sponza 三档分辨率基线，
+作为 §5 预算的第一次修订依据。
+
+验收：全部样例下载、导入结果（成功 / 明确拒绝）有记录；每个样例有编辑器截图与 Khronos 对照；
+缺陷清单逐项有证据；Sponza 基准 CSV 两后端齐全。
+
+### R1 — 材质与导入缺陷
+
+按 R0 清单修复导入与材质正确性（预期涉及：occlusion、sampler wrap、TexCoord1、顶点色、
+KHR_texture_transform、KHR_materials_emissive_strength、alpha blend 排序）。范围以 R0 证据为准。
+
+验收：单项与标准档用户视觉验收；通过者入 golden 基线。
+
+### R2 — 方向光阴影（RF-14C）
+
+按 [RF-14](batch-rf-14-lighting-shadows-gi-sky-spec.md) 的第一阴影路径，以 Sponza 为主验收场景。
+
+### R3 — 烘焙间接光（RF-14D 第一实现）
+
+画风批。拆三个子批，顺序执行；每个子批开始前核对 RF-14D 与当时源码。
+
+- **R3a 间接光输入合同 + 局部反射探针**：定义 Forward 着色读取的间接光输入（irradiance /
+  specular radiance / AO 及缺失数据策略），现有全局 `kiara_1_dawn` 环境作为默认实现接入同一合同；
+  Scene 纯数据的反射体积（盒形范围 + 捕获原点），编辑器内用现有渲染器捕获 cubemap 并预滤波，
+  持久化为资源；着色按物体所在体积选择，带盒形视差校正。
+  验收：Sponza 室内外反射不再统一取天空；体积缺失时回退到全局环境且可见报告。
+- **R3b 照明探针**：Scene 纯数据的探针体积，烘焙到球谐或等效方向基底，持久化为资源；
+  非 lightmap 物体按位置插值。验收：动态物体在室内外过渡处明暗随位置变化。
+- **R3c 方向性 lightmap**：导入时生成第二套 UV（展开库为新依赖，开工前报用户定）；离线烘焙器
+  （CPU / GPU 方式在设计时定，R4 compute 未落地前不得依赖 compute）；方向性基底存储格式
+  （参照 AHD：环境 + 主方向 + 方向色，法线贴图仍有响应）；着色选择顺序 lightmap → 探针。
+  验收：Sponza 烘焙后间接光、软阴影与 Khronos 参考截图人工对照通过；重烘焙结果确定性一致。
+
+本批成本集中在内容管线（UV 展开、烘焙器、格式、编辑器预览）；开放世界与可破坏场景不适合
+烘焙，由 R7 覆盖。
+
+### R4 — RHI storage buffer 与 compute
+
+Vulkan / D3D12 两个 backend 同时补 `BindingType::StorageBuffer`、compute pipeline、`Dispatch`
+与对应 barrier；立项时 `BindingType` 只有 UniformBuffer / CombinedImageSampler。
+验收：两 backend 真实 GPU 上 compute 写 storage buffer、graphics 读取的 readback 测试。
+
+### R5 — 多灯 + Clustered Forward（RF-14A）
+
+点光 / 聚光为 Scene 纯数据；光源列表进 storage buffer；按 view 用 compute 把灯分配到
+view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素所在簇遍历灯。
+不做 depth prepass 前置；方向光仍走全局路径。
+验收：Sponza 放数百盏点光的真实画面；簇分配 CPU 参考实现对拍；灯数增加时着色开销按簇内灯数增长。
+
+### R6 — 后处理（RF-13 子集）
+
+曝光控制、抗锯齿、bloom；具体范围在 R2–R5 后按画面缺陷确定。
+
+### R7 — 实时 GI（RF-14D 第二实现）
+
+接入 R3a 合同，与烘焙并存、按场景切换；算法与范围在 R4–R6 落地后另行设计并报用户定。
+验收：同一 Sponza 场景烘焙 / 实时两种结果人工对照；动态光源与移动几何的间接光可见响应。
+
+### R8 — 性能场景
+
+引入 Intel Sponza / Bistro；前置为导入保留节点层级（多实体）、剔除与实例化。
+
+## 7. 不在本计划内
+
+- 物理、脚本、gameplay。
+- Deferred、tiled（非 clustered）光源剔除、硬件光追。
+- 资产 cook / pack（RF-12）。
+
+## 8. 每批通用要求
+
+- 先在交付里写设计：真实入口、状态 owner、失效时机、失败结果，再实现。
+- 从 R2 起：规格先行（R-U11）；交付附 1080p / 1440p / 4K 基准 CSV，本批 pass 不超预算，
+  其他 pass 相对上一份基线无未解释的回退。
+- 视觉证据走编辑器产品路径；自动化 golden 与人工验收分开记录。
+- 同步 CODEBASE_REALITY 与本文件状态；架构可见变更跑 archmap。
