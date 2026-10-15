@@ -14,6 +14,10 @@
 //
 // Returns a structured GPU test outcome so GTest XML distinguishes environment skips from passes.
 
+#include "editor-app/app/product/editor_project_assets.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
+#include "engine/core/io/atomic_file.h"
+
 #include "engine/application/engine_resources.h"
 #include "engine/camera/camera_component.h"
 #include "engine/camera/camera_system.h"
@@ -105,6 +109,7 @@
 
 #include <string>
 
+#include <sstream>
 #include <string_view>
 
 #include <span>
@@ -132,6 +137,13 @@
 
 #ifndef DUCT_ENGINE_RESOURCE_DIR
 #define DUCT_ENGINE_RESOURCE_DIR ""
+#endif
+
+#if defined(DUCT_REAL_MODEL_COMPARISON)
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#define STBI_WRITE_NO_STDIO
+#include <stb_image_write.h>
 #endif
 
 namespace {
@@ -284,27 +296,30 @@ struct ForwardGoldenRuntimeFrame {
 constexpr std::uint32_t kRealModelCaptureWidth = 160;
 constexpr std::uint32_t kRealModelCaptureHeight = 160;
 
-[[nodiscard]] auto MakeForwardGoldenOutputSet() -> duct::render::OutputSetDesc {
+[[nodiscard]] auto MakeForwardGoldenOutputSet(
+    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
+    -> duct::render::OutputSetDesc {
     duct::render::OutputSetDesc outputSet;
     outputSet.outputs.push_back(duct::render::OutputDesc{
         .outputId = duct::render::OutputId{"forward_golden.viewport"},
         .surfaceId = duct::render::SurfaceId{"forward_golden.surface"},
         .kind = duct::render::OutputKind::ViewportTexture,
         .format = duct::rhi::Format::B8G8R8A8_UNorm,
-        .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
-                                         .height = kRealModelCaptureHeight},
+        .extent = duct::render::Extent2D{.width = extent.width, .height = extent.height},
         .extentPolicy = duct::render::ViewportExtentPolicy::SameFrameLayoutResolved,
     });
     auto second = outputSet.outputs.front();
     second.outputId = {"forward_golden.side"};
-    second.extent.width = kRealModelCaptureWidth / 2;
+    second.extent.width = extent.width / 2;
     outputSet.outputs.push_back(std::move(second));
     return outputSet;
 }
 
-[[nodiscard]] auto BeginForwardGoldenRuntimeFrame(duct::render::FrameLifecycle& lifecycle)
+[[nodiscard]] auto BeginForwardGoldenRuntimeFrame(
+    duct::render::FrameLifecycle& lifecycle,
+    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
     -> duct::Result<ForwardGoldenRuntimeFrame> {
-    auto outputSet = MakeForwardGoldenOutputSet();
+    auto outputSet = MakeForwardGoldenOutputSet(extent);
     auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
         .kind = duct::render::FrameKind::Scene,
         .ownerToken = kForwardGoldenRenderOwner,
@@ -534,6 +549,7 @@ struct RealModelCaptureImage {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::byte> pixels;
+    std::string cameraRecord;
 };
 
 struct Rgba8Pixel {
@@ -2202,7 +2218,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::resource::Registry& registry, duct::ecs::World& world,
     duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
-    float focusDistance, RealModelCaptureImage& capturedImage) -> duct::Result<void> {
+    float focusDistance, RealModelCaptureImage& capturedImage,
+    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
+    -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
     duct::jobs::JobSystem jobSystem;
@@ -2230,7 +2248,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     options.preserveSceneDepth = true;
 
     world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{
-        static_cast<float>(kRealModelCaptureWidth) / static_cast<float>(kRealModelCaptureHeight)});
+        static_cast<float>(extent.width) / static_cast<float>(extent.height)});
     cameraSystem.OnUpdate();
     auto cameraSnapshot = world.GetSingleton<duct::scene::CameraView>();
     if (cameraSnapshot.IsErr()) {
@@ -2332,7 +2350,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             submittedFrames.clear();
         }
 
-        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame(frameLifecycle);
+        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame(frameLifecycle, extent);
         if (runtimeFrameResult.IsErr()) {
             runtime->Shutdown();
             auto shutdown = jobSystem.Shutdown();
@@ -2395,8 +2413,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             (void)jobSystem.Shutdown();
             return duct::Result<void>::Err(std::move(viewMatrix).TakeError());
         }
-        const float aspect = static_cast<float>(kRealModelCaptureWidth / 2) /
-                             static_cast<float>(kRealModelCaptureHeight);
+        const float aspect =
+            static_cast<float>(extent.width / 2) / static_cast<float>(extent.height);
         const float verticalFov =
             2.0F * duct::math::Atan(1.0F / std::abs(fixedView.projectionMatrix.m[1][1]));
         const float halfHeight = focusDistance * duct::math::Tan(verticalFov * 0.5F);
@@ -2425,8 +2443,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                  .outputId = duct::render::OutputId{"forward_golden.viewport"},
                  .frameKind = duct::render::FrameKind::Scene,
                  .camera = duct::render_runtime::ViewExternalCamera{fixedView},
-                 .extent = duct::render::Extent2D{.width = kRealModelCaptureWidth,
-                                                  .height = kRealModelCaptureHeight},
+                 .extent = duct::render::Extent2D{.width = extent.width, .height = extent.height},
                  .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
                  .environmentFallback = std::nullopt,
                  .objectMask = {},
@@ -2435,7 +2452,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                  .outputId = {"forward_golden.side"},
                  .frameKind = duct::render::FrameKind::Scene,
                  .camera = duct::render_runtime::ViewExternalCamera{switchingView},
-                 .extent = {kRealModelCaptureWidth / 2, kRealModelCaptureHeight},
+                 .extent = {extent.width / 2, extent.height},
                  .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
              }});
         if (extract.IsErr()) {
@@ -2740,12 +2757,10 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
         submittedFrames.push_back(std::move(runtimeFrame));
         device.WaitIdle();
-        auto fixedCapture =
-            ReadForwardViewportCapture(device, *runtime, {"forward_golden.viewport"},
-                                       {kRealModelCaptureWidth, kRealModelCaptureHeight});
-        auto switchingCapture =
-            ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
-                                       {kRealModelCaptureWidth / 2, kRealModelCaptureHeight});
+        auto fixedCapture = ReadForwardViewportCapture(
+            device, *runtime, {"forward_golden.viewport"}, {extent.width, extent.height});
+        auto switchingCapture = ReadForwardViewportCapture(
+            device, *runtime, {"forward_golden.side"}, {extent.width / 2, extent.height});
         if (fixedCapture.IsErr() || switchingCapture.IsErr()) {
             auto error = fixedCapture.IsErr() ? std::move(fixedCapture).TakeError()
                                               : std::move(switchingCapture).TakeError();
@@ -2775,7 +2790,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
 
     device.WaitIdle();
     auto capture = ReadForwardViewportCapture(device, *runtime, {"forward_golden.viewport"},
-                                              {kRealModelCaptureWidth, kRealModelCaptureHeight});
+                                              {extent.width, extent.height});
     if (capture.IsErr()) {
         runtime->Shutdown();
         auto shutdown = jobSystem.Shutdown();
@@ -2783,9 +2798,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         return duct::PropagateError(std::move(capture).TakeError(),
                                     "Forward golden viewport capture failed");
     }
-    auto sideCapture =
-        ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
-                                   {kRealModelCaptureWidth / 2, kRealModelCaptureHeight});
+    auto sideCapture = ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
+                                                  {extent.width / 2, extent.height});
     if (sideCapture.IsErr()) {
         runtime->Shutdown();
         (void)jobSystem.Shutdown();
@@ -2848,13 +2862,425 @@ void PrintUploadSubmissionDiagnostics(const duct::gpu_runtime::Runtime& gpuRunti
 
 // ── Test: render a real imported model ─────────────────────────────
 
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+constexpr int kComparisonFovYDegrees = 60;
+
+struct RealModelCamera {
+    duct::math::float3 forward{};
+    float fovY = static_cast<float>(kComparisonFovYDegrees) * duct::math::kPi / 180.0F;
+};
+
+struct RealModelImageSettings {
+    duct::render::Extent2D extent{kRealModelCaptureWidth, kRealModelCaptureHeight};
+    std::optional<RealModelCamera> camera;
+};
+
+// GTest fatal assertions stay in a void recording body; both callers receive the owned image.
+// A failure retains its original assertion and prevents either comparison or PNG publication.
+auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform::Window& window,
+                              duct::rhi::Device& device,
+                              duct::rhi::PresentationTargetHandle primaryTarget,
+                              duct::gpu_runtime::Runtime& gpuRuntime,
+                              const duct::tests::rendering::GltfSample& sample,
+                              duct::tests::rendering::GpuFailureEvidence* failureEvidence,
+                              const RealModelImageSettings& settings)
+    -> duct::Result<RealModelCaptureImage> {
+    RealModelCaptureImage forwardCapture;
+    const auto render = [&] {
+        auto tempDirResult = duct::tests::TempDir::Create("gpu_real_model_e2e");
+        ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
+        auto tempDir = std::move(tempDirResult).Unwrap();
+        const auto modelPath = sample.ModelPath(DUCT_GLTF_SAMPLE_ASSETS_DIR);
+        auto sourceBytesResult = ReadBinaryFileBytes(modelPath);
+        ASSERT_TRUE(sourceBytesResult.IsOk()) << sourceBytesResult.GetError().Message();
+        auto sourceBytes = std::move(sourceBytesResult).Unwrap();
+        const auto sourceContentHash =
+            duct::core::Sha256(std::span<const std::byte>{sourceBytes.data(), sourceBytes.size()});
+
+        auto copyResult = duct::tests::rendering::CopyGltfSample(
+            sample, DUCT_GLTF_SAMPLE_ASSETS_DIR, tempDir.Path());
+        ASSERT_TRUE(copyResult.IsOk()) << copyResult.GetError().Message();
+        const auto sourcePath = copyResult.Unwrap();
+
+        std::printf("[TEST] Importing real model: %s\n", sourcePath.string().c_str());
+
+        // 1. Import the glTF in-process through the asset importer core.
+        auto importResult = duct::asset_importer::ImportMesh(sourcePath);
+        ASSERT_TRUE(importResult.IsOk()) << importResult.GetError().Message();
+        auto importData = std::move(importResult).Unwrap();
+
+        const auto importedVerts = importData.mesh.GetVertexCount();
+        const auto importedIndices = importData.mesh.GetIndexCount();
+        std::printf("[INFO] Imported: %u verts, %u indices, %u submesh(es), %u material slot(s)\n",
+                    importedVerts, importedIndices, importData.subMeshCount,
+                    importData.materialSlotCount);
+
+        // Real geometry, not a degenerate placeholder.
+        EXPECT_GT(importedVerts, 0u);
+        EXPECT_GT(importedIndices, 0u);
+        EXPECT_EQ(importedIndices % 3u, 0u);
+        EXPECT_GE(importData.subMeshCount, 1u);
+        EXPECT_GE(importData.mesh.GetSubMeshes().size(), 1u);
+
+        // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
+        // sidecars, then an asset manifest that runtime resource resolution can mount.
+        auto meshOutputPath = sourcePath;
+        meshOutputPath.replace_extension(".ductmesh");
+
+        auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
+        ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
+        WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
+
+        auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir.Path());
+        ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
+        auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+
+        auto meshAssetIdResult = assetDatabase.PrepareAsset(
+            sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+            std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
+            meshOutputPath);
+        ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
+        const auto meshAssetId = meshAssetIdResult.Unwrap();
+
+        auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+            importData, sourcePath, meshOutputPath, sourceContentHash,
+            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+        ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
+        auto sidecarData = std::move(sidecarResult).Unwrap();
+
+        for (const auto& warning : sidecarData.warnings) {
+            std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
+        }
+        for (const auto& plan : sidecarData.plans) {
+            WriteBinaryFile(plan.finalPath, plan.bytes);
+        }
+
+        auto meshArtifactResult = assetDatabase.RecordArtifact(
+            meshAssetId, sourceContentHash,
+            std::string(duct::asset_importer::kDefaultImporterProfile),
+            std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", meshOutputPath);
+        ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
+        const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
+
+        const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(meshOutputPath);
+        auto manifestResult = duct::asset_importer::BuildImportManifest(
+            meshAssetId, meshArtifactId, sidecarData.assetInfos, meshOutputPath, manifestPath);
+        ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetError().Message();
+        auto manifest = std::move(manifestResult).Unwrap();
+
+        const auto* materialInfo = FindProducedAssetInfo(
+            sidecarData.assetInfos, duct::resource::ManifestAssetKind::Material, 0);
+        ASSERT_NE(materialInfo, nullptr);
+
+        duct::io::VFS vfs;
+        duct::io::MountDesc mount;
+        mount.virtualRoot = "/sample";
+        mount.physicalRoot = tempDir.Path();
+        auto mountResult = vfs.Mount(mount);
+        ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
+
+        duct::resource::AssetRegistry assetRegistry;
+        auto engineResourceRootResult = ResolveEngineResourceRootForRealModelTest();
+        ASSERT_TRUE(engineResourceRootResult.IsOk())
+            << engineResourceRootResult.GetError().Message();
+        auto engineMountResult = duct::app::InitializeEngineResources(
+            assetRegistry, vfs, engineResourceRootResult.Unwrap());
+        ASSERT_TRUE(engineMountResult.IsOk()) << engineMountResult.GetError().Message();
+
+        duct::resource::Registry registry(vfs);
+        duct::resource::ManifestMountDesc manifestMount;
+        manifestMount.virtualRoot = "/sample";
+        auto manifestMountResult =
+            duct::resource::MountAssetManifest(manifest, assetRegistry, manifestMount);
+        ASSERT_TRUE(manifestMountResult.IsOk()) << manifestMountResult.GetError().Message();
+        auto mountedManifest = std::move(manifestMountResult).Unwrap();
+        EXPECT_TRUE(mountedManifest.rootMeshAssetId == meshAssetId);
+        EXPECT_EQ(mountedManifest.assets.size(), manifest.assets.size());
+
+        auto loadResult =
+            LoadRegisteredAsset<duct::resource::MeshResource>(assetRegistry, registry, meshAssetId);
+        ASSERT_TRUE(loadResult.IsOk()) << loadResult.GetError().Message();
+        auto handle = std::move(loadResult).Unwrap();
+
+        auto getResult = registry.Get<duct::resource::MeshResource>(handle);
+        ASSERT_TRUE(getResult.IsOk());
+        auto& loadedMesh = std::move(getResult).Unwrap().get();
+
+        auto environmentLoad = LoadRegisteredAsset<duct::resource::EnvironmentResource>(
+            assetRegistry, registry, duct::scene_renderer::kDefaultEnvironmentAssetId);
+        ASSERT_TRUE(environmentLoad.IsOk()) << environmentLoad.GetError().Message();
+        auto environmentGet =
+            registry.Get<duct::resource::EnvironmentResource>(environmentLoad.Unwrap());
+        ASSERT_TRUE(environmentGet.IsOk()) << environmentGet.GetError().Message();
+        const auto& environmentResource = environmentGet.Unwrap().get();
+        EXPECT_GT(environmentResource.GetPrefilterMipLevels(), 1U);
+        EXPECT_GT(environmentResource.GetMaxPrefilterLod(), 0.0F);
+
+        auto brdfLutLoad = LoadRegisteredAsset<duct::resource::TextureResource>(
+            assetRegistry, registry, duct::scene_renderer::kBrdfLutAssetId);
+        ASSERT_TRUE(brdfLutLoad.IsOk()) << brdfLutLoad.GetError().Message();
+        auto brdfLutGet = registry.Get<duct::resource::TextureResource>(brdfLutLoad.Unwrap());
+        ASSERT_TRUE(brdfLutGet.IsOk()) << brdfLutGet.GetError().Message();
+        const auto& brdfLut = brdfLutGet.Unwrap().get();
+        EXPECT_EQ(brdfLut.GetWidth(), 256U);
+        EXPECT_EQ(brdfLut.GetHeight(), 256U);
+        EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
+
+        for (const auto& info : sidecarData.assetInfos) {
+            if (info.kind == duct::resource::ManifestAssetKind::Material) {
+                auto loaded = LoadRegisteredAsset<duct::resource::MaterialResource>(
+                    assetRegistry, registry, info.assetId);
+                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+                auto material = registry.Get<duct::resource::MaterialResource>(loaded.Unwrap());
+                ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
+                std::printf("[INFO] Material slot %u: alphaMode=%u cutoff=%.3f doubleSided=%u\n",
+                            info.slot,
+                            static_cast<unsigned>(material.Unwrap().get().GetAlphaMode()),
+                            static_cast<double>(material.Unwrap().get().GetAlphaCutoff()),
+                            static_cast<unsigned>(material.Unwrap().get().IsDoubleSided()));
+            } else {
+                auto loaded = LoadRegisteredAsset<duct::resource::TextureResource>(
+                    assetRegistry, registry, info.assetId);
+                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+            }
+        }
+
+        auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
+            assetRegistry, registry, materialInfo->assetId);
+        ASSERT_TRUE(materialLoad.IsOk()) << materialLoad.GetError().Message();
+        auto materialHandle = std::move(materialLoad).Unwrap();
+        auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
+        ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetError().Message();
+
+        // Round-trip preserves geometry exactly.
+        EXPECT_EQ(loadedMesh.GetVertexCount(), importedVerts);
+        EXPECT_EQ(loadedMesh.GetIndexCount(), importedIndices);
+        EXPECT_EQ(loadedMesh.GetSubMeshes().size(), importData.mesh.GetSubMeshes().size());
+
+        const auto& bounds = loadedMesh.GetBoundingBox();
+        const auto boundsCenter = duct::math::Center(bounds);
+        const auto boundsRadius = (std::max)(duct::math::Length(duct::math::Extents(bounds)), 0.5F);
+        auto cameraDistance = boundsRadius * 3.25F;
+        duct::math::float3 cameraPosition{0, 0, cameraDistance};
+        auto cameraRotation = duct::math::Quat::Identity();
+        auto cameraFovY = duct::camera::CameraComponent{}.fovY;
+        float cameraNear = 0.1F;
+        float cameraFar = (std::max)(100.0F, cameraDistance + boundsRadius * 8.0F);
+        if (settings.camera.has_value()) {
+            const auto& camera = *settings.camera;
+            const auto fit = duct::editor::FrameCameraBounds(bounds, camera.forward, camera.fovY,
+                                                             camera.fovY, 1e-3F);
+            cameraDistance = fit.distance * 1.05F;
+            cameraPosition = -camera.forward * cameraDistance;
+            auto rotation = duct::math::TryLookRotation(-camera.forward);
+            ASSERT_TRUE(rotation.IsOk()) << rotation.GetError().Message();
+            cameraRotation = rotation.Unwrap();
+            cameraFovY = camera.fovY;
+            cameraNear = (std::max)(fit.radius * 0.001F, 0.0001F);
+            cameraFar = cameraDistance + fit.radius * 4.0F;
+        }
+        std::printf("[INFO] Mesh bounds: min(%.3f, %.3f, %.3f) max(%.3f, %.3f, %.3f), "
+                    "center(%.3f, %.3f, %.3f), radius %.3f, cameraZ %.3f\n",
+                    static_cast<double>(bounds.min.x), static_cast<double>(bounds.min.y),
+                    static_cast<double>(bounds.min.z), static_cast<double>(bounds.max.x),
+                    static_cast<double>(bounds.max.y), static_cast<double>(bounds.max.z),
+                    static_cast<double>(boundsCenter.x), static_cast<double>(boundsCenter.y),
+                    static_cast<double>(boundsCenter.z), static_cast<double>(boundsRadius),
+                    static_cast<double>(cameraDistance));
+
+        duct::ecs::World world;
+
+        auto renderableEntity = world.CreateEntity();
+        {
+            duct::scene::Transform transform;
+            transform.position = -boundsCenter;
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::Transform>(renderableEntity, transform).IsOk());
+            duct::scene::TransformDirty dirty{true};
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::TransformDirty>(renderableEntity, dirty).IsOk());
+            duct::scene::LocalToWorld ltw;
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::LocalToWorld>(renderableEntity, ltw).IsOk());
+
+            duct::scene::MeshRenderer meshRenderer;
+            meshRenderer.meshRef.assetId = meshAssetId;
+            auto materials = duct::tests::rendering::SelectMeshMaterials(
+                importData.materialSlotCount, sidecarData.assetInfos);
+            ASSERT_TRUE(materials.IsOk()) << materials.GetError().Message();
+            for (const auto& id : materials.Unwrap()) {
+                meshRenderer.materials.push_back(
+                    duct::resource::Ref<duct::resource::MaterialResource>{.assetId = id});
+            }
+            meshRenderer.visible = true;
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::MeshRenderer>(renderableEntity, meshRenderer)
+                    .IsOk());
+        }
+        duct::tests::scene::QueueTransformDirty(world, renderableEntity);
+
+        auto cameraEntity = world.CreateEntity();
+        {
+            duct::scene::Transform camTransform;
+            camTransform.position = cameraPosition;
+            camTransform.rotation = cameraRotation;
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::Transform>(cameraEntity, camTransform).IsOk());
+            duct::scene::TransformDirty camDirty{true};
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::TransformDirty>(cameraEntity, camDirty).IsOk());
+            duct::scene::LocalToWorld camLtw;
+            EXPECT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(cameraEntity, camLtw).IsOk());
+
+            duct::camera::CameraComponent cameraComp;
+            cameraComp.active = true;
+            cameraComp.fovY = cameraFovY;
+            cameraComp.nearPlane = cameraNear;
+            cameraComp.farPlane = cameraFar;
+            EXPECT_TRUE(
+                world.AddComponent<duct::camera::CameraComponent>(cameraEntity, cameraComp).IsOk());
+        }
+        duct::tests::scene::QueueTransformDirty(world, cameraEntity);
+
+        auto lightEntity = world.CreateEntity();
+        {
+            duct::scene::DirectionalLight light;
+            light.directionTowardLight = {0.35F, 0.8F, 0.45F};
+            light.intensity = 4.0F;
+            light.ambientStrength = 0.12F;
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::DirectionalLight>(lightEntity, light).IsOk());
+        }
+
+        auto environmentEntity = world.CreateEntity();
+        {
+            duct::scene::EnvironmentComponent environment;
+            environment.environment.assetId = duct::scene_renderer::kDefaultEnvironmentAssetId;
+            environment.isActive = true;
+            EXPECT_TRUE(
+                world
+                    .AddComponent<duct::scene::EnvironmentComponent>(environmentEntity, environment)
+                    .IsOk());
+        }
+
+        // Resolve transforms and camera view.
+        duct::scene::ComputeWorldTransforms cwt(world);
+        cwt.OnUpdate();
+        world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{16.0f / 9.0f});
+        duct::camera::CameraSystem camSys(world);
+        camSys.OnUpdate();
+        duct::scene_renderer::RenderCameraSystem renderCamSys(world);
+        renderCamSys.OnUpdate();
+        duct::scene_renderer::RenderLightingSystem renderLightingSys(world);
+        renderLightingSys.OnUpdate();
+        duct::scene_renderer::RenderEnvironmentSystem renderEnvironmentSys(world);
+        renderEnvironmentSys.OnUpdate();
+        auto environmentDataResult =
+            world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
+        ASSERT_TRUE(environmentDataResult.IsOk()) << environmentDataResult.GetError().Message();
+        const auto& environmentData = environmentDataResult.Unwrap().get();
+        auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
+        ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetError().Message();
+
+        ASSERT_NE(failureEvidence, nullptr);
+        auto captureStarted = failureEvidence->MarkCaptureStarted();
+        ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
+        auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
+            platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
+            world, cwt, camSys, 1, cameraDistance, forwardCapture, settings.extent);
+        ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
+        PrintUploadSubmissionDiagnostics(gpuRuntime);
+        const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
+            << "real-model startup uploads must remain one explicit blocking batch";
+        EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
+        EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
+                  uploadDiagnostics.stagingCopyOperationCount)
+            << "all real-model startup copies must remain consolidated in one submission";
+
+        std::ostringstream cameraRecord;
+        cameraRecord << "{\"sample\":\"" << sample.name << "\",\"width\":" << settings.extent.width
+                     << ",\"height\":" << settings.extent.height
+                     << ",\"fovYRadians\":" << cameraFovY << ",\"position\":[" << cameraPosition.x
+                     << ',' << cameraPosition.y << ',' << cameraPosition.z
+                     << "],\"rotationQuaternion\":[" << cameraRotation.x << ',' << cameraRotation.y
+                     << ',' << cameraRotation.z << ',' << cameraRotation.w
+                     << "],\"target\":[0,0,0],\"sourceBoundsCenter\":[" << boundsCenter.x << ','
+                     << boundsCenter.y << ',' << boundsCenter.z << "],\"near\":" << cameraNear
+                     << ",\"far\":" << cameraFar << "}\n";
+        forwardCapture.cameraRecord = cameraRecord.str();
+    };
+    render();
+    if (::testing::Test::HasFailure()) {
+        return duct::Result<RealModelCaptureImage>::Err(
+            ErrorCode::InvalidData, "Real model rendering reported a test failure",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return duct::Result<RealModelCaptureImage>::Ok(std::move(forwardCapture));
+}
+
+#if !defined(DUCT_REAL_MODEL_COMPARISON)
+void TestRenderModelGolden(duct::platform::Platform& platform, duct::platform::Window& window,
+                           duct::rhi::Device& device,
+                           duct::rhi::PresentationTargetHandle primaryTarget,
+                           duct::gpu_runtime::Runtime& gpuRuntime,
+                           const duct::tests::rendering::GltfSample& sample,
+                           duct::tests::rendering::GpuFailureEvidence* failureEvidence) {
+    auto rendered = RenderImportedModelImage(platform, window, device, primaryTarget, gpuRuntime,
+                                             sample, failureEvidence, {});
+    if (rendered.IsErr()) {
+        PrintResultError("Forward golden rendering", rendered);
+        return;
+    }
+    const auto forwardCapture = std::move(rendered).Unwrap();
+    ASSERT_EQ(forwardCapture.width, kRealModelCaptureWidth);
+    ASSERT_EQ(forwardCapture.height, kRealModelCaptureHeight);
+    ASSERT_EQ(forwardCapture.pixels.size(), kRealModelCaptureByteCount);
+    auto actualEvidence = failureEvidence->WriteRgba8Ppm(
+        "actual/viewport.ppm", forwardCapture.width, forwardCapture.height, forwardCapture.pixels);
+    ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
+
+    const auto backend = device.GetBackend() == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan";
+    const auto actualRoot = std::filesystem::path(DUCT_REAL_MODEL_ACTUAL_DIR) / backend;
+    const auto filename = sample.name + ".ppm";
+    const std::string header = "P6\n" + std::to_string(forwardCapture.width) + " " +
+                               std::to_string(forwardCapture.height) + "\n255\n";
+    std::vector<std::byte> ppm;
+    const auto headerBytes = std::as_bytes(std::span{header.data(), header.size()});
+    ppm.insert(ppm.end(), headerBytes.begin(), headerBytes.end());
+    for (std::size_t i = 0; i < forwardCapture.pixels.size(); i += 4) {
+        ppm.insert(ppm.end(), forwardCapture.pixels.begin() + i,
+                   forwardCapture.pixels.begin() + i + 3);
+    }
+    auto writeActual =
+        duct::tests::rendering::detail::WriteEvidenceBytes(actualRoot, filename, ppm);
+    ASSERT_TRUE(writeActual.IsOk()) << writeActual.GetError().Message();
+    const auto baseline = std::filesystem::path(DUCT_REAL_MODEL_BASELINE_DIR) / backend / filename;
+    const std::string metadata = "{\"sample\":\"" + sample.name +
+                                 "\",\"comparison\":\"exact-rgb-ppm\",\"baseline\":\"" +
+                                 baseline.generic_string() + "\"}\n";
+    auto comparison = failureEvidence->WriteText("metadata/comparison.json", metadata);
+    ASSERT_TRUE(comparison.IsOk()) << comparison.GetError().Message();
+    auto ready = failureEvidence->MarkEvidenceReady();
+    ASSERT_TRUE(ready.IsOk()) << ready.GetError().Message();
+    ASSERT_TRUE(std::filesystem::is_regular_file(baseline))
+        << "Missing golden baseline: " << baseline << "; actual image: " << actualRoot / filename;
+    auto expected = ReadBinaryFileBytes(baseline);
+    ASSERT_TRUE(expected.IsOk()) << expected.GetError().Message();
+    EXPECT_EQ(expected.Unwrap(), ppm) << "Golden image differs; actual: " << actualRoot / filename;
+    auto completed = failureEvidence->MarkCompleted();
+    EXPECT_TRUE(completed.IsOk()) << completed.GetError().Message();
+    return;
+}
+#endif // !DUCT_REAL_MODEL_COMPARISON
+#endif
+
 void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform::Window& window,
                              duct::rhi::Device& device,
                              duct::rhi::PresentationTargetHandle primaryTarget,
                              duct::gpu_runtime::Runtime& gpuRuntime,
                              const duct::tests::rendering::GltfSample& sample,
-                             duct::tests::rendering::GpuFailureEvidence* failureEvidence,
-                             bool compareSampleBaseline) {
+                             duct::tests::rendering::GpuFailureEvidence* failureEvidence) {
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     (void)window;
     (void)failureEvidence;
@@ -2951,22 +3377,21 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         sidecarData.assetInfos, duct::resource::ManifestAssetKind::EmissiveTexture, 0);
 
     ASSERT_NE(materialInfo, nullptr);
-    if (!compareSampleBaseline) {
-        ASSERT_NE(albedoInfo, nullptr);
-        ASSERT_NE(normalInfo, nullptr);
-        ASSERT_NE(mrInfo, nullptr);
-        ASSERT_NE(emissiveInfo, nullptr);
 
-        const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
-            sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
-                return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
-                       info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
-                       info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
-                       info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
-            }));
-        EXPECT_EQ(textureInfoCount, 4u);
-        EXPECT_EQ(manifest.dependencies.size(), 4u);
-    }
+    ASSERT_NE(albedoInfo, nullptr);
+    ASSERT_NE(normalInfo, nullptr);
+    ASSERT_NE(mrInfo, nullptr);
+    ASSERT_NE(emissiveInfo, nullptr);
+
+    const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
+        sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
+            return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
+        }));
+    EXPECT_EQ(textureInfoCount, 4u);
+    EXPECT_EQ(manifest.dependencies.size(), 4u);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mount;
@@ -3021,27 +3446,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_EQ(brdfLut.GetHeight(), 256U);
     EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
 
-    if (compareSampleBaseline) {
-        for (const auto& info : sidecarData.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::Material) {
-                auto loaded = LoadRegisteredAsset<duct::resource::MaterialResource>(
-                    assetRegistry, registry, info.assetId);
-                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-                auto material = registry.Get<duct::resource::MaterialResource>(loaded.Unwrap());
-                ASSERT_TRUE(material.IsOk()) << material.GetError().Message();
-                std::printf("[INFO] Material slot %u: alphaMode=%u cutoff=%.3f doubleSided=%u\n",
-                            info.slot,
-                            static_cast<unsigned>(material.Unwrap().get().GetAlphaMode()),
-                            static_cast<double>(material.Unwrap().get().GetAlphaCutoff()),
-                            static_cast<unsigned>(material.Unwrap().get().IsDoubleSided()));
-            } else {
-                auto loaded = LoadRegisteredAsset<duct::resource::TextureResource>(
-                    assetRegistry, registry, info.assetId);
-                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-            }
-        }
-    }
-
     auto verifyTexture = [&](const duct::asset_importer::ProducedAssetInfo* info,
                              duct::resource::TextureFormat expectedFormat,
                              std::string_view filenameSuffix) -> bool {
@@ -3074,16 +3478,14 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         return true;
     };
 
-    if (!compareSampleBaseline) {
-        ASSERT_TRUE(verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                                  "_albedo.ducttex"));
-        ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                                  "_emissive.ducttex"));
-        ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                  "_normal.ducttex"));
-        ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                                  "_metallic_roughness.ducttex"));
-    }
+    ASSERT_TRUE(
+        verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB, "_albedo.ducttex"));
+    ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                              "_emissive.ducttex"));
+    ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                              "_normal.ducttex"));
+    ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                              "_metallic_roughness.ducttex"));
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
@@ -3092,12 +3494,11 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto materialGet = registry.Get<duct::resource::MaterialResource>(materialHandle);
     ASSERT_TRUE(materialGet.IsOk()) << materialGet.GetError().Message();
     const auto& loadedMaterial = materialGet.Unwrap().get();
-    if (!compareSampleBaseline) {
-        EXPECT_TRUE(loadedMaterial.GetBaseColorMap().assetId == albedoInfo->assetId);
-        EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
-        EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
-        EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
-    }
+
+    EXPECT_TRUE(loadedMaterial.GetBaseColorMap().assetId == albedoInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
 
     // Round-trip preserves geometry exactly.
     EXPECT_EQ(loadedMesh.GetVertexCount(), importedVerts);
@@ -3224,43 +3625,6 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto actualEvidence = failureEvidence->WriteRgba8Ppm(
         "actual/viewport.ppm", forwardCapture.width, forwardCapture.height, forwardCapture.pixels);
     ASSERT_TRUE(actualEvidence.IsOk()) << actualEvidence.GetError().Message();
-
-    if (compareSampleBaseline) {
-        const auto backend = device.GetBackend() == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan";
-        const auto actualRoot = std::filesystem::path(DUCT_REAL_MODEL_ACTUAL_DIR) / backend;
-        const auto filename = sample.name + ".ppm";
-        const std::string header = "P6\n" + std::to_string(forwardCapture.width) + " " +
-                                   std::to_string(forwardCapture.height) + "\n255\n";
-        std::vector<std::byte> ppm;
-        const auto headerBytes = std::as_bytes(std::span{header.data(), header.size()});
-        ppm.insert(ppm.end(), headerBytes.begin(), headerBytes.end());
-        for (std::size_t i = 0; i < forwardCapture.pixels.size(); i += 4) {
-            ppm.insert(ppm.end(), forwardCapture.pixels.begin() + i,
-                       forwardCapture.pixels.begin() + i + 3);
-        }
-        auto writeActual =
-            duct::tests::rendering::detail::WriteEvidenceBytes(actualRoot, filename, ppm);
-        ASSERT_TRUE(writeActual.IsOk()) << writeActual.GetError().Message();
-        const auto baseline =
-            std::filesystem::path(DUCT_REAL_MODEL_BASELINE_DIR) / backend / filename;
-        const std::string metadata = "{\"sample\":\"" + sample.name +
-                                     "\",\"comparison\":\"exact-rgb-ppm\",\"baseline\":\"" +
-                                     baseline.generic_string() + "\"}\n";
-        auto comparison = failureEvidence->WriteText("metadata/comparison.json", metadata);
-        ASSERT_TRUE(comparison.IsOk()) << comparison.GetError().Message();
-        auto ready = failureEvidence->MarkEvidenceReady();
-        ASSERT_TRUE(ready.IsOk()) << ready.GetError().Message();
-        ASSERT_TRUE(std::filesystem::is_regular_file(baseline))
-            << "Missing golden baseline: " << baseline
-            << "; actual image: " << actualRoot / filename;
-        auto expected = ReadBinaryFileBytes(baseline);
-        ASSERT_TRUE(expected.IsOk()) << expected.GetError().Message();
-        EXPECT_EQ(expected.Unwrap(), ppm)
-            << "Golden image differs; actual: " << actualRoot / filename;
-        auto completed = failureEvidence->MarkCompleted();
-        EXPECT_TRUE(completed.IsOk()) << completed.GetError().Message();
-        return;
-    }
 
     const std::array<Rgba8Pixel, 8> borderSamples{{
         ReadRgba8Pixel(forwardCapture, 8, 8),
@@ -3549,8 +3913,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
 } // namespace
 
-auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample,
-                                bool compareSampleBaseline = false)
+template <typename Render>
+auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Render render)
     -> duct::tests::rendering::GpuTestOutcome {
     duct::tests::rendering::InstallGpuTestCrashHandler();
 
@@ -3639,9 +4003,8 @@ auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample
     validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
 #endif
 
-    TestRenderImportedModel(
-        platform, window, device, gpuSetup.context.primaryPresentationTarget, gpuRuntime, sample,
-        failureEvidence.has_value() ? &*failureEvidence : nullptr, compareSampleBaseline);
+    render(platform, window, device, gpuSetup.context.primaryPresentationTarget, gpuRuntime, sample,
+           failureEvidence.has_value() ? &*failureEvidence : nullptr);
     if (::testing::Test::HasFailure()) {
         std::printf("[FAIL] Real model E2E helper reported a test failure.\n");
         device.WaitIdle();
@@ -3662,6 +4025,19 @@ auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample
     return duct::tests::rendering::GpuTestOutcome::Passed();
 }
 
+auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample)
+    -> duct::tests::rendering::GpuTestOutcome {
+    return RunRealModelGpuTest(sample, TestRenderImportedModel);
+}
+
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN) && !defined(DUCT_REAL_MODEL_COMPARISON)
+auto RunRealModelGoldenIntegration(const duct::tests::rendering::GltfSample& sample)
+    -> duct::tests::rendering::GpuTestOutcome {
+    return RunRealModelGpuTest(sample, TestRenderModelGolden);
+}
+#endif
+
+#if !defined(DUCT_REAL_MODEL_COMPARISON)
 #if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN) || defined(DUCT_D3D12_REAL_MODEL_E2E)
 TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
     const auto entries = duct::tests::rendering::GltfSamples();
@@ -3682,7 +4058,7 @@ TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
 class RealModelGolden : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
 
 TEST_P(RealModelGolden, ImportsRendersAndMatchesBaseline) {
-    const auto outcome = RunRealModelE2EIntegration(GetParam(), true);
+    const auto outcome = RunRealModelGoldenIntegration(GetParam());
     if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
         GTEST_SKIP() << outcome.Reason();
     }
@@ -3697,5 +4073,148 @@ auto GoldenManifestSamples() -> std::vector<duct::tests::rendering::GltfSample> 
 }
 
 INSTANTIATE_TEST_SUITE_P(Manifest, RealModelGolden, ::testing::ValuesIn(GoldenManifestSamples()),
+                         [](const auto& info) { return info.param.name; });
+#endif
+
+#endif // !DUCT_REAL_MODEL_COMPARISON
+
+#if defined(DUCT_REAL_MODEL_COMPARISON)
+namespace {
+
+auto ComparisonOutputRoot() -> std::filesystem::path {
+    const auto configured = ReadEnvString("DUCT_REAL_MODEL_CAPTURE_DIR");
+    return configured.empty() ? std::filesystem::path(DUCT_REAL_MODEL_COMPARISON_DIR)
+                              : std::filesystem::path(configured);
+}
+
+auto WriteComparisonPng(const duct::tests::rendering::GltfSample& sample,
+                        duct::rhi::Backend backend, const RealModelCaptureImage& image)
+    -> duct::Result<void> {
+    std::vector<std::byte> png;
+    const auto append = [](void* context, void* data, int size) {
+        auto& bytes = *static_cast<std::vector<std::byte>*>(context);
+        const auto* first = static_cast<const std::byte*>(data);
+        bytes.insert(bytes.end(), first, first + size);
+    };
+    if (stbi_write_png_to_func(append, &png, static_cast<int>(image.width),
+                               static_cast<int>(image.height), 4, image.pixels.data(),
+                               static_cast<int>(image.width * 4)) == 0) {
+        return duct::Result<void>::Err(ErrorCode::InvalidData, "PNG encoding failed",
+                                       duct::ErrorSubsystem::Rendering);
+    }
+    const auto directory =
+        ComparisonOutputRoot() / (backend == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan");
+    auto written =
+        duct::tests::rendering::detail::WriteEvidenceBytes(directory, sample.name + ".png", png);
+    if (written.IsErr()) {
+        return written;
+    }
+    return duct::io::WriteTextFileAtomic(directory / (sample.name + ".camera.json"),
+                                         image.cameraRecord);
+}
+
+} // namespace
+
+class RealModelComparison : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
+
+TEST_P(RealModelComparison, RendersForwardPng) {
+    const auto outcome = RunRealModelGpuTest(GetParam(), [](auto& platform, auto& window,
+                                                            auto& device, auto primaryTarget,
+                                                            auto& gpuRuntime, const auto& sample,
+                                                            auto* evidence) {
+        const auto camera = ReadEnvString("DUCT_REAL_MODEL_CAMERA");
+        if (!camera.empty() && camera != "front" && camera != "oblique") {
+            FAIL() << "DUCT_REAL_MODEL_CAMERA must be front or oblique";
+        }
+        RealModelImageSettings settings;
+        settings.extent = {
+            static_cast<std::uint32_t>(ReadEnvInt("DUCT_REAL_MODEL_CAPTURE_WIDTH", 512, 16, 4096)),
+            static_cast<std::uint32_t>(
+                ReadEnvInt("DUCT_REAL_MODEL_CAPTURE_HEIGHT", 512, 16, 4096))};
+        settings.camera = RealModelCamera{
+            camera == "front" ? duct::math::float3{0, 0, -1}
+                              : duct::math::Normalize(duct::math::float3{-1, -1, -1})};
+        settings.camera->fovY = static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_CAMERA_FOV_DEGREES",
+                                                              kComparisonFovYDegrees, 1, 175)) *
+                                duct::math::kPi / 180.0F;
+        auto rendered = RenderImportedModelImage(platform, window, device, primaryTarget,
+                                                 gpuRuntime, sample, evidence, settings);
+        ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+        const auto& image = rendered.Unwrap();
+        ASSERT_EQ(image.width, settings.extent.width);
+        ASSERT_EQ(image.height, settings.extent.height);
+        ASSERT_EQ(image.pixels.size(),
+                  std::size_t(image.width) * image.height * kRealModelCaptureBytesPerPixel);
+        auto written = WriteComparisonPng(sample, device.GetBackend(), image);
+        ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+    });
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped) {
+        GTEST_SKIP() << outcome.Reason();
+    }
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
+}
+
+class ProjectImportComparison
+    : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
+
+TEST_P(ProjectImportComparison, RecordsProductImportOutcome) {
+    const auto& sample = GetParam();
+    const auto directory = ComparisonOutputRoot() / "project-import" / sample.name;
+    duct::config::Project project;
+    project.id = duct::core::GenerateProjectIdV4();
+    project.projectRoot = std::filesystem::absolute(directory);
+    project.contentRoot = project.projectRoot / "Content";
+    std::error_code error;
+    std::filesystem::create_directories(project.contentRoot, error);
+    ASSERT_FALSE(error) << error.message();
+    duct::jobs::JobSystem jobs;
+    auto initialized = jobs.Initialize({.singleThread = true});
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    duct::io::VFS vfs;
+    duct::resource::AssetRegistry registry;
+    duct::editor::ProjectAssets assets;
+    const auto import = [&] {
+        auto opened = assets.Open(project, jobs, &registry, &vfs);
+        ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+        auto pumped = jobs.PumpMainThreadJobs();
+        ASSERT_TRUE(pumped.IsOk()) << pumped.GetError().Message();
+        auto initial = assets.Poll();
+        ASSERT_TRUE(initial.IsOk()) << initial.GetError().Message();
+        auto submitted = assets.ImportSource(sample.ModelPath(DUCT_GLTF_SAMPLE_ASSETS_DIR), {});
+        std::string diagnostic;
+        bool succeeded = false;
+        if (submitted.IsErr()) {
+            diagnostic = duct::FormatError(submitted.GetError());
+        } else {
+            auto completed = jobs.PumpMainThreadJobs();
+            ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+            auto published = assets.Poll();
+            succeeded = published.IsOk() && assets.OperationReceipt().commitState ==
+                                                duct::editor::AssetCommitState::Committed;
+            diagnostic = published.IsErr() ? duct::FormatError(published.GetError())
+                                           : std::string(assets.Diagnostic());
+            ASSERT_TRUE(assets.OperationReceipt().terminal);
+        }
+        const std::string report = "{\"sample\":\"" + sample.name +
+                                   "\",\"entry\":\"ProjectAssets::ImportSource\","
+                                   "\"status\":\"" +
+                                   (succeeded ? "success" : "rejected") + "\",\"diagnostic\":\"" +
+                                   duct::tests::rendering::detail::JsonEscape(diagnostic) + "\"}\n";
+        auto recorded = duct::io::WriteTextFileAtomic(directory / "import.json", report);
+        ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
+        std::printf("[PROJECT_IMPORT] %s", report.c_str());
+    };
+    import();
+    assets.Close();
+    auto shutdown = jobs.Shutdown();
+    ASSERT_TRUE(shutdown.IsOk()) << shutdown.GetError().Message();
+}
+
+INSTANTIATE_TEST_SUITE_P(Manifest, RealModelComparison,
+                         ::testing::ValuesIn(duct::tests::rendering::GltfSamples()),
+                         [](const auto& info) { return info.param.name; });
+INSTANTIATE_TEST_SUITE_P(Manifest, ProjectImportComparison,
+                         ::testing::ValuesIn(duct::tests::rendering::GltfSamples()),
                          [](const auto& info) { return info.param.name; });
 #endif

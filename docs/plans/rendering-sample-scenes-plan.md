@@ -65,6 +65,8 @@
 
 基础预留取同分辨率两后端所有本轮采样（含 1440p 复测）中，整帧最慢 1% 帧均值的最大者，
 再向上取整到 0.1 ms；对应实测值为 0.924805 / 1.085893 / 1.591547 ms。
+后续将环境升级为 4K HDR 源图 / 1024 cubemap 后，六组补测的最慢 1% 均值仍在上述预留内，
+预算保持不变；新旧配置与逐 pass 数据在参考基线中分别记录，不混算百分位。
 该取整是规划分配，既不是所有单帧的上限，也不建立性能回归阈值。整帧总预算继续服务既定帧率目标，
 这次修订把已测基础成本及余量分别入账；余量尚未分配给阴影、GI、多灯或后处理。
 
@@ -97,24 +99,57 @@ DamagedHelmet 基线 1440p 约 0.19–0.25 ms，两遍差 ≤ 1.65%，只证明�
 
 ### R0 — 样例库、导入与缺陷清单
 
-扩展清单与下载脚本，三档样例沿编辑器产品路径导入并截图；golden harness 改为按清单驱动；
+状态：已完成（2026-10-15，R0-V4）。16 项项目导入结果、32 张两后端对照图及缺陷清单齐全；
+用户查看三张分档总图后回复“无”预期之外的差异。此确认不批准任何 golden 基线。
+
+扩展清单与下载脚本，三档样例记录编辑器产品导入结果，并由 harness 自动出图；golden harness 改为按清单驱动；
 输出逐样例缺陷清单（现象、根因定位、归属模块、建议批次）。不修渲染缺陷。
+
+按 R0-V1/V4 裁定，从编辑器截图改为 harness 出图：画面由同一个 Forward 决定，导入器共享；
+项目导入仍单独通过 ProjectAssets 核实，人工对照入口不写或比较 golden 基线。
 
 下载改为按清单逐文件（P0 实测整仓 zip 超时）；基准程序改为按清单取模型，产出 Sponza 三档分辨率基线，
 作为 §5 预算的第一次修订依据。
 
 性能收尾状态（2026-10-15）：逐文件获取目标成功，114 项文件 SHA256 复核通过；当前主线两后端
 三档基准及 1440p 复测完成，逐 pass 数值已存入参考基线，§5 预算已修订。
-全部样例的编辑器截图与 Khronos 人工对照尚未完成；逐样例缺陷表已有源码/运行证据，
-视觉现象仍待补齐。R0 整体验收未完成，这部分补齐后再确定 R1 修复范围。
+视觉收尾：全部样例的两后端 512×512 自动出图与 Khronos 并排对照已完成，
+缺陷表预期现象均标“与静态证据一致（用户确认）”；没有新增预期之外的缺陷。
+本地产物和完整证据保留于 `build/verification/R0/delivery.md` §9 及 `capture/`。
 
-验收：全部样例下载、导入结果（成功 / 明确拒绝）有记录；每个样例有编辑器截图与 Khronos 对照；
-缺陷清单逐项有证据；Sponza 基准 CSV 两后端齐全。
+验收：全部样例导入结果有记录；两后端自动出图与 Khronos 参考并排对照，经用户确认；缺陷清单完整。
+已有下载、SHA256 校验与两后端 Sponza 性能基线保留，条件及来源见上述参考。
 
 ### R1 — 材质与导入缺陷
 
 按 R0 清单修复导入与材质正确性（预期涉及：occlusion、sampler wrap、TexCoord1、顶点色、
 KHR_texture_transform、KHR_materials_emissive_strength、alpha blend 排序）。范围以 R0 证据为准。
+
+R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
+
+- occlusion：模型 AO 被明确警告后丢弃，未进入材质；
+  `tools/asset_importer/material_asset_output.cpp:373–378`。
+- sampler wrap / filtering：导入只取贴图 URI，运行固定 Linear / Repeat；
+  `tools/asset_importer/assimp_mesh_import.cpp:294–299`、
+  `engine/rendering/render_residency/render_residency_manager.cpp:806`。
+- TexCoord1 / texCoord selector：仅提取 UV0，材质贴图的 UV 集选择未传递；
+  `tools/asset_importer/assimp_mesh_import.cpp:180–192`、`:294–299`，
+  `engine/resource/resource_types/mesh_resource.h:81–86`。
+- 顶点色：顶点格式与提取未保留 COLOR_0；
+  `engine/resource/resource_types/mesh_resource.h:81–86`、
+  `tools/asset_importer/assimp_mesh_import.cpp:180–196`。
+- KHR_texture_transform：贴图读取未消费变换，postprocess 未启用 UV transform；
+  `tools/asset_importer/assimp_mesh_import.cpp:294–299`、`:510–511`。
+- KHR_materials_emissive_strength：仅读取 emissiveFactor，未消费独立强度；
+  `tools/asset_importer/assimp_mesh_import.cpp:440–447`。
+- alphaMode / alphaCutoff / doubleSided：sidecar 构造材质时丢失这些已导入字段；
+  `tools/asset_importer/material_asset_output.cpp:441–446`。双面若保留，现有 Forward 仍明确拒绝；
+  `engine/rendering/pipelines/forward/forward_material_support.cpp:27–30`。
+- alpha blend 排序：透明深度来自对象 translation，烘焙进同一网格的 submesh 无独立几何深度；
+  `engine/rendering/pipelines/forward/forward_geometry_pass.cpp:78–89`，
+  `tools/asset_importer/assimp_mesh_import.cpp:109`。
+- KHR_materials_transmission：FlightHelmet 的透射参数未进入材质；
+  `tools/asset_importer/assimp_mesh_import.cpp:377–480`。
 
 验收：单项与标准档用户视觉验收；通过者入 golden 基线。
 

@@ -31,6 +31,19 @@ real-model golden 的 `Manifest/RealModelGolden` 参数来自
 实际图像为构建树的 `verification/real_model_golden/<backend>/<name>.ppm`；只有用户视觉验收后才入基线。
 既有 Helmet 专用纹理/材质断言仍由非基线 e2e 用例覆盖。
 
+人工对照入口与 golden 独立：`duct_bench_real_model_comparison_vulkan` /
+`duct_bench_real_model_comparison_d3d12` 的 `Manifest/RealModelComparison` 参数组覆盖清单全部样例，
+通过同一个 Forward 渲染/读回函数写 PNG，不读取、写入或比较 baseline。目标位于默认不构建的
+`tests/benchmark/`，带 `benchmark;gpu` label，排除于 `debug-msvc-ninja-no-benchmark`。
+GPU 预设下显式构建，再用 `--gtest_filter=Manifest/RealModelComparison.*` 运行。
+`DUCT_REAL_MODEL_CAPTURE_DIR` 指定输出根目录（默认仓库 `build/verification/R0/capture`），
+后端各用一个子目录；`DUCT_REAL_MODEL_CAPTURE_WIDTH/HEIGHT` 默认 512，
+`DUCT_REAL_MODEL_CAMERA=front|oblique` 指定正面或固定斜上方位，默认 oblique。
+`DUCT_REAL_MODEL_CAMERA_FOV_DEGREES` 指定垂直视角，默认 60°；原 golden 不读取这些出图参数。
+每张图附相机 JSON，采用既有 FrameCameraBounds 取景、方向光与 kiara_1_dawn。
+同一 opt-in 目标的 `Manifest/ProjectImportComparison` 通过 ProjectAssets 记录项目导入结果。
+这些本地对照图不构成基线批准，非 CC0/CC-BY 素材仍遵守 R-U1a。
+
 ## 2. Windows 执行方式
 
 工作目录使用已确认 checkout；日常只走 `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`，

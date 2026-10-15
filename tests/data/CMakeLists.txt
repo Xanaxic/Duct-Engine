@@ -42,7 +42,9 @@ foreach(index RANGE ${lastSample})
 endforeach()
 configure_file(gltf_sample_manifest_data.h.in gltf_sample_manifest_data.h @ONLY)
 foreach(target IN ITEMS duct_bench_gpu_frame_timing duct_test_gpu_real_model_e2e
-                        duct_test_forward_real_model_golden duct_test_d3d12_real_model_e2e)
+                        duct_test_forward_real_model_golden duct_test_d3d12_real_model_e2e
+                        duct_bench_real_model_comparison_vulkan
+                        duct_bench_real_model_comparison_d3d12)
     if(TARGET ${target})
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     endif()
