@@ -42,6 +42,7 @@ struct SidecarOutputResult {
 /// Build texture and material sidecar bytes from MeshImportResult.
 /// Performs URI/source resolution, stb_image decoding, and format serialization.
 /// Returns artifact paths and bytes together with prepared identity/index changes.
+/// sourceContentHash is the complete captured package digest for every produced artifact.
 /// The project write session publishes these files and the prepared source metadata.
 [[nodiscard]] auto BuildSidecarOutputs(
     const MeshImportResult& importResult, const std::filesystem::path& inputPath,

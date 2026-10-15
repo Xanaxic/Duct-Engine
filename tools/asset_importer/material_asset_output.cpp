@@ -11,8 +11,6 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
-#include <fstream>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -178,97 +176,6 @@ constexpr std::array kTextureRoles{
     return true;
 }
 
-[[nodiscard]] auto ReadSourceContentHash(const std::filesystem::path& path)
-    -> Result<duct::core::Sha256Digest> {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::FileNotFound, "Source dependency file not found: " + path.string(),
-            duct::ErrorSubsystem::Tooling);
-    }
-
-    const auto size = file.tellg();
-    if (size < 0) {
-        return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::InvalidData, "Failed to read source dependency size: " + path.string(),
-            duct::ErrorSubsystem::Tooling);
-    }
-
-    const auto byteCount = static_cast<std::size_t>(size);
-    std::vector<std::byte> bytes(byteCount);
-    file.seekg(0);
-    file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(byteCount));
-    if (!file.good() && !file.eof()) {
-        return Result<duct::core::Sha256Digest>::Err(
-            ErrorCode::InvalidData, "Failed to read source dependency bytes: " + path.string(),
-            duct::ErrorSubsystem::Tooling);
-    }
-
-    return Result<duct::core::Sha256Digest>::Ok(
-        duct::core::Sha256(std::span<const std::byte>{bytes.data(), bytes.size()}));
-}
-
-struct ResolvedTextureSource {
-    DecodedTexture decoded;
-    duct::core::Sha256Digest sourceContentHash{};
-};
-
-[[nodiscard]] auto EmbeddedTextureEncodingName(EmbeddedTextureEncoding encoding)
-    -> Result<std::string_view> {
-    switch (encoding) {
-    case EmbeddedTextureEncoding::Compressed:
-        return Result<std::string_view>::Ok("compressed");
-    case EmbeddedTextureEncoding::Bgra8:
-        return Result<std::string_view>::Ok("bgra8");
-    }
-    return Result<std::string_view>::Err(
-        ErrorCode::InvalidData, "Unknown embedded texture encoding", duct::ErrorSubsystem::Tooling);
-}
-
-void AppendU32Le(std::vector<std::byte>& payload, std::uint32_t value) {
-    for (std::uint32_t shift = 0; shift < 32; shift += 8) {
-        payload.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
-    }
-}
-
-void AppendU64Le(std::vector<std::byte>& payload, std::uint64_t value) {
-    for (std::uint32_t shift = 0; shift < 64; shift += 8) {
-        payload.push_back(static_cast<std::byte>((value >> shift) & 0xFFu));
-    }
-}
-
-void AppendBytes(std::vector<std::byte>& payload, std::span<const std::byte> bytes) {
-    AppendU64Le(payload, static_cast<std::uint64_t>(bytes.size()));
-    payload.insert(payload.end(), bytes.begin(), bytes.end());
-}
-
-void AppendString(std::vector<std::byte>& payload, std::string_view text) {
-    AppendBytes(payload, std::as_bytes(std::span{text.data(), text.size()}));
-}
-
-[[nodiscard]] auto HashEmbeddedTextureSource(const EmbeddedTextureSource& texture)
-    -> Result<duct::core::Sha256Digest> {
-    auto encodingNameResult = EmbeddedTextureEncodingName(texture.encoding);
-    if (encodingNameResult.IsErr()) {
-        return Result<duct::core::Sha256Digest>::Err(std::move(encodingNameResult).TakeError());
-    }
-
-    std::vector<std::byte> payload;
-    payload.reserve(texture.bytes.size() + texture.formatHint.size() + 96);
-
-    // Length framing keeps metadata and raw bytes unambiguous while preserving deterministic
-    // ArtifactId inputs across machines and importer runs.
-    AppendString(payload, "embedded-texture-v1");
-    AppendString(payload, encodingNameResult.Unwrap());
-    AppendU32Le(payload, texture.width);
-    AppendU32Le(payload, texture.height);
-    AppendString(payload, texture.formatHint);
-    AppendBytes(payload, std::span<const std::byte>{texture.bytes.data(), texture.bytes.size()});
-
-    return Result<duct::core::Sha256Digest>::Ok(
-        duct::core::Sha256(std::span<const std::byte>{payload.data(), payload.size()}));
-}
-
 [[nodiscard]] auto FindEmbeddedTexture(const MeshImportResult& importResult,
                                        std::string_view uri) noexcept
     -> const EmbeddedTextureSource* {
@@ -295,15 +202,14 @@ void AppendString(std::vector<std::byte>& payload, std::string_view text) {
 
 [[nodiscard]] auto ResolveTextureSourceToRgba8(const MeshImportResult& importResult,
                                                const std::filesystem::path& inputPath,
-                                               std::string_view uri)
-    -> Result<ResolvedTextureSource> {
+                                               std::string_view uri) -> Result<DecodedTexture> {
     if (uri.empty()) {
-        return Result<ResolvedTextureSource>::Err(ErrorCode::InvalidData, "Empty texture URI",
-                                                  duct::ErrorSubsystem::Tooling);
+        return Result<DecodedTexture>::Err(ErrorCode::InvalidData, "Empty texture URI",
+                                           duct::ErrorSubsystem::Tooling);
     }
 
     if (uri.starts_with("data:")) {
-        return Result<ResolvedTextureSource>::Err(
+        return Result<DecodedTexture>::Err(
             ErrorCode::InvalidData,
             "External texture resolution does not accept data URIs: " + std::string(uri),
             duct::ErrorSubsystem::Tooling);
@@ -312,46 +218,20 @@ void AppendString(std::vector<std::byte>& payload, std::string_view text) {
     if (uri.starts_with("*")) {
         const auto* embedded = FindEmbeddedTexture(importResult, uri);
         if (embedded == nullptr) {
-            return Result<ResolvedTextureSource>::Err(
-                ErrorCode::InvalidData,
-                "Embedded texture URI not found in import result: " + std::string(uri),
-                duct::ErrorSubsystem::Tooling);
+            return Result<DecodedTexture>::Err(ErrorCode::InvalidData,
+                                               "Embedded texture URI not found in import result: " +
+                                                   std::string(uri),
+                                               duct::ErrorSubsystem::Tooling);
         }
 
-        auto decodeResult = DecodeEmbeddedTexture(*embedded);
-        if (decodeResult.IsErr()) {
-            return Result<ResolvedTextureSource>::Err(std::move(decodeResult).TakeError());
-        }
-
-        ResolvedTextureSource source;
-        auto embeddedHashResult = HashEmbeddedTextureSource(*embedded);
-        if (embeddedHashResult.IsErr()) {
-            return Result<ResolvedTextureSource>::Err(std::move(embeddedHashResult).TakeError());
-        }
-
-        source.decoded = std::move(decodeResult).Unwrap();
-        source.sourceContentHash = std::move(embeddedHashResult).Unwrap();
-        return Result<ResolvedTextureSource>::Ok(std::move(source));
+        return DecodeEmbeddedTexture(*embedded);
     }
 
     auto resolveResult = ResolveTextureUriToFile(inputPath, std::string(uri));
     if (resolveResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(std::move(resolveResult).TakeError());
+        return Result<DecodedTexture>::Err(std::move(resolveResult).TakeError());
     }
-    auto texturePath = std::move(resolveResult).Unwrap();
-    auto textureSourceHashResult = ReadSourceContentHash(texturePath);
-    if (textureSourceHashResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(std::move(textureSourceHashResult).TakeError());
-    }
-    auto decodeResult = DecodeImageFileToRgba8(texturePath);
-    if (decodeResult.IsErr()) {
-        return Result<ResolvedTextureSource>::Err(std::move(decodeResult).TakeError());
-    }
-
-    ResolvedTextureSource source;
-    source.decoded = std::move(decodeResult).Unwrap();
-    source.sourceContentHash = std::move(textureSourceHashResult).Unwrap();
-    return Result<ResolvedTextureSource>::Ok(std::move(source));
+    return DecodeImageFileToRgba8(std::move(resolveResult).Unwrap());
 }
 
 } // namespace
@@ -507,11 +387,10 @@ auto BuildSidecarOutputs(
             if (sourceResult.IsErr()) {
                 return Result<SidecarOutputResult>::Err(std::move(sourceResult).TakeError());
             }
-            auto source = std::move(sourceResult).Unwrap();
+            auto decoded = std::move(sourceResult).Unwrap();
 
-            duct::resource::TextureResource textureResource(source.decoded.width,
-                                                            source.decoded.height, role.colorSpace,
-                                                            std::move(source.decoded.pixels));
+            duct::resource::TextureResource textureResource(
+                decoded.width, decoded.height, role.colorSpace, std::move(decoded.pixels));
 
             auto writeResult = duct::resource::WriteTextureToBytes(textureResource);
             if (writeResult.IsErr()) {
@@ -542,7 +421,7 @@ auto BuildSidecarOutputs(
 
             auto texBytes = std::move(writeResult).Unwrap();
             auto texArtifactResult = assetDatabase.RecordArtifact(
-                textureAssetId, source.sourceContentHash, std::string(importerProfile),
+                textureAssetId, sourceContentHash, std::string(importerProfile),
                 std::string(kImporterPlatform), std::string(textureFormatResult.Unwrap()),
                 texOutputPath);
             if (texArtifactResult.IsErr()) {

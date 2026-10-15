@@ -9,6 +9,7 @@
 #include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/material_asset_output.h"
+#include "tools/asset_importer/source_package.h"
 
 #include <gtest/gtest.h>
 
@@ -1012,7 +1013,7 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(material.GetEmissiveFactor().x == 0.1f);
 }
 
-static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
+static void TestEmbeddedTextureArtifactIdentityUsesPackageBytes() {
     auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
@@ -1028,9 +1029,16 @@ static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
     auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
     ASSERT_TRUE(assetDatabaseResult.IsOk());
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
-    const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
 
     auto buildWithBytes = [&](std::vector<std::byte> bytes) {
+        const auto imageSize = std::to_string(bytes.size());
+        const auto json = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":)" + imageSize +
+                          R"(}],"bufferViews":[{"buffer":0,"byteLength":)" + imageSize +
+                          R"(}],"images":[{"bufferView":0,"mimeType":"image/bmp"}]})";
+        auto binary = bytes;
+        while (binary.size() % 4 != 0)
+            binary.push_back(std::byte{0});
+        WriteGlb(inputPath, json, binary);
         auto importResult = MakeTriangleImportResult();
         duct::asset_importer::EmbeddedTextureSource texture;
         texture.uri = "*0";
@@ -1044,9 +1052,12 @@ static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
         slot.albedoTextureUri = "*0";
         importResult.materialSlots.push_back(std::move(slot));
 
-        return duct::asset_importer::BuildSidecarOutputs(
-            importResult, inputPath, meshPath, sourceHash,
-            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+        return duct::asset_importer::CaptureSourcePackage(inputPath, tempDir / "captured", false)
+            .AndThen([&](const auto& package) {
+                return duct::asset_importer::BuildSidecarOutputs(
+                    importResult, inputPath, meshPath, package.contentHash,
+                    duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+            });
     };
 
     auto firstResult = buildWithBytes(ReadBinaryFile(firstBmpPath));
@@ -1075,13 +1086,13 @@ static void TestEmbeddedTextureArtifactIdentityUsesSourceBytes() {
     const auto secondInfo = findAlbedoInfo(secondSidecars);
     const auto changedInfo = findAlbedoInfo(changedSidecars);
 
-    EXPECT_TRUE(firstInfo.assetId == secondInfo.assetId);
-    EXPECT_TRUE(firstInfo.artifactId == secondInfo.artifactId);
-    EXPECT_TRUE(changedInfo.assetId == firstInfo.assetId);
-    EXPECT_TRUE(changedInfo.artifactId != firstInfo.artifactId);
+    EXPECT_EQ(firstInfo.assetId, secondInfo.assetId);
+    EXPECT_EQ(firstInfo.artifactId, secondInfo.artifactId);
+    EXPECT_EQ(changedInfo.assetId, firstInfo.assetId);
+    EXPECT_NE(changedInfo.artifactId, firstInfo.artifactId);
 }
 
-static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
+static void TestEmbeddedRawTextureArtifactIdentityIncludesPackageShape() {
     auto tempDirResult = duct::tests::TempDir::Create("importer_textured_material");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
@@ -1092,13 +1103,16 @@ static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir);
     ASSERT_TRUE(assetDatabaseResult.IsOk());
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
-    const auto sourceHash = duct::core::Sha256(std::span<const std::byte>{});
     const std::vector<std::byte> samePixels{
         std::byte{0x10}, std::byte{0x20}, std::byte{0x30}, std::byte{0xFF},
         std::byte{0x40}, std::byte{0x50}, std::byte{0x60}, std::byte{0xFF},
     };
 
     auto buildWithShape = [&](std::uint32_t width, std::uint32_t height) {
+        const auto json = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":8}],)"
+                          R"("extras":{"embeddedTexture":{"encoding":"bgra8","width":)" +
+                          std::to_string(width) + R"(,"height":)" + std::to_string(height) + "}}}";
+        WriteGlb(inputPath, json, samePixels);
         auto importResult = MakeTriangleImportResult();
         duct::asset_importer::EmbeddedTextureSource texture;
         texture.uri = "*0";
@@ -1114,9 +1128,12 @@ static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
         slot.albedoTextureUri = "*0";
         importResult.materialSlots.push_back(std::move(slot));
 
-        return duct::asset_importer::BuildSidecarOutputs(
-            importResult, inputPath, meshPath, sourceHash,
-            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+        return duct::asset_importer::CaptureSourcePackage(inputPath, tempDir / "captured", false)
+            .AndThen([&](const auto& package) {
+                return duct::asset_importer::BuildSidecarOutputs(
+                    importResult, inputPath, meshPath, package.contentHash,
+                    duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+            });
     };
 
     auto firstResult = buildWithShape(2, 1);
@@ -1140,8 +1157,8 @@ static void TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata() {
     const auto firstInfo = findAlbedoInfo(firstSidecars);
     const auto changedShapeInfo = findAlbedoInfo(changedShapeSidecars);
 
-    EXPECT_TRUE(changedShapeInfo.assetId == firstInfo.assetId);
-    EXPECT_TRUE(changedShapeInfo.artifactId != firstInfo.artifactId);
+    EXPECT_EQ(changedShapeInfo.assetId, firstInfo.assetId);
+    EXPECT_NE(changedShapeInfo.artifactId, firstInfo.artifactId);
 }
 
 static void TestUnknownSidecarKindIsExplicitError() {
@@ -1244,12 +1261,12 @@ TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
         TestEmbeddedTexturePayloadsProduceRoleSidecars();
     }
     {
-        SCOPED_TRACE("I13 EmbeddedTextureArtifactIdentityUsesSourceBytes");
-        TestEmbeddedTextureArtifactIdentityUsesSourceBytes();
+        SCOPED_TRACE("I13 EmbeddedTextureArtifactIdentityUsesPackageBytes");
+        TestEmbeddedTextureArtifactIdentityUsesPackageBytes();
     }
     {
-        SCOPED_TRACE("I14 EmbeddedRawTextureArtifactIdentityIncludesShapeMetadata");
-        TestEmbeddedRawTextureArtifactIdentityIncludesShapeMetadata();
+        SCOPED_TRACE("I14 EmbeddedRawTextureArtifactIdentityIncludesPackageShape");
+        TestEmbeddedRawTextureArtifactIdentityIncludesPackageShape();
     }
     {
         SCOPED_TRACE("I15 UnknownSidecarKindIsExplicitError");

@@ -122,6 +122,49 @@ class ProjectAssetImportTest : public testing::Test {
         ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/mesh.gltf"), json).IsOk());
         ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/albedo.bmp"), red, green, blue));
     }
+    void WriteBinarySource() {
+        auto json = ReadBytes(directory->Subpath("Content/mesh.gltf"));
+        constexpr std::string_view kBufferUri = "\"uri\":\"mesh.bin\",";
+        const auto uri = json.find(kBufferUri);
+        ASSERT_NE(uri, std::string::npos);
+        json.erase(uri, kBufferUri.size());
+        while (json.size() % 4 != 0)
+            json.push_back(' ');
+        const auto binary = ReadBytes(directory->Subpath("Content/mesh.bin"));
+        std::vector<std::byte> bytes;
+        const auto append32 = [&](std::uint32_t value) {
+            for (unsigned shift = 0; shift < 32; shift += 8)
+                bytes.push_back(std::byte{static_cast<unsigned char>(value >> shift)});
+        };
+        append32(0x46546c67U);
+        append32(2);
+        append32(static_cast<std::uint32_t>(28 + json.size() + binary.size()));
+        append32(static_cast<std::uint32_t>(json.size()));
+        append32(0x4e4f534aU);
+        const auto jsonBytes = std::as_bytes(std::span(json.data(), json.size()));
+        bytes.insert(bytes.end(), jsonBytes.begin(), jsonBytes.end());
+        append32(static_cast<std::uint32_t>(binary.size()));
+        append32(0x004e4942U);
+        const auto binaryBytes = std::as_bytes(std::span(binary.data(), binary.size()));
+        bytes.insert(bytes.end(), binaryBytes.begin(), binaryBytes.end());
+        ASSERT_TRUE(
+            io::WriteBinaryFileAtomic(directory->Subpath("Content/mesh.glb"), bytes).IsOk());
+    }
+    void ExpectPackageInputState(const ProjectAssetImportOutcome& imported,
+                                 asset_database::AssetInputState expected) {
+        auto catalog = asset_database::QueryAssets(
+            {directory->Path(), directory->Subpath("Content")}, cancelled);
+        ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+        for (const auto& asset : imported.assets) {
+            const auto found =
+                std::ranges::find(catalog.Unwrap().assets, std::optional{asset.assetId},
+                                  &asset_database::CatalogRecord::assetId);
+            ASSERT_NE(found, catalog.Unwrap().assets.end()) << core::FormatGuid(asset.assetId);
+            EXPECT_EQ(found->artifactState, asset_database::AssetArtifactState::Recorded);
+            EXPECT_EQ(found->inputState, expected)
+                << found->sourcePath << ":" << found->subassetKey << " " << found->diagnostic;
+        }
+    }
     const std::atomic_bool cancelled = false;
     std::optional<tests::TempDir> directory;
 };
@@ -170,6 +213,75 @@ TEST_F(ProjectAssetImportTest, ImportPublishesCompletePackageProvenance) {
     EXPECT_EQ(metadata.Unwrap().imported->materialSlots.size(),
               imported.Unwrap().imported.materialSlots.size());
     EXPECT_TRUE(std::filesystem::exists(imported.Unwrap().manifestPath));
+}
+
+TEST_F(ProjectAssetImportTest, TexturedPackagePublishesEveryAssetAsCurrent) {
+    WriteTexturedSource("Surface", 32, 64, 96);
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    ASSERT_TRUE(std::ranges::any_of(imported.Unwrap().assets, [](const auto& asset) {
+        return asset.kind == resource::ManifestAssetKind::BaseColorTexture;
+    }));
+    ExpectPackageInputState(imported.Unwrap(), asset_database::AssetInputState::Current);
+}
+
+class ProjectAssetInputChangeTest : public ProjectAssetImportTest,
+                                    public testing::WithParamInterface<std::string_view> {};
+
+TEST_P(ProjectAssetInputChangeTest, EveryAssetChangesUntilPackageIsReimported) {
+    WriteTexturedSource("Surface", 32, 64, 96);
+    auto first = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ExpectPackageInputState(first.Unwrap(), asset_database::AssetInputState::Current);
+    if (GetParam() == "albedo.bmp") {
+        ASSERT_TRUE(WriteSolidBmp(directory->Subpath("Content/albedo.bmp"), 200, 10, 10));
+    } else {
+        auto bytes = ReadBytes(directory->Subpath("Content/mesh.bin"));
+        const float half = 0.5F;
+        std::memcpy(bytes.data() + 12, &half, sizeof(half));
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(directory->Subpath("Content/mesh.bin"),
+                                              std::as_bytes(std::span(bytes.data(), bytes.size())))
+                        .IsOk());
+    }
+    ExpectPackageInputState(first.Unwrap(), asset_database::AssetInputState::Changed);
+    auto rebuilt = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(rebuilt.IsOk()) << rebuilt.GetError().Message();
+    ExpectPackageInputState(rebuilt.Unwrap(), asset_database::AssetInputState::Current);
+    ASSERT_EQ(first.Unwrap().assets.size(), rebuilt.Unwrap().assets.size());
+    for (std::size_t index = 0; index < first.Unwrap().assets.size(); ++index) {
+        EXPECT_EQ(first.Unwrap().assets[index].assetId, rebuilt.Unwrap().assets[index].assetId);
+        EXPECT_NE(first.Unwrap().assets[index].artifactId,
+                  rebuilt.Unwrap().assets[index].artifactId);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(ExternalInputs, ProjectAssetInputChangeTest,
+                         testing::Values(std::string_view{"albedo.bmp"},
+                                         std::string_view{"mesh.bin"}),
+                         [](const auto& info) {
+                             return info.param == "albedo.bmp" ? "Image" : "Buffer";
+                         });
+
+TEST_F(ProjectAssetImportTest, BinaryPackageReimportPreservesCurrentIdentities) {
+    WriteBinarySource();
+    auto package = CaptureSourcePackage(directory->Subpath("Content/mesh.glb"),
+                                        directory->Subpath("captured"), cancelled);
+    ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
+    ASSERT_EQ(package.Unwrap().files.size(), 1U);
+    auto request = CachedRequest();
+    request.inputPath = "Content/mesh.glb";
+    auto first = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    ExpectPackageInputState(first.Unwrap(), asset_database::AssetInputState::Current);
+    auto repeated = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(repeated.IsOk()) << repeated.GetError().Message();
+    ExpectPackageInputState(repeated.Unwrap(), asset_database::AssetInputState::Current);
+    ASSERT_EQ(first.Unwrap().assets.size(), repeated.Unwrap().assets.size());
+    for (std::size_t index = 0; index < first.Unwrap().assets.size(); ++index) {
+        EXPECT_EQ(first.Unwrap().assets[index].assetId, repeated.Unwrap().assets[index].assetId);
+        EXPECT_EQ(first.Unwrap().assets[index].artifactId,
+                  repeated.Unwrap().assets[index].artifactId);
+    }
 }
 
 TEST_F(ProjectAssetImportTest, ReimportPreservesIdentityAndPreviouslyPublishedFiles) {
