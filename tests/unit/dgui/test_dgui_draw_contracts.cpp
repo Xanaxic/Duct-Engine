@@ -249,6 +249,137 @@ TEST(DguiDrawContracts, CapturedHitReceivesReleaseAfterLeavingClipAndBecomingFul
     }
 }
 
+TEST(DguiDrawContracts, ClipHitScopesAreSharedByCanvasesBoundToSameDrawList) {
+    for (const float pointerX : {70.0F, 90.0F}) {
+        SCOPED_TRACE(pointerX);
+        ImGuiContextGuard guard;
+        duct::dgui::Runtime runtime;
+        duct::tests::ui_draw::Context support;
+        ASSERT_TRUE(support.Initialize().IsOk());
+        for (int step = 0; step < 4; ++step) {
+            ImGui::GetIO().AddMousePosEvent(pointerX, 60);
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, step == 2);
+            BeginTestWindow();
+            auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+            ASSERT_TRUE(begun.IsOk());
+            auto frame = std::move(begun).Unwrap();
+            auto first = duct::dgui::Canvas::Create(frame);
+            auto second = duct::dgui::Canvas::Create(frame);
+            ASSERT_TRUE(first.IsOk());
+            ASSERT_TRUE(second.IsOk());
+            auto outer = first.Unwrap().BeginClipScope({.min = {40, 40}, .max = {80, 80}});
+            ASSERT_TRUE(outer.IsOk());
+            auto inner = second.Unwrap().BeginClipScope(
+                {.min = {60, 50}, .max = {100, 90}, .intersect = false});
+            ASSERT_TRUE(inner.IsOk());
+            auto hit =
+                first.Unwrap().HitTarget({.id = {"shared-clip"}, .rect = {{16, 32}, {112, 90}}});
+            ASSERT_TRUE(hit.IsOk());
+            if (step > 0) {
+                const bool visible = pointerX == 70.0F;
+                EXPECT_EQ(hit.Unwrap().hovered, visible);
+                EXPECT_EQ(hit.Unwrap().active, visible && step == 2);
+                EXPECT_EQ(hit.Unwrap().pressed, visible && step == 3);
+            }
+            ASSERT_TRUE(inner.Unwrap().End().IsOk());
+            ASSERT_TRUE(outer.Unwrap().End().IsOk());
+            ASSERT_TRUE(frame.End().IsOk());
+            EndTestWindow();
+        }
+    }
+}
+
+TEST(DguiDrawContracts, WindowHitsIgnoreClipScopesForOtherDrawLists) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    for (int step = 0; step < 4; ++step) {
+        ImGui::GetIO().AddMousePosEvent(200, 48);
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, step == 2);
+        BeginTestWindow();
+        auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+        ASSERT_TRUE(begun.IsOk());
+        auto frame = std::move(begun).Unwrap();
+        auto parent = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(parent.IsOk());
+        auto parentClip = parent.Unwrap().BeginClipScope({.min = {16, 32}, .max = {80, 90}});
+        ASSERT_TRUE(parentClip.IsOk());
+        ImGui::SetNextWindowPos({160, 0});
+        ImGui::SetNextWindowSize({160, 120});
+        ImGui::Begin("independent clip window");
+        auto other = duct::dgui::Canvas::Create(frame);
+        auto foreground = duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground);
+        ASSERT_TRUE(other.IsOk());
+        ASSERT_TRUE(foreground.IsOk());
+        auto foregroundClip =
+            foreground.Unwrap().BeginClipScope({.min = {16, 32}, .max = {80, 90}});
+        ASSERT_TRUE(foregroundClip.IsOk());
+        auto hit =
+            other.Unwrap().HitTarget({.id = {"independent-hit"}, .rect = {{180, 32}, {240, 90}}});
+        ASSERT_TRUE(hit.IsOk());
+        if (step > 0) {
+            EXPECT_TRUE(hit.Unwrap().hovered);
+            EXPECT_EQ(hit.Unwrap().active, step == 2);
+            EXPECT_EQ(hit.Unwrap().pressed, step == 3);
+        }
+        ASSERT_TRUE(foregroundClip.Unwrap().End().IsOk());
+        ImGui::End();
+        ASSERT_TRUE(parentClip.Unwrap().End().IsOk());
+        ASSERT_TRUE(frame.End().IsOk());
+        EndTestWindow();
+    }
+}
+
+TEST(DguiDrawContracts, ClipScopeCleanupRestoresHitRegistration) {
+    enum class Cleanup { End, Destructor, Abort };
+    for (const auto cleanup : {Cleanup::End, Cleanup::Destructor, Cleanup::Abort}) {
+        SCOPED_TRACE(static_cast<int>(cleanup));
+        ImGuiContextGuard guard;
+        duct::dgui::Runtime runtime;
+        duct::tests::ui_draw::Context support;
+        ASSERT_TRUE(support.Initialize().IsOk());
+        BeginTestWindow();
+        auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+        ASSERT_TRUE(begun.IsOk());
+        auto frame = std::move(begun).Unwrap();
+        auto created = duct::dgui::Canvas::Create(frame);
+        ASSERT_TRUE(created.IsOk());
+        auto canvas = std::move(created).Unwrap();
+        ASSERT_TRUE(frame.ObserveSemanticTarget("restored-hit").IsOk());
+        {
+            auto clip = canvas.BeginClipScope({.min = {120, 32}, .max = {180, 90}});
+            ASSERT_TRUE(clip.IsOk());
+            auto hidden = canvas.HitTarget({.id = {"restored-hit"}, .rect = TestRect()});
+            ASSERT_TRUE(hidden.IsOk());
+            EXPECT_TRUE(frame.ObservedSemanticTarget().IsErr());
+            if (cleanup == Cleanup::End) {
+                ASSERT_TRUE(clip.Unwrap().End().IsOk());
+            } else if (cleanup == Cleanup::Abort) {
+                ASSERT_TRUE(frame.Abort().IsOk());
+            }
+        }
+        if (cleanup == Cleanup::Abort) {
+            EndTestWindow();
+            BeginTestWindow();
+            auto restarted = duct::dgui::test::BeginFrame(runtime, support.ui);
+            ASSERT_TRUE(restarted.IsOk());
+            frame = std::move(restarted).Unwrap();
+            auto rebound = duct::dgui::Canvas::Create(frame);
+            ASSERT_TRUE(rebound.IsOk());
+            canvas = std::move(rebound).Unwrap();
+            ASSERT_TRUE(frame.ObserveSemanticTarget("restored-hit").IsOk());
+        }
+        auto visible = canvas.HitTarget({.id = {"restored-hit"}, .rect = TestRect()});
+        ASSERT_TRUE(visible.IsOk());
+        auto observed = frame.ObservedSemanticTarget();
+        ASSERT_TRUE(observed.IsOk()) << observed.GetError().Message();
+        EXPECT_EQ(observed.Unwrap().id, "restored-hit");
+        ASSERT_TRUE(frame.End().IsOk());
+        EndTestWindow();
+    }
+}
+
 TEST(DguiDrawContracts, CanvasImageAddsDrawGeometryWithoutSubmittingAnItem) {
     ImGuiContextGuard guard;
     duct::dgui::Runtime runtime;

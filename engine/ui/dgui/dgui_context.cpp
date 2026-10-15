@@ -76,7 +76,7 @@ auto Context::LayoutScale() const -> Result<ui_runtime::LayoutScale> {
 }
 
 auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
-                                    std::uint8_t variant, void* nativeTarget) const
+                                    std::uint8_t variant, void* nativeTarget, Rect clipRect) const
     -> Result<std::uint64_t> {
     if (runtime_ == nullptr || hostFrameSerial_ == 0) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
@@ -84,7 +84,11 @@ auto Context::RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequir
                                           duct::ErrorSubsystem::Editor);
     }
     return runtime_->RegisterSemanticScope(hostFrameSerial_, kind, nativeEndRequired, variant,
-                                           nativeTarget);
+                                           nativeTarget, clipRect);
+}
+
+auto Context::ClipHitRect(void* nativeTarget, Rect rect) const noexcept -> Rect {
+    return runtime_->ClipHitRect(nativeTarget, rect);
 }
 
 auto Context::CloseSemanticScope(std::uint64_t scopeId, SemanticScopeKind kind,

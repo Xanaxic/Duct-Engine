@@ -312,7 +312,7 @@ auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
 
 auto Runtime::RegisterSemanticScope(std::uint64_t serial, SemanticScopeKind kind,
                                     bool nativeEndRequired, std::uint8_t variant,
-                                    void* nativeTarget) -> Result<std::uint64_t> {
+                                    void* nativeTarget, Rect clipRect) -> Result<std::uint64_t> {
     if (!IsFrameActive(serial)) {
         return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
                                           "DGUI semantic scope requires the active frame",
@@ -330,8 +330,22 @@ auto Runtime::RegisterSemanticScope(std::uint64_t serial, SemanticScopeKind kind
         .nativeEndRequired = nativeEndRequired,
         .variant = variant,
         .nativeTarget = nativeTarget,
+        .clipRect = clipRect,
     });
     return Result<std::uint64_t>::Ok(id);
+}
+
+auto Runtime::ClipHitRect(void* nativeTarget, Rect rect) const noexcept -> Rect {
+    for (const auto& scope : semanticScopes_) {
+        if (scope.kind != SemanticScopeKind::Clip || scope.nativeTarget != nativeTarget) {
+            continue;
+        }
+        rect.min.x = std::max(rect.min.x, scope.clipRect.min.x);
+        rect.min.y = std::max(rect.min.y, scope.clipRect.min.y);
+        rect.max.x = std::min(rect.max.x, scope.clipRect.max.x);
+        rect.max.y = std::min(rect.max.y, scope.clipRect.max.y);
+    }
+    return rect;
 }
 
 auto Runtime::CloseSemanticScope(std::uint64_t serial, std::uint64_t id, SemanticScopeKind kind,

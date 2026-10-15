@@ -117,13 +117,16 @@ class Runtime final {
         bool nativeEndRequired = false;
         std::uint8_t variant = 0;
         void* nativeTarget = nullptr;
+        Rect clipRect{};
     };
 
     [[nodiscard]] auto CompleteFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto AbortFrame(std::uint64_t serial) -> Result<void>;
     [[nodiscard]] auto RegisterSemanticScope(std::uint64_t serial, SemanticScopeKind kind,
                                              bool nativeEndRequired, std::uint8_t variant,
-                                             void* nativeTarget = nullptr) -> Result<std::uint64_t>;
+                                             void* nativeTarget = nullptr, Rect clipRect = {})
+        -> Result<std::uint64_t>;
+    [[nodiscard]] auto ClipHitRect(void* nativeTarget, Rect rect) const noexcept -> Rect;
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t serial, std::uint64_t id,
                                           SemanticScopeKind kind, bool nativeEndRequired,
                                           std::uint8_t variant) -> Result<void>;

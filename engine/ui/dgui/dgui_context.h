@@ -13,6 +13,7 @@ namespace duct::dgui {
 
 class Runtime;
 class Context;
+class Canvas;
 class ChildScope;
 class DockRuntime;
 enum class SemanticTargetKind : std::uint8_t;
@@ -76,9 +77,8 @@ class Context final {
         return runtimeGeneration_;
     }
     [[nodiscard]] auto RegisterSemanticScope(SemanticScopeKind kind, bool nativeEndRequired,
-                                             std::uint8_t variant = 0,
-                                             void* nativeTarget = nullptr) const
-        -> Result<std::uint64_t>;
+                                             std::uint8_t variant = 0, void* nativeTarget = nullptr,
+                                             Rect clipRect = {}) const -> Result<std::uint64_t>;
     [[nodiscard]] auto CloseSemanticScope(std::uint64_t scopeId, SemanticScopeKind kind,
                                           bool nativeEndRequired, std::uint8_t variant = 0) const
         -> Result<void>;
@@ -94,6 +94,7 @@ class Context final {
 
     [[nodiscard]] auto RecordSemanticTarget(std::string_view id, SemanticTargetKind kind,
                                             Rect logicalRect) const -> Result<void>;
+    [[nodiscard]] auto ClipHitRect(void* nativeTarget, Rect rect) const noexcept -> Rect;
 
     Runtime* runtime_ = nullptr;
     ui_runtime::UiDrawContext ui_{};
@@ -105,6 +106,7 @@ class Context final {
                                      const ui_runtime::UiDrawContext&) -> Result<Context>;
     friend struct detail::ContextAccess;
     friend class Frame;
+    friend class Canvas;
     friend class ChildScope;
     friend class DockRuntime;
     friend auto detail::RecordWidgetSemanticTarget(const Context&, std::string_view, Rect)

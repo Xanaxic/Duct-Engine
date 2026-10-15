@@ -170,6 +170,8 @@ canvas + rect；ImGui-layout 调用方先得到明确 rect 再调，不另开第
 Canvas 的 `HitTarget` 命中受当前有效裁剪区约束；嵌套裁剪取交集，只有可见部分参与 hover 和按下，
 交集为空时返回无交互，不报错。已经 active 的 capture 仍继续接收移动和释放，指针离开裁剪区不打断拖拽。
 绘制裁剪行为不变。
+命中裁剪矩形由 DGUI 现有的 Clip scope 记录持有，按绑定的 DrawList 隔离；同一 DrawList 的多个
+Canvas 共享约束。End、析构及帧 Abort 沿现有 scope 生命周期移除记录，不读取 ImGui 私有裁剪栈。
 
 重叠命中时，按下和 active 归先登记者；hover 不独占，未按下及释放时多个重叠区域可以同时报告 hover。
 控件不应重叠；有意嵌套时内层先登记，外层同时显示 hover 高亮可以接受。不另设 hover 独占仲裁。

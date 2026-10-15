@@ -494,11 +494,12 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
     DUCT_TRY(ValidateActive("DGUI hit target"));
 
     ImGuiWindow* window = ImGui::GetCurrentWindow();
-    ImRect clip = window->ClipRect;
-    // A drawing-only clip reset must not expand a nested hit scope.
-    for (const ImVec4& bounds : BoundDrawList(*this)->_ClipRectStack) {
-        clip.ClipWith(ImRect{bounds.x, bounds.y, bounds.z, bounds.w});
-    }
+    ImDrawList* drawList = BoundDrawList(*this);
+    const Rect hitClip =
+        frame_->Context().ClipHitRect(drawList, {.min = ToDguiVec2(drawList->GetClipRectMin()),
+                                                 .max = ToDguiVec2(drawList->GetClipRectMax())});
+    ImRect clip{ToImVec2(hitClip.min), ToImVec2(hitClip.max)};
+    clip.ClipWith(window->ClipRect);
     ImRect visible{ToImVec2(desc.rect.min), ToImVec2(desc.rect.max)};
     visible.ClipWith(clip);
     const bool clippedOut = visible.GetWidth() <= 0.0F || visible.GetHeight() <= 0.0F;
@@ -607,7 +608,8 @@ auto Canvas::BeginClipScope(const CanvasClipScopeDesc& desc) -> Result<CanvasCli
     DUCT_TRY(ValidateClipScopeDesc(desc));
     DUCT_TRY(ValidateActive("DGUI canvas clip scope"));
     auto scopeId = frame_->Context().RegisterSemanticScope(
-        SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundDrawList(*this));
+        SemanticScopeKind::Clip, true, static_cast<std::uint8_t>(layer_), BoundDrawList(*this),
+        {.min = desc.min, .max = desc.max});
     if (scopeId.IsErr()) {
         return Result<CanvasClipScope>::Err(std::move(scopeId).TakeError());
     }
