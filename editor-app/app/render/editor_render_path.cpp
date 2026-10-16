@@ -1437,7 +1437,8 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
             }
 
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.owner = profiler::Owner::Editor});
     if (passResult.IsErr()) {
         return discardFinalizedUiFrameError(std::move(passResult).TakeError());
     }

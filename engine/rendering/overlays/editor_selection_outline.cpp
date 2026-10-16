@@ -496,7 +496,8 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
                 return failInPass(result);
             }
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.owner = profiler::Owner::Editor});
     if (pass.IsErr()) {
         return pass;
     }

@@ -3389,6 +3389,7 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         auto views = MakeOppositeViews();
         views[0].objectMask.selectedSceneEntityIds = {ids[0]};
         views[1].objectMask.selectedSceneEntityIds = {ids[1]};
+        views[1].owner = duct::profiler::Owner::Editor;
         if (!multiple) {
             views.resize(1);
         }
@@ -3430,6 +3431,19 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
             {.frameGraph = graph, .frameResource = frame, .acquiredPresentationTargets = acquired});
         ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
         ASSERT_TRUE(graph.Compile().IsOk());
+        // The provider and Forward's per-view scope must preserve request ownership, while
+        // editor-only mask registration overrides even a Scene view's default.
+        for (const auto& view : views) {
+            for (const auto& declaration : graph.GetBuilder().GetDeclarations()) {
+                if (declaration.name == "scene_color/" + view.outputId.value ||
+                    declaration.name == "tonemap/" + view.outputId.value) {
+                    EXPECT_EQ(declaration.owner, view.owner) << declaration.name;
+                }
+                if (declaration.name == "indexed_object_mask/" + view.outputId.value) {
+                    EXPECT_EQ(declaration.owner, duct::profiler::Owner::Editor);
+                }
+            }
+        }
         std::vector<duct::rhi::TextureHandle> textures;
         std::vector<duct::frame_graph::ResourceHandle> colors;
         for (std::size_t index = 0; index < views.size(); ++index) {

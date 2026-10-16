@@ -474,6 +474,12 @@ class EditorPlayInputHarness : public EditorWorkbenchProductPathTest {
   protected:
     class Control final : public app::IApplicationControl {
       public:
+        auto GetFrameTiming() const noexcept -> std::optional<duct::app::FrameTiming> override {
+            return cpuTiming;
+        }
+        auto GetGpuFrameTiming() const noexcept -> const duct::app::GpuFrameTiming& override {
+            return gpuTiming;
+        }
         Control(app::ApplicationWorlds& worlds, platform::Input& input, ProductInputWindow& windows)
             : worlds(worlds), input(input), windows(windows) {}
         void RequestQuit() override { ++quitRequests; }
@@ -501,6 +507,8 @@ class EditorPlayInputHarness : public EditorWorkbenchProductPathTest {
         bool restoredBeforeRelease = false;
         bool releasedBeforeStop = false;
         int quitRequests = 0;
+        std::optional<app::FrameTiming> cpuTiming;
+        app::GpuFrameTiming gpuTiming;
     };
 
     class AttachmentPath final : public tests::StubRenderPath {

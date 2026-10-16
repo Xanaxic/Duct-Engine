@@ -1,6 +1,35 @@
 #include "timer.h"
 
+#include "engine/core/error/assert.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <ctime>
+#endif
+
 namespace duct::platform {
+
+auto ReadMonotonicTimeNs() noexcept -> std::uint64_t {
+#ifdef _WIN32
+    LARGE_INTEGER counter{};
+    LARGE_INTEGER frequency{};
+    [[maybe_unused]] const bool sampled =
+        QueryPerformanceCounter(&counter) && QueryPerformanceFrequency(&frequency);
+    DUCT_ASSERT(sampled, "Native monotonic clock must be available");
+    return static_cast<std::uint64_t>(static_cast<double>(counter.QuadPart) * 1.0e9 /
+                                      static_cast<double>(frequency.QuadPart));
+#else
+    timespec value{};
+    [[maybe_unused]] const auto sampled = clock_gettime(CLOCK_MONOTONIC, &value);
+    DUCT_ASSERT(sampled == 0, "Native monotonic clock must be available");
+    return static_cast<std::uint64_t>(value.tv_sec) * 1'000'000'000ULL +
+           static_cast<std::uint64_t>(value.tv_nsec);
+#endif
+}
 
 Timer::Timer() noexcept : lastTime_(std::chrono::steady_clock::now()) {}
 

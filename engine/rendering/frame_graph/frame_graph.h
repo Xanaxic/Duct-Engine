@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/profiler/profile_owner.h"
+
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -8,6 +10,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -179,6 +182,7 @@ class Builder {
 
     struct PassOptions {
         bool hasSideEffects = false;
+        std::optional<profiler::Owner> owner;
     };
 
     struct PassDeclaration {
@@ -186,8 +190,27 @@ class Builder {
         PassType type = PassType::Graphics;
         ExecuteCallback execute;
         PassOptions options{};
+        profiler::Owner owner = profiler::Owner::Scene;
         std::vector<ResourceUse> uses;
     };
+
+    class OwnerScope final {
+      public:
+        OwnerScope(Builder& builder, profiler::Owner owner) noexcept;
+        ~OwnerScope();
+        OwnerScope(const OwnerScope&) = delete;
+        auto operator=(const OwnerScope&) -> OwnerScope& = delete;
+        OwnerScope(OwnerScope&&) = delete;
+        auto operator=(OwnerScope&&) -> OwnerScope& = delete;
+
+      private:
+        Builder& builder_;
+        profiler::Owner previous_;
+    };
+
+    [[nodiscard]] auto WithDefaultOwner(profiler::Owner owner) noexcept -> OwnerScope {
+        return OwnerScope(*this, owner);
+    }
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
         -> Result<void>;
@@ -222,18 +245,24 @@ class Builder {
     std::vector<PassDeclaration> declarations_;
     std::vector<ResourceDeclaration> resources_;
     std::uint64_t mutationGeneration_ = 0;
+    profiler::Owner defaultOwner_ = profiler::Owner::Scene;
 };
 
 // ── FrameGraph ───────────────────────────────────────────────────
 
 // FrameGraph compiles builder declarations into an explicit, queryable plan.
 // C2 keeps declaration-order execution and does not generate barriers or allocate resources yet.
-// Optional product timing span. The owner retains names until the frame slot retires.
+struct PassTimingMetadata {
+    std::string name;
+    profiler::Owner owner = profiler::Owner::Scene;
+};
+
+// Optional product timing span. Metadata stays paired until the frame slot retires.
 struct PassTimestamps {
     rhi::TimestampQueryPoolHandle pool;
     std::uint32_t first = 0;
     std::uint32_t passLimit = 0;
-    std::vector<std::string>* names = nullptr;
+    std::vector<PassTimingMetadata>* passes = nullptr;
     bool* truncated = nullptr;
 };
 

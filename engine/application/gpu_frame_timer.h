@@ -7,6 +7,7 @@
 
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace duct::app {
@@ -32,7 +33,8 @@ class GpuFrameTimer final {
     static constexpr std::uint32_t kPassLimit = 64;
     struct Slot {
         std::uint64_t serial = 0;
-        std::vector<std::string> names;
+        std::vector<frame_graph::PassTimingMetadata> passes;
+        std::optional<rhi::TimestampClock> clock;
         bool truncated = false;
         bool recorded = false;
     };

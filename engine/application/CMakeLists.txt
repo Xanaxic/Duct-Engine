@@ -23,6 +23,7 @@ set(DUCT_APPLICATION_SOURCES
 
 set(DUCT_APPLICATION_HEADERS
     application.h
+    frame_timing.h
     gpu_frame_timing.h
     gpu_frame_timer.h
     scene_render_path_adapter.h

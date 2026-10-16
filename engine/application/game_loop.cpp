@@ -70,6 +70,14 @@ auto Run(Application& app) -> Result<void> {
     while (!impl->shouldQuit_) {
         DUCT_PROFILE_SCOPE("Frame");
 
+        const auto frameStartNs = platform::ReadMonotonicTimeNs();
+        if (impl->currentFrameTiming_ && impl->currentFrameTiming_->frameSerial != 0) {
+            auto& previous = *impl->currentFrameTiming_;
+            previous.intervalNs = frameStartNs - previous.startNs;
+            impl->latestFrameTiming_ = previous;
+        }
+        impl->currentFrameTiming_ = FrameTiming{.startNs = frameStartNs};
+
         const bool startupPending = impl->startupHandoff_.has_value();
         if (startupPending &&
             (impl->startupTransaction_ == nullptr || !impl->startupHandoffWriter_.has_value())) {

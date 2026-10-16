@@ -392,12 +392,10 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
     deviceCreateInfo.pEnabledFeatures = &deviceFeatures;
 
-    // Required device extensions.
-#ifdef DUCT_ENABLE_PROFILING
+    // Optional clock correlation serves product timing independently of Tracy.
     DUCT_TRY_ASSIGN(impl->timestampClockCalibration_,
                     detail::DeviceExtensionSupported(physicalInfo.device,
                                                      VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME));
-#endif
     std::vector<const char*> deviceExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME,
     };

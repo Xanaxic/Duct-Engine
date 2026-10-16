@@ -13,6 +13,7 @@ namespace duct::app {
 
 struct EngineContext;
 class GpuFrameTimer;
+struct FrameTiming;
 class RenderPathRuntimeContract;
 
 namespace product_render_runtime::detail {
@@ -21,9 +22,9 @@ namespace product_render_runtime::detail {
 // attempting to terminalize the same RHI/lifecycle/physicalization state.
 class RenderFrameTransaction final {
   public:
-    [[nodiscard]] static auto Begin(rhi::Device& device,
-                                    RenderPathRuntimeContract& renderPathRuntime,
-                                    EngineContext& context, GpuFrameTimer* timer = nullptr)
+    [[nodiscard]] static auto
+    Begin(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime, EngineContext& context,
+          GpuFrameTimer* timer = nullptr, FrameTiming* frameTiming = nullptr)
         -> Result<RenderFrameTransaction>;
 
     ~RenderFrameTransaction();

@@ -134,7 +134,8 @@ auto ThumbnailRenderPass::Build(frame_graph::Builder& builder, frame_graph::Reso
                 return ended;
             recorded = true;
             return Result<void>::Ok();
-        }));
+        },
+        {.owner = profiler::Owner::Editor}));
     DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead,
                           frame_graph::FrameAccessStage::FragmentShader,
                           frame_graph::FrameQueueIntent::Graphics));

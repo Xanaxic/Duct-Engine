@@ -143,6 +143,7 @@ TEST_F(EditorAssetThumbnails, FourViewportOutputsAndPreviewWaitForCompleteBefore
         ASSERT_TRUE(prepared.Unwrap());
         auto preview = *prepared.Unwrap();
         EXPECT_EQ(preview.outputId, ThumbnailPreview::OutputId());
+        EXPECT_EQ(preview.owner, profiler::Owner::Editor);
         EXPECT_EQ(preview.frameKind, render::FrameKind::SceneWithUiComposite);
         preview.environmentFallback.reset();
         if (!complete)

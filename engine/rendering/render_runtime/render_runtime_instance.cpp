@@ -322,6 +322,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .clearColor = request.clearColor,
             .shading = request.shading,
             .objectMask = std::move(request.objectMask),
+            .owner = request.owner,
         });
     }
     inputState_ = FrameInputState::Consuming;

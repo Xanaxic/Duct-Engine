@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/profiler/profile_owner.h"
+
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
@@ -33,6 +35,7 @@ struct PipelineViewSettings {
     rhi::ClearColor clearColor{};
     ViewShading shading{};
     render::ObjectMaskRequest objectMask{};
+    profiler::Owner owner = profiler::Owner::Scene;
 };
 
 struct PipelineFrameSettings {

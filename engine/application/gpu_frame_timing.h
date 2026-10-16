@@ -1,6 +1,9 @@
 #pragma once
 
+#include "engine/core/profiler/profile_owner.h"
+
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,6 +14,8 @@ enum class GpuTimingStatus : std::uint8_t { Unavailable, Waiting, Ready };
 struct GpuPassTiming {
     std::string name;
     double gpuNs = 0.0;
+    double startNs = 0.0;
+    profiler::Owner owner = profiler::Owner::Scene;
 };
 
 struct GpuFrameTiming {
@@ -20,6 +25,7 @@ struct GpuFrameTiming {
     std::vector<GpuPassTiming> passes;
     double unattributedGpuNs = 0.0;
     bool truncated = false;
+    std::optional<std::uint64_t> gpuStartCpuNs;
 };
 
 } // namespace duct::app

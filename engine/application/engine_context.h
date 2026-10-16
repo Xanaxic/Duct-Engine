@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/application/frame_timing.h"
+#include "engine/application/gpu_frame_timing.h"
 #include "engine/core/error/result.h"
 #include "engine/platform/window_id.h"
 #include "engine/rendering/render_core/render_ids.h"
@@ -78,6 +80,8 @@ class IApplicationControl {
     // Synchronous capture teardown. Releases held keys/buttons and modifiers in the Application's
     // Input snapshot; it does not change the Play session or own product capture state.
     virtual void ReleaseGameInput() noexcept = 0;
+    [[nodiscard]] virtual auto GetFrameTiming() const noexcept -> std::optional<FrameTiming> = 0;
+    [[nodiscard]] virtual auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& = 0;
 };
 
 // Non-owning view over application-owned engine services used by render paths.

@@ -363,21 +363,52 @@ struct MockPresentationTargetRecord {
 
 class MockDevice final : public duct::rhi::Device {
   public:
+    // Scripted query readback; unsupported remains the default for existing callers.
+    void EnableTimestamps(double periodNs = 1.0, std::uint32_t validBits = 64) {
+        featureProfile_.limits.timestampQueries = true;
+        featureProfile_.limits.timestampPeriodNs = periodNs;
+        featureProfile_.limits.timestampValidBits = validBits;
+    }
+    std::optional<duct::rhi::TimestampClock> timestampClock;
+    std::optional<duct::Error> timestampClockFailure;
+    std::optional<duct::Error> timestampReadFailure;
+    std::vector<std::uint64_t> timestampTicks;
+    std::uint32_t timestampPoolQueryCount = 0;
+    std::uint32_t timestampReadCount = 0;
+    std::uint32_t timestampDestroyedPools = 0;
+
     auto ReadTimestampClock() -> duct::Result<duct::rhi::TimestampClock> override {
+        if (timestampClockFailure)
+            return duct::Result<duct::rhi::TimestampClock>::Err(
+                duct::Error{*timestampClockFailure});
+        if (timestampClock)
+            return duct::Result<duct::rhi::TimestampClock>::Ok(*timestampClock);
         return duct::Result<duct::rhi::TimestampClock>::Err(
             duct::ErrorCode::InvalidData, "mock device has no calibrated GPU clock",
             duct::ErrorSubsystem::Rendering);
     }
-    auto CreateTimestampQueryPool(const duct::rhi::TimestampQueryPoolDesc&)
+    auto CreateTimestampQueryPool(const duct::rhi::TimestampQueryPoolDesc& desc)
         -> duct::Result<duct::rhi::TimestampQueryPoolHandle> override {
+        if (featureProfile_.limits.timestampQueries) {
+            timestampPoolQueryCount = desc.count;
+            return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Ok({0, 1});
+        }
         return duct::Result<duct::rhi::TimestampQueryPoolHandle>::Err(
             duct::ErrorCode::InvalidData, "mock device does not support timestamp queries",
             duct::ErrorSubsystem::Rendering);
     }
-    void DestroyTimestampQueryPool(duct::rhi::TimestampQueryPoolHandle) noexcept override {}
-    auto ReadTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t,
-                        std::span<std::uint64_t>) -> duct::Result<bool> override {
-        return duct::Result<bool>::Ok(false);
+    void DestroyTimestampQueryPool(duct::rhi::TimestampQueryPoolHandle) noexcept override {
+        ++timestampDestroyedPools;
+    }
+    auto ReadTimestamps(duct::rhi::TimestampQueryPoolHandle, std::uint32_t, std::uint32_t count,
+                        std::span<std::uint64_t> output) -> duct::Result<bool> override {
+        ++timestampReadCount;
+        if (timestampReadFailure)
+            return duct::Result<bool>::Err(duct::Error{*timestampReadFailure});
+        if (timestampTicks.size() < count)
+            return duct::Result<bool>::Ok(false);
+        std::copy_n(timestampTicks.begin(), count, output.begin());
+        return duct::Result<bool>::Ok(true);
     }
     MockDevice() {
         buffers_.emplace_back();

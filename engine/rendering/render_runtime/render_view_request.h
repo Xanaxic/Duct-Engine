@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/profiler/profile_owner.h"
+
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/vec4.h"
@@ -56,6 +58,7 @@ struct ViewRequest {
     std::optional<EnvironmentOverride> environmentFallback{};
     render::ObjectMaskRequest objectMask{};
     std::vector<core::SceneEntityId> hiddenSceneEntityIds{};
+    profiler::Owner owner = profiler::Owner::Scene;
 };
 
 } // namespace duct::render_runtime

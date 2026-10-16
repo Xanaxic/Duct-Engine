@@ -22,6 +22,13 @@ using namespace duct::editor;
 
 class RecordingApplicationControl final : public duct::app::IApplicationControl {
   public:
+    auto GetFrameTiming() const noexcept -> std::optional<duct::app::FrameTiming> override {
+        return std::nullopt;
+    }
+    auto GetGpuFrameTiming() const noexcept -> const duct::app::GpuFrameTiming& override {
+        static const duct::app::GpuFrameTiming kUnavailable;
+        return kUnavailable;
+    }
     void RequestQuit() override { ++requestCount; }
     auto RequestPlaySession(duct::app::PlaySessionAction) -> duct::Result<void> override {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidState,

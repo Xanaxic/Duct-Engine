@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timing.h"
 #include "engine/application/render_frame_completion.h"
 #include "engine/application/render_path_runtime_contract.h"
@@ -116,6 +117,8 @@ class Application {
     /// Signal the game loop to exit after the current frame.
     void RequestQuit();
     [[nodiscard]] auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming&;
+    // Completed at the next loop boundary; absent until a submitted frame completes.
+    [[nodiscard]] auto GetFrameTiming() const noexcept -> std::optional<FrameTiming>;
 
   private:
     struct Impl;

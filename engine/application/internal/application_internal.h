@@ -59,6 +59,8 @@ struct Application::Impl final : IApplicationControl {
     [[nodiscard]] auto RequestPlaySession(PlaySessionAction action) -> Result<void> override;
     [[nodiscard]] auto TakePlaySessionError() -> std::optional<Error> override;
     void ReleaseGameInput() noexcept override;
+    [[nodiscard]] auto GetFrameTiming() const noexcept -> std::optional<FrameTiming> override;
+    [[nodiscard]] auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& override;
 
     config::EngineConfig config_;
     std::optional<config::Project> project_;
@@ -71,6 +73,8 @@ struct Application::Impl final : IApplicationControl {
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;
     std::unique_ptr<GpuFrameTimer> gpuFrameTimer_;
+    std::optional<FrameTiming> currentFrameTiming_;
+    std::optional<FrameTiming> latestFrameTiming_;
     // The sole cross-frame startup capability. It never enters EngineContext or render paths.
     std::shared_ptr<StartupTransaction> startupTransaction_;
     std::optional<StartupGateWriter> startupHandoffWriter_;

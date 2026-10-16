@@ -947,6 +947,7 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     auto build = Result<void>::Ok();
     frameDiagnostics_.objectMask = {};
     for (auto* view : activeViews_) {
+        auto ownerScope = context.frameGraph.GetBuilder().WithDefaultOwner(view->settings.owner);
         auto retained =
             context.frameGraph.RetainExecutionOwner(views_.at(view->settings.outputId.value));
         if (retained.IsErr()) {

@@ -577,7 +577,8 @@ auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::Overl
                 return failInPass(draw);
             }
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.owner = profiler::Owner::Editor});
     if (passResult.IsErr()) {
         return passResult;
     }

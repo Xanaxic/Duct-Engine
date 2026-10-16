@@ -862,7 +862,8 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
                     return finished;
                 }
                 return Result<void>::Ok();
-            });
+            },
+            {.owner = profiler::Owner::Editor});
         if (pass.IsErr()) {
             auto failure = std::move(pass).TakeError();
             auto cleanup = finishPrepared();

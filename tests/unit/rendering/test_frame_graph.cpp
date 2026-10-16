@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
@@ -2592,4 +2593,64 @@ TEST(FrameGraph, ExecutionOwnerKeepsRecordedCallbackAliveUntilReset) {
     EXPECT_EQ(observed, 42);
     graph.Reset();
     EXPECT_TRUE(weak.expired());
+}
+
+TEST(FrameGraph, TimingOwnerScopeRestoresOnFailureAndMetadataFollowsLivePasses) {
+    using duct::profiler::Owner;
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    ASSERT_TRUE(
+        builder.BeginPass("scene", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    const auto buildPreview = [&]() -> duct::Result<void> {
+        auto preview = builder.WithDefaultOwner(Owner::Editor);
+        DUCT_TRY(builder.BeginPass("preview", duct::frame_graph::PassType::Graphics, OkCallback()));
+        {
+            auto nested = builder.WithDefaultOwner(Owner::Scene);
+            DUCT_TRY(
+                builder.BeginPass("nested", duct::frame_graph::PassType::Graphics, OkCallback()));
+        }
+        DUCT_TRY(builder.BeginPass("explicit", duct::frame_graph::PassType::Graphics, OkCallback(),
+                                   {.owner = Owner::Scene}));
+        DUCT_TRY(builder.BeginPass("editor", duct::frame_graph::PassType::Graphics, OkCallback()));
+        const auto unused = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+        DUCT_TRY(builder.BeginPass("culled", duct::frame_graph::PassType::Graphics, OkCallback()));
+        DUCT_TRY(builder.SetColorAttachment(unused, duct::rhi::LoadOp::Clear,
+                                            duct::rhi::StoreOp::Store));
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "view build failed",
+                                       duct::ErrorSubsystem::Rendering);
+    };
+    EXPECT_TRUE(buildPreview().IsErr());
+    ASSERT_TRUE(
+        builder.BeginPass("after", duct::frame_graph::PassType::Graphics, OkCallback()).IsOk());
+    const auto& declarations = builder.GetDeclarations();
+    ASSERT_EQ(declarations.size(), 7U);
+    EXPECT_EQ(declarations[0].owner, Owner::Scene);
+    EXPECT_EQ(declarations[1].owner, Owner::Editor);
+    EXPECT_EQ(declarations[2].owner, Owner::Scene);
+    EXPECT_EQ(declarations[3].owner, Owner::Scene);
+    EXPECT_EQ(declarations[4].owner, Owner::Editor);
+    EXPECT_EQ(declarations[6].owner, Owner::Scene);
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    MockCommandList commands;
+    std::vector<duct::frame_graph::PassTimingMetadata> metadata;
+    bool truncated = false;
+    duct::frame_graph::PassTimestamps timestamps{
+        .pool = {0, 1}, .passLimit = 6, .passes = &metadata, .truncated = &truncated};
+    ASSERT_TRUE(graph.Execute(device, commands, {}, &timestamps).IsOk());
+    ASSERT_EQ(metadata.size(), 6U);
+    EXPECT_FALSE(truncated);
+    EXPECT_EQ(metadata[5].name, "after");
+    EXPECT_EQ(metadata[5].owner, Owner::Scene);
+    metadata.clear();
+    timestamps.passLimit = 5;
+    ASSERT_TRUE(graph.Execute(device, commands, {}, &timestamps).IsOk());
+    ASSERT_EQ(metadata.size(), 5U);
+    EXPECT_TRUE(truncated);
+    EXPECT_EQ(metadata[0].name, "scene");
+    EXPECT_EQ(metadata[1].name, "preview");
+    EXPECT_EQ(metadata[1].owner, Owner::Editor);
+    EXPECT_EQ(metadata[2].name, "nested");
+    EXPECT_EQ(metadata[3].name, "explicit");
+    EXPECT_EQ(metadata[4].name, "editor");
 }

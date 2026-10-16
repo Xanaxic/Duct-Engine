@@ -301,6 +301,28 @@ devices keep the ordinary product submission path. The timer is destroyed after 
 Application GPU-idle shutdown boundary. Timestamp scope and barrier/UI accounting are defined in
 [the RHI timestamp contract](../01-core/03a-rendering-rhi.md#gpu-timestamp-合同).
 
+`Application::GetFrameTiming()` and the same query on `IApplicationControl` return an optional
+completed CPU record (`frame_timing.h`). The loop samples its native monotonic start before frame
+work; the next start completes the unclamped interval. Only a successfully submitted transaction
+sets the record's real RHI serial, shared with GPU timing. Inactive/failed frames do not publish a
+new record. `waits` holds the offsets/durations of `BeginPresentationBatch` and `SubmitAndPresent`,
+including their rebuild/retirement work; wait is their sum and work is interval minus wait. The native
+monotonic clock is an asserted platform precondition; reads are noexcept integer values. Application owns only
+current/latest CPU records and latest GPU results; product history belongs to the consumer.
+
+GPU passes preserve their full registration name and carry `startNs` relative to the frame's first
+GPU timestamp plus explicit Scene/Editor ownership. Optional `gpuStartCpuNs` maps that first tick
+using a native calibration sampled before recording and retained with the frame slot. CPU starts
+use the same QPC/CLOCK_MONOTONIC domain. Unsupported calibration leaves this mapping absent while
+relative pass timing remains usable; other calibration/readback failures retain `Err`.
+`IApplicationControl::GetGpuFrameTiming()` exposes the same completed snapshot. CSV schema, pass
+duration math, query capacity and benchmark inputs are unchanged. `DUCT_GPU_TIMING_CSV` only writes the existing CSV capture.
+
+FrameGraph resolves Owner at registration: an explicit pass Owner overrides a nested RAII default
+scope, whose outer default is Scene. `ViewRequest.owner` is copied through runtime view settings;
+Forward's existing per-view build loop applies the scope around retention/assembly without inferring
+ownership. Editor-only passes explicitly declare Editor, and thumbnail preview requests carry Editor.
+
 The transaction phase is the cleanup source of truth. Its single exhaustive phase table decides
 RHI abort, physicalized-resource abort, and early versus prepared lifecycle abort. The original
 operation error remains the root; cleanup failures are retained as related errors in execution

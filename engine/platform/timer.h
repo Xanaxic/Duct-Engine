@@ -5,6 +5,9 @@
 
 namespace duct::platform {
 
+// Same host clock/epoch as RHI TimestampClock::cpuNs: QPC on Windows, CLOCK_MONOTONIC on Linux.
+[[nodiscard]] auto ReadMonotonicTimeNs() noexcept -> std::uint64_t;
+
 class Timer {
   public:
     Timer() noexcept;

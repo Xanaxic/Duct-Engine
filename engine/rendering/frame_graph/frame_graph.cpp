@@ -926,6 +926,15 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
     return BeginPass(name, type, std::move(execute), {});
 }
 
+Builder::OwnerScope::OwnerScope(Builder& builder, profiler::Owner owner) noexcept
+    : builder_(builder), previous_(builder.defaultOwner_) {
+    builder_.defaultOwner_ = owner;
+}
+
+Builder::OwnerScope::~OwnerScope() {
+    builder_.defaultOwner_ = previous_;
+}
+
 auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback execute,
                         PassOptions options) -> Result<void> {
     if (name.empty()) {
@@ -944,6 +953,7 @@ auto Builder::BeginPass(const std::string& name, PassType type, ExecuteCallback 
     decl.type = type;
     decl.execute = std::move(execute);
     decl.options = options;
+    decl.owner = options.owner.value_or(defaultOwner_);
     declarations_.push_back(std::move(decl));
     Touch();
     return Result<void>::Ok();
@@ -1166,12 +1176,12 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
         const auto& declaration = declarations[pass.declarationIndex];
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
         const bool timed =
-            timestamps != nullptr && timestamps->names->size() < timestamps->passLimit;
+            timestamps != nullptr && timestamps->passes->size() < timestamps->passLimit;
         std::uint32_t timestampIndex = 0;
         if (timed) {
             timestampIndex =
-                timestamps->first + 1 + 2 * static_cast<std::uint32_t>(timestamps->names->size());
-            timestamps->names->push_back(pass.name);
+                timestamps->first + 1 + 2 * static_cast<std::uint32_t>(timestamps->passes->size());
+            timestamps->passes->push_back({pass.name, declaration.owner});
             DUCT_TRY(commandList.WriteTimestamp(timestamps->pool, timestampIndex));
         } else if (timestamps != nullptr) {
             *timestamps->truncated = true;

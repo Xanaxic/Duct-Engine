@@ -141,7 +141,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
     const auto& limits = device_.GetFeatureProfile().limits;
     // BeginPresentationBatch has already retired this slot through the backend's existing fence.
     if (slot.recorded) {
-        const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.names.size());
+        const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.passes.size());
         DUCT_TRY_ASSIGN(auto ready, device_.ReadTimestamps(pool_, first, count, ticks_));
         if (ready && slot.serial > latest_.frameSerial) {
 #ifdef DUCT_ENABLE_PROFILING
@@ -154,7 +154,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
                              static_cast<std::int64_t>(calibration.cpuNs - tracyInitialCpuNs_),
                          .context = tracyContext_});
                 }
-                for (std::size_t index = 0; index < slot.names.size(); ++index) {
+                for (std::size_t index = 0; index < slot.passes.size(); ++index) {
                     const auto begin = 1 + 2 * index;
                     ___tracy_emit_gpu_time_serial(
                         {.gpuTime = static_cast<std::int64_t>(ticks_[begin]),
@@ -174,13 +174,20 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
             completed.frameGpuNs = rhi::TimestampDeltaNs(
                 ticks_[0], ticks_[count - 1], limits.timestampValidBits, limits.timestampPeriodNs);
             double passSum = 0.0;
-            for (std::size_t index = 0; index < slot.names.size(); ++index) {
+            for (std::size_t index = 0; index < slot.passes.size(); ++index) {
                 const auto begin = 1 + 2 * index;
                 const auto passNs =
                     rhi::TimestampDeltaNs(ticks_[begin], ticks_[begin + 1],
                                           limits.timestampValidBits, limits.timestampPeriodNs);
                 passSum += passNs;
-                completed.passes.push_back({slot.names[index], passNs});
+                completed.passes.push_back({
+                    .name = slot.passes[index].name,
+                    .gpuNs = passNs,
+                    .startNs =
+                        rhi::TimestampDeltaNs(ticks_[0], ticks_[begin], limits.timestampValidBits,
+                                              limits.timestampPeriodNs),
+                    .owner = slot.passes[index].owner,
+                });
             }
             if (passSum > completed.frameGpuNs) {
                 return Result<frame_graph::PassTimestamps>::Err(
@@ -188,12 +195,23 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
                     ErrorSubsystem::Rendering);
             }
             completed.unattributedGpuNs = completed.frameGpuNs - passSum;
+            if (slot.clock) {
+                completed.gpuStartCpuNs =
+                    slot.clock->cpuNs + static_cast<std::uint64_t>(rhi::TimestampDeltaNs(
+                                            slot.clock->gpuTicks, ticks_[0],
+                                            limits.timestampValidBits, limits.timestampPeriodNs));
+            }
             latest_ = std::move(completed);
             CaptureLatest();
         }
     }
+    auto calibration = device_.ReadTimestampClock();
+    if (calibration.IsErr() && calibration.GetError().Code() != ErrorCode::InvalidData) {
+        return Result<frame_graph::PassTimestamps>::Err(std::move(calibration).TakeError());
+    }
+    slot.clock = calibration.IsOk() ? std::optional{calibration.Unwrap()} : std::nullopt;
     slot.serial = frame.frameSerial;
-    slot.names.clear();
+    slot.passes.clear();
     slot.truncated = false;
     slot.recorded = false;
     DUCT_TRY(commandList.ResetTimestamps(pool_, first, length));
@@ -202,7 +220,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
         .pool = pool_,
         .first = first,
         .passLimit = kPassLimit,
-        .names = &slot.names,
+        .passes = &slot.passes,
         .truncated = &slot.truncated,
     });
 }
@@ -211,12 +229,12 @@ auto GpuFrameTimer::EndFrame(rhi::FrameResourceContext frame, rhi::CommandList& 
     -> Result<void> {
     auto& slot = slots_[frame.frameSlot];
     const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassLimit);
-    const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.names.size());
+    const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.passes.size());
 #ifdef DUCT_ENABLE_PROFILING
     if (tracyEnabled_) {
-        // Only timestamped passes enter slot.names; publish their complete zones here.
-        for (std::size_t index = 0; index < slot.names.size(); ++index) {
-            const auto& name = slot.names[index];
+        // Only timestamped passes enter slot.passes; publish their complete zones here.
+        for (std::size_t index = 0; index < slot.passes.size(); ++index) {
+            const auto& name = slot.passes[index].name;
             const auto query = first + 1 + 2 * static_cast<std::uint32_t>(index);
             const auto location =
                 ___tracy_alloc_srcloc_name(__LINE__, __FILE__, sizeof(__FILE__) - 1, __func__,

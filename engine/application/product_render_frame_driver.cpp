@@ -67,11 +67,13 @@ void SampleGpuLedgerIfDue(memory_sampling::Sampler& sampler, gpu_runtime::Runtim
 } // namespace
 
 auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPathRuntime,
-                      EngineContext& context, GpuFrameTimer* timer) -> Result<FrameOutcome> {
+                      EngineContext& context, GpuFrameTimer* timer, FrameTiming* frameTiming)
+    -> Result<FrameOutcome> {
     if (context.gpuRuntime != nullptr && !device.IsDeviceLost()) {
         context.gpuRuntime->CollectRetired();
     }
-    auto transaction = RenderFrameTransaction::Begin(device, renderPathRuntime, context, timer);
+    auto transaction =
+        RenderFrameTransaction::Begin(device, renderPathRuntime, context, timer, frameTiming);
     if (transaction.IsErr()) {
         return Result<FrameOutcome>::Err(std::move(transaction).TakeError());
     }
@@ -104,8 +106,9 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
                                          ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
-    auto outcome = detail::RunFrame(*impl.rhiDevice_, *impl.renderPathRuntime_, context,
-                                    impl.gpuFrameTimer_.get());
+    auto outcome = detail::RunFrame(
+        *impl.rhiDevice_, *impl.renderPathRuntime_, context, impl.gpuFrameTimer_.get(),
+        impl.currentFrameTiming_ ? &*impl.currentFrameTiming_ : nullptr);
     SampleGpuLedgerIfDue(impl.memorySampler_, impl.runtimeState_->gpuRuntime.get(),
                          *impl.rhiDevice_, impl.nextGpuMemorySampleTime_);
     return outcome;
@@ -114,6 +117,19 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
 } // namespace duct::app::product_render_runtime
 
 namespace duct::app {
+auto Application::GetFrameTiming() const noexcept -> std::optional<FrameTiming> {
+    return impl_ ? impl_->latestFrameTiming_ : std::nullopt;
+}
+
+auto Application::Impl::GetFrameTiming() const noexcept -> std::optional<FrameTiming> {
+    return latestFrameTiming_;
+}
+
+auto Application::Impl::GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& {
+    static const GpuFrameTiming kUnavailable;
+    return gpuFrameTimer_ ? gpuFrameTimer_->Latest() : kUnavailable;
+}
+
 auto Application::GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& {
     static const GpuFrameTiming kUnavailable;
     return impl_ && impl_->gpuFrameTimer_ ? impl_->gpuFrameTimer_->Latest() : kUnavailable;

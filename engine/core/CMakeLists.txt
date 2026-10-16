@@ -90,6 +90,7 @@ add_library(duct_core STATIC
     config/project_config.h
     config/project_config.cpp
     profiler/profiler.h
+    profiler/profile_owner.h
     profiler/profiler.cpp
     io/atomic_file.h
     io/atomic_file.cpp
@@ -230,6 +231,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     config/project_config.h
     config/project_config.cpp
     profiler/profiler.h
+    profiler/profile_owner.h
     profiler/profiler.cpp
     io/atomic_file.h
     io/atomic_file.cpp

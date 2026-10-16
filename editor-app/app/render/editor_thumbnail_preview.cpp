@@ -180,15 +180,17 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
 
 auto ThumbnailPreview::Request(render::FrameKind kind, rhi::ClearColor clear) const
     -> render_runtime::ViewRequest {
-    return {
-        .outputId = OutputId(),
-        .world = render_runtime::ViewAttachedWorld{*impl_->attached},
-        .frameKind = kind,
-        .camera = render_runtime::ViewExternalCamera{impl_->camera},
-        .extent = {128, 128},
-        .clearColor = clear,
-        .environmentFallback = render_runtime::EnvironmentOverride{
-            .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId, .drawSkybox = false}};
+    return {.outputId = OutputId(),
+            .world = render_runtime::ViewAttachedWorld{*impl_->attached},
+            .frameKind = kind,
+            .camera = render_runtime::ViewExternalCamera{impl_->camera},
+            .extent = {128, 128},
+            .clearColor = clear,
+            .environmentFallback =
+                render_runtime::EnvironmentOverride{.environmentAssetId =
+                                                        scene_renderer::kDefaultEnvironmentAssetId,
+                                                    .drawSkybox = false},
+            .owner = profiler::Owner::Editor};
 }
 
 void ThumbnailPreview::Clear() {

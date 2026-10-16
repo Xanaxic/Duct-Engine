@@ -17,6 +17,7 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/platform.h"
+#include "engine/platform/timer.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -2203,4 +2204,147 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(lostRecords, 2U);
     EXPECT_TRUE(sawDeviceLostRecord);
     EXPECT_TRUE(sawFrameLifecycleLostRecord);
+}
+
+TEST(FrameTiming, WaitIsBothCallsAndWorkKeepsTheGap) {
+    duct::app::FrameTiming frame{.frameSerial = 42, .startNs = 1000, .intervalNs = 100};
+    EXPECT_FALSE(frame.WaitNs());
+    EXPECT_FALSE(frame.WorkNs());
+    frame.waits = std::array{duct::app::CpuWaitSpan{10, 20}, duct::app::CpuWaitSpan{70, 15}};
+    EXPECT_EQ(frame.WaitNs(), 35U);
+    EXPECT_EQ(frame.WorkNs(), 65U);
+}
+
+TEST(ApplicationRenderPathLifecycle, CpuTimingUsesRhiIdentityAndTwoSeparateWaitSpans) {
+    MockDevice device;
+    // Advance only the RHI domain. The product lifecycle still begins with serial 1.
+    const duct::rhi::PresentationTargetRequest requests[]{{device.PrimaryPresentationTarget()}};
+    auto prior = device.BeginPresentationBatch(requests);
+    ASSERT_TRUE(prior.IsOk());
+    auto active = std::get<duct::rhi::PresentationBatchActive>(std::move(prior).Unwrap());
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    auto runtime = MakeTestRenderRuntime();
+    auto context = MakeProductContext(device);
+    auto start = duct::platform::ReadMonotonicTimeNs();
+    duct::app::FrameTiming timing{.startNs = start};
+    auto result = duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract,
+                                                                      context, nullptr, &timing);
+    ASSERT_TRUE(result.IsOk()) << duct::FormatError(result.GetError());
+    EXPECT_EQ(timing.frameSerial, 2U);
+    const auto end = duct::platform::ReadMonotonicTimeNs();
+    timing.intervalNs = end - timing.startNs;
+    ASSERT_TRUE(timing.waits);
+    const auto& waits = *timing.waits;
+    EXPECT_LE(waits[0].offsetNs + waits[0].durationNs, waits[1].offsetNs);
+    EXPECT_LE(waits[1].offsetNs + waits[1].durationNs, timing.intervalNs);
+    EXPECT_LE(*timing.WaitNs(), timing.intervalNs);
+    EXPECT_EQ(*timing.WorkNs() + *timing.WaitNs(), timing.intervalNs);
+    EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+}
+
+TEST(ApplicationRenderPathLifecycle, CpuTimingDoesNotPublishFailedOrInactiveFrames) {
+    for (const bool inactive : {false, true}) {
+        SCOPED_TRACE(inactive);
+        MockDevice device;
+        if (inactive)
+            device.SetPrimaryPresentationTarget(0, 0, duct::rhi::Format::B8G8R8A8_UNorm);
+        auto runtime = MakeTestRenderRuntime({.failExecute = !inactive});
+        auto context = MakeProductContext(device);
+        duct::app::FrameTiming timing{.frameSerial = 99,
+                                      .startNs = duct::platform::ReadMonotonicTimeNs()};
+        auto result = duct::app::product_render_runtime::detail::RunFrame(
+            device, runtime.contract, context, nullptr, &timing);
+        EXPECT_EQ(result.IsOk(), inactive);
+        EXPECT_EQ(timing.frameSerial, 0U);
+        EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+        EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+    }
+}
+
+TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollover) {
+    MockDevice device;
+    device.EnableTimestamps(2.5, 8);
+    device.timestampClock = duct::rhi::TimestampClock{240, 1000};
+    auto created = duct::app::GpuFrameTimer::Create(device, 2);
+    ASSERT_TRUE(created.IsOk());
+    auto timer = std::move(created).Unwrap();
+    ASSERT_NE(timer, nullptr);
+    EXPECT_EQ(device.timestampPoolQueryCount, 2U * duct::rhi::TimestampSegmentLength(64));
+    duct::tests::rendering::MockCommandList commands;
+    const duct::rhi::FrameResourceContext first{0, 2, 41};
+    auto capture = timer->BeginFrame(first, commands);
+    ASSERT_TRUE(capture.IsOk());
+    capture.Unwrap().passes->push_back(
+        {"scene_color/editor.thumbnail.preview", duct::profiler::Owner::Editor});
+    *capture.Unwrap().truncated = true;
+    ASSERT_TRUE(timer->EndFrame(first, commands).IsOk());
+    EXPECT_EQ(timer->Latest().status, duct::app::GpuTimingStatus::Waiting);
+    device.timestampClock = duct::rhi::TimestampClock{50, 9000};
+    device.timestampTicks = {250, 254, 2, 20};
+    ASSERT_TRUE(timer->BeginFrame({0, 2, 43}, commands).IsOk());
+    const auto& frame = timer->Latest();
+    EXPECT_EQ(frame.frameSerial, 41U);
+    EXPECT_EQ(frame.status, duct::app::GpuTimingStatus::Ready);
+    EXPECT_TRUE(frame.truncated);
+    EXPECT_EQ(frame.gpuStartCpuNs, 1025U);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 65.0);
+    EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 55.0);
+    ASSERT_EQ(frame.passes.size(), 1U);
+    EXPECT_EQ(frame.passes[0].name, "scene_color/editor.thumbnail.preview");
+    EXPECT_EQ(frame.passes[0].owner, duct::profiler::Owner::Editor);
+    EXPECT_DOUBLE_EQ(frame.passes[0].startNs, 10.0);
+    EXPECT_DOUBLE_EQ(frame.passes[0].gpuNs, 10.0);
+    timer.reset();
+    EXPECT_EQ(device.timestampDestroyedPools, 1U);
+}
+
+TEST(GpuFrameTimer, UnsupportedCalibrationKeepsRelativeTimingAndNotReadyDoesNotFabricateAFrame) {
+    MockDevice device;
+    device.EnableTimestamps();
+    auto created = duct::app::GpuFrameTimer::Create(device, 1);
+    ASSERT_TRUE(created.IsOk());
+    auto timer = std::move(created).Unwrap();
+    duct::tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(timer->BeginFrame({0, 1, 1}, commands).IsOk());
+    ASSERT_TRUE(timer->EndFrame({0, 1, 1}, commands).IsOk());
+    ASSERT_TRUE(timer->BeginFrame({0, 1, 2}, commands).IsOk());
+    EXPECT_EQ(timer->Latest().frameSerial, 0U);
+    EXPECT_EQ(timer->Latest().status, duct::app::GpuTimingStatus::Waiting);
+    ASSERT_TRUE(timer->EndFrame({0, 1, 2}, commands).IsOk());
+    device.timestampTicks = {100, 140};
+    ASSERT_TRUE(timer->BeginFrame({0, 1, 3}, commands).IsOk());
+    EXPECT_EQ(timer->Latest().frameSerial, 2U);
+    EXPECT_FALSE(timer->Latest().gpuStartCpuNs);
+    EXPECT_DOUBLE_EQ(timer->Latest().frameGpuNs, 40.0);
+    EXPECT_DOUBLE_EQ(timer->Latest().unattributedGpuNs, 40.0);
+}
+
+TEST(GpuFrameTimer, CalibrationAndReadbackDeviceLossKeepTheirFailureAndFrameCleanup) {
+    for (const bool readback : {false, true}) {
+        SCOPED_TRACE(readback);
+        MockDevice device;
+        device.EnableTimestamps();
+        auto created = duct::app::GpuFrameTimer::Create(device, 1);
+        ASSERT_TRUE(created.IsOk());
+        auto timer = std::move(created).Unwrap();
+        duct::tests::rendering::MockCommandList commands;
+        const duct::Error failure{duct::ErrorCode::DeviceLost, "timestamp device lost",
+                                  duct::ErrorSubsystem::Rendering};
+        if (readback) {
+            ASSERT_TRUE(timer->BeginFrame({0, 1, 10}, commands).IsOk());
+            ASSERT_TRUE(timer->EndFrame({0, 1, 10}, commands).IsOk());
+            device.timestampReadFailure = failure;
+        } else {
+            device.timestampClockFailure = failure;
+        }
+        auto runtime = MakeTestRenderRuntime();
+        auto context = MakeProductContext(device);
+        auto result = duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract,
+                                                                          context, timer.get());
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::DeviceLost);
+        EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
+        EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+        EXPECT_EQ(timer->Latest().frameSerial, 0U);
+    }
 }

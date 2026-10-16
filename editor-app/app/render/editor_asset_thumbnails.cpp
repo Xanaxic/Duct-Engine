@@ -501,7 +501,8 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
                 }
                 impl_->uploadsRecorded = true;
                 return Result<void>::Ok();
-            }));
+            },
+            {.owner = profiler::Owner::Editor}));
         DUCT_TRY(builder.Read(buffer, rhi::ResourceState::CopySrc,
                               frame_graph::FrameAccessStage::Transfer,
                               frame_graph::FrameQueueIntent::Graphics));

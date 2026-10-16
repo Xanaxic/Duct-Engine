@@ -91,10 +91,10 @@ TEST(GpuTimestamps, TwoGraphPassesFitInsideTheRetiredFrameRange) {
                         .IsOk());
     }
     ASSERT_TRUE(graph.Compile().IsOk());
-    std::vector<std::string> names;
+    std::vector<frame_graph::PassTimingMetadata> names;
     bool truncated = false;
     frame_graph::PassTimestamps timing{
-        .pool = pool, .first = 0, .passLimit = 2, .names = &names, .truncated = &truncated};
+        .pool = pool, .first = 0, .passLimit = 2, .passes = &names, .truncated = &truncated};
     auto execute = graph.Execute(device, list, {}, &timing);
     ASSERT_TRUE(execute.IsOk()) << FormatError(execute.GetError());
     ASSERT_EQ(names.size(), 2U);

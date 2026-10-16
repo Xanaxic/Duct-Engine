@@ -732,6 +732,14 @@ TEST(EditorSceneDocumentController, OpenSceneSwitchDoesNotLeakPreviousUnknownSto
 }
 
 struct QuitControl final : duct::app::IApplicationControl {
+    auto GetFrameTiming() const noexcept -> std::optional<duct::app::FrameTiming> override {
+        return std::nullopt;
+    }
+    auto GetGpuFrameTiming() const noexcept -> const duct::app::GpuFrameTiming& override {
+        static const duct::app::GpuFrameTiming kUnavailable;
+        return kUnavailable;
+    }
+
     void RequestQuit() override { quit = true; }
     auto RequestPlaySession(duct::app::PlaySessionAction) -> duct::Result<void> override {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidState,

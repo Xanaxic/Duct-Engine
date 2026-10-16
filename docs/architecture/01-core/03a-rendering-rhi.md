@@ -882,8 +882,8 @@ struct ShaderReflection {
   已计时 pass 范围覆盖的工作，正常包括 `ExecuteFinalBarriers` 和图外录制工作，不代表全部屏障
   或全部 UI 时间。截断时还包含未计时 pass 的工作，不能把截断结果当完整分解。Σpass 大于
   frame 返回明确错误，不夹成零、不分摊余量。frame 范围不包含 Present、排队等待和 CPU 时间。
-- `ReadTimestampClock()` 是 profiling 所需的可选 native CPU/GPU 时钟相关样本，不测量帧时间。
-  D3D12 使用 `GetClockCalibration`，Vulkan profiling 构建在支持时启用 calibrated timestamps
+- `ReadTimestampClock()` 是产品计时和 profiling 共用的可选 native CPU/GPU 时钟相关样本，不测量帧时间。
+  D3D12 使用 `GetClockCalibration`，Vulkan 在支持时启用 calibrated timestamps
   扩展并使用 QPC（Windows）/CLOCK_MONOTONIC（Linux）域。native calibration 不可用显式报告，
   不影响引擎 timestamp 计时。`DUCT_ENABLE_PROFILING` 下，Tracy 通过 `TracyC.h` 手动接口创建
   context、做一次 calibration，并消费同一池的 pass timestamp；不创建第二套 query，也不引入

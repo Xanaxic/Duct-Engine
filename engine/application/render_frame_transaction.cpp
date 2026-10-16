@@ -1,6 +1,7 @@
 #include "engine/application/internal/render_frame_transaction.h"
 
 #include "engine/application/engine_context.h"
+#include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timer.h"
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/supplemental_presentation_path.h"
@@ -9,6 +10,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/platform/timer.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -107,10 +109,14 @@ struct RenderFrameTransaction::Impl {
     };
 
     Impl(rhi::Device& deviceRef, RenderPathRuntimeContract& runtimeRef, EngineContext& contextRef,
-         GpuFrameTimer* timerRef)
+         GpuFrameTimer* timerRef, FrameTiming* frameTimingRef)
         : device(deviceRef), runtime(runtimeRef), path(runtimeRef.Path()),
-          supplemental(runtimeRef.SupplementalPresentation()), context(contextRef),
-          timer(timerRef) {
+          supplemental(runtimeRef.SupplementalPresentation()), context(contextRef), timer(timerRef),
+          frameTiming(frameTimingRef) {
+        if (frameTiming) {
+            frameTiming->frameSerial = 0;
+            frameTiming->waits.emplace();
+        }
         std::visit(
             [&](auto& services) {
                 using Services = std::remove_cvref_t<decltype(services)>;
@@ -358,6 +364,19 @@ struct RenderFrameTransaction::Impl {
         }
     }
 
+    template <typename Call> auto MeasureWait(std::size_t index, Call&& call) {
+        if (frameTiming == nullptr)
+            return call();
+        const auto begin = platform::ReadMonotonicTimeNs();
+        auto outcome = call();
+        const auto end = platform::ReadMonotonicTimeNs();
+        (*frameTiming->waits)[index] = {
+            .offsetNs = begin - frameTiming->startNs,
+            .durationNs = end - begin,
+        };
+        return outcome;
+    }
+
     [[nodiscard]] auto ServiceRetirementsPollOnly() -> Result<void> {
         auto serviced =
             device.ServicePresentationRetirements(rhi::PresentationRetirementServiceMode::PollOnly);
@@ -451,7 +470,8 @@ struct RenderFrameTransaction::Impl {
             physicalizeRollbackToken = rollbackToken.Unwrap();
         }
 
-        auto beginResult = device.BeginPresentationBatch(presentationRequests);
+        auto beginResult =
+            MeasureWait(0, [&] { return device.BeginPresentationBatch(presentationRequests); });
         if (beginResult.IsErr()) {
             auto error =
                 std::move(beginResult).TakeError().WithContext("RHI BeginPresentationBatch failed");
@@ -649,7 +669,8 @@ struct RenderFrameTransaction::Impl {
         }
         phase = Phase::SubmissionPrepared;
 
-        auto submitResult = device.SubmitAndPresent(std::move(*activeBatch), *cmdList);
+        auto submitResult = MeasureWait(
+            1, [&] { return device.SubmitAndPresent(std::move(*activeBatch), *cmdList); });
         activeBatch.reset();
         if (submitResult.IsErr()) {
             phase = Phase::SubmissionAttemptedNoGpuWork;
@@ -1107,6 +1128,7 @@ struct RenderFrameTransaction::Impl {
     ISupplementalPresentationPath* supplemental = nullptr;
     EngineContext& context;
     GpuFrameTimer* timer = nullptr;
+    FrameTiming* frameTiming = nullptr;
     IFrameLifecyclePath* lifecycle = nullptr;
     IFramePhysicalizationPath* physicalizationService = nullptr;
     Phase phase = Phase::Created;
@@ -1123,9 +1145,9 @@ struct RenderFrameTransaction::Impl {
 
 auto RenderFrameTransaction::Begin(rhi::Device& device,
                                    RenderPathRuntimeContract& renderPathRuntime,
-                                   EngineContext& context, GpuFrameTimer* timer)
-    -> Result<RenderFrameTransaction> {
-    auto impl = std::make_unique<Impl>(device, renderPathRuntime, context, timer);
+                                   EngineContext& context, GpuFrameTimer* timer,
+                                   FrameTiming* frameTiming) -> Result<RenderFrameTransaction> {
+    auto impl = std::make_unique<Impl>(device, renderPathRuntime, context, timer, frameTiming);
     DUCT_TRY(impl->BeginPath());
     return Result<RenderFrameTransaction>::Ok(RenderFrameTransaction(std::move(impl)));
 }
@@ -1144,7 +1166,12 @@ auto RenderFrameTransaction::Run() -> Result<FrameOutcome> {
                                          "Cannot run a moved-from render frame transaction",
                                          ErrorSubsystem::Application);
     }
-    return impl_->Run();
+    auto result = impl_->Run();
+    if (result.IsOk() && impl_->frameTiming && impl_->frameResource &&
+        impl_->phase == Impl::Phase::Retired) {
+        impl_->frameTiming->frameSerial = impl_->frameResource->frameSerial;
+    }
+    return result;
 }
 
 } // namespace duct::app::product_render_runtime::detail

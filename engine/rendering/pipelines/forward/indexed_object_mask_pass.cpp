@@ -423,7 +423,8 @@ auto IndexedObjectMaskPass::Build(const IndexedObjectMaskBuildDesc& desc)
                 }
             }
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.owner = profiler::Owner::Editor});
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
