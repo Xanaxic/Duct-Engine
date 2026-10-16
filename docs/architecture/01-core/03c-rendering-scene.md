@@ -80,6 +80,12 @@ Scene-owned 数据；产品路径不再把可见性写回 World 组件。`Render
   调用方按 StandardPBR 槽推导 colorSpace，绑定验证有效 texture/sampler 及预期 colorSpace，
   不验证历史上传槽。MR 与 AO 使用同一资源和 Data 策略时共享记录、只上传一次；
   SRGB 与 Data 请求分开记录。MaterialKey 包含全部五个实际 TextureHandle，释放/淘汰同样保护 AO。
+  TextureRecord 只拥有 texture 和完整 mip 链，不拥有 sampler。MaterialRecord 按槽 AcquireSampler，
+  配对 ReleaseSampler 并等待 GPU retirement，复用 GPU Runtime 的 descriptor sampler cache。
+  sampler 不参与 texture identity。显式 Nearest/Linear 的 maxLod=0；mip 过滤按材质设置。
+  仅 *_MIPMAP_LINEAR 或未指定过滤（默认三线性）启用 min(16, device limit) 各向异性，
+  其他模式为 1；缓存 key 包含实际各向异性值。材质 UBO 为 224 字节，含五槽各两个 float4 UV row，
+  shader 分别应用 offset + rotation * scale * UV0，不把逐槽变换烘入共享顶点。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `resource::Ref` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：调用方传入本帧 `RenderViewData` 与 owning CPU bounds，

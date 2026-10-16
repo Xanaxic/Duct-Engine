@@ -37,6 +37,7 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -50,7 +51,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1735,7 +1738,160 @@ void RunMaterialRasterizationCapture() {
     }
 }
 
+void RunMaterialSamplingCapture() {
+    using duct::resource::TextureResource;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Forward texture sampling",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    const auto capture =
+        [&](MeshResource mesh, TextureResource texture, duct::resource::TextureSampling sampling,
+            const duct::scene::CameraView& camera) -> duct::Result<ViewportReadback> {
+        duct::tests::rendering::ForwardGpuScene scene;
+        const AssetId meshId{0x5101, 0}, materialId{0x5102, 0}, textureId{0x5103, 0};
+        DUCT_TRY_ASSIGN(auto meshHandle, scene.resources.RegisterLoaded<MeshResource>(
+                                             "/test/sampling.mesh", std::move(mesh)));
+        (void)meshHandle;
+        DUCT_TRY(scene.assets.RegisterAsset(meshId, "/test/sampling.mesh",
+                                            duct::resource::Traits<MeshResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN(auto textureHandle, scene.resources.RegisterLoaded<TextureResource>(
+                                                "/test/sampling.texture", std::move(texture)));
+        (void)textureHandle;
+        DUCT_TRY(
+            scene.assets.RegisterAsset(textureId, "/test/sampling.texture",
+                                       duct::resource::Traits<TextureResource>::GetTypeHash()));
+        duct::resource::MaterialTextureSlots slots;
+        slots.emissiveMap.texture.assetId = textureId;
+        slots.emissiveMap.sampling = sampling;
+        DUCT_TRY_ASSIGN(auto materialHandle,
+                        scene.resources.RegisterLoaded<MaterialResource>(
+                            "/test/sampling.material",
+                            MaterialResource({0, 0, 0, 1}, 0, 1, 0, {1, 1, 1}, slots)));
+        (void)materialHandle;
+        DUCT_TRY(
+            scene.assets.RegisterAsset(materialId, "/test/sampling.material",
+                                       duct::resource::Traits<MaterialResource>::GetTypeHash()));
+        AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        DUCT_TRY(scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner));
+        DUCT_TRY_ASSIGN(
+            auto image,
+            RenderAndReadViewport(*setup.context.platform, device,
+                                  setup.context.primaryPresentationTarget, *scene.runtime,
+                                  *scene.lifecycle, camera, {},
+                                  {{.outputId = {"forward_transparency.viewport"},
+                                    .camera = duct::render_runtime::ViewExternalCamera{camera},
+                                    .extent = {kCaptureWidth, kCaptureHeight},
+                                    .clearColor = {0, 0, 0, 1}}}));
+        DUCT_TRY(scene.Shutdown());
+        return duct::Result<ViewportReadback>::Ok(std::move(image));
+    };
+    const auto checker = [] {
+        std::vector<std::byte> bytes;
+        for (std::uint32_t size = 512; size > 0; size /= 2) {
+            for (std::uint32_t y = 0; y < size; ++y)
+                for (std::uint32_t x = 0; x < size; ++x) {
+                    const auto value = static_cast<unsigned char>(
+                        size == 512 ? (((x / 2 + y / 2) % 2) * 255) : 188);
+                    for (int channel = 0; channel < 3; ++channel)
+                        bytes.push_back(std::byte{value});
+                    bytes.push_back(std::byte{255});
+                }
+        }
+        return TextureResource(512, 512, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                               std::move(bytes), 10);
+    };
+    const auto plane = [] {
+        return MeshResource({{{-6, 0, 4}, {0, 1, 0}, {0, 0}, {1, 0, 0, 1}},
+                             {{6, 0, 4}, {0, 1, 0}, {64, 0}, {1, 0, 0, 1}},
+                             {{6, 0, -40}, {0, 1, 0}, {64, 256}, {1, 0, 0, 1}},
+                             {{-6, 0, -40}, {0, 1, 0}, {0, 256}, {1, 0, 0, 1}}},
+                            {0, 1, 2, 0, 2, 3}, std::vector<MeshResource::SubMesh>{{0, 6, 0}});
+    };
+    auto cameraResult = MakeExternalCameraView();
+    ASSERT_TRUE(cameraResult.IsOk());
+    auto camera = cameraResult.Unwrap();
+    camera.cameraPosition = {0, 3, 6};
+    camera.viewMatrix = float4x4::TryLookAt({0, 3, 6}, {0, 0, -15}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::TryPerspective(0.785398163F, 1, 0.1F, 100).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    duct::resource::TextureSampling mip0Sampling;
+    mip0Sampling.sampler.minFilter = duct::resource::TextureMinFilter::Linear;
+    auto mip0 = capture(plane(), checker(), mip0Sampling, camera);
+    ASSERT_TRUE(mip0.IsOk()) << mip0.GetError().Message();
+    auto mip = capture(plane(), checker(), {}, camera);
+    ASSERT_TRUE(mip.IsOk()) << mip.GetError().Message();
+    const auto variance = [](const ViewportReadback& image) {
+        double sum = 0, squared = 0;
+        std::size_t count = 0;
+        for (std::uint32_t y = 55; y < 85; ++y)
+            for (std::uint32_t x = 48; x < 80; ++x) {
+                const double value = ReadPixel(image, x, y).r;
+                sum += value;
+                squared += value * value;
+                ++count;
+            }
+        return squared / static_cast<double>(count) - std::pow(sum / static_cast<double>(count), 2);
+    };
+    const double mip0Variance = variance(mip0.Unwrap());
+    const double mipVariance = variance(mip.Unwrap());
+    std::printf("[sampling] mip0 variance=%.6f mip variance=%.6f\n", mip0Variance, mipVariance);
+    // The region is inside the distant slanted plane. A flat/blank draw cannot satisfy
+    // the first threshold; using mip 0 for both draws cannot satisfy the reduction.
+    EXPECT_GT(mip0Variance, 100.0);
+    EXPECT_LT(mipVariance, mip0Variance * 0.2);
+
+    std::vector<std::byte> quadrants;
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            quadrants.push_back(std::byte{static_cast<unsigned char>(x < 2 ? 255 : 0)});
+            quadrants.push_back(std::byte{static_cast<unsigned char>(y < 2 ? 255 : 0)});
+            quadrants.push_back(std::byte{0});
+            quadrants.push_back(std::byte{255});
+        }
+    duct::resource::TextureSampling transformed;
+    transformed.sampler.magFilter = duct::resource::TextureFilter::Nearest;
+    transformed.sampler.minFilter = duct::resource::TextureMinFilter::Nearest;
+    transformed.transform = {.offset = {0.2F, 0.1F}, .rotation = 0.7F, .scale = {1.5F, 0.75F}};
+    auto front = MakeExternalCameraView();
+    ASSERT_TRUE(front.IsOk());
+    auto image = capture(
+        MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F),
+        TextureResource(4, 4, duct::resource::TextureFormat::R8G8B8A8_SRGB, std::move(quadrants)),
+        transformed, front.Unwrap());
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    for (std::uint32_t y : {32U, 48U, 64U, 80U, 96U})
+        for (std::uint32_t x : {32U, 48U, 64U, 80U, 96U}) {
+            const float u = (2 * (static_cast<float>(x) + 0.5F) / 128 - 1 + 0.8F) / 1.6F;
+            const float v = (1 - 2 * (static_cast<float>(y) + 0.5F) / 128 + 0.8F) / 1.6F;
+            const float tx = 0.2F + std::cos(0.7F) * 1.5F * u - std::sin(0.7F) * 0.75F * v;
+            const float ty = 0.1F + std::sin(0.7F) * 1.5F * u + std::cos(0.7F) * 0.75F * v;
+            const bool red = tx - std::floor(tx) < 0.5F;
+            const bool green = ty - std::floor(ty) < 0.5F;
+            const auto actual = ReadPixel(image.Unwrap(), x, y);
+            // ACES(1)*255 = 204.97, two UNorm8 steps cover raster/half-float rounding.
+            EXPECT_NEAR(actual.r, red ? 205 : 0, 2) << x << "," << y;
+            EXPECT_NEAR(actual.g, green ? 205 : 0, 2) << x << "," << y;
+            EXPECT_NEAR(actual.b, 0, 2);
+        }
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+TEST(D3D12ForwardPipeline, MipFilteringAndPerSlotUvTransform) {
+    RunMaterialSamplingCapture();
+}
 TEST(D3D12ForwardPipeline, MaterialCullMaskAndReflectedWorldNormals) {
     RunMaterialRasterizationCapture();
 }
@@ -1758,6 +1914,9 @@ TEST(D3D12ForwardPipeline, NormalPressureKeepsAgedResidencyResident) {
     RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Normal, false);
 }
 #else
+TEST(ForwardTransparency, MipFilteringAndPerSlotUvTransform) {
+    RunMaterialSamplingCapture();
+}
 TEST(ForwardTransparency, MaterialCullMaskAndReflectedWorldNormals) {
     RunMaterialRasterizationCapture();
 }

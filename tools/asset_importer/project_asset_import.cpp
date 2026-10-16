@@ -88,7 +88,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     const auto profile = request.importerProfile + "+source-package-v1+gltf-texcoords-v1+assimp-" +
                          std::to_string(aiGetVersionMajor()) + "." +
                          std::to_string(aiGetVersionMinor()) + "." +
-                         std::to_string(aiGetVersionPatch()) + "+ductmesh.v2+ductmat.v4+ducttex.v1";
+                         std::to_string(aiGetVersionPatch()) + "+ductmesh.v2+ductmat.v5+ducttex.v2";
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {

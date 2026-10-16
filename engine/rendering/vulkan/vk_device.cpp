@@ -311,6 +311,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .placedTextureAlignment = physicalInfo.properties.limits.bufferImageGranularity,
                 .backingBlockAlignment = physicalInfo.properties.limits.bufferImageGranularity,
                 .timestampPeriodNs = physicalInfo.properties.limits.timestampPeriod,
+                .maxSamplerAnisotropy = physicalInfo.features.samplerAnisotropy
+                                            ? physicalInfo.properties.limits.maxSamplerAnisotropy
+                                            : 1.0F,
                 .timestampValidBits = timestampBits,
                 .timestampQueries = timestampBits != 0,
             },

@@ -1,9 +1,9 @@
 {
   "output": "resources/engine/scene_preview_0.ductmat",
-  "output_sha256": "29fe012338a18e8feaf435b374b7760d280235e9aa4054e34716171f81f238b2",
+  "output_sha256": "d7b804f0e925b8642adaa445d472c880aadb48008f84a8bacf32a3e41628e2be",
   "format": {
     "magic": "DMAT",
-    "version": 4
+    "version": 5
   },
   "provenance": "historical preview fixture; no generator tool is tracked in this repository",
   "consumers": [

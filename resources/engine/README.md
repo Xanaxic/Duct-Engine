@@ -71,7 +71,7 @@ version read from the file header, that it is a historical fixture with no track
 and its current consumers.
 
 The checked-in preview mesh uses the current `ductmesh.v2` geometry schema. The preview material
-uses the current `ductmat.v4` writer output and stores its base-color texture reference as
+uses the current `ductmat.v5` writer output and stores its base-color texture reference as
 `scene_renderer::kPreviewTextureAssetId`.
 
 The preview sample does not create a default `EnvironmentComponent` and is not the IBL validation
@@ -106,3 +106,5 @@ outputs.
 Missing or corrupt built-in data must fail resource loading explicitly; preview and test code must
 not synthesize replacement assets or environments. Real-content IBL validation lives in the
 DamagedHelmet GPU E2E path.
+
+Texture resources use DTEX v2 (28-byte header with mip count); material resources use DMAT v5 / schema 3. The historical preview texture retains its source mip 0; imported textures contain a full mip chain.

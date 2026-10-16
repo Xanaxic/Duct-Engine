@@ -167,6 +167,8 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
                 .placedBufferAlignment = capabilities.placedBufferAlignment,
                 .placedTextureAlignment = capabilities.placedTextureAlignment,
                 .backingBlockAlignment = capabilities.backingBlockAlignment,
+                // D3D12 requires feature level >= 11_0; every supported level guarantees 16x.
+                .maxSamplerAnisotropy = static_cast<float>(D3D12_REQ_MAXANISOTROPY),
             },
     };
 }

@@ -16,7 +16,7 @@ from generate_ductenv_from_hdr import dot, hammersley, importance_sample_ggx, no
 
 
 MAGIC_DTEX = 0x58455444
-VERSION = 1
+VERSION = 2
 TEXTURE_FORMAT_R16G16_SFLOAT = 3
 TOOL_VERSION = "brdf-lut-cpu-v1"
 
@@ -107,7 +107,7 @@ def write_ducttex(output: Path, size: int, pixels: bytes) -> None:
         size,
         size,
         TEXTURE_FORMAT_R16G16_SFLOAT,
-        0,
+        1,
     )
     output.write_bytes(header + pixels)
 

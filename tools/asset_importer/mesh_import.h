@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
 #include <array>
@@ -35,6 +36,7 @@ struct MaterialSlotInfo {
     std::string normalTextureUri;
     std::string occlusionTextureUri;
     std::string emissiveTextureUri;
+    std::array<resource::TextureSampling, 5> textureSampling{};
     std::array<float, 4> baseColorFactor = {1.0f, 1.0f, 1.0f, 1.0f};
     std::array<float, 3> emissiveFactor = {0.0f, 0.0f, 0.0f};
     float metallicFactor = 1.0f;
@@ -82,6 +84,7 @@ struct MeshImportResult {
     std::vector<MaterialSlotInfo> materialSlots;
     std::vector<EmbeddedTextureSource> embeddedTextures;
     std::vector<MeshImportWarning> warnings;
+    std::vector<std::string> materialWarnings;
     std::string sceneName;
     std::string sourceGenerator;
     std::string sourceVersion;

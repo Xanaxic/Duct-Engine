@@ -99,7 +99,11 @@ loader 只接受 v2；旧 DMSH v1 StaticPBR 只能通过显式 cook/migration he
 runtime 双读兼容层继续加载。GPU residency key、resident bytes、descriptor slots、allocator handles
 和 retirement policy 不属于 `.ductmesh` 持久合同。
 `.ducttex` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
-`R8G8B8A8_UNorm`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。`.ductenv`
+`R8G8B8A8_UNorm/SRGB`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。
+DTEX v2 的 28 字节头保存 mipCount，payload 按 mip-major 紧密排列；层尺寸逐级 floor-halving，
+最小 1×1。GetData 返回完整链，GetMipData 返回单层。旧 v1 明确拒绝并提示重新导入/生成。
+导入工具生成完整 mip 链：面积 box，sRGB RGB 在线性空间滤波，normal 重新归一化；
+Runtime 资源格式只保存层数据，不在加载时生成 mip。`.ductenv`
 记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、
 prefilter cubemap 统一为 RGBA16F cube blob，并携带尺寸、mip 数与 `maxPrefilterLod`；
 cube blob 子资源布局固定为 face-major，每个 face 保存完整 mip chain，face 顺序为
@@ -118,8 +122,15 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 
 ### Material resource contract (RF-06)
 
-`.ductmat` 当前 runtime 格式是 DMAT format v4 / schema 2（160 字节，AO 引用与 strength），承载
-`MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。Runtime
+`.ductmat` 当前 runtime 格式是 DMAT format v5 / schema 3（360 字节，五槽逐槽采样引用），承载
+`MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。
+五个 MaterialTextureBinding 各保存纹理 AssetId、wrapU/V、mag/min filter、UV offset/rotation/scale
+与 texCoord。省略过滤设置时默认 LinearMipmapLinear，显式 glTF 设置保留；UV1 选择持久化，
+当前 StaticPBR 顶点只有 UV0，导入必须明确 warning，不能静默改写选择。
+Assimp 6.0.4 不读取扩展中的 texCoord 覆盖值；只有源 JSON 显式写入
+KHR_texture_transform.texCoord 时才产生 sidecar warning，注明源材质、槽与覆盖值。
+忽略该覆盖后保留普通 UVWSRC，offset/rotation/scale 仍生效；扩展覆盖与 UV1 另批实现。
+Runtime
 `resource::Traits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 DMAT 产物必须重新导入或经 cook 工具生成当前格式，不能作为 runtime 双读兼容层继续加载。
 
 `MaterialResource` 的持久合同只包含 schema/model、参数块、texture asset refs、alpha/double-sided

@@ -116,7 +116,7 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
                                         resources, assets, lease, material, loadPeakNs));
         DUCT_TRY(resource::ValidateMaterial(value.get()));
         for (const auto& slot : value.get().TextureRefs()) {
-            const auto texture = slot.ref->assetId;
+            const auto texture = slot.binding->texture.assetId;
             if (texture.IsNull())
                 continue;
             DUCT_TRY(depend(texture));

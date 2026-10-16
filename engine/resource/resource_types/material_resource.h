@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
 #include "engine/resource/resource_base.h"
@@ -20,7 +21,7 @@ namespace duct::resource {
 class TextureResource;
 
 enum class MaterialSchemaVersion : std::uint32_t {
-    Current = 2,
+    Current = 3,
 };
 
 enum class MaterialModelId : std::uint32_t {
@@ -110,17 +111,52 @@ struct MaterialMigrationReport {
     std::string message;
 };
 
+enum class TextureWrap : std::uint32_t { Repeat, Clamp, Mirror };
+enum class TextureFilter : std::uint32_t { Nearest, Linear };
+enum class TextureMinFilter : std::uint32_t {
+    Nearest,
+    Linear,
+    NearestMipmapNearest,
+    LinearMipmapNearest,
+    NearestMipmapLinear,
+    LinearMipmapLinear,
+};
+
+struct TextureSampler {
+    TextureWrap wrapU = TextureWrap::Repeat;
+    TextureWrap wrapV = TextureWrap::Repeat;
+    TextureFilter magFilter = TextureFilter::Linear;
+    TextureMinFilter minFilter = TextureMinFilter::LinearMipmapLinear;
+};
+
+struct TextureTransform {
+    math::float2 offset{};
+    float rotation = 0;
+    math::float2 scale{1, 1};
+};
+
+struct TextureSampling {
+    TextureSampler sampler{};
+    TextureTransform transform{};
+    std::uint32_t texCoord = 0;
+};
+
+struct MaterialTextureBinding {
+    Ref<TextureResource> texture{};
+    TextureSampling sampling{};
+};
+
 struct MaterialTextureSlots {
-    Ref<TextureResource> baseColorMap{};
-    Ref<TextureResource> normalMap{};
-    Ref<TextureResource> metallicRoughnessMap{};
-    Ref<TextureResource> emissiveMap{};
-    Ref<TextureResource> occlusionMap{};
+    MaterialTextureBinding baseColorMap{};
+    MaterialTextureBinding normalMap{};
+    MaterialTextureBinding metallicRoughnessMap{};
+    MaterialTextureBinding emissiveMap{};
+    MaterialTextureBinding occlusionMap{};
 };
 
 struct MaterialTextureRef {
     MaterialTextureSlot slot;
-    const Ref<TextureResource>* ref;
+    const MaterialTextureBinding* binding;
 };
 
 struct MaterialAsset {

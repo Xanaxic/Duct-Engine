@@ -88,7 +88,7 @@ void CollectSceneResources(scene::World& world, resource::Registry& resources,
                     continue;
                 }
                 for (const auto& texture : material.Unwrap().get().TextureRefs()) {
-                    (void)holdLoaded(*texture.ref);
+                    (void)holdLoaded(texture.binding->texture);
                 }
             }
         });

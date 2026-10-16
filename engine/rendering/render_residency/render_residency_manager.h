@@ -16,6 +16,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -198,7 +199,6 @@ struct TextureRecord {
     std::string explicitPolicyKey{};
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
     rhi::TextureHandle texture{};
-    rhi::SamplerHandle sampler{};
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint32_t mipLevels = 0;
@@ -227,6 +227,7 @@ struct MaterialRecord {
     TextureHandle metallicRoughnessTexture{};
     TextureHandle emissiveTexture{};
     TextureHandle occlusionTexture{};
+    std::array<rhi::SamplerHandle, 5> samplers{};
     rhi::BufferHandle materialUBO{};
     rhi::BindGroupHandle bindGroup{};
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};

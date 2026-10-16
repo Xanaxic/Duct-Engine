@@ -34,7 +34,7 @@
 | 下载设施已存在：固定 commit、sha256 校验，仅 Box、DamagedHelmet 两个样例；`DUCT_FETCH_TEST_ASSETS` 默认关，`debug-msvc-vcpkg-ninja-gpu-assets` 预设开 | `tests/data/` |
 | 下载脚本每次运行都整包下载，只能复制单文件，不支持多文件 `.gltf` 目录 | `tests/data/fetch_gltf_samples.py` |
 | 导入器基于 assimp，把节点层级烘焙进一个网格的多个 submesh；只读 TexCoord0；拒绝 Draco | `tools/asset_importer/assimp_mesh_import.cpp`、`gltf_preflight.cpp` |
-| 材质导入 base / metallicRoughness / normal / occlusion / emissive、alphaMode、alphaCutoff、doubleSided；无 KHR_texture_transform、无 sampler wrap 读取 | `assimp_mesh_import.cpp:392-470` |
+| 材质导入五类贴图、alpha/cutoff/双面；逐槽 sampler 与 UV SRT 已读取，普通 UVWSRC 保存；UV1 和扩展 texCoord 覆盖待 R1b | `assimp_mesh_import.cpp:392-470` |
 | 项目导入的纹理依赖列表不含 occlusion（待核实是否丢失） | `tools/asset_importer/project_asset_import.cpp:99` |
 | 真实模型 golden 只有 DamagedHelmet | `tests/integration/rendering/test_gpu_real_model_e2e.cpp` |
 | 只有一盏方向光；`ShadowCaster` 队列被 Forward 拒绝；后处理只有固定曝光 ACES tonemap；无 AA / bloom / SSAO；无 LOD / instancing | CODEBASE_REALITY、`forward_geometry_pass.cpp` |
@@ -59,22 +59,22 @@
 
 | 分辨率 | 目标 | 整帧 GPU 总预算 | 当前基础开销预留 | 后续功能可分配余量 |
 |---|---|---:|---:|---:|
-| 1080p | 稳定 60 FPS 以上 | 10 ms | 0.9 ms | 9.1 ms |
-| 1440p | 稳定 60 FPS | 14 ms | 1.1 ms | 12.9 ms |
-| 4K 原生 | 30 FPS | 33 ms | 1.2 ms | 31.8 ms |
+| 1080p | 稳定 60 FPS 以上 | 10 ms | 0.4 ms | 9.6 ms |
+| 1440p | 稳定 60 FPS | 14 ms | 0.8 ms | 13.2 ms |
+| 4K 原生 | 30 FPS | 33 ms | 1.0 ms | 32.0 ms |
 
-基础预留使用 R1a 修复后的六组采样：每后端 × 分辨率 120 预热 + 600 帧，
+基础预留使用 R1c 修复后的六组采样：每后端 × 分辨率 120 预热 + 600 帧，
 同分辨率取两后端整帧最慢 1% 均值的最大者，再向上取整到 0.1 ms；
-实测值为 0.812256 / 1.049323 / 1.153595 ms，对应预留 0.9 / 1.1 / 1.2 ms。
+实测值为 0.358629 / 0.721499 / 0.986459 ms，对应预留 0.4 / 0.8 / 1.0 ms。
 4K HDR / 1024 cubemap、validation off、shader 调试编译关闭；配置与逐 pass 数据见参考基线
-“材质与渲染状态修复后的基线”一节，不混合旧采样计算百分位。
+“贴图采样修复后的基线”一节，不混合旧采样计算百分位。
 该取整是规划分配，既不是所有单帧的上限，也不建立性能回归阈值。整帧总预算继续服务既定帧率目标，
 这次修订把已测基础成本及余量分别入账；余量尚未分配给阴影、GI、多灯或后处理。
 
 当前基础开销覆盖 `scene_color`、`tonemap`、`scene_presentation` 和 unattributed。
 本基准走 Application scene 路径，不包含编辑器 UI、Present 或 CPU 等待；表中余量仍需承担后续
 GPU 功能、编辑器合成（适用时）及波动，不能据此声称产品已达到目标帧率。
-R1a 已重测并更新基础成本；后续 R1b/R1c 修复后仍须重测，
+R1a、R1c 已重测并更新基础成本；后续 R1b 修复后仍须重测，
 不得为守住本次预留而丢弃正确的渲染工作。4K 60 FPS 仍依赖超分，前置为 R6 的 TAA，超分另立批。
 
 统计口径：固定场景 + 固定相机路线，预热后记录平均、P99 与 1% low；每个 pass 单独计时。
@@ -159,9 +159,12 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 - **R1a 材质数据与 Forward 渲染状态**：alphaMode / alphaCutoff / doubleSided 进入材质并由 Forward 渲染
   （MASK 着色器 discard、BLEND 走透明队列、双面关闭剔除并按 front-face 翻转法线）；occlusion 槽；
   emissive strength；transmission 暂不实现，导入给出明确警告（R-U5）。
-- **R1b 网格属性与透明排序**：顶点 UV1、COLOR_0；逐 submesh 包围盒，透明排序改用 submesh 世界空间中心。
+- **R1b 网格属性与透明排序**：顶点 UV1、COLOR_0；逐 submesh 包围盒，透明排序改用 submesh 世界空间中心；
+  KHR_texture_transform 的 texCoord 覆盖（Assimp 丢失，R1c 只发 warning）。
   验收含 Sponza 室内机位黑点走样消除（R1a 诊断：高分辨率渲染后缩小颗粒明显减少）。
 - **R1c 贴图采样**：逐槽 sampler（wrap / filter）、mip 链核实与补齐、KHR_texture_transform、texCoord 选择。
+  状态：已完成（2026-10-16，用户确认“肉眼看了没问题”）；537 项 CPU 测试、26 项 GPU 回归、
+  14 张两后端对照出图、六组 Sponza 基准与门禁通过；未批准或刷新 image golden 基线。
 
 验收：单项与标准档用户视觉验收；通过者经用户批准入 golden 基线（R-U3）。
 
@@ -247,7 +250,7 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 | 缺口 | 影响 | 处理时机 |
 |---|---|---|
 | 外部 PresentMon 对拍未完成（FrameViewSDK 附带 1.8 版 exit 1 无 CSV） | P0 整帧时间缺外部交叉验证 | 用户安装 PresentMon 2.x 后补一次 |
-| Sponza 基线仍含 R1b/R1c 未修项：顶点色、UV1、采样 wrap/filter/transform、透明排序 | 当前预算仍不能代表最终正确画面成本；R1a 的 alpha/双面/AO 丢失已解决 | R1b/R1c 各批结束重测 |
+| Sponza 基线仍含 R1b 未修项：顶点色、UV1、扩展 texCoord 覆盖、透明排序 | 当前预算仍不能代表最终正确画面成本；R1a 的 alpha/双面/AO 与 R1c 的 mip/sampler/SRT 已解决 | R1b 结束重测 |
 | 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
 | 编辑器同步 `LoadResourceNow`：启动首批模型主线程峰值 62.57 ms，缩略图单次峰值 5.07 ms | 编辑器卡顿 | Registry 支持异步加载时；非本计划 |
 | dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |

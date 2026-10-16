@@ -6,6 +6,7 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -399,6 +400,84 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
     info.normalTextureUri = TryGetTextureUri(material, aiTextureType_NORMALS);
     info.occlusionTextureUri = TryGetTextureUri(material, aiTextureType_LIGHTMAP);
     info.emissiveTextureUri = TryGetTextureUri(material, aiTextureType_EMISSIVE);
+
+    const std::array textureTypes{aiTextureType_BASE_COLOR, aiTextureType_NORMALS,
+                                  aiTextureType_GLTF_METALLIC_ROUGHNESS, aiTextureType_EMISSIVE,
+                                  aiTextureType_LIGHTMAP};
+    for (std::size_t i = 0; i < textureTypes.size(); ++i) {
+        const auto type = textureTypes[i];
+        auto& sampling = info.textureSampling[i];
+        const auto wrap = [](int mode) {
+            switch (mode) {
+            case aiTextureMapMode_Wrap:
+                return resource::TextureWrap::Repeat;
+            case aiTextureMapMode_Clamp:
+                return resource::TextureWrap::Clamp;
+            case aiTextureMapMode_Mirror:
+                return resource::TextureWrap::Mirror;
+            default:
+                return static_cast<resource::TextureWrap>(UINT32_MAX);
+            }
+        };
+        int mode = aiTextureMapMode_Wrap;
+        if (material.Get(AI_MATKEY_MAPPINGMODE_U(type, 0), mode) == AI_SUCCESS) {
+            sampling.sampler.wrapU = wrap(mode);
+        }
+        mode = aiTextureMapMode_Wrap;
+        if (material.Get(AI_MATKEY_MAPPINGMODE_V(type, 0), mode) == AI_SUCCESS) {
+            sampling.sampler.wrapV = wrap(mode);
+        }
+        int filter = 0;
+        if (material.Get(AI_MATKEY_GLTF_MAPPINGFILTER_MAG(type, 0), filter) == AI_SUCCESS) {
+            sampling.sampler.magFilter = filter == 9728 ? resource::TextureFilter::Nearest
+                                         : filter == 9729
+                                             ? resource::TextureFilter::Linear
+                                             : static_cast<resource::TextureFilter>(UINT32_MAX);
+        }
+        if (material.Get(AI_MATKEY_GLTF_MAPPINGFILTER_MIN(type, 0), filter) == AI_SUCCESS) {
+            switch (filter) {
+            case 9728:
+                sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+                break;
+            case 9729:
+                sampling.sampler.minFilter = resource::TextureMinFilter::Linear;
+                break;
+            case 9984:
+                sampling.sampler.minFilter = resource::TextureMinFilter::NearestMipmapNearest;
+                break;
+            case 9985:
+                sampling.sampler.minFilter = resource::TextureMinFilter::LinearMipmapNearest;
+                break;
+            case 9986:
+                sampling.sampler.minFilter = resource::TextureMinFilter::NearestMipmapLinear;
+                break;
+            case 9987:
+                sampling.sampler.minFilter = resource::TextureMinFilter::LinearMipmapLinear;
+                break;
+            default:
+                sampling.sampler.minFilter = static_cast<resource::TextureMinFilter>(UINT32_MAX);
+                break;
+            }
+        }
+        int uv = 0;
+        if (material.Get(AI_MATKEY_UVWSRC(type, 0), uv) == AI_SUCCESS && uv >= 0) {
+            sampling.texCoord = static_cast<std::uint32_t>(uv);
+        }
+        aiUVTransform transform;
+        if (material.Get(AI_MATKEY_UVTRANSFORM(type, 0), transform) == AI_SUCCESS) {
+            auto& output = sampling.transform;
+            output.scale = {transform.mScaling.x, transform.mScaling.y};
+            output.rotation = transform.mRotation;
+            const float cosine = std::cos(output.rotation);
+            const float sine = std::sin(output.rotation);
+            // FlipUVs already negated the importer's rotation and translation.y.
+            // Remove the remaining glTF2Importer pivot/V compensation to recover glTF values.
+            output.offset = {transform.mTranslation.x -
+                                 0.5F * output.scale.x * (-cosine + sine + 1),
+                             transform.mTranslation.y +
+                                 0.5F * output.scale.y * (sine + cosine - 1) + 1 - output.scale.y};
+        }
+    }
 
     // Base color factor
     aiColor4D baseColor;

@@ -623,7 +623,7 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
                            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash())
             .IsOk());
     duct::resource::MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = textureAssetId;
+    slots.baseColorMap.texture.assetId = textureAssetId;
     duct::resource::MaterialResource material(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
                                               0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                               slots);

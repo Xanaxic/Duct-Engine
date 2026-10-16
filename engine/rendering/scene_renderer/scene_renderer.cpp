@@ -217,7 +217,7 @@ auto SceneRenderer::OnUpdate(
             }
             const auto* material = &matGetResult.Unwrap().get();
             for (const auto& texture : material->TextureRefs()) {
-                if (!requireLoadedTexture(*texture.ref, texture.slot)) {
+                if (!requireLoadedTexture(texture.binding->texture, texture.slot)) {
                     return std::nullopt;
                 }
             }

@@ -18,7 +18,7 @@ duct_add_gtest(duct_test_asset_importer_cli
 add_dependencies(duct_test_asset_importer_cli duct_asset_importer)
 
 duct_add_gtest(duct_test_importer_textured_material
-    SOURCES test_importer_textured_material.cpp
+    SOURCES test_importer_textured_material.cpp test_texture_mips.cpp
     LIBS
     duct_asset_importer_core
     duct_gpu_upload

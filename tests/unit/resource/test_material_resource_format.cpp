@@ -65,10 +65,10 @@ void SetupVFS(duct::io::VFS& vfs, const std::filesystem::path& tempDir) {
 
 auto MakeMaterialWithAlbedoRef() -> duct::resource::MaterialResource {
     duct::resource::MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = duct::core::AssetId{0xDEADBEEF, 0xCAFEBABE};
-    slots.normalMap.assetId = duct::core::AssetId{0x11111111, 0x22222222};
-    slots.metallicRoughnessMap.assetId = duct::core::AssetId{0x33333333, 0x44444444};
-    slots.emissiveMap.assetId = duct::core::AssetId{0x55555555, 0x66666666};
+    slots.baseColorMap.texture.assetId = duct::core::AssetId{0xDEADBEEF, 0xCAFEBABE};
+    slots.normalMap.texture.assetId = duct::core::AssetId{0x11111111, 0x22222222};
+    slots.metallicRoughnessMap.texture.assetId = duct::core::AssetId{0x33333333, 0x44444444};
+    slots.emissiveMap.texture.assetId = duct::core::AssetId{0x55555555, 0x66666666};
     return duct::resource::MaterialResource(duct::math::float4{0.8f, 0.2f, 0.1f, 1.0f}, 0.3f, 0.7f,
                                             1.5f, duct::math::float3{0.1f, 0.2f, 0.3f},
                                             std::move(slots));
@@ -293,14 +293,14 @@ TEST(MaterialResourceFormat, MigrationConvertsLegacyV0ToCurrentSchema) {
 
 TEST(MaterialResourceFormat, WriterProducesCurrentSchemaByDefault) {
     auto bytes = MakeValidBytes();
-    EXPECT_TRUE(bytes.size() == 160);
-    EXPECT_TRUE(bytes[4] == std::byte{4});
-    EXPECT_TRUE(bytes[8] == std::byte{2});
+    EXPECT_TRUE(bytes.size() == 360);
+    EXPECT_TRUE(bytes[4] == std::byte{5});
+    EXPECT_TRUE(bytes[8] == std::byte{3});
 }
 
 TEST(MaterialResourceFormat, OcclusionAndHdrEmissiveRoundtripAndOldFormatRequiresReimport) {
     duct::resource::MaterialTextureSlots slots;
-    slots.occlusionMap.assetId = {91, 92};
+    slots.occlusionMap.texture.assetId = {91, 92};
     duct::resource::MaterialResource material({1, 1, 1, 1}, 0, 0.5F, 1, {2, 8, 16}, slots,
                                               duct::resource::MaterialAlphaMode::Mask, 0.3F, true,
                                               0.25F);
@@ -309,7 +309,7 @@ TEST(MaterialResourceFormat, OcclusionAndHdrEmissiveRoundtripAndOldFormatRequire
     auto loaded =
         duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes.Unwrap());
     ASSERT_TRUE(loaded.IsOk());
-    EXPECT_EQ(loaded.Unwrap().GetOcclusionMap().assetId, slots.occlusionMap.assetId);
+    EXPECT_EQ(loaded.Unwrap().GetOcclusionMap().assetId, slots.occlusionMap.texture.assetId);
     EXPECT_FLOAT_EQ(loaded.Unwrap().GetOcclusionStrength(), 0.25F);
     EXPECT_FLOAT_EQ(loaded.Unwrap().GetEmissiveFactor().z, 16);
     EXPECT_EQ(loaded.Unwrap().GetAlphaMode(), duct::resource::MaterialAlphaMode::Mask);
@@ -320,6 +320,49 @@ TEST(MaterialResourceFormat, OcclusionAndHdrEmissiveRoundtripAndOldFormatRequire
     old[4] = std::byte{3};
     old[8] = std::byte{1};
     auto rejected = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(old);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_NE(rejected.GetError().Message().find("reimport"), std::string_view::npos);
+}
+
+TEST(MaterialResourceFormat, PerSlotSamplingRoundTripsAndPreviousFormatRequiresReimport) {
+    duct::resource::MaterialTextureSlots slots;
+    auto& binding = slots.normalMap;
+    binding.texture.assetId = {123, 456};
+    binding.sampling = {
+        .sampler = {.wrapU = duct::resource::TextureWrap::Mirror,
+                    .wrapV = duct::resource::TextureWrap::Clamp,
+                    .magFilter = duct::resource::TextureFilter::Nearest,
+                    .minFilter = duct::resource::TextureMinFilter::NearestMipmapLinear},
+        .transform = {.offset = {0.2F, 0.3F}, .rotation = 0.7F, .scale = {2, 3}},
+        .texCoord = 1};
+    duct::resource::MaterialResource material({1, 1, 1, 1}, 0, 0.5F, 1, {}, slots);
+    auto bytes = duct::resource::WriteMaterialToBytes(material);
+    ASSERT_TRUE(bytes.IsOk());
+    auto loaded =
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    const auto& actual = *loaded.Unwrap().TextureRefs()[1].binding;
+    EXPECT_EQ(actual.texture.assetId, binding.texture.assetId);
+    EXPECT_EQ(actual.sampling.sampler.wrapU, binding.sampling.sampler.wrapU);
+    EXPECT_EQ(actual.sampling.sampler.wrapV, binding.sampling.sampler.wrapV);
+    EXPECT_EQ(actual.sampling.sampler.magFilter, binding.sampling.sampler.magFilter);
+    EXPECT_EQ(actual.sampling.sampler.minFilter, binding.sampling.sampler.minFilter);
+    EXPECT_EQ(actual.sampling.texCoord, 1U);
+    EXPECT_FLOAT_EQ(actual.sampling.transform.offset.x, 0.2F);
+    EXPECT_FLOAT_EQ(actual.sampling.transform.offset.y, 0.3F);
+    EXPECT_FLOAT_EQ(actual.sampling.transform.rotation, 0.7F);
+    EXPECT_FLOAT_EQ(actual.sampling.transform.scale.x, 2);
+    EXPECT_FLOAT_EQ(actual.sampling.transform.scale.y, 3);
+    const auto& defaults = loaded.Unwrap().TextureRefs()[0].binding->sampling;
+    EXPECT_EQ(defaults.sampler.minFilter, duct::resource::TextureMinFilter::LinearMipmapLinear);
+    EXPECT_FLOAT_EQ(defaults.transform.scale.x, 1);
+    EXPECT_FLOAT_EQ(defaults.transform.scale.y, 1);
+    auto previous = bytes.Unwrap();
+    previous.resize(160);
+    previous[4] = std::byte{4};
+    previous[8] = std::byte{2};
+    auto rejected =
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(previous);
     ASSERT_TRUE(rejected.IsErr());
     EXPECT_NE(rejected.GetError().Message().find("reimport"), std::string_view::npos);
 }

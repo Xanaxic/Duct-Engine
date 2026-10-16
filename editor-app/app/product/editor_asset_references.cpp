@@ -269,7 +269,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         } else if (material && !ownedArtifacts.contains(path)) {
             DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
             for (const auto& texture : parsed.first.TextureRefs())
-                if (referenced(texture.ref->assetId))
+                if (referenced(texture.binding->texture.assetId))
                     referrers.insert(path.string());
         }
     }

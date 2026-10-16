@@ -698,6 +698,9 @@ auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPre
                     std::to_string(nodeDepth),
                 duct::ErrorSubsystem::Tooling);
         }
+        DUCT_TRY_ASSIGN(auto source, asset_manifest_io::ParseGltfSourceDescription(std::as_bytes(
+                                         std::span{jsonContent.data(), jsonContent.size()})));
+        report.materialWarnings = std::move(source.materialWarnings);
     }
     return duct::Result<GltfPreflightReport>::Ok(report);
 }

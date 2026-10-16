@@ -55,7 +55,7 @@ def test_engine_resource_sidecar_hashes_match_checked_in_binaries():
 def test_engine_resource_sidecar_versions_match_runtime_loaders():
     texture_version = _read_cpp_constant(
         REPO_ROOT / "engine" / "resource" / "resource_types" / "texture_resource.cpp",
-        "kFormatVersion1",
+        "kFormatVersion",
     )
     environment_version = _read_cpp_constant(
         REPO_ROOT / "engine" / "resource" / "resource_types" / "environment_resource.cpp",

@@ -39,10 +39,10 @@ namespace duct::resource {
 static constexpr std::uint32_t kMagicDMAT = 0x54414D44; // "DMAT" in LE
 static constexpr std::uint32_t kFormatVersion1 = 1;
 static constexpr std::uint32_t kFormatVersion2 = 2;
-static constexpr std::uint32_t kFormatVersionCurrent = 4;
+static constexpr std::uint32_t kFormatVersionCurrent = 5;
 static constexpr std::size_t kMaterialFileSizeFormat1 = 64;
 static constexpr std::size_t kMaterialFileSizeFormat2 = 136;
-static constexpr std::size_t kMaterialFileSizeCurrent = 160;
+static constexpr std::size_t kMaterialFileSizeCurrent = 360;
 static constexpr std::uint32_t kMaterialFlagDoubleSided = 1U << 0U;
 
 MaterialResource::MaterialResource() : Resource(TypeHash("duct.resource.MaterialResource")) {}
@@ -99,23 +99,23 @@ auto MaterialResource::IsDoubleSided() const noexcept -> bool {
 }
 
 auto MaterialResource::GetBaseColorMap() const noexcept -> const Ref<TextureResource>& {
-    return textureSlots_.baseColorMap;
+    return textureSlots_.baseColorMap.texture;
 }
 
 auto MaterialResource::GetNormalMap() const noexcept -> const Ref<TextureResource>& {
-    return textureSlots_.normalMap;
+    return textureSlots_.normalMap.texture;
 }
 
 auto MaterialResource::GetMetallicRoughnessMap() const noexcept -> const Ref<TextureResource>& {
-    return textureSlots_.metallicRoughnessMap;
+    return textureSlots_.metallicRoughnessMap.texture;
 }
 
 auto MaterialResource::GetEmissiveMap() const noexcept -> const Ref<TextureResource>& {
-    return textureSlots_.emissiveMap;
+    return textureSlots_.emissiveMap.texture;
 }
 
 auto MaterialResource::GetOcclusionMap() const noexcept -> const Ref<TextureResource>& {
-    return textureSlots_.occlusionMap;
+    return textureSlots_.occlusionMap.texture;
 }
 
 auto MaterialResource::GetOcclusionStrength() const noexcept -> float {
@@ -152,11 +152,6 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
     DUCT_TRY(ValidateMaterial(material));
 
     const auto& factor = material.GetBaseColorFactor();
-    const auto& albedoRef = material.GetBaseColorMap();
-    const auto& normalRef = material.GetNormalMap();
-    const auto& metallicRoughnessRef = material.GetMetallicRoughnessMap();
-    const auto& emissiveRef = material.GetEmissiveMap();
-
     std::vector<std::byte> out;
     out.reserve(kMaterialFileSizeCurrent);
 
@@ -177,16 +172,22 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
     WriteFloat3LE(out, material.GetEmissiveFactor());
     WriteFloatLE(out, material.GetOcclusionStrength());
 
-    WriteU64LE(out, albedoRef.assetId.hi);
-    WriteU64LE(out, albedoRef.assetId.lo);
-    WriteU64LE(out, normalRef.assetId.hi);
-    WriteU64LE(out, normalRef.assetId.lo);
-    WriteU64LE(out, metallicRoughnessRef.assetId.hi);
-    WriteU64LE(out, metallicRoughnessRef.assetId.lo);
-    WriteU64LE(out, emissiveRef.assetId.hi);
-    WriteU64LE(out, emissiveRef.assetId.lo);
-    WriteU64LE(out, material.GetOcclusionMap().assetId.hi);
-    WriteU64LE(out, material.GetOcclusionMap().assetId.lo);
+    for (const auto& entry : material.TextureRefs()) {
+        const auto& binding = *entry.binding;
+        const auto& sampling = binding.sampling;
+        WriteU64LE(out, binding.texture.assetId.hi);
+        WriteU64LE(out, binding.texture.assetId.lo);
+        WriteU32LE(out, static_cast<std::uint32_t>(sampling.sampler.wrapU));
+        WriteU32LE(out, static_cast<std::uint32_t>(sampling.sampler.wrapV));
+        WriteU32LE(out, static_cast<std::uint32_t>(sampling.sampler.magFilter));
+        WriteU32LE(out, static_cast<std::uint32_t>(sampling.sampler.minFilter));
+        WriteU32LE(out, sampling.texCoord);
+        WriteFloatLE(out, sampling.transform.offset.x);
+        WriteFloatLE(out, sampling.transform.offset.y);
+        WriteFloatLE(out, sampling.transform.rotation);
+        WriteFloatLE(out, sampling.transform.scale.x);
+        WriteFloatLE(out, sampling.transform.scale.y);
+    }
 
     return Result<std::vector<std::byte>>::Ok(std::move(out));
 }
@@ -257,6 +258,30 @@ auto ValidateMaterial(const MaterialResource& material) -> Result<void> {
                                  duct::ErrorSubsystem::Resource);
     }
 
+    for (const auto& entry : material.TextureRefs()) {
+        const auto& sampling = entry.binding->sampling;
+        const auto& sampler = sampling.sampler;
+        if (static_cast<std::uint32_t>(sampler.wrapU) >
+                static_cast<std::uint32_t>(TextureWrap::Mirror) ||
+            static_cast<std::uint32_t>(sampler.wrapV) >
+                static_cast<std::uint32_t>(TextureWrap::Mirror) ||
+            static_cast<std::uint32_t>(sampler.magFilter) >
+                static_cast<std::uint32_t>(TextureFilter::Linear) ||
+            static_cast<std::uint32_t>(sampler.minFilter) >
+                static_cast<std::uint32_t>(TextureMinFilter::LinearMipmapLinear)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Unknown material texture sampler mode",
+                                     ErrorSubsystem::Resource);
+        }
+        const auto& transform = sampling.transform;
+        if (!std::isfinite(transform.offset.x) || !std::isfinite(transform.offset.y) ||
+            !std::isfinite(transform.rotation) || !std::isfinite(transform.scale.x) ||
+            !std::isfinite(transform.scale.y)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Material texture transform must be finite",
+                                     ErrorSubsystem::Resource);
+        }
+    }
     return Result<void>::Ok();
 }
 
@@ -346,7 +371,7 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
     ptr += 8;
 
     MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
+    slots.baseColorMap.texture.assetId = duct::core::AssetId{albedoHi, albedoLo};
 
     if (version == kFormatVersion2) {
         const std::uint64_t normalHi = ReadU64LE(ptr);
@@ -361,9 +386,9 @@ auto ReadLegacyMaterialForMigration(std::span<const std::byte> data) -> duct::Re
         ptr += 8;
         const std::uint64_t emissiveLo = ReadU64LE(ptr);
 
-        slots.normalMap.assetId = duct::core::AssetId{normalHi, normalLo};
-        slots.metallicRoughnessMap.assetId = duct::core::AssetId{mrHi, mrLo};
-        slots.emissiveMap.assetId = duct::core::AssetId{emissiveHi, emissiveLo};
+        slots.normalMap.texture.assetId = duct::core::AssetId{normalHi, normalLo};
+        slots.metallicRoughnessMap.texture.assetId = duct::core::AssetId{mrHi, mrLo};
+        slots.emissiveMap.texture.assetId = duct::core::AssetId{emissiveHi, emissiveLo};
     }
 
     MaterialResource material(baseColorFactor, metallicFactor, roughnessFactor, normalScale,
@@ -494,34 +519,37 @@ auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
     const float occlusionStrength = ReadFloatLE(ptr);
     ptr += 4;
 
-    std::uint64_t albedoHi = ReadU64LE(ptr);
-    ptr += 8;
-    std::uint64_t albedoLo = ReadU64LE(ptr);
-    ptr += 8;
-
     MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = duct::core::AssetId{albedoHi, albedoLo};
-
-    const std::uint64_t normalHi = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t normalLo = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t mrHi = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t mrLo = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t emissiveHi = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t emissiveLo = ReadU64LE(ptr);
-
-    slots.normalMap.assetId = duct::core::AssetId{normalHi, normalLo};
-    slots.metallicRoughnessMap.assetId = duct::core::AssetId{mrHi, mrLo};
-    slots.emissiveMap.assetId = duct::core::AssetId{emissiveHi, emissiveLo};
-    ptr += 8;
-    const std::uint64_t occlusionHi = ReadU64LE(ptr);
-    ptr += 8;
-    const std::uint64_t occlusionLo = ReadU64LE(ptr);
-    slots.occlusionMap.assetId = duct::core::AssetId{occlusionHi, occlusionLo};
+    const std::array bindings{&slots.baseColorMap, &slots.normalMap, &slots.metallicRoughnessMap,
+                              &slots.emissiveMap, &slots.occlusionMap};
+    for (auto* binding : bindings) {
+        const auto hi = ReadU64LE(ptr);
+        ptr += 8;
+        const auto lo = ReadU64LE(ptr);
+        ptr += 8;
+        binding->texture.assetId = {hi, lo};
+        auto& sampling = binding->sampling;
+        sampling.sampler.wrapU = static_cast<TextureWrap>(ReadU32LE(ptr));
+        ptr += 4;
+        sampling.sampler.wrapV = static_cast<TextureWrap>(ReadU32LE(ptr));
+        ptr += 4;
+        sampling.sampler.magFilter = static_cast<TextureFilter>(ReadU32LE(ptr));
+        ptr += 4;
+        sampling.sampler.minFilter = static_cast<TextureMinFilter>(ReadU32LE(ptr));
+        ptr += 4;
+        sampling.texCoord = ReadU32LE(ptr);
+        ptr += 4;
+        sampling.transform.offset.x = ReadFloatLE(ptr);
+        ptr += 4;
+        sampling.transform.offset.y = ReadFloatLE(ptr);
+        ptr += 4;
+        sampling.transform.rotation = ReadFloatLE(ptr);
+        ptr += 4;
+        sampling.transform.scale.x = ReadFloatLE(ptr);
+        ptr += 4;
+        sampling.transform.scale.y = ReadFloatLE(ptr);
+        ptr += 4;
+    }
 
     MaterialResource material(baseColorFactor, metallicFactor, roughnessFactor, normalScale,
                               emissiveFactor, std::move(slots), alphaMode, alphaCutoff, doubleSided,

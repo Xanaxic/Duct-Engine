@@ -29,7 +29,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 8;
+inline constexpr std::uint32_t kApiVersion = 9;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -47,6 +47,7 @@ struct DeviceLimits {
     std::uint64_t placedTextureAlignment = 1;
     std::uint64_t backingBlockAlignment = 1;
     double timestampPeriodNs = 0.0;
+    float maxSamplerAnisotropy = 1.0F;
     std::uint32_t timestampValidBits = 0;
     bool timestampQueries = false;
 };

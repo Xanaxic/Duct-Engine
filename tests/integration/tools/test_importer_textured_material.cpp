@@ -1300,6 +1300,174 @@ TEST(ImporterTexturedMaterialIntegration, SourceMaterialStatesAndExtensionsReach
     }
 }
 
+TEST(ImporterTexturedMaterialIntegration, SamplingMetadataSurvivesAssimpAndSidecars) {
+    auto temp = duct::tests::TempDir::Create("texture_sampling");
+    ASSERT_TRUE(temp.IsOk());
+    const auto& directory = temp.Unwrap().Path();
+    const auto model = directory / "sampling.glb";
+    WriteMinimalBmp(directory / "tex.bmp", 4, 4, 128, 128, 255);
+    WriteMinimalGlbWithTexture(model, "tex.bmp", {1, 1, 1, 1});
+    const auto original = ReadBinaryFile(model);
+    std::uint32_t jsonSize = 0;
+    std::memcpy(&jsonSize, original.data() + 12, 4);
+    const std::string json(reinterpret_cast<const char*>(original.data() + 20), jsonSize);
+    const auto start = json.find("\"materials\":[");
+    const auto end = json.find("],\"textures\"", start);
+    ASSERT_NE(start, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    struct Case {
+        int wrapS;
+        int wrapT;
+        int filter;
+        duct::resource::TextureWrap u;
+        duct::resource::TextureWrap v;
+        duct::resource::TextureMinFilter min;
+    };
+    const std::array cases{
+        Case{10497, 10497, 9728, duct::resource::TextureWrap::Repeat,
+             duct::resource::TextureWrap::Repeat, duct::resource::TextureMinFilter::Nearest},
+        Case{33071, 33071, 9729, duct::resource::TextureWrap::Clamp,
+             duct::resource::TextureWrap::Clamp, duct::resource::TextureMinFilter::Linear},
+        Case{33648, 33648, 9984, duct::resource::TextureWrap::Mirror,
+             duct::resource::TextureWrap::Mirror,
+             duct::resource::TextureMinFilter::NearestMipmapNearest},
+        Case{10497, 33071, 9985, duct::resource::TextureWrap::Repeat,
+             duct::resource::TextureWrap::Clamp,
+             duct::resource::TextureMinFilter::LinearMipmapNearest},
+        Case{33648, 10497, 9986, duct::resource::TextureWrap::Mirror,
+             duct::resource::TextureWrap::Repeat,
+             duct::resource::TextureMinFilter::NearestMipmapLinear},
+        Case{33071, 33648, 9987, duct::resource::TextureWrap::Clamp,
+             duct::resource::TextureWrap::Mirror,
+             duct::resource::TextureMinFilter::LinearMipmapLinear}};
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.filter);
+        auto source = json;
+        source.replace(
+            start, end - start,
+            R"("materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":1,"extensions":{"KHR_texture_transform":{"offset":[0.2,0.3],"rotation":0.7,"scale":[2,3]}}}}})");
+        source.insert(
+            1, "\"extensionsUsed\":[\"KHR_texture_transform\"],\"samplers\":[{\"wrapS\":" +
+                   std::to_string(test.wrapS) + ",\"wrapT\":" + std::to_string(test.wrapT) +
+                   ",\"magFilter\":9728,\"minFilter\":" + std::to_string(test.filter) + "}],");
+        const auto texture = source.find("\"textures\":[{\"source\":0}");
+        ASSERT_NE(texture, std::string::npos);
+        source.replace(texture, std::string("\"textures\":[{\"source\":0}").size(),
+                       "\"textures\":[{\"source\":0,\"sampler\":0}");
+        WriteGlb(model, source, MakeTriangleBin());
+        auto imported = duct::asset_importer::ImportMesh(model);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        auto database = duct::asset_database::CreateDatabase(directory);
+        ASSERT_TRUE(database.IsOk());
+        auto outputs = duct::asset_importer::BuildSidecarOutputs(
+            imported.Unwrap(), model, directory / "sampling.ductmesh",
+            duct::core::Sha256(ReadBinaryFile(model)),
+            duct::asset_importer::kDefaultImporterProfile, database.Unwrap());
+        ASSERT_TRUE(outputs.IsOk()) << outputs.GetError().Message();
+        bool sawMaterial = false;
+        for (const auto& plan : outputs.Unwrap().plans) {
+            if (plan.finalPath !=
+                RequireSidecarOutputPath(directory / "sampling.ductmesh",
+                                         imported.Unwrap().mesh.GetSubMeshes()[0].materialSlot,
+                                         "material"))
+                continue;
+            auto material =
+                duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(plan.bytes);
+            ASSERT_TRUE(material.IsOk());
+            const auto& sampling = material.Unwrap().TextureRefs()[0].binding->sampling;
+            EXPECT_EQ(sampling.sampler.wrapU, test.u);
+            EXPECT_EQ(sampling.sampler.wrapV, test.v);
+            EXPECT_EQ(sampling.sampler.magFilter, duct::resource::TextureFilter::Nearest);
+            EXPECT_EQ(sampling.sampler.minFilter, test.min);
+            EXPECT_EQ(sampling.texCoord, 1U);
+            EXPECT_NEAR(sampling.transform.offset.x, 0.2F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.offset.y, 0.3F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.rotation, 0.7F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.scale.x, 2, 1e-5F);
+            EXPECT_NEAR(sampling.transform.scale.y, 3, 1e-5F);
+            sawMaterial = true;
+        }
+        EXPECT_TRUE(sawMaterial);
+        ASSERT_EQ(outputs.Unwrap().warnings.size(), 1U);
+        EXPECT_NE(outputs.Unwrap().warnings[0].find("TEXCOORD_1"), std::string::npos);
+    }
+}
+
+TEST(ImporterTexturedMaterialIntegration, TextureTransformOverrideWarnsAndKeepsOrdinaryUvSource) {
+    auto temp = duct::tests::TempDir::Create("uv_override");
+    ASSERT_TRUE(temp.IsOk());
+    const auto& directory = temp.Unwrap().Path();
+    const auto model = directory / "model.glb";
+    WriteMinimalBmp(directory / "tex.bmp", 2, 2, 128, 128, 255);
+    WriteMinimalGlbWithTexture(model, "tex.bmp", {1, 1, 1, 1});
+    auto original = ReadBinaryFile(model);
+    std::uint32_t jsonSize = 0;
+    std::memcpy(&jsonSize, original.data() + 12, 4);
+    const std::string json(reinterpret_cast<const char*>(original.data() + 20), jsonSize);
+    struct Case {
+        bool present;
+        unsigned texCoord;
+    };
+    for (const auto test : {Case{false, 0}, Case{true, 0}, Case{true, 1}}) {
+        SCOPED_TRACE(test.present);
+        SCOPED_TRACE(test.texCoord);
+        auto source = json;
+        const std::string texture = R"("baseColorTexture":{"index":0})";
+        const auto textureAt = source.find(texture);
+        ASSERT_NE(textureAt, std::string::npos);
+        source.replace(
+            textureAt, texture.size(),
+            std::string(
+                R"("baseColorTexture":{"index":0,"texCoord":0,"extensions":{"KHR_texture_transform":{"offset":[0.2,0.3],"rotation":0.7,"scale":[2,3])") +
+                (test.present ? ",\"texCoord\":" + std::to_string(test.texCoord) + "}}}" : "}}}"));
+        const auto materialAt = source.find(R"("materials":[{)");
+        ASSERT_NE(materialAt, std::string::npos);
+        source.insert(materialAt + std::string(R"("materials":[{)").size(),
+                      R"("name":"OverrideMaterial",)");
+        source.insert(1, R"("extensionsUsed":["KHR_texture_transform"],)");
+        WriteGlb(model, source, MakeTriangleBin());
+        auto imported = duct::asset_importer::ImportMesh(model);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        auto database = duct::asset_database::CreateDatabase(directory);
+        ASSERT_TRUE(database.IsOk());
+        auto outputs = duct::asset_importer::BuildSidecarOutputs(
+            imported.Unwrap(), model, directory / "model.ductmesh",
+            duct::core::Sha256(ReadBinaryFile(model)),
+            duct::asset_importer::kDefaultImporterProfile, database.Unwrap());
+        ASSERT_TRUE(outputs.IsOk()) << outputs.GetError().Message();
+        ASSERT_EQ(outputs.Unwrap().warnings.size(), test.present ? 1U : 0U);
+        if (test.present) {
+            const auto& warning = outputs.Unwrap().warnings[0];
+            EXPECT_NE(
+                warning.find("KHR_texture_transform.texCoord=" + std::to_string(test.texCoord)),
+                std::string::npos);
+            for (const auto text : {"OverrideMaterial", "baseColorTexture",
+                                    "KHR_texture_transform.texCoord=", "ordinary UVWSRC=0"})
+                EXPECT_NE(warning.find(text), std::string::npos);
+        }
+        bool checked = false;
+        const auto path = RequireSidecarOutputPath(
+            directory / "model.ductmesh", imported.Unwrap().mesh.GetSubMeshes()[0].materialSlot,
+            "material");
+        for (const auto& plan : outputs.Unwrap().plans) {
+            if (plan.finalPath != path)
+                continue;
+            auto material =
+                duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(plan.bytes);
+            ASSERT_TRUE(material.IsOk());
+            const auto& sampling = material.Unwrap().TextureRefs()[0].binding->sampling;
+            EXPECT_EQ(sampling.texCoord, 0U);
+            EXPECT_NEAR(sampling.transform.offset.x, 0.2F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.offset.y, 0.3F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.rotation, 0.7F, 1e-5F);
+            EXPECT_NEAR(sampling.transform.scale.x, 2, 1e-5F);
+            EXPECT_NEAR(sampling.transform.scale.y, 3, 1e-5F);
+            checked = true;
+        }
+        EXPECT_TRUE(checked);
+    }
+}
+
 TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     const std::string importerExe = ReadImporterExeEnv();
     ASSERT_FALSE(importerExe.empty()) << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";

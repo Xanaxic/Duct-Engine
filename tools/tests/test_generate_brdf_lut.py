@@ -39,7 +39,7 @@ def test_generated_ducttex_header_and_payload_size(tmp_path):
         4,
         4,
         generator.TEXTURE_FORMAT_R16G16_SFLOAT,
-        0,
+        1,
     )
     assert len(data) == 28 + 4 * 4 * 4
 
@@ -53,7 +53,7 @@ def test_generator_version_matches_cpp_texture_loader():
         / "resource_types"
         / "texture_resource.cpp"
     )
-    match = re.search(r"kFormatVersion1\s*=\s*(\d+)",
+    match = re.search(r"kFormatVersion\s*=\s*(\d+)",
                       texture_resource.read_text(encoding="utf-8"))
 
     assert match is not None

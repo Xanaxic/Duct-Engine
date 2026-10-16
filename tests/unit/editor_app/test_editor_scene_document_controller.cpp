@@ -217,7 +217,7 @@ struct SceneResourceIds {
     }
     duct::resource::MaterialTextureSlots slots;
     if (withTexture) {
-        slots.baseColorMap.assetId = ids.textureId;
+        slots.baseColorMap.texture.assetId = ids.textureId;
     }
     auto material = harness.resources.RegisterLoaded<duct::resource::MaterialResource>(
         "/scene/material",

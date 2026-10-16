@@ -14,6 +14,7 @@ layout(set = 1, binding = 0) uniform MaterialUniforms {
     vec4 emissiveAndNormalScale;
     vec4 metallicRoughnessPadding;
     vec4 alphaParams;
+    vec4 textureUvRows[10];
 } material;
 
 layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
@@ -77,8 +78,14 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 f0, float roughness) {
                     pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+vec2 TransformUv(int slot) {
+    vec3 uv = vec3(vUV, 1.0);
+    return vec2(dot(material.textureUvRows[slot * 2].xyz, uv),
+                dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
+}
+
 void main() {
-    vec4 albedoSample = texture(albedoTexture, vUV);
+    vec4 albedoSample = texture(albedoTexture, TransformUv(0));
     vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb;
     float alpha = albedoSample.a * material.baseColorFactor.a;
     if (abs(material.alphaParams.y - kAlphaModeMask) < 0.5 &&
@@ -86,7 +93,7 @@ void main() {
         discard;
     }
 
-    vec3 normalSample = texture(normalTexture, vUV).xyz * 2.0 - 1.0;
+    vec3 normalSample = texture(normalTexture, TransformUv(1)).xyz * 2.0 - 1.0;
     normalSample.xy *= material.emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 
@@ -96,11 +103,11 @@ void main() {
         normal = -normal;
     }
 
-    vec4 mr = texture(metallicRoughnessTexture, vUV);
+    vec4 mr = texture(metallicRoughnessTexture, TransformUv(2));
     float metallic = clamp(mr.b * material.metallicRoughnessPadding.x, 0.0, 1.0);
     float roughness = clamp(mr.g * material.metallicRoughnessPadding.y, kMinRoughness, 1.0);
 
-    vec3 emissiveSample = texture(emissiveTexture, vUV).rgb;
+    vec3 emissiveSample = texture(emissiveTexture, TransformUv(3)).rgb;
     vec3 emissive = emissiveSample * material.emissiveAndNormalScale.rgb;
 
     vec3 viewVector = frame.cameraPosition.xyz - vWorldPosition;
@@ -157,7 +164,7 @@ void main() {
         ambient = kD * diffuse + specular;
     }
 
-    float occlusion = mix(1.0, texture(occlusionTexture, vUV).r, material.metallicRoughnessPadding.z);
+    float occlusion = mix(1.0, texture(occlusionTexture, TransformUv(4)).r, material.metallicRoughnessPadding.z);
     vec3 color = ambient * occlusion + direct + emissive;
     outColor = vec4(max(color, vec3(0.0)), alpha);
 }

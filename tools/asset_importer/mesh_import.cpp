@@ -94,6 +94,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     // Source identifiers from the glTF asset metadata (best-effort).
     importResult.sourceGenerator = preflightReport.assetGenerator;
     importResult.sourceVersion = preflightReport.assetVersion;
+    importResult.materialWarnings = std::move(preflightReport.materialWarnings);
 
     // Add UsedOnly Draco warning after successful import
     if ((ext == ".gltf" || ext == ".glb") &&

@@ -1,9 +1,9 @@
 {
   "output": "resources/engine/scene_preview_0.ducttex",
-  "output_sha256": "b6974e9ca6e68ba991633f6c76e550ea48a579b2929189724fe84b467eeed9dd",
+  "output_sha256": "15e94aeec399bcbe2cf6babbd20fcb72dcfe5048074fe4d97c2a3db4a49dc043",
   "format": {
     "magic": "DTEX",
-    "version": 1
+    "version": 2
   },
   "provenance": "historical preview fixture; no generator tool is tracked in this repository",
   "consumers": [

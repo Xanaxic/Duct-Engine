@@ -570,9 +570,10 @@ struct RealModelMaterialUniforms {
     duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
     duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
     duct::math::float4 alphaParams{0.5F, 0, 0, 0};
+    std::array<duct::math::float4, 10> uvRows{};
 };
 
-static_assert(sizeof(RealModelMaterialUniforms) == 64);
+static_assert(sizeof(RealModelMaterialUniforms) == 224);
 static_assert(alignof(RealModelMaterialUniforms) == 16);
 
 struct RealModelMaterialOverride {
@@ -1058,7 +1059,8 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
     const duct::render_residency::TextureRecord& normalTexture,
     const duct::render_residency::TextureRecord& metallicRoughnessTexture,
     const duct::render_residency::TextureRecord& emissiveTexture,
-    const duct::render_residency::TextureRecord& occlusionTexture, float roughnessFactor,
+    const duct::render_residency::TextureRecord& occlusionTexture,
+    const std::array<duct::rhi::SamplerHandle, 5>& samplers, float roughnessFactor,
     const char* debugName) -> duct::Result<RealModelMaterialOverride> {
     RealModelMaterialOverride materialOverride(device);
 
@@ -1071,6 +1073,15 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
         .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()), 0,
                         0},
     };
+
+    for (const auto& entry : material.TextureRefs()) {
+        const auto& t = entry.binding->sampling.transform;
+        const float c = std::cos(t.rotation);
+        const float s = std::sin(t.rotation);
+        const auto row = static_cast<std::size_t>(entry.slot) * 2;
+        uniforms.uvRows[row] = {c * t.scale.x, -s * t.scale.y, t.offset.x, 0};
+        uniforms.uvRows[row + 1] = {s * t.scale.x, c * t.scale.y, t.offset.y, 0};
+    }
 
     duct::rhi::BufferDesc uboDesc;
     uboDesc.size = sizeof(RealModelMaterialUniforms);
@@ -1119,14 +1130,14 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
             .binding = 1,
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image = duct::rhi::CombinedImageSamplerBinding{.texture = albedoTexture.texture,
-                                                            .sampler = albedoTexture.sampler},
+                                                            .sampler = samplers[0]},
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
             .binding = 2,
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image = duct::rhi::CombinedImageSamplerBinding{.texture = normalTexture.texture,
-                                                            .sampler = normalTexture.sampler},
+                                                            .sampler = samplers[1]},
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
@@ -1134,21 +1145,21 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image =
                 duct::rhi::CombinedImageSamplerBinding{.texture = metallicRoughnessTexture.texture,
-                                                       .sampler = metallicRoughnessTexture.sampler},
+                                                       .sampler = samplers[2]},
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
             .binding = 4,
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image = duct::rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
-                                                            .sampler = emissiveTexture.sampler},
+                                                            .sampler = samplers[3]},
         },
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
             .binding = 5,
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image = duct::rhi::CombinedImageSamplerBinding{.texture = occlusionTexture.texture,
-                                                            .sampler = occlusionTexture.sampler},
+                                                            .sampler = samplers[4]},
         },
     }};
 
@@ -3878,11 +3889,17 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_GE(residency.Metrics().current.materialCount, 1u);
     EXPECT_GT(residency.Metrics().current.materialBytes, 0u);
 
+    auto materialRecord = residency.GetOrUploadMaterial(
+        materialHandle, loadedMaterial, albedoGpuResult.Unwrap().get(),
+        normalGpuResult.Unwrap().get(), metallicRoughnessGpuResult.Unwrap().get(),
+        emissiveGpuResult.Unwrap().get(), occlusionGpuResult.Unwrap().get());
+    ASSERT_TRUE(materialRecord.IsOk()) << materialRecord.GetError().Message();
     auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
         device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
-        occlusionGpuResult.Unwrap().get(), 0.08F, "real_model_low_roughness_material_ubo");
+        occlusionGpuResult.Unwrap().get(), materialRecord.Unwrap().get().samplers, 0.08F,
+        "real_model_low_roughness_material_ubo");
     ASSERT_TRUE(lowRoughnessOverrideResult.IsOk())
         << lowRoughnessOverrideResult.GetError().Message();
     auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
@@ -3891,7 +3908,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
         metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
-        occlusionGpuResult.Unwrap().get(), 1.0F, "real_model_high_roughness_material_ubo");
+        occlusionGpuResult.Unwrap().get(), materialRecord.Unwrap().get().samplers, 1.0F,
+        "real_model_high_roughness_material_ubo");
     ASSERT_TRUE(highRoughnessOverrideResult.IsOk())
         << highRoughnessOverrideResult.GetError().Message();
     auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();

@@ -12,6 +12,7 @@ namespace duct::asset_manifest_io {
 struct GltfSourceDescription {
     std::vector<std::string> externalInputUris;
     std::vector<std::string> materialNames;
+    std::vector<std::string> materialWarnings;
 };
 
 struct GltfUriRewrite {

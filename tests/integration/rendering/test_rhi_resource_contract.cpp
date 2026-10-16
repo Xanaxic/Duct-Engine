@@ -10,7 +10,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -845,6 +847,16 @@ TEST_F(RhiResourceContract, RejectsNonFiniteSamplerParameters) {
 
 TEST_F(RhiResourceContract, CreatesAnisotropicSamplerWithEnabledNativeFeature) {
     auto sampler = device_->CreateSampler(SamplerDesc{.maxAnisotropy = 2.0f});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+}
+
+TEST_F(RhiResourceContract, ExposesExecutableSamplerAnisotropyLimit) {
+    const auto limit = device_->GetFeatureProfile().limits.maxSamplerAnisotropy;
+    EXPECT_GE(limit, 1.0F);
+    EXPECT_TRUE(std::isfinite(limit));
+    RecordProperty("maxSamplerAnisotropy", std::to_string(limit));
+    auto sampler = device_->CreateSampler(SamplerDesc{.maxAnisotropy = (std::min)(16.0F, limit)});
     ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
     samplers_.push_back(sampler.Unwrap());
 }

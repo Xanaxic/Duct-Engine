@@ -10,13 +10,13 @@ TEST(MaterialGolden, CurrentSchemaHeaderIsStable) {
     ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetError().Message();
     const auto& bytes = bytesResult.Unwrap();
 
-    ASSERT_EQ(bytes.size(), 160U);
+    ASSERT_EQ(bytes.size(), 360U);
     EXPECT_EQ(bytes[0], std::byte{0x44});
     EXPECT_EQ(bytes[1], std::byte{0x4D});
     EXPECT_EQ(bytes[2], std::byte{0x41});
     EXPECT_EQ(bytes[3], std::byte{0x54});
-    EXPECT_EQ(bytes[4], std::byte{4});
-    EXPECT_EQ(bytes[8], std::byte{2});
+    EXPECT_EQ(bytes[4], std::byte{5});
+    EXPECT_EQ(bytes[8], std::byte{3});
     EXPECT_EQ(bytes[12], std::byte{1});
 }
 

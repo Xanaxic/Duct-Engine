@@ -34,7 +34,7 @@ constexpr std::array kPlacementTextureUsages{
     DUCT_TRY(resource::ValidateMaterial(materialResource.get()));
     const auto& value = materialResource.get();
     for (const auto& textureRef : value.TextureRefs()) {
-        const auto map = textureRef.ref->assetId;
+        const auto map = textureRef.binding->texture.assetId;
         if (map.IsNull()) {
             continue;
         }

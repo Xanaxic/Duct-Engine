@@ -5,6 +5,8 @@
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -24,6 +26,27 @@ using duct::resource::detail::WriteU32LE;
         return std::nullopt;
     }
     return lhs * rhs;
+}
+
+[[nodiscard]] auto MipChainByteSize(std::uint32_t width, std::uint32_t height,
+                                    std::uint32_t bytesPerPixel, std::uint32_t levels) noexcept
+    -> std::optional<std::size_t> {
+    if (width == 0 || height == 0 || bytesPerPixel == 0 || levels == 0 ||
+        levels > static_cast<std::uint32_t>(std::bit_width((std::max)(width, height)))) {
+        return std::nullopt;
+    }
+    std::size_t total = 0;
+    for (std::uint32_t level = 0; level < levels; ++level) {
+        const auto pixels = CheckedMul(width, height);
+        const auto bytes = pixels ? CheckedMul(*pixels, bytesPerPixel) : std::nullopt;
+        if (!bytes || *bytes > (std::numeric_limits<std::size_t>::max)() - total) {
+            return std::nullopt;
+        }
+        total += *bytes;
+        width = (std::max)(width / 2, 1U);
+        height = (std::max)(height / 2, 1U);
+    }
+    return total;
 }
 
 [[nodiscard]] auto GetTextureFormatValue(duct::resource::TextureFormat format) noexcept
@@ -80,28 +103,22 @@ using duct::resource::detail::WriteU32LE;
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
-static constexpr std::uint32_t kFormatVersion1 = 1;
+static constexpr std::uint32_t kFormatVersion = 2;
 static constexpr std::size_t kHeaderSize = 28;
 
 TextureResource::TextureResource() : Resource(TypeHash("duct.resource.TextureResource")) {}
 
 TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, TextureFormat format,
-                                 std::vector<std::byte> pixels)
+                                 std::vector<std::byte> pixels, std::uint32_t mipLevels)
     : Resource(TypeHash("duct.resource.TextureResource")), width_(width), height_(height),
-      format_(format), pixels_(std::move(pixels)) {
+      format_(format), mipLevels_(mipLevels), pixels_(std::move(pixels)) {
     DUCT_ASSERT(width > 0 && height > 0 && format != TextureFormat::Unknown,
                 "TextureResource: width and height must be positive, format must not be Unknown");
 
     const auto bpp = GetTextureFormatBytesPerPixel(format);
     DUCT_ASSERT(bpp != 0, "TextureResource: unsupported texture format");
 
-    const auto pixelCount =
-        CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
-    DUCT_ASSERT(pixelCount.has_value(), "TextureResource: pixel count exceeds addressable range");
-
-    const auto expectedByteSize = pixelCount.has_value()
-                                      ? CheckedMul(*pixelCount, static_cast<std::size_t>(bpp))
-                                      : std::optional<std::size_t>{};
+    const auto expectedByteSize = MipChainByteSize(width, height, bpp, mipLevels);
     DUCT_ASSERT(expectedByteSize.has_value(),
                 "TextureResource: byte size exceeds addressable range");
     DUCT_ASSERT(pixels_.size() == *expectedByteSize,
@@ -118,6 +135,23 @@ auto TextureResource::GetHeight() const noexcept -> std::uint32_t {
 
 auto TextureResource::GetFormat() const noexcept -> TextureFormat {
     return format_;
+}
+
+auto TextureResource::GetMipLevels() const noexcept -> std::uint32_t {
+    return mipLevels_;
+}
+
+auto TextureResource::GetMipData(std::uint32_t level) const noexcept -> std::span<const std::byte> {
+    DUCT_ASSERT(level < mipLevels_, "TextureResource: mip level is out of range");
+    std::size_t offset = 0;
+    auto width = width_;
+    auto height = height_;
+    for (std::uint32_t i = 0; i < level; ++i) {
+        offset += std::size_t(width) * height * GetBytesPerPixel();
+        width = (std::max)(width / 2, 1U);
+        height = (std::max)(height / 2, 1U);
+    }
+    return std::span{pixels_}.subspan(offset, std::size_t(width) * height * GetBytesPerPixel());
 }
 
 auto TextureResource::GetData() const noexcept -> std::span<const std::byte> {
@@ -148,15 +182,11 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
     }
 
     const auto bpp = GetTextureFormatBytesPerPixel(fmt);
-    const auto pixelCount = CheckedMul(static_cast<std::size_t>(w), static_cast<std::size_t>(h));
-    if (!pixelCount.has_value()) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Texture dimensions overflow", duct::ErrorSubsystem::Resource);
-    }
-    const auto expectedSize = CheckedMul(*pixelCount, static_cast<std::size_t>(bpp));
+    const auto expectedSize = MipChainByteSize(w, h, bpp, texture.GetMipLevels());
     if (!expectedSize.has_value()) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Texture byte size overflow", duct::ErrorSubsystem::Resource);
+        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
+                                                   "Texture mip layout is invalid or overflows",
+                                                   duct::ErrorSubsystem::Resource);
     }
 
     const auto pixelData = texture.GetData();
@@ -173,12 +203,12 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
 
     // Header
     WriteU32LE(out, kMagicDTEX);
-    WriteU32LE(out, kFormatVersion1);
+    WriteU32LE(out, kFormatVersion);
     WriteU32LE(out, 0); // flags
     WriteU32LE(out, w);
     WriteU32LE(out, h);
     WriteU32LE(out, GetTextureFormatValue(fmt));
-    WriteU32LE(out, 0); // reserved
+    WriteU32LE(out, texture.GetMipLevels());
 
     // Pixel data
     out.insert(out.end(), pixelData.begin(), pixelData.end());
@@ -215,11 +245,11 @@ auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     ptr += 4;
 
     std::uint32_t version = ReadU32LE(ptr);
-    if (version != kFormatVersion1) {
+    if (version != kFormatVersion) {
         return duct::Result<TextureResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported version: " + std::to_string(version) + ", expected " +
-                std::to_string(kFormatVersion1),
+                std::to_string(kFormatVersion) + "; reimport the source or regenerate the texture",
             duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
@@ -256,40 +286,27 @@ auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     }
     ptr += 4;
 
-    std::uint32_t reserved = ReadU32LE(ptr);
-    if (reserved != 0) {
-        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Non-zero reserved: " + std::to_string(reserved),
-                                                  duct::ErrorSubsystem::Resource);
-    }
+    const std::uint32_t mipLevels = ReadU32LE(ptr);
     ptr += 4;
 
-    const auto pixelCount =
-        CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
-    if (!pixelCount.has_value()) {
-        return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture dimensions overflow",
-                                                  duct::ErrorSubsystem::Resource);
-    }
     const auto bytesPerPixel = GetTextureFormatBytesPerPixel(format);
-    const auto pixelDataSize = CheckedMul(*pixelCount, bytesPerPixel);
+    const auto pixelDataSize = MipChainByteSize(width, height, bytesPerPixel, mipLevels);
     if (!pixelDataSize.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
-                                                  "Texture byte size overflow",
+                                                  "Texture mip layout is invalid or overflows",
                                                   duct::ErrorSubsystem::Resource);
     }
 
-    std::size_t expectedSize = kHeaderSize + *pixelDataSize;
-    if (data.size() != expectedSize) {
+    if (data.size() - kHeaderSize != *pixelDataSize) {
         return duct::Result<TextureResource>::Err(
             duct::ErrorCode::InvalidData,
             "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
-                std::to_string(expectedSize) + " bytes",
+                std::to_string(*pixelDataSize) + " pixel bytes plus header",
             duct::ErrorSubsystem::Resource);
     }
 
     std::vector<std::byte> pixels(ptr, ptr + *pixelDataSize);
 
     return duct::Result<TextureResource>::Ok(
-        TextureResource(width, height, format, std::move(pixels)));
+        TextureResource(width, height, format, std::move(pixels), mipLevels));
 }

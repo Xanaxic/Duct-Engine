@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 8`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 9`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -213,6 +213,11 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 - Buffer 的未知 usage/memory enum、Sampler 的未知 enum 和非有限参数由 RHI `Validate` 拒绝；后端保留实际
   feature、alignment、range 和 allocator 限制。Vulkan sampler 使用已启用的
   `samplerAnisotropy`，并在 native 创建前检查设备的 anisotropy/LOD bias 上限。
+  `DeviceLimits::maxSamplerAnisotropy` 是实际可执行上限，最小为 1（关闭各向异性）。
+  Vulkan 只有支持并已启用 samplerAnisotropy 时才公开 physical-device 上限，否则为 1；
+  D3D12 最低 FL11_0，公开 D3D12_REQ_MAXANISOTROPY（16），依据
+  [微软 feature-level 表](https://learn.microsoft.com/en-us/windows/win32/direct3d12/hardware-feature-levels)。
+  上层选择不超过该上限的值，sampler cache 按实际生效的描述（含 maxAnisotropy）复用。
 - **RHIBuffer 详细参数**：
     - `Usage`：`VERTEX_BUFFER`, `INDEX_BUFFER`, `UNIFORM_BUFFER`, `STORAGE_BUFFER`, `INDIRECT_BUFFER`, `TRANSFER_SRC`, `TRANSFER_DST`。
     - `MemoryUsage`：
@@ -774,7 +779,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 8`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 9`）。
 
 `CommandList` 的纯虚方法：
 

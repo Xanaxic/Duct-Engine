@@ -1,5 +1,7 @@
 #include "tools/asset_importer/material_asset_output.h"
 
+#include "tools/asset_importer/texture_mips.h"
+
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/material_resource.h"
@@ -36,7 +38,7 @@ struct TextureRoleDescriptor {
     std::string_view filenameSuffix;
     duct::resource::TextureFormat colorSpace = duct::resource::TextureFormat::Unknown;
     const std::string MaterialSlotInfo::* sourceUriField = nullptr;
-    duct::resource::Ref<duct::resource::TextureResource> duct::resource::MaterialTextureSlots::*
+    duct::resource::MaterialTextureBinding duct::resource::MaterialTextureSlots::*
         materialSlotField = nullptr;
 };
 
@@ -95,13 +97,13 @@ constexpr std::array kTextureRoles{
     case duct::resource::ManifestAssetKind::Mesh:
         return Result<std::string_view>::Ok("ductmesh.v2");
     case duct::resource::ManifestAssetKind::Material:
-        return Result<std::string_view>::Ok("ductmat.v4");
+        return Result<std::string_view>::Ok("ductmat.v5");
     case duct::resource::ManifestAssetKind::BaseColorTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
     case duct::resource::ManifestAssetKind::OcclusionTexture:
-        return Result<std::string_view>::Ok("ducttex.v1");
+        return Result<std::string_view>::Ok("ducttex.v2");
     case duct::resource::ManifestAssetKind::BuiltinTexture:
     case duct::resource::ManifestAssetKind::EnvironmentMap:
     case duct::resource::ManifestAssetKind::Unknown:
@@ -363,6 +365,7 @@ auto BuildSidecarOutputs(
     const std::filesystem::path& sourceIdentityPath) -> Result<SidecarOutputResult> {
 
     SidecarOutputResult result;
+    result.warnings = importResult.materialWarnings;
     const auto& identityPath = sourceIdentityPath.empty() ? inputPath : sourceIdentityPath;
 
     for (const auto& matSlot : importResult.materialSlots) {
@@ -389,8 +392,18 @@ auto BuildSidecarOutputs(
                 continue;
             }
 
+            auto& binding = slots.*(role.materialSlotField);
+            binding.sampling = matSlot.textureSampling[static_cast<std::size_t>(role.role)];
+            if (binding.sampling.texCoord != 0) {
+                result.warnings.push_back(
+                    "Material slot " + std::to_string(slot) + " " +
+                    std::string(role.filenameSuffix) + ": TEXCOORD_" +
+                    std::to_string(binding.sampling.texCoord) +
+                    " is unavailable in the current mesh layout; rendering uses TEXCOORD_0");
+            }
+
             if (role.role == TextureRole::Occlusion && uri == matSlot.metallicRoughnessTextureUri) {
-                slots.occlusionMap = slots.metallicRoughnessMap;
+                slots.occlusionMap.texture = slots.metallicRoughnessMap.texture;
                 continue;
             }
 
@@ -400,8 +413,10 @@ auto BuildSidecarOutputs(
             }
             auto decoded = std::move(sourceResult).Unwrap();
 
-            duct::resource::TextureResource textureResource(
-                decoded.width, decoded.height, role.colorSpace, std::move(decoded.pixels));
+            auto textureResource = BuildTextureMipChain(
+                duct::resource::TextureResource(decoded.width, decoded.height, role.colorSpace,
+                                                std::move(decoded.pixels)),
+                role.role == TextureRole::Normal);
 
             auto writeResult = duct::resource::WriteTextureToBytes(textureResource);
             if (writeResult.IsErr()) {
@@ -422,8 +437,7 @@ auto BuildSidecarOutputs(
                 return Result<SidecarOutputResult>::Err(std::move(textureIdResult).TakeError());
             }
             auto textureAssetId = std::move(textureIdResult).Unwrap();
-            slots.*(role.materialSlotField) =
-                duct::resource::Ref<duct::resource::TextureResource>{textureAssetId};
+            binding.texture = duct::resource::Ref<duct::resource::TextureResource>{textureAssetId};
 
             auto textureFormatResult = ArtifactFormatName(role.manifestKind);
             if (textureFormatResult.IsErr()) {
@@ -503,7 +517,7 @@ auto BuildSidecarOutputs(
                                                       matArtifactId,
                                                       {}});
         for (const auto& role : kTextureRoles) {
-            const auto& textureRef = slots.*role.materialSlotField;
+            const auto& textureRef = (slots.*role.materialSlotField).texture;
             if (!textureRef.IsNull()) {
                 result.assetInfos.back().dependencies.push_back(
                     {matAssetId, textureRef.assetId, role.dependencyUsage});

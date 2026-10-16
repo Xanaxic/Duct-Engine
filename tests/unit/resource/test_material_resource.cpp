@@ -82,10 +82,10 @@ TEST(MaterialResource, MaterialResourceTextureSlots) {
 
     // Construct with non-null slots
     duct::resource::MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = duct::core::AssetId{1, 0};
-    slots.normalMap.assetId = duct::core::AssetId{2, 0};
-    slots.metallicRoughnessMap.assetId = duct::core::AssetId{3, 0};
-    slots.emissiveMap.assetId = duct::core::AssetId{4, 0};
+    slots.baseColorMap.texture.assetId = duct::core::AssetId{1, 0};
+    slots.normalMap.texture.assetId = duct::core::AssetId{2, 0};
+    slots.metallicRoughnessMap.texture.assetId = duct::core::AssetId{3, 0};
+    slots.emissiveMap.texture.assetId = duct::core::AssetId{4, 0};
 
     duct::resource::MaterialResource mat2(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f,
                                           1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},

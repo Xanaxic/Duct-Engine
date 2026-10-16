@@ -354,7 +354,7 @@ void TestAlbedoTextureInMaterialCache(duct::rhi::Device& device,
     EXPECT_TRUE(registerTextureResult.IsOk());
 
     duct::resource::MaterialTextureSlots slots;
-    slots.baseColorMap.assetId = textureAssetId;
+    slots.baseColorMap.texture.assetId = textureAssetId;
     duct::resource::MaterialResource material(
         float4{0.25f, 0.5f, 0.75f, 1.0f}, 0.0f, 0.5f, 1.0f, float3{0.0f, 0.0f, 0.0f}, slots,
         duct::resource::MaterialAlphaMode::Opaque, 0.5f, false);

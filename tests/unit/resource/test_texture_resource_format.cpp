@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -232,13 +233,43 @@ TEST(TextureResourceFormat, BadFormat) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
-// T8: Non-zero reserved rejected
-TEST(TextureResourceFormat, NonZeroReserved) {
+// The former reserved field now holds the mip count.
+TEST(TextureResourceFormat, ZeroMipLevelsRejected) {
     auto bytes = MakeValidBytes();
-    bytes[24] = std::byte{0x01};
+    bytes[24] = std::byte{0x00};
     auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+}
+
+TEST(TextureResourceFormat, OldFormatRequiresReimport) {
+    auto bytes = MakeValidBytes();
+    bytes[4] = std::byte{1};
+    auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("reimport"), std::string_view::npos);
+}
+
+TEST(TextureResourceFormat, MipChainRoundTripPreservesEachLevel) {
+    std::vector<std::byte> pixels(84);
+    for (std::size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = static_cast<std::byte>(i);
+    }
+    duct::resource::TextureResource texture(4, 4, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                            pixels, 3);
+    auto bytes = duct::resource::WriteTextureToBytes(texture);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    auto loaded =
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_EQ(loaded.Unwrap().GetMipLevels(), 3U);
+    EXPECT_EQ(loaded.Unwrap().GetMipData(0).size(), 64U);
+    EXPECT_EQ(loaded.Unwrap().GetMipData(1).size(), 16U);
+    EXPECT_EQ(loaded.Unwrap().GetMipData(2).size(), 4U);
+    EXPECT_EQ(loaded.Unwrap().GetMipData(1)[0], pixels[64]);
+    EXPECT_EQ(loaded.Unwrap().GetMipData(2)[0], pixels[80]);
+    EXPECT_EQ(loaded.Unwrap().GetByteSize(), pixels.size());
 }
 
 // T9: Size mismatch rejected (truncated + trailing)

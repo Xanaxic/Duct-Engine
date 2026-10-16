@@ -3861,7 +3861,7 @@ TEST(RenderRuntimeInstance, OutputContentRetainsExplicitTextureAndUploadFailureC
                 .IsOk());
         duct::resource::MaterialTextureSlots textures;
         if (!failUpload) {
-            textures.baseColorMap.assetId = duct::scene_renderer::kPreviewTextureAssetId;
+            textures.baseColorMap.texture.assetId = duct::scene_renderer::kPreviewTextureAssetId;
         }
         ASSERT_TRUE(harness.resources
                         .RegisterLoaded(duct::scene_renderer::kPreviewMaterialVfsPath,
