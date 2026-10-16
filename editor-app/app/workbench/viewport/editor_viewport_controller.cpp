@@ -53,7 +53,16 @@ auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Resu
 }
 
 auto ViewportController::ViewCount() const noexcept -> std::size_t {
-    return scene_viewport::VisibleCellCount(state_.layoutMode);
+    return primaryOnly_ ? 1 : scene_viewport::VisibleCellCount(state_.layoutMode);
+}
+
+auto ViewportController::DisplayState() const noexcept -> ViewportWorkspaceState {
+    auto display = state_;
+    if (primaryOnly_) {
+        display.layoutMode = scene_viewport::LayoutMode::Single;
+        display.activeSlot = 0;
+    }
+    return display;
 }
 
 auto ViewportController::OutputId(std::size_t slot) -> render::OutputId {
@@ -178,7 +187,7 @@ auto ViewportController::Activate(std::size_t slot) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "Viewport slot is not visible",
                                  ErrorSubsystem::Editor);
     }
-    if (!activeSlotFrozen_)
+    if (!activeSlotFrozen_ && !primaryOnly_)
         state_.activeSlot = slot;
     return Result<void>::Ok();
 }
@@ -245,7 +254,7 @@ auto ViewportController::BuildPreviewClearColor() noexcept -> rhi::ClearColor {
 }
 
 auto ViewportController::ActiveCamera() const noexcept -> const ViewportCameraState& {
-    return state_.cameras[state_.activeSlot];
+    return state_.cameras[DisplayActiveSlot()];
 }
 
 auto ViewportController::Camera(std::size_t slot) const noexcept -> const ViewportCameraState& {
@@ -264,12 +273,12 @@ auto ViewportController::SetCamera(std::size_t slot, ViewportCameraState camera)
 }
 
 auto ViewportController::ActiveCameraSize() const noexcept -> const std::optional<ViewportSize>& {
-    return views_[state_.activeSlot].lastValidCameraSize;
+    return views_[DisplayActiveSlot()].lastValidCameraSize;
 }
 
 auto ViewportController::ActivePane() const noexcept
     -> const std::optional<ViewportPaneObservation>& {
-    return views_[state_.activeSlot].pane;
+    return views_[DisplayActiveSlot()].pane;
 }
 
 auto ViewportController::Pane(std::size_t slot) const noexcept
@@ -311,7 +320,7 @@ void ViewportController::ClearPaneHover() noexcept {
 }
 
 auto ViewportController::ActivePaneHovered() const noexcept -> bool {
-    return views_[state_.activeSlot].hovered;
+    return views_[DisplayActiveSlot()].hovered;
 }
 
 auto ViewportController::ObserveViewportPane(std::size_t slot, platform::WindowId window,

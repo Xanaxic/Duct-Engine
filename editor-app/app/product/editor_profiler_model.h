@@ -1,0 +1,44 @@
+#pragma once
+
+#include "engine/application/frame_timing.h"
+#include "engine/application/gpu_frame_timing.h"
+#include "engine/ui/editor_surfaces/editor_profiler_surface.h"
+
+#include <deque>
+#include <optional>
+#include <string>
+
+namespace duct::editor {
+
+// Product-owned rolling history. Frozen records own their GPU payloads independently of live data.
+class ProfilerModel {
+  public:
+    static constexpr std::size_t kCapacity = 1000;
+    void Observe(std::optional<app::FrameTiming> cpu, const app::GpuFrameTiming& gpu,
+                 std::string_view mode);
+    void TogglePause();
+    void RefreshView(double deltaSeconds, const profiler::State& state);
+    [[nodiscard]] auto Paused() const noexcept -> bool { return paused_; }
+    [[nodiscard]] auto Frames() const noexcept -> const std::deque<profiler::Frame>&;
+    [[nodiscard]] auto Project(const profiler::State& state, std::string_view backend) const
+        -> profiler::Model;
+    [[nodiscard]] auto RecentStats() const -> profiler::Overlay;
+
+  private:
+    struct Snapshot {
+        std::deque<profiler::Frame> frames;
+        std::string mode;
+        profiler::GpuStatus gpuStatus;
+    };
+    std::deque<profiler::Frame> live_;
+    std::optional<Snapshot> view_;
+    double refreshSeconds_ = 0;
+    double axisCeilingMs_ = 16.67, lowerAxisSeconds_ = 0;
+    bool paused_ = false;
+    std::string mode_, previousMode_;
+    std::uint64_t lastCpuSerial_ = 0, lastGpuSerial_ = 0;
+    bool discardFirst_ = true;
+    profiler::GpuStatus gpuStatus_ = profiler::GpuStatus::Unavailable;
+};
+
+} // namespace duct::editor

@@ -502,3 +502,30 @@ TEST(EditorSceneViewportIntegration, OverlayCameraViewUsesCurrentPaneSizeNotLast
 }
 
 } // namespace
+
+TEST(EditorSceneViewportIntegration, PrimaryOnlyPresentationPreservesEverySplitAndActiveSlot) {
+    for (const auto layout :
+         {scene_viewport::LayoutMode::TwoColumns, scene_viewport::LayoutMode::TwoRows,
+          scene_viewport::LayoutMode::Three, scene_viewport::LayoutMode::Four}) {
+        SCOPED_TRACE(static_cast<int>(layout));
+        ViewportController controller;
+        ASSERT_TRUE(controller.SetLayout(layout).IsOk());
+        const auto count = controller.ViewCount();
+        ASSERT_TRUE(controller.Activate(count - 1).IsOk());
+        controller.AcknowledgePersistenceWrite();
+        const auto original = controller.State();
+        controller.FreezeActiveSlot(true);
+        controller.SetPrimaryOnly(true);
+        EXPECT_EQ(controller.ViewCount(), 1U);
+        EXPECT_EQ(controller.DisplayActiveSlot(), 0U);
+        EXPECT_EQ(controller.DisplayState().layoutMode, scene_viewport::LayoutMode::Single);
+        EXPECT_EQ(controller.State(), original);
+        EXPECT_FALSE(controller.PersistenceDirty());
+        ASSERT_TRUE(controller.Activate(0).IsOk());
+        EXPECT_EQ(controller.State().activeSlot, count - 1);
+        controller.SetPrimaryOnly(false);
+        EXPECT_EQ(controller.ViewCount(), count);
+        EXPECT_EQ(controller.DisplayActiveSlot(), count - 1);
+        EXPECT_EQ(controller.State(), original);
+    }
+}

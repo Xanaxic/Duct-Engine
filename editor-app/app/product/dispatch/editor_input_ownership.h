@@ -25,7 +25,10 @@ struct ViewportFocus {
     friend auto operator==(ViewportFocus, ViewportFocus) -> bool = default;
 };
 
-using FocusTarget = std::variant<ViewportFocus, PaneStableKey>;
+struct ProfilerFocus {
+    friend auto operator==(ProfilerFocus, ProfilerFocus) -> bool = default;
+};
+using FocusTarget = std::variant<ViewportFocus, PaneStableKey, ProfilerFocus>;
 
 struct FocusLocation {
     FocusTarget target;
@@ -71,6 +74,7 @@ class InputSession {
 /// Modal, text, and navigation capture select a single exclusive chain used by both
 /// receipt-time Trigger arbitration and frame-time Continuous / Axis resolution.
 struct InputOwnershipFacts {
+    bool profilerFocused = false;
     bool navigationCaptured = false;
     bool textInputActive = false;
     bool modalOpen = false;

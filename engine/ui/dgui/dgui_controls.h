@@ -107,6 +107,10 @@ enum class Key : std::uint8_t {
     Backspace,
     Delete,
     F2,
+    F,
+    Space,
+    LeftBracket,
+    RightBracket,
     UpArrow,
     DownArrow,
 };
@@ -122,6 +126,8 @@ struct InputState {
     bool primaryPointerDown = false;
     bool primaryPointerPressed = false;
     bool primaryPointerReleased = false;
+    bool middlePointerDown = false, middlePointerPressed = false;
+    bool secondaryPointerDown = false, secondaryPointerPressed = false;
     bool pointerPositionValid = false;
     bool applicationFocused = true;
     // Pointer geometry is in the current UI's logical coordinate space (desktop logical for

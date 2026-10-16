@@ -581,7 +581,7 @@ auto DomainSession::SynchronizePlaySession(const app::EngineContext& engine) -> 
                                                impl_->pendingPlayMode.has_value());
     if (previousMode != PlayMode::Play && impl_->playMode == PlayMode::Play &&
         !camera::FindActiveCamera(engine.playWorld->sceneWorld.get().GetWorld())) {
-        BeginPlaySpectator(impl_->viewportController.State().activeSlot);
+        BeginPlaySpectator(impl_->viewportController.DisplayActiveSlot());
     }
     if (impl_->playMode == PlayMode::Edit)
         EndPlaySpectator();
@@ -699,7 +699,7 @@ auto DomainSession::TickViewportNavigation(std::size_t slot, const platform::Inp
         .viewportHeight = pane ? pane->geometry.imageRect.Height() : 1.0F,
         .pointerCaptured = pointerCaptured,
     };
-    if (slot == impl_->viewportController.State().activeSlot && impl_->playSpectatorCamera) {
+    if (slot == impl_->viewportController.DisplayActiveSlot() && impl_->playSpectatorCamera) {
         if (pointerCaptured)
             impl_->spectatorNav.Tick(desc, *impl_->playSpectatorCamera, impl_->cameraTuning);
         else
@@ -729,7 +729,7 @@ auto DomainSession::DrawViewportOverlay(dgui::Canvas& canvas, const dgui::Contex
     DUCT_TRY_ASSIGN(auto renderSize, ViewportController::MakeRenderSize(
                                          viewportRect.width, viewportRect.height, dpiScale));
     DUCT_TRY_ASSIGN(auto view, impl_->viewportController.BuildCameraView(
-                                   impl_->viewportController.State().activeSlot, renderSize));
+                                   impl_->viewportController.DisplayActiveSlot(), renderSize));
     ToolFrameDesc desc{};
     desc.editContext = &impl_->editContext;
     desc.viewportRect = &viewportRect;

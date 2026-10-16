@@ -265,7 +265,8 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas, const Searc
         DUCT_TRY(canvas.AddIcon(recipe.icon, icon.min, icon.max, style.muted));
     }
 
-    const dgui::Rect input = InputRect(desc, recipe);
+    auto input = InputRect(desc, recipe);
+    input.max.x -= desc.trailingWidth;
     const auto padding = InputPadding(desc, recipe, style, input);
     DUCT_TRY(dgui::SetCursorScreenPosition(context, input.min));
     DUCT_TRY_ASSIGN(
@@ -284,7 +285,8 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas, const Searc
                                                                .placeholder = nativePlaceholder,
                                                                .value = desc.value,
                                                                .font = desc.font,
-                                                               .width = width})
+                                                               .width = width,
+                                                               .focus = desc.focus})
                                    : dgui::TextInput(context, {.id = desc.id,
                                                                .placeholder = nativePlaceholder,
                                                                .buffer = desc.buffer,

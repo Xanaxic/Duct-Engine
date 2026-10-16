@@ -74,6 +74,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_resource_lease.h
     product/editor_resource_lease.cpp
     product/editor_asset_placement.cpp
+    product/editor_profiler_model.h
+    product/editor_profiler_model.cpp
     product/editor_domain_session.h
     product/editor_domain_session.cpp
     product/interaction/editor_scene_interaction_session.h

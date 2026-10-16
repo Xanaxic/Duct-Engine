@@ -328,6 +328,28 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   `WindowChromeCapabilities::maximizeButtonActionOwner`：Platform owner 时产品不得重复执行，Client
   owner 时由统一 `ChromeController` 执行；产品 surface 不用平台宏猜动作所有权。
 
+## Profiler 与 Stats Overlay
+
+`ProductSurface` 的 Profiler 页使用 `editor_profiler_model` 持有至多 1000 帧历史，按 RHI
+serial 将 `IApplicationControl::GetFrameTiming()` 与迟到的 GPU 结果合并；缺失 GPU 保持为空。
+模式变化清空 live 历史并丢弃首条新模式 interval；暂停拥有独立快照，直到 Resume。分辨率
+变化不清空历史；尺寸只由共享 Viewport 的既有 HUD 显示，不从本帧临时 Pane 查询。采集逐帧进行，
+跟随时 Frames 逐帧展示 live 缓冲；纵轴档位立即升高，连续 2 s 可容纳于低档后才降低。
+Timeline 跨度使用该档位，内容与 Hotspots、Details、读数每 250 ms 更新一次展示快照。
+选择后保留该快照，Frames 继续移动；Mode 清空、选择新帧、Pause / Resume 不等待节流。
+当前范围统计与整个缓冲的 GPU pass 行集合分开，间歇 pass 的时间统计
+按出现实例计算，Share 的分母仍为范围内全部已返回 GPU frame。
+
+`editor_profiler_surface` 只绘制并返回运行时状态和 Pause 意图；当前只显示 GPU Hotspots。
+Viewport 通过 `ComposeSceneViewport` 与 Scene 页共享。Workbench 在帧边界按活动页设置
+`ViewportController::SetPrimaryOnly`：Profiler 仅提交 `editor.viewport.0`，原分屏布局、活动
+slot、相机与非活动 output 身份保留；返回 Scene 恢复原投影，不改变 pane/工作区模型，也不
+停止 Play/Simulate。进入/退出覆盖时释放已有输入捕获，Profiler 数据区拥有独立的运行时焦点。
+
+Debug 菜单的 Profiler 打开同一页，Stats Overlay 在 Scene 页活动 viewport 显示最近 60 帧
+统计，最多每秒更新四次，无输入命中区域。Splitter、GPU 折叠和 Overlay 开关只保存在本次
+运行中，不进入 Workspace schema/codec。绘制失败沿既有 UI 帧恢复边界返回原始 `Error`。
+
 ## 生命周期不变量
 
 1. backend `BeginFrame()` 成功后才能 `Frame::Begin()`。

@@ -172,17 +172,21 @@ namespace {
 
 class SceneViewportOverlay final : public scene_viewport::IOverlay {
   public:
-    SceneViewportOverlay(DomainSession& domain, float deltaSeconds) noexcept
-        : domain_(&domain), deltaSeconds_(deltaSeconds) {}
+    SceneViewportOverlay(DomainSession& domain, float deltaSeconds, const profiler::Overlay* stats,
+                         ui_runtime::LayoutScale scale) noexcept
+        : domain_(&domain), deltaSeconds_(deltaSeconds), stats_(stats), scale_(scale) {}
 
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
               const scene_viewport::OverlayFrame& frame)
         -> Result<scene_viewport::OverlayResult> override {
         auto& viewport = domain_->Viewport();
+        if (stats_ && frame.slot == viewport.DisplayActiveSlot())
+            DUCT_TRY(profiler::DrawStatsOverlay(viewportCanvas, context, frame.imageRect, *stats_,
+                                                scale_));
         DUCT_TRY_ASSIGN(const bool pointerOwned, dgui::QueryPointerHover(context, frame.imageRect));
         const bool sceneEditing = domain_->CommandRouter().CanExecute().executable;
         const bool activationAllowed = frame.activationAllowed && pointerOwned && sceneEditing;
-        if (frame.slot != viewport.State().activeSlot) {
+        if (frame.slot != viewport.DisplayActiveSlot()) {
             if (activationAllowed && frame.input.primaryPointerPressed &&
                 !domain_->SceneEdit().HasActiveInteraction()) {
                 DUCT_TRY(viewport.Activate(frame.slot));
@@ -213,6 +217,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
   private:
     DomainSession* domain_ = nullptr;
     float deltaSeconds_ = 0.0F;
+    const profiler::Overlay* stats_ = nullptr;
+    ui_runtime::LayoutScale scale_;
 };
 
 } // namespace
@@ -271,14 +277,22 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
         result.contextDeckTool = toolbox.contextDeckTool;
     }
 
+    DUCT_TRY(ComposeSceneViewport(desc, ToDguiRect(desc.geometry->scopes.viewport), result));
+    return Result<SceneProductUnitsResult>::Ok(std::move(result));
+}
+
+auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
+                          SceneProductUnitsResult& result) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.frame));
     const auto scene = desc.scene->View();
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
     std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());
-    SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds};
+    SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds, desc.statsOverlay,
+                                 desc.uiScale};
     DUCT_TRY_ASSIGN(
         auto viewport,
         scene_viewport::DrawPane(
-            canvas, {.contentRect = ToDguiRect(desc.geometry->scopes.viewport),
+            canvas, {.contentRect = rect,
                      .mode = scene_viewport::PaneMode::Product,
                      .metrics = {.cellGap = scene_viewport::PaneMetrics::kCellGap,
                                  .minimumCellSize = scene_viewport::PaneMetrics::kMinimumCellSize},
@@ -338,7 +352,7 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
             }
         }
     }
-    return Result<SceneProductUnitsResult>::Ok(std::move(result));
+    return Result<void>::Ok();
 }
 
 } // namespace duct::editor

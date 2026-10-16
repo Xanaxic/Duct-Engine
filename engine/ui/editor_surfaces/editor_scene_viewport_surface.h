@@ -55,6 +55,7 @@ struct Model {
     std::string_view coordinateSummary;
     LayoutMode layoutMode = LayoutMode::Single;
     bool layoutControlEnabled = true;
+    bool splitLayoutControlEnabled = true;
     bool wireframeAvailable = false;
 };
 

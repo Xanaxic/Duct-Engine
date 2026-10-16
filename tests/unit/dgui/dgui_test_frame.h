@@ -6,6 +6,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -116,6 +117,7 @@ struct LabelDrawCommandRecord {
     std::uint32_t followingIconColor = 0;
     std::vector<std::uint32_t> precedingColors;
     std::array<float, 4> clipRect{};
+    std::array<float, 4> bounds{};
 };
 
 // Identify clipped text commands by glyph UVs at the requested font size, not screen pixels.
@@ -177,6 +179,18 @@ inline auto RecordWindowLabelDrawCommands(std::string_view label, float fontSize
             .clipRect = {command.ClipRect.x, command.ClipRect.y, command.ClipRect.z,
                          command.ClipRect.w},
         };
+        const auto& firstVertex =
+            list.VtxBuffer[command.VtxOffset + list.IdxBuffer[command.IdxOffset]];
+        record.bounds = {firstVertex.pos.x, firstVertex.pos.y, firstVertex.pos.x,
+                         firstVertex.pos.y};
+        for (unsigned int index = command.IdxOffset; index < command.IdxOffset + command.ElemCount;
+             ++index) {
+            const auto& position = list.VtxBuffer[command.VtxOffset + list.IdxBuffer[index]].pos;
+            record.bounds[0] = std::min(record.bounds[0], position.x);
+            record.bounds[1] = std::min(record.bounds[1], position.y);
+            record.bounds[2] = std::max(record.bounds[2], position.x);
+            record.bounds[3] = std::max(record.bounds[3], position.y);
+        }
         if (commandIndex + 1 < list.CmdBuffer.Size) {
             const auto& after = list.CmdBuffer[commandIndex + 1];
             if (after.ElemCount == 6U && after.GetTexID() != command.GetTexID()) {
@@ -334,6 +348,10 @@ inline void QueueMousePosition(float x, float y) {
 
 inline void QueuePrimaryMouseButton(bool down) {
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+}
+
+inline void QueueKey(ImGuiKey key, bool down) {
+    ImGui::GetIO().AddKeyEvent(key, down);
 }
 
 inline void BeginNativeFrame() {

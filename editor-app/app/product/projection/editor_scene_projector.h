@@ -13,6 +13,7 @@ namespace duct::editor {
 
 struct SceneViewportCapabilities {
     bool layoutControl = false;
+    bool splitLayoutControl = true;
     bool wireframeShading = false;
 };
 

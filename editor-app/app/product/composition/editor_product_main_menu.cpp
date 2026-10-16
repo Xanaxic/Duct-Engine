@@ -120,6 +120,14 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         }
         auto item = std::ranges::find(tree.items, CommandMenuSlotId(entry.slot),
                                       &editor_widgets::CommandMenuItem::id);
+        if (entry.slot == CommandMenuSlot::Profiler ||
+            entry.slot == CommandMenuSlot::StatsOverlay) {
+            item->disabled = !interactionEnabled;
+            item->disabledReason = {};
+            if (entry.slot == CommandMenuSlot::StatsOverlay)
+                item->checked = model.statsOverlay;
+            continue;
+        }
         if (entry.slot == CommandMenuSlot::ImportAsset) {
             item->disabled = !interactionEnabled || !model.importAsset.executable;
             item->disabledReason = interactionEnabled ? model.importAsset.reason
@@ -154,6 +162,8 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         case CommandMenuSlot::ImportAsset:
         case CommandMenuSlot::RenameEntity:
         case CommandMenuSlot::Paste:
+        case CommandMenuSlot::Profiler:
+        case CommandMenuSlot::StatsOverlay:
         case CommandMenuSlot::None:
             break;
         }

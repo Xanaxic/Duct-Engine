@@ -313,6 +313,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         ASSERT_TRUE(frameServices.IsOk());
         canUndo = frameServices.Unwrap().editContext->commandStack.CanUndo();
         documentDirty = frameServices.Unwrap().documents->GetActiveDocument()->IsDirty();
+        activeToolName = frameServices.Unwrap().activeToolName;
         if (!selectionToInstall.empty()) {
             std::vector<ecs::EntityHandle> handles;
             for (const auto id : selectionToInstall) {
@@ -461,6 +462,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     bool viewportTextureAvailable = false;
     bool canUndo = false;
     bool documentDirty = false;
+    std::string activeToolName;
     // Native platform focus seam; logical Pane focus still comes from actual DGUI interactions.
     bool primaryWindowFocused = true;
     std::vector<imgui_backend::InputEvent> processedInput;
@@ -664,6 +666,116 @@ class EditorPlayInputTest : public EditorPlayInputHarness,
 
 class EditorPlaySourceTest : public EditorPlayInputHarness,
                              public ::testing::WithParamInterface<bool> {};
+
+TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProductInput) {
+    ClickTarget("editor.global_toolbar.workspace.profiler");
+    for (std::uint64_t serial = 1; serial <= 3; ++serial) {
+        control.cpuTiming = app::FrameTiming{
+            .frameSerial = serial, .startNs = serial * 8'600'000, .intervalNs = 8'600'000};
+        control.gpuTiming = {.status = app::GpuTimingStatus::Ready,
+                             .frameSerial = serial,
+                             .frameGpuNs = 150'000,
+                             .passes = {{"scene_color/editor.viewport.0", 1'000, 70'000}}};
+        RunFrame(true);
+    }
+    ClickTarget("profiler.pause");
+    bool initiallyUnselected = false;
+    for (const auto* nativeWindow : GImGui->Windows)
+        initiallyUnselected |=
+            !dgui::test::RecordWindowLabelDrawCommands("No selection", 12, nativeWindow->Name)
+                 .empty();
+    ASSERT_TRUE(initiallyUnselected);
+    ClickTarget("profiler.pass.scene_color/editor.viewport.0");
+    int framesLabels = 0;
+    bool foundNoSelection = false;
+    for (const auto* nativeWindow : GImGui->Windows) {
+        framesLabels += static_cast<int>(
+            dgui::test::RecordWindowLabelDrawCommands("Frames", 11, nativeWindow->Name).size());
+        foundNoSelection |=
+            !dgui::test::RecordWindowLabelDrawCommands("No selection", 12, nativeWindow->Name)
+                 .empty();
+    }
+    EXPECT_GE(framesLabels, 2);
+    EXPECT_FALSE(foundNoSelection);
+}
+
+TEST_F(EditorPlayInputHarness, ProfilerDataFocusDoesNotDispatchSceneWorkspaceShortcuts) {
+    ClickTarget("editor.global_toolbar.workspace.profiler");
+    ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+    RunFrame(true);
+    const auto data = ContentRect("editor.profiler");
+    ASSERT_GT(data.Width(), 0);
+    Click({data.min.x + 12, data.min.y + 12});
+    SettleInput();
+    const auto before = activeToolName;
+    Key(platform::KeyCode::W, true);
+    Key(platform::KeyCode::W, false);
+    SettleInput();
+    EXPECT_EQ(activeToolName, before);
+    const auto viewport = ContentRect("editor.viewport");
+    ASSERT_GT(viewport.Width(), 0);
+    Click({viewport.min.x + 20, viewport.min.y + 60});
+    bool viewportRequestedFocus = false;
+    for (int index = 0; index < 12; ++index) {
+        RunFrame(true);
+        for (const auto& observation : dguiRuntime.InputObservations())
+            if (observation.scope == "editor.viewport" && observation.focusRequested)
+                viewportRequestedFocus = true;
+    }
+    EXPECT_TRUE(viewportRequestedFocus);
+    Key(platform::KeyCode::W, true);
+    Key(platform::KeyCode::W, false);
+    SettleInput();
+    EXPECT_EQ(activeToolName, "translate");
+}
+
+TEST_P(EditorPlaySourceTest, ProfilerRendersOnlyPrimaryAndRestoresSplitsWithoutStoppingSessions) {
+    if (GetParam())
+        AddGameCamera();
+    TwoViews();
+    const auto secondCamera =
+        std::get<render_runtime::ViewExternalCamera>(preparedViews[1].camera).view.cameraPosition;
+    const auto verifyPages = [&] {
+        auto* const playWorld = engine.playWorld ? &engine.playWorld->sceneWorld.get() : nullptr;
+        ClickTarget("editor.global_toolbar.workspace.profiler");
+        ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+        RunFrame(true);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(preparedViews.size(), 1U);
+        EXPECT_EQ(preparedViews[0].outputId, ViewportController::OutputId(0));
+        EXPECT_EQ(engine.playWorld ? &engine.playWorld->sceneWorld.get() : nullptr, playWorld);
+        EXPECT_GT(ContentRect("editor.profiler").Width(), 0);
+        EXPECT_GT(ContentRect("editor.viewport").Width(), 0);
+        ClickTarget("editor.global_toolbar.workspace.scene");
+        ASSERT_TRUE(workbench.SynchronizePlaySession(engine).IsOk());
+        RunFrame(true);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(preparedViews.size(), 2U);
+        EXPECT_EQ(preparedViews[1].outputId, ViewportController::OutputId(1));
+        EXPECT_EQ(engine.playWorld ? &engine.playWorld->sceneWorld.get() : nullptr, playWorld);
+        if (!playWorld) {
+            const auto restored =
+                std::get<render_runtime::ViewExternalCamera>(preparedViews[1].camera)
+                    .view.cameraPosition;
+            EXPECT_FLOAT_EQ(restored.x, secondCamera.x);
+            EXPECT_FLOAT_EQ(restored.y, secondCamera.y);
+            EXPECT_FLOAT_EQ(restored.z, secondCamera.z);
+        }
+    };
+    verifyPages();
+    ASSERT_FALSE(HasFatalFailure());
+    for (const auto mode : {PlayMode::Play, PlayMode::Simulate}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        Enter(mode);
+        if (mode == PlayMode::Play)
+            ReleaseCapture();
+        verifyPages();
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+        ApplySessionBoundary();
+        RunFrame(true);
+    }
+}
 
 TEST_P(EditorPlaySourceTest, PrimaryDirtyCloseReleasesInputBeforeModalCancel) {
     if (GetParam())

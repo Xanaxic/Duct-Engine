@@ -8,6 +8,7 @@
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -48,6 +49,7 @@ struct ResolvedButtonStyle {
     dgui::Color controlActive = 0;
     dgui::Color selected = 0;
     dgui::Color popup = 0;
+    dgui::Color chrome = 0;
     dgui::Color border = 0;
     dgui::Color borderStrong = 0;
     dgui::Color text = 0;
@@ -248,6 +250,7 @@ struct ChromeColors {
     DUCT_TRY_ASSIGN(auto controlActive, ResolveColor(context, ui_theme::ColorRole::SurfaceActive));
     DUCT_TRY_ASSIGN(auto selected, ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
     DUCT_TRY_ASSIGN(auto popup, ResolveColor(context, ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto chrome, ResolveColor(context, ui_theme::ColorRole::SurfaceChrome));
     DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto borderStrong, ResolveColor(context, ui_theme::ColorRole::BorderStrong));
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
@@ -268,6 +271,7 @@ struct ChromeColors {
         .controlActive = controlActive,
         .selected = selected,
         .popup = popup,
+        .chrome = chrome,
         .border = border,
         .borderStrong = borderStrong,
         .text = text,
@@ -413,6 +417,13 @@ struct ChromeColors {
     if (desc.marker != 0) {
         chrome.foreground = desc.marker;
     }
+    if (desc.selected && desc.semantics.role == ActionRole::Primary && !desc.disabled) {
+        chrome.fill = hit.hovered ? style.accentHover : style.accent;
+        chrome.foreground = style.chrome;
+        chrome.drawFill = true;
+        chrome.drawBorder = false;
+        chrome.drawMarker = false;
+    }
     chrome.icon = chrome.foreground;
     return chrome;
 }
@@ -491,7 +502,7 @@ struct ContentPlacement {
     const float width = desc.rect.Width();
     const float height = desc.rect.Height();
     const float iconSize = Scale(desc, kProjectManagerIconSize);
-    const float gap = Scale(desc, kProjectManagerIconTextGap);
+    const float gap = HasLabel(desc) ? Scale(desc, kProjectManagerIconTextGap) : 0;
     const float inset = Scale(desc, kProjectManagerInset);
     float iconX = 0.0F;
     float textX = desc.rect.min.x + (width - labelSize.x) * 0.5F;
@@ -575,6 +586,15 @@ struct ContentPlacement {
     const float textHeight = desc.kind == ButtonKind::WorkspaceEmpty ? fontSizePx : labelSize.y;
     placed.text = {.x = desc.rect.min.x + (desc.rect.Width() - labelSize.x) * 0.5F,
                    .y = desc.rect.min.y + (desc.rect.Height() - textHeight) * 0.5F};
+    if (HasIcon(desc)) {
+        const float size = std::min({Scale(desc, 14), desc.rect.Width(), desc.rect.Height()});
+        const float gap = HasLabel(desc) ? Scale(desc, 6) : 0;
+        const float contentWidth = size + gap + labelSize.x;
+        const float x = desc.rect.min.x + (desc.rect.Width() - contentWidth) * .5F;
+        const float y = desc.rect.min.y + (desc.rect.Height() - size) * .5F;
+        placed.icon = {{x, y}, {x + size, y + size}};
+        placed.text.x = x + size + gap;
+    }
     return placed;
 }
 

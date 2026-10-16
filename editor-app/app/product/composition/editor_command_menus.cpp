@@ -251,8 +251,8 @@ constexpr Description kDebugItems[]{
     {"Pause", "duct.command.debug.pause", true},
     {"Step Frame", "duct.command.debug.step_frame", true},
     kSeparator,
-    {"Stats Overlay", "duct.command.debug.stats", true},
-    {"Profiler", "duct.command.debug.profiler", true},
+    {.label = "Stats Overlay", .slot = CommandMenuSlot::StatsOverlay},
+    {.label = "Profiler", .slot = CommandMenuSlot::Profiler},
     {"GPU Capture", "duct.command.debug.gpu_capture", true},
     kSeparator,
     {"Reload Shaders", "duct.command.debug.reload_shaders", true},
@@ -354,7 +354,9 @@ auto AppendMenuEntries(std::span<const Description> source,
             item.kind = entry.slot == CommandMenuSlot::ResetWorkspace ||
                                 entry.slot == CommandMenuSlot::ImportAsset ||
                                 entry.slot == CommandMenuSlot::RenameEntity ||
-                                entry.slot == CommandMenuSlot::Paste
+                                entry.slot == CommandMenuSlot::Paste ||
+                                entry.slot == CommandMenuSlot::Profiler ||
+                                entry.slot == CommandMenuSlot::StatsOverlay
                             ? editor_widgets::CommandMenuItemKind::Command
                             : editor_widgets::CommandMenuItemKind::Group;
         } else if (entry.stableName.empty()) {

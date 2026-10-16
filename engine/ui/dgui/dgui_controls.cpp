@@ -1431,6 +1431,18 @@ auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPress
     case Key::Delete:
         nativeKey = ImGuiKey_Delete;
         break;
+    case Key::F:
+        nativeKey = ImGuiKey_F;
+        break;
+    case Key::Space:
+        nativeKey = ImGuiKey_Space;
+        break;
+    case Key::LeftBracket:
+        nativeKey = ImGuiKey_LeftBracket;
+        break;
+    case Key::RightBracket:
+        nativeKey = ImGuiKey_RightBracket;
+        break;
     case Key::F2:
         nativeKey = ImGuiKey_F2;
         break;
@@ -1459,6 +1471,10 @@ auto QueryInputState(const Context& context) -> Result<InputState> {
         .primaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Left),
         .primaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left),
         .primaryPointerReleased = ImGui::IsMouseReleased(ImGuiMouseButton_Left),
+        .middlePointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle),
+        .middlePointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Middle),
+        .secondaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Right),
+        .secondaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .pointerPositionValid = ImGui::IsMousePosValid(),
         .applicationFocused = !io.AppFocusLost,
         .pointerPosition = {.x = io.MousePos.x, .y = io.MousePos.y},

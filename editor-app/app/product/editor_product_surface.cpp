@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/product/editor_profiler_model.h"
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor_project_assets.h"
 
@@ -132,6 +133,7 @@ struct ProductChromeInteractions {
 // leaves it unchanged.
 struct ProductUiState {
     WorkspacePage activePage = WorkspacePage::Scene;
+    bool statsOverlay = false;
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     std::optional<math::float3> viewportPastePosition{};
@@ -154,6 +156,7 @@ struct PendingWorkspaceGeometry {
 // by Commit on entry, discarded by Abort. outputLog borrows Impl::outputLogStore only
 // while this object is alive.
 struct PendingProductFrame {
+    std::optional<profiler::DrawResult> profiler;
     std::uint64_t sceneDocumentGeneration = 0;
     std::optional<SceneProjection> scene{};
     std::optional<HierarchyProjection> hierarchy{};
@@ -591,13 +594,11 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
         return Result<std::string_view>::Ok(
             "Animation clip and timeline services are not implemented on the product path.");
     case WorkspacePage::Profiler:
-        return Result<std::string_view>::Ok(
-            "Profiler capture and sample-query services are not implemented on the product path.");
     case WorkspacePage::Scene:
         break;
     }
     return Result<std::string_view>::Err(
-        ErrorCode::InvalidData, "Scene is not an unavailable workspace", ErrorSubsystem::Editor);
+        ErrorCode::InvalidData, "Workspace has a live product surface", ErrorSubsystem::Editor);
 }
 
 [[nodiscard]] auto DrawStatusBar(dgui::Canvas& canvas, const dgui::Rect& rect,
@@ -1011,6 +1012,10 @@ struct ProductSurface::Impl {
     AssetBrowserSession assetBrowserSession{};
     InspectorIntentDispatcher inspectorDispatcher{};
     OutputLogStore outputLogStore{};
+    ProfilerModel profilerModel;
+    profiler::State profilerState;
+    profiler::Overlay overlay;
+    float overlaySeconds = .25F;
     FloatingToolWindows floatingToolWindows{};
     std::optional<PendingProductFrame> pending{};
     std::uint64_t geometryGeneration = 0;
@@ -1037,12 +1042,14 @@ struct ProductSurface::Impl {
                           .state = scene_viewport::TextureState::Unavailable,
                           .unavailableReason = "Scene preview texture is not ready."};
         }
-        DUCT_TRY_ASSIGN(
-            auto scene,
-            SceneProjection::Project({.frame = desc.frame,
-                                      .uiState = desc.domain->Viewport().State(),
-                                      .capabilities = SceneViewportDeviceCapabilities(*desc.engine),
-                                      .textures = textures}));
+        auto viewportCapabilities = SceneViewportDeviceCapabilities(*desc.engine);
+        if (desc.domain->Viewport().PrimaryOnly())
+            viewportCapabilities.splitLayoutControl = false;
+        DUCT_TRY_ASSIGN(auto scene,
+                        SceneProjection::Project({.frame = desc.frame,
+                                                  .uiState = desc.domain->Viewport().DisplayState(),
+                                                  .capabilities = viewportCapabilities,
+                                                  .textures = textures}));
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(
             auto controls,
@@ -1276,6 +1283,22 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                            !impl_->assetBrowserSession.PathForm();
     DUCT_TRY_ASSIGN(auto clientLayout, ResolveProductLayout(width, height, layoutScale));
     DUCT_TRY_ASSIGN(auto palette, BuildProductPalette(*desc.style));
+    const auto mode = desc.domain->CurrentPlayMode();
+    const auto modeName = mode == PlayMode::Edit   ? "Edit"
+                          : mode == PlayMode::Play ? "Play"
+                                                   : "Simulate";
+    if (desc.engine->applicationControl) {
+        impl_->profilerModel.Observe(desc.engine->applicationControl->GetFrameTiming(),
+                                     desc.engine->applicationControl->GetGpuFrameTiming(),
+                                     modeName);
+    }
+    const auto& profilerState = impl_->profilerState;
+    impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, profilerState);
+    impl_->overlaySeconds += desc.frameDeltaSeconds;
+    if (impl_->overlaySeconds >= .25F) {
+        impl_->overlay = impl_->profilerModel.RecentStats();
+        impl_->overlaySeconds = 0;
+    }
     DUCT_TRY_ASSIGN(auto frameData, impl_->BuildPendingFrame(desc));
     auto next = std::move(frameData.first);
     auto controls = std::move(frameData.second);
@@ -1359,6 +1382,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         if (impl_->assetBrowserSession.CanImport(*next.assetBrowser, capabilities))
             menuModel.importAsset = {.executable = true};
     }
+    menuModel.statsOverlay = impl_->state.statsOverlay;
     for (const auto& chip : chromeInteractions.menus) {
         DUCT_TRY_ASSIGN(auto mainMenu,
                         DrawProductCommandMenu(desc.dguiFrame->Context(), canvas, menuModel,
@@ -1662,6 +1686,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                      .toolRailScrollOffset = impl_->state.sceneControls.toolRailScrollOffset,
                      .frameDeltaSeconds = desc.frameDeltaSeconds,
                      .uiScale = layoutScale,
+                     .statsOverlay = impl_->state.statsOverlay ? &impl_->overlay : nullptr,
                      .interactionEnabled = productInteractionEnabled,
                      .viewportFocused =
                          desc.inputSession &&
@@ -1715,6 +1740,47 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         };
         DUCT_TRY(DrawSceneContextMenus(desc, canvas, contextMenuModel, impl_->state, next,
                                        layoutScale, productInteractionEnabled));
+    } else if (impl_->state.activePage == WorkspacePage::Profiler) {
+        const auto backend =
+            desc.engine->rhiDevice && desc.engine->rhiDevice->GetBackend() == rhi::Backend::D3D12
+                ? "D3D12"
+                : "Vulkan";
+        const auto model = impl_->profilerModel.Project(impl_->profilerState, backend);
+        DUCT_TRY_ASSIGN(auto foreground,
+                        dgui::Canvas::Create(*desc.dguiFrame, dgui::CanvasLayer::Foreground));
+        DUCT_TRY_ASSIGN(
+            auto profiler,
+            profiler::Draw(canvas, desc.dguiFrame->Context(),
+                           {.rect = ToDguiRect(layout.workspaceBackground),
+                            .model = &model,
+                            .state = impl_->profilerState,
+                            .input = input,
+                            .deltaSeconds = desc.frameDeltaSeconds,
+                            .scale = layoutScale,
+                            .interactionEnabled = productInteractionEnabled,
+                            .keyboardFocused =
+                                desc.inputSession &&
+                                desc.inputSession->Owns(ProfilerFocus{}, desc.engine->window->Id()),
+                            .tooltipCanvas = &foreground}));
+        SceneProductUnitsResult viewport;
+        const auto styles = BuildSceneProductUnitsStyle(palette);
+        DUCT_TRY(ComposeSceneViewport(
+            {.engine = desc.engine,
+             .domain = desc.domain,
+             .frame = desc.dguiFrame,
+             .typography = &desc.style->typography,
+             .scene = &*next.scene,
+             .style = styles,
+             .input = input,
+             .frameDeltaSeconds = desc.frameDeltaSeconds,
+             .uiScale = layoutScale,
+             .interactionEnabled = productInteractionEnabled,
+             .viewportFocused =
+                 desc.inputSession &&
+                 desc.inputSession->Owns(ViewportFocus{}, desc.engine->window->Id())},
+            profiler.geometry.viewport, viewport));
+        next.sceneUnits.emplace(std::move(viewport));
+        next.profiler.emplace(std::move(profiler));
     } else {
         DUCT_TRY_ASSIGN(auto reason, UnavailablePageReason(impl_->state.activePage));
         DUCT_TRY(DrawUnavailable(canvas, ToDguiRect(layout.workspace), reason,
@@ -1802,6 +1868,11 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                  ErrorSubsystem::Editor);
     }
     ProductUiState next = impl_->state;
+    if (pending.profiler) {
+        impl_->profilerState = std::move(pending.profiler->state);
+        if (pending.profiler->togglePause)
+            impl_->profilerModel.TogglePause();
+    }
     if (pending.sceneUnits && pending.sceneUnits->viewportContextMenuAt) {
         next.viewportPastePosition = pending.sceneUnits->viewportPastePosition;
     }
@@ -2021,8 +2092,13 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         } else if (std::holds_alternative<ResetWorkspaceIntent>(intent)) {
             impl_->resetConfirmationOpen = true;
         } else if (const auto* command = std::get_if<ExecuteMenuCommandIntent>(&intent)) {
-            DUCT_TRY(
-                desc.domain->CommandRouter().ExecuteByName(command->stableName, *desc.services));
+            if (command->stableName == "duct.command.debug.profiler")
+                next.activePage = WorkspacePage::Profiler;
+            else if (command->stableName == "duct.command.debug.stats")
+                next.statsOverlay = !next.statsOverlay;
+            else
+                DUCT_TRY(desc.domain->CommandRouter().ExecuteByName(command->stableName,
+                                                                    *desc.services));
         } else if (const auto* paste = std::get_if<PasteIntent>(&intent)) {
             if (!desc.domain->SceneEdit().PasteAvailability().executable) {
                 continue;
@@ -2044,6 +2120,10 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     impl_->state = std::move(next);
 
     return Result<void>::Ok();
+}
+
+auto ProductSurface::ActivePage() const noexcept -> WorkspacePage {
+    return impl_->state.activePage;
 }
 
 void ProductSurface::AbortFrame() noexcept {
@@ -2069,7 +2149,10 @@ auto ProductSurface::PublishInputFocus(InputSession& session,
         if (!host.active)
             continue;
         FocusLocation location{.target = ViewportFocus{}, .window = host.windowId};
-        if (observation.scope != "editor.viewport") {
+        if (observation.scope == "editor.profiler") {
+            location.target = ProfilerFocus{};
+            location.active = impl_->state.activePage == WorkspacePage::Profiler;
+        } else if (observation.scope != "editor.viewport") {
             const PaneStableKey key{observation.scope};
             const auto group =
                 std::ranges::find_if(accepted.layout.nodes.Nodes(), [&](const auto& node) {

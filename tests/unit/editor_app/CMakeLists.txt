@@ -394,3 +394,9 @@ duct_add_gtest(duct_test_editor_project_session
         duct_editor_framework
     LABELS unit
 )
+
+duct_add_gtest(duct_test_editor_profiler
+    SOURCES test_editor_profiler_model.cpp
+    LIBS duct_editor_app duct_core
+    LABELS "unit;editor_app"
+)

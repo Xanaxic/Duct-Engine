@@ -160,7 +160,8 @@ window 的固定 position/`WindowId` 映射由确定性测试直接断言 `io.Mo
 默认 UI texture budget 是固定值；超限返回显式错误，禁止隐式扩容、每帧 reset descriptor 或
 固定 texture ceiling 由初始化描述显式提供；backend 不会静默扩容，也不拥有任何视觉 quality/effect tier。
 
-字体 coverage 默认是 Latin；需要中文认证的 owner 必须显式选择
+字体 coverage 默认为 U+0020–U+00FF 与 U+2010–U+2027，包含 Profiler 使用的范围连接号、长破折号与省略号；
+需要中文认证的 owner 必须显式选择
 `FontGlyphCoverage::SimplifiedChineseCommon` 并提供真实含目标字形的字体。`multi_window_lab` 使用只含
 ASCII 与固定短语 `中文输入测试` 的 OFL 子集，目的是让 M1 IME/UTF-8 gate 可观察；它不是产品中文
 fallback、localization coverage 或复杂文本 shaping 的完成声明。

@@ -186,7 +186,7 @@ auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
         const float height = 2.0F * radius / std::min(aspectRatio, 1.0F);
         framed.orthographicHeight = height;
     }
-    return viewport.SetCamera(viewport.State().activeSlot, framed);
+    return viewport.SetCamera(viewport.DisplayActiveSlot(), framed);
 }
 
 auto ResolveViewportLmbOwner(const ViewportLmbFacts& facts) noexcept -> ViewportLmbOwner {

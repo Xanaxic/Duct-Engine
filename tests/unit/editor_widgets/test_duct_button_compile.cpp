@@ -399,6 +399,79 @@ TEST(DuctButton, AssetToggleIconsStayCenteredAtNormalAndCompactWidthsAcrossScale
 }
 
 namespace {
+TEST(DuctButton, EverySupportedIconPresentationHasVisibleSeparatedContent) {
+    using namespace duct;
+    using namespace editor_widgets;
+    for (const auto kind :
+         {ButtonKind::ProjectManagerMain, ButtonKind::ProjectManagerModalFooter, ButtonKind::Dialog,
+          ButtonKind::AssetToolbar, ButtonKind::ConsoleToolbar, ButtonKind::ModalClose}) {
+        for (const auto presentation :
+             {ButtonPresentation::Icon, ButtonPresentation::IconAndText}) {
+            if (kind == ButtonKind::ModalClose && presentation == ButtonPresentation::IconAndText)
+                continue; // ModalClose and WorkspaceEmpty intentionally constrain presentation.
+            SCOPED_TRACE(static_cast<int>(kind));
+            SCOPED_TRACE(static_cast<int>(presentation));
+            dgui::test::ImGuiContextGuard guard(400, 240);
+            tests::ui_draw::Context fixture;
+            ASSERT_TRUE(fixture.Initialize().IsOk());
+            dgui::Runtime runtime;
+            dgui::test::ImGuiWindowScope window{"button-content", 400, 240};
+            auto started = BeginFrame(runtime, fixture);
+            ASSERT_TRUE(started.IsOk());
+            auto frame = std::move(started).Unwrap();
+            auto created = dgui::Canvas::Create(frame);
+            ASSERT_TRUE(created.IsOk());
+            auto canvas = std::move(created).Unwrap();
+            auto* draw = ImGui::GetWindowDrawList();
+            const int begin = draw->VtxBuffer.Size;
+            const auto drawn =
+                Button(frame.Context(), canvas,
+                       {.id = {"content"},
+                        .rect = {{40, 40}, {200, 80}},
+                        .kind = kind,
+                        .semantics = {.role = kind == ButtonKind::Dialog ? ActionRole::Secondary
+                                                                         : ActionRole::Utility},
+                        .presentation = presentation,
+                        .label = presentation == ButtonPresentation::IconAndText ? "Action" : "",
+                        .iconRole = ui_theme::EditorIconRole::EditorPause,
+                        .fontRole = ui_theme::FontRole::Body,
+                        .scale = frame.Context().LayoutScale().Unwrap()});
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            bool iconFound = false;
+            for (const auto& command : draw->CmdBuffer) {
+                if (command.GetTexID() < tests::ui_draw::kDefaultTextureHandleBase ||
+                    command.GetTexID() >= tests::ui_draw::kDefaultTextureHandleBase +
+                                              ui_runtime::kGeneratedEditorIconAtlasLayouts.size())
+                    continue;
+                for (unsigned index = command.IdxOffset;
+                     index + 5 < command.IdxOffset + command.ElemCount; index += 6) {
+                    const auto& a = draw->VtxBuffer[command.VtxOffset + draw->IdxBuffer[index]];
+                    const auto& b = draw->VtxBuffer[command.VtxOffset + draw->IdxBuffer[index + 2]];
+                    if (&a < draw->VtxBuffer.Data + begin)
+                        continue;
+                    iconFound = true;
+                    EXPECT_GE(b.pos.x - a.pos.x, 14);
+                    EXPECT_GE(b.pos.y - a.pos.y, 14);
+                    EXPECT_GE(a.pos.x, 40);
+                    EXPECT_LE(b.pos.x, 200);
+                    EXPECT_GE(a.pos.y, 40);
+                    EXPECT_LE(b.pos.y, 80);
+                    if (presentation == ButtonPresentation::Icon) {
+                        EXPECT_FLOAT_EQ((a.pos.x + b.pos.x) / 2, 120);
+                    } else {
+                        const auto labels = dgui::test::RecordWindowLabelDrawCommands(
+                            "Action", 11, "button-content");
+                        ASSERT_EQ(labels.size(), 1U);
+                        EXPECT_GE(labels[0].bounds[0], b.pos.x + 1);
+                    }
+                }
+            }
+            EXPECT_TRUE(iconFound);
+            ASSERT_TRUE(frame.End().IsOk());
+        }
+    }
+}
+
 TEST(DuctButton, AssetTextActionCentersItsLabelWithinTheHitRectangle) {
     duct::dgui::test::ImGuiContextGuard guard(400, 240);
     duct::tests::ui_draw::Context fixture;

@@ -71,6 +71,12 @@ widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 i
 relief 不属于通用 widget 风格，继续限制在 Inspector section。`Scrollbar` 同样不拥有
 overflow、gutter reservation、wheel、逻辑单位换算或 typed intent；这些继续属于调用 surface。
 
+Profiler 的 SearchField 使用现有 Work Tray recipe，通过 `trailingWidth` 留出领域命中数与
+导航区域，`focus` 仅将调用方的 Ctrl+F 请求传入既有 TextInput；结果与产品状态仍归 surface。
+`Button::ConsoleToolbar` 承担 Pause / Resume：Utility 为中性 Pause，Primary + selected 为 Accent 实心
+Resume，文字与图标使用 SurfaceChrome。普通按钮布局同时处理 Icon / IconAndText 的图标矩形和文字间距；
+Project Manager、Asset 与 ModalClose 保留各自已登记的区域尺寸，不另增 ButtonKind。
+
 UL-10 已将 `Scrollbar` 接入 Hierarchy 与 Asset Browser 的真实 surface 路径，并保留 Console
 此前已成立的 Work Tray kind 消费。`Hierarchy` 与 `AssetBrowser` 是独立的 public region kind，
 即使 Asset Browser 与 Work Tray 共享同一 gutter recipe，也不借 Work Tray 名义消费。Output Log

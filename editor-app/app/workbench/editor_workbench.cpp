@@ -178,7 +178,8 @@ struct Workbench::Impl {
                                 {.window = pane->window, .geometry = pane->geometry}, event));
             if (target == SceneViewportEventTarget::None)
                 continue;
-            if (target == SceneViewportEventTarget::Keyboard && slot != viewport.State().activeSlot)
+            if (target == SceneViewportEventTarget::Keyboard &&
+                slot != viewport.DisplayActiveSlot())
                 continue;
             facts.target = target;
             facts.slot = slot;
@@ -326,7 +327,7 @@ struct Workbench::Impl {
             EndGameInput(engine);
             return;
         }
-        viewportInputRouter.CaptureGameInput(window, domainSession.Viewport().State().activeSlot);
+        viewportInputRouter.CaptureGameInput(window, domainSession.Viewport().DisplayActiveSlot());
     }
 
     void EndGameInput(app::EngineContext& engine) {
@@ -448,8 +449,10 @@ struct Workbench::Impl {
                 continue;
             const bool modal =
                 source.popupOpen || HasPendingInteraction() || productSurface->HasModal();
-            const auto contexts =
-                ActiveInputContexts({.textInputActive = source.textEditing, .modalOpen = modal});
+            const auto contexts = ActiveInputContexts(
+                {.profilerFocused = inputSession.Owns(ProfilerFocus{}, source.event.windowId),
+                 .textInputActive = source.textEditing,
+                 .modalOpen = modal});
             DUCT_TRY_ASSIGN(const auto resolution,
                             domainSession.InputSystem()->ResolveTriggerEvent(
                                 {.event = source.event, .activeContexts = contexts}));
@@ -496,7 +499,8 @@ struct Workbench::Impl {
             return Result<void>::Ok();
         }
         if (IsSceneSelectionAction(action.stableName)) {
-            if (!routed.target || (pane && *pane != paneKeys.hierarchy) ||
+            if (!routed.target || std::holds_alternative<ProfilerFocus>(*routed.target) ||
+                (pane && *pane != paneKeys.hierarchy) ||
                 routed.documentGeneration != domainSession.SceneEdit().DocumentGeneration())
                 return Result<void>::Ok();
             const auto& selection = domainSession.EditContext().selection;
@@ -512,6 +516,9 @@ struct Workbench::Impl {
                                     }))
                 return Result<void>::Ok();
         }
+        if (handler == ActionHandler::Cancel && routed.target &&
+            std::holds_alternative<ProfilerFocus>(*routed.target))
+            return Result<void>::Ok();
         if (handler == ActionHandler::Cancel)
             return ExecuteCancelAction(engine);
         DUCT_TRY_ASSIGN(const auto command,
@@ -692,7 +699,7 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
                         viewport.RenderSize(slot, fallbackViewportWidth, fallbackViewportHeight));
         const bool activePlayView = engine.playWorld &&
                                     impl_->domainSession.CurrentPlayMode() == PlayMode::Play &&
-                                    slot == viewport.State().activeSlot;
+                                    slot == viewport.DisplayActiveSlot();
         const auto& spectator = impl_->domainSession.PlaySpectatorCamera();
         if (activePlayView && !playUsesGameCamera && !spectator)
             return Result<std::vector<render_runtime::ViewRequest>>::Err(
@@ -703,7 +710,7 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
                                          : viewport.BuildCameraView(slot, size));
         DUCT_TRY_ASSIGN(auto shading,
                         viewport.BuildViewShading(slot, *impl_->theme, wireframeSupported));
-        const bool gameCamera = playUsesGameCamera && slot == viewport.State().activeSlot;
+        const bool gameCamera = playUsesGameCamera && slot == viewport.DisplayActiveSlot();
         views.push_back(
             {.outputId = ViewportController::OutputId(slot),
              .world = engine.playWorld
@@ -725,6 +732,14 @@ auto Workbench::ViewportViewCount() const noexcept -> std::size_t {
 }
 
 auto Workbench::SynchronizePlaySession(app::EngineContext& engine) -> Result<void> {
+    auto& viewport = impl_->domainSession.Viewport();
+    const bool primaryOnly =
+        impl_->productSurface && impl_->productSurface->ActivePage() == WorkspacePage::Profiler;
+    if (viewport.PrimaryOnly() != primaryOnly) {
+        if (impl_->viewportInputRouter.IsCaptured())
+            impl_->EndGameInput(engine);
+        viewport.SetPrimaryOnly(primaryOnly);
+    }
     const auto previousMode = impl_->domainSession.CurrentPlayMode();
     DUCT_TRY(impl_->domainSession.SynchronizePlaySession(engine));
     const auto mode = impl_->domainSession.CurrentPlayMode();
@@ -742,7 +757,7 @@ auto Workbench::SynchronizePlaySession(app::EngineContext& engine) -> Result<voi
 auto Workbench::PlayActiveOutputId() const -> std::optional<render::OutputId> {
     if (!impl_ || impl_->domainSession.CurrentPlayMode() != PlayMode::Play)
         return std::nullopt;
-    return ViewportController::OutputId(impl_->domainSession.Viewport().State().activeSlot);
+    return ViewportController::OutputId(impl_->domainSession.Viewport().DisplayActiveSlot());
 }
 
 auto Workbench::RequestPlayMode(app::EngineContext& engine, PlayMode mode) -> Result<void> {
@@ -855,7 +870,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
             ownership.navigationCaptured || impl_->domainSession.Viewport().ActivePaneHovered();
         const auto navigationSlot = impl_->viewportInputRouter.IsCaptured()
                                         ? impl_->viewportInputRouter.CaptureSlot()
-                                        : impl_->domainSession.Viewport().State().activeSlot;
+                                        : impl_->domainSession.Viewport().DisplayActiveSlot();
         auto resolved = impl_->domainSession.ResolveInput(
             navigationSlot, impl_->navigationInputs[navigationSlot], ownership, viewportHovered,
             gameCaptured ||
@@ -871,7 +886,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
     for (std::size_t slot = 0; slot < impl_->domainSession.Viewport().ViewCount(); ++slot) {
         auto navigation = impl_->domainSession.TickViewportNavigation(
             slot, impl_->navigationInputs[slot], impl_->frameDeltaSeconds,
-            spectatorCaptured && slot == impl_->domainSession.Viewport().State().activeSlot);
+            spectatorCaptured && slot == impl_->domainSession.Viewport().DisplayActiveSlot());
         if (navigation.IsErr()) {
             DUCT_TRY(abortFrame());
             return duct::PropagateError(std::move(navigation).TakeError(),
@@ -1216,7 +1231,7 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
         !impl_->viewportInputRouter.IsCaptured()) {
         DUCT_TRY_ASSIGN(const auto facts, impl_->ResolveViewportInputFacts(event));
         if (facts.target == SceneViewportEventTarget::Pointer &&
-            facts.slot == impl_->domainSession.Viewport().State().activeSlot) {
+            facts.slot == impl_->domainSession.Viewport().DisplayActiveSlot()) {
             impl_->StartGameInput(engine, event.windowId);
         }
     }
@@ -1301,7 +1316,7 @@ auto Workbench::PrepareInputEvent(app::EngineContext& engine,
     ViewportInputFacts facts;
     if (!blocked) {
         DUCT_TRY_ASSIGN(facts, impl_->ResolveViewportInputFacts(event));
-        if (facts.slot == impl_->domainSession.Viewport().State().activeSlot &&
+        if (facts.slot == impl_->domainSession.Viewport().DisplayActiveSlot() &&
             impl_->domainSession.CurrentPlayMode() == PlayMode::Play)
             facts.target = SceneViewportEventTarget::None;
     }

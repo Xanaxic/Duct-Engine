@@ -883,3 +883,24 @@ Application 拥有克隆世界及模拟。替换未接通的 debug session toggl
 - Close 为 Secondary + Normal；关闭只清除展示错误，不改变实际会话。
   失败的 Stop 不伪装成 Edit，仍可在关闭后再次 Stop。
 - 不新增 toast、通知栈、通用反馈生命周期或第二份错误 owner。
+
+## Editor Profiler
+
+本页按用户已验收的 [Profiler 产品规格](../../plans/batch-p1-editor-profiler-spec.md) §5–§9
+与 [HTML 原型](profiler.html) 组合。标准控件继续走既有家族：Pause / Resume 使用
+`Button::ConsoleToolbar`（IconAndText，高 22，图标 14）：Pause 为 Utility + Normal、中性样式；
+Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentHovered），文字与图标 SurfaceChrome。
+分别使用已登记的 EditorPause / EditorPlay 图标；既有 Console Execute 的未选中 Primary 及 Output 的 Utility 样式保持原 recipe。
+右侧 Mode / Backend / 帧计数为 Annotation / TextSecondary 的只读文本，无 Tag 或分辨率。
+实例与帧导航使用 `Button::ConsoleToolbar`（Utility）；GPU 页签使用 Pane Tab；轨道筛选使用 Select；搜索使用
+Work Tray SearchField，尾部始终显示当前/总数（无命中为 0/0）与导航，匹配限当前显示帧并自动选中首个；Ctrl+F 请求输入焦点；表格、轨道与 Details
+滚动条使用 Inspector Scrollbar；区间分隔使用 Workspace SplitterFeedback。Tooltip 使用标准
+Tooltip 家族，内容只取规格 §7；上一帧/下一帧单行提示保留 [ / ]，按内容实际宽度求宽，
+不设 174 px 最小值，其他 Tooltip 沿用默认 recipe。Timeline 标题行下方用 1 px Divider 贯穿全宽。
+
+Tag、时间柱、事件条、轨道和数值表是本页领域数据绘制，尺寸与颜色语义取规格，不另建通用
+控件家族。表格排序使用已登记的 EditorChevronUp / EditorChevronDown 图标，不用字体三角字形。
+CPU 头无箭头、无命中；GPU 头行折叠，pass 行名选择同名统计行，子行悬停 SurfaceRaised、选中 SurfaceSelected，
+不加 Accent 竖条；CPU/GPU 头仍无底色。共享 Viewport 沿现有 Scene Viewport
+家族绘制；Profiler 中不显示分屏布局选择，且不保留其命中区，其余视图控制继续沿现有规则。Stats Overlay 只读，无输入区域。以上运行时状态
+本批均不持久化。

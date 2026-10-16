@@ -20,6 +20,14 @@ using namespace duct;
 using namespace duct::editor;
 using namespace duct::editor_framework;
 
+TEST(EditorInputOwnership, ProfilerFocusLeavesOnlyGlobalCommandsAndPreservesTextAndModalPriority) {
+    EXPECT_EQ(ActiveInputContexts({.profilerFocused = true}), std::vector{InputContext::Global});
+    EXPECT_EQ(ActiveInputContexts({.profilerFocused = true, .textInputActive = true}),
+              std::vector{InputContext::TextEditing});
+    EXPECT_EQ(ActiveInputContexts({.profilerFocused = true, .modalOpen = true}),
+              std::vector{InputContext::Modal});
+}
+
 [[nodiscard]] auto Contains(std::span<const InputContext> contexts, InputContext value) -> bool {
     for (const auto context : contexts) {
         if (context == value) {

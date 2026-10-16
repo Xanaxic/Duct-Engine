@@ -165,9 +165,11 @@ auto ImGuiFontRegistry::AddFontAssets(ImGuiContext* ctx, std::span<const FontAss
         config.RasterizerMultiply = 1.10F;
         config.RasterizerDensity = desc.rasterizerDensity;
         switch (desc.glyphCoverage) {
-        case FontGlyphCoverage::DefaultLatin:
-            config.GlyphRanges = io.Fonts->GetGlyphRangesDefault();
+        case FontGlyphCoverage::DefaultLatin: {
+            static constexpr ImWchar kLatinAndPunctuation[]{0x0020, 0x00FF, 0x2010, 0x2027, 0};
+            config.GlyphRanges = kLatinAndPunctuation;
             break;
+        }
         case FontGlyphCoverage::SimplifiedChineseCommon:
             config.GlyphRanges = io.Fonts->GetGlyphRangesChineseSimplifiedCommon();
             break;

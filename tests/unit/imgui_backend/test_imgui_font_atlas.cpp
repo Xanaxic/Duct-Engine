@@ -155,6 +155,28 @@ TEST(ImGuiFontRegistry, ExplicitSimplifiedChineseCoverageBakesImeProbeGlyphs) {
     owner.Destroy();
 }
 
+TEST(ImGuiFontRegistry, DefaultLatinBakesProfilerPunctuationInEveryInterStyle) {
+    for (const auto style : {"Regular", "Medium", "SemiBold"}) {
+        SCOPED_TRACE(style);
+        ImGuiContextOwner owner;
+        ASSERT_TRUE(owner.Create().IsOk());
+        ImGuiFontRegistry registry;
+        const FontAssetDesc font{.family = "Inter",
+                                 .style = style,
+                                 .path = RepoFontPath(std::string("Inter-") + style + ".ttf"),
+                                 .sizePx = 11};
+        ASSERT_TRUE(registry.AddFontAssets(owner.Get(), std::span{&font, 1}).IsOk());
+        ImGui::SetCurrentContext(owner.Get());
+        auto& io = ImGui::GetIO();
+        ASSERT_TRUE(io.Fonts->Build());
+        auto* baked = io.Fonts->Fonts[0]->GetFontBaked(font.sizePx);
+        ASSERT_NE(baked, nullptr);
+        for (const ImWchar character : {0x00B7, 0x00D7, 0x2013, 0x2014, 0x2026})
+            EXPECT_NE(baked->FindGlyphNoFallback(character), nullptr) << character;
+        owner.Destroy();
+    }
+}
+
 TEST(ImGuiFontRegistry, DuplicateFamilyStyleSizeReturnsErr) {
     ImGuiContextOwner owner;
     ASSERT_TRUE(owner.Create().IsOk());

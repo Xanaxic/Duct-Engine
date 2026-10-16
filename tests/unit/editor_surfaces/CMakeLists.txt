@@ -6,6 +6,7 @@ duct_add_gtest(duct_test_editor_surfaces
         test_editor_global_toolbar_contract.cpp
         test_editor_inspector_surface_contract.cpp
         test_editor_pane_surface_contracts.cpp
+        test_editor_profiler_surface.cpp
         test_editor_scene_hierarchy_contract.cpp
         test_editor_scene_context_deck_contract.cpp
         test_editor_scene_viewport_surface_contract.cpp

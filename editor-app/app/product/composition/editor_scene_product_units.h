@@ -13,6 +13,7 @@
 #include "engine/ui/editor_surfaces/editor_console_surface.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 #include "engine/ui/editor_surfaces/editor_output_log_surface.h"
+#include "engine/ui/editor_surfaces/editor_profiler_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_hierarchy_surface.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/editor_surfaces/editor_toolbox_surface.h"
@@ -44,6 +45,7 @@ struct SceneProductUnitsDesc {
     float toolRailScrollOffset = 0.0F;
     float frameDeltaSeconds = 0.0F;
     ui_runtime::LayoutScale uiScale;
+    const profiler::Overlay* statsOverlay = nullptr;
     bool interactionEnabled = true;
     bool viewportFocused = false;
     std::optional<dgui::Vec2> viewportContextMenuAt{};
@@ -58,6 +60,9 @@ struct SceneProductUnitsResult {
     std::optional<dgui::Vec2> viewportContextMenuAt{};
     std::optional<math::float3> viewportPastePosition{};
 };
+
+[[nodiscard]] auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
+                                        SceneProductUnitsResult& result) -> Result<void>;
 
 [[nodiscard]] auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
     -> Result<SceneProductUnitsResult>;

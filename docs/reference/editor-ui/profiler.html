@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duct · Profiler</title>
+<style>
+/* Source: engine/ui/ui_theme/ui_theme.cpp, MakeEditorGraphiteSource.
+   Product metrics and behavior: docs/plans/batch-p1-editor-profiler-spec.md.
+   Recipes: control-catalog.md (Select, Tooltip, Pane Tab, Workspace Splitter).
+   Static viewport chrome: scene-tool-panels.html. */
+:root {
+    --chrome:#121212; --canvas:#141414; --panel:#202020; --toolbar:#1c1c1c;
+    --raised:#262626; --raised-hover:#343434; --control:#202020; --control-hover:#2a2a2a;
+    --inset:#171717; --preview:#1a1a1a; --thumbnail:#2e2e2e;
+    --border:#383838; --border-strong:#505050; --divider:#323232;
+    --text:#d0d0d0; --secondary:#a8a8a8; --disabled:#787878;
+    --accent:#f58020; --accent-hover:#ff9a3d; --warning:#f9c74f; --info:#3b82c4;
+    --selected:#33383f; --popup:#242424; --search:#181818; --active:#222222;
+    --scroll-track:#202020; --scroll-grab:#464646; --scroll-hover:#5c5c5c;
+    --neutral-fill:#232323; --neutral-border:#333333; --neutral-text:#a1aaa7;
+    --info-fill:#1e2e38; --info-border:#416378; --info-text:#68b8e6;
+    --warning-fill:#362817; --warning-border:#69441a;
+    --viewport:#161616; --grid-minor:rgb(102 102 102 / 40%);
+    --grid-major:rgb(119 119 119 / 55%); --transparent:transparent;
+    --selection-wash:rgb(51 56 63 / 63%); --scene-border:rgb(59 130 196 / 71%);
+    --gpu-fill:rgb(59 130 196 / 35%); --overlay-fill:rgb(18 18 18 / 85%);
+    --tooltip-fill:rgb(36 36 36 / 97%); --tooltip-border:rgb(80 80 80 / 82%);
+    --tab-inactive:rgb(42 42 42 / 55%);
+    --font:"Inter"; --body:11px; --annotation:10px; --panel-title:12px; --detail-value:20px;
+    --pad:8px; --gap:4px; --section-gap:12px; --panel-pad:16px;
+    --radius:4px; --small-radius:2px; --tag-radius:3px; --stroke:1px;
+    --toolbar-height:32px; --track-height:18px; --bar-height:16px; --table-row:22px;
+    --upper-height:451px; --sidebar-width:420px; --hotspots-height:268px;
+    --frames-height:132px; --tree-width:180px; --splitter:4px;
+    --table-columns:minmax(0,1fr) 44px 34px 34px 35px 43px;
+    --table-gutter:11px; --scrollbar-width:6px; --scrollbar-inset:3px;
+    --scrollbar-end:4px; --scrollbar-min:28px;
+}
+@font-face { font-family:Inter; src:url("../../../resources/engine/ui/fonts/Inter-Regular.ttf") format("truetype"); font-weight:400; font-display:block; }
+@font-face { font-family:Inter; src:url("../../../resources/engine/ui/fonts/Inter-Medium.ttf") format("truetype"); font-weight:500; font-display:block; }
+@font-face { font-family:Inter; src:url("../../../resources/engine/ui/fonts/Inter-SemiBold.ttf") format("truetype"); font-weight:600; font-display:block; }
+* { box-sizing:border-box; }
+html, body { margin:0; width:100%; height:100%; overflow:hidden; }
+body { background:var(--canvas); color:var(--text); font:400 var(--body)/1.3 var(--font);
+    font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; -webkit-font-smoothing:antialiased; user-select:none; }
+button, input { font:inherit; color:inherit; }
+button { border:0; background:none; padding:0; cursor:default; }
+button:disabled { color:var(--disabled); opacity:.45; }
+button:hover:not(:disabled) { background:var(--raised-hover); }
+button:active:not(:disabled) { background:var(--active); }
+:focus { outline:none; }
+button:focus-visible, input:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
+svg { display:block; flex:none; width:12px; height:12px; }
+[hidden] { display:none !important; }
+::-webkit-scrollbar { width:8px; height:8px; }
+::-webkit-scrollbar-track { background:var(--scroll-track); }
+::-webkit-scrollbar-thumb { background:var(--scroll-grab); border:2px solid var(--scroll-track); border-radius:var(--radius); }
+::-webkit-scrollbar-thumb:hover { background:var(--scroll-hover); }
+#profiler { height:100%; display:grid; grid-template-rows:var(--toolbar-height) var(--upper-height) var(--splitter) var(--frames-height) var(--splitter) minmax(160px,1fr); }
+.toolbar { display:flex; align-items:center; gap:var(--pad); padding:0 var(--pad); background:var(--toolbar); border-bottom:1px solid var(--divider); }
+.action { height:22px; padding:0 var(--pad); display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    background:var(--control); border:1px solid var(--border); border-radius:var(--small-radius); }
+.action:hover { background:var(--control-hover); }
+.action svg { width:14px; height:14px; }
+.action.paused { border-color:var(--accent); background:var(--accent); color:var(--chrome); }
+.action.paused:hover { border-color:var(--accent-hover); background:var(--accent-hover); }
+.tag { display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:var(--tag-radius);
+    background:var(--neutral-fill); border:1px solid var(--neutral-border); color:var(--neutral-text); font-size:var(--annotation); cursor:default; }
+.tag.warning { height:16px; flex:none; color:var(--warning); background:var(--warning-fill); border-color:var(--warning-border); }
+.count { margin-left:auto; color:var(--secondary); font-size:var(--annotation); }
+.upper { display:grid; grid-template-columns:minmax(320px,1fr) var(--splitter) var(--sidebar-width); min-height:0; }
+.sidebar { display:grid; grid-template-rows:var(--hotspots-height) var(--splitter) minmax(96px,1fr); min-height:0; min-width:0; }
+.scene { position:relative; display:grid; grid-template-rows:32px minmax(0,1fr); min-width:0; overflow:hidden; background:var(--viewport); }
+.scene canvas { width:100%; height:100%; display:block; }
+.viewport-toolbar { display:flex; align-items:center; gap:var(--pad); padding:0 var(--pad); background:var(--toolbar); border-bottom:1px solid var(--divider); color:var(--secondary); }
+.viewport-segment { display:flex; padding:1px; background:var(--inset); border:1px solid var(--border); border-radius:var(--radius); }
+.viewport-control { display:grid; place-items:center; width:28px; height:22px; border-radius:var(--small-radius); }
+.viewport-control.active { background:var(--thumbnail); color:var(--text); }
+.viewport-control svg { width:16px; height:16px; }
+.viewport-divider { width:1px; height:18px; background:var(--border); }
+.split { position:relative; touch-action:none; background:var(--canvas); z-index:8; }
+.split::after { content:""; position:absolute; background:var(--transparent); }
+.split.horizontal { cursor:ns-resize; }
+.split.horizontal::after { top:1px; height:1px; left:0; right:0; }
+.split.vertical { cursor:ew-resize; }
+.split.vertical::after { left:1px; width:1px; top:0; bottom:0; }
+.split:hover::after { background:var(--border-strong); }
+/* §10 limits Accent uses; splitter drag retains a neutral 2px feedback line. */
+.split.dragging::after { background:var(--border-strong); }
+.split.horizontal.dragging::after { height:2px; }
+.split.vertical.dragging::after { width:2px; }
+.frames { display:grid; grid-template-rows:24px minmax(0,1fr) 24px; min-height:0; }
+.panel-head { display:flex; align-items:center; padding:0 var(--pad); background:var(--toolbar); min-width:0; gap:var(--pad); }
+.panel-title { font-size:var(--panel-title); font-weight:600; flex:none; }
+.legend { margin-left:auto; display:flex; gap:var(--panel-pad); align-items:center; color:var(--secondary); font-size:var(--annotation); }
+.legend span { display:flex; align-items:center; gap:6px; }
+.swatch { height:7px; width:7px; background:var(--secondary); }
+.swatch.gpu { background:var(--info); }
+.swatch.budget { width:16px; height:0; background:none; border-top:1px dashed var(--warning); }
+.frame-plot { width:100%; height:100%; display:block; touch-action:none; }
+.readout { display:flex; align-items:center; padding:0 var(--pad); border-top:1px solid var(--divider); white-space:nowrap; overflow:hidden; }
+.readout > span + span::before { content:"|"; color:var(--border-strong); margin:0 var(--section-gap); }
+.key { color:var(--secondary); margin-right:5px; }
+.accent { color:var(--accent); }
+.timeline { display:grid; grid-template-rows:28px minmax(0,1fr); overflow:hidden; min-height:0; }
+.frame-nav { display:flex; align-items:center; gap:2px; }
+.nav-button { display:grid; place-items:center; width:20px; height:20px; border-radius:var(--small-radius); color:var(--secondary); }
+.current-frame { color:var(--secondary); margin-left:var(--gap); white-space:nowrap; }
+.timeline-tools { margin-left:auto; display:flex; gap:var(--pad); align-items:center; }
+.search { display:flex; align-items:center; height:22px; width:220px; background:var(--search); border:1px solid var(--border);
+    border-radius:var(--small-radius); padding:0 5px; gap:var(--gap); color:var(--disabled); }
+.search:focus-within { border-color:var(--accent); }
+.search input { border:0; min-width:20px; width:100%; background:none; height:20px; padding:0; outline:none; }
+.search input::placeholder { color:var(--disabled); }
+.search-results { display:flex; align-items:center; flex:none; color:var(--secondary); font-size:var(--annotation); }
+.search-results span { padding:0 var(--gap); }
+.search-results .nav-button { width:16px; height:18px; }
+.select { position:relative; width:120px; }
+.select-trigger { width:100%; height:22px; display:flex; align-items:center; justify-content:space-between; padding:0 var(--pad);
+    border:1px solid var(--border); border-radius:var(--small-radius); background:var(--panel); }
+.select-popup { position:absolute; top:25px; right:0; width:120px; padding:4px; z-index:30; background:var(--popup); border:1px solid var(--border); border-radius:var(--small-radius); }
+.select-popup button { display:block; width:100%; height:24px; padding:0 var(--pad); text-align:left; border-radius:var(--small-radius); }
+.select-popup button.selected { background:var(--selected); }
+.track-view { position:relative; min-height:0; overflow:auto; background:var(--panel); }
+.ruler { position:sticky; top:0; height:20px; background:var(--panel); z-index:5; margin-left:calc(var(--tree-width) + var(--splitter)); overflow:hidden; border-bottom:1px solid var(--divider); }
+.tick { position:absolute; top:0; height:20px; border-left:1px solid var(--divider); color:var(--disabled); font-size:var(--annotation); }
+.tick-label { display:block; white-space:nowrap; padding:2px 4px; }
+.track-row { display:grid; grid-template-columns:var(--tree-width) var(--splitter) minmax(0,1fr); height:var(--track-height); }
+.timeline-track + .timeline-track { border-top:1px solid var(--divider); }
+.cpu-track { display:grid; grid-template-columns:var(--tree-width) var(--splitter) minmax(0,1fr); }
+.cpu-track .cpu-track-head { min-width:0; display:block; padding:0; }
+.cpu-track-title { display:flex; align-items:center; height:var(--track-height); gap:var(--gap); padding:0 var(--pad); }
+.cpu-track-lanes { min-width:0; }
+.track-label { display:flex; align-items:center; min-width:0; padding:0 var(--pad); gap:var(--gap); color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.track-label.group { color:var(--text); }
+.track-label.child { padding-left:20px; }
+.track-label[data-pass]:hover { background:var(--raised); color:var(--text); }
+.track-label[data-pass].selected, .track-label[data-pass].selected:hover { background:var(--selected); color:var(--text); }
+.track-label[data-fold]:hover:not(:disabled), .track-label[data-fold]:active:not(:disabled) { background:var(--transparent); }
+.track-label[data-fold] > .chevron { color:var(--secondary); }
+.track-label[data-fold]:hover > .chevron { color:var(--text); }
+.chevron { width:8px; height:8px; flex:none; }
+.chevron.closed { transform:rotate(-90deg); }
+.track-lane { position:relative; height:var(--track-height); overflow:hidden; touch-action:none; }
+.gridline, .frame-boundary { position:absolute; top:0; bottom:0; pointer-events:none; }
+.gridline { border-left:1px solid var(--divider); opacity:.35; }
+.frame-boundary { width:1px; background:repeating-linear-gradient(to bottom,var(--divider) 0 2px,var(--transparent) 2px 6px); }
+.event { position:absolute; height:var(--bar-height); top:1px; border:1px solid var(--scene-border); border-radius:var(--small-radius);
+    background:var(--selected); padding:0 6px; text-align:left; line-height:14px; color:var(--text); display:flex; align-items:center; gap:6px; overflow:hidden; }
+.event.editor { background:var(--raised-hover); border-color:var(--border-strong); }
+.event.wait { background:var(--divider); border-color:var(--transparent); color:var(--disabled); }
+.event.gpu-frame { background:var(--gpu-fill); border-color:var(--transparent); }
+.event.cpu-frame { background:var(--raised); border-color:var(--border); }
+.event:hover:not(:disabled) { background:var(--selected); }
+.event.editor:hover { background:var(--raised-hover); }
+.event.wait:hover { background:var(--divider); }
+.event.wait .event-duration { color:var(--disabled); }
+.event.gpu-frame:hover { background:var(--gpu-fill); }
+.event.cpu-frame:hover { background:var(--raised); }
+.event-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.event-duration { color:var(--secondary); flex:none; white-space:nowrap; }
+.event.selected { border-color:var(--accent); z-index:2; }
+.event.match { border-color:var(--accent-hover); }
+.event.dim { opacity:.35; }
+.clock-warning { color:var(--warning); margin-left:2px; }
+.tree-split { position:absolute; left:var(--tree-width); top:0; width:var(--splitter); }
+.hotspots { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.tabs { height:19px; flex:none; display:flex; align-items:stretch; gap:var(--gap); padding-right:var(--pad); }
+.tab { padding:0 var(--pad); border-radius:4px 4px 0 0; background:var(--tab-inactive); }
+.tab[aria-selected="true"] { background:var(--selected); }
+.range-summary { font-size:var(--annotation); color:var(--secondary); margin-left:auto; align-self:center; white-space:nowrap; flex:none; }
+.cpu-view { display:flex; gap:1px; flex:none; background:var(--inset); border:1px solid var(--border); border-radius:var(--small-radius); }
+.cpu-view button { padding:0 6px; font-size:var(--annotation); }
+.cpu-view button[aria-pressed="true"] { background:var(--selected); }
+.table-head, .table-row { display:grid; grid-template-columns:var(--table-columns); align-items:center; height:var(--table-row); min-height:var(--table-row); max-height:var(--table-row); flex:0 0 var(--table-row); padding:0 var(--pad); column-gap:var(--section-gap); }
+.table-head, .table-totals { width:var(--table-width,100%); }
+.table-head { border-bottom:1px solid var(--divider); background:var(--toolbar); flex:none; }
+.table-head button { text-align:right; height:100%; color:var(--disabled); white-space:nowrap; min-width:0; }
+.table-head button:first-child, .table-head button:nth-child(2) { text-align:left; }
+.table-head button.sorted { color:var(--text); }
+.table-cell { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.table-cell:nth-child(n+3) { text-align:right; }
+.table-cell:nth-child(2) { color:var(--secondary); }
+.table-row[data-row]:hover { background:var(--raised); }
+.table-row.selected { background:var(--selected); box-shadow:inset 2px 0 var(--accent); }
+.table-name { display:flex; gap:var(--gap); align-items:center; min-width:0; }
+.table-name > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tree-toggle { width:10px; height:18px; flex:none; display:grid; place-items:center; }
+.table-scroll { display:grid; grid-template-columns:minmax(0,1fr) var(--table-gutter); overflow:hidden; min-height:0; flex:0 1 auto; }
+.table-body { overflow-y:auto; overflow-x:hidden; min-height:0; scrollbar-width:none; }
+.table-body::-webkit-scrollbar { display:none; }
+/* Control catalog: Inspector scrollbar, with a reserved gutter and no overlay. */
+.table-scrollbar { position:relative; min-height:0; touch-action:none; }
+.table-scrollbar-track, .table-scrollbar-thumb { position:absolute; left:var(--scrollbar-inset); width:var(--scrollbar-width); border-radius:var(--tag-radius); }
+.table-scrollbar-track { top:var(--scrollbar-end); bottom:var(--scrollbar-end); background:var(--scroll-track); }
+.table-scrollbar-thumb { background:var(--scroll-grab); }
+.table-scrollbar-thumb:hover, .table-scrollbar.dragging .table-scrollbar-thumb { background:var(--scroll-hover); }
+.table-totals { flex:none; color:var(--secondary); }
+.total-name { grid-column:span 2; display:flex; align-items:center; gap:var(--gap); min-width:0; }
+.total-name > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.total-value { text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.totals-divider { border-top:1px solid var(--divider); }
+.gpu-state { flex:1; display:grid; place-items:center; color:var(--disabled); }
+.details { background:var(--panel); min-width:0; overflow:auto; padding:var(--pad) var(--section-gap); }
+.detail-head { display:flex; align-items:start; gap:var(--pad); }
+.detail-title { min-width:0; }
+.detail-name { font-size:var(--panel-title); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-subtitle { color:var(--secondary); font-size:var(--annotation); margin-top:2px; }
+.instance-nav { display:flex; gap:2px; align-items:center; margin-left:auto; flex:none; }
+.instance-count { color:var(--secondary); font-size:var(--annotation); margin-right:var(--gap); }
+.main-value { display:flex; align-items:baseline; gap:5px; margin-top:var(--gap); }
+.main-value strong { font-size:var(--detail-value); font-weight:500; line-height:24px; }
+.main-value span { color:var(--secondary); }
+.detail-grid { display:grid; grid-template-columns:96px minmax(0,1fr); margin:4px 0 0; line-height:20px; }
+.detail-grid dt { color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-grid dd { margin:0; }
+.detail-grid button { text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:2px; }
+.no-selection { color:var(--disabled); font-size:var(--panel-title); }
+#tooltip { position:fixed; z-index:50; pointer-events:none; min-width:174px; max-width:280px; background:var(--tooltip-fill); border:1px solid var(--tooltip-border); border-radius:var(--small-radius); padding:9px; }
+#tooltip.navigation { min-width:0; }
+.timeline > .panel-head { border-bottom:1px solid var(--divider); }
+.tip-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tip-line { display:flex; justify-content:space-between; gap:var(--panel-pad); color:var(--secondary); font-size:var(--annotation); margin-top:4px; }
+#overlay-view { width:100%; height:100%; display:grid; place-items:center; }
+.overlay-viewport { position:relative; width:min(960px,100vw); aspect-ratio:16/9; max-height:100vh; overflow:hidden; background:var(--viewport); }
+.overlay-viewport canvas { display:block; width:100%; height:100%; }
+.stats { position:absolute; top:8px; right:8px; width:168px; border:1px solid var(--border); border-radius:var(--radius); padding:6px 8px; background:var(--overlay-fill); pointer-events:none; }
+.stat { display:flex; justify-content:space-between; line-height:16px; }
+.stat span:first-child { color:var(--secondary); }
+</style>
+</head>
+<body>
+<main id="profiler">
+    <header class="toolbar"><button class="action" id="pause"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2v8M8 2v8" stroke="currentColor" stroke-width="2"/></svg><span>Pause</span></button><span class="count" id="count"></span></header>
+    <div class="upper" id="upper">
+        <section class="scene" id="scene" tabindex="0" aria-label="Viewport"><div class="viewport-toolbar" id="viewport-toolbar" aria-hidden="true"></div><canvas id="scene-canvas"></canvas></section>
+        <div class="split vertical" id="sidebar-split" role="separator" aria-label="Viewport" aria-orientation="vertical"></div>
+        <div class="sidebar" id="sidebar">
+            <section class="hotspots data-area" id="hotspots" tabindex="0" aria-label="Hotspots">
+                <header class="tabs" role="tablist"><button class="tab" role="tab" data-tab="GPU" aria-selected="true">GPU</button><button class="tab" role="tab" data-tab="CPU" aria-selected="false">CPU</button><span class="range-summary" id="range-summary"></span><div class="cpu-view" id="cpu-view" hidden><button data-view="Flat" aria-pressed="true">Flat</button><button data-view="Tree" aria-pressed="false">Tree</button></div></header>
+                <div class="table-head" id="table-head"></div><div class="table-scroll" id="table-scroll"><div class="table-body" id="table-body"></div><div class="table-scrollbar" id="table-scrollbar" role="scrollbar" aria-controls="table-body" aria-orientation="vertical" aria-valuemin="0" hidden><div class="table-scrollbar-track"></div><div class="table-scrollbar-thumb" id="table-thumb"></div></div></div><div class="table-totals" id="table-totals"></div><div class="gpu-state" id="gpu-state" hidden></div>
+            </section>
+            <div class="split horizontal" id="details-split" role="separator" aria-label="Details" aria-orientation="horizontal"></div>
+            <aside class="details data-area" id="details" tabindex="0" aria-label="Details"></aside>
+        </div>
+    </div>
+    <div class="split horizontal" id="upper-split" role="separator" aria-label="Viewport" aria-orientation="horizontal"></div>
+    <section class="frames data-area" id="frames-area" tabindex="0" aria-label="Frames"><header class="panel-head"><span class="panel-title">Frames</span><div class="legend"><span><i class="swatch"></i><span id="cpu-legend">CPU work</span></span><span id="gpu-legend"><i class="swatch gpu"></i>GPU frame</span><span><i class="swatch budget"></i>16.67 ms</span></div></header><canvas class="frame-plot" id="frames" aria-label="Frames"></canvas><div class="readout" id="readout"></div></section>
+    <div class="split horizontal" id="frames-split" role="separator" aria-label="Frames" aria-orientation="horizontal"></div>
+    <section class="timeline data-area" id="timeline" tabindex="0" aria-label="Timeline"><header class="panel-head"><span class="panel-title">Timeline</span><div class="frame-nav"><button class="nav-button" id="previous-frame" aria-label="Previous frame" data-tip="Previous frame  ["></button><button class="nav-button" id="next-frame" aria-label="Next frame" data-tip="Next frame  ]"></button><span class="current-frame" id="current-frame"></span></div><div class="timeline-tools"><label class="search"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="5" cy="5" r="3.25" fill="none" stroke="currentColor"/><path d="m7.5 7.5 3 3" stroke="currentColor"/></svg><input id="search" placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false"><span class="search-results" id="search-results" hidden><span id="search-count"></span><button class="nav-button" id="previous-match" aria-label="Search"></button><button class="nav-button" id="next-match" aria-label="Search"></button></span></label><div class="select"><button class="select-trigger" id="filter" aria-haspopup="listbox" aria-expanded="false"><span>All tracks</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor"/></svg></button><div class="select-popup" id="filter-popup" role="listbox" hidden><button role="option" data-filter="All tracks" class="selected">All tracks</button><button role="option" data-filter="CPU">CPU</button><button role="option" data-filter="GPU">GPU</button></div></div></div></header><div class="track-view" id="track-view"><div class="ruler" id="ruler"></div><div id="tracks"></div><div class="split vertical tree-split" id="tree-split" role="separator" aria-label="Timeline" aria-orientation="vertical"></div></div></section>
+</main>
+<main id="overlay-view" hidden><div class="overlay-viewport"><canvas id="overlay-canvas" width="960" height="540"></canvas><div class="stats" id="stats"></div></div></main>
+<div id="tooltip" hidden></div>
+<script>
+"use strict";
+// External review states: gpu=ready|waiting|unavailable, bound=gpu|cpu|present,
+// split=on|off, truncated=0|1, empty=1, clock=uncalibrated, view=overlay,
+// mode=edit|play|simulate, modeSwitch=1 (pause Edit, collect Play until Resume).
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const config = {
+    gpu:params.get("gpu") || "ready", bound:params.get("bound") || "gpu",
+    split:params.get("split") !== "off", truncated:params.get("truncated") === "1",
+    empty:params.get("empty") === "1", calibrated:params.get("clock") !== "uncalibrated",
+    mode:["Edit","Play","Simulate"].find(x => x.toLowerCase() === params.get("mode")) || "Edit",
+    backend:params.get("backend") === "d3d12" ? "D3D12" : "Vulkan"
+};
+const ns = value => Math.round(value * 1e6), ms = value => value / 1e6;
+const number = value => value == null ? "—" : value > 0 && value < .01 ? "<0.01" : value.toFixed(2);
+const time = value => value == null ? "—" : `${number(value)} ms`;
+const tickNumber = value => String(Math.abs(value) < 1e-7 ? 0 : Math.round(value * 1000) / 1000);
+const average = values => values.length ? values.reduce((a,b) => a+b,0) / values.length : null;
+const percentile = (values,p) => values.length ? [...values].sort((a,b) => a-b)[Math.max(0,Math.ceil(values.length*p)-1)] : null;
+const clamp = (value,low,high) => Math.max(low,Math.min(high,value));
+const escapeHtml = value => String(value).replace(/[&<>"']/g,c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const palette = getComputedStyle(document.documentElement);
+const color = name => palette.getPropertyValue(`--${name}`).trim();
+const arrow = direction => `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${direction < 0 ? 'm7.5 3-3 3 3 3' : 'm4.5 3 3 3-3 3'}" fill="none" stroke="currentColor"/></svg>`;
+const chevron = collapsed => `<svg class="chevron${collapsed ? ' closed' : ''}" viewBox="0 0 8 8" aria-hidden="true"><path d="m1.5 2.5 2.5 3 2.5-3" fill="none" stroke="currentColor"/></svg>`;
+const storageKey = "duct.profiler.workspace";
+let layout = {upperRatio:.52,sidebar:420,hotspotsRatio:.60,frames:132,tree:180,gpuCollapsed:false};
+try {
+    const {collapsed,...saved}=JSON.parse(localStorage.getItem(storageKey) || "{}");
+    Object.assign(layout,saved);
+    if (collapsed) {layout.gpuCollapsed=collapsed.includes("GPU Graphics");saveLayout();}
+} catch { /* Storage may be unavailable for file URLs. */ }
+const state = {
+    paused:false,snapshot:null,selection:null,timelineSerial:null,detail:null,tab:"GPU",cpuView:"Flat",
+    filter:"All tracks",search:"",searchIndex:-1,treeCollapsed:[],sort:{GPU:["avg",-1],CPU:["avg",-1]},
+    visible:360,end:1499,axis:{start:0,span:20}
+};
+const passDefinitions = [
+    {name:"shadow_depth",owner:"Scene",share:.234}, {name:"scene_color",owner:"Scene",share:.385},
+    {name:"tonemap",owner:"Scene",share:.065}, {name:"scene_presentation",owner:"Scene",share:.036},
+    {name:"editor_selection_outline",owner:"Editor",share:.02},
+    {name:"editor_thumbnail_render",owner:"Editor",share:.06},
+    {name:"editor_ui",owner:"Editor",share:.102}, {name:"editor_swapchain",owner:"Editor",share:.045}
+];
+let serial = 1499, history = [], events = [], tableRows = [], dimensions = {};
+let collectionMode = config.mode, nextCpuStartNs = 0;
+let frameGesture = null, timelineGesture = null, activeSplitter = false;
+function resolution() {
+    const box=$(params.get("view")==="overlay" ? "overlay-canvas" : "scene-canvas").getBoundingClientRect();
+    return {width:Math.round(box.width*devicePixelRatio),height:Math.round(box.height*devicePixelRatio)};
+}
+function makeFrame(frameSerial,cpuStartNs) {
+    const wave = Math.sin(frameSerial*.071)*.55 + Math.sin(frameSerial*.24)*.2;
+    const spike = Math.pow(Math.max(0,Math.cos((frameSerial-1482)*.068)),24)*4.8;
+    let work = 5.12+wave*.52, gpu = 12.6+wave+spike;
+    if (config.bound === "cpu") { work = 16.2+wave+spike; gpu = 7.8+wave*.6; }
+    if (config.bound === "present") { work = 4.6+wave*.4; gpu = 7.8+wave; }
+    const interval = config.bound === "present" ? 18.4+wave*.1 : Math.max(14,Math.max(work,gpu)+.6);
+    const scope = (name,start,duration,owner,parentIndex=null,thread="Main") => ({name,thread,owner,parentIndex,startNs:ns(start),durationNs:ns(duration)});
+    const cpuScopes = [
+        scope("Input",work*.01,work*.045,"Editor"), scope("Scene update",work*.07,work*.32,"Scene"),
+        scope("Visibility",work*.12,work*.11,"Scene",1), scope("Render prepare",work*.42,work*.25,"Scene"),
+        scope("Editor UI",work*.70,work*.29,"Editor"), scope("Record commands",work*.47,work*.14,"Scene",3)
+    ];
+    for (let worker=0;worker<2;worker++) {
+        cpuScopes.push(scope("Visibility",work*(.16+worker*.03),work*.21,"Scene",null,`Worker ${worker}`));
+        cpuScopes.push(scope("Render prepare",work*(.40+worker*.06),work*.27,"Scene",null,`Worker ${worker}`));
+    }
+    return {frameSerial,mode:collectionMode,resolution:resolution(),cpuStartNs,intervalNs:ns(interval),cpuWorkNs:config.split ? ns(work) : null,
+        cpuWaitNs:config.split ? ns(interval-work) : null,
+        cpuWaits:config.split ? [{offsetNs:ns(work*.16),durationNs:ns((interval-work)*.24)},
+            {offsetNs:ns(work+(interval-work)*.24),durationNs:ns((interval-work)*.76)}] : [],cpuScopes,gpu:null,pendingGpuNs:ns(gpu)};
+}
+function resolveGpu(frame) {
+    const duration=frame.pendingGpuNs;
+    let start=Math.round(duration*.01), passTotal=0;
+    const passes=passDefinitions.filter(p => (p.name!=="editor_selection_outline" || frame.mode!=="Play")
+        && (p.name!=="editor_thumbnail_render" || frame.frameSerial%20===0)).map(p => {
+        const durationNs=Math.round(duration*p.share), pass={name:p.name,owner:p.owner,startNs:start,durationNs};
+        start+=durationNs+Math.round(duration*.004); passTotal+=durationNs; return pass;
+    });
+    return {frameGpuNs:duration,startNs:config.calibrated ? ns(.52) : 0,passes,unattributedNs:duration-passTotal,truncated:config.truncated};
+}
+function frames() { return state.paused ? state.snapshot : history; }
+function visibleFrames() { return frames().filter(f => f.frameSerial>state.end-state.visible && f.frameSerial<=state.end); }
+function rangeFrames() { return state.selection ? frames().filter(f => f.frameSerial>=state.selection[0] && f.frameSerial<=state.selection[1]) : visibleFrames(); }
+function activeFrame() {
+    return frames().find(f => f.frameSerial === state.timelineSerial)
+        || (state.selection && frames().find(f => f.frameSerial === state.selection[0]))
+        || frames().findLast(f => f.gpu) || frames().at(-1);
+}
+function bound(frame) {
+    if (!frame?.gpu || frame.cpuWorkNs == null) return null;
+    const busy=Math.max(frame.cpuWorkNs,frame.gpu.frameGpuNs);
+    return busy<frame.intervalNs*.8 ? "Present" : frame.cpuWorkNs>frame.gpu.frameGpuNs ? "CPU" : "GPU";
+}
+function fullSpan(frame=activeFrame()) {
+    return frame ? Math.max(ms(frame.intervalNs),frame.gpu ? ms(frame.gpu.startNs+frame.gpu.frameGpuNs) : 0) : 20;
+}
+function fullFrame() { const f=activeFrame(); state.axis={start:f ? ms(f.cpuStartNs) : 0,span:fullSpan(f)}; }
+function selfNs(frame,index) {
+    return frame.cpuScopes[index].durationNs-frame.cpuScopes.filter(s => s.parentIndex === index).reduce((sum,s) => sum+s.durationNs,0);
+}
+function frameEvents(frame) {
+    const frameDuration=frame.intervalNs;
+    const childTime=frame.cpuScopes.filter(s => s.thread==="Main" && s.parentIndex==null).reduce((sum,s) => sum+s.durationNs,0);
+    const cpu=[{name:"Frame",thread:"Main",startNs:0,durationNs:frameDuration,displayDurationNs:frame.cpuWorkNs ?? frame.intervalNs,selfNs:(frame.cpuWorkNs ?? frame.intervalNs)-childTime,depth:0,kind:"CPU"}];
+    frame.cpuWaits.forEach(wait => cpu.push({name:"Wait",thread:"Main",owner:"Wait",startNs:wait.offsetNs,durationNs:wait.durationNs,selfNs:wait.durationNs,depth:0,kind:"CPU"}));
+    frame.cpuScopes.forEach((scope,index) => {
+        const path=[scope.name];let parent=scope.parentIndex;
+        while (parent!=null) {path.unshift(frame.cpuScopes[parent].name);parent=frame.cpuScopes[parent].parentIndex;}
+        cpu.push({...scope,path,scopeIndex:index,selfNs:selfNs(frame,index),kind:"CPU",
+            depth:path.length-(scope.thread==="Main" ? 0 : 1)});
+    });
+    const gpu=frame.gpu ? [{name:"GPU frame",startNs:frame.gpu.startNs,durationNs:frame.gpu.frameGpuNs,kind:"GPU",row:"gpu-frame"},
+        ...frame.gpu.passes.map(p => ({...p,startNs:p.startNs+frame.gpu.startNs,kind:"GPU",row:`pass-${p.name}`}))] : [];
+    return [...cpu,...gpu].map((e,index) => ({...e,id:`${frame.frameSerial}:${index}`,frameSerial:frame.frameSerial,absoluteStart:ms(frame.cpuStartNs+e.startNs)}));
+}
+function applyLayout() {
+    const available=innerHeight-32;
+    const upper=clamp(Math.round(available*layout.upperRatio),240,Math.max(240,available-layout.frames-160-8));
+    const sidebar=clamp(layout.sidebar,320,Math.max(320,innerWidth-320-4));
+    const hotspots=clamp(Math.round((upper-4)*layout.hotspotsRatio),120,upper-4-96);
+    const frameHeight=clamp(layout.frames,96,Math.max(96,available-upper-160-8));
+    dimensions={upper,sidebar,hotspots,frames:frameHeight};
+    const style=document.documentElement.style;
+    Object.entries({"upper-height":upper,"sidebar-width":sidebar,"hotspots-height":hotspots,"frames-height":frameHeight,"tree-width":layout.tree}).forEach(([key,value]) => style.setProperty(`--${key}`,`${value}px`));
+}
+function saveLayout() { try {localStorage.setItem(storageKey,JSON.stringify(layout));} catch { /* Layout still works without storage. */ } }
+function updateReadout() {
+    const f=activeFrame(), selected=state.selection;
+    if (!f) { $("readout").innerHTML=""; return; }
+    const item=(key,value,accent=false) => `<span><span class="key">${key}</span><span${accent ? ' class="accent"' : ''}>${value}</span></span>`;
+    if (selected && selected[0]!==selected[1]) {
+        const rows=rangeFrames(), gpu=rows.filter(x => x.gpu).map(x => ms(x.gpu.frameGpuNs));
+        $("readout").innerHTML=item("Frames",`${selected[0]}–${selected[1]}`)+item("Avg interval",time(average(rows.map(x => ms(x.intervalNs)))))
+            +item("Avg CPU work",time(average(rows.filter(x => x.cpuWorkNs!=null).map(x => ms(x.cpuWorkNs)))))
+            +item("Avg GPU",time(average(gpu)))+item("P99 GPU",time(percentile(gpu,.99)));
+    } else {
+        const b=bound(f);
+        $("readout").innerHTML=item("Frame",f.frameSerial)+item("Interval",time(ms(f.intervalNs)))
+            +item("CPU work",time(f.cpuWorkNs==null ? null : ms(f.cpuWorkNs)))+item("GPU",time(f.gpu ? ms(f.gpu.frameGpuNs) : null))+item("Bound",b || "—",b==="CPU" || b==="GPU");
+    }
+}
+function framePosition(absoluteMs) {
+    const list=frames(); if (!list.length) return 0;
+    const f=list.findLast(f => ms(f.cpuStartNs)<=absoluteMs) || list[0];
+    return f.frameSerial+(absoluteMs-ms(f.cpuStartNs))/ms(f.intervalNs);
+}
+function drawFrames() {
+    const canvas=$("frames"),box=canvas.getBoundingClientRect(),dpr=devicePixelRatio || 1;
+    canvas.width=Math.round(box.width*dpr); canvas.height=Math.round(box.height*dpr);
+    const ctx=canvas.getContext("2d"); ctx.scale(dpr,dpr); ctx.imageSmoothingEnabled=false;
+    const w=box.width,h=box.height,left=32,bottom=h-15,top=5,graphH=bottom-top, rows=visibleFrames();
+    const max=Math.max(0,...rows.flatMap(f => [ms(f.cpuWorkNs ?? f.intervalNs),f.gpu ? ms(f.gpu.frameGpuNs) : 0]));
+    const scale=[16.67,33.33,66.67,133.33].find(x => x>=max) || 133.33;
+    const x=s => left+(s-(state.end-state.visible+1))/state.visible*(w-left), y=value => bottom-value/scale*graphH;
+    ctx.font=`${color("annotation")} Inter`; ctx.textBaseline="middle";
+    // Equal advance for numeric canvas glyphs, matching DOM tabular figures.
+    const digitWidth=Math.max(..."0123456789".split("").map(c => ctx.measureText(c).width));
+    const label=(value,px,py,align="left") => {
+        const text=String(value),width=[...text].reduce((sum,c) => sum+(/[0-9]/.test(c) ? digitWidth : ctx.measureText(c).width),0);
+        let cursor=px-(align==="center" ? width/2 : align==="right" ? width : 0);
+        if (align==="center") cursor=clamp(cursor,left+2,w-width-2);
+        ctx.textAlign="center";
+        for (const c of text) { const advance=/[0-9]/.test(c) ? digitWidth : ctx.measureText(c).width; ctx.fillText(c,cursor+advance/2,py); cursor+=advance; }
+    };
+    ctx.fillStyle=color("disabled"); label("0",8,bottom-1); label(tickNumber(scale),2,top+2);
+    if (scale>16.67) label("16.67",2,y(16.67));
+    ctx.save(); ctx.beginPath(); ctx.rect(left,0,w-left,bottom+1); ctx.clip();
+    if (state.selection && state.selection[0]!==state.selection[1]) { ctx.fillStyle=color("selection-wash"); ctx.fillRect(x(state.selection[0]),0,Math.max(1,x(state.selection[1]+1)-x(state.selection[0])),bottom); }
+    const step=(w-left)/state.visible, bins=[];
+    if (step<3) {
+        const bySerial=new Map(rows.map(f => [f.frameSerial,f]));
+        for (let px=left;px<w-1;px+=2) {
+            const first=Math.floor((px-left)/(w-left)*state.visible)+state.end-state.visible+1;
+            const last=Math.ceil((px+2-left)/(w-left)*state.visible)+state.end-state.visible;
+            let cpu=null,gpu=null;
+            for (let serial=first;serial<=last;serial++) {
+                const f=bySerial.get(serial);if (!f) continue;
+                cpu=Math.max(cpu ?? 0,ms(f.cpuWorkNs ?? f.intervalNs));
+                if (f.gpu) gpu=Math.max(gpu ?? 0,ms(f.gpu.frameGpuNs));
+            }
+            if (cpu!=null) bins.push({px,cpu,gpu,width:1});
+        }
+    } else rows.forEach(f => bins.push({px:Math.floor(x(f.frameSerial)),width:Math.max(1,Math.floor((step-1)/2)),cpu:ms(f.cpuWorkNs ?? f.intervalNs),gpu:f.gpu ? ms(f.gpu.frameGpuNs) : null}));
+    bins.forEach(b => [b.cpu,b.gpu].forEach((value,i) => {
+        if (value==null) return;
+        const px=b.px+i*b.width,py=Math.round(y(value));
+        ctx.fillStyle=color(i ? "info" : "secondary"); ctx.fillRect(px,py,b.width,bottom-py);
+        if (value>16.67) {ctx.fillStyle=color("warning");ctx.fillRect(px,py,b.width,2);}
+    }));
+    ctx.strokeStyle=color("warning");ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(left,y(16.67)+.5);ctx.lineTo(w,y(16.67)+.5);ctx.stroke();ctx.setLineDash([]);
+    if (frames().length) {
+        const a=clamp(x(framePosition(state.axis.start)),left,w-1),b=clamp(x(framePosition(state.axis.start+state.axis.span)),left,w-1);
+        ctx.strokeStyle=color("border-strong");ctx.strokeRect(Math.floor(a)+.5,.5,Math.max(1,Math.floor(b-a)),bottom-1);
+    }
+    const selectedSerial=state.detail?.type==="event" ? state.detail.event.frameSerial : state.selection && state.selection[0]===state.selection[1] ? state.selection[0] : null;
+    if (selectedSerial!=null) {ctx.strokeStyle=color("accent");ctx.beginPath();ctx.moveTo(Math.floor(x(selectedSerial))+.5,0);ctx.lineTo(Math.floor(x(selectedSerial))+.5,bottom);ctx.stroke();}
+    ctx.restore();
+    const stride=state.visible<=100 ? 10 : state.visible<=400 ? 50 : state.visible<=700 ? 100 : 500;
+    ctx.fillStyle=color("disabled");
+    for (let s=Math.ceil((state.end-state.visible+1)/stride)*stride;s<=state.end;s+=stride) {
+        if (selectedSerial!=null && Math.abs(x(s)-x(selectedSerial))<32) continue;
+        if (x(s)>=48 && x(s)<=w-16) label(s,x(s),h-6,"center");
+    }
+    if (selectedSerial!=null && x(selectedSerial)>=left && x(selectedSerial)<w) {ctx.fillStyle=color("accent");label(selectedSerial,x(selectedSerial),h-6,"center");}
+}
+function searchHits() {
+    if (!state.search) return [];
+    return (activeFrame() ? frameEvents(activeFrame()) : []).filter(e => e.name.toLowerCase().includes(state.search)).sort((a,b) => a.absoluteStart-b.absoluteStart || a.id.localeCompare(b.id));
+}
+function updateSearchCount() {
+    const hits=searchHits();
+    $("search-results").hidden=false;
+    $("search-count").textContent=`${state.searchIndex<0 || state.searchIndex>=hits.length ? 0 : state.searchIndex+1}/${hits.length}`;
+    $("previous-match").disabled=$("next-match").disabled=!hits.length;
+}
+function selectedEvent(e) {
+    const d=state.detail;
+    return !!d && (d.type==="event" ? d.event.id===e.id : d.row.kind===e.kind && d.row.key===rowIdentity(e));
+}
+function renderTimeline() {
+    const anchor=activeFrame(),origin=anchor ? ms(anchor.cpuStartNs) : 0;
+    const width=Math.max(1,$("ruler").clientWidth),span=state.axis.span,start=state.axis.start;
+    const startNs=ns(start),endNs=ns(start+span);
+    events=frames().filter(f => f.cpuStartNs<endNs && f.cpuStartNs+f.intervalNs>startNs).flatMap(frameEvents);
+    const depths=new Map(),passes=new Map();
+    frames().forEach(frame => frameEvents(frame).forEach(event => {
+        if (event.kind==="CPU") depths.set(event.thread,Math.max(depths.get(event.thread) || 0,event.depth));
+        else if (event.row!=="gpu-frame") {
+            if (!passes.has(event.name)) passes.set(event.name,{name:event.name,row:event.row,start:0,count:0});
+            const pass=passes.get(event.name);pass.start+=event.startNs;pass.count++;
+        }
+    }));
+    const passRows=[...passes.values()].sort((a,b) => a.start/a.count-b.start/b.count);
+    const step=[.1,.5,1,2,5,10].find(x => width*x/span>=65) || 10;
+    const ticks=[];
+    for (let t=Math.ceil((start-origin)/step)*step;t<=start+span-origin+1e-7;t+=step) ticks.push(t);
+    const measure=document.createElement("canvas").getContext("2d"); measure.font=`${color("annotation")} Inter`;
+    $("ruler").innerHTML=ticks.map(t => {
+        const x=(t+origin-start)/span*width,text=`${tickNumber(t)} ms`, fits=x+measure.measureText(text).width+8<=width;
+        return `<span class="tick" style="left:${x}px">${fits ? `<span class="tick-label">${text}</span>` : ''}</span>`;
+    }).join("");
+    const boundaries=frames().filter(f => ms(f.cpuStartNs)>=start && ms(f.cpuStartNs)<=start+span).map(f => ms(f.cpuStartNs));
+    const grid=ticks.map(t => `<i class="gridline" style="left:${(t+origin-start)/span*100}%"></i>`).join("")
+        +boundaries.map(t => `<i class="frame-boundary" style="left:${(t-start)/span*100}%"></i>`).join("");
+    measure.font=`${color("body")} Inter`;
+    const markup=e => {
+        const rawLeft=(e.absoluteStart-start)/span*width,rawWidth=ms(e.durationNs)/span*width;
+        const left=Math.max(0,rawLeft),right=Math.min(width,rawLeft+rawWidth),visible=right-left;
+        if (visible<=0) return "";
+        const match=state.search && e.name.toLowerCase().includes(state.search),duration=time(ms(e.displayDurationNs ?? e.durationNs));
+        const showDuration=visible>=measure.measureText(e.name).width+measure.measureText(duration).width+20;
+        const cls=["event",e.owner==="Editor" ? "editor" : e.owner==="Wait" ? "wait" : "",e.row==="gpu-frame" ? "gpu-frame" : e.name==="Frame" ? "cpu-frame" : "",selectedEvent(e) ? "selected" : "",match ? "match" : state.search ? "dim" : ""].filter(Boolean).join(" ");
+        return `<button class="${cls}" data-event="${e.id}" aria-label="${escapeHtml(e.name)}" style="left:${left}px;width:${visible}px;${visible<24 ? 'padding:0' : ''}">${visible<24 ? '' : `<span class="event-name">${escapeHtml(e.name)}</span>${showDuration ? `<span class="event-duration">${duration}</span>` : ''}`}</button>`;
+    };
+    let html="";
+    function row(label,rowEvents=[],group=null,extra="") {
+        const pass=!group && !!label,button=group || pass,selected=pass && state.detail && (state.detail.type==='event' ? state.detail.event.name : state.detail.row.name)===label;
+        return `<div class="track-row"><${button ? 'button' : 'div'} class="track-label ${group ? 'group' : 'child'}${selected ? ' selected' : ''}"${group ? ` data-fold="${group}" aria-expanded="${!layout.gpuCollapsed}"` : pass ? ` data-pass="${escapeHtml(label)}"` : ''}>${group ? chevron(layout.gpuCollapsed) : ''}${escapeHtml(label)}${extra}</${button ? 'button' : 'div'}><div></div><div class="track-lane">${grid}${rowEvents.map(markup).join("")}</div></div>`;
+    }
+    if (anchor && state.filter!=="GPU") {
+        for (const thread of ["Main","Worker 0","Worker 1"]) {
+            const name=`CPU ${thread}`,threadEvents=events.filter(e => e.kind==="CPU" && e.thread===thread);
+            const lanes=(depths.get(thread) || 0)+1;
+            const head=`<div class="track-label group cpu-track-head"><span class="cpu-track-title"><span class="chevron" aria-hidden="true"></span>${name}</span></div>`;
+            const laneMarkup=Array.from({length:lanes},(_,depth) => `<div class="track-lane">${grid}${threadEvents.filter(e => e.depth===depth).map(markup).join('')}</div>`).join('');
+            html+=`<div class="timeline-track cpu-track">${head}<div></div><div class="cpu-track-lanes">${laneMarkup}</div></div>`;
+        }
+    }
+    if (anchor && config.gpu==="ready" && state.filter!=="CPU" && passRows.length) {
+        html+=`<div class="timeline-track gpu-track">${row("GPU Graphics",events.filter(e => e.row==="gpu-frame"),"GPU Graphics",config.calibrated ? '' : '<span class="clock-warning" data-tip="Clock not calibrated">!</span>')}`;
+        if (layout.gpuCollapsed) html+=row("",events.filter(e => e.kind==="GPU" && e.row!=="gpu-frame"));
+        else passRows.forEach(pass => {html+=row(pass.name,events.filter(e => e.row===pass.row));});
+        html+='</div>';
+    }
+    $("tracks").innerHTML=html;
+    $("tree-split").style.height=`${Math.max($("track-view").clientHeight,$("tracks").offsetHeight+20)}px`;
+    $("current-frame").textContent=anchor ? `Frame ${anchor.frameSerial}` : '';
+    const list=frames();
+    $("previous-frame").disabled=!anchor || anchor.frameSerial===list[0]?.frameSerial;
+    $("next-frame").disabled=!anchor || anchor.frameSerial===list.at(-1)?.frameSerial;
+    updateSearchCount();
+}
+function rowIdentity(event) {
+    if (event.kind==="GPU") return event.name;
+    return state.cpuView==="Tree" ? `${event.thread}/${(event.path || [event.name]).join('/')}` : `${event.name}/${event.thread}`;
+}
+function aggregate(kind) {
+    const range=rangeFrames(),groups=new Map();
+    range.forEach(f => {
+        const list=kind==="GPU" ? frameEvents(f).filter(e => e.kind==="GPU" && e.row!=="gpu-frame") : frameEvents(f).filter(e => e.scopeIndex!=null);
+        list.forEach(e => {
+            const names=e.path || [e.name],key=rowIdentity(e);
+            const parentKey=names.length>1 ? `${e.thread}/${names.slice(0,-1).join('/')}` : null;
+            if (!groups.has(key)) groups.set(key,{key,parentKey,path:names,name:e.name,thread:e.thread,owner:e.owner,kind,depth:names.length-1,instances:[]});
+            groups.get(key).instances.push(e);
+        });
+    });
+    const gpuTotal=range.reduce((sum,f) => sum+(f.gpu?.frameGpuNs || 0),0);
+    return [...groups.values()].map(row => {
+        const values=row.instances.map(e => ms(e.durationNs)),max=Math.max(...values),maxInstance=row.instances[values.indexOf(max)];
+        return {...row,avg:average(values),p50:percentile(values,.5),p99:percentile(values,.99),max,maxInstance,
+            appearingFrames:new Set(row.instances.map(e => e.frameSerial)).size,
+            excl:average(row.instances.map(e => ms(e.selfNs ?? e.durationNs))),calls:values.length,
+            share:gpuTotal ? row.instances.reduce((sum,e) => sum+e.durationNs,0)/gpuTotal*100 : 0};
+    });
+}
+function renderTable() {
+    const kind=state.tab,range=rangeFrames(),[key,direction]=state.sort[kind];
+    $("range-summary").textContent=!range.length ? '' : range.length===1 ? `Frame ${range[0].frameSerial}` : `Frames ${range[0].frameSerial}–${range.at(-1).frameSerial} (${range.length})`;
+    $("hotspots").classList.toggle("cpu-table",kind==="CPU");
+    $("cpu-view").hidden=kind!=="CPU";
+    document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected",b.dataset.tab===kind));
+    document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed",b.dataset.view===state.cpuView));
+    const unavailable=kind==="GPU" && config.gpu!=="ready";
+    ["table-head","table-scroll","table-totals"].forEach(id => {$(id).hidden=unavailable;});
+    $("gpu-state").hidden=!unavailable;
+    $("gpu-state").textContent=config.gpu==="waiting" ? "Waiting for GPU results" : "GPU timing unavailable";
+    if (unavailable) {tableRows=[];return;}
+    const columns=kind==="GPU" ? [["name","Pass"],["owner","Owner"],["avg","Avg"],["p99","P99"],["max","Max"],["share","Share"]]
+        : [["name","Scope"],["thread","Thread"],["avg","Incl avg"],["excl","Excl avg"],["max","Max"],["calls","Calls"]];
+    $("table-head").innerHTML=columns.map(([id,label]) => `<button data-sort="${id}" class="${key===id ? 'sorted' : ''}">${label}${key===id ? direction<0 ? ' ▾' : ' ▴' : ''}</button>`).join("");
+    const compare=(a,b) => typeof a[key]==="string" ? a[key].localeCompare(b[key])*direction : (a[key]-b[key])*direction;
+    const all=aggregate(kind);
+    if (kind==="CPU" && state.cpuView==="Tree") {
+        tableRows=[];
+        function append(parentKey) {
+            all.filter(row => row.parentKey===parentKey).sort(compare).forEach(row => {
+                row.hasChildren=all.some(child => child.parentKey===row.key);tableRows.push(row);
+                if (!state.treeCollapsed.includes(row.key)) append(row.key);
+            });
+        }
+        append(null);
+    } else tableRows=all.sort(compare);
+    $("table-body").innerHTML=tableRows.map((row,index) => {
+        const d=state.detail, selected=d && (d.type==="event" ? d.event.kind===row.kind && rowIdentity(d.event)===row.key : d.row.key===row.key && d.row.kind===row.kind);
+        const tree=kind==="CPU" && state.cpuView==="Tree";
+        const name=`<span class="table-name" style="padding-left:${tree ? row.depth*12 : 0}px">${tree ? `<button class="tree-toggle" data-tree="${escapeHtml(row.key)}"${row.hasChildren ? '' : ' hidden'}>${chevron(state.treeCollapsed.includes(row.key))}</button>` : ''}<span>${escapeHtml(row.name)}</span></span>`;
+        const values=kind==="GPU" ? [name,row.owner,number(row.avg),number(row.p99),number(row.max),`${number(row.share)}%`]
+            : [name,row.thread,number(row.avg),number(row.excl),number(row.max),row.calls];
+        return `<div class="table-row${selected ? ' selected' : ''}" data-row="${index}" data-name="${row.name}" role="row">${values.map((v,i) => `<span class="table-cell">${i===0 ? v : escapeHtml(v)}</span>`).join("")}</div>`;
+    }).join("");
+    const gpu=range.filter(f => f.gpu);
+    if (kind==="CPU" && all.length) {
+        $("table-totals").innerHTML=["Scene","Editor"].map((owner,i) => {
+            const excl=all.filter(row => row.owner===owner).reduce((sum,row) => sum+row.excl,0);
+            return `<div class="table-row${i===0 ? ' totals-divider' : ''}"><span class="total-name"><span>${owner} total</span></span><span class="total-value"></span><span class="total-value">${number(excl)}</span><span class="total-value"></span><span class="total-value"></span></div>`;
+        }).join('');
+    } else if (!gpu.length || kind!=="GPU") $("table-totals").innerHTML='';
+    else {
+        const totalAvg=average(gpu.map(f => ms(f.gpu.frameGpuNs)));
+        function total(label,values,tag='',divider=false) {
+            return `<div class="table-row${divider ? ' totals-divider' : ''}"><span class="total-name"><span>${label}</span>${tag}</span>${values.map((v,i) => `<span class="total-value">${number(v)}${i===3 ? '%' : ''}</span>`).join('')}</div>`;
+        }
+        const missing=gpu.map(f => ms(f.gpu.unattributedNs)),missingAvg=average(missing);
+        let totals=total("Unattributed",[missingAvg,percentile(missing,.99),Math.max(...missing),missingAvg/totalAvg*100],config.truncated ? '<span class="tag warning" data-tip="Pass limit reached (64)">truncated</span>' : '');
+        ["Scene","Editor"].forEach((owner,i) => {
+            const rows=all.filter(row => row.owner===owner);
+            totals+=total(`${owner} total`,["avg","p99","max","share"].map(key => rows.reduce((sum,row) => sum+row[key],0)),'',i===0);
+        });
+        $("table-totals").innerHTML=totals;
+    }
+    // Only the name column yields space; measure actual Inter text, including tabular digits.
+    const contentWidth=element => {
+        const range=document.createRange();range.selectNodeContents(element);
+        return range.getBoundingClientRect().width;
+    };
+    const widths=columns.slice(1).map((_,index) => {
+        const column=index+1,cells=[$("table-head").children[column],...Array.from($("table-body").children,row => row.children[column])];
+        if (column>=2) cells.push(...Array.from($("table-totals").children,row => row.children[column-1]));
+        return Math.ceil(Math.max(...cells.map(contentWidth)));
+    });
+    $("hotspots").style.setProperty("--table-width",`${$("table-body").clientWidth}px`);
+    $("hotspots").style.setProperty("--table-columns",`minmax(0,1fr) ${widths.map(w => `${w}px`).join(' ')}`);
+    updateTableScrollbar();
+}
+function updateTableScrollbar() {
+    const body=$("table-body"),bar=$("table-scrollbar"),thumb=$("table-thumb");
+    const max=body.scrollHeight-body.clientHeight;
+    bar.hidden=max<=0;
+    if (bar.hidden) return;
+    const inset=parseFloat(color("scrollbar-end")),length=Math.max(0,bar.clientHeight-inset*2);
+    const size=Math.min(length,Math.max(parseFloat(color("scrollbar-min")),length*body.clientHeight/body.scrollHeight));
+    thumb.style.height=`${size}px`;thumb.style.top=`${inset+(length-size)*body.scrollTop/max}px`;
+    bar.setAttribute("aria-valuemax",max);bar.setAttribute("aria-valuenow",Math.round(body.scrollTop));
+}
+function instancesFor(data) {
+    const identity=rowIdentity(data);
+    return rangeFrames().flatMap(frameEvents).filter(e => e.kind===data.kind && rowIdentity(e)===identity).sort((a,b) => a.absoluteStart-b.absoluteStart || a.id.localeCompare(b.id));
+}
+function renderDetails() {
+    const d=state.detail;
+    if (!d) {$("details").innerHTML='<div class="no-selection">No selection</div>';return;}
+    const event=d.type==="event" ? d.event : null,data=event || d.row,range=rangeFrames();
+    const subtitle=data.kind==="GPU" ? `GPU · Graphics${data.owner ? ` · ${data.owner}` : ''}` : `CPU · ${data.thread}`;
+    const index=event ? d.instances.findIndex(e => e.id===event.id) : -1,count=d.instances.length;
+    const nav=count>1 ? `<div class="instance-nav"><span class="instance-count">${index<0 ? count : `${index+1} / ${count}`}</span><button class="nav-button" data-instance="-1" aria-label="‹"${index===0 ? ' disabled' : ''}>${arrow(-1)}</button><button class="nav-button" data-instance="1" aria-label="›"${index===count-1 ? ' disabled' : ''}>${arrow(1)}</button></div>` : '';
+    const f=event ? frames().find(f => f.frameSerial===event.frameSerial) : null;
+    const values=event ? [["Frame",event.frameSerial],["Start",time(ms(event.startNs))],...(event.kind==="CPU" ? [["Self",time(ms(event.selfNs))]] : [["Share",f?.gpu ? `${number(event.durationNs/f.gpu.frameGpuNs*100)}%` : '—']])]
+        : [["Frames",`${d.row.appearingFrames} / ${range.length}`],["P50",time(d.row.p50)],["P99",time(d.row.p99)],["Max",time(d.row.max)],["Max at frame",`<button data-max-instance>${d.row.maxInstance.frameSerial}</button>`]];
+    $("details").innerHTML=`<header class="detail-head"><div class="detail-title"><div class="detail-name">${escapeHtml(data.name)}</div><div class="detail-subtitle">${subtitle}</div></div>${nav}</header><div class="main-value"><strong>${escapeHtml(number(event ? ms(event.displayDurationNs ?? event.durationNs) : d.row.avg))}</strong><span>ms</span></div><dl class="detail-grid">${values.map(([key,value]) => `<dt>${key}</dt><dd>${value}</dd>`).join('')}</dl>`;
+}
+function renderToolbar() {
+    const mode=frames().at(-1)?.mode || collectionMode;
+    $("count").textContent=`${mode} · ${config.backend} · ${state.paused ? 'Paused · ' : ''}${frames().length} ${frames().length===1 ? 'frame' : 'frames'}`;
+}
+function render() {
+    renderToolbar();
+    drawFrames();updateReadout();renderTimeline();renderTable();renderDetails();
+}
+function selectFrames(first,last=first) {
+    state.selection=[Math.min(first,last),Math.max(first,last)];state.timelineSerial=state.selection[0];state.detail=null;state.searchIndex=-1;
+    if (first<=state.end-state.visible || first>state.end) state.end=clamp(first+Math.floor(state.visible/2),frames()[0].frameSerial+Math.min(frames().length,state.visible)-1,frames().at(-1).frameSerial);
+    fullFrame();render();
+}
+function clearSelection() {
+    state.selection=null;state.timelineSerial=null;state.detail=null;state.searchIndex=-1;state.end=frames().at(-1)?.frameSerial || serial;fullFrame();render();
+}
+function selectEvent(event,instances=null) {
+    if (state.selection && (event.frameSerial<state.selection[0] || event.frameSerial>state.selection[1])) state.selection=[event.frameSerial,event.frameSerial];
+    state.timelineSerial=event.frameSerial;state.tab=event.kind;
+    state.detail={type:"event",event,instances:instances || instancesFor(event)};
+    render();
+}
+function revealEvent(event) {
+    if (event.kind==="GPU") layout.gpuCollapsed=false;
+    if (state.filter!=="All tracks" && state.filter!==event.kind) setFilter("All tracks");
+}
+function showInstance(event,instances) {
+    if (!frames().some(f => f.frameSerial===event.frameSerial)) {clearSelection();return;}
+    revealEvent(event);state.timelineSerial=event.frameSerial;
+    const start=event.absoluteStart,end=start+ms(event.durationNs);
+    if (end-start>state.axis.span) state.axis={start:start-(end-start)*.05,span:(end-start)*1.1};
+    else if (start<state.axis.start) state.axis.start=start-state.axis.span*.05;
+    else if (end>state.axis.start+state.axis.span) state.axis.start=end-state.axis.span*.95;
+    selectEvent(event,instances);
+    document.querySelector(`[data-event="${event.id}"]`)?.scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function zoomEvent(event) { state.axis={start:event.absoluteStart-ms(event.durationNs)*.05,span:Math.max(.05,ms(event.durationNs)*1.1)};renderTimeline();drawFrames(); }
+function navigateInstance(direction) {
+    const d=state.detail;if (!d?.instances.length) return;
+    const current=d.type==="event" ? d.instances.findIndex(e => e.id===d.event.id) : -1;
+    const index=current<0 ? direction>0 ? 0 : d.instances.length-1 : clamp(current+direction,0,d.instances.length-1);
+    showInstance(d.instances[index],d.instances);
+}
+function navigateFrame(direction) {
+    const active=activeFrame();if (!active) return;
+    const list=frames(),index=list.findIndex(f => f.frameSerial===active.frameSerial),next=list[index+direction];
+    if (next) selectFrames(next.frameSerial);
+}
+function togglePause() {
+    const frozenMode=state.snapshot?.at(-1)?.mode;
+    state.paused=!state.paused;state.snapshot=state.paused ? structuredClone(history) : null;
+    $("pause").classList.toggle("paused",state.paused);$("pause").querySelector("span").textContent=state.paused ? "Resume" : "Pause";
+    $("pause").querySelector("svg").innerHTML=state.paused ? '<path d="m3 2 7 4-7 4Z" fill="currentColor"/>' : '<path d="M4 2v8M8 2v8" stroke="currentColor" stroke-width="2"/>';
+    if (!state.paused) {
+        if (frozenMode && frozenMode!==collectionMode) {clearSelection();return;}
+        if ((state.selection && state.selection[0]<history[0]?.frameSerial) || (state.timelineSerial!=null && state.timelineSerial<history[0]?.frameSerial)) {clearSelection();return;}
+        if (!state.selection && !state.detail && state.timelineSerial==null) {state.end=serial;fullFrame();}
+    }
+    render();
+}
+function changeMode(mode) {
+    collectionMode=mode;history=[];
+    if (!state.paused) clearSelection();
+}
+function setFilter(value) {
+    state.filter=value;$("filter").firstElementChild.textContent=value;$("filter-popup").hidden=true;$("filter").setAttribute("aria-expanded","false");
+    document.querySelectorAll("[data-filter]").forEach(b => {b.classList.toggle("selected",b.dataset.filter===value);b.setAttribute("aria-selected",b.dataset.filter===value);});
+}
+function jumpSearch(reverse) {
+    const hits=searchHits();if (!hits.length) return;
+    state.searchIndex=state.searchIndex<0 ? reverse ? hits.length-1 : 0 : (state.searchIndex+(reverse ? -1 : 1)+hits.length)%hits.length;
+    const event=hits[state.searchIndex];showInstance(event,instancesFor(event));zoomEvent(event);updateSearchCount();
+}
+// Delegated double-click recognition survives rebuilding a selected event or row.
+let lastClick={key:null,time:0,x:0,y:0};
+function doubleClick(key,event) {
+    const result=lastClick.key===key && event.timeStamp-lastClick.time<400 && Math.hypot(event.clientX-lastClick.x,event.clientY-lastClick.y)<5;
+    lastClick={key:result ? null : key,time:event.timeStamp,x:event.clientX,y:event.clientY};return result;
+}
+$("profiler").addEventListener("click",e => {
+    if (!e.target.closest("[data-event],[data-row]") || e.target.closest("[data-tree]")) lastClick.key=null;
+},true);
+$("pause").addEventListener("click",togglePause);
+$("previous-frame").innerHTML=$("previous-match").innerHTML=arrow(-1);
+$("next-frame").innerHTML=$("next-match").innerHTML=arrow(1);
+$("previous-frame").addEventListener("click",() => navigateFrame(-1));$("next-frame").addEventListener("click",() => navigateFrame(1));
+$("previous-match").addEventListener("click",e => {e.preventDefault();jumpSearch(true);});$("next-match").addEventListener("click",e => {e.preventDefault();jumpSearch(false);});
+$("tracks").addEventListener("click",e => {
+    const pass=e.target.closest("[data-pass]");
+    if(pass){const row=aggregate('GPU').find(row=>row.name===pass.dataset.pass);if(row){state.tab='GPU';state.timelineSerial=activeFrame()?.frameSerial ?? null;state.detail={type:'row',row,instances:instancesFor(row)};render();}return;}
+    const fold=e.target.closest("[data-fold]");
+    if (fold) {layout.gpuCollapsed=!layout.gpuCollapsed;saveLayout();renderTimeline();$("timeline").focus({preventScroll:true});return;}
+    const button=e.target.closest("[data-event]");if (!button) return;
+    const event=events.find(x => x.id===button.dataset.event),dbl=doubleClick(event.id,e);selectEvent(event);if (dbl) zoomEvent(event);
+    $("timeline").focus({preventScroll:true});
+});
+$("table-head").addEventListener("click",e => {
+    const b=e.target.closest("[data-sort]");if (!b) return;
+    const sort=state.sort[state.tab];state.sort[state.tab]=[b.dataset.sort,sort[0]===b.dataset.sort ? -sort[1] : -1];renderTable();$("hotspots").focus({preventScroll:true});
+});
+$("table-body").addEventListener("click",e => {
+    const tree=e.target.closest("[data-tree]");
+    if (tree) {const key=tree.dataset.tree;state.treeCollapsed=state.treeCollapsed.includes(key) ? state.treeCollapsed.filter(x => x!==key) : [...state.treeCollapsed,key];renderTable();$("hotspots").focus({preventScroll:true});return;}
+    const element=e.target.closest("[data-row]");if (!element) return;
+    const row=tableRows[Number(element.dataset.row)],instances=instancesFor(row),dbl=doubleClick(`row:${row.key}`,e);
+    state.detail={type:"row",row,instances};render();if (dbl) showInstance(row.maxInstance,instances);
+    $("hotspots").focus({preventScroll:true});
+});
+$("table-body").addEventListener("scroll",updateTableScrollbar);
+$("table-scrollbar").addEventListener("wheel",e => {e.preventDefault();$("table-body").scrollTop+=e.deltaY;},{passive:false});
+let tableScrollGesture=null;
+$("table-scrollbar").addEventListener("pointerdown",e => {
+    if (e.button!==0 || e.target!==$("table-thumb")) return;
+    e.preventDefault();hideTooltip();
+    const body=$("table-body"),bar=$("table-scrollbar"),thumb=$("table-thumb");
+    const travel=bar.clientHeight-parseFloat(color("scrollbar-end"))*2-thumb.offsetHeight;
+    if (travel<=0) return;
+    tableScrollGesture={y:e.clientY,top:body.scrollTop,scale:(body.scrollHeight-body.clientHeight)/travel};
+    bar.classList.add("dragging");bar.setPointerCapture(e.pointerId);
+});
+$("table-scrollbar").addEventListener("pointermove",e => {
+    if (!tableScrollGesture) return;
+    $("table-body").scrollTop=tableScrollGesture.top+(e.clientY-tableScrollGesture.y)*tableScrollGesture.scale;
+    updateTableScrollbar();
+});
+function endTableScroll(e) {
+    tableScrollGesture=null;$("table-scrollbar").classList.remove("dragging");
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+}
+$("table-scrollbar").addEventListener("pointerup",endTableScroll);
+$("table-scrollbar").addEventListener("pointercancel",endTableScroll);
+$("details").addEventListener("click",e => {
+    const nav=e.target.closest("[data-instance]");if (nav) navigateInstance(Number(nav.dataset.instance));
+    if (e.target.closest("[data-max-instance]") && state.detail?.type==="row") showInstance(state.detail.row.maxInstance,state.detail.instances);
+    $("details").focus({preventScroll:true});
+});
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click",() => {state.tab=b.dataset.tab;renderTable();}));
+document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click",() => {
+    if (b.dataset.view==="Tree" && state.cpuView!=="Tree") state.sort.CPU=["avg",-1];
+    state.cpuView=b.dataset.view;
+    if (state.detail && (state.detail.event || state.detail.row).kind==="CPU") {
+        const d=state.detail,event=d.event || d.row.maxInstance;
+        if (d.type==="row") d.row=aggregate("CPU").find(row => row.key===rowIdentity(event));
+        d.instances=instancesFor(event);
+    }
+    renderTimeline();renderTable();renderDetails();
+}));
+$("filter").addEventListener("click",() => {const open=$("filter-popup").hidden;$("filter-popup").hidden=!open;$("filter").setAttribute("aria-expanded",open);});
+$("filter-popup").addEventListener("click",e => {const button=e.target.closest("[data-filter]");if (button) {setFilter(button.dataset.filter);renderTimeline();$("timeline").focus({preventScroll:true});}});
+document.addEventListener("pointerdown",e => {if (!e.target.closest(".select")) {$("filter-popup").hidden=true;$("filter").setAttribute("aria-expanded","false");}});
+$("search").addEventListener("input",e => {state.search=e.target.value.toLowerCase();state.searchIndex=-1;const hits=searchHits();if(hits.length){state.searchIndex=0;showInstance(hits[0],instancesFor(hits[0]));}renderTimeline();});
+document.querySelectorAll(".data-area").forEach(area => area.addEventListener("pointerdown",e => {if (!e.target.closest("button,input")) area.focus({preventScroll:true});}));
+$("scene").addEventListener("pointerdown",() => $("scene").focus({preventScroll:true}));
+$("profiler").addEventListener("keydown",e => {
+    if (!e.target.closest(".data-area")) return;
+    if (e.ctrlKey && e.key.toLowerCase()==="f") {e.preventDefault();$("search").focus();$("search").select();return;}
+    if (e.target===$("search")) {if (e.key==="Enter") {e.preventDefault();jumpSearch(e.shiftKey);}return;}
+    if (e.key===" ") {e.preventDefault();togglePause();}
+    if (e.key==="Escape") {e.preventDefault();clearSelection();}
+    if (e.key.toLowerCase()==="f") {e.preventDefault();if (state.detail?.type==="event") zoomEvent(state.detail.event);else {fullFrame();renderTimeline();drawFrames();}}
+    if (e.key==="[" || e.key==="]") {e.preventDefault();navigateFrame(e.key==="[" ? -1 : 1);}
+});
+function frameAt(clientX) {
+    const box=$("frames").getBoundingClientRect(),value=Math.floor((clientX-box.left-32)/(box.width-32)*state.visible+state.end-state.visible+1);
+    return frames().some(f => f.frameSerial===value) ? value : null;
+}
+$("frames").addEventListener("pointerdown",e => {
+    if (![0,1].includes(e.button)) return;e.preventDefault();$("frames-area").focus({preventScroll:true});hideTooltip();
+    const box=$("frames").getBoundingClientRect();if (e.clientX<box.left+32 || e.clientY>box.bottom-15) {clearSelection();return;}
+    const first=frameAt(e.clientX);if (first==null && e.button===0) {clearSelection();return;}
+    frameGesture={x:e.clientX,first,end:state.end,button:e.button,moved:false};e.currentTarget.setPointerCapture(e.pointerId);
+});
+$("frames").addEventListener("pointermove",e => {
+    if (!frameGesture) return;
+    const dx=e.clientX-frameGesture.x;frameGesture.moved ||= Math.abs(dx)>3;
+    if (frameGesture.button===1) {
+        const list=frames();if (!list.length) return;
+        state.end=clamp(Math.round(frameGesture.end-dx/($("frames").clientWidth-32)*state.visible),list[0].frameSerial+Math.min(state.visible,list.length)-1,list.at(-1).frameSerial);render();
+    } else if (frameGesture.moved) {const last=frameAt(e.clientX);if (last!=null) selectFrames(frameGesture.first,last);}
+});
+function endFrameGesture(e) {if (!frameGesture) return;if (!frameGesture.moved && frameGesture.button===0) selectFrames(frameGesture.first);frameGesture=null;if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);}
+$("frames").addEventListener("pointerup",endFrameGesture);$("frames").addEventListener("pointercancel",() => {frameGesture=null;});
+$("frames").addEventListener("wheel",e => {
+    e.preventDefault();hideTooltip();const box=e.currentTarget.getBoundingClientRect(),anchor=clamp((e.clientX-box.left-32)/(box.width-32),0,1);
+    const visible=clamp(Math.round(state.visible*Math.exp(e.deltaY*.002)),60,1000),point=state.end-state.visible*(1-anchor);
+    state.end=Math.round(point+visible*(1-anchor));state.visible=visible;
+    if (frames().length) state.end=clamp(state.end,frames()[0].frameSerial+Math.min(visible,frames().length)-1,frames().at(-1).frameSerial);render();
+},{passive:false});
+function clampAxis(start) {
+    const list=frames();if (!list.length) return start;
+    return clamp(start,ms(list[0].cpuStartNs),Math.max(ms(list[0].cpuStartNs),ms(list.at(-1).cpuStartNs+list.at(-1).intervalNs)-state.axis.span));
+}
+$("track-view").addEventListener("contextmenu",e => e.preventDefault());
+$("track-view").addEventListener("wheel",e => {
+    const box=$("ruler").getBoundingClientRect();if (e.clientX<box.left) return;
+    e.preventDefault();hideTooltip();const anchor=clamp((e.clientX-box.left)/box.width,0,1);
+    const span=clamp(state.axis.span*Math.exp(e.deltaY*.002),.05,fullSpan()),point=state.axis.start+state.axis.span*anchor;
+    state.timelineSerial=activeFrame()?.frameSerial ?? null;state.axis.span=span;state.axis.start=clampAxis(point-span*anchor);renderTimeline();drawFrames();
+},{passive:false});
+$("track-view").addEventListener("pointerdown",e => {
+    if (![1,2].includes(e.button) || e.clientX<$("ruler").getBoundingClientRect().left) return;
+    e.preventDefault();hideTooltip();$("timeline").focus({preventScroll:true});state.timelineSerial=activeFrame()?.frameSerial ?? null;
+    timelineGesture={x:e.clientX,start:state.axis.start};e.currentTarget.setPointerCapture(e.pointerId);
+});
+$("track-view").addEventListener("pointermove",e => {
+    if (!timelineGesture) return;
+    state.axis.start=clampAxis(timelineGesture.start-(e.clientX-timelineGesture.x)/$("ruler").clientWidth*state.axis.span);renderTimeline();drawFrames();
+});
+$("track-view").addEventListener("pointerup",e => {timelineGesture=null;if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);});
+$("track-view").addEventListener("pointercancel",() => {timelineGesture=null;});
+function splitter(id,change) {
+    const element=$(id);let gesture=null;
+    element.addEventListener("pointerdown",e => {e.preventDefault();hideTooltip();gesture={x:e.clientX,y:e.clientY,layout:{...layout},dimensions:{...dimensions}};activeSplitter=true;element.classList.add("dragging");element.setPointerCapture(e.pointerId);});
+    element.addEventListener("pointermove",e => {if (!gesture) return;change(e.clientX-gesture.x,e.clientY-gesture.y,gesture);applyLayout();render();});
+    const finish=e => {gesture=null;activeSplitter=false;element.classList.remove("dragging");if (element.hasPointerCapture(e.pointerId)) element.releasePointerCapture(e.pointerId);saveLayout();};
+    element.addEventListener("pointerup",finish);element.addEventListener("pointercancel",finish);
+}
+splitter("upper-split",(x,y,g) => {layout.upperRatio=clamp(g.dimensions.upper+y,240,innerHeight-32-layout.frames-160-8)/(innerHeight-32);});
+splitter("frames-split",(x,y,g) => {layout.frames=clamp(g.layout.frames+y,96,innerHeight-32-dimensions.upper-160-8);});
+splitter("sidebar-split",(x,y,g) => {layout.sidebar=clamp(g.dimensions.sidebar-x,320,innerWidth-320-4);});
+splitter("details-split",(x,y,g) => {layout.hotspotsRatio=clamp(g.dimensions.hotspots+y,120,dimensions.upper-4-96)/(dimensions.upper-4);});
+splitter("tree-split",(x,y,g) => {layout.tree=clamp(g.layout.tree+x,140,320);});
+let tipTimer=null,tipTarget=null;
+function hideTooltip() {clearTimeout(tipTimer);$("tooltip").hidden=true;tipTarget=null;}
+function scheduleTooltip(key,title,values,x,y) {
+    if (tipTarget===key) return;hideTooltip();tipTarget=key;
+    tipTimer=setTimeout(() => {
+        const tip=$("tooltip");tip.innerHTML=`<div class="tip-title">${escapeHtml(title)}</div>${values.slice(0,3).map(([k,v]) => `<div class="tip-line"><span>${k}</span><span>${escapeHtml(v)}</span></div>`).join('')}`;
+        tip.classList.toggle("navigation",key==="Previous frame  [" || key==="Next frame  ]");
+        tip.hidden=false;tip.style.left=`${clamp(x+12,8,innerWidth-tip.offsetWidth-8)}px`;tip.style.top=`${clamp(y+16,8,innerHeight-tip.offsetHeight-8)}px`;
+    },400);
+}
+$("profiler").addEventListener("pointermove",e => {
+    if (frameGesture || timelineGesture || activeSplitter) return;
+    const button=e.target.closest("[data-event]"),tip=e.target.closest("[data-tip]");
+    if (button) {const event=events.find(x => x.id===button.dataset.event);if (event) scheduleTooltip(event.id,event.name,[["Duration",time(ms(event.displayDurationNs ?? event.durationNs))],["Start",time(ms(event.startNs))]],e.clientX,e.clientY);}
+    else if (tip) scheduleTooltip(tip.dataset.tip,tip.dataset.tip,[],e.clientX,e.clientY);
+    else if (e.target===$("frames")) {
+        const f=frames().find(f => f.frameSerial===frameAt(e.clientX)),box=$("frames").getBoundingClientRect();
+        if (f && e.clientY<box.bottom-15 && e.clientX>box.left+32) scheduleTooltip(`frame:${f.frameSerial}`,`Frame ${f.frameSerial}`,[["Interval",time(ms(f.intervalNs))],["CPU work",time(f.cpuWorkNs==null ? null : ms(f.cpuWorkNs))],["GPU",time(f.gpu ? ms(f.gpu.frameGpuNs) : null)]],e.clientX,e.clientY);else hideTooltip();
+    } else hideTooltip();
+});
+$("profiler").addEventListener("pointerleave",hideTooltip);
+$("profiler").addEventListener("pointerout",e => {if (e.target.closest("[data-event],[data-tip]") && !e.target.closest("[data-event],[data-tip]").contains(e.relatedTarget)) hideTooltip();});
+function renderOverlay() {
+    const rows=frames().slice(-60),f=activeFrame(),interval=average(rows.map(x => ms(x.intervalNs)));
+    const cpu=average(rows.filter(x => x.cpuWorkNs!=null).map(x => ms(x.cpuWorkNs)));
+    const gpu=average(rows.filter(x => x.gpu).map(x => ms(x.gpu.frameGpuNs))),b=bound(f);
+    $("stats").innerHTML=[["FPS",interval ? Math.round(1000/interval) : "—"],["Frame",time(interval)],["CPU",time(cpu)],["GPU",time(gpu)]].map(([label,value]) => `<div class="stat"><span>${label}</span><span${b===label ? ' class="accent"' : ''}>${value}</span></div>`).join('');
+}
+function drawViewport(canvas) {
+    const rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height,dpr=devicePixelRatio || 1;
+    if (!w || !h) return;
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+    const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);ctx.fillStyle=color("viewport");ctx.fillRect(0,0,w,h);
+    const unit=Math.min(w/20,h/8),project=([x,y,z]) => [w*.50+(x-z)*unit,h*.59+(x+z)*unit*.34-y*unit*1.1];
+    function line(a,b,stroke) {ctx.strokeStyle=stroke;ctx.beginPath();ctx.moveTo(...project(a));ctx.lineTo(...project(b));ctx.stroke();}
+    for (let i=-24;i<=24;i++) {line([i,0,-24],[i,0,24],color(i%5 ? "grid-minor" : "grid-major"));line([-24,0,i],[24,0,i],color(i%5 ? "grid-minor" : "grid-major"));}
+    function box(x,z,width,depth,height) {
+        const p=[[x,0,z],[x+width,0,z],[x+width,height,z],[x,height,z],[x,0,z+depth],[x+width,0,z+depth],[x+width,height,z+depth],[x,height,z+depth]];
+        [[[1,5,6,2],"panel"],[[4,0,3,7],"raised"],[[3,2,6,7],"raised-hover"],[[5,4,7,6],"thumbnail"]].forEach(([indices,fill]) => {
+            ctx.beginPath();indices.forEach((index,i) => ctx[i ? "lineTo" : "moveTo"](...project(p[index])));ctx.closePath();ctx.fillStyle=color(fill);ctx.fill();ctx.strokeStyle=color("border-strong");ctx.stroke();
+        });
+    }
+    box(-2.3,-1.8,2.4,2.4,1.8);box(1.8,-2.4,1.3,1.3,1.3);box(-.2,2,1.2,1.2,.7);
+}
+// Passive copies of the referenced viewport toolbar's icon segments. No camera handlers.
+const viewportIcons=[
+    '<path fill="currentColor" d="M10 3.13 15.33 6 10 8.87 4.67 6Z"/><path fill="currentColor" d="M4.09 7.04 9.42 9.91 9.42 16.47 4.09 13.6Z"/><path fill="currentColor" d="M15.91 7.04 10.58 9.91 10.58 16.47 15.91 13.6Z"/>',
+    '<path d="m3 4.5 6-2 7 3.5 1 7.5-6 4.5-8-2.5ZM3 4.5l7 6 6-4.5M10 10.5l1 7.5M3 15.5l7-5m7 3-7-3" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+    '<g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><ellipse cx="10" cy="10" rx="3.1" ry="7"/><path d="M3.2 10h13.6M5.4 6.2h9.2M5.4 13.8h9.2"/></g>',
+    '<path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6Z" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="m10 6.2 3.2 1.8v4L10 13.8 6.8 12V8Z" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+    '<g fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4h4v4H3ZM13 12h4v4h-4Z"/></g><circle cx="10" cy="10" r="2" fill="currentColor"/>',
+];
+$("viewport-toolbar").innerHTML=[[0,1],[2,3],[4]].map((group,i) => `${i ? '<i class="viewport-divider"></i>' : ''}<span class="viewport-segment">${group.map((index,j) => `<span class="viewport-control${j===0 ? ' active' : ''}"><svg viewBox="0 0 20 20">${viewportIcons[index]}</svg></span>`).join('')}</span>`).join('');
+const overlayView=params.get("view")==="overlay";
+$("profiler").hidden=overlayView;$("overlay-view").hidden=!overlayView;
+$("cpu-legend").textContent=config.split ? "CPU work" : "CPU frame";$("gpu-legend").hidden=config.gpu!=="ready";
+applyLayout();
+if (!config.empty) {
+    for (let i=900;i<=serial;i++) {const f=makeFrame(i,nextCpuStartNs);history.push(f);nextCpuStartNs+=f.intervalNs;}
+    if (config.gpu==="ready") history.slice(0,-2).forEach(f => {f.gpu=resolveGpu(f);});
+}
+fullFrame();
+if (params.get("modeSwitch")==="1") {togglePause();changeMode(collectionMode==="Edit" ? "Play" : "Edit");}
+document.fonts.ready.then(() => {if (overlayView) {drawViewport($("overlay-canvas"));renderOverlay();}else {drawViewport($("scene-canvas"));render();}});
+new ResizeObserver(() => {if (!overlayView) drawViewport($("scene-canvas"));}).observe($("scene-canvas"));
+window.addEventListener("resize",() => {applyLayout();if (overlayView) drawViewport($("overlay-canvas"));else render();});
+setInterval(() => {
+    if (config.empty) return;
+    const followingOverview=state.end===serial;
+    history.push(makeFrame(++serial,nextCpuStartNs));nextCpuStartNs+=history.at(-1).intervalNs;
+    if (config.gpu==="ready" && history.length>=3) {const frame=history.at(-3);frame.gpu=resolveGpu(frame);}
+    if (history.length>1000) history.shift();
+    if (!state.paused) {
+        if ((state.selection && state.selection[0]<history[0].frameSerial) || (state.timelineSerial!=null && state.timelineSerial<history[0].frameSerial)) {
+            state.selection=null;state.timelineSerial=null;state.detail=null;state.end=serial;
+        }
+        if (!state.selection && !state.detail && state.timelineSerial==null) {if (followingOverview) state.end=serial;fullFrame();}
+        if (overlayView) renderOverlay();
+        else if (!frameGesture && !timelineGesture && !activeSplitter) {
+            if (!state.selection && !state.detail && state.timelineSerial==null) render();
+            else renderToolbar();
+        }
+    }
+},250);
+
+</script>
+</body>
+</html>

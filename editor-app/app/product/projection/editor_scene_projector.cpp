@@ -163,6 +163,7 @@ auto SceneProjection::View() const noexcept -> SceneProjectionView {
                      .coordinateSummary = coordinateSummary_,
                      .layoutMode = uiState_.layoutMode,
                      .layoutControlEnabled = capabilities_.layoutControl,
+                     .splitLayoutControlEnabled = capabilities_.splitLayoutControl,
                      .wireframeAvailable = capabilities_.wireframeShading},
         .textures = {textures_.data(), scene_viewport::VisibleCellCount(uiState_.layoutMode)},
     };

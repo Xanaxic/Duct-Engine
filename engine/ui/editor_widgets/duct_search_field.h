@@ -30,6 +30,8 @@ struct SearchFieldDesc {
     std::size_t bufferSize = 0;
     ui_theme::FontRole font = ui_theme::FontRole::Ui;
     ui_runtime::LayoutScale scale;
+    float trailingWidth = 0.0F;
+    bool focus = false;
 };
 
 struct SearchFieldResult {

@@ -17,6 +17,8 @@ enum class CommandMenuSlot {
     Panels,
     Utilities,
     ResetWorkspace,
+    Profiler,
+    StatsOverlay,
     ImportAsset,
     RenameEntity,
     Paste
@@ -37,6 +39,10 @@ enum class CommandMenuSlot {
         return "window.utilities";
     case CommandMenuSlot::ResetWorkspace:
         return "window.reset_workspace_layout";
+    case CommandMenuSlot::Profiler:
+        return "duct.command.debug.profiler";
+    case CommandMenuSlot::StatsOverlay:
+        return "duct.command.debug.stats";
     case CommandMenuSlot::None:
         break;
     }

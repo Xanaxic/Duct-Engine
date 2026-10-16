@@ -104,6 +104,7 @@ class ProductSurface final {
 
     [[nodiscard]] auto Draw(const ProductSurfaceDrawDesc& desc) -> Result<void>;
     [[nodiscard]] auto Commit(const ProductSurfaceCommitDesc& desc) -> Result<void>;
+    [[nodiscard]] auto ActivePage() const noexcept -> WorkspacePage;
     void AbortFrame() noexcept;
     [[nodiscard]] auto HasPendingFrame() const noexcept -> bool;
     [[nodiscard]] auto PublishInputFocus(InputSession& session,

@@ -309,8 +309,9 @@ struct DrawContext {
     {
         constexpr std::string_view kPopupId = "editor.scene_viewport.layout.popup";
         DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, kPopupId));
-        const bool disabled =
-            !context.desc.interactionEnabled || !context.desc.model.layoutControlEnabled;
+        const bool disabled = !context.desc.interactionEnabled ||
+                              !context.desc.model.layoutControlEnabled ||
+                              !context.desc.model.splitLayoutControlEnabled;
         DUCT_TRY_ASSIGN(auto trigger,
                         editor_widgets::ToolbarItem(
                             context.desc.context, context.canvas,
@@ -451,7 +452,8 @@ auto detail::DrawPreparedSurface(dgui::Canvas& canvas, const Desc& desc,
             DUCT_TRY(DrawHud(context, cell));
     }
 
-    DUCT_TRY(DrawLayoutControls(context, viewport));
+    if (desc.model.splitLayoutControlEnabled)
+        DUCT_TRY(DrawLayoutControls(context, viewport));
     DUCT_TRY(clip.End());
     return Result<DrawResult>::Ok(std::move(context.result));
 }
@@ -472,8 +474,10 @@ auto detail::PrepareSurface(const Layout& layout, const Model& model, const Font
         return Result<SurfaceGeometry>::Ok(result);
     }
 
-    const auto button = LayoutButtonRect(viewport, scale);
-    result.chromeRects[0] = {.min = Min(button), .max = Max(button)};
+    if (model.splitLayoutControlEnabled) {
+        const auto button = LayoutButtonRect(viewport, scale);
+        result.chromeRects[0] = {.min = Min(button), .max = Max(button)};
+    }
 
     const std::size_t cellCount = VisibleCellCount(model.layoutMode);
     for (std::size_t index = 0; index < cellCount; ++index) {

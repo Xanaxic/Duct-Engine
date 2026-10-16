@@ -57,6 +57,8 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   同样通过 descriptor 明确 no-move/no-title/no-saved-state 等 host 行为，不由产品层传 native flags。
 - `InputState::pointerPositionValid` 使用原生鼠标位置有效性判定，`applicationFocused` 表达应用焦点；
   有限浮点值本身不代表有效位置。产品按这些事实结束失效手势，不直接读取 native sentinel。
+  Middle/secondary pointer transitions 及 F/Space/方括号键查询供 Profiler
+  的平移、事件定位与焦点内快捷键使用；查询不转移输入所有权，也不创建新的 widget 入口。
 - `WindowScope::BeginPointerPreview` 在活动 frame 中借用一个固定 screen-space 矩形，显示
   不接收输入、不抢焦点、置顶且无持久化的指针预览。Required multi-viewport 路径为它保留独立
   viewport，跨 Primary、Floating Tool Window 与桌面时持续绘制；窗口与 target 生命周期由

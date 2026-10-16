@@ -1,0 +1,158 @@
+#pragma once
+
+#include "engine/core/profiler/profile_owner.h"
+#include "engine/ui/dgui/dgui_canvas.h"
+#include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/ui_runtime/ui_scale_environment.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace duct::editor::profiler {
+
+enum class GpuStatus { Unavailable, Waiting, Ready };
+enum class Bound { None, Present, Cpu, Gpu };
+struct Wait {
+    double startMs = 0, durationMs = 0;
+};
+struct Pass {
+    std::string name;
+    duct::profiler::Owner owner = duct::profiler::Owner::Scene;
+    double startMs = 0, durationMs = 0;
+};
+struct GpuFrame {
+    double startMs = 0, durationMs = 0, unattributedMs = 0;
+    bool calibrated = false, truncated = false;
+    std::vector<Pass> passes;
+};
+struct Frame {
+    std::uint64_t serial = 0;
+    double startMs = 0, intervalMs = 0;
+    std::optional<double> workMs;
+    std::array<Wait, 2> waits{};
+    std::optional<GpuFrame> gpu;
+};
+enum class EventKind { CpuFrame, Wait, GpuFrame, Pass };
+struct EventId {
+    std::uint64_t serial = 0;
+    EventKind kind = EventKind::CpuFrame;
+    std::size_t index = 0;
+    friend auto operator==(const EventId&, const EventId&) -> bool = default;
+};
+struct Event {
+    EventId id;
+    std::string name;
+    double startMs = 0, durationMs = 0, displayMs = 0;
+    std::optional<duct::profiler::Owner> owner;
+};
+struct Range {
+    std::uint64_t first = 0, last = 0;
+};
+struct Row {
+    std::string name;
+    duct::profiler::Owner owner = duct::profiler::Owner::Scene;
+    double avg = 0, p50 = 0, p99 = 0, max = 0, share = 0;
+    std::size_t frameCount = 0;
+    std::vector<EventId> instances;
+    EventId maximum;
+};
+struct Stats {
+    double intervalMs = 0;
+    std::optional<double> workMs, gpuMs;
+    double gpuP99 = 0;
+    Row unattributed;
+    std::array<Row, 2> owners;
+    bool truncated = false;
+};
+struct Overlay {
+    Stats stats;
+    Bound bound = Bound::None;
+};
+enum class TrackFilter { All, Cpu, Gpu };
+enum class SortColumn { Pass, Owner, Avg, P99, Max, Share };
+enum class Gesture {
+    None,
+    Upper,
+    Sidebar,
+    Details,
+    FramesHeight,
+    TrackWidth,
+    FrameSelection,
+    FramePan,
+    TimelinePan
+};
+struct State {
+    std::optional<Range> selection;
+    std::optional<std::uint64_t> timelineSerial;
+    std::optional<EventId> event;
+    std::string selectedPass, search;
+    std::optional<std::size_t> searchIndex;
+    TrackFilter filter = TrackFilter::All;
+    SortColumn sort = SortColumn::Avg;
+    bool ascending = false, gpuCollapsed = false;
+    double axisStartMs = 0, axisSpanMs = 0;
+    float visibleFrames = 1000;
+    double frameEnd = 0;
+    float upperRatio = .52F, sidebarWidth = 420, detailsRatio = .60F;
+    float framesHeight = 132, trackWidth = 180;
+    float tableScroll = 0, trackScroll = 0;
+    float detailsScroll = 0;
+    Gesture gesture = Gesture::None;
+    dgui::Vec2 anchor{};
+    double gestureValue = 0;
+    std::uint64_t gestureFrame = 0;
+    bool focused = false, focusSearch = false;
+    std::string tooltipKey;
+    float tooltipSeconds = 0;
+    [[nodiscard]] auto HasSelection() const noexcept -> bool {
+        return selection || timelineSerial || event || !selectedPass.empty();
+    }
+};
+struct Model {
+    std::vector<const Frame*> frames;
+    std::vector<const Frame*> displayFrames;
+    std::vector<Row> rows;
+    std::vector<std::string> passRows;
+    Range range;
+    Stats stats;
+    std::string_view mode, backend;
+    GpuStatus gpuStatus = GpuStatus::Unavailable;
+    bool paused = false;
+    double axisCeilingMs = 16.67;
+};
+struct Geometry {
+    dgui::Rect toolbar, viewport, hotspots, details, frames, timeline;
+    std::array<dgui::Rect, 5> splitters;
+};
+struct DrawDesc {
+    dgui::Rect rect;
+    const Model* model = nullptr;
+    State state;
+    dgui::InputState input;
+    float deltaSeconds = 0;
+    ui_runtime::LayoutScale scale;
+    bool interactionEnabled = true;
+    bool keyboardFocused = false;
+    dgui::Canvas* tooltipCanvas = nullptr;
+};
+struct DrawResult {
+    State state;
+    Geometry geometry;
+    bool togglePause = false;
+};
+
+[[nodiscard]] auto Classify(const Frame& frame) noexcept -> Bound;
+[[nodiscard]] auto Events(const Frame& frame) -> std::vector<Event>;
+[[nodiscard]] auto SolveGeometry(dgui::Rect rect, const State& state,
+                                 ui_runtime::LayoutScale scale) noexcept -> Geometry;
+[[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc)
+    -> Result<DrawResult>;
+[[nodiscard]] auto DrawStatsOverlay(dgui::Canvas& canvas, const dgui::Context& context,
+                                    dgui::Rect viewport, const Overlay& model,
+                                    ui_runtime::LayoutScale scale) -> Result<void>;
+
+} // namespace duct::editor::profiler

@@ -234,6 +234,21 @@ TEST(EditorSceneViewportContract, LayoutChromeOccupiesPointerAndCanvasCenterDoes
                  .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
 }
 
+TEST(EditorSceneViewportContract, HiddenSplitControlDoesNotClaimItsFormerHitArea) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};
+    const auto layout = ValidLayout();
+    auto model = ValidModel();
+    model.splitLayoutControlEnabled = false;
+    const auto built = scene_viewport::BuildChromeRects(layout, model, {.body = {{1, 1}, 11.0F}},
+                                                        duct::test::MakeLayoutScale());
+    ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    EXPECT_FALSE(scene_viewport::ChromeContainsPointer(
+        built.Unwrap(), {.x = layout.viewport.max.x - 30, .y = layout.viewport.min.y + 10}));
+    EXPECT_TRUE(scene_viewport::ChromeContainsPointer(
+        built.Unwrap(), {.x = layout.viewport.min.x + 20, .y = layout.viewport.min.y + 10}));
+}
+
 TEST(EditorSceneViewportContract, CellImageDoesNotClaimChrome) {
     duct::dgui::test::ImGuiContextGuard native{1200, 800};
     duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};
