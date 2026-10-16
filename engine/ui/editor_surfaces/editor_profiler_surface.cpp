@@ -5,11 +5,14 @@
 #include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_button.h"
+#include "engine/ui/editor_widgets/duct_pane_tab_style.h"
+#include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_splitter_feedback.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
+#include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
 
 #include <algorithm>
@@ -128,6 +131,35 @@ struct Painter {
     auto Fill(Rect rect, C color, float rounding = 0) -> Result<void> {
         return canvas.AddRectFilled(rect.min, rect.max, Color(color), S(rounding));
     }
+    auto Align(Rect rect) const -> Rect {
+        return dgui::SnapRectToFramebufferPixelGrid(rect, canvas.FramebufferScale());
+    }
+    auto StrokeWidth() const -> float {
+        return dgui::SnapToFramebufferPixel(S(1), canvas.FramebufferScale());
+    }
+    auto AxisLine(Vec begin, Vec end, C color) -> Result<void> {
+        const auto line = Align({begin, end});
+        const float width = StrokeWidth();
+        return canvas.AddRectFilled(
+            line.min,
+            {std::max(line.min.x + width, line.max.x), std::max(line.min.y + width, line.max.y)},
+            Color(color));
+    }
+    auto Stroke(Rect rect, dgui::Color color, float rounding = 0) -> Result<void> {
+        rect = Align(rect);
+        return canvas.AddRect(rect.min, rect.max, color, S(rounding), StrokeWidth());
+    }
+    auto Header(Rect rect, std::string_view id, std::string_view titleText) -> Result<void> {
+        DUCT_TRY_ASSIGN(auto header, editor_widgets::PanelHeader(
+                                         context, canvas,
+                                         {.id = {id},
+                                          .rect = Align(rect),
+                                          .kind = editor_widgets::PanelHeaderKind::Workspace,
+                                          .title = titleText,
+                                          .scale = desc.scale}));
+        (void)header;
+        return Result<void>::Ok();
+    }
     void Tip(std::string key, std::string titleText, std::string hint, Rect anchor) {
         tipKey = std::move(key);
         tipTitle = std::move(titleText);
@@ -154,7 +186,7 @@ struct Painter {
         DUCT_TRY_ASSIGN(auto size, canvas.MeasureText(body, text));
         const auto rect = Box(x, y, size.x + S(12), S(18));
         DUCT_TRY(Fill(rect, C::TagWarningFill, 3));
-        DUCT_TRY(canvas.AddRect(rect.min, rect.max, Color(C::TagWarningBorder), S(3)));
+        DUCT_TRY(Stroke(rect, Color(C::TagWarningBorder), 3));
         DUCT_TRY(Text(Box(x + S(6), y, size.x, S(18)), text, body, C::TagWarningText));
         x = rect.max.x + S(8);
         return Result<void>::Ok();
@@ -211,7 +243,13 @@ void SelectPass(State& state, const Model& model, const std::string& name) {
 auto DrawToolbar(Painter& p) -> Result<void> {
     const auto& m = *p.desc.model;
     const auto r = p.result.geometry.toolbar;
-    DUCT_TRY(p.Fill(r, C::SurfaceToolbar));
+    DUCT_TRY_ASSIGN(auto chrome,
+                    editor_widgets::Toolbar(p.context, p.canvas,
+                                            {.id = {"profiler.toolbar"},
+                                             .rect = r,
+                                             .kind = editor_widgets::ToolbarKind::Context,
+                                             .scale = p.desc.scale}));
+    (void)chrome;
     const float y = r.min.y + p.S(5);
     const auto label = m.paused ? "Resume" : "Pause";
     DUCT_TRY_ASSIGN(auto size, p.canvas.MeasureText(p.body, label));
@@ -257,9 +295,9 @@ auto DrawFrames(Painter& p) -> Result<void> {
     const auto& m = *p.desc.model;
     auto& s = p.result.state;
     const auto r = p.result.geometry.frames;
-    DUCT_TRY(p.Fill(r, C::SurfacePanel));
-    DUCT_TRY(p.Text(Box(r.min.x + p.S(8), r.min.y, p.S(70), p.S(24)), "Frames", p.title,
-                    C::TextPrimary));
+    DUCT_TRY(p.Fill(r, C::SurfaceCanvas));
+    DUCT_TRY(
+        p.Header(Box(r.min.x, r.min.y, r.Width(), p.S(24)), "profiler.frames.header", "Frames"));
     const bool split = m.frames.empty() || m.frames.back()->workMs.has_value();
     float legend = r.max.x - p.S(m.gpuStatus == GpuStatus::Ready ? 287.0F : 207.0F);
     for (auto [label, color] : std::array<std::pair<std::string_view, C>, 3>{
@@ -288,8 +326,8 @@ auto DrawFrames(Painter& p) -> Result<void> {
                         tick == 0 ? "0" : Number(tick), p.annotation, C::TextDisabled, true));
     }
     for (float x = area.min.x; x < area.max.x; x += p.S(7))
-        DUCT_TRY(p.canvas.AddLine({x, y(16.67)}, {std::min(x + p.S(4), area.max.x), y(16.67)},
-                                  p.Color(C::Warning)));
+        DUCT_TRY(
+            p.AxisLine({x, y(16.67)}, {std::min(x + p.S(4), area.max.x), y(16.67)}, C::Warning));
     const auto frameX = [&](double serial) {
         return area.min.x + static_cast<float>((serial - first) / s.visibleFrames) * area.Width();
     };
@@ -356,7 +394,7 @@ auto DrawFrames(Painter& p) -> Result<void> {
         if (s.selection && s.selection->first == s.selection->last) {
             const float x = frameX(static_cast<double>(s.selection->first)) + group * .5F;
             if (x >= area.min.x && x <= area.max.x) {
-                DUCT_TRY(p.canvas.AddLine({x, area.min.y}, {x, area.max.y}, p.Color(C::Accent)));
+                DUCT_TRY(p.AxisLine({x, area.min.y}, {x, area.max.y}, C::Accent));
                 const auto text = std::to_string(s.selection->first);
                 DUCT_TRY_ASSIGN(auto size, p.canvas.MeasureText(p.annotation, text));
                 DUCT_TRY(p.Text(Box(std::clamp(x - size.x * .5F, area.min.x, area.max.x - size.x),
@@ -377,7 +415,7 @@ auto DrawFrames(Painter& p) -> Result<void> {
                                      std::max(area.min.x, frameX(visibleFirst)),
                                  area.Height());
             if (box.Width() > 0)
-                DUCT_TRY(p.canvas.AddRect(box.min, box.max, p.Color(C::BorderStrong)));
+                DUCT_TRY(p.Stroke(box, p.Color(C::BorderStrong)));
         }
     }
     const auto hitArea = Box(area.min.x, area.min.y, area.Width(), area.Height() + p.S(16));
@@ -440,7 +478,8 @@ auto DrawFrames(Painter& p) -> Result<void> {
             {"Bound", std::string(BoundName(bound))}};
     }
     const auto read = Box(r.min.x, r.max.y - p.S(24), r.Width(), p.S(24));
-    DUCT_TRY(p.canvas.AddLine(read.min, {read.max.x, read.min.y}, p.Color(C::Divider)));
+    DUCT_TRY(p.Fill(read, C::SurfaceMetadata));
+    DUCT_TRY(p.AxisLine(read.min, {read.max.x, read.min.y}, C::Divider));
     float readX = read.min.x + p.S(8);
     for (const auto& [label, text] : readout) {
         if (readX > read.min.x + p.S(8)) {
@@ -465,15 +504,21 @@ auto DrawHotspots(Painter& p) -> Result<void> {
     const auto& m = *p.desc.model;
     auto& s = p.result.state;
     const auto r = p.result.geometry.hotspots;
-    DUCT_TRY(p.Fill(r, C::SurfacePanel));
-    DUCT_TRY_ASSIGN(auto tab, editor_widgets::Tab(p.context, p.canvas,
-                                                  {.id = {"profiler.gpu"},
-                                                   .rect = Box(r.min.x, r.min.y, p.S(48), p.S(24)),
-                                                   .label = "GPU",
-                                                   .kind = editor_widgets::TabKind::Pane,
-                                                   .fontRole = ui_theme::FontRole::Body,
-                                                   .selected = true,
-                                                   .scale = p.desc.scale}));
+    DUCT_TRY_ASSIGN(const auto tabStyle, editor_widgets::ResolvePaneTabStyle(p.context));
+    const float tabHeight = tabStyle.tabHeight;
+    DUCT_TRY_ASSIGN(const auto tabLabel, p.canvas.MeasureText(tabStyle.font, "GPU"));
+    const float tabWidth = tabLabel.x + 2 * tabStyle.horizontalPadding;
+    DUCT_TRY(p.Fill(r, C::SurfacePreview));
+    DUCT_TRY(p.Fill(Box(r.min.x, r.min.y, r.Width(), tabHeight), C::SurfaceCanvas));
+    DUCT_TRY_ASSIGN(auto tab,
+                    editor_widgets::Tab(p.context, p.canvas,
+                                        {.id = {"profiler.gpu"},
+                                         .rect = Box(r.min.x, r.min.y, tabWidth, tabHeight),
+                                         .label = "GPU",
+                                         .kind = editor_widgets::TabKind::Pane,
+                                         .fontRole = ui_theme::FontRole::Body,
+                                         .selected = true,
+                                         .scale = p.desc.scale}));
     (void)tab;
     const auto count = m.range.last >= m.range.first && m.range.last
                            ? std::ranges::count_if(m.displayFrames,
@@ -486,14 +531,15 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                          : count == 1
                              ? std::format("Frame {}", m.range.first)
                              : std::format("Frames {}–{} ({})", m.range.first, m.range.last, count);
-    DUCT_TRY(p.Text(Box(r.min.x + p.S(54), r.min.y, r.Width() - p.S(62), p.S(24)), summary,
-                    p.annotation, C::TextSecondary, true));
+    DUCT_TRY(
+        p.Text(Box(r.min.x + tabWidth + p.S(8), r.min.y, r.Width() - tabWidth - p.S(16), tabHeight),
+               summary, p.annotation, C::TextSecondary, true));
     if (m.gpuStatus != GpuStatus::Ready) {
         const auto text = m.gpuStatus == GpuStatus::Waiting ? "Waiting for GPU results"
                                                             : "GPU timing unavailable";
         DUCT_TRY_ASSIGN(auto size, p.canvas.MeasureText(p.body, text));
-        return p.Text(Box(r.min.x + (r.Width() - size.x) * .5F, r.min.y + p.S(24), size.x,
-                          r.Height() - p.S(24)),
+        return p.Text(Box(r.min.x + (r.Width() - size.x) * .5F, r.min.y + tabHeight, size.x,
+                          r.Height() - tabHeight),
                       text, p.body, C::TextDisabled);
     }
     auto rows = m.rows;
@@ -519,9 +565,9 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             comparison = value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0;
         return comparison ? (s.ascending ? comparison < 0 : comparison > 0) : a.name < b.name;
     });
-    const float rowH = p.S(22), headerY = r.min.y + p.S(24);
+    const float rowH = p.S(22), headerY = r.min.y + tabHeight;
     const float bodyHeight = std::min(static_cast<float>(rows.size()) * rowH,
-                                      std::max(0.0F, r.Height() - p.S(24) - rowH * 4));
+                                      std::max(0.0F, r.Height() - tabHeight - rowH * 4));
     const bool scroll = static_cast<float>(rows.size()) * rowH > bodyHeight;
     const float usable = r.Width() - p.S(16) - (scroll ? p.S(12) : 0);
     const std::array<std::string_view, 6> labels{"Pass", "Owner", "Avg", "P99", "Max", "Share"};
@@ -649,7 +695,7 @@ auto DrawHotspots(Painter& p) -> Result<void> {
         const auto& row = totals[index];
         const float y = body.max.y + static_cast<float>(index) * rowH;
         if (index == 1)
-            DUCT_TRY(p.canvas.AddLine({r.min.x, y}, {r.max.x, y}, p.Color(C::Divider)));
+            DUCT_TRY(p.AxisLine({r.min.x, y}, {r.max.x, y}, C::Divider));
         const float nameWidth = widths[0] + p.S(12) + widths[1];
         DUCT_TRY(
             p.Text(Box(xs[0], y, nameWidth - (index == 0 && m.stats.truncated ? p.S(58) : 0), rowH),
@@ -698,11 +744,12 @@ auto DrawTimeline(Painter& p) -> Result<void> {
     const auto& m = *p.desc.model;
     auto& s = p.result.state;
     const auto r = p.result.geometry.timeline;
-    DUCT_TRY(p.Fill(r, C::SurfacePanel));
-    DUCT_TRY(p.Fill(Box(r.min.x, r.min.y + p.S(27), r.Width(), p.S(1)), C::Divider));
+    DUCT_TRY(p.Fill(r, C::SurfaceCanvas));
+    DUCT_TRY(p.Fill(Box(r.min.x, r.min.y + p.S(28), p.S(s.trackWidth), r.Height() - p.S(28)),
+                    C::SurfacePreview));
+    DUCT_TRY(p.Header(Box(r.min.x, r.min.y, r.Width(), p.S(28)), "profiler.timeline.header",
+                      "Timeline"));
     const auto* active = Active(m, s);
-    DUCT_TRY(p.Text(Box(r.min.x + p.S(8), r.min.y, p.S(64), p.S(28)), "Timeline", p.title,
-                    C::TextPrimary));
     const auto prev = Box(r.min.x + p.S(76), r.min.y + p.S(3), p.S(22), p.S(22)),
                next = Box(r.min.x + p.S(100), r.min.y + p.S(3), p.S(22), p.S(22));
     DUCT_TRY_ASSIGN(const auto previous, p.Arrow("profiler.previous.frame", prev, false,
@@ -847,8 +894,8 @@ auto DrawTimeline(Painter& p) -> Result<void> {
         if (cpuHeight) {
             DUCT_TRY(p.Text(Box(r.min.x + p.S(24), cpuY, p.S(s.trackWidth - 28), p.S(18)),
                             "CPU Main", p.body, C::TextPrimary));
-            DUCT_TRY(p.canvas.AddLine({r.min.x, cpuY + p.S(18)}, {track.max.x, cpuY + p.S(18)},
-                                      p.Color(C::Divider)));
+            DUCT_TRY(
+                p.AxisLine({r.min.x, cpuY + p.S(18)}, {track.max.x, cpuY + p.S(18)}, C::Divider));
         }
         if (showGpu) {
             const auto head = Box(r.min.x + p.S(8), gpuY, p.S(s.trackWidth - 12), p.S(18));
@@ -857,15 +904,11 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                                                           .disabled = !p.desc.interactionEnabled}));
             if (hit.pressed)
                 s.gpuCollapsed = !s.gpuCollapsed;
-            const float ax = head.min.x + p.S(5), ay = head.min.y + p.S(9);
             const auto arrow = p.Color(hit.hovered ? C::TextPrimary : C::TextSecondary);
-            if (s.gpuCollapsed) {
-                DUCT_TRY(p.canvas.AddLine({ax - p.S(2), ay - p.S(3)}, {ax + p.S(1), ay}, arrow));
-                DUCT_TRY(p.canvas.AddLine({ax + p.S(1), ay}, {ax - p.S(2), ay + p.S(3)}, arrow));
-            } else {
-                DUCT_TRY(p.canvas.AddLine({ax - p.S(3), ay - p.S(1)}, {ax, ay + p.S(2)}, arrow));
-                DUCT_TRY(p.canvas.AddLine({ax, ay + p.S(2)}, {ax + p.S(3), ay - p.S(1)}, arrow));
-            }
+            const auto arrowRect = Box(head.min.x + p.S(1), head.min.y + p.S(5), p.S(8), p.S(8));
+            DUCT_TRY(p.canvas.AddIcon(s.gpuCollapsed ? ui_theme::EditorIconRole::EditorChevronRight
+                                                     : ui_theme::EditorIconRole::EditorChevronDown,
+                                      arrowRect.min, arrowRect.max, arrow));
             DUCT_TRY(p.Text(Box(r.min.x + p.S(24), gpuY, p.S(s.trackWidth - 28), p.S(18)),
                             "GPU Graphics", p.body, C::TextPrimary));
             const bool calibrated = !active || !active->gpu || active->gpu->calibrated;
@@ -906,9 +949,8 @@ auto DrawTimeline(Painter& p) -> Result<void> {
             const float boundary = x(frame->startMs);
             if (boundary >= track.min.x && boundary <= track.max.x)
                 for (float y = track.min.y; y < track.max.y; y += p.S(6))
-                    DUCT_TRY(p.canvas.AddLine({boundary, y},
-                                              {boundary, std::min(y + p.S(2), track.max.y)},
-                                              p.Color(C::Divider)));
+                    DUCT_TRY(p.AxisLine({boundary, y},
+                                        {boundary, std::min(y + p.S(2), track.max.y)}, C::Divider));
             for (const auto& event : Events(*frame)) {
                 const bool cpu =
                     event.id.kind == EventKind::CpuFrame || event.id.kind == EventKind::Wait;
@@ -930,9 +972,9 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                 const float center = (start + end) * .5F;
                 const float drawWidth = std::min(track.Width(), std::max(p.S(2), end - start));
                 const float hitWidth = std::min(track.Width(), std::max(p.S(6), end - start));
-                const auto rect =
+                const auto rect = p.Align(
                     Box(std::clamp(center - drawWidth * .5F, track.min.x, track.max.x - drawWidth),
-                        y + p.S(1), drawWidth, p.S(16));
+                        y + p.S(1), drawWidth, p.S(16)));
                 const auto hitRect =
                     Box(std::clamp(center - hitWidth * .5F, track.min.x, track.max.x - hitWidth),
                         rect.min.y, hitWidth, rect.Height());
@@ -972,7 +1014,7 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                 else if (match)
                     border = p.Color(C::AccentHovered);
                 if (!wait || selected || match)
-                    DUCT_TRY(p.canvas.AddRect(rect.min, rect.max, tint(border), p.S(2)));
+                    DUCT_TRY(p.Stroke(rect, tint(border), 2));
                 if (rect.Width() >= p.S(24)) {
                     const auto duration = Time(event.displayMs);
                     DUCT_TRY_ASSIGN(auto nameSize, p.canvas.MeasureText(p.body, event.name));
@@ -1159,11 +1201,12 @@ auto DrawSplitters(Painter& p) -> Result<void> {
         DUCT_TRY_ASSIGN(
             auto hit,
             p.canvas.HitTarget({.id = {id}, .rect = rect, .disabled = !p.desc.interactionEnabled}));
-        DUCT_TRY(editor_widgets::DrawSplitterFeedback(p.context, p.canvas,
-                                                      {.rect = rect,
-                                                       .vertical = vertical,
-                                                       .active = s.gesture == gestures[i],
-                                                       .scale = p.desc.scale}));
+        if (p.desc.interactionEnabled && (hit.hovered || s.gesture == gestures[i]))
+            DUCT_TRY(editor_widgets::DrawSplitterFeedback(p.context, p.canvas,
+                                                          {.rect = rect,
+                                                           .vertical = vertical,
+                                                           .active = s.gesture == gestures[i],
+                                                           .scale = p.desc.scale}));
         if (hit.hovered)
             DUCT_TRY(dgui::SetPointerCursorShape(
                 p.context, vertical ? dgui::PointerCursorShape::ResizeEastWest
@@ -1302,7 +1345,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc) -> 
     result.geometry = SolveGeometry(desc.rect, state, desc.scale);
     Painter p{canvas, context, desc, result};
     DUCT_TRY(Initialize(p));
-    DUCT_TRY(p.Fill(desc.rect, C::SurfacePanel));
+    DUCT_TRY(p.Fill(desc.rect, C::SurfaceCanvas));
     state.focused = desc.keyboardFocused;
     for (const auto rect : {result.geometry.frames, result.geometry.timeline,
                             result.geometry.hotspots, result.geometry.details}) {
@@ -1400,7 +1443,7 @@ auto DrawStatsOverlay(dgui::Canvas& canvas, const dgui::Context& context, Rect v
     const auto rect = Box(viewport.max.x - p.S(176), viewport.min.y + p.S(8), p.S(168), p.S(76));
     DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max,
                                   dgui::WithAlpha(p.Color(C::SurfaceChrome), 217), p.S(4)));
-    DUCT_TRY(canvas.AddRect(rect.min, rect.max, p.Color(C::Border), p.S(4)));
+    DUCT_TRY(p.Stroke(rect, p.Color(C::Border), 4));
     const auto& stats = model.stats;
     const std::array<std::pair<std::string_view, std::string>, 4> values{
         {{"FPS", stats.intervalMs > 0 ? std::format("{:.0f}", 1000 / stats.intervalMs) : "—"},

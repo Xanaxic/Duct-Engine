@@ -887,7 +887,15 @@ Application 拥有克隆世界及模拟。替换未接通的 debug session toggl
 ## Editor Profiler
 
 本页按用户已验收的 [Profiler 产品规格](../../plans/batch-p1-editor-profiler-spec.md) §5–§9
-与 [HTML 原型](profiler.html) 组合。标准控件继续走既有家族：Pause / Resume 使用
+与 [HTML 原型](profiler.html) 组合。分区背景按规格 §5 的底色表，沿用 Scene 的时间画布、列表、
+属性面板及工具行分工；轨道列与时间画布分色，轨道头不另加独立底色。全局主题色板与数据色不变，选择反馈沿用原规定。
+外壳对齐整个 Scene：顶部读数行用 `Toolbar::Context`；Frames / Timeline 标题用 `PanelHeader::Workspace`，
+分别保持 24 / 28 高，标题字形、内缩、圆角与 HeaderDropShadow 由该 recipe 拥有。标题内仍组合原有操作，
+不增加可停靠 Pane 或一套 Profiler 专用控件。GPU 页签直接消费 Pane Tab 主题度量（基准高 19、宽按内容），
+表头贴页签下沿。Workspace Splitter 静止不画线、hover 为 1 px BorderStrong、drag 为 2 px Accent。
+图表轴向细线与事件边框采用同一 1 logical px 缩放规则，位置与外框对齐 framebuffer 像素网格，
+不混用默认描线宽度、缩放描线和未经对齐的细矩形；GPU 折叠箭头沿用 Chevron 图标。
+标准控件继续走既有家族：Pause / Resume 使用
 `Button::ConsoleToolbar`（IconAndText，高 22，图标 14）：Pause 为 Utility + Normal、中性样式；
 Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentHovered），文字与图标 SurfaceChrome。
 分别使用已登记的 EditorPause / EditorPlay 图标；既有 Console Execute 的未选中 Primary 及 Output 的 Utility 样式保持原 recipe。
@@ -896,7 +904,7 @@ Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentH
 Work Tray SearchField，尾部始终显示当前/总数（无命中为 0/0）与导航，匹配限当前显示帧并自动选中首个；Ctrl+F 请求输入焦点；表格、轨道与 Details
 滚动条使用 Inspector Scrollbar；区间分隔使用 Workspace SplitterFeedback。Tooltip 使用标准
 Tooltip 家族，内容只取规格 §7；上一帧/下一帧单行提示保留 [ / ]，按内容实际宽度求宽，
-不设 174 px 最小值，其他 Tooltip 沿用默认 recipe。Timeline 标题行下方用 1 px Divider 贯穿全宽。
+不设 174 px 最小值，其他 Tooltip 沿用默认 recipe。Timeline 标题行下方仅保留标准 HeaderDropShadow，不另画全宽 Divider。
 
 Tag、时间柱、事件条、轨道和数值表是本页领域数据绘制，尺寸与颜色语义取规格，不另建通用
 控件家族。表格排序使用已登记的 EditorChevronUp / EditorChevronDown 图标，不用字体三角字形。

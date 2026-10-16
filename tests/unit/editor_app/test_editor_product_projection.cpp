@@ -686,16 +686,19 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
                  .empty();
     ASSERT_TRUE(initiallyUnselected);
     ClickTarget("profiler.pass.scene_color/editor.viewport.0");
-    int framesLabels = 0;
+    const auto viewport = ContentRect("editor.viewport");
+    ASSERT_GT(viewport.Width(), 0);
+    bool foundDetailsFrames = false;
     bool foundNoSelection = false;
     for (const auto* nativeWindow : GImGui->Windows) {
-        framesLabels += static_cast<int>(
-            dgui::test::RecordWindowLabelDrawCommands("Frames", 11, nativeWindow->Name).size());
+        for (const auto& label :
+             dgui::test::RecordWindowLabelDrawCommands("Frames", 11, nativeWindow->Name))
+            foundDetailsFrames |= label.bounds[0] >= viewport.max.x;
         foundNoSelection |=
             !dgui::test::RecordWindowLabelDrawCommands("No selection", 12, nativeWindow->Name)
                  .empty();
     }
-    EXPECT_GE(framesLabels, 2);
+    EXPECT_TRUE(foundDetailsFrames);
     EXPECT_FALSE(foundNoSelection);
 }
 

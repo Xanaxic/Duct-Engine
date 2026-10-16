@@ -16,7 +16,7 @@ class ProfilerInteractionTest : public ::testing::Test {
     tests::ui_draw::Context fixture_;
     dgui::Runtime runtime_;
     dgui::Color textColor_ = 0, accentColor_ = 0;
-    dgui::Color raisedColor_ = 0, selectedColor_ = 0;
+    dgui::Color raisedColor_ = 0, selectedColor_ = 0, borderStrongColor_ = 0;
     const profiler::Frame sample_{
         .serial = 1731000,
         .startMs = 100,
@@ -53,6 +53,8 @@ class ProfilerInteractionTest : public ::testing::Test {
                         frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceRaised));
         DUCT_TRY_ASSIGN(selectedColor_,
                         frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceSelected));
+        DUCT_TRY_ASSIGN(borderStrongColor_,
+                        frame.Context().ResolveColor(ui_theme::ColorRole::BorderStrong));
         auto result = profiler::Draw(canvas, frame.Context(),
                                      {.rect = {{.25F, .25F}, {width + .25F, 900}},
                                       .model = &model_,
@@ -69,6 +71,36 @@ class ProfilerInteractionTest : public ::testing::Test {
     }
 };
 } // namespace
+
+TEST_F(ProfilerInteractionTest, SplitterFeedbackIsHiddenAtRestAndUsesWorkspaceHoverAndDragStates) {
+    dgui::test::QueueMousePosition(-20, -20);
+    auto initial = Draw(State());
+    ASSERT_TRUE(initial.IsOk());
+    const auto splitter = initial.Unwrap().geometry.splitters[1];
+    const auto hasFeedback = [&](dgui::Color color) {
+        const auto colors = dgui::test::WindowDrawListColors("profiler interaction");
+        for (std::size_t i = 0; i + 3 < colors.size(); ++i) {
+            const auto quad = dgui::test::WindowDrawListQuadAt("profiler interaction", i);
+            if (quad && colors[i] == color && quad->topLeft.x >= splitter.min.x &&
+                quad->bottomRight.x <= splitter.max.x &&
+                std::abs(quad->topLeft.y - splitter.min.y) < 1 &&
+                std::abs(quad->bottomRight.y - splitter.max.y) < 1)
+                return true;
+        }
+        return false;
+    };
+    EXPECT_FALSE(hasFeedback(borderStrongColor_));
+    const dgui::Vec2 point{(splitter.min.x + splitter.max.x) * .5F,
+                           (splitter.min.y + splitter.max.y) * .5F};
+    const dgui::InputState hover{.pointerPositionValid = true, .pointerPosition = point};
+    dgui::test::QueueMousePosition(point.x, point.y);
+    ASSERT_TRUE(Draw(State(), hover).IsOk());
+    EXPECT_TRUE(hasFeedback(borderStrongColor_));
+    auto dragging = State();
+    dragging.gesture = profiler::Gesture::Sidebar;
+    ASSERT_TRUE(Draw(dragging, hover).IsOk());
+    EXPECT_TRUE(hasFeedback(accentColor_));
+}
 
 TEST_F(ProfilerInteractionTest, TinyGpuPassAcceptsHoverClickAndFocusedZoom) {
     auto state = State();

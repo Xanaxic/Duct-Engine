@@ -87,10 +87,36 @@
 | Timeline | 剩余高度 | 160 | 左侧轨道树 + 右侧时间轴，通栏 |
 
 Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设状态栏以外的额外条；编辑器全局状态栏照常。尺寸为 logical px，随 UI Scale 缩放；字体用 `Body`（11）为表格与轨道正文、
-`PanelTitleStrong`（12）为区标题、`Annotation`（10）为刻度与次要读数、`Mono`（13）不用于本页。
+Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Details 标题保留 `PanelTitleStrong`（12）；
+`Annotation`（10）为刻度与次要读数、`Mono`（13）不用于本页。
 数字用 Inter 的等宽数字（tabular figures），若字体管线不支持则报告，不换字体。
 本页用到的字符（`–` `—` `·` `×`）必须在已加载字形范围内；`DefaultLatin` 覆盖补上 General Punctuation
 （U+2010–U+2027），Inter 自带这些字形。界面上不得出现 `?` 替代字符。
+
+分区底色沿用 Scene 工作区的语义分工，只引用现有主题角色，不修改全局色板：
+
+| 区域 | 底色 |
+|---|---|
+| 工作区底板、分隔槽、Hotspots 页签条空白 | SurfaceCanvas `#141414` |
+| Frames 绘图区、Timeline 右侧时间画布及标尺 | SurfaceCanvas `#141414` |
+| Timeline 左侧轨道列、Hotspots 列表与固定小计 | SurfacePreview `#1A1A1A` |
+| Details 内容区 | SurfacePanel `#202020` |
+| Frames / Timeline 标题操作行、Hotspots 表头 | SurfaceToolbar `#1C1C1C` |
+| 顶部 Pause / 读数工具条、Frames 读数行 | SurfaceMetadata `#181818` |
+
+布局、字号、数据颜色与交互反馈保持各节规定；不增加逐行交替底色或轨道头独立底色。
+
+外壳与边缘按整个 Scene 工作区的标准控件组合：
+
+- 顶部工具条使用 `Toolbar::Context`；Frames / Timeline 标题分别高 24 / 28，使用 `PanelHeader::Workspace`，
+  标题、10 px 左内缩、4 px 圆角及向下淡出的 4 px HeaderDropShadow 均由既有 recipe 拥有，不另画一套标题外壳。
+  标题内的图例、帧导航、搜索和筛选仍由本页组合，不增加按钮、图标或可停靠 Pane。
+- Timeline 标题下仅保留标准 HeaderDropShadow，不另画全宽 Divider；其他接缝同样不叠加常驻明边或重复描边。
+- GPU 页签使用 Pane Tab 的实际主题度量（基准高 19、宽按正文加两侧 padding），表头紧接页签下沿。
+- 分隔槽静止不画反馈线；悬停时为 1 px BorderStrong，拖动时为 2 px Accent，沿用 Scene 的 Workspace Splitter。
+- 图表分隔线、预算线、选择竖线和事件边框统一按 1 logical px 经 UI Scale 缩放，再投影为整数 framebuffer 像素厚度，
+  线条位置与描边外框对齐 framebuffer 像素网格；不混用默认宽度 1 和未经统一换算的缩放宽度。
+- GPU 折叠箭头使用已登记的 Chevron 图标，不手画折线；事件颜色、悬停与选中语义保持原规定。
 
 ### 5.1 工具条
 
@@ -110,7 +136,7 @@ Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设
 
 ### 5.2 Frames 区
 
-- 区标题行（高 24）：左 `Frames`（PanelTitleStrong）；右侧图例三项：CPU work、GPU frame、`16.67 ms` 预算线。
+- 区标题行（高 24）：左 `Frames`（标准 PanelHeader）；右侧图例三项：CPU work、GPU frame、`16.67 ms` 预算线。
   图例只有色块 + 名称，不加说明句。
 - 柱状图：每帧一组两根细柱，左 CPU work、右 GPU frame；柱宽随缩放，最小 1 px，组间距 1 px。
   - 每帧可分到的宽度不足 3 px 时改为按像素合桶：每 2 px 一桶，左 1 px CPU、右 1 px GPU，无间距；
@@ -135,7 +161,7 @@ Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设
 
 - 区标题行（高 28）：左 `Timeline`，其后 ‹ › 两个图标按钮（上一帧 / 下一帧，到缓冲两端时禁用）和当前帧号
   `Frame 1482`（TextSecondary）；右侧依次为搜索框和轨道过滤下拉（宽 120，选项 `All tracks` / `CPU` / `GPU`，
-  用控件目录「下拉选择框」）。标题行下方画 1 px Divider，贯穿 Timeline 全宽。
+  用控件目录「下拉选择框」）。标题行下方仅用标准 HeaderDropShadow 分隔，不另画全宽 Divider。
 - 搜索框宽 220，占位文字 `Search`。搜索只在 Timeline 当前显示的帧内匹配事件名（不区分大小写）。
   输入后自动选中第一个命中，框内右侧始终显示 `当前/总数`（如 `1/3`，Annotation，TextSecondary）和 ‹ › 图标按钮；
   无命中显示 `0/0` 且 ‹ › 禁用。不单独显示总数，不显示其他文字。
@@ -152,7 +178,7 @@ Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设
 - 行高 18，事件条高 16，圆角 2。轨道之间 1 px Divider。
 - CPU 线程是一条轨道，不是树节点：轨道高度 = 泳道数 × 18，线程名（TextPrimary）放在第一条泳道那一行。
   嵌套深度即泳道：深度 0（`Frame` / `Wait`）在第一条，子 scope 依次向下，总是全部画出。
-- 左侧轨道列与时间轴同一底色（Panel），不给任何轨道头加填充、悬停态或选中态；轨道之间只靠 1 px Divider 分隔。
+- 左侧轨道列用 SurfacePreview，右侧时间轴及标尺用 SurfaceCanvas；不给任何轨道头加独立填充、悬停态或选中态，轨道之间只靠 1 px Divider 分隔。
   名称下方的空白就是空白，不画子行、分隔线、缩进，不出现 scope 名。
 - CPU 轨道没有展开 / 折叠，不画箭头，不可点击；名称左侧留出与 GPU 箭头同宽的空位，保持各轨道名称对齐。
 - `GPU Graphics` 轨道头只有箭头 + 名称那一行可点击；箭头平时 TextSecondary，悬停时变 TextPrimary，
@@ -168,7 +194,6 @@ Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设
   - Editor：SurfaceRaisedHover `#343434` 填充，边框 BorderStrong。
   - Wait：Divider `#323232` 填充，无边框，文字 TextDisabled。
   - 汇总段没有 Owner：GPU frame 整段 Info α90 填充；CPU `Frame` 段 SurfaceRaised `#262626` 填充、边框 Border。
-    原型现把 CPU `Frame` 画成 Scene，需改。
   - 选中事件：边框 1 px Accent，填充不变。
   - 搜索命中：边框 1 px AccentHovered；未命中事件整体 α 降到 0.35。
 - 事件条最小绘制宽度 2 px，悬停 / 点击命中区最小 6 px（以事件中心为准），保证极短 pass 可悬停、可选中。
@@ -328,7 +353,7 @@ Frames 与 Timeline 通栏，因为两者都是横向时间数据。底部不设
 - 单复数错误（`1 instances`）；数量为 1 时用单数或按 §5.5 不显示。
 - Accent 用于以下用途之外的任何地方（不限同时出现的数量）：当前选中（帧竖线与帧号、事件边框、表格行竖条）、
   搜索命中边框（AccentHovered）、`Bound` 读数、
-  焦点环与 Pause 激活态。选中不得整块填充橙色；除帧号与 `Bound` 读数外，文字不用橙色。
+  焦点环、Pause 激活态与 Workspace 分隔器拖动反馈。选中不得整块填充橙色；除帧号与 `Bound` 读数外，文字不用橙色。
 
 原则：每一处像素要么是数据，要么是操作入口。需要解释才能看懂的设计是设计问题，报告给评审，不用文字补。
 
