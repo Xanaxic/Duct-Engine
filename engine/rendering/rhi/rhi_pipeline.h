@@ -97,6 +97,8 @@ struct ColorBlendState {
 };
 
 enum class FillMode : std::uint8_t { Solid, Wireframe };
+enum class CullMode : std::uint8_t { None, Front, Back };
+enum class FrontFace : std::uint8_t { CounterClockwise, Clockwise };
 
 struct GraphicsPipelineDesc {
     ShaderHandle vertexShader{};
@@ -110,6 +112,8 @@ struct GraphicsPipelineDesc {
     // Default: blendEnable = false (preserves existing pipeline behavior).
     ColorBlendState colorBlend{};
     FillMode fillMode = FillMode::Solid;
+    CullMode cullMode = CullMode::None;
+    FrontFace frontFace = FrontFace::CounterClockwise;
     const char* debugName = nullptr;
 };
 

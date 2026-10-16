@@ -293,9 +293,35 @@ TEST(MaterialResourceFormat, MigrationConvertsLegacyV0ToCurrentSchema) {
 
 TEST(MaterialResourceFormat, WriterProducesCurrentSchemaByDefault) {
     auto bytes = MakeValidBytes();
-    EXPECT_TRUE(bytes.size() == 144);
-    EXPECT_TRUE(bytes[4] == std::byte{3});
-    EXPECT_TRUE(bytes[8] == std::byte{1});
+    EXPECT_TRUE(bytes.size() == 160);
+    EXPECT_TRUE(bytes[4] == std::byte{4});
+    EXPECT_TRUE(bytes[8] == std::byte{2});
+}
+
+TEST(MaterialResourceFormat, OcclusionAndHdrEmissiveRoundtripAndOldFormatRequiresReimport) {
+    duct::resource::MaterialTextureSlots slots;
+    slots.occlusionMap.assetId = {91, 92};
+    duct::resource::MaterialResource material({1, 1, 1, 1}, 0, 0.5F, 1, {2, 8, 16}, slots,
+                                              duct::resource::MaterialAlphaMode::Mask, 0.3F, true,
+                                              0.25F);
+    auto bytes = duct::resource::WriteMaterialToBytes(material);
+    ASSERT_TRUE(bytes.IsOk());
+    auto loaded =
+        duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk());
+    EXPECT_EQ(loaded.Unwrap().GetOcclusionMap().assetId, slots.occlusionMap.assetId);
+    EXPECT_FLOAT_EQ(loaded.Unwrap().GetOcclusionStrength(), 0.25F);
+    EXPECT_FLOAT_EQ(loaded.Unwrap().GetEmissiveFactor().z, 16);
+    EXPECT_EQ(loaded.Unwrap().GetAlphaMode(), duct::resource::MaterialAlphaMode::Mask);
+    EXPECT_FLOAT_EQ(loaded.Unwrap().GetAlphaCutoff(), 0.3F);
+    EXPECT_TRUE(loaded.Unwrap().IsDoubleSided());
+    auto old = bytes.Unwrap();
+    old.resize(144);
+    old[4] = std::byte{3};
+    old[8] = std::byte{1};
+    auto rejected = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(old);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_NE(rejected.GetError().Message().find("reimport"), std::string_view::npos);
 }
 
 } // namespace

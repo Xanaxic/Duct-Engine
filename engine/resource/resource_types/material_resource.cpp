@@ -39,10 +39,10 @@ namespace duct::resource {
 static constexpr std::uint32_t kMagicDMAT = 0x54414D44; // "DMAT" in LE
 static constexpr std::uint32_t kFormatVersion1 = 1;
 static constexpr std::uint32_t kFormatVersion2 = 2;
-static constexpr std::uint32_t kFormatVersionCurrent = 3;
+static constexpr std::uint32_t kFormatVersionCurrent = 4;
 static constexpr std::size_t kMaterialFileSizeFormat1 = 64;
 static constexpr std::size_t kMaterialFileSizeFormat2 = 136;
-static constexpr std::size_t kMaterialFileSizeCurrent = 144;
+static constexpr std::size_t kMaterialFileSizeCurrent = 160;
 static constexpr std::uint32_t kMaterialFlagDoubleSided = 1U << 0U;
 
 MaterialResource::MaterialResource() : Resource(TypeHash("duct.resource.MaterialResource")) {}
@@ -51,11 +51,12 @@ MaterialResource::MaterialResource(duct::math::float4 albedoFactor, float metall
                                    float roughnessFactor, float normalScale,
                                    duct::math::float3 emissiveFactor,
                                    MaterialTextureSlots textureSlots, MaterialAlphaMode alphaMode,
-                                   float alphaCutoff, bool doubleSided)
+                                   float alphaCutoff, bool doubleSided, float occlusionStrength)
     : Resource(TypeHash("duct.resource.MaterialResource")), albedoFactor_(albedoFactor),
       metallicFactor_(metallicFactor), roughnessFactor_(roughnessFactor), normalScale_(normalScale),
-      emissiveFactor_(emissiveFactor), textureSlots_(std::move(textureSlots)),
-      alphaMode_(alphaMode), alphaCutoff_(alphaCutoff), doubleSided_(doubleSided) {}
+      occlusionStrength_(occlusionStrength), emissiveFactor_(emissiveFactor),
+      textureSlots_(std::move(textureSlots)), alphaMode_(alphaMode), alphaCutoff_(alphaCutoff),
+      doubleSided_(doubleSided) {}
 
 auto MaterialResource::GetSchemaVersion() const noexcept -> MaterialSchemaVersion {
     return schemaVersion_;
@@ -113,12 +114,21 @@ auto MaterialResource::GetEmissiveMap() const noexcept -> const Ref<TextureResou
     return textureSlots_.emissiveMap;
 }
 
-auto MaterialResource::TextureRefs() const noexcept -> std::array<MaterialTextureRef, 4> {
+auto MaterialResource::GetOcclusionMap() const noexcept -> const Ref<TextureResource>& {
+    return textureSlots_.occlusionMap;
+}
+
+auto MaterialResource::GetOcclusionStrength() const noexcept -> float {
+    return occlusionStrength_;
+}
+
+auto MaterialResource::TextureRefs() const noexcept -> std::array<MaterialTextureRef, 5> {
     return {{
         {MaterialTextureSlot::BaseColor, &textureSlots_.baseColorMap},
         {MaterialTextureSlot::Normal, &textureSlots_.normalMap},
         {MaterialTextureSlot::MetallicRoughness, &textureSlots_.metallicRoughnessMap},
         {MaterialTextureSlot::Emissive, &textureSlots_.emissiveMap},
+        {MaterialTextureSlot::Occlusion, &textureSlots_.occlusionMap},
     }};
 }
 
@@ -132,6 +142,8 @@ auto MaterialTextureSlotName(MaterialTextureSlot slot) noexcept -> std::string_v
         return "Metallic-roughness";
     case MaterialTextureSlot::Emissive:
         return "Emissive";
+    case MaterialTextureSlot::Occlusion:
+        return "Occlusion";
     }
     return "Texture";
 }
@@ -163,7 +175,7 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
     WriteFloatLE(out, material.GetNormalScale());
     WriteFloatLE(out, material.GetAlphaCutoff());
     WriteFloat3LE(out, material.GetEmissiveFactor());
-    WriteFloatLE(out, 0.0f); // reserved parameter slot
+    WriteFloatLE(out, material.GetOcclusionStrength());
 
     WriteU64LE(out, albedoRef.assetId.hi);
     WriteU64LE(out, albedoRef.assetId.lo);
@@ -173,6 +185,8 @@ auto WriteMaterialToBytes(const MaterialResource& material) -> Result<std::vecto
     WriteU64LE(out, metallicRoughnessRef.assetId.lo);
     WriteU64LE(out, emissiveRef.assetId.hi);
     WriteU64LE(out, emissiveRef.assetId.lo);
+    WriteU64LE(out, material.GetOcclusionMap().assetId.hi);
+    WriteU64LE(out, material.GetOcclusionMap().assetId.lo);
 
     return Result<std::vector<std::byte>>::Ok(std::move(out));
 }
@@ -227,6 +241,13 @@ auto ValidateMaterial(const MaterialResource& material) -> Result<void> {
         emissive.x < 0.0f || emissive.y < 0.0f || emissive.z < 0.0f) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "emissiveFactor must be finite and non-negative",
+                                 duct::ErrorSubsystem::Resource);
+    }
+
+    const float occlusionStrength = material.GetOcclusionStrength();
+    if (!std::isfinite(occlusionStrength) || occlusionStrength < 0.0f || occlusionStrength > 1.0f) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "occlusionStrength must be finite and in [0, 1]",
                                  duct::ErrorSubsystem::Resource);
     }
 
@@ -374,12 +395,10 @@ auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
 
     using namespace duct::resource;
 
-    if (data.size() != kMaterialFileSizeCurrent) {
-        return duct::Result<MaterialResource>::Err(
-            duct::ErrorCode::InvalidData,
-            "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
-                std::to_string(kMaterialFileSizeCurrent) + " bytes for current material schema",
-            duct::ErrorSubsystem::Resource);
+    if (data.size() < 8) {
+        return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
+                                                   "Material header is truncated",
+                                                   duct::ErrorSubsystem::Resource);
     }
 
     const std::byte* ptr = data.data();
@@ -398,10 +417,18 @@ auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
         return duct::Result<MaterialResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported runtime material format version: " + std::to_string(formatVersion) +
-                "; run material migration/cook before runtime load",
+                "; reimport the source or cook the material before runtime load",
             duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
+
+    if (data.size() != kMaterialFileSizeCurrent) {
+        return duct::Result<MaterialResource>::Err(
+            duct::ErrorCode::InvalidData,
+            "Size mismatch: have " + std::to_string(data.size()) + " bytes, expected " +
+                std::to_string(kMaterialFileSizeCurrent) + " bytes for current material schema",
+            duct::ErrorSubsystem::Resource);
+    }
 
     const std::uint32_t schemaVersion = ReadU32LE(ptr);
     if (schemaVersion != static_cast<std::uint32_t>(MaterialSchemaVersion::Current)) {
@@ -464,12 +491,7 @@ auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
     ptr += 4;
     const duct::math::float3 emissiveFactor = ReadFloat3LE(ptr);
     ptr += 12;
-    const float reservedParameter = ReadFloatLE(ptr);
-    if (reservedParameter != 0.0f) {
-        return duct::Result<MaterialResource>::Err(duct::ErrorCode::InvalidData,
-                                                   "Non-zero material parameter reserved slot",
-                                                   duct::ErrorSubsystem::Resource);
-    }
+    const float occlusionStrength = ReadFloatLE(ptr);
     ptr += 4;
 
     std::uint64_t albedoHi = ReadU64LE(ptr);
@@ -495,10 +517,15 @@ auto duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
     slots.normalMap.assetId = duct::core::AssetId{normalHi, normalLo};
     slots.metallicRoughnessMap.assetId = duct::core::AssetId{mrHi, mrLo};
     slots.emissiveMap.assetId = duct::core::AssetId{emissiveHi, emissiveLo};
+    ptr += 8;
+    const std::uint64_t occlusionHi = ReadU64LE(ptr);
+    ptr += 8;
+    const std::uint64_t occlusionLo = ReadU64LE(ptr);
+    slots.occlusionMap.assetId = duct::core::AssetId{occlusionHi, occlusionLo};
 
     MaterialResource material(baseColorFactor, metallicFactor, roughnessFactor, normalScale,
-                              emissiveFactor, std::move(slots), alphaMode, alphaCutoff,
-                              doubleSided);
+                              emissiveFactor, std::move(slots), alphaMode, alphaCutoff, doubleSided,
+                              occlusionStrength);
     DUCT_TRY(ValidateMaterial(material));
 
     return duct::Result<MaterialResource>::Ok(std::move(material));

@@ -97,7 +97,8 @@ static_assert(alignof(EnvironmentUniforms) == 16);
 [[nodiscard]] auto ValidateStandardPBRTextureBindings(const TextureRecord& albedoTexture,
                                                       const TextureRecord& normalTexture,
                                                       const TextureRecord& metallicRoughnessTexture,
-                                                      const TextureRecord& emissiveTexture)
+                                                      const TextureRecord& emissiveTexture,
+                                                      const TextureRecord& occlusionTexture)
     -> Result<void> {
     struct SlotBinding {
         const TextureRecord* record = nullptr;
@@ -110,18 +111,13 @@ static_assert(alignof(EnvironmentUniforms) == 16);
         {&metallicRoughnessTexture, resource::MaterialTextureSlot::MetallicRoughness,
          "metallic-roughness"},
         {&emissiveTexture, resource::MaterialTextureSlot::Emissive, "emissive"},
+        {&occlusionTexture, resource::MaterialTextureSlot::Occlusion, "occlusion"},
     };
     for (const auto& binding : bindings) {
         if (!binding.record->texture.IsValid() || !binding.record->sampler.IsValid()) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      std::string("RenderResidency: StandardPBR ") + binding.name +
                                          " GPU texture and sampler handles must be valid",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        if (binding.record->slot != binding.slot) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     std::string("RenderResidency: StandardPBR ") + binding.name +
-                                         " GPU slot does not match the material layout",
                                      duct::ErrorSubsystem::Rendering);
         }
         auto expectedColorSpace =
@@ -518,12 +514,13 @@ auto Manager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept
                            key.metallicRoughnessTexture.index);
     hash = CombineHash(hash, (static_cast<std::size_t>(key.emissiveTexture.generation) << 32U) |
                                  key.emissiveTexture.index);
+    hash = CombineHash(hash, (static_cast<std::size_t>(key.occlusionTexture.generation) << 32U) |
+                                 key.occlusionTexture.index);
     return hash;
 }
 
 auto Manager::TextureKeyHash::operator()(const TextureKey& key) const noexcept -> std::size_t {
     std::size_t hash = resource::Handle<resource::TextureResource>::Hash{}(key.resource);
-    hash = CombineHash(hash, static_cast<std::size_t>(key.policy.slot));
     hash = CombineHash(hash, static_cast<std::size_t>(key.policy.colorSpace));
     return hash;
 }
@@ -762,6 +759,12 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     desc.width = texture.GetWidth();
     desc.height = texture.GetHeight();
     desc.format = rhiFormat.Unwrap();
+    if (texture.GetFormat() == resource::TextureFormat::R8G8B8A8_UNorm ||
+        texture.GetFormat() == resource::TextureFormat::R8G8B8A8_SRGB) {
+        desc.format = policy.colorSpace == resource::MaterialColorSpace::SRGB
+                          ? rhi::Format::R8G8B8A8_SRGB
+                          : rhi::Format::R8G8B8A8_UNorm;
+    }
     desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
     const std::string debugNameStorage{debugName};
     desc.debugName = debugNameStorage.c_str();
@@ -775,7 +778,6 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     record.handle = NextTextureHandle();
     record.state = transaction == nullptr ? State::Resident : State::Uploading;
     record.resourceHandle = handle;
-    record.slot = policy.slot;
     record.colorSpace = policy.colorSpace;
     record.texture = std::move(textureResult).Unwrap();
     record.width = texture.GetWidth();
@@ -858,8 +860,7 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
 }
 
 auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& texture,
-                                         std::string_view policyKey,
-                                         resource::MaterialTextureSlot slot,
+                                         std::string_view policyKey, TexturePolicy policy,
                                          UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const TextureRecord>> {
     if (!DeviceAvailable()) {
@@ -886,15 +887,7 @@ auto Manager::CreateExplicitTextureEntry(const resource::TextureResource& textur
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(existing->second));
     }
 
-    auto colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(slot);
-    if (colorSpace.IsErr()) {
-        ++metrics_.cumulative.failedRequests;
-        return Result<std::reference_wrapper<const TextureRecord>>::Err(
-            std::move(colorSpace).TakeError());
-    }
-    auto record = CreateTextureRecord(
-        {}, texture, policyKey, TexturePolicy{.slot = slot, .colorSpace = colorSpace.Unwrap()},
-        transaction);
+    auto record = CreateTextureRecord({}, texture, policyKey, policy, transaction);
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
@@ -917,13 +910,16 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
                                    const TextureRecord& albedoTexture,
                                    const TextureRecord& normalTexture,
                                    const TextureRecord& metallicRoughnessTexture,
-                                   const TextureRecord& emissiveTexture) -> Result<MaterialRecord> {
+                                   const TextureRecord& emissiveTexture,
+                                   const TextureRecord& occlusionTexture)
+    -> Result<MaterialRecord> {
     MaterialRecord record;
     record.state = State::Resident;
     record.albedoTexture = albedoTexture.handle;
     record.normalTexture = normalTexture.handle;
     record.metallicRoughnessTexture = metallicRoughnessTexture.handle;
     record.emissiveTexture = emissiveTexture.handle;
+    record.occlusionTexture = occlusionTexture.handle;
     record.baseColorFactor = material.GetBaseColorFactor();
     record.emissiveFactor = material.GetEmissiveFactor();
     record.normalScale = material.GetNormalScale();
@@ -931,6 +927,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
     record.roughnessFactor = material.GetRoughnessFactor();
     record.alphaMode = material.GetAlphaMode();
     record.alphaCutoff = material.GetAlphaCutoff();
+    record.doubleSided = material.IsDoubleSided();
     const std::uint64_t materialUniformRange =
         AlignUniformBindingRange(*gpuRuntime_, sizeof(MaterialUniforms));
     record.residentByteSize = static_cast<std::size_t>(materialUniformRange);
@@ -940,7 +937,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
-                                     0.0f, 0.0f},
+                                     material.GetOcclusionStrength(), 0.0f},
         .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
                         0.0f, 0.0f},
     };
@@ -991,7 +988,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
     }
     record.bindGroup = std::move(bindGroupResult).Unwrap();
 
-    std::array<rhi::BindGroupWrite, 5> writes{{
+    std::array<rhi::BindGroupWrite, 6> writes{{
         rhi::BindGroupWrite{
             .bindGroup = record.bindGroup,
             .binding = 0,
@@ -1031,6 +1028,13 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
             .image = rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
                                                       .sampler = emissiveTexture.sampler},
         },
+        rhi::BindGroupWrite{
+            .bindGroup = record.bindGroup,
+            .binding = 5,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .image = rhi::CombinedImageSamplerBinding{.texture = occlusionTexture.texture,
+                                                      .sampler = occlusionTexture.sampler},
+        },
     }};
     auto updateResult = gpuRuntime_->UpdateBindGroup(writes);
     if (updateResult.IsErr()) {
@@ -1052,7 +1056,8 @@ auto Manager::GetOrUploadMaterial(
     resource::Handle<resource::MaterialResource> handle, const resource::MaterialResource& material,
     const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
     const TextureRecord& metallicRoughnessTexture, const TextureRecord& emissiveTexture,
-    UploadTransaction* transaction) -> Result<std::reference_wrapper<const MaterialRecord>> {
+    const TextureRecord& occlusionTexture, UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const MaterialRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             ErrorCode::DeviceLost,
@@ -1066,7 +1071,7 @@ auto Manager::GetOrUploadMaterial(
     }
 
     auto layoutValidation = ValidateStandardPBRTextureBindings(
-        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
+        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture, occlusionTexture);
     if (layoutValidation.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1077,14 +1082,15 @@ auto Manager::GetOrUploadMaterial(
                     .albedoTexture = albedoTexture.handle,
                     .normalTexture = normalTexture.handle,
                     .metallicRoughnessTexture = metallicRoughnessTexture.handle,
-                    .emissiveTexture = emissiveTexture.handle};
+                    .emissiveTexture = emissiveTexture.handle,
+                    .occlusionTexture = occlusionTexture.handle};
     auto it = materials_.find(key);
     if (it != materials_.end()) {
         it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
-                                       metallicRoughnessTexture, emissiveTexture);
+                                       metallicRoughnessTexture, emissiveTexture, occlusionTexture);
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1110,7 +1116,8 @@ auto Manager::CreateExplicitMaterialEntry(
     std::string_view policyKey, const resource::MaterialResource& material,
     const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
     const TextureRecord& metallicRoughnessTexture, const TextureRecord& emissiveTexture,
-    UploadTransaction* transaction) -> Result<std::reference_wrapper<const MaterialRecord>> {
+    const TextureRecord& occlusionTexture, UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const MaterialRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
             ErrorCode::DeviceLost,
@@ -1129,7 +1136,7 @@ auto Manager::CreateExplicitMaterialEntry(
             duct::ErrorSubsystem::Rendering);
     }
     auto layoutValidation = ValidateStandardPBRTextureBindings(
-        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture);
+        albedoTexture, normalTexture, metallicRoughnessTexture, emissiveTexture, occlusionTexture);
     if (layoutValidation.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1143,7 +1150,7 @@ auto Manager::CreateExplicitMaterialEntry(
             std::cref(existing->second));
     }
     auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
-                                       metallicRoughnessTexture, emissiveTexture);
+                                       metallicRoughnessTexture, emissiveTexture, occlusionTexture);
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1748,7 +1755,8 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
                    usesUnloadedTexture(record.albedoTexture) ||
                    usesUnloadedTexture(record.normalTexture) ||
                    usesUnloadedTexture(record.metallicRoughnessTexture) ||
-                   usesUnloadedTexture(record.emissiveTexture);
+                   usesUnloadedTexture(record.emissiveTexture) ||
+                   usesUnloadedTexture(record.occlusionTexture);
         },
         &Manager::DestroyMaterialRecord);
     eraseMatching(
@@ -1828,6 +1836,7 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
         referencedTextures.push_back(record.normalTexture);
         referencedTextures.push_back(record.metallicRoughnessTexture);
         referencedTextures.push_back(record.emissiveTexture);
+        referencedTextures.push_back(record.occlusionTexture);
     };
     for (const auto& [key, record] : materials_) {
         (void)key;

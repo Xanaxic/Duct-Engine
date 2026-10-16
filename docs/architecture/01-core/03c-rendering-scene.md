@@ -63,18 +63,23 @@ fallback texture use 与 material residency pressure 由 Forward pipeline frame 
 Scene-owned 数据；产品路径不再把可见性写回 World 组件。`RenderSceneSource::Capture`
 拥有 view-local `ViewCullingResult` 并写入 `RenderSceneFrame`。
 
-- 帧级数据使用 set=0 `FrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
+- 帧级数据使用 set=0 `FrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive/occlusion combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
 - 缺失的 material 不是 fallback 情况：null material、非空 material 引用解析失败、类型错误或损坏引用
   都作为 hard resource error 返回。  只有 StandardPBR schema 中声明为可选的 null texture slot 可以使用
   `render_assets/material` 声明的 explicit texture fallback policy：base color 白色、normal 平法线、
-  metallic-roughness 默认非金属粗糙、emissive 黑色。该 fallback 在 Forward GPU prepare 时应用，不是
+  metallic-roughness 默认非金属粗糙、emissive 白色（缺省 factor 为 0）、occlusion 为 1（复用 MR fallback 的 R）。该 fallback 在 Forward GPU prepare 时应用，不是
   SceneRenderer extract 的静默成功。非空 texture 引用解析失败、类型错误、损坏引用必须作为 extract
   hard resource error 返回。GPU/descriptor 失败由 Forward prepare 作为 hard GPU error 返回，不能由
   residency cache 私自替换。
-- 材质 residency 身份必须同时包含 material 资源身份和实际选中的四类 texture residency/policy
+- 材质 residency 身份必须同时包含 material 资源身份和实际选中的五类 texture residency/policy
   身份。Typed material/texture residency 只消费已验证 schema 与调用方传入的 explicit policy
   resource，不拥有 fallback、color-space 或 material model support 语义。
+- TexturePolicy 仅包含 colorSpace；texture residency 身份为 resource handle + colorSpace，
+  TextureRecord 不保存材质槽标签。RGBA8 GPU 格式按 colorSpace 选择 SRGB/UNorm；上传字节不变。
+  调用方按 StandardPBR 槽推导 colorSpace，绑定验证有效 texture/sampler 及预期 colorSpace，
+  不验证历史上传槽。MR 与 AO 使用同一资源和 Data 策略时共享记录、只上传一次；
+  SRGB 与 Data 请求分开记录。MaterialKey 包含全部五个实际 TextureHandle，释放/淘汰同样保护 AO。
 - `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `resource::Ref` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：调用方传入本帧 `RenderViewData` 与 owning CPU bounds，

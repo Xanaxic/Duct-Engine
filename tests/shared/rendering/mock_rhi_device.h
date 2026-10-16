@@ -2520,7 +2520,7 @@ class MockDevice final : public duct::rhi::Device {
 
 [[nodiscard]] inline auto CreateMockMaterialBindGroupLayout(MockDevice& device)
     -> duct::rhi::BindGroupLayoutHandle {
-    std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+    std::array<duct::rhi::BindGroupLayoutEntry, 6> bindings{{
         {.binding = 0,
          .type = duct::rhi::BindingType::UniformBuffer,
          .stages = duct::rhi::ShaderStageMask::Fragment},
@@ -2534,6 +2534,9 @@ class MockDevice final : public duct::rhi::Device {
          .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
         {.binding = 4,
+         .type = duct::rhi::BindingType::CombinedImageSampler,
+         .stages = duct::rhi::ShaderStageMask::Fragment},
+        {.binding = 5,
          .type = duct::rhi::BindingType::CombinedImageSampler,
          .stages = duct::rhi::ShaderStageMask::Fragment},
     }};

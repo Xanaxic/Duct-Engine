@@ -10,6 +10,12 @@
 
 namespace {
 
+TEST(RhiShaderPipeline, RasterizationDefaultsPreserveUnculledCounterClockwiseFaces) {
+    const duct::rhi::GraphicsPipelineDesc desc;
+    EXPECT_EQ(desc.cullMode, duct::rhi::CullMode::None);
+    EXPECT_EQ(desc.frontFace, duct::rhi::FrontFace::CounterClockwise);
+}
+
 // ── ShaderModuleDesc tests ──────────────────────────────────────────
 
 TEST(RhiShaderPipeline, ShaderModuleDescDefaults) {

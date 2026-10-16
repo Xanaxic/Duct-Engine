@@ -32,6 +32,8 @@ struct GraphicsPipelineDesc {
     DepthStencilState depthStencil{};
     ColorBlendState colorBlend{};
     FillMode fillMode = FillMode::Solid;
+    CullMode cullMode = CullMode::None;
+    FrontFace frontFace = FrontFace::CounterClockwise;
     const char* debugName = nullptr;
     bool enableDebugLabels = true;
 };

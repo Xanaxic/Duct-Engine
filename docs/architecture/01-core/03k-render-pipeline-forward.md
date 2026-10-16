@@ -41,7 +41,7 @@ submission is owned by `render_pipeline_forward::GeometryPass`; it is not a publ
 RF-06 material capability boundary: the current Forward pipeline explicitly supports only the
 current `StandardPBR` material schema. `render_assets/material` owns the StandardPBR color-space
 and explicit optional texture fallback resources. Forward owns `ValidateStandardPBRMaterial`
-(`forward_material_support.cpp`): supported model, Opaque/Mask/Blend, and single-sided. Support
+(`forward_material_support.cpp`): supported model, Opaque/Mask/Blend, and single-/double-sided. Support
 policy runs against this frame's actual materials before GPU cache lookup on both resolved and
 explicit fallback texture paths. A residency cache hit is not proof that Forward supports the
 material. Material schema/slot/color-space failures stay in resource/render-assets; residency
@@ -49,6 +49,15 @@ rejects GPU representations it cannot back. Opaque, alpha-mask, and alpha-blend 
 are routed through explicit Forward queues. Optional null texture slots use the StandardPBR
 explicit texture fallback policy at GPU prepare, but null/missing/corrupt material references and
 non-null missing/corrupt texture references are hard extract errors.
+
+Lit PSO 由 GeometryPass 按实际使用组合懒创建：Opaque（包含 MASK）/Transparent ×
+Back/None × CounterClockwise/Clockwise。单面 Back、双面 None；world 3×3 determinant < 0
+选择 Clockwise。双面背面按 GLSL gl_FrontFacing / HLSL SV_IsFrontFace 翻转最终着色法线，
+与选中的 FrontFace 一致。MASK 沿用 alpha uniform discard，BLEND 沿用透明队列与原排序，
+不增加宏变体。AO sampler 是 Material binding 5，R 通道按 strength 与 1 插值，
+只乘间接光（IBL diffuse + specular），直接光与 emissive 不受影响。空 AO 使用 1。
+emissiveFactor 可大于 1；导入器把 KHR_materials_emissive_strength 乘入该因子。
+KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告。
 
 ## 依赖
 
@@ -77,7 +86,7 @@ non-null missing/corrupt texture references are hard extract errors.
 | `forward_runtime_controls.h` | Forward-internal typed controls. Product code consumes `PipelineControls`; only the Forward provider adapter and Forward unit tests include this header. |
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `render_pipeline_forward::PipelineInstance`, Begin/Prepare/Build/End composition, transient pool ownership, `PostChain` ownership, and validation of device support/resources. `BuildGraph` is the only Forward composition entry. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
-| `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-sided. Called before GPU cache lookup on the prepare path. |
+| `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
 | `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
 | `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192 bytes, same offsets as the scene shader UBO) and `BuildFrameUniforms`. |
 | `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |

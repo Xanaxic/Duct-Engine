@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 7`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 8`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -455,7 +455,16 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `rhi::Validate` 拒绝非法 fillMode；Wireframe 缺能力返回 Rendering/InvalidData，明确要求
       fillModeNonSolid / wireframe fill capability，不静默回退。填充模式不限制 topology。
       真实消费者包括 Forward 的逐 view Wireframe 路径。
-      可配置剔除和线宽仍未实现：后端保持 Cull None、lineWidth 1.0，不启用 wideLines。
+    - `GraphicsPipelineDesc::cullMode` / `frontFace`（已实现）：
+      `CullMode::{None, Front, Back}`、`FrontFace::{CounterClockwise, Clockwise}`，
+      默认 None / CounterClockwise，保持既有调用方行为。Vulkan 直接映射
+      `VkCullModeFlags` / `VkFrontFace`；D3D12 映射 `D3D12_CULL_MODE` /
+      `FrontCounterClockwise`。未知枚举沿用后端 FillMode 映射的 Fatal 边界。
+      `PipelineCacheKey` schema 2 将两个字段纳入 equality、hash 与兼容报告。
+      Vulkan 使用正高度 viewport，逻辑投影在 Y 轴取负；D3D12 使用同一逻辑投影，
+      HLSL vertex stage 仅经既有 `DuctLogicalClipToD3D12NativeClip` 翻转 clip Y 一次。
+      两后端按同一 authored CCW 三角形及逻辑投影验证正面约定，不在 PSO 映射增加后端翻转。
+      可配置线宽仍未实现：lineWidth 1.0，不启用 wideLines。
     - `DepthStencilState`：深度测试开关、深度写入、比较函数（Less, Equal, etc.）。
     - `ColorBlendState`（v0 已实现，见下节）：单 color attachment 混合状态。
     - `MultisampleState`：采样数、Alpha-to-Coverage 开关。
@@ -765,7 +774,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 7`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 8`）。
 
 `CommandList` 的纯虚方法：
 

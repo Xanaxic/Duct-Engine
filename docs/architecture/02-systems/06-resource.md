@@ -118,18 +118,18 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 
 ### Material resource contract (RF-06)
 
-`.ductmat` 当前 runtime 格式是 DMAT format v3，承载
+`.ductmat` 当前 runtime 格式是 DMAT format v4 / schema 2（160 字节，AO 引用与 strength），承载
 `MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。Runtime
-`resource::Traits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 v0/v1 固定 PBR
-DMAT 必须先由 migration/cook 工具路径转换，不能作为 runtime 双读兼容层继续加载。
+`resource::Traits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 DMAT 产物必须重新导入或经 cook 工具生成当前格式，不能作为 runtime 双读兼容层继续加载。
 
 `MaterialResource` 的持久合同只包含 schema/model、参数块、texture asset refs、alpha/double-sided
 声明和 texture set schema；不得写入 RHI handles、bindless slots、descriptor slots 或其它 runtime
-residency state。当前 StandardPBR 声明 base color、normal、metallic-roughness、emissive 四类
+residency state。当前 StandardPBR 声明 base color、normal、metallic-roughness、emissive、occlusion 五类
 texture slot。渲染侧 color-space policy 与 explicit fallback resource 由 `duct_render_assets` 的
 `render_assets/material` owner 承接。Forward pipeline 通过 `ValidateStandardPBRMaterial`
-支持 opaque、mask、blend 的 single-sided StandardPBR；double-sided 与未知 model/alpha 在 Forward
-prepare 阶段显式失败。Residency 只拒绝无法 backing 的 GPU layout，不执行 Forward 支持政策。
+支持 opaque、mask、blend 的单面和双面 StandardPBR；未知 model/alpha 在 Forward
+prepare 阶段显式失败。emissiveFactor 保存有限非负浮点数，允许大于 1；occlusionStrength 为 [0,1]，
+AO 使用 R 通道，仅调制间接光。Residency 只拒绝无法 backing 的 GPU layout，不执行 Forward 支持政策。
 
 ## Runtime/Tooling Boundary
 

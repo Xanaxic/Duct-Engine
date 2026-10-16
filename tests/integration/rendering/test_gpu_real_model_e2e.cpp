@@ -569,9 +569,10 @@ struct RealModelMaterialUniforms {
     duct::math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
     duct::math::float4 emissiveAndNormalScale{0.0f, 0.0f, 0.0f, 1.0f};
     duct::math::float4 metallicRoughnessPadding{0.0f, 0.5f, 0.0f, 0.0f};
+    duct::math::float4 alphaParams{0.5F, 0, 0, 0};
 };
 
-static_assert(sizeof(RealModelMaterialUniforms) == 48);
+static_assert(sizeof(RealModelMaterialUniforms) == 64);
 static_assert(alignof(RealModelMaterialUniforms) == 16);
 
 struct RealModelMaterialOverride {
@@ -784,7 +785,8 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
                            const duct::render_residency::TextureRecord& albedoTexture,
                            const duct::render_residency::TextureRecord& normalTexture,
                            const duct::render_residency::TextureRecord& metallicRoughnessTexture,
-                           const duct::render_residency::TextureRecord& emissiveTexture)
+                           const duct::render_residency::TextureRecord& emissiveTexture,
+                           const duct::render_residency::TextureRecord& occlusionTexture)
     -> duct::Result<std::vector<RealModelDrawPayload>> {
     const auto& renderItems = sceneRenderer.GetRenderItemBatch().GetItems();
     std::vector<RealModelDrawPayload> drawPayloads;
@@ -818,9 +820,9 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
                 std::move(meshUploadResult).TakeError());
         }
 
-        auto materialUploadResult =
-            residency.GetOrUploadMaterial(materialHandle, material, albedoTexture, normalTexture,
-                                          metallicRoughnessTexture, emissiveTexture);
+        auto materialUploadResult = residency.GetOrUploadMaterial(
+            materialHandle, material, albedoTexture, normalTexture, metallicRoughnessTexture,
+            emissiveTexture, occlusionTexture);
         if (materialUploadResult.IsErr()) {
             return duct::Result<std::vector<RealModelDrawPayload>>::Err(
                 std::move(materialUploadResult).TakeError());
@@ -1055,7 +1057,8 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
     const duct::render_residency::TextureRecord& albedoTexture,
     const duct::render_residency::TextureRecord& normalTexture,
     const duct::render_residency::TextureRecord& metallicRoughnessTexture,
-    const duct::render_residency::TextureRecord& emissiveTexture, float roughnessFactor,
+    const duct::render_residency::TextureRecord& emissiveTexture,
+    const duct::render_residency::TextureRecord& occlusionTexture, float roughnessFactor,
     const char* debugName) -> duct::Result<RealModelMaterialOverride> {
     RealModelMaterialOverride materialOverride(device);
 
@@ -1063,7 +1066,10 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
         .baseColorFactor = material.GetBaseColorFactor(),
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
-        .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor, 0.0f, 0.0f},
+        .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor,
+                                     material.GetOcclusionStrength(), 0.0f},
+        .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()), 0,
+                        0},
     };
 
     duct::rhi::BufferDesc uboDesc;
@@ -1096,7 +1102,7 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
     }
     materialOverride.bindGroup = bindGroupResult.Unwrap();
 
-    std::array<duct::rhi::BindGroupWrite, 5> writes{{
+    std::array<duct::rhi::BindGroupWrite, 6> writes{{
         duct::rhi::BindGroupWrite{
             .bindGroup = materialOverride.bindGroup,
             .binding = 0,
@@ -1136,6 +1142,13 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
             .type = duct::rhi::BindingType::CombinedImageSampler,
             .image = duct::rhi::CombinedImageSamplerBinding{.texture = emissiveTexture.texture,
                                                             .sampler = emissiveTexture.sampler},
+        },
+        duct::rhi::BindGroupWrite{
+            .bindGroup = materialOverride.bindGroup,
+            .binding = 5,
+            .type = duct::rhi::BindingType::CombinedImageSampler,
+            .image = duct::rhi::CombinedImageSamplerBinding{.texture = occlusionTexture.texture,
+                                                            .sampler = occlusionTexture.sampler},
         },
     }};
 
@@ -1230,12 +1243,12 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
                                     "Real-model BRDF LUT resource lookup failed");
     }
 
-    auto brdfGpuResult = residency.GetOrUploadTexture(
-        brdfHandle, brdfResult.Unwrap(),
-        duct::render_residency::TexturePolicy{
-            .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
-            .colorSpace = duct::resource::MaterialColorSpace::Data,
-        });
+    auto brdfGpuResult =
+        residency.GetOrUploadTexture(brdfHandle, brdfResult.Unwrap(),
+                                     duct::render_residency::TexturePolicy{
+
+                                         .colorSpace = duct::resource::MaterialColorSpace::Data,
+                                     });
     if (brdfGpuResult.IsErr()) {
         return duct::PropagateError(std::move(brdfGpuResult).TakeError(),
                                     "Real-model BRDF LUT GPU upload failed");
@@ -1338,12 +1351,13 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     }
 
     {
-        std::array<duct::rhi::BindGroupLayoutEntry, 5> bindings{{
+        std::array<duct::rhi::BindGroupLayoutEntry, 6> bindings{{
             {0, duct::rhi::BindingType::UniformBuffer, duct::rhi::ShaderStageMask::Fragment},
             {1, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
             {2, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
             {3, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
             {4, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
+            {5, duct::rhi::BindingType::CombinedImageSampler, duct::rhi::ShaderStageMask::Fragment},
         }};
         duct::rhi::BindGroupLayoutDesc desc;
         desc.bindings = bindings;
@@ -2868,6 +2882,8 @@ constexpr int kComparisonFovYDegrees = 60;
 struct RealModelCamera {
     duct::math::float3 forward{};
     float fovY = static_cast<float>(kComparisonFovYDegrees) * duct::math::kPi / 180.0F;
+    duct::math::float3 target{};
+    std::optional<float> distance;
 };
 
 struct RealModelImageSettings {
@@ -3062,6 +3078,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         const auto boundsRadius = (std::max)(duct::math::Length(duct::math::Extents(bounds)), 0.5F);
         auto cameraDistance = boundsRadius * 3.25F;
         duct::math::float3 cameraPosition{0, 0, cameraDistance};
+        duct::math::float3 cameraTarget{};
         auto cameraRotation = duct::math::Quat::Identity();
         auto cameraFovY = duct::camera::CameraComponent{}.fovY;
         float cameraNear = 0.1F;
@@ -3070,8 +3087,9 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             const auto& camera = *settings.camera;
             const auto fit = duct::editor::FrameCameraBounds(bounds, camera.forward, camera.fovY,
                                                              camera.fovY, 1e-3F);
-            cameraDistance = fit.distance * 1.05F;
-            cameraPosition = -camera.forward * cameraDistance;
+            cameraDistance = camera.distance.value_or(fit.distance * 1.05F);
+            cameraTarget = camera.target;
+            cameraPosition = cameraTarget - camera.forward * cameraDistance;
             auto rotation = duct::math::TryLookRotation(-camera.forward);
             ASSERT_TRUE(rotation.IsOk()) << rotation.GetError().Message();
             cameraRotation = rotation.Unwrap();
@@ -3204,9 +3222,10 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                      << ",\"fovYRadians\":" << cameraFovY << ",\"position\":[" << cameraPosition.x
                      << ',' << cameraPosition.y << ',' << cameraPosition.z
                      << "],\"rotationQuaternion\":[" << cameraRotation.x << ',' << cameraRotation.y
-                     << ',' << cameraRotation.z << ',' << cameraRotation.w
-                     << "],\"target\":[0,0,0],\"sourceBoundsCenter\":[" << boundsCenter.x << ','
-                     << boundsCenter.y << ',' << boundsCenter.z << "],\"near\":" << cameraNear
+                     << ',' << cameraRotation.z << ',' << cameraRotation.w << "],\"target\":["
+                     << cameraTarget.x << ',' << cameraTarget.y << ',' << cameraTarget.z
+                     << "],\"sourceBoundsCenter\":[" << boundsCenter.x << ',' << boundsCenter.y
+                     << ',' << boundsCenter.z << "],\"near\":" << cameraNear
                      << ",\"far\":" << cameraFar << "}\n";
         forwardCapture.cameraRecord = cameraRecord.str();
     };
@@ -3376,6 +3395,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     const auto* emissiveInfo = FindProducedAssetInfo(
         sidecarData.assetInfos, duct::resource::ManifestAssetKind::EmissiveTexture, 0);
 
+    const auto* aoInfo = FindProducedAssetInfo(
+        sidecarData.assetInfos, duct::resource::ManifestAssetKind::OcclusionTexture, 0);
+    ASSERT_NE(aoInfo, nullptr);
     ASSERT_NE(materialInfo, nullptr);
 
     ASSERT_NE(albedoInfo, nullptr);
@@ -3388,10 +3410,11 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
             return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
                    info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
                    info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture;
+                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture ||
+                   info.kind == duct::resource::ManifestAssetKind::OcclusionTexture;
         }));
-    EXPECT_EQ(textureInfoCount, 4u);
-    EXPECT_EQ(manifest.dependencies.size(), 4u);
+    EXPECT_EQ(textureInfoCount, 5u);
+    EXPECT_EQ(manifest.dependencies.size(), 5u);
 
     duct::io::VFS vfs;
     duct::io::MountDesc mount;
@@ -3486,6 +3509,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
                               "_normal.ducttex"));
     ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
                               "_metallic_roughness.ducttex"));
+    ASSERT_TRUE(
+        verifyTexture(aoInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm, "_occlusion.ducttex"));
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
@@ -3499,6 +3524,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     EXPECT_TRUE(loadedMaterial.GetNormalMap().assetId == normalInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetMetallicRoughnessMap().assetId == mrInfo->assetId);
     EXPECT_TRUE(loadedMaterial.GetEmissiveMap().assetId == emissiveInfo->assetId);
+    EXPECT_TRUE(loadedMaterial.GetOcclusionMap().assetId == aoInfo->assetId);
 
     // Round-trip preserves geometry exactly.
     EXPECT_EQ(loadedMesh.GetVertexCount(), importedVerts);
@@ -3784,21 +3810,21 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto albedoGpuResult =
         uploadTextureEntry(albedoInfo->assetId, "albedo",
                            duct::render_residency::TexturePolicy{
-                               .slot = duct::resource::MaterialTextureSlot::BaseColor,
+
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });
     ASSERT_TRUE(albedoGpuResult.IsOk()) << albedoGpuResult.GetError().Message();
     auto normalGpuResult =
         uploadTextureEntry(normalInfo->assetId, "normal",
                            duct::render_residency::TexturePolicy{
-                               .slot = duct::resource::MaterialTextureSlot::Normal,
+
                                .colorSpace = duct::resource::MaterialColorSpace::Normal,
                            });
     ASSERT_TRUE(normalGpuResult.IsOk()) << normalGpuResult.GetError().Message();
     auto metallicRoughnessGpuResult =
         uploadTextureEntry(mrInfo->assetId, "metallic-roughness",
                            duct::render_residency::TexturePolicy{
-                               .slot = duct::resource::MaterialTextureSlot::MetallicRoughness,
+
                                .colorSpace = duct::resource::MaterialColorSpace::Data,
                            });
     ASSERT_TRUE(metallicRoughnessGpuResult.IsOk())
@@ -3806,21 +3832,26 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto emissiveGpuResult =
         uploadTextureEntry(emissiveInfo->assetId, "emissive",
                            duct::render_residency::TexturePolicy{
-                               .slot = duct::resource::MaterialTextureSlot::Emissive,
+
                                .colorSpace = duct::resource::MaterialColorSpace::SRGB,
                            });
     ASSERT_TRUE(emissiveGpuResult.IsOk()) << emissiveGpuResult.GetError().Message();
 
+    auto occlusionGpuResult = uploadTextureEntry(
+        aoInfo->assetId, "occlusion", {.colorSpace = duct::resource::MaterialColorSpace::Data});
+    ASSERT_TRUE(occlusionGpuResult.IsOk()) << occlusionGpuResult.GetError().Message();
+
     auto drawPayloadResult = BuildRealModelDrawPayloads(
         sceneRenderer, registry, residency, materialHandle, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
-        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get());
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
+        occlusionGpuResult.Unwrap().get());
     ASSERT_TRUE(drawPayloadResult.IsOk()) << drawPayloadResult.GetError().Message();
     auto drawPayloads = std::move(drawPayloadResult).Unwrap();
     EXPECT_EQ(drawPayloads.size(), loadedMesh.GetSubMeshes().size());
     EXPECT_GE(residency.Metrics().current.materialCount, 1u);
     EXPECT_GT(residency.Metrics().current.materialBytes, 0u);
-    EXPECT_GE(residency.Metrics().current.textureCount, 5u);
+    EXPECT_GE(residency.Metrics().current.textureCount, 6u);
     EXPECT_GT(residency.Metrics().current.textureBytes, 0u);
 
     std::uint32_t drawnIndices = 0;
@@ -3850,8 +3881,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto lowRoughnessOverrideResult = CreateRealModelMaterialOverride(
         device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
-        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 0.08F,
-        "real_model_low_roughness_material_ubo");
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
+        occlusionGpuResult.Unwrap().get(), 0.08F, "real_model_low_roughness_material_ubo");
     ASSERT_TRUE(lowRoughnessOverrideResult.IsOk())
         << lowRoughnessOverrideResult.GetError().Message();
     auto lowRoughnessOverride = std::move(lowRoughnessOverrideResult).Unwrap();
@@ -3859,8 +3890,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto highRoughnessOverrideResult = CreateRealModelMaterialOverride(
         device, gpuRuntime, renderResources.materialBindGroupLayout, loadedMaterial,
         albedoGpuResult.Unwrap().get(), normalGpuResult.Unwrap().get(),
-        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(), 1.0F,
-        "real_model_high_roughness_material_ubo");
+        metallicRoughnessGpuResult.Unwrap().get(), emissiveGpuResult.Unwrap().get(),
+        occlusionGpuResult.Unwrap().get(), 1.0F, "real_model_high_roughness_material_ubo");
     ASSERT_TRUE(highRoughnessOverrideResult.IsOk())
         << highRoughnessOverrideResult.GetError().Message();
     auto highRoughnessOverride = std::move(highRoughnessOverrideResult).Unwrap();
@@ -4137,6 +4168,14 @@ TEST_P(RealModelComparison, RendersForwardPng) {
         settings.camera->fovY = static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_CAMERA_FOV_DEGREES",
                                                               kComparisonFovYDegrees, 1, 175)) *
                                 duct::math::kPi / 180.0F;
+        if (camera.empty() && sample.name == "Sponza") {
+            // Low, upward view on the open courtyard centerline, relative to the bounds center.
+            const duct::math::float3 eye{7.0F, -4.2F, 0.0F};
+            settings.camera->target = {-9.0F, -1.8F, 0.0F};
+            const auto direction = settings.camera->target - eye;
+            settings.camera->forward = duct::math::Normalize(direction);
+            settings.camera->distance = duct::math::Length(direction);
+        }
         auto rendered = RenderImportedModelImage(platform, window, device, primaryTarget,
                                                  gpuRuntime, sample, evidence, settings);
         ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();

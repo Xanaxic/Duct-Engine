@@ -39,8 +39,8 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 | 范围 | 当前事实 |
 |------|----------|
 | Pipeline API | RHI 支持 shader module、pipeline layout、graphics pipeline handle。 |
-| Graphics pipeline | Vulkan backend 使用 dynamic rendering；当前状态较小：vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、无 blending 配置。 |
-| Pipeline cache | `duct_shader_system` 已提供 deterministic `PipelineCacheKey`、schema/backend/device/driver compatibility report 与 hash/equality；尚未写 driver blob 或磁盘 payload。 |
+| Graphics pipeline | Vulkan 使用 dynamic rendering，D3D12 使用 graphics PSO；当前公开状态包含 vertex/fragment shader、单 color attachment、可选 depth attachment、动态 viewport/scissor、blend、fill、cull 和 front-face。 |
+| Pipeline cache | `duct_shader_system` 已提供 deterministic `PipelineCacheKey`、schema/backend/device/driver compatibility report 与 hash/equality。当前 key schema 2 纳入 CullMode / FrontFace，二者变化分别影响 equality、hash 和兼容报告；尚未写 driver blob 或磁盘 payload，也尚未接成产品 PSO 查找缓存。 |
 | Shader package | `shaders/shader_packages.ductshader` 是当前 checked-in package manifest；每个 package row 声明 `artifact_sha256`，`shader::Library::LoadFromPackageRoot()` 读取时按 sha256 校验 artifact 内容，不一致返回 `FileCorrupted`。reflection 的 resource/push 名与 shader source 标识符对齐，由 `tools/validate_shaders.py` 交叉锁定。 |
 | Shader module | Package artifact 显式声明 SPIR-V / DXIL；Vulkan 只接受 SPIR-V，D3D12 seam 只接受 DXIL，格式 mismatch 返回 `Result` 诊断，不 fallback。`shader::ExpectedBytecodeFormatForBackend()` 是 backend→bytecode format 的唯一映射，package 校验与各 pass 前置检查共用它。 |
 | Reflection | `ShaderReflection` / `PipelineLayoutDescriptor` 使用 semantic binding group + slot，不把 Vulkan descriptor set 编号作为 public contract。Forward pipeline 已从 package reflection 派生 bind group layout 与 push constants；test/sample 直读仍是 migration bridge。 |

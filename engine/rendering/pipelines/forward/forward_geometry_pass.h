@@ -11,6 +11,7 @@
 #include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/rendering/shader_system/shader_types.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -63,6 +64,7 @@ struct DrawCommand {
     std::int32_t vertexOffset = 0;
     math::float4x4 model = math::float4x4::Identity();
     rhi::BindGroupHandle materialBindGroup{};
+    rhi::PipelineHandle pipeline{};
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)
@@ -117,22 +119,27 @@ class GeometryPass final {
   private:
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
+    [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
+                                           const math::float4x4& model)
+        -> Result<rhi::PipelineHandle>;
 
     [[nodiscard]] auto CreateWireframe(const shader::Library& shaderLibrary,
                                        rhi::BindGroupLayoutHandle frameLayout,
                                        const rhi::GraphicsPipelineDesc& opaqueDesc) -> Result<void>;
 
-    [[nodiscard]] static auto DrawCommands(rhi::CommandList& commandList,
-                                           rhi::PipelineHandle pipelineLayout,
-                                           std::span<const DrawCommand> draws,
-                                           const ViewShading& shading) -> Result<void>;
+    [[nodiscard]] static auto
+    DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
+                 std::span<const DrawCommand> draws, const ViewShading& shading,
+                 rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup)
+        -> Result<void>;
 
     rhi::Device* device_ = nullptr;
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
-    rhi::PipelineHandle opaquePipeline_{};
-    rhi::PipelineHandle transparentPipeline_{};
+    std::array<rhi::PipelineHandle, 8> pipelines_{};
+    rhi::Format colorFormat_ = rhi::Format::Undefined;
+    rhi::Format depthFormat_ = rhi::Format::Undefined;
     rhi::ShaderHandle wireframeVertexShader_{};
     rhi::ShaderHandle wireframeFragmentShader_{};
     rhi::PipelineHandle wireframeLayout_{};

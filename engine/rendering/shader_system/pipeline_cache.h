@@ -1,11 +1,12 @@
 #pragma once
 
+#include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/shader_system/shader_types.h"
 
 namespace duct::shader {
 
 struct PipelineCacheSchemaVersion {
-    std::uint32_t value = 1;
+    std::uint32_t value = 2;
 
     [[nodiscard]] friend auto operator==(const PipelineCacheSchemaVersion&,
                                          const PipelineCacheSchemaVersion&) noexcept
@@ -33,6 +34,8 @@ struct PipelineCacheKey {
     rhi::Format colorAttachmentFormat = rhi::Format::Undefined;
     rhi::Format depthAttachmentFormat = rhi::Format::Undefined;
     rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
+    rhi::CullMode cullMode = rhi::CullMode::None;
+    rhi::FrontFace frontFace = rhi::FrontFace::CounterClockwise;
     std::vector<PipelineCacheShaderStage> stages;
 
     [[nodiscard]] friend auto operator==(const PipelineCacheKey&, const PipelineCacheKey&) noexcept

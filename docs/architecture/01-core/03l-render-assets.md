@@ -75,9 +75,10 @@ handles remain outside the persistent render asset contract.
   static PBR streams are supported; skinning, morph/deformer execution, and meshlets are explicit
   unsupported diagnostics.
 - `render_residency::Manager` owns typed mesh, texture, material, and environment residency records.
-  Texture residency identity is the pair of resource handle and explicit slot/color-space policy;
-  reusing the same texture asset as albedo, normal, data, or emissive input must produce distinct
-  texture residency handles when the policy differs.
+  Texture residency identity is resource handle + colorSpace. TexturePolicy stores only colorSpace;
+  TextureRecord has no slot label. Callers derive colorSpace from the material slot before upload.
+  The same ORM texture requested as metallic-roughness and occlusion uses Data and shares one record
+  and upload. SRGB and Data requests remain distinct; RGBA8 GPU format follows the selected policy.
 - Residency metrics use `render::ResidencyMetrics` from `render_core/residency_metrics.h` directly in
   Manager, Forward diagnostics, and Runtime statistics. Recalculation replaces only `current`;
   `cumulative` survives recalculation. `appliedFrameIndex` is the pressure clock. The unused
@@ -92,8 +93,8 @@ handles remain outside the persistent render asset contract.
   records texture/sampler handles, descriptor/bindless ownership shape, mip/layer readiness, resident
   bytes, and failed upload accounting.
 -   Material residency keys include material identity plus selected texture residency handles/policy.
-  Residency validates GPU representation layout (valid texture/sampler handles, StandardPBR slot
-  match, and color space vs `ExpectedStandardPBRTextureColorSpace`) and rejects representations it
+  Residency validates GPU representation layout (valid texture/sampler handles and
+  color space vs `ExpectedStandardPBRTextureColorSpace`) and rejects representations it
   cannot back. Forward support policy (supported model, double-sided, pass/alpha capability) lives
   on the Forward material owner and is not applied here. StandardPBR nullable texture fallback
   remains caller/render-assets policy applied at GPU prepare; null, missing, corrupt, or unsupported

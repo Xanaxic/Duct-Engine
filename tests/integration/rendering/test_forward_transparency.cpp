@@ -1612,7 +1612,133 @@ void RunLitAndWireframeCapture() {
     EXPECT_TRUE(stopped.IsOk()) << stopped.GetError().Message();
 }
 
+void RunMaterialRasterizationCapture() {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Forward material rasterization",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    if (setup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
+        GTEST_SKIP() << setup.message;
+    }
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    struct Case {
+        const char* name;
+        bool doubleSided;
+        bool backView;
+        float scaleX;
+        MaterialAlphaMode alphaMode;
+        float alpha;
+        bool visible;
+        float emissive = 0;
+    };
+    const std::array cases{
+        Case{"front single", false, false, 1, MaterialAlphaMode::Opaque, 1, true},
+        Case{"back single", false, true, 1, MaterialAlphaMode::Opaque, 1, false},
+        Case{"back double", true, true, 1, MaterialAlphaMode::Opaque, 1, true},
+        Case{"mirrored single", false, false, -1, MaterialAlphaMode::Opaque, 1, true},
+        Case{"mirrored back double", true, true, -1, MaterialAlphaMode::Opaque, 1, true},
+        Case{"mask below", false, false, 1, MaterialAlphaMode::Mask, 0.25F, false},
+        Case{"mask above", false, false, 1, MaterialAlphaMode::Mask, 0.75F, true},
+        Case{"emissive without texture", false, false, 1, MaterialAlphaMode::Opaque, 1, true, 4},
+        Case{"blend formula", false, false, 1, MaterialAlphaMode::Blend, 0.25F, true, 4},
+    };
+    Rgba8 frontColor{};
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.name);
+        duct::tests::rendering::ForwardGpuScene scene;
+        const AssetId meshId{0x4101, 0};
+        const AssetId materialId{0x4102, 0};
+        RegisterMesh(scene.resources, scene.assets, meshId, "/test/quad.mesh",
+                     MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F));
+        auto material = scene.resources.RegisterLoaded<MaterialResource>(
+            "/test/raster.material",
+            MaterialResource({1, 0, 0, test.alpha}, 0, 1, 0, {test.emissive, 0, 0}, {},
+                             test.alphaMode, 0.5F, test.doubleSided));
+        ASSERT_TRUE(material.IsOk());
+        ASSERT_TRUE(scene.assets
+                        .RegisterAsset(materialId, "/test/raster.material",
+                                       duct::resource::Traits<MaterialResource>::GetTypeHash())
+                        .IsOk());
+        auto entity = scene.scene.CreateEntity();
+        ASSERT_TRUE(entity.IsOk());
+        duct::scene::Transform transform;
+        transform.scale = {test.scaleX, 1, 1};
+        ASSERT_TRUE(scene.scene.SetTransform(entity.Unwrap(), transform).IsOk());
+        auto renderer = scene.world.AddComponent<duct::scene::MeshRenderer>(entity.Unwrap());
+        ASSERT_TRUE(renderer.IsOk());
+        renderer.Unwrap().get().meshRef.assetId = meshId;
+        renderer.Unwrap().get().materials = {duct::resource::Ref<MaterialResource>{materialId}};
+        auto lightEntity = scene.scene.CreateEntity();
+        ASSERT_TRUE(lightEntity.IsOk());
+        auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(lightEntity.Unwrap());
+        ASSERT_TRUE(light.IsOk());
+        light.Unwrap().get().directionTowardLight = {0, 0, test.backView ? -1.0F : 1.0F};
+        light.Unwrap().get().color = {1, 1, 1};
+        light.Unwrap().get().intensity = test.emissive > 0 ? 0.0F : 2.0F;
+        light.Unwrap().get().ambientStrength = 0;
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
+        ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+        auto camera = MakeExternalCameraView();
+        ASSERT_TRUE(camera.IsOk());
+        if (test.backView) {
+            camera.Unwrap().cameraPosition = {0, 0, -5};
+            camera.Unwrap().viewMatrix =
+                float4x4::TryLookAt({0, 0, -5}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+            camera.Unwrap().viewProjectionMatrix =
+                camera.Unwrap().projectionMatrix * camera.Unwrap().viewMatrix;
+        }
+        auto image = RenderAndReadViewport(
+            *setup.context.platform, device, setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera.Unwrap(), {},
+            {{.outputId = {"forward_transparency.viewport"},
+              .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+              .extent = {kCaptureWidth, kCaptureHeight},
+              .clearColor = {0, 0, 0.25F, 1}}});
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        const auto center = ReadPixel(image.Unwrap(), 64, 64);
+        const auto clear = ReadPixel(image.Unwrap(), 0, 0);
+        if (test.visible) {
+            EXPECT_GT(center.r, clear.r + 80);
+            if (test.name == std::string_view{"front single"}) {
+                frontColor = center;
+            } else if (test.alphaMode == MaterialAlphaMode::Blend) {
+                // HDR red = 4 * .25 = 1; blue = .25 * (1 - .25) = .1875.
+                // ACES + UNorm8 gives (205, 0, 71); two steps cover half-float/UNorm rounding.
+                EXPECT_NEAR(center.r, 205, 2);
+                EXPECT_NEAR(center.g, 0, 2);
+                EXPECT_NEAR(center.b, 71, 2);
+            } else if (test.emissive > 0) {
+                EXPECT_NEAR(center.r, 248, 1) << "HDR emission 4 must survive a null texture slot";
+                EXPECT_EQ(center.g, 0);
+                EXPECT_EQ(center.b, 0);
+            } else {
+                // Two UNorm8 steps cover raster/lighting rounding, not a missing back-face flip.
+                EXPECT_NEAR(center.r, frontColor.r, 2);
+                EXPECT_NEAR(center.g, frontColor.g, 2);
+                EXPECT_NEAR(center.b, frontColor.b, 2);
+            }
+        } else {
+            EXPECT_NEAR(center.r, clear.r, 1);
+            EXPECT_NEAR(center.g, clear.g, 1);
+            EXPECT_NEAR(center.b, clear.b, 1);
+        }
+        EXPECT_TRUE(scene.Shutdown().IsOk());
+    }
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+TEST(D3D12ForwardPipeline, MaterialCullMaskAndReflectedWorldNormals) {
+    RunMaterialRasterizationCapture();
+}
 TEST(D3D12ForwardPipeline, LitAndWireframeViewsProduceDistinctOutputs) {
     RunLitAndWireframeCapture();
 }
@@ -1632,6 +1758,9 @@ TEST(D3D12ForwardPipeline, NormalPressureKeepsAgedResidencyResident) {
     RunAgedResidencyPressureScenario(duct::gpu_runtime::MemoryPressureLevel::Normal, false);
 }
 #else
+TEST(ForwardTransparency, MaterialCullMaskAndReflectedWorldNormals) {
+    RunMaterialRasterizationCapture();
+}
 TEST(ForwardTransparency, LitAndWireframeViewsProduceDistinctOutputs) {
     RunLitAndWireframeCapture();
 }

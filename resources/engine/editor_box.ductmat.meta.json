@@ -2,10 +2,10 @@
   "baker_version": "editor-box-procedural-v1",
   "format": {
     "magic": "DMAT",
-    "version": 3
+    "version": 4
   },
   "output": "resources/engine/editor_box.ductmat",
-  "output_sha256": "39f7ad45c757335a697853987b22a6afd06450c292a3a942694ce75931c50938",
+  "output_sha256": "adf8d1e96144c16f991cf7fea91aeb490790e69b0166b9b8b8a36e8ee4ab9d36",
   "parameters": {
     "base_color": [
       0.72,

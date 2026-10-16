@@ -87,7 +87,6 @@ struct TextureSubresourceReadiness {
 };
 
 struct TexturePolicy {
-    resource::MaterialTextureSlot slot = resource::MaterialTextureSlot::BaseColor;
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
     bool operator==(const TexturePolicy&) const = default;
 };
@@ -197,7 +196,6 @@ struct TextureRecord {
     std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::TextureResource> resourceHandle{};
     std::string explicitPolicyKey{};
-    resource::MaterialTextureSlot slot = resource::MaterialTextureSlot::BaseColor;
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
     rhi::TextureHandle texture{};
     rhi::SamplerHandle sampler{};
@@ -228,6 +226,7 @@ struct MaterialRecord {
     TextureHandle normalTexture{};
     TextureHandle metallicRoughnessTexture{};
     TextureHandle emissiveTexture{};
+    TextureHandle occlusionTexture{};
     rhi::BufferHandle materialUBO{};
     rhi::BindGroupHandle bindGroup{};
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -237,6 +236,7 @@ struct MaterialRecord {
     float roughnessFactor = 0.5f;
     resource::MaterialAlphaMode alphaMode = resource::MaterialAlphaMode::Opaque;
     float alphaCutoff = 0.5f;
+    bool doubleSided = false;
     std::size_t residentByteSize = 0;
 };
 
@@ -320,25 +320,22 @@ class Manager {
                                           UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
     [[nodiscard]] auto CreateExplicitTextureEntry(const resource::TextureResource& texture,
-                                                  std::string_view policyKey,
-                                                  resource::MaterialTextureSlot slot,
+                                                  std::string_view policyKey, TexturePolicy policy,
                                                   UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
-    [[nodiscard]] auto GetOrUploadMaterial(resource::Handle<resource::MaterialResource> handle,
-                                           const resource::MaterialResource& material,
-                                           const TextureRecord& albedoTexture,
-                                           const TextureRecord& normalTexture,
-                                           const TextureRecord& metallicRoughnessTexture,
-                                           const TextureRecord& emissiveTexture,
-                                           UploadTransaction* transaction = nullptr)
+    [[nodiscard]] auto
+    GetOrUploadMaterial(resource::Handle<resource::MaterialResource> handle,
+                        const resource::MaterialResource& material,
+                        const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
+                        const TextureRecord& metallicRoughnessTexture,
+                        const TextureRecord& emissiveTexture, const TextureRecord& occlusionTexture,
+                        UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MaterialRecord>>;
-    [[nodiscard]] auto CreateExplicitMaterialEntry(std::string_view policyKey,
-                                                   const resource::MaterialResource& material,
-                                                   const TextureRecord& albedoTexture,
-                                                   const TextureRecord& normalTexture,
-                                                   const TextureRecord& metallicRoughnessTexture,
-                                                   const TextureRecord& emissiveTexture,
-                                                   UploadTransaction* transaction = nullptr)
+    [[nodiscard]] auto CreateExplicitMaterialEntry(
+        std::string_view policyKey, const resource::MaterialResource& material,
+        const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
+        const TextureRecord& metallicRoughnessTexture, const TextureRecord& emissiveTexture,
+        const TextureRecord& occlusionTexture, UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MaterialRecord>>;
     [[nodiscard]] auto
     GetOrUploadEnvironment(resource::Handle<resource::EnvironmentResource> handle,
@@ -404,6 +401,7 @@ class Manager {
         TextureHandle normalTexture{};
         TextureHandle metallicRoughnessTexture{};
         TextureHandle emissiveTexture{};
+        TextureHandle occlusionTexture{};
         bool operator==(const MaterialKey&) const = default;
     };
 
@@ -419,7 +417,8 @@ class Manager {
                                             const TextureRecord& albedoTexture,
                                             const TextureRecord& normalTexture,
                                             const TextureRecord& metallicRoughnessTexture,
-                                            const TextureRecord& emissiveTexture)
+                                            const TextureRecord& emissiveTexture,
+                                            const TextureRecord& occlusionTexture)
         -> Result<MaterialRecord>;
     [[nodiscard]] auto CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                                const TextureRecord& brdfLut, EnvironmentKey handle,

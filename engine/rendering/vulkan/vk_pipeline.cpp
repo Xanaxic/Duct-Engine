@@ -241,8 +241,8 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
     rasterizer.depthClampEnable = VK_FALSE;
     rasterizer.rasterizerDiscardEnable = VK_FALSE;
     rasterizer.polygonMode = info.polygonMode;
-    rasterizer.cullMode = VK_CULL_MODE_NONE;
-    rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterizer.cullMode = info.cullMode;
+    rasterizer.frontFace = info.frontFace;
     rasterizer.depthBiasEnable = VK_FALSE;
     rasterizer.lineWidth = 1.0f;
 

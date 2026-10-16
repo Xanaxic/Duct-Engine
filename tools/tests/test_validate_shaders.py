@@ -210,7 +210,8 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
     (tmp_path / "scene.frag.glsl").write_text(
         "layout(set = 1, binding = 1) uniform sampler2D albedoTexture;\n"
         "layout(set = 1, binding = 2) uniform sampler2D normalTexture;\n"
-        "layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;\n",
+        "layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;\n"
+        "layout(set = 1, binding = 5) uniform sampler2D occlusionTexture;\n",
         encoding="utf-8")
     write_package(
         tmp_path,
@@ -220,6 +221,7 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
             "resource|scene_renderer.forward|standard_pbr|fragment|Material|albedoTexture|1|combined_image_sampler|fragment",
             "resource|scene_renderer.forward|standard_pbr|fragment|Material|normalTexture|2|combined_image_sampler|fragment",
             "resource|scene_renderer.forward|standard_pbr|fragment|Material|metallicRoughnessTexture|3|combined_image_sampler|fragment",
+            "resource|scene_renderer.forward|standard_pbr|fragment|Material|occlusionTexture|5|combined_image_sampler|fragment",
         ])
 
     issues = []

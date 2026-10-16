@@ -29,7 +29,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 7;
+inline constexpr std::uint32_t kApiVersion = 8;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding

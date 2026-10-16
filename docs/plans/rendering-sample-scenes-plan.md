@@ -59,21 +59,22 @@
 
 | 分辨率 | 目标 | 整帧 GPU 总预算 | 当前基础开销预留 | 后续功能可分配余量 |
 |---|---|---:|---:|---:|
-| 1080p | 稳定 60 FPS 以上 | 10 ms | 1.0 ms | 9.0 ms |
+| 1080p | 稳定 60 FPS 以上 | 10 ms | 0.9 ms | 9.1 ms |
 | 1440p | 稳定 60 FPS | 14 ms | 1.1 ms | 12.9 ms |
-| 4K 原生 | 30 FPS | 33 ms | 1.6 ms | 31.4 ms |
+| 4K 原生 | 30 FPS | 33 ms | 1.2 ms | 31.8 ms |
 
-基础预留取同分辨率两后端所有本轮采样（含 1440p 复测）中，整帧最慢 1% 帧均值的最大者，
-再向上取整到 0.1 ms；对应实测值为 0.924805 / 1.085893 / 1.591547 ms。
-后续将环境升级为 4K HDR 源图 / 1024 cubemap 后，六组补测的最慢 1% 均值仍在上述预留内，
-预算保持不变；新旧配置与逐 pass 数据在参考基线中分别记录，不混算百分位。
+基础预留使用 R1a 修复后的六组采样：每后端 × 分辨率 120 预热 + 600 帧，
+同分辨率取两后端整帧最慢 1% 均值的最大者，再向上取整到 0.1 ms；
+实测值为 0.812256 / 1.049323 / 1.153595 ms，对应预留 0.9 / 1.1 / 1.2 ms。
+4K HDR / 1024 cubemap、validation off、shader 调试编译关闭；配置与逐 pass 数据见参考基线
+“材质与渲染状态修复后的基线”一节，不混合旧采样计算百分位。
 该取整是规划分配，既不是所有单帧的上限，也不建立性能回归阈值。整帧总预算继续服务既定帧率目标，
 这次修订把已测基础成本及余量分别入账；余量尚未分配给阴影、GI、多灯或后处理。
 
 当前基础开销覆盖 `scene_color`、`tonemap`、`scene_presentation` 和 unattributed。
 本基准走 Application scene 路径，不包含编辑器 UI、Present 或 CPU 等待；表中余量仍需承担后续
 GPU 功能、编辑器合成（适用时）及波动，不能据此声称产品已达到目标帧率。
-R0 已记录的材质/导入缺陷不阻止建立这份现状基线；R1 修复后必须重测并更新基础成本，
+R1a 已重测并更新基础成本；后续 R1b/R1c 修复后仍须重测，
 不得为守住本次预留而丢弃正确的渲染工作。4K 60 FPS 仍依赖超分，前置为 R6 的 TAA，超分另立批。
 
 统计口径：固定场景 + 固定相机路线，预热后记录平均、P99 与 1% low；每个 pass 单独计时。
@@ -151,11 +152,34 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 - KHR_materials_transmission：FlightHelmet 的透射参数未进入材质；
   `tools/asset_importer/assimp_mesh_import.cpp:377–480`。
 
-验收：单项与标准档用户视觉验收；通过者入 golden 基线。
+拆三个子批，按 R1a → R1c → R1b 执行（R1c 的 mip 缺口是 Sponza 黑点走样的已确认相关项，画面影响最大）；
+每批结束 Sponza 三档重测，更新 §5 基础预留。持久格式变更提升真实格式版本，
+旧产物明确拒绝并要求重新导入，不写迁移。
+
+- **R1a 材质数据与 Forward 渲染状态**：alphaMode / alphaCutoff / doubleSided 进入材质并由 Forward 渲染
+  （MASK 着色器 discard、BLEND 走透明队列、双面关闭剔除并按 front-face 翻转法线）；occlusion 槽；
+  emissive strength；transmission 暂不实现，导入给出明确警告（R-U5）。
+- **R1b 网格属性与透明排序**：顶点 UV1、COLOR_0；逐 submesh 包围盒，透明排序改用 submesh 世界空间中心。
+  验收含 Sponza 室内机位黑点走样消除（R1a 诊断：高分辨率渲染后缩小颗粒明显减少）。
+- **R1c 贴图采样**：逐槽 sampler（wrap / filter）、mip 链核实与补齐、KHR_texture_transform、texCoord 选择。
+
+验收：单项与标准档用户视觉验收；通过者经用户批准入 golden 基线（R-U3）。
+
+### P1 — 编辑器 Profiler 视图
+
+在 R2 前完成。复用 P0 的逐 pass GPU 计时：viewport 统计浮层（整帧 GPU / CPU ms）与 Profiler 面板
+GPU 页（逐 pass 均值 / P99、历史曲线）。只读展示，不新增计时设施；UI 按 UI 合同与控件目录。
 
 ### R2 — 方向光阴影（RF-14C）
 
 按 [RF-14](batch-rf-14-lighting-shadows-gi-sky-spec.md) 的第一阴影路径，以 Sponza 为主验收场景。
+
+### T1 — 纹理块压缩
+
+在 R3 前完成。RHI 两后端补 BC1 / BC3 / BC5 / BC7 / BC6H 格式与能力查询；导入按槽选择压缩格式
+（BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器为新依赖，开工前报用户定。
+动因：默认环境 `kiara_1_dawn.ductenv` 以 RGBA16F 存储约 68 MiB，每次重烘焙都进 Git 历史；
+T1 之前不重烘焙环境资源。
 
 ### R3 — 烘焙间接光（RF-14D 第一实现）
 
@@ -213,5 +237,19 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 - 先在交付里写设计：真实入口、状态 owner、失效时机、失败结果，再实现。
 - 从 R2 起：规格先行（R-U11）；交付附 1080p / 1440p / 4K 基准 CSV，本批 pass 不超预算，
   其他 pass 相对上一份基线无未解释的回退。
-- 视觉证据走编辑器产品路径；自动化 golden 与人工验收分开记录。
+- 视觉证据走编辑器产品路径或 R0-V4 人工对照出图入口；自动化 golden 与人工验收分开记录。
 - 同步 CODEBASE_REALITY 与本文件状态；架构可见变更跑 archmap。
+
+## 9. 跟踪缺口
+
+执行中发现、尚未排入批次或只需在某批顺带处理的问题。处理后从表中删除。
+
+| 缺口 | 影响 | 处理时机 |
+|---|---|---|
+| 外部 PresentMon 对拍未完成（FrameViewSDK 附带 1.8 版 exit 1 无 CSV） | P0 整帧时间缺外部交叉验证 | 用户安装 PresentMon 2.x 后补一次 |
+| Sponza 基线仍含 R1b/R1c 未修项：顶点色、UV1、采样 wrap/filter/transform、透明排序 | 当前预算仍不能代表最终正确画面成本；R1a 的 alpha/双面/AO 丢失已解决 | R1b/R1c 各批结束重测 |
+| 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
+| 编辑器同步 `LoadResourceNow`：启动首批模型主线程峰值 62.57 ms，缩略图单次峰值 5.07 ms | 编辑器卡顿 | Registry 支持异步加载时；非本计划 |
+| dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |
+| 缩略图 key 同时编入 `sourceContentHash` 与其派生的 `ArtifactId` | 冗余，不影响正确性 | 下次改缩略图 key 时；非本计划 |
+| 所有 ViewRequest 必须与整帧同一 frameKind | 离屏预览只能沿用 `SceneWithUiComposite` | 出现第二个离屏视图消费者时重审 |

@@ -43,6 +43,8 @@ struct MaterialSlotInfo {
     std::string alphaMode = "OPAQUE";
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+    bool hasTransmission = false;
+    float occlusionStrength = 1.0f;
 };
 
 enum class EmbeddedTextureEncoding {

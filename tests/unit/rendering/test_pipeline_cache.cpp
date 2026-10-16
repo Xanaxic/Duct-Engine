@@ -7,6 +7,24 @@ namespace {
 using namespace duct;
 using namespace duct::shader;
 
+TEST(PipelineCacheKey, CullModeChangesEqualityHashAndCompatibility) {
+    const PipelineCacheKey base;
+    auto changed = base;
+    changed.cullMode = rhi::CullMode::Back;
+    EXPECT_NE(base, changed);
+    EXPECT_NE(HashPipelineCacheKey(base), HashPipelineCacheKey(changed));
+    EXPECT_FALSE(CheckPipelineCacheCompatibility(base, changed).compatible);
+}
+
+TEST(PipelineCacheKey, FrontFaceChangesEqualityHashAndCompatibility) {
+    const PipelineCacheKey base;
+    auto changed = base;
+    changed.frontFace = rhi::FrontFace::Clockwise;
+    EXPECT_NE(base, changed);
+    EXPECT_NE(HashPipelineCacheKey(base), HashPipelineCacheKey(changed));
+    EXPECT_FALSE(CheckPipelineCacheCompatibility(base, changed).compatible);
+}
+
 TEST(PipelineCacheKey, EqualityAndHashCoverShaderLayoutAndDeviceCompatibility) {
     PipelineCacheKey base;
     base.schemaVersion = PipelineCacheSchemaVersion{1};

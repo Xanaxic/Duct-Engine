@@ -104,7 +104,7 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
 
     auto uploadResult = residency.GetOrUploadTexture(textureHandle, textureResult.Unwrap().get(),
                                                      render_residency::TexturePolicy{
-                                                         .slot = slot,
+
                                                          .colorSpace = colorSpaceResult.Unwrap(),
                                                      },
                                                      upload);
@@ -144,28 +144,44 @@ auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
 
     auto fallbackAlbedoResult = residency.CreateExplicitTextureEntry(
         fallbackAlbedoResource.Unwrap(), "forward_standard_pbr_fallback_base_color",
-        resource::MaterialTextureSlot::BaseColor, upload);
+        render_residency::TexturePolicy{
+            .colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(
+                              resource::MaterialTextureSlot::BaseColor)
+                              .Unwrap()},
+        upload);
     if (fallbackAlbedoResult.IsErr()) {
         return duct::PropagateError(std::move(fallbackAlbedoResult).TakeError(),
                                     "Forward albedo fallback texture failed");
     }
     auto fallbackNormalResult = residency.CreateExplicitTextureEntry(
         fallbackNormalResource.Unwrap(), "forward_standard_pbr_fallback_normal",
-        resource::MaterialTextureSlot::Normal, upload);
+        render_residency::TexturePolicy{
+            .colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(
+                              resource::MaterialTextureSlot::Normal)
+                              .Unwrap()},
+        upload);
     if (fallbackNormalResult.IsErr()) {
         return duct::PropagateError(std::move(fallbackNormalResult).TakeError(),
                                     "Forward normal fallback texture failed");
     }
     auto fallbackMrResult = residency.CreateExplicitTextureEntry(
         fallbackMrResource.Unwrap(), "forward_standard_pbr_fallback_metallic_roughness",
-        resource::MaterialTextureSlot::MetallicRoughness, upload);
+        render_residency::TexturePolicy{
+            .colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(
+                              resource::MaterialTextureSlot::MetallicRoughness)
+                              .Unwrap()},
+        upload);
     if (fallbackMrResult.IsErr()) {
         return duct::PropagateError(std::move(fallbackMrResult).TakeError(),
                                     "Forward metallic-roughness fallback texture failed");
     }
     auto fallbackEmissiveResult = residency.CreateExplicitTextureEntry(
         fallbackEmissiveResource.Unwrap(), "forward_standard_pbr_fallback_emissive",
-        resource::MaterialTextureSlot::Emissive, upload);
+        render_residency::TexturePolicy{
+            .colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(
+                              resource::MaterialTextureSlot::Emissive)
+                              .Unwrap()},
+        upload);
     if (fallbackEmissiveResult.IsErr()) {
         return duct::PropagateError(std::move(fallbackEmissiveResult).TakeError(),
                                     "Forward emissive fallback texture failed");
@@ -232,9 +248,17 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
             std::move(emissive).TakeError());
     }
 
+    auto occlusion = ResolveTexture(assets, resources, residency, diagnostics,
+                                    material.GetOcclusionMap(), fallbacks.metallicRoughness.get(),
+                                    resource::MaterialTextureSlot::Occlusion, "occlusion", upload);
+    if (occlusion.IsErr()) {
+        return Result<const render_residency::MaterialRecord*>::Err(
+            std::move(occlusion).TakeError());
+    }
+
     auto uploadResult = residency.GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),
-        *metallicRoughness.Unwrap(), *emissive.Unwrap(), upload);
+        *metallicRoughness.Unwrap(), *emissive.Unwrap(), *occlusion.Unwrap(), upload);
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
                                     "Forward material upload failed");

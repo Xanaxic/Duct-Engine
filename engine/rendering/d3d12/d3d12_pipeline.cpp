@@ -183,9 +183,10 @@ namespace {
     ::duct::Fatal("D3D12GraphicsPipeline", "unknown blend operation");
 }
 
-[[nodiscard]] auto MakeRasterizerDesc(FillMode mode) noexcept -> D3D12_RASTERIZER_DESC {
+[[nodiscard]] auto MakeRasterizerDesc(const GraphicsPipelineDesc& state) noexcept
+    -> D3D12_RASTERIZER_DESC {
     D3D12_RASTERIZER_DESC desc{};
-    switch (mode) {
+    switch (state.fillMode) {
     case FillMode::Solid:
         desc.FillMode = D3D12_FILL_MODE_SOLID;
         break;
@@ -195,8 +196,29 @@ namespace {
     default:
         ::duct::Fatal("D3D12GraphicsPipeline", "unknown fill mode");
     }
-    desc.CullMode = D3D12_CULL_MODE_NONE;
-    desc.FrontCounterClockwise = TRUE;
+    switch (state.cullMode) {
+    case CullMode::None:
+        desc.CullMode = D3D12_CULL_MODE_NONE;
+        break;
+    case CullMode::Front:
+        desc.CullMode = D3D12_CULL_MODE_FRONT;
+        break;
+    case CullMode::Back:
+        desc.CullMode = D3D12_CULL_MODE_BACK;
+        break;
+    default:
+        ::duct::Fatal("D3D12GraphicsPipeline", "unknown cull mode");
+    }
+    switch (state.frontFace) {
+    case FrontFace::CounterClockwise:
+        desc.FrontCounterClockwise = TRUE;
+        break;
+    case FrontFace::Clockwise:
+        desc.FrontCounterClockwise = FALSE;
+        break;
+    default:
+        ::duct::Fatal("D3D12GraphicsPipeline", "unknown front face");
+    }
     desc.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
     desc.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
     desc.SlopeScaledDepthBias = D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS;
@@ -440,7 +462,7 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
     pipelineDesc.PS = MakeShaderBytecode(*desc.fragmentShader);
     pipelineDesc.BlendState = MakeBlendDesc(desc.colorBlend);
     pipelineDesc.SampleMask = UINT_MAX;
-    pipelineDesc.RasterizerState = MakeRasterizerDesc(desc.fillMode);
+    pipelineDesc.RasterizerState = MakeRasterizerDesc(desc);
     pipelineDesc.DepthStencilState = MakeDepthStencilDesc(desc.depthStencil);
     pipelineDesc.InputLayout.NumElements = static_cast<UINT>(inputElements.size());
     pipelineDesc.InputLayout.pInputElementDescs =

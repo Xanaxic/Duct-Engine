@@ -249,7 +249,11 @@ auto TraverseNode(const aiScene* scene, const aiNode* node, const aiMatrix4x4& p
                                                    "Mesh face index is out of bounds",
                                                    duct::ErrorSubsystem::Tooling);
                 }
-                result.indices.push_back(vertexBase + face.mIndices[j]);
+                // A reflected baked transform reverses winding, while normals use its inverse
+                // transpose.
+                const unsigned int corner =
+                    Upper3x3Determinant(localTransform) < 0.0f && j != 0 ? 3 - j : j;
+                result.indices.push_back(vertexBase + face.mIndices[corner]);
             }
         }
 
@@ -445,6 +449,18 @@ auto ExtractMaterialSlotInfo(const aiMaterial& material, std::uint32_t slot,
                        "material emissiveFactor is non-finite; using default");
         }
     }
+
+    float emissiveIntensity = 1.0f;
+    if (material.Get(AI_MATKEY_EMISSIVE_INTENSITY, emissiveIntensity) == AI_SUCCESS) {
+        for (float& channel : info.emissiveFactor) {
+            channel *= emissiveIntensity;
+        }
+    }
+    float transmission = 0.0f;
+    info.hasTransmission = material.Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission) == AI_SUCCESS;
+    // Assimp 6.0.4 glTF2Importer writes $tex.file.strength, not the GltfMaterial.h macro key.
+    material.Get(_AI_MATKEY_TEXTURE_BASE ".strength", aiTextureType_LIGHTMAP, 0,
+                 info.occlusionStrength);
 
     // Assimp exposes glTF normalTexture.scale as the generic per-texture scale
     // property scoped to aiTextureType_NORMALS, not as part of the texture URI.

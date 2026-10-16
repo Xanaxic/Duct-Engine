@@ -22,6 +22,7 @@ enum class ManifestAssetKind : std::uint8_t {
     EmissiveTexture,
     BuiltinTexture,
     EnvironmentMap,
+    OcclusionTexture,
 };
 
 enum class ManifestDependencyUsage : std::uint8_t {
@@ -30,6 +31,7 @@ enum class ManifestDependencyUsage : std::uint8_t {
     Normal,
     MetallicRoughness,
     Emissive,
+    Occlusion,
 };
 
 [[nodiscard]] auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind>;

@@ -283,6 +283,8 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     pipelineDesc.depthStencil = desc.depthStencil;
     pipelineDesc.colorBlend = desc.colorBlend;
     pipelineDesc.fillMode = desc.fillMode;
+    pipelineDesc.cullMode = desc.cullMode;
+    pipelineDesc.frontFace = desc.frontFace;
     pipelineDesc.debugName = desc.debugName;
     pipelineDesc.enableDebugLabels = impl_->enableDebugLabels_;
 

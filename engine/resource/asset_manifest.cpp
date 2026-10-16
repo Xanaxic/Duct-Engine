@@ -27,6 +27,8 @@ namespace {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
     case ManifestDependencyUsage::MetallicRoughness:
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::MetallicRoughnessTexture);
+    case ManifestDependencyUsage::Occlusion:
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::OcclusionTexture);
     case ManifestDependencyUsage::Emissive:
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
     case ManifestDependencyUsage::Unknown:
@@ -208,7 +210,10 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         }
         const auto expectedTextureKind = std::move(expectedTextureKindResult).Unwrap();
 
-        if (fromEntry.kind != ManifestAssetKind::Material || toEntry.kind != expectedTextureKind) {
+        const bool packedOcclusion = dep.usage == ManifestDependencyUsage::Occlusion &&
+                                     toEntry.kind == ManifestAssetKind::MetallicRoughnessTexture;
+        if (fromEntry.kind != ManifestAssetKind::Material ||
+            (toEntry.kind != expectedTextureKind && !packedOcclusion)) {
             return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "invalid dependency shape",
                                      duct::ErrorSubsystem::Asset);
         }

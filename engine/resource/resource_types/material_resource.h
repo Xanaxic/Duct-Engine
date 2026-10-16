@@ -20,7 +20,7 @@ namespace duct::resource {
 class TextureResource;
 
 enum class MaterialSchemaVersion : std::uint32_t {
-    Current = 1,
+    Current = 2,
 };
 
 enum class MaterialModelId : std::uint32_t {
@@ -32,6 +32,7 @@ enum class MaterialTextureSlot : std::uint32_t {
     Normal = 1,
     MetallicRoughness = 2,
     Emissive = 3,
+    Occlusion = 4,
 };
 
 enum class MaterialColorSpace : std::uint32_t {
@@ -63,6 +64,7 @@ struct MaterialParameterBlock {
     float metallicFactor = 0.0f;
     float roughnessFactor = 0.5f;
     float normalScale = 1.0f;
+    float occlusionStrength = 1.0f;
     duct::math::float3 emissiveFactor{0.0f, 0.0f, 0.0f};
     MaterialAlphaMode alphaMode = MaterialAlphaMode::Opaque;
     float alphaCutoff = 0.5f;
@@ -75,6 +77,7 @@ struct TextureSetSchema {
     MaterialColorSpace normalColorSpace = MaterialColorSpace::Normal;
     MaterialColorSpace metallicRoughnessColorSpace = MaterialColorSpace::Data;
     MaterialColorSpace emissiveColorSpace = MaterialColorSpace::SRGB;
+    MaterialColorSpace occlusionColorSpace = MaterialColorSpace::Data;
 };
 
 struct MaterialGraphSourceId {
@@ -112,6 +115,7 @@ struct MaterialTextureSlots {
     Ref<TextureResource> normalMap{};
     Ref<TextureResource> metallicRoughnessMap{};
     Ref<TextureResource> emissiveMap{};
+    Ref<TextureResource> occlusionMap{};
 };
 
 struct MaterialTextureRef {
@@ -142,7 +146,8 @@ class MaterialResource : public Resource {
                      duct::math::float3 emissiveFactor = {0.0f, 0.0f, 0.0f},
                      MaterialTextureSlots textureSlots = {},
                      MaterialAlphaMode alphaMode = MaterialAlphaMode::Opaque,
-                     float alphaCutoff = 0.5f, bool doubleSided = false);
+                     float alphaCutoff = 0.5f, bool doubleSided = false,
+                     float occlusionStrength = 1.0f);
 
     MaterialResource(MaterialResource&&) noexcept = default;
 
@@ -161,14 +166,17 @@ class MaterialResource : public Resource {
     [[nodiscard]] auto GetNormalMap() const noexcept -> const Ref<TextureResource>&;
     [[nodiscard]] auto GetMetallicRoughnessMap() const noexcept -> const Ref<TextureResource>&;
     [[nodiscard]] auto GetEmissiveMap() const noexcept -> const Ref<TextureResource>&;
-    // Four entries in MaterialTextureSlot order.
-    [[nodiscard]] auto TextureRefs() const noexcept -> std::array<MaterialTextureRef, 4>;
+    [[nodiscard]] auto GetOcclusionMap() const noexcept -> const Ref<TextureResource>&;
+    [[nodiscard]] auto GetOcclusionStrength() const noexcept -> float;
+    // Entries in MaterialTextureSlot order.
+    [[nodiscard]] auto TextureRefs() const noexcept -> std::array<MaterialTextureRef, 5>;
 
   private:
     duct::math::float4 albedoFactor_ = {1.0f, 1.0f, 1.0f, 1.0f};
     float metallicFactor_ = 0.0f;
     float roughnessFactor_ = 0.5f;
     float normalScale_ = 1.0f;
+    float occlusionStrength_ = 1.0f;
     duct::math::float3 emissiveFactor_ = {0.0f, 0.0f, 0.0f};
     MaterialTextureSlots textureSlots_{};
     MaterialSchemaVersion schemaVersion_ = MaterialSchemaVersion::Current;

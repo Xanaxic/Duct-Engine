@@ -49,3 +49,14 @@ TEST(MaterialContract, MaterialGraphProvenanceIsRepresentedWithoutRuntimeHandles
     EXPECT_TRUE(graph.nodeAbiVersion == 1U);
     EXPECT_TRUE(graph.generatedShader.graphHash == "sha256:test");
 }
+
+TEST(MaterialContract, MissingEmissiveTexturePreservesTheEmissionFactor) {
+    auto texture = duct::render_assets::material::MakeStandardPBRFallbackTexture(
+        duct::resource::MaterialTextureSlot::Emissive);
+    ASSERT_TRUE(texture.IsOk());
+    const auto pixel = texture.Unwrap().GetData();
+    ASSERT_EQ(pixel.size(), 4U);
+    EXPECT_EQ(pixel[0], std::byte{255});
+    EXPECT_EQ(pixel[1], std::byte{255});
+    EXPECT_EQ(pixel[2], std::byte{255});
+}

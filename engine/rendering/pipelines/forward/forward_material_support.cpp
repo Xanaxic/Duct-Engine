@@ -24,11 +24,6 @@ auto ValidateStandardPBRMaterial(const resource::MaterialResource& material) -> 
                                  "Forward material alphaMode must be Opaque, Mask, or Blend",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (material.IsDoubleSided()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Forward material capability does not support double-sided",
-                                 duct::ErrorSubsystem::Rendering);
-    }
     return Result<void>::Ok();
 }
 

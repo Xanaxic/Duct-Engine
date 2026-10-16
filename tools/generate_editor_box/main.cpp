@@ -201,7 +201,7 @@ using duct::Result;
     DUCT_TRY(WriteMetadata(
         meshPath, meshBytes.Unwrap(), "DMSH", 2,
         {{"shape", "unit_box"}, {"half_extent", 0.5F}, {"vertex_count", 24}, {"index_count", 36}}));
-    DUCT_TRY(WriteMetadata(materialPath, materialBytes.Unwrap(), "DMAT", 3,
+    DUCT_TRY(WriteMetadata(materialPath, materialBytes.Unwrap(), "DMAT", 4,
                            {{"material_model", "StandardPBR"},
                             {"base_color", {0.72, 0.72, 0.72, 1.0}},
                             {"metallic", 0.0},

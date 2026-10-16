@@ -20,6 +20,7 @@ layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
 layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;
 layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
+layout(set = 1, binding = 5) uniform sampler2D occlusionTexture;
 
 layout(set = 2, binding = 0) uniform EnvironmentUniforms {
     vec4 params;
@@ -91,6 +92,9 @@ void main() {
 
     mat3 tbn = mat3(normalize(vWorldTangent), normalize(vWorldBitangent), normalize(vWorldNormal));
     vec3 normal = normalize(tbn * normalSample);
+    if (!gl_FrontFacing) {
+        normal = -normal;
+    }
 
     vec4 mr = texture(metallicRoughnessTexture, vUV);
     float metallic = clamp(mr.b * material.metallicRoughnessPadding.x, 0.0, 1.0);
@@ -153,6 +157,7 @@ void main() {
         ambient = kD * diffuse + specular;
     }
 
-    vec3 color = ambient + direct + emissive;
+    float occlusion = mix(1.0, texture(occlusionTexture, vUV).r, material.metallicRoughnessPadding.z);
+    vec3 color = ambient * occlusion + direct + emissive;
     outColor = vec4(max(color, vec3(0.0)), alpha);
 }

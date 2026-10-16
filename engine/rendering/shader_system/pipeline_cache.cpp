@@ -16,6 +16,8 @@ auto HashPipelineCacheKey(const PipelineCacheKey& key) noexcept -> std::uint64_t
     hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(key.colorAttachmentFormat));
     hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(key.depthAttachmentFormat));
     hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(key.topology));
+    hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(key.cullMode));
+    hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(key.frontFace));
     for (const PipelineCacheShaderStage& stage : key.stages) {
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(stage.stage));
         hash = core::Fnv1a64AppendU64LE(hash, stage.bytecodeHash);
@@ -48,6 +50,10 @@ auto CheckPipelineCacheCompatibility(const PipelineCacheKey& stored,
     if (stored.layoutHash != requested.layoutHash) {
         report.compatible = false;
         report.diagnostics.push_back("pipeline cache reflection layout hash mismatch");
+    }
+    if (stored.cullMode != requested.cullMode || stored.frontFace != requested.frontFace) {
+        report.compatible = false;
+        report.diagnostics.push_back("pipeline cache rasterization state mismatch");
     }
     return report;
 }

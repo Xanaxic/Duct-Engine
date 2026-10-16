@@ -25,6 +25,7 @@ enum class TextureRole {
     Normal,
     MetallicRoughness,
     Emissive,
+    Occlusion,
 };
 
 struct TextureRoleDescriptor {
@@ -61,6 +62,11 @@ constexpr std::array kTextureRoles{
                           duct::resource::TextureFormat::R8G8B8A8_SRGB,
                           &MaterialSlotInfo::emissiveTextureUri,
                           &duct::resource::MaterialTextureSlots::emissiveMap},
+    TextureRoleDescriptor{
+        TextureRole::Occlusion, duct::resource::ManifestAssetKind::OcclusionTexture,
+        duct::resource::ManifestDependencyUsage::Occlusion, "occlusion",
+        duct::resource::TextureFormat::R8G8B8A8_UNorm, &MaterialSlotInfo::occlusionTextureUri,
+        &duct::resource::MaterialTextureSlots::occlusionMap},
 };
 
 [[nodiscard]] auto FindTextureRole(duct::resource::ManifestAssetKind kind) noexcept
@@ -89,11 +95,12 @@ constexpr std::array kTextureRoles{
     case duct::resource::ManifestAssetKind::Mesh:
         return Result<std::string_view>::Ok("ductmesh.v2");
     case duct::resource::ManifestAssetKind::Material:
-        return Result<std::string_view>::Ok("ductmat.v3");
+        return Result<std::string_view>::Ok("ductmat.v4");
     case duct::resource::ManifestAssetKind::BaseColorTexture:
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
+    case duct::resource::ManifestAssetKind::OcclusionTexture:
         return Result<std::string_view>::Ok("ducttex.v1");
     case duct::resource::ManifestAssetKind::BuiltinTexture:
     case duct::resource::ManifestAssetKind::EnvironmentMap:
@@ -370,16 +377,20 @@ auto BuildSidecarOutputs(
 
         duct::resource::MaterialTextureSlots slots;
 
-        if (!matSlot.occlusionTextureUri.empty()) {
+        if (matSlot.hasTransmission) {
             result.warnings.push_back(
                 "Material slot " + std::to_string(slot) +
-                ": occlusion texture is present but not imported because MaterialResource has "
-                "no occlusion slot");
+                ": KHR_materials_transmission is unsupported; transmission is ignored");
         }
 
         for (const auto& role : kTextureRoles) {
             const auto& uri = matSlot.*role.sourceUriField;
             if (uri.empty()) {
+                continue;
+            }
+
+            if (role.role == TextureRole::Occlusion && uri == matSlot.metallicRoughnessTextureUri) {
+                slots.occlusionMap = slots.metallicRoughnessMap;
                 continue;
             }
 
@@ -442,7 +453,11 @@ auto BuildSidecarOutputs(
             baseColorFactor, matSlot.metallicFactor, matSlot.roughnessFactor, matSlot.normalScale,
             duct::math::float3{matSlot.emissiveFactor[0], matSlot.emissiveFactor[1],
                                matSlot.emissiveFactor[2]},
-            std::move(slots));
+            slots,
+            matSlot.alphaMode == "MASK"    ? duct::resource::MaterialAlphaMode::Mask
+            : matSlot.alphaMode == "BLEND" ? duct::resource::MaterialAlphaMode::Blend
+                                           : duct::resource::MaterialAlphaMode::Opaque,
+            matSlot.alphaCutoff, matSlot.doubleSided, matSlot.occlusionStrength);
 
         auto matWriteResult = duct::resource::WriteMaterialToBytes(matResource);
         if (matWriteResult.IsErr()) {
@@ -482,8 +497,18 @@ auto BuildSidecarOutputs(
         result.plans.push_back(std::move(matPlan));
 
         result.assetInfos.push_back(ProducedAssetInfo{duct::resource::ManifestAssetKind::Material,
-                                                      slot, matOutputPath, matAssetId,
-                                                      matArtifactId});
+                                                      slot,
+                                                      matOutputPath,
+                                                      matAssetId,
+                                                      matArtifactId,
+                                                      {}});
+        for (const auto& role : kTextureRoles) {
+            const auto& textureRef = slots.*role.materialSlotField;
+            if (!textureRef.IsNull()) {
+                result.assetInfos.back().dependencies.push_back(
+                    {matAssetId, textureRef.assetId, role.dependencyUsage});
+            }
+        }
     }
 
     return Result<SidecarOutputResult>::Ok(std::move(result));
@@ -605,23 +630,10 @@ auto BuildImportManifest(duct::core::AssetId meshAssetId, duct::core::ArtifactId
         manifest.assets.push_back(std::move(entry));
     }
 
-    for (const auto& matEntry : manifest.assets) {
-        if (matEntry.kind != duct::resource::ManifestAssetKind::Material) {
-            continue;
-        }
-        for (const auto& role : kTextureRoles) {
-            for (const auto& textureEntry : manifest.assets) {
-                if (textureEntry.kind != role.manifestKind || textureEntry.slot != matEntry.slot) {
-                    continue;
-                }
-                ManifestDependency dep;
-                dep.fromAssetId = matEntry.assetId;
-                dep.toAssetId = textureEntry.assetId;
-                dep.usage = role.dependencyUsage;
-                manifest.dependencies.push_back(dep);
-                break;
-            }
-        }
+    // Dependencies come from the material's actual references; packed ORM can share one asset.
+    for (const auto& info : sidecarInfos) {
+        manifest.dependencies.insert(manifest.dependencies.end(), info.dependencies.begin(),
+                                     info.dependencies.end());
     }
 
     // 4. Set root mesh

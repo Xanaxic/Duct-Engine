@@ -30,13 +30,13 @@ TEST(ShaderMaterialCapability, ForwardContractAcceptsBaselineAlphaModes) {
     }
 }
 
-TEST(ShaderMaterialCapability, UnsupportedAlphaAndDoubleSidedModesFailBeforePipelineUse) {
+TEST(ShaderMaterialCapability, DoubleSidedMaterialsAreSupported) {
     duct::resource::MaterialResource doubleSided(duct::math::float4{1.0f, 1.0f, 1.0f, 1.0f}, 0.0f,
                                                  0.5f, 1.0f, duct::math::float3{0.0f, 0.0f, 0.0f},
                                                  {}, duct::resource::MaterialAlphaMode::Opaque,
                                                  0.5f, true);
     EXPECT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
-    EXPECT_TRUE(duct::render_pipeline_forward::ValidateStandardPBRMaterial(doubleSided).IsErr());
+    EXPECT_TRUE(duct::render_pipeline_forward::ValidateStandardPBRMaterial(doubleSided).IsOk());
 }
 
 TEST(ShaderMaterialCapability, MaterialTextureSlotsFollowForwardShaderBindings) {
@@ -56,11 +56,12 @@ TEST(ShaderMaterialCapability, MaterialTextureSlotsFollowForwardShaderBindings) 
         duct::resource::MaterialTextureSlot slot;
         std::uint32_t binding;
     };
-    const std::array<ExpectedSlot, 4> expected{{
+    const std::array<ExpectedSlot, 5> expected{{
         {duct::resource::MaterialTextureSlot::BaseColor, 1},
         {duct::resource::MaterialTextureSlot::Normal, 2},
         {duct::resource::MaterialTextureSlot::MetallicRoughness, 3},
         {duct::resource::MaterialTextureSlot::Emissive, 4},
+        {duct::resource::MaterialTextureSlot::Occlusion, 5},
     }};
     for (const ExpectedSlot& slot : expected) {
         const auto it = std::find_if(resources.begin(), resources.end(),

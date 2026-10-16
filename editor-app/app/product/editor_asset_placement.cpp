@@ -20,6 +20,7 @@ constexpr std::array kPlacementTextureUsages{
     resource::ManifestDependencyUsage::Normal,
     resource::ManifestDependencyUsage::MetallicRoughness,
     resource::ManifestDependencyUsage::Emissive,
+    resource::ManifestDependencyUsage::Occlusion,
 };
 
 [[nodiscard]] auto LoadPlacementMaterial(resource::AssetRegistry& assets,

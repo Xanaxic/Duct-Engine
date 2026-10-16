@@ -77,7 +77,7 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
     auto brdfTextureResult =
         residency.GetOrUploadTexture(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
                                      render_residency::TexturePolicy{
-                                         .slot = resource::MaterialTextureSlot::MetallicRoughness,
+
                                          .colorSpace = resource::MaterialColorSpace::Linear,
                                      },
                                      upload);

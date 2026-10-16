@@ -22,6 +22,8 @@ Texture2D metallicRoughnessTexture : register(t3, space1);
 SamplerState metallicRoughnessSampler : register(s3, space1);
 Texture2D emissiveTexture : register(t4, space1);
 SamplerState emissiveSampler : register(s4, space1);
+Texture2D occlusionTexture : register(t5, space1);
+SamplerState occlusionSampler : register(s5, space1);
 
 cbuffer EnvironmentUniforms : register(b0, space2) {
     float4 environmentParams;
@@ -82,7 +84,7 @@ struct PixelInput {
     float3 worldBitangent : TEXCOORD4;
 };
 
-float4 main(PixelInput input) : SV_Target0 {
+float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, input.uv);
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb;
     const float alpha = albedoSample.a * baseColorFactor.a;
@@ -97,7 +99,10 @@ float4 main(PixelInput input) : SV_Target0 {
     const float3x3 tbn =
         float3x3(normalize(input.worldTangent), normalize(input.worldBitangent),
                  normalize(input.worldNormal));
-    const float3 normal = normalize(mul(normalSample, tbn));
+    float3 normal = normalize(mul(normalSample, tbn));
+    if (!isFrontFace) {
+        normal = -normal;
+    }
 
     const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, input.uv);
     const float metallic = saturate(mr.b * metallicRoughnessPadding.x);
@@ -162,6 +167,7 @@ float4 main(PixelInput input) : SV_Target0 {
         ambient = kD * diffuse + specular;
     }
 
-    const float3 color = ambient + direct + emissive;
+    const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, input.uv).r, metallicRoughnessPadding.z);
+    const float3 color = ambient * occlusion + direct + emissive;
     return float4(max(color, 0.0.xxx), alpha);
 }

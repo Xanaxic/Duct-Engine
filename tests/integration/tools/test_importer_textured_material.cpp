@@ -1202,6 +1202,104 @@ static void TestMissingExternalTextureFailsWithoutPartialOutputs() {
 
 } // namespace
 
+TEST(ImporterTexturedMaterialIntegration, SourceMaterialStatesAndExtensionsReachSidecars) {
+    auto temp = duct::tests::TempDir::Create("material_states");
+    ASSERT_TRUE(temp.IsOk());
+    const auto& directory = temp.Unwrap().Path();
+    const auto model = directory / "model.glb";
+    WriteMinimalGlbWithTexture(model, "orm.bmp", {1, 1, 1, 1});
+    WriteMinimalBmp(directory / "orm.bmp", 2, 2, 80, 128, 255);
+    // Keep the real glTF/Assimp path; only replace the material JSON in this small fixture.
+    const auto original = ReadBinaryFile(model);
+    std::uint32_t jsonSize = 0;
+    std::memcpy(&jsonSize, original.data() + 12, 4);
+    std::string json(reinterpret_cast<const char*>(original.data() + 20), jsonSize);
+    const auto start = json.find("\"materials\":[");
+    const auto end = json.find("],\"textures\"", start);
+    ASSERT_NE(start, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
+    for (const auto mode : {std::string{"OPAQUE"}, std::string{"MASK"}, std::string{"BLEND"}}) {
+        for (const int strength : {2, 4, 8, 16}) {
+            SCOPED_TRACE(mode + std::to_string(strength));
+            const std::string material =
+                "\"materials\":[{\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":"
+                "0}},"
+                "\"occlusionTexture\":{\"index\":0,\"strength\":0.4},\"emissiveFactor\":[1,1,1],"
+                "\"alphaMode\":\"" +
+                mode +
+                "\",\"alphaCutoff\":0.3,\"doubleSided\":true,"
+                "\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":" +
+                std::to_string(strength) +
+                "},"
+                "\"KHR_materials_transmission\":{\"transmissionFactor\":0.5}}}";
+            auto source = json;
+            source.replace(start, end - start, material);
+            source.insert(1, "\"extensionsUsed\":[\"KHR_materials_emissive_strength\",\"KHR_"
+                             "materials_transmission\"],");
+            WriteGlb(model, source, MakeTriangleBin());
+            auto imported = duct::asset_importer::ImportMesh(model);
+            ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+            auto database = duct::asset_database::CreateDatabase(directory);
+            ASSERT_TRUE(database.IsOk());
+            auto sidecars = duct::asset_importer::BuildSidecarOutputs(
+                imported.Unwrap(), model, directory / "model.ductmesh",
+                duct::core::Sha256(ReadBinaryFile(model)),
+                duct::asset_importer::kDefaultImporterProfile, database.Unwrap());
+            ASSERT_TRUE(sidecars.IsOk()) << sidecars.GetError().Message();
+            std::size_t textureCount = 0;
+            bool sawMaterial = false;
+            for (const auto& plan : sidecars.Unwrap().plans) {
+                if (plan.finalPath.extension() == ".ducttex") {
+                    ++textureCount;
+                }
+                if (plan.finalPath.extension() != ".ductmat") {
+                    continue;
+                }
+                const auto usedMaterialPath = RequireSidecarOutputPath(
+                    directory / "model.ductmesh",
+                    imported.Unwrap().mesh.GetSubMeshes()[0].materialSlot, "material");
+                if (plan.finalPath != usedMaterialPath) {
+                    continue;
+                }
+                sawMaterial = true;
+                auto loaded =
+                    duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
+                        plan.bytes);
+                ASSERT_TRUE(loaded.IsOk());
+                const auto& value = loaded.Unwrap();
+                EXPECT_EQ(value.GetAlphaMode(),
+                          mode == "MASK"    ? duct::resource::MaterialAlphaMode::Mask
+                          : mode == "BLEND" ? duct::resource::MaterialAlphaMode::Blend
+                                            : duct::resource::MaterialAlphaMode::Opaque);
+                EXPECT_FLOAT_EQ(value.GetAlphaCutoff(), 0.3F);
+                EXPECT_TRUE(value.IsDoubleSided());
+                EXPECT_FLOAT_EQ(value.GetEmissiveFactor().x, static_cast<float>(strength));
+                EXPECT_FALSE(value.GetOcclusionMap().IsNull());
+                EXPECT_EQ(value.GetOcclusionMap().assetId, value.GetMetallicRoughnessMap().assetId);
+                EXPECT_FLOAT_EQ(value.GetOcclusionStrength(), 0.4F);
+                for (const auto& info : sidecars.Unwrap().assetInfos) {
+                    if (info.outputPath != usedMaterialPath) {
+                        continue;
+                    }
+                    ASSERT_EQ(info.dependencies.size(), 2U);
+                    EXPECT_EQ(info.dependencies[0].usage,
+                              duct::resource::ManifestDependencyUsage::MetallicRoughness);
+                    EXPECT_EQ(info.dependencies[1].usage,
+                              duct::resource::ManifestDependencyUsage::Occlusion);
+                    EXPECT_EQ(info.dependencies[0].toAssetId,
+                              value.GetMetallicRoughnessMap().assetId);
+                    EXPECT_EQ(info.dependencies[1].toAssetId, value.GetOcclusionMap().assetId);
+                }
+            }
+            EXPECT_TRUE(sawMaterial);
+            EXPECT_EQ(textureCount, 1U);
+            ASSERT_EQ(sidecars.Unwrap().warnings.size(), 1U);
+            EXPECT_NE(sidecars.Unwrap().warnings[0].find("KHR_materials_transmission"),
+                      std::string::npos);
+        }
+    }
+}
+
 TEST(ImporterTexturedMaterialIntegration, RunsAllCases) {
     const std::string importerExe = ReadImporterExeEnv();
     ASSERT_FALSE(importerExe.empty()) << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";

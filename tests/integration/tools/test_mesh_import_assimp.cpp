@@ -619,6 +619,49 @@ void TestImportNullPath() {
 
 } // namespace
 
+TEST(MeshImportAssimp, ReflectedBakedNodeKeepsWindingAlignedWithNormals) {
+    auto temp = duct::tests::TempDir::Create("reflected_node");
+    ASSERT_TRUE(temp.IsOk());
+    const auto path = temp.Unwrap().Path() / "reflected.gltf";
+    WriteMinimalGltfWithBin(path);
+    std::ifstream input(path);
+    std::string json((std::istreambuf_iterator<char>(input)), {});
+    input.close();
+    // Authored normals agree with the original CCW triangle (the generic fixture has none).
+    const auto binPath = path.parent_path() / "triangle.bin";
+    std::ifstream binInput(binPath, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(binInput)), {});
+    binInput.close();
+    bytes.resize(80);
+    const float normals[9] = {0, -1, 0, 0, -1, 0, 0, -1, 0};
+    std::memcpy(bytes.data() + 44, normals, sizeof(normals));
+    std::ofstream binOutput(binPath, std::ios::binary);
+    binOutput.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    binOutput.close();
+    json.replace(json.find("\"POSITION\":0"), 12, "\"POSITION\":0,\"NORMAL\":2");
+    json.replace(json.find("\"byteLength\":42"), 15, "\"byteLength\":80");
+    const auto viewsEnd = json.find("],\"accessors\"");
+    json.insert(viewsEnd, ",{\"buffer\":0,\"byteOffset\":44,\"byteLength\":36}");
+    const auto accessorsEnd = json.rfind("]}");
+    json.insert(accessorsEnd,
+                ",{\"bufferView\":2,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}");
+    const auto mesh = json.find("\"mesh\":0");
+    ASSERT_NE(mesh, std::string::npos);
+    json.insert(mesh, "\"scale\":[-1,1,1],");
+    std::ofstream(path) << json;
+    auto imported = duct::asset_importer::ImportMesh(path);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto vertices = imported.Unwrap().mesh.GetVertices();
+    const auto indices = imported.Unwrap().mesh.GetIndices();
+    ASSERT_EQ(indices.size(), 3U);
+    const auto& a = vertices[indices[0]];
+    const auto& b = vertices[indices[1]];
+    const auto& c = vertices[indices[2]];
+    const auto geometricNormal =
+        duct::math::Cross(b.position - a.position, c.position - a.position);
+    EXPECT_GT(duct::math::Dot(geometricNormal, a.normal), 0.0F);
+}
+
 TEST(MeshImportAssimpIntegration, ImportsSupportedGltfShapes) {
     {
         SCOPED_TRACE("TestImportGlbTriangle");

@@ -658,7 +658,7 @@ TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
-TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
+TEST(ForwardRenderPipeline, AcceptsDoubleSidedAfterResidentMaterialsExist) {
     duct::tests::rendering::MockDevice device;
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
@@ -702,7 +702,7 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
                                                  {}, duct::resource::MaterialAlphaMode::Opaque,
                                                  0.5f, true);
     ASSERT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
-    ASSERT_TRUE(duct::render_pipeline_forward::ValidateStandardPBRMaterial(doubleSided).IsErr());
+    ASSERT_TRUE(duct::render_pipeline_forward::ValidateStandardPBRMaterial(doubleSided).IsOk());
     ASSERT_TRUE(resources
                     .RegisterLoaded<duct::resource::MaterialResource>("/materials/double_sided",
                                                                       std::move(doubleSided))
@@ -724,10 +724,10 @@ TEST(ForwardRenderPipeline, RejectsDoubleSidedAfterResidentMaterialsExist) {
 
     auto recapture = CaptureForwardTestFrame(*sceneSource);
     ASSERT_TRUE(recapture.IsOk()) << recapture.GetError().Message();
-    auto failedTick = ExtractPublishedFrame(*instance.Unwrap());
-    ASSERT_TRUE(failedTick.IsErr());
-    EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
-    EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().hardGpuErrorCount, 1U);
+    auto secondTick = ExtractPublishedFrame(*instance.Unwrap());
+    ASSERT_TRUE(secondTick.IsOk()) << secondTick.GetError().Message();
+    EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 2U);
+    EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().hardGpuErrorCount, 0U);
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());

@@ -255,6 +255,28 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
     ::duct::Fatal("VulkanGraphicsPipeline", "unknown fill mode");
 }
 
+[[nodiscard]] inline auto ToVkCullMode(CullMode mode) noexcept -> VkCullModeFlags {
+    switch (mode) {
+    case CullMode::None:
+        return VK_CULL_MODE_NONE;
+    case CullMode::Front:
+        return VK_CULL_MODE_FRONT_BIT;
+    case CullMode::Back:
+        return VK_CULL_MODE_BACK_BIT;
+    }
+    ::duct::Fatal("VulkanGraphicsPipeline", "unknown cull mode");
+}
+
+[[nodiscard]] inline auto ToVkFrontFace(FrontFace face) noexcept -> VkFrontFace {
+    switch (face) {
+    case FrontFace::CounterClockwise:
+        return VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    case FrontFace::Clockwise:
+        return VK_FRONT_FACE_CLOCKWISE;
+    }
+    ::duct::Fatal("VulkanGraphicsPipeline", "unknown front face");
+}
+
 // Build a VkPipelineColorBlendAttachmentState from a RHI ColorBlendState.
 [[nodiscard]] inline VkPipelineColorBlendAttachmentState
 ToVkColorBlendAttachment(const ColorBlendState& blend) noexcept {

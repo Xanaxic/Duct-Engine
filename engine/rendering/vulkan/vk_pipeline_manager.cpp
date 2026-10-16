@@ -383,6 +383,8 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     createInfo.depthAttachmentFormat = ToVkFormat(desc.depthStencil.depthAttachmentFormat);
     createInfo.colorBlendAttachment = ToVkColorBlendAttachment(desc.colorBlend);
     createInfo.polygonMode = ToVkPolygonMode(desc.fillMode);
+    createInfo.cullMode = ToVkCullMode(desc.cullMode);
+    createInfo.frontFace = ToVkFrontFace(desc.frontFace);
     createInfo.width = 1;
     createInfo.height = 1;
 

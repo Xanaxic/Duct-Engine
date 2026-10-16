@@ -26,6 +26,7 @@ struct ProducedAssetInfo {
     std::filesystem::path outputPath;
     duct::core::AssetId assetId{};
     duct::core::ArtifactId artifactId{};
+    std::vector<duct::resource::ManifestDependency> dependencies;
 };
 
 struct SidecarWritePlan {

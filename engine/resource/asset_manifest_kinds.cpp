@@ -19,6 +19,7 @@ namespace {
     case ManifestAssetKind::MetallicRoughnessTexture:
     case ManifestAssetKind::EmissiveTexture:
     case ManifestAssetKind::BuiltinTexture:
+    case ManifestAssetKind::OcclusionTexture:
         return true;
     case ManifestAssetKind::Mesh:
     case ManifestAssetKind::Material:
@@ -50,6 +51,9 @@ auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind> 
     if (kind == "emissive_texture") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
     }
+    if (kind == "occlusion_texture") {
+        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::OcclusionTexture);
+    }
     if (kind == "builtin_texture") {
         return Result<ManifestAssetKind>::Ok(ManifestAssetKind::BuiltinTexture);
     }
@@ -75,6 +79,8 @@ auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view 
         return "metallic_roughness_texture";
     case ManifestAssetKind::EmissiveTexture:
         return "emissive_texture";
+    case ManifestAssetKind::OcclusionTexture:
+        return "occlusion_texture";
     case ManifestAssetKind::BuiltinTexture:
         return "builtin_texture";
     case ManifestAssetKind::EnvironmentMap:
@@ -95,6 +101,9 @@ auto ParseManifestDependencyUsage(std::string_view usage) -> Result<ManifestDepe
     if (usage == "metallic_roughness") {
         return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::MetallicRoughness);
     }
+    if (usage == "occlusion") {
+        return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Occlusion);
+    }
     if (usage == "emissive") {
         return Result<ManifestDependencyUsage>::Ok(ManifestDependencyUsage::Emissive);
     }
@@ -113,6 +122,8 @@ auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept -> std:
         return "metallic_roughness";
     case ManifestDependencyUsage::Emissive:
         return "emissive";
+    case ManifestDependencyUsage::Occlusion:
+        return "occlusion";
     case ManifestDependencyUsage::Unknown:
     default:
         return "unknown";

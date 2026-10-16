@@ -199,6 +199,8 @@ TEST(ImportManifestBuild, DepsBySlot) {
         info.slot = 0;
         info.outputPath = "model_0.ductmat";
         info.assetId = mat0AssetId;
+        info.dependencies.push_back(
+            {mat0AssetId, tex0AssetId, duct::resource::ManifestDependencyUsage::BaseColor});
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
@@ -217,6 +219,8 @@ TEST(ImportManifestBuild, DepsBySlot) {
         info.slot = 1;
         info.outputPath = "model_1.ductmat";
         info.assetId = mat1AssetId;
+        info.dependencies.push_back(
+            {mat1AssetId, tex1AssetId, duct::resource::ManifestDependencyUsage::BaseColor});
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }
@@ -269,6 +273,9 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
         RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
                  duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttex",
                  MakeTestAssetId(5, 5)},
+        RoleCase{duct::resource::ManifestAssetKind::OcclusionTexture,
+                 duct::resource::ManifestDependencyUsage::Occlusion, "model_0_occlusion.ducttex",
+                 MakeTestAssetId(6, 6)},
     };
 
     std::vector<ProducedAssetInfo> sidecarInfos;
@@ -287,6 +294,9 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
         info.slot = 0;
         info.outputPath = "model_0.ductmat";
         info.assetId = materialAssetId;
+        for (const auto& role : roles) {
+            info.dependencies.push_back({materialAssetId, role.assetId, role.usage});
+        }
         info.artifactId = MakeTestArtifactId(info.assetId.hi, info.assetId.lo + 100);
         sidecarInfos.push_back(info);
     }

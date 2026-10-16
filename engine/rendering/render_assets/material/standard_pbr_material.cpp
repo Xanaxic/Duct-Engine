@@ -16,6 +16,7 @@ auto ExpectedStandardPBRTextureColorSpace(resource::MaterialTextureSlot slot)
     case resource::MaterialTextureSlot::Normal:
         return Result<resource::MaterialColorSpace>::Ok(resource::MaterialColorSpace::Normal);
     case resource::MaterialTextureSlot::MetallicRoughness:
+    case resource::MaterialTextureSlot::Occlusion:
         return Result<resource::MaterialColorSpace>::Ok(resource::MaterialColorSpace::Data);
     }
     return Result<resource::MaterialColorSpace>::Err(ErrorCode::InvalidData,
@@ -29,6 +30,8 @@ auto MakeStandardPBRFallbackTexture(resource::MaterialTextureSlot slot)
     pixel.resize(4);
     switch (slot) {
     case resource::MaterialTextureSlot::BaseColor:
+    case resource::MaterialTextureSlot::Occlusion:
+    case resource::MaterialTextureSlot::Emissive:
         pixel = {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
         break;
     case resource::MaterialTextureSlot::Normal:
@@ -36,9 +39,6 @@ auto MakeStandardPBRFallbackTexture(resource::MaterialTextureSlot slot)
         break;
     case resource::MaterialTextureSlot::MetallicRoughness:
         pixel = {std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}};
-        break;
-    case resource::MaterialTextureSlot::Emissive:
-        pixel = {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}};
         break;
     default:
         return Result<resource::TextureResource>::Err(ErrorCode::InvalidData,

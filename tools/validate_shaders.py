@@ -62,7 +62,7 @@ DXBC_MAGIC = b"DXBC"
 DXBC_HEADER_SIZE = 32
 
 # Product passes that consume shader reflection names. Material texture slots 1-4 are
-# pinned here so manifest drift such as the earlier `OcclusionTexture` row fails the
+# pinned here so manifest drift fails the
 # gate; every pinned name must also be declared by the GLSL source.
 REQUIRED_SAMPLED_SLOT_NAMES = {
     ("scene_renderer.forward", "standard_pbr", "fragment"): {
@@ -70,6 +70,7 @@ REQUIRED_SAMPLED_SLOT_NAMES = {
         ("Material", 2): "normalTexture",
         ("Material", 3): "metallicRoughnessTexture",
         ("Material", 4): "emissiveTexture",
+        ("Material", 5): "occlusionTexture",
     },
 }
 

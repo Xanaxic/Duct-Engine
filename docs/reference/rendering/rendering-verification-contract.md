@@ -38,9 +38,12 @@ real-model golden 的 `Manifest/RealModelGolden` 参数来自
 GPU 预设下显式构建，再用 `--gtest_filter=Manifest/RealModelComparison.*` 运行。
 `DUCT_REAL_MODEL_CAPTURE_DIR` 指定输出根目录（默认仓库 `build/verification/R0/capture`），
 后端各用一个子目录；`DUCT_REAL_MODEL_CAPTURE_WIDTH/HEIGHT` 默认 512，
-`DUCT_REAL_MODEL_CAMERA=front|oblique` 指定正面或固定斜上方位，默认 oblique。
+`DUCT_REAL_MODEL_CAMERA=front|oblique` 指定正面或固定斜上方位；未指定时 Sponza 使用室内中庭机位，
+其他样例使用 oblique。Sponza 的位置/目标点采用居中后的模型坐标，机位位于无遮挡的中庭通道中线，
+从接近地面的高度稍向上观察材质与内部结构。
 `DUCT_REAL_MODEL_CAMERA_FOV_DEGREES` 指定垂直视角，默认 60°；原 golden 不读取这些出图参数。
-每张图附相机 JSON，采用既有 FrameCameraBounds 取景、方向光与 kiara_1_dawn。
+每张图附相机 JSON；整模取景复用 FrameCameraBounds，室内机位指定目标点与距离，
+均使用既有方向光与 kiara_1_dawn。此机位选择只影响人工对照入口，不改变 golden 或性能基准路线。
 同一 opt-in 目标的 `Manifest/ProjectImportComparison` 通过 ProjectAssets 记录项目导入结果。
 这些本地对照图不构成基线批准，非 CC0/CC-BY 素材仍遵守 R-U1a。
 

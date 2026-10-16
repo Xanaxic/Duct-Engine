@@ -114,6 +114,8 @@ constexpr std::array kTextureKindDescriptors{
                           "metallic_roughness_texture", "metallic_roughness"},
     TextureKindDescriptor{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
                           "emissive"},
+    TextureKindDescriptor{duct::resource::ManifestAssetKind::OcclusionTexture, "occlusion_texture",
+                          "occlusion"},
 };
 
 [[nodiscard]] auto FindTextureKindDescriptor(duct::resource::ManifestAssetKind kind) noexcept
@@ -256,6 +258,7 @@ constexpr std::array kTextureKindDescriptors{
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
+    case duct::resource::ManifestAssetKind::OcclusionTexture:
         if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
             return descriptor->kindName;
         }
@@ -277,6 +280,7 @@ constexpr std::array kTextureKindDescriptors{
     case duct::resource::ManifestAssetKind::NormalTexture:
     case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
     case duct::resource::ManifestAssetKind::EmissiveTexture:
+    case duct::resource::ManifestAssetKind::OcclusionTexture:
         if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
             return std::string(descriptor->subassetPrefix) + ":" + std::to_string(slot);
         }
