@@ -253,34 +253,7 @@ auto ParseGltfSourceDescription(std::span<const std::byte> bytes) -> Result<Gltf
                 return Result<GltfSourceDescription>::Err(
                     ErrorCode::InvalidData, "Invalid glTF materials", ErrorSubsystem::Tooling);
             for (const auto& material : document["materials"]) {
-                const auto index = description.materialNames.size();
-                const auto name = material.value("name", std::string{});
-                description.materialNames.push_back(name);
-                const auto pbr = material.value("pbrMetallicRoughness", nlohmann::json::object());
-                for (const std::string_view slot :
-                     {"baseColorTexture", "metallicRoughnessTexture", "normalTexture",
-                      "emissiveTexture", "occlusionTexture"}) {
-                    const auto& parent =
-                        slot == "baseColorTexture" || slot == "metallicRoughnessTexture" ? pbr
-                                                                                         : material;
-                    if (!parent.contains(slot))
-                        continue;
-                    const auto& info = parent.at(slot);
-                    const auto extensions = info.value("extensions", nlohmann::json::object());
-                    if (!extensions.contains("KHR_texture_transform"))
-                        continue;
-                    const auto& transform = extensions.at("KHR_texture_transform");
-                    if (!transform.contains("texCoord"))
-                        continue;
-                    const auto selected = transform.at("texCoord").get<std::uint32_t>();
-                    const auto ordinary = info.value("texCoord", std::uint32_t{0});
-                    description.materialWarnings.push_back(
-                        "glTF material " + std::to_string(index) + " \"" + name + "\" slot " +
-                        std::string(slot) +
-                        ": KHR_texture_transform.texCoord=" + std::to_string(selected) +
-                        " is unsupported and ignored; using ordinary UVWSRC=" +
-                        std::to_string(ordinary) + "; offset/rotation/scale are preserved");
-                }
+                description.materialNames.push_back(material.value("name", std::string{}));
             }
         }
         return Result<GltfSourceDescription>::Ok(std::move(description));

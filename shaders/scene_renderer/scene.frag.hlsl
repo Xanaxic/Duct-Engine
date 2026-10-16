@@ -83,23 +83,25 @@ struct PixelInput {
     float2 uv : TEXCOORD2;
     float3 worldTangent : TEXCOORD3;
     float3 worldBitangent : TEXCOORD4;
+    float2 uv1 : TEXCOORD5;
+    float4 color : COLOR0;
 };
 
-float2 TransformUv(float2 coordinates, uint slot) {
-    float3 uv = float3(coordinates, 1.0);
+float2 TransformUv(PixelInput input, uint slot) {
+    float3 uv = float3(textureUvRows[slot * 2].w > 0.5 ? input.uv1 : input.uv, 1.0);
     return float2(dot(textureUvRows[slot * 2].xyz, uv),
                   dot(textureUvRows[slot * 2 + 1].xyz, uv));
 }
 
 float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
-    const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input.uv, 0));
-    const float3 albedo = albedoSample.rgb * baseColorFactor.rgb;
-    const float alpha = albedoSample.a * baseColorFactor.a;
+    const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
+    const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
+    const float alpha = albedoSample.a * baseColorFactor.a * input.color.a;
     if (abs(alphaParams.y - kAlphaModeMask) < 0.5) {
         clip(alpha - alphaParams.x);
     }
 
-    float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input.uv, 1)).xyz * 2.0 - 1.0;
+    float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input, 1)).xyz * 2.0 - 1.0;
     normalSample.xy *= emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 
@@ -111,11 +113,11 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         normal = -normal;
     }
 
-    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, TransformUv(input.uv, 2));
+    const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, TransformUv(input, 2));
     const float metallic = saturate(mr.b * metallicRoughnessPadding.x);
     const float roughness = clamp(mr.g * metallicRoughnessPadding.y, kMinRoughness, 1.0);
 
-    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, TransformUv(input.uv, 3)).rgb;
+    const float3 emissiveSample = emissiveTexture.Sample(emissiveSampler, TransformUv(input, 3)).rgb;
     const float3 emissive = emissiveSample * emissiveAndNormalScale.rgb;
 
     const float3 viewVector = cameraPosition.xyz - input.worldPosition;
@@ -174,7 +176,7 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         ambient = kD * diffuse + specular;
     }
 
-    const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input.uv, 4)).r, metallicRoughnessPadding.z);
+    const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
     const float3 color = ambient * occlusion + direct + emissive;
     return float4(max(color, 0.0.xxx), alpha);
 }

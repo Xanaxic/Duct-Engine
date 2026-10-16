@@ -50,6 +50,15 @@ auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format d
 
 namespace {
 
+static constexpr std::array<rhi::VertexAttributeDesc, 6> kStaticVertexAttributes{{
+    {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
+    {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
+    {.location = 2, .format = rhi::VertexFormat::Float32x2, .offset = 24},
+    {.location = 3, .format = rhi::VertexFormat::Float32x4, .offset = 32},
+    {.location = 4, .format = rhi::VertexFormat::Float32x2, .offset = 48},
+    {.location = 5, .format = rhi::VertexFormat::Float32x4, .offset = 56},
+}};
+
 struct WireframePushConstants {
     math::float4x4 model;
     math::float4 color;
@@ -78,9 +87,10 @@ static_assert(offsetof(WireframePushConstants, color) == 64);
 [[nodiscard]] auto ComputeTransparentCameraDepth(const scene_renderer::RenderItem& item,
                                                  const math::float4x4& viewMatrix)
     -> Result<float> {
-    const auto worldPosition = item.worldFromLocal.GetTranslation();
-    const auto viewPosition =
-        viewMatrix * math::float4{worldPosition.x, worldPosition.y, worldPosition.z, 1.0F};
+    const auto center = item.localBoundsCenter;
+    const auto worldPosition =
+        item.worldFromLocal * math::float4{center.x, center.y, center.z, 1.0F};
+    const auto viewPosition = viewMatrix * worldPosition;
     if (!std::isfinite(viewPosition.z)) {
         return Result<float>::Err(ErrorCode::InvalidData,
                                   "Forward transparent sort requires finite camera-space depth",
@@ -253,16 +263,10 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
     pass->colorFormat_ = colorFormat;
     pass->depthFormat_ = depthFormat;
 
-    std::array<rhi::VertexAttributeDesc, 4> attrs{{
-        {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
-        {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
-        {.location = 2, .format = rhi::VertexFormat::Float32x2, .offset = 24},
-        {.location = 3, .format = rhi::VertexFormat::Float32x4, .offset = 32},
-    }};
     rhi::VertexBufferLayoutDesc vbLayout{
         .binding = 0,
         .stride = static_cast<std::uint32_t>(sizeof(resource::StaticMeshVertex)),
-        .attributes = std::span<const rhi::VertexAttributeDesc>(attrs),
+        .attributes = std::span<const rhi::VertexAttributeDesc>(kStaticVertexAttributes),
     };
     rhi::GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = pass->vertexShader_;
@@ -302,14 +306,9 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     if (pipelines_[index].IsValid()) {
         return Result<rhi::PipelineHandle>::Ok(pipelines_[index]);
     }
-    const std::array<rhi::VertexAttributeDesc, 4> attributes{{
-        {.location = 0, .format = rhi::VertexFormat::Float32x3, .offset = 0},
-        {.location = 1, .format = rhi::VertexFormat::Float32x3, .offset = 12},
-        {.location = 2, .format = rhi::VertexFormat::Float32x2, .offset = 24},
-        {.location = 3, .format = rhi::VertexFormat::Float32x4, .offset = 32},
-    }};
-    const rhi::VertexBufferLayoutDesc vertices{
-        .binding = 0, .stride = sizeof(resource::StaticMeshVertex), .attributes = attributes};
+    const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
+                                               .stride = sizeof(resource::StaticMeshVertex),
+                                               .attributes = kStaticVertexAttributes};
     DUCT_TRY_ASSIGN(auto state, MakeDrawQueuePipelineState(queue, depthFormat_));
     rhi::GraphicsPipelineDesc desc;
     desc.vertexShader = vertexShader_;

@@ -18,7 +18,7 @@
 namespace duct::resource {
 
 enum class MeshSchemaVersion : std::uint32_t {
-    Current = 2,
+    Current = 3,
 };
 
 enum class MeshVertexFormat : std::uint8_t {
@@ -35,6 +35,8 @@ enum class MeshVertexAttributeSemantic : std::uint8_t {
     MorphDeltaPosition,
     MorphDeltaNormal,
     MorphDeltaTangent,
+    TexCoord1,
+    Color,
 };
 
 enum class MeshVertexAttributeFormat : std::uint8_t {
@@ -78,14 +80,32 @@ enum class GeometryBackendCompatibility : std::uint8_t {
     MeshletReady,
 };
 
+// Vertex storage has four-byte alignment; math::float4 is SIMD-aligned to 16 bytes.
+struct MeshVertexVector4 {
+    float x = 0;
+    float y = 0;
+    float z = 0;
+    float w = 0;
+
+    constexpr MeshVertexVector4() = default;
+    constexpr MeshVertexVector4(float xValue, float yValue, float zValue, float wValue)
+        : x(xValue), y(yValue), z(zValue), w(wValue) {}
+    constexpr MeshVertexVector4(duct::math::float4 value)
+        : x(value.x), y(value.y), z(value.z), w(value.w) {}
+};
+
+static_assert(sizeof(MeshVertexVector4) == 16 && alignof(MeshVertexVector4) == 4);
+
 struct StaticMeshVertex {
     duct::math::float3 position;
     duct::math::float3 normal;
     duct::math::float2 texCoord0;
-    duct::math::float4 tangent; // w = handedness sign
+    MeshVertexVector4 tangent; // w = handedness sign
+    duct::math::float2 texCoord1{};
+    MeshVertexVector4 color{1.0F, 1.0F, 1.0F, 1.0F}; // Linear COLOR_0, including alpha.
 };
 
-static_assert(sizeof(StaticMeshVertex) == 48, "StaticMeshVertex must be 48 bytes");
+static_assert(sizeof(StaticMeshVertex) == 72, "StaticMeshVertex must be 72 bytes");
 static_assert(std::is_standard_layout_v<StaticMeshVertex>,
               "StaticMeshVertex must stay standard-layout");
 static_assert(std::is_trivially_copyable_v<StaticMeshVertex>,
@@ -96,6 +116,8 @@ static_assert(offsetof(StaticMeshVertex, normal) == 12, "StaticMeshVertex normal
 static_assert(offsetof(StaticMeshVertex, texCoord0) == 24,
               "StaticMeshVertex texCoord0 offset changed");
 static_assert(offsetof(StaticMeshVertex, tangent) == 32, "StaticMeshVertex tangent offset changed");
+static_assert(offsetof(StaticMeshVertex, texCoord1) == 48, "StaticMeshVertex UV1 offset changed");
+static_assert(offsetof(StaticMeshVertex, color) == 56, "StaticMeshVertex color offset changed");
 
 struct MeshBounds {
     duct::math::AABB aabb{};
@@ -271,8 +293,6 @@ class MeshResource : public Resource {
 
 [[nodiscard]] auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void>;
 [[nodiscard]] auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>>;
-[[nodiscard]] auto MigrateDmshV1ForCook(std::span<const std::byte> data)
-    -> Result<std::vector<std::byte>>;
 
 } // namespace duct::resource
 

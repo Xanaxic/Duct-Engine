@@ -4,7 +4,6 @@
 
 #include <filesystem>
 #include <string>
-#include <vector>
 
 namespace duct::asset_importer {
 
@@ -21,7 +20,6 @@ struct GltfPreflightReport {
     std::string message;
     std::string assetVersion;
     std::string assetGenerator;
-    std::vector<std::string> materialWarnings;
 };
 
 [[nodiscard]] auto RunGltfPreflight(const std::filesystem::path& path)

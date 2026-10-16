@@ -59,22 +59,22 @@
 
 | 分辨率 | 目标 | 整帧 GPU 总预算 | 当前基础开销预留 | 后续功能可分配余量 |
 |---|---|---:|---:|---:|
-| 1080p | 稳定 60 FPS 以上 | 10 ms | 0.4 ms | 9.6 ms |
+| 1080p | 稳定 60 FPS 以上 | 10 ms | 0.6 ms | 9.4 ms |
 | 1440p | 稳定 60 FPS | 14 ms | 0.8 ms | 13.2 ms |
-| 4K 原生 | 30 FPS | 33 ms | 1.0 ms | 32.0 ms |
+| 4K 原生 | 30 FPS | 33 ms | 1.1 ms | 31.9 ms |
 
-基础预留使用 R1c 修复后的六组采样：每后端 × 分辨率 120 预热 + 600 帧，
+基础预留使用 R1b 修复后的六组采样：每后端 × 分辨率 120 预热 + 600 帧，
 同分辨率取两后端整帧最慢 1% 均值的最大者，再向上取整到 0.1 ms；
-实测值为 0.358629 / 0.721499 / 0.986459 ms，对应预留 0.4 / 0.8 / 1.0 ms。
+实测值为 0.587104 / 0.779611 / 1.078229 ms，对应预留 0.6 / 0.8 / 1.1 ms。
 4K HDR / 1024 cubemap、validation off、shader 调试编译关闭；配置与逐 pass 数据见参考基线
-“贴图采样修复后的基线”一节，不混合旧采样计算百分位。
+“网格属性与透明排序修复后的基线”一节，不混合旧采样计算百分位。
 该取整是规划分配，既不是所有单帧的上限，也不建立性能回归阈值。整帧总预算继续服务既定帧率目标，
 这次修订把已测基础成本及余量分别入账；余量尚未分配给阴影、GI、多灯或后处理。
 
 当前基础开销覆盖 `scene_color`、`tonemap`、`scene_presentation` 和 unattributed。
 本基准走 Application scene 路径，不包含编辑器 UI、Present 或 CPU 等待；表中余量仍需承担后续
 GPU 功能、编辑器合成（适用时）及波动，不能据此声称产品已达到目标帧率。
-R1a、R1c 已重测并更新基础成本；后续 R1b 修复后仍须重测，
+R1a、R1c、R1b 均已重测并更新基础成本；后续改变工作量时仍须重测，
 不得为守住本次预留而丢弃正确的渲染工作。4K 60 FPS 仍依赖超分，前置为 R6 的 TAA，超分另立批。
 
 统计口径：固定场景 + 固定相机路线，预热后记录平均、P99 与 1% low；每个 pass 单独计时。
@@ -123,6 +123,10 @@ DamagedHelmet 基线 1440p 约 0.19–0.25 ms，两遍差 ≤ 1.65%，只证明�
 
 ### R1 — 材质与导入缺陷
 
+状态：已完成（2026-10-16）。R1a → R1c → R1b 的实现、回归、性能与用户视觉确认已记录。
+仍不支持 KHR_materials_transmission（导入明确 warning）、texCoord >= 2（warning 后 UV0）；
+透明排序限于 submesh 中心，没有逐三角形排序或 OIT，同一 submesh 内的透明自交仍是已知限制。
+
 按 R0 清单修复导入与材质正确性（预期涉及：occlusion、sampler wrap、TexCoord1、顶点色、
 KHR_texture_transform、KHR_materials_emissive_strength、alpha blend 排序）。范围以 R0 证据为准。
 
@@ -159,9 +163,17 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 - **R1a 材质数据与 Forward 渲染状态**：alphaMode / alphaCutoff / doubleSided 进入材质并由 Forward 渲染
   （MASK 着色器 discard、BLEND 走透明队列、双面关闭剔除并按 front-face 翻转法线）；occlusion 槽；
   emissive strength；transmission 暂不实现，导入给出明确警告（R-U5）。
+- **R1b 前置：glTF 专用解析器**：在实现 R1b 网格、材质和 Forward 改动前，将 glTF 解析从 Assimp
+  切换到专用 glTF parser，直接保留源材质索引及 primitive 到材质的关系，供扩展字段可靠映射。
+  仅替换 glTF 路径，其他格式继续使用 Assimp；不新增并行导入路径。核对许可证、维护状态与构建集成后选型，
+  并用无名、同属性但扩展值不同的材质 fixture 验证身份关联；通过后再继续 R1b。
+  状态：前置已完成，采用 cgltf 1.15（MIT、固定 vcpkg 基线）；127 项 CPU 测试、16 项产品导入和
+  两后端各 1 项原真实模型 E2E 通过后，开始后续 R1b；fixture 同时覆盖重名及反向 primitive 引用。
 - **R1b 网格属性与透明排序**：顶点 UV1、COLOR_0；逐 submesh 包围盒，透明排序改用 submesh 世界空间中心；
   KHR_texture_transform 的 texCoord 覆盖（Assimp 丢失，R1c 只发 warning）。
-  验收含 Sponza 室内机位黑点走样消除（R1a 诊断：高分辨率渲染后缩小颗粒明显减少）。
+  验收包含固定室内机位的黑点对照；已有细碎边缘走样没有靠改 golden 抹除。
+  状态：已完成（2026-10-16，用户确认“已检查，无新增问题”）；488 项 CPU 测试、24 项 GPU 回归、
+  16 项产品导入、14 张两后端出图、六组 Sponza 基准与门禁通过；未批准或刷新 golden。
 - **R1c 贴图采样**：逐槽 sampler（wrap / filter）、mip 链核实与补齐、KHR_texture_transform、texCoord 选择。
   状态：已完成（2026-10-16，用户确认“肉眼看了没问题”）；537 项 CPU 测试、26 项 GPU 回归、
   14 张两后端对照出图、六组 Sponza 基准与门禁通过；未批准或刷新 image golden 基线。
@@ -171,7 +183,9 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 ### P1 — 编辑器 Profiler 视图
 
 在 R2 前完成。复用 P0 的逐 pass GPU 计时：viewport 统计浮层（整帧 GPU / CPU ms）与 Profiler 面板
-GPU 页（逐 pass 均值 / P99、历史曲线）。只读展示，不新增计时设施；UI 按 UI 合同与控件目录。
+GPU 页（逐 pass 均值 / P99、历史曲线）。设计阶段核实 CPU 帧耗时的实际采集边界；P0 公开 API 目前只提供
+GPU timing，不得把 frame delta 冒称 CPU work。若需补 CPU 计时，限定为 Application 帧边界的单调时钟测量，
+交付注明覆盖范围及同步等待是否计入；不新增 Tracy 或 GPU 查询设施。UI 按 UI 合同与控件目录。
 
 ### R2 — 方向光阴影（RF-14C）
 
@@ -250,7 +264,8 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 | 缺口 | 影响 | 处理时机 |
 |---|---|---|
 | 外部 PresentMon 对拍未完成（FrameViewSDK 附带 1.8 版 exit 1 无 CSV） | P0 整帧时间缺外部交叉验证 | 用户安装 PresentMon 2.x 后补一次 |
-| Sponza 基线仍含 R1b 未修项：顶点色、UV1、扩展 texCoord 覆盖、透明排序 | 当前预算仍不能代表最终正确画面成本；R1a 的 alpha/双面/AO 与 R1c 的 mip/sampler/SRT 已解决 | R1b 结束重测 |
+| 旧 Assimp 项目的材质槽可能不同于 glTF 源索引（旧 TextureTransformTest 副本实测 NeedsRemap） | 现有身份保护拒绝直接重导入，避免错绑；本批新导入正常 | 用户另定显式重映射方案，不在 R1b 写迁移 |
+| R1b 基准中未修改的 tonemap pass 耗时上升：4K Vulkan 0.098→0.157 ms、D3D12 0.099→0.154 ms；无受控 A/B，原因未定位 | 后续性能归因可能误判改动影响 | P1 展示逐 pass 数据；R2 前用固定配置复测并决定是否专项调查 |
 | 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
 | 编辑器同步 `LoadResourceNow`：启动首批模型主线程峰值 62.57 ms，缩略图单次峰值 5.07 ms | 编辑器卡顿 | Registry 支持异步加载时；非本计划 |
 | dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |

@@ -254,6 +254,27 @@ TEST(ForwardRenderPipeline, TransparentSortIsDepthAwareAndDeterministic) {
     EXPECT_EQ(order.Unwrap()[2], 0U);
 }
 
+TEST(ForwardRenderPipeline, TransparentSubmeshesUseTransformedLocalBoundsCenters) {
+    std::vector<duct::scene_renderer::RenderItem> items(2);
+    for (auto& item : items) {
+        item.queue = duct::scene_renderer::RenderQueue::Transparent;
+        item.worldFromLocal = duct::math::float4x4::Identity();
+    }
+    items[0].localBoundsCenter = {0, 0, -2};
+    items[1].localBoundsCenter = {0, 0, -8};
+    auto order = duct::render_pipeline_forward::SortTransparentRenderItems(
+        items, duct::math::float4x4::Identity());
+    ASSERT_TRUE(order.IsOk());
+    EXPECT_EQ(order.Unwrap(), (std::vector<std::size_t>{1, 0}));
+    for (auto& item : items)
+        item.worldFromLocal =
+            duct::math::float4x4::TRS({}, duct::math::Quat::Identity(), {1, 1, -1});
+    order = duct::render_pipeline_forward::SortTransparentRenderItems(
+        items, duct::math::float4x4::Identity());
+    ASSERT_TRUE(order.IsOk());
+    EXPECT_EQ(order.Unwrap(), (std::vector<std::size_t>{0, 1}));
+}
+
 TEST(ForwardRenderPipeline, RejectsCreateWithoutForwardAssemblyServices) {
     duct::render_pipeline_forward::Pipeline pipeline;
     duct::render::PipelineCreateContext context{

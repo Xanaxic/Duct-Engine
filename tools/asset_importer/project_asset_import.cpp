@@ -8,7 +8,6 @@
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <algorithm>
-#include <assimp/version.h>
 #include <cctype>
 #include <set>
 
@@ -85,10 +84,8 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 ErrorSubsystem::Tooling);
     }
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
-    const auto profile = request.importerProfile + "+source-package-v1+gltf-texcoords-v1+assimp-" +
-                         std::to_string(aiGetVersionMajor()) + "." +
-                         std::to_string(aiGetVersionMinor()) + "." +
-                         std::to_string(aiGetVersionPatch()) + "+ductmesh.v2+ductmat.v5+ducttex.v2";
+    const auto profile =
+        request.importerProfile + "+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v2";
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {
@@ -160,7 +157,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     if (request.useArtifactCache) {
         // The published directory is the mesh ArtifactId. That identity hashes the complete
         // source-package digest (every captured buffer/image, not only the root glTF), the
-        // importer profile (settings, Assimp version, ductmesh/ductmat/ducttex formats),
+        // importer profile (settings, parser version, ductmesh/ductmat/ducttex formats),
         // platform, and mesh format. Staging remains the write-session operation directory.
         const auto cacheId = core::DeriveArtifactId({
             .assetId = meshId,
@@ -168,7 +165,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
             .importerProfile = profile,
             .subassetKey = {},
             .platform = kImporterPlatform,
-            .format = "ductmesh.v2",
+            .format = "ductmesh.v3",
         });
         output = root / ".duct/artifacts" / core::FormatGuid(cacheId) / output.filename();
     }
@@ -178,7 +175,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     DUCT_TRY_ASSIGN(auto meshBytes, resource::WriteMeshToBytes(imported.mesh));
     DUCT_TRY_ASSIGN(auto meshArtifact,
                     database.RecordArtifact(meshId, package.contentHash, profile,
-                                            std::string(kImporterPlatform), "ductmesh.v2", output));
+                                            std::string(kImporterPlatform), "ductmesh.v3", output));
     const auto manifestPath = MakeManifestOutputPath(output);
     DUCT_TRY_ASSIGN(auto manifest, BuildImportManifest(meshId, meshArtifact, sidecars.assetInfos,
                                                        output, manifestPath));

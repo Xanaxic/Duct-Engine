@@ -13,10 +13,6 @@
 
 namespace duct::asset_importer {
 
-enum class MeshImportBackend {
-    Assimp,
-};
-
 enum class MeshImportWarningSeverity {
     Info,
     Warn,
@@ -64,7 +60,6 @@ struct EmbeddedTextureSource {
 };
 
 struct MeshImportOptions {
-    MeshImportBackend backend = MeshImportBackend::Assimp;
     std::uint32_t maxVertices = 10'000'000;
     std::uint32_t maxIndices = 30'000'000;
     std::uint32_t maxWarnings = 256;
@@ -84,7 +79,6 @@ struct MeshImportResult {
     std::vector<MaterialSlotInfo> materialSlots;
     std::vector<EmbeddedTextureSource> embeddedTextures;
     std::vector<MeshImportWarning> warnings;
-    std::vector<std::string> materialWarnings;
     std::string sceneName;
     std::string sourceGenerator;
     std::string sourceVersion;

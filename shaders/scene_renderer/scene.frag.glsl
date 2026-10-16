@@ -37,6 +37,8 @@ layout(location = 1) in vec3 vWorldNormal;
 layout(location = 2) in vec2 vUV;
 layout(location = 3) in vec3 vWorldTangent;
 layout(location = 4) in vec3 vWorldBitangent;
+layout(location = 5) in vec2 vUV1;
+layout(location = 6) in vec4 vColor;
 
 layout(location = 0) out vec4 outColor;
 
@@ -79,15 +81,15 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 f0, float roughness) {
 }
 
 vec2 TransformUv(int slot) {
-    vec3 uv = vec3(vUV, 1.0);
+    vec3 uv = vec3(material.textureUvRows[slot * 2].w > 0.5 ? vUV1 : vUV, 1.0);
     return vec2(dot(material.textureUvRows[slot * 2].xyz, uv),
                 dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
 }
 
 void main() {
     vec4 albedoSample = texture(albedoTexture, TransformUv(0));
-    vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb;
-    float alpha = albedoSample.a * material.baseColorFactor.a;
+    vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb * vColor.rgb;
+    float alpha = albedoSample.a * material.baseColorFactor.a * vColor.a;
     if (abs(material.alphaParams.y - kAlphaModeMask) < 0.5 &&
         alpha < material.alphaParams.x) {
         discard;

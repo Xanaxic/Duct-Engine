@@ -64,6 +64,7 @@ struct RenderItem {
 
     duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
     duct::math::float4x4 previousWorldFromLocal = duct::math::float4x4::Identity();
+    duct::math::float3 localBoundsCenter{};
 
     std::uint64_t sortKey = 0;
     std::uint32_t submeshIndex = 0;

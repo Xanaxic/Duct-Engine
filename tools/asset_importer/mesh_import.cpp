@@ -1,5 +1,5 @@
 #include "mesh_import.h"
-#include "assimp_mesh_import.h"
+#include "gltf_mesh_import.h"
 #include "gltf_preflight.h"
 #include "source_path_internal.h"
 
@@ -75,15 +75,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
         }
     }
 
-    // Dispatch to backend
-    auto rawResult = [&]() -> duct::Result<MeshImportResult> {
-        switch (options.backend) {
-        case MeshImportBackend::Assimp:
-            return ImportMeshAssimp(path, options);
-        }
-        return duct::Result<MeshImportResult>::Err(
-            duct::ErrorCode::InvalidData, "Unknown import backend", duct::ErrorSubsystem::Tooling);
-    }();
+    auto rawResult = ImportMeshGltf(path, options);
 
     if (rawResult.IsErr()) {
         return rawResult;
@@ -94,7 +86,6 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     // Source identifiers from the glTF asset metadata (best-effort).
     importResult.sourceGenerator = preflightReport.assetGenerator;
     importResult.sourceVersion = preflightReport.assetVersion;
-    importResult.materialWarnings = std::move(preflightReport.materialWarnings);
 
     // Add UsedOnly Draco warning after successful import
     if ((ext == ".gltf" || ext == ".glb") &&

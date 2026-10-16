@@ -26,6 +26,11 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 ## Current v0
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
+- glTF/GLB 只经 importer-private cgltf 1.15（MIT，vcpkg 固定基线）解析；Assimp 的非 glTF
+  实现保留，但拒绝 glTF 输入。公开导入的扩展名范围不因此扩大。
+- glTF material slot 等于源 `materials[]` 下标；primitive 的 material 引用直接绑定该槽，
+  不按遍历顺序重编号，也不依赖材质名。额外的默认槽位于源材质数组末尾。
+  `KHR_texture_transform.texCoord` 覆盖普通 textureInfo.texCoord；offset/rotation/scale 直接读取源值。
 - 导入输出 `.ductmesh`，并可生成 `.ductmat`、`.ducttex` sidecar。
 - `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`<project>/.duct/assets.json`
   schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
@@ -37,10 +42,9 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
   Content 目录下的同名源文件夹（不含扩展名），目录已存在则 AlreadyExists；Content 内导入
   不复制，单文件导入不加目录。登记附属随源的文件事务移动、删除和恢复，不作为独立资产。
 - `.ductmanifest` v3 记录本次导入产生的 assets、artifactId、typeName、relative path、
-  kind、slot，以及当前 material -> albedo/normal/metallic_roughness/emissive texture role
+  kind、slot，以及当前 material -> albedo/normal/metallic_roughness/emissive/occlusion texture role
   dependencies。
-- 当前 MaterialResource 没有 occlusion slot；importer 发现 occlusion texture 时只报告显式
-  warning，不生成虚假 dependency 或占位 texture。
+- occlusion 进入 StandardPBR 材质与依赖图；transmission 尚不实现，沿 sidecar warning 通道明确报告。
 - 多文件输出有 preflight、`.tmp`、backup/finalize/cleanup 语义， predictable failure 不应留下
   已知 partial sidecar。
 

@@ -1,5 +1,5 @@
-duct_add_gtest(duct_test_mesh_import_assimp
-    SOURCES test_mesh_import_assimp.cpp
+duct_add_gtest(duct_test_mesh_import
+    SOURCES test_mesh_import.cpp
     LIBS
     duct_asset_importer_core
     LABELS "integration;tools"

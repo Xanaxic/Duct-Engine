@@ -1,4 +1,5 @@
 #include "assimp_mesh_import.h"
+#include "source_path_internal.h"
 
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
@@ -596,6 +597,12 @@ auto ExtractMaterialSlots(const aiScene& scene, std::vector<MeshImportWarning>& 
 
 auto ImportMeshAssimp(const std::filesystem::path& path, const MeshImportOptions& options)
     -> duct::Result<MeshImportResult> {
+
+    const auto extension = detail::LowerExtension(path);
+    if (extension == ".gltf" || extension == ".glb")
+        return duct::Result<MeshImportResult>::Err(
+            duct::ErrorCode::InvalidPath, "glTF sources must use the dedicated glTF importer",
+            duct::ErrorSubsystem::Tooling);
 
     TraverseResult result;
     Assimp::Importer importer;

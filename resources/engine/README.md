@@ -67,10 +67,11 @@ checked-in engine built-ins used by the built-in `scene` mode. Application regis
 The product scene path must not write or mount temporary sample assets at runtime.
 
 Each file has a minimal provenance sidecar (`*.meta.json`) recording the output SHA-256, the format
-version read from the file header, that it is a historical fixture with no tracked generator tool,
+version read from the file header, the mesh baker recipe (or historical texture/material provenance),
 and its current consumers.
 
-The checked-in preview mesh uses the current `ductmesh.v2` geometry schema. The preview material
+The existing `duct_generate_editor_box` baker also regenerates the preview triangle, preserving its original geometry.
+The checked-in preview mesh uses the current `ductmesh.v3` geometry schema. The preview material
 uses the current `ductmat.v5` writer output and stores its base-color texture reference as
 `scene_renderer::kPreviewTextureAssetId`.
 
@@ -84,7 +85,7 @@ registered `/engine` assets.
 `editor_box.ductmesh` and `editor_box.ductmat` are checked-in engine built-ins used by Editor
 Create/Box placement. Application registers them under `/engine` with
 `scene_renderer::kEditorBoxMeshAssetId` / `kEditorBoxMaterialAssetId`. The mesh is a unit cube
-`[-0.5, 0.5]^3` in the current `ductmesh.v2` schema. The material is untextured StandardPBR.
+`[-0.5, 0.5]^3` in the current `ductmesh.v3` schema. The material is untextured StandardPBR.
 
 These files are the outputs of the checked-in procedural built-in baker. Their sidecars record the
 baker contract, format version, procedural inputs, and output hash. Regenerate with:

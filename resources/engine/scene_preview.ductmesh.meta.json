@@ -1,13 +1,15 @@
 {
-  "output": "resources/engine/scene_preview.ductmesh",
-  "output_sha256": "5ee1ba8e38f5a8772cdb408c6f741ef3ac3b80b6985e5cb6dccb6e98daeee857",
+  "baker_version": "preview-triangle-procedural-v1",
   "format": {
     "magic": "DMSH",
-    "version": 2
+    "version": 3
   },
-  "provenance": "historical preview fixture; no generator tool is tracked in this repository",
-  "consumers": [
-    "engine/application/application.cpp (built-in asset registration for the scene mode)",
-    "tests/shared/rendering/preview_sample_scene.h"
-  ]
+  "output": "resources/engine/scene_preview.ductmesh",
+  "output_sha256": "41adbe42e56146909cc99738e205d40209b1b7db8151bebff6d55ef77052659e",
+  "parameters": {
+    "index_count": 3,
+    "shape": "preview_triangle",
+    "vertex_count": 3
+  },
+  "tool": "duct_generate_editor_box"
 }

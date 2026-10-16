@@ -304,8 +304,8 @@ TEST(MeshResource, WriteMeshToBytesValidHeader) {
     EXPECT_TRUE(bytes[2] == std::byte{0x53});
     EXPECT_TRUE(bytes[3] == std::byte{0x48});
 
-    // Version LE: 2
-    EXPECT_TRUE(bytes[4] == std::byte{0x02});
+    // Version LE: 3
+    EXPECT_EQ(bytes[4], std::byte{0x03});
     EXPECT_TRUE(bytes[5] == std::byte{0x00});
     EXPECT_TRUE(bytes[6] == std::byte{0x00});
     EXPECT_TRUE(bytes[7] == std::byte{0x00});
@@ -322,11 +322,11 @@ TEST(MeshResource, WriteMeshToBytesValidHeader) {
     // indexCount LE: 3
     EXPECT_TRUE(bytes[16] == std::byte{0x03});
 
-    // subMeshCount: synthesized full-range submesh, lodCount: 1, streamCount: 1, attrCount: 4.
+    // subMeshCount: synthesized full-range submesh, lodCount: 1, streamCount: 1, attrCount: 6.
     EXPECT_TRUE(bytes[20] == std::byte{0x01});
     EXPECT_TRUE(bytes[24] == std::byte{0x01});
     EXPECT_TRUE(bytes[28] == std::byte{0x01});
-    EXPECT_TRUE(bytes[32] == std::byte{0x04});
+    EXPECT_EQ(bytes[32], std::byte{0x06});
 
     // Reserved tail fields are zero.
     for (int i = 52; i < 64; ++i) {
@@ -334,7 +334,7 @@ TEST(MeshResource, WriteMeshToBytesValidHeader) {
     }
 
     EXPECT_TRUE(bytes.size() > 64);
-    EXPECT_TRUE(MakeSimpleMesh().GetVertexStreams()[0].stride == 48);
+    EXPECT_EQ(MakeSimpleMesh().GetVertexStreams()[0].stride, 72U);
 }
 
 // --- LoadFromBytes error tests ---
@@ -355,12 +355,54 @@ TEST(MeshResource, LoadFromBytesUnsupportedVersion) {
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
 }
 
+TEST(MeshResource, PreviousMeshFormatRequiresReimport) {
+    auto bytes = MakeValidBytes();
+    bytes[4] = std::byte{2};
+    auto loaded = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(loaded.IsErr());
+    EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(loaded.GetError().Message().find("reimport"), std::string_view::npos);
+}
+
+TEST(MeshResource, SubmeshBoundsAndVertexAttributesSurviveRoundtrip) {
+    std::vector<duct::resource::StaticMeshVertex> vertices(6);
+    for (unsigned i = 0; i < 6; ++i) {
+        vertices[i].position = {static_cast<float>(i), 0, 0};
+        vertices[i].normal = {0, 1, 0};
+        vertices[i].tangent = {1, 0, 0, 1};
+        vertices[i].texCoord1 = {0.25F, 0.75F};
+        vertices[i].color = {0.2F, 0.4F, 0.6F, 0.8F};
+    }
+    duct::resource::MeshResource mesh(
+        std::move(vertices), {0, 1, 2, 3, 4, 5},
+        std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}, {3, 3, 1}});
+    auto encoded = duct::resource::WriteMeshToBytes(mesh);
+    ASSERT_TRUE(encoded.IsOk()) << encoded.GetError().Message();
+    auto decoded =
+        duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(encoded.Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+    const auto& value = decoded.Unwrap();
+    ASSERT_EQ(value.GetAsset().submeshes.size(), 2U);
+    EXPECT_FLOAT_EQ(value.GetAsset().submeshes[0].bounds.aabb.min.x, 0);
+    EXPECT_FLOAT_EQ(value.GetAsset().submeshes[0].bounds.aabb.max.x, 2);
+    EXPECT_FLOAT_EQ(value.GetAsset().submeshes[1].bounds.aabb.min.x, 3);
+    EXPECT_FLOAT_EQ(value.GetAsset().submeshes[1].bounds.aabb.max.x, 5);
+    EXPECT_FLOAT_EQ(value.GetBoundingBox().max.x, 5);
+    EXPECT_EQ(value.GetVertexStreams()[0].stride, 72U);
+    for (const auto& vertex : value.GetVertices()) {
+        EXPECT_FLOAT_EQ(vertex.texCoord1.x, 0.25F);
+        EXPECT_FLOAT_EQ(vertex.texCoord1.y, 0.75F);
+        EXPECT_FLOAT_EQ(vertex.color.x, 0.2F);
+        EXPECT_FLOAT_EQ(vertex.color.w, 0.8F);
+    }
+}
+
 TEST(MeshResource, MeshAssetSchemaDescriptorsPresent) {
     auto mesh = MakeSimpleMesh();
     ASSERT_TRUE(duct::resource::ValidateMeshAsset(mesh).IsOk());
     ASSERT_TRUE(mesh.GetVertexStreams().size() == 1);
     EXPECT_TRUE(mesh.GetVertexStreams()[0].stride == sizeof(duct::resource::StaticMeshVertex));
-    EXPECT_TRUE(mesh.GetVertexAttributes().size() == 4);
+    EXPECT_EQ(mesh.GetVertexAttributes().size(), 6U);
     EXPECT_TRUE(mesh.GetIndexDesc().format == duct::resource::MeshIndexFormat::UInt32);
     EXPECT_TRUE(mesh.GetIndexDesc().topology ==
                 duct::resource::MeshPrimitiveTopology::TriangleList);
@@ -624,10 +666,10 @@ TEST(MeshResource, LoadFromBytesRejectsTrailingData) {
 
 TEST(MeshResource, LoadFromBytesIndexOutOfBounds) {
     auto bytes = MakeValidBytes();
-    // Index data starts after v2 descriptors, optional metadata, and vertex payload.
+    // Index data follows the v3 header, six attributes, optional metadata and 3*72B vertices.
     // Change first index from 0 to 999
-    bytes[488] = std::byte{0xE7};
-    bytes[489] = std::byte{0x03};
+    bytes[616] = std::byte{0xE7};
+    bytes[617] = std::byte{0x03};
     auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -701,11 +743,11 @@ TEST(MeshResource, LoadFromBytesBadSubMeshRanges) {
 
 TEST(MeshResource, LoadFromBytesNonFiniteVertex) {
     auto bytes = MakeValidBytes();
-    // Vertex data starts after v2 descriptors and optional metadata. Corrupt position.x to NaN.
-    bytes[344] = std::byte{0x00};
-    bytes[345] = std::byte{0x00};
-    bytes[346] = std::byte{0xC0};
-    bytes[347] = std::byte{0x7F};
+    // Vertex data starts at 400 in v3. Corrupt position.x to NaN.
+    bytes[400] = std::byte{0x00};
+    bytes[401] = std::byte{0x00};
+    bytes[402] = std::byte{0xC0};
+    bytes[403] = std::byte{0x7F};
     auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -713,11 +755,11 @@ TEST(MeshResource, LoadFromBytesNonFiniteVertex) {
 
 TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
     auto bytes = MakeValidBytes();
-    // First submesh bounds min.x at offset 176. Set min.x to 2.0 (max.x is 1.0).
-    bytes[176] = std::byte{0x00};
-    bytes[177] = std::byte{0x00};
-    bytes[178] = std::byte{0x00};
-    bytes[179] = std::byte{0x40};
+    // First submesh bounds min.x at 232. Set min.x to 2.0 (max.x is 1.0).
+    bytes[232] = std::byte{0x00};
+    bytes[233] = std::byte{0x00};
+    bytes[234] = std::byte{0x00};
+    bytes[235] = std::byte{0x40};
     auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
@@ -725,11 +767,11 @@ TEST(MeshResource, LoadFromBytesInvalidAABBMinGtMax) {
 
 TEST(MeshResource, LoadFromBytesAABBDoesNotContainPositions) {
     auto bytes = MakeValidBytes();
-    // First submesh bounds max.x at offset 188. Set max.x = 0.5 (vertex at x=1.0 is outside).
-    bytes[188] = std::byte{0x00};
-    bytes[189] = std::byte{0x00};
-    bytes[190] = std::byte{0x00};
-    bytes[191] = std::byte{0x3F};
+    // First submesh bounds max.x at 244. Set max.x=0.5 (vertex x=1 lies outside).
+    bytes[244] = std::byte{0x00};
+    bytes[245] = std::byte{0x00};
+    bytes[246] = std::byte{0x00};
+    bytes[247] = std::byte{0x3F};
     auto result = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);

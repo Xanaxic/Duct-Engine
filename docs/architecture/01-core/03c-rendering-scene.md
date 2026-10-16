@@ -113,6 +113,9 @@ to the selected pipeline geometry owner; mesh/texture/material/environment resid
 由 `duct_render_residency` 拥有。`SceneRenderer` 不拥有 descriptor lifetime policy、
 residency/cache policy 或 RF-10 resource eviction 决策，也不 include scene_renderer 旧 GPU cache
 headers。
+RenderItem.localBoundsCenter 是当前 submesh 已验证局部 AABB 中心的帧内快照。
+SceneRenderer 提取它，Forward 在透明队列中进行 world/view 深度计算；它不替代 MeshAsset 的持久 bounds。
+
 RF-07 boundary：`.ductmesh` stream/index/submesh/LOD/schema validation 属于 Resource /
 Render Assets；Forward traditional backend 在 setup/consumption path 显式调用 geometry
 compatibility validation，并对 skinning、morph/deformer、meshlet execution 返回 unsupported

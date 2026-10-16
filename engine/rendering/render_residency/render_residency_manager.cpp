@@ -978,7 +978,8 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
         const float sine = std::sin(transform.rotation);
         const auto row = static_cast<std::size_t>(entry.slot) * 2;
         uniforms.uvRows[row] = {cosine * transform.scale.x, -sine * transform.scale.y,
-                                transform.offset.x, 0};
+                                transform.offset.x,
+                                entry.binding->sampling.texCoord == 1 ? 1.0F : 0.0F};
         uniforms.uvRows[row + 1] = {sine * transform.scale.x, cosine * transform.scale.y,
                                     transform.offset.y, 0};
     }

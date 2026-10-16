@@ -149,7 +149,7 @@ TEST(MeshImportCore, ImportMeshExtensionCaseInsensitive) {
     WriteMinimalGlb(glbPath);
 
     auto result = duct::asset_importer::ImportMesh(glbPath);
-    // Should get past extension check; actual import result depends on Assimp
+    // Should get past the extension check and reach the glTF parser.
     if (result.IsErr()) {
         // Must NOT be "Unsupported source extension"
         auto msg = std::string(result.GetError().Message());

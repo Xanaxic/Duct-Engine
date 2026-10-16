@@ -1300,7 +1300,7 @@ TEST(ImporterTexturedMaterialIntegration, SourceMaterialStatesAndExtensionsReach
     }
 }
 
-TEST(ImporterTexturedMaterialIntegration, SamplingMetadataSurvivesAssimpAndSidecars) {
+TEST(ImporterTexturedMaterialIntegration, SamplingMetadataSurvivesGltfAndSidecars) {
     auto temp = duct::tests::TempDir::Create("texture_sampling");
     ASSERT_TRUE(temp.IsOk());
     const auto& directory = temp.Unwrap().Path();
@@ -1388,12 +1388,12 @@ TEST(ImporterTexturedMaterialIntegration, SamplingMetadataSurvivesAssimpAndSidec
             sawMaterial = true;
         }
         EXPECT_TRUE(sawMaterial);
-        ASSERT_EQ(outputs.Unwrap().warnings.size(), 1U);
-        EXPECT_NE(outputs.Unwrap().warnings[0].find("TEXCOORD_1"), std::string::npos);
+        EXPECT_TRUE(outputs.Unwrap().warnings.empty());
     }
 }
 
-TEST(ImporterTexturedMaterialIntegration, TextureTransformOverrideWarnsAndKeepsOrdinaryUvSource) {
+TEST(ImporterTexturedMaterialIntegration,
+     TextureTransformOverrideTakesPrecedenceOverOrdinaryUvSource) {
     auto temp = duct::tests::TempDir::Create("uv_override");
     ASSERT_TRUE(temp.IsOk());
     const auto& directory = temp.Unwrap().Path();
@@ -1408,7 +1408,7 @@ TEST(ImporterTexturedMaterialIntegration, TextureTransformOverrideWarnsAndKeepsO
         bool present;
         unsigned texCoord;
     };
-    for (const auto test : {Case{false, 0}, Case{true, 0}, Case{true, 1}}) {
+    for (const auto test : {Case{false, 0}, Case{true, 0}, Case{true, 1}, Case{true, 2}}) {
         SCOPED_TRACE(test.present);
         SCOPED_TRACE(test.texCoord);
         auto source = json;
@@ -1435,15 +1435,14 @@ TEST(ImporterTexturedMaterialIntegration, TextureTransformOverrideWarnsAndKeepsO
             duct::core::Sha256(ReadBinaryFile(model)),
             duct::asset_importer::kDefaultImporterProfile, database.Unwrap());
         ASSERT_TRUE(outputs.IsOk()) << outputs.GetError().Message();
-        ASSERT_EQ(outputs.Unwrap().warnings.size(), test.present ? 1U : 0U);
-        if (test.present) {
-            const auto& warning = outputs.Unwrap().warnings[0];
-            EXPECT_NE(
-                warning.find("KHR_texture_transform.texCoord=" + std::to_string(test.texCoord)),
-                std::string::npos);
-            for (const auto text : {"OverrideMaterial", "baseColorTexture",
-                                    "KHR_texture_transform.texCoord=", "ordinary UVWSRC=0"})
-                EXPECT_NE(warning.find(text), std::string::npos);
+        for (const auto& warning : outputs.Unwrap().warnings) {
+            EXPECT_EQ(warning.find("KHR_texture_transform.texCoord="), std::string::npos);
+        }
+        if (test.texCoord >= 2) {
+            ASSERT_EQ(outputs.Unwrap().warnings.size(), 1U);
+            EXPECT_NE(outputs.Unwrap().warnings[0].find("TEXCOORD_2"), std::string::npos);
+        } else {
+            EXPECT_TRUE(outputs.Unwrap().warnings.empty());
         }
         bool checked = false;
         const auto path = RequireSidecarOutputPath(
@@ -1456,7 +1455,7 @@ TEST(ImporterTexturedMaterialIntegration, TextureTransformOverrideWarnsAndKeepsO
                 duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(plan.bytes);
             ASSERT_TRUE(material.IsOk());
             const auto& sampling = material.Unwrap().TextureRefs()[0].binding->sampling;
-            EXPECT_EQ(sampling.texCoord, 0U);
+            EXPECT_EQ(sampling.texCoord, test.present && test.texCoord < 2 ? test.texCoord : 0U);
             EXPECT_NEAR(sampling.transform.offset.x, 0.2F, 1e-5F);
             EXPECT_NEAR(sampling.transform.offset.y, 0.3F, 1e-5F);
             EXPECT_NEAR(sampling.transform.rotation, 0.7F, 1e-5F);

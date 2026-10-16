@@ -90,14 +90,19 @@ owner，其合同是调用方负责配对 `Unload`；单元测试已为每条 fa
 见总计划 R09.5。
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
-`.ductmesh` 当前 runtime 格式是 DMSH v2，承载 `MeshSchemaVersion::Current` 的 versioned
+`.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，
 以及 skinned/morph/deformer readiness metadata（skeleton id、joint/weight stream descriptor、
 bind pose reference、morph/deformer stream metadata、previous/current pose ownership）。Runtime
-loader 只接受 v2；旧 DMSH v1 StaticPBR 只能通过显式 cook/migration helper 输出 v2，不能作为
-runtime 双读兼容层继续加载。GPU residency key、resident bytes、descriptor slots、allocator handles
+loader 只接受 v3；旧 DMSH v1/v2 明确拒绝并要求重新导入，无迁移或 runtime 双读入口。GPU residency key、resident bytes、descriptor slots、allocator handles
 和 retirement policy 不属于 `.ductmesh` 持久合同。
+StaticPBR 使用统一 72 字节顶点：position/normal/UV0/tangent/UV1/linear RGBA COLOR_0，
+offset 依次为 0/12/24/32/48/56。切线和颜色以四个连续 float 存储，避免 math::float4 的 SIMD 对齐填充。
+缺失 UV1 填 0、缺失颜色填白色；COLOR_0 的 vec3 alpha 补 1，normalized 整数解码为 float。
+88 字节头独立保存整体 AABB，各 MeshSubmeshDesc 保存其索引所引用顶点的局部 AABB。
+整体显式 bounds 的 roundtrip 保留，不用第一个 submesh bounds 代替整体 bounds。
+
 `.ducttex` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
 `R8G8B8A8_UNorm/SRGB`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。
 DTEX v2 的 28 字节头保存 mipCount，payload 按 mip-major 紧密排列；层尺寸逐级 floor-halving，
@@ -125,11 +130,10 @@ project-level environment import/cook UI、bundle 集成或 GPU readback/golden 
 `.ductmat` 当前 runtime 格式是 DMAT format v5 / schema 3（360 字节，五槽逐槽采样引用），承载
 `MaterialSchemaVersion::Current` + `MaterialModelId::StandardPBR`。
 五个 MaterialTextureBinding 各保存纹理 AssetId、wrapU/V、mag/min filter、UV offset/rotation/scale
-与 texCoord。省略过滤设置时默认 LinearMipmapLinear，显式 glTF 设置保留；UV1 选择持久化，
-当前 StaticPBR 顶点只有 UV0，导入必须明确 warning，不能静默改写选择。
-Assimp 6.0.4 不读取扩展中的 texCoord 覆盖值；只有源 JSON 显式写入
-KHR_texture_transform.texCoord 时才产生 sidecar warning，注明源材质、槽与覆盖值。
-忽略该覆盖后保留普通 UVWSRC，offset/rotation/scale 仍生效；扩展覆盖与 UV1 另批实现。
+与 texCoord。省略过滤设置时默认 LinearMipmapLinear，显式 glTF 设置保留。
+UV0/UV1 逐槽选择在 shader 中先于该槽 UV transform 生效；COLOR_0 乘 baseColor RGB 和 alpha。
+glTF 由工具私有 cgltf 解析，源材质索引与 primitive 绑定保留；扩展 texCoord 优先于普通选择。
+texCoord >= 2 沿 sidecar 通道明确 warning，并在输出材质中回退为 UV0，不再警告已支持的 UV1 或扩展覆盖。
 Runtime
 `resource::Traits<MaterialResource>::LoadFromBytes()` 只接受当前格式；旧 DMAT 产物必须重新导入或经 cook 工具生成当前格式，不能作为 runtime 双读兼容层继续加载。
 

@@ -19,6 +19,8 @@ struct VertexInput {
     float3 normal : NORMAL0;
     float2 texCoord0 : TEXCOORD0;
     float4 tangent : TANGENT0;
+    float2 texCoord1 : TEXCOORD1;
+    float4 color : COLOR0;
 };
 
 float4 main(VertexInput input) : SV_Position {

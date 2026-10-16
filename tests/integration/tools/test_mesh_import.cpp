@@ -1,10 +1,12 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/asset_importer/assimp_mesh_import.h"
 #include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 #include <cstdint>
@@ -351,7 +353,7 @@ void WriteRotatedScaledGltfWithBin(const std::filesystem::path& path) {
 }
 
 void TestImportGlbTriangle() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -379,7 +381,7 @@ void TestImportGlbTriangle() {
 }
 
 void TestImportGltfTriangle() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -399,7 +401,7 @@ void TestImportGltfTriangle() {
 }
 
 void TestImportMultipleSourceMeshes() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -423,7 +425,7 @@ void TestImportMultipleSourceMeshes() {
     EXPECT_TRUE(subMeshes[1].indexCount == 3);
     EXPECT_TRUE(subMeshes[1].materialSlot == 1);
 
-    // Assimp adds a default material in addition to the 2 from glTF
+    // The adapter retains a default material after the source material array.
     EXPECT_TRUE(importData.materialSlots.size() >= 2);
     EXPECT_TRUE(importData.materialSlots[0].materialSlot == 0);
     EXPECT_TRUE(importData.materialSlots[1].materialSlot == 1);
@@ -437,7 +439,7 @@ void TestImportMultipleSourceMeshes() {
 }
 
 void TestImportDuplicateNodeBakesTransform() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -465,7 +467,7 @@ void TestImportDuplicateNodeBakesTransform() {
 }
 
 void TestImportRotatedScaledNodeBakesTransform() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -493,7 +495,7 @@ void TestImportRotatedScaledNodeBakesTransform() {
 }
 
 void TestImportAnimationRejected() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -506,7 +508,7 @@ void TestImportAnimationRejected() {
 }
 
 void TestImportBonesRejected() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -519,7 +521,7 @@ void TestImportBonesRejected() {
 }
 
 void TestImportMorphTargetsRejected() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -565,7 +567,7 @@ void WriteMaterialTestGltfWithBin(const std::filesystem::path& path) {
 }
 
 void TestImportMaterialMetadata() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -598,7 +600,7 @@ void TestImportMaterialMetadata() {
 }
 
 void TestImportMaterialFreeScene() {
-    auto tempDirResult = duct::tests::TempDir::Create("mesh_import_assimp");
+    auto tempDirResult = duct::tests::TempDir::Create("mesh_import");
     ASSERT_TRUE(tempDirResult.IsOk()) << tempDirResult.GetError().Message();
     const auto tempDirOwner = std::move(tempDirResult).Unwrap();
     const auto& tempDir = tempDirOwner.Path();
@@ -619,7 +621,7 @@ void TestImportNullPath() {
 
 } // namespace
 
-TEST(MeshImportAssimp, ReflectedBakedNodeKeepsWindingAlignedWithNormals) {
+TEST(MeshImportGltf, ReflectedBakedNodeKeepsWindingAlignedWithNormals) {
     auto temp = duct::tests::TempDir::Create("reflected_node");
     ASSERT_TRUE(temp.IsOk());
     const auto path = temp.Unwrap().Path() / "reflected.gltf";
@@ -647,22 +649,27 @@ TEST(MeshImportAssimp, ReflectedBakedNodeKeepsWindingAlignedWithNormals) {
                 ",{\"bufferView\":2,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}");
     const auto mesh = json.find("\"mesh\":0");
     ASSERT_NE(mesh, std::string::npos);
-    json.insert(mesh, "\"scale\":[-1,1,1],");
-    std::ofstream(path) << json;
-    auto imported = duct::asset_importer::ImportMesh(path);
-    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
-    const auto vertices = imported.Unwrap().mesh.GetVertices();
-    const auto indices = imported.Unwrap().mesh.GetIndices();
-    ASSERT_EQ(indices.size(), 3U);
-    const auto& a = vertices[indices[0]];
-    const auto& b = vertices[indices[1]];
-    const auto& c = vertices[indices[2]];
-    const auto geometricNormal =
-        duct::math::Cross(b.position - a.position, c.position - a.position);
-    EXPECT_GT(duct::math::Dot(geometricNormal, a.normal), 0.0F);
+    for (const auto scale : {"[-1,1,1]", "[-0.01,0.01,0.01]", "[0.01,0.01,0.01]"}) {
+        SCOPED_TRACE(scale);
+        auto scaled = json;
+        scaled.insert(mesh, std::string("\"scale\":") + scale + ",");
+        std::ofstream(path) << scaled;
+        auto imported = duct::asset_importer::ImportMesh(path);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        const auto vertices = imported.Unwrap().mesh.GetVertices();
+        const auto indices = imported.Unwrap().mesh.GetIndices();
+        ASSERT_EQ(indices.size(), 3U);
+        const auto& a = vertices[indices[0]];
+        const auto& b = vertices[indices[1]];
+        const auto& c = vertices[indices[2]];
+        const auto geometricNormal =
+            duct::math::Cross(b.position - a.position, c.position - a.position);
+        EXPECT_GT(duct::math::Dot(geometricNormal, a.normal), 0.0F);
+        EXPECT_NEAR(a.normal.y, -1.0F, 1e-6F);
+    }
 }
 
-TEST(MeshImportAssimpIntegration, ImportsSupportedGltfShapes) {
+TEST(MeshImportGltfIntegration, ImportsSupportedGltfShapes) {
     {
         SCOPED_TRACE("TestImportGlbTriangle");
         TestImportGlbTriangle();
@@ -706,5 +713,161 @@ TEST(MeshImportAssimpIntegration, ImportsSupportedGltfShapes) {
     {
         SCOPED_TRACE("TestImportMaterialFreeScene");
         TestImportMaterialFreeScene();
+    }
+}
+
+TEST(MeshImportGltf, SourceMaterialIndicesSurviveReversedPrimitiveReferences) {
+    auto temporary = duct::tests::TempDir::Create("source_material_indices");
+    ASSERT_TRUE(temporary.IsOk());
+    const auto path = temporary.Unwrap().Path() / "two_materials.gltf";
+    for (const std::string name : {std::string{}, std::string{"\"name\":\"Duplicate\","}}) {
+        SCOPED_TRACE(name);
+        WriteTwoMeshMaterialGltfWithBin(path);
+        std::ifstream file(path, std::ios::binary);
+        std::string source(std::istreambuf_iterator<char>{file}, {});
+        file.close();
+        const std::string original = "\"materials\":[{},{}]";
+        const auto start = source.find(original);
+        ASSERT_NE(start, std::string::npos);
+        std::string materials = "\"extensionsUsed\":[\"KHR_texture_transform\"],\"materials\":[";
+        for (unsigned i = 0; i < 2; ++i) {
+            if (i)
+                materials += ',';
+            materials +=
+                "{" + name +
+                "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,\"texCoord\":0,"
+                "\"extensions\":{\"KHR_texture_transform\":{\"texCoord\":" +
+                std::to_string(i) + "}}}}}";
+        }
+        materials += "],\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"image.png\"}]";
+        source.replace(start, original.size(), materials);
+        for (const auto& [before, after] :
+             {std::pair{"\"indices\":1,\"material\":0", "\"indices\":1,\"material\":1"},
+              std::pair{"\"indices\":3,\"material\":1", "\"indices\":3,\"material\":0"}}) {
+            const auto at = source.find(before);
+            ASSERT_NE(at, std::string::npos);
+            source.replace(at, std::strlen(before), after);
+        }
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << source;
+        output.close();
+        auto imported = duct::asset_importer::ImportMesh(path);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        const auto& value = imported.Unwrap();
+        ASSERT_EQ(value.materialSlots.size(), 3U);
+        EXPECT_EQ(value.materialSlots[0].materialSlot, 0U);
+        EXPECT_EQ(value.materialSlots[1].materialSlot, 1U);
+        EXPECT_EQ(value.materialSlots[0].textureSampling[0].texCoord, 0U);
+        EXPECT_EQ(value.materialSlots[1].textureSampling[0].texCoord, 1U);
+        EXPECT_EQ(value.materialSlots[0].baseColorFactor, value.materialSlots[1].baseColorFactor);
+        EXPECT_EQ(value.materialSlots[0].materialName, value.materialSlots[1].materialName);
+        const auto submeshes = value.mesh.GetSubMeshes();
+        ASSERT_EQ(submeshes.size(), 2U);
+        EXPECT_EQ(submeshes[0].materialSlot, 1U);
+        EXPECT_EQ(submeshes[1].materialSlot, 0U);
+    }
+}
+
+TEST(MeshImportAssimp, NonGltfSourcesRetainTheAssimpImporter) {
+    auto temporary = duct::tests::TempDir::Create("assimp_obj");
+    ASSERT_TRUE(temporary.IsOk());
+    const auto path = temporary.Unwrap().Path() / "triangle.obj";
+    std::ofstream file(path);
+    file << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    file.close();
+    auto imported = duct::asset_importer::ImportMeshAssimp(path, {});
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    EXPECT_EQ(imported.Unwrap().mesh.GetVertexCount(), 3U);
+    EXPECT_EQ(imported.Unwrap().mesh.GetIndexCount(), 3U);
+}
+
+TEST(MeshImportAssimp, GltfCannotUseTheAssimpImporter) {
+    auto imported = duct::asset_importer::ImportMeshAssimp("source.glb", {});
+    ASSERT_TRUE(imported.IsErr());
+    EXPECT_EQ(imported.GetError().Code(), duct::ErrorCode::InvalidPath);
+    EXPECT_NE(imported.GetError().Message().find("dedicated glTF importer"), std::string::npos);
+}
+
+namespace {
+void WriteVertexAttributeGltf(const std::filesystem::path& path, unsigned colorComponents,
+                              bool normalizedBytes) {
+    const std::array<float, 21> attributes{0,     0,     0,    1,     0, 0, 0, 1, 0, // position
+                                           0,     0,     0,    0,     0, 0,          // UV0
+                                           0.25F, 0.75F, 0.5F, 0.25F, 1, 0};         // UV1
+    const auto initial = std::as_bytes(std::span{attributes});
+    std::vector<std::byte> bytes(initial.begin(), initial.end());
+    const std::array<float, 4> floatingColor{0.25F, 0.5F, 0.75F, 0.4F};
+    const std::array<unsigned char, 4> byteColor{64, 128, 192, 96};
+    for (unsigned i = 0; i < 3; ++i) {
+        for (unsigned channel = 0; channel < colorComponents; ++channel) {
+            if (normalizedBytes)
+                bytes.push_back(static_cast<std::byte>(byteColor[channel]));
+            else {
+                const auto value = std::as_bytes(std::span{&floatingColor[channel], 1});
+                bytes.insert(bytes.end(), value.begin(), value.end());
+            }
+        }
+    }
+    std::ofstream binary(path.parent_path() / "attributes.bin", std::ios::binary);
+    binary.write(reinterpret_cast<const char*>(bytes.data()),
+                 static_cast<std::streamsize>(bytes.size()));
+    binary.close();
+    std::ofstream source(path);
+    source
+        << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+           R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2,"COLOR_0":3},"material":0}]}],)"
+           R"("materials":[{"emissiveTexture":{"index":0,"texCoord":1}}],"textures":[{"source":0}],"images":[{"uri":"image.png"}],)"
+           R"("buffers":[{"uri":"attributes.bin","byteLength":)"
+        << bytes.size()
+        << R"(}],)"
+           R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24},)"
+           R"({"buffer":0,"byteOffset":60,"byteLength":24},{"buffer":0,"byteOffset":84,"byteLength":)"
+        << bytes.size() - 84
+        << R"(}],)"
+           R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
+           R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
+           R"({"bufferView":3,"componentType":)"
+        << (normalizedBytes ? 5121 : 5126) << R"(,"count":3,"type":"VEC)" << colorComponents << '"'
+        << (normalizedBytes ? ",\"normalized\":true" : "") << "}]}";
+}
+} // namespace
+
+TEST(MeshImportGltf, SecondaryUvSetAndMaterialSelectionArePreserved) {
+    auto temporary = duct::tests::TempDir::Create("secondary_uv");
+    ASSERT_TRUE(temporary.IsOk());
+    const auto path = temporary.Unwrap().Path() / "attributes.gltf";
+    WriteVertexAttributeGltf(path, 4, false);
+    auto imported = duct::asset_importer::ImportMesh(path);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto vertices = imported.Unwrap().mesh.GetVertices();
+    ASSERT_EQ(vertices.size(), 3U);
+    EXPECT_FLOAT_EQ(vertices[0].texCoord0.x, 0);
+    EXPECT_FLOAT_EQ(vertices[0].texCoord1.x, 0.25F);
+    EXPECT_FLOAT_EQ(vertices[0].texCoord1.y, 0.75F);
+    EXPECT_FLOAT_EQ(vertices[1].texCoord1.x, 0.5F);
+    EXPECT_EQ(imported.Unwrap().materialSlots[0].textureSampling[3].texCoord, 1U);
+}
+
+TEST(MeshImportGltf, VertexColorsDecodeVec3Vec4AndNormalizedIntegers) {
+    auto temporary = duct::tests::TempDir::Create("vertex_colors");
+    ASSERT_TRUE(temporary.IsOk());
+    const auto path = temporary.Unwrap().Path() / "attributes.gltf";
+    for (const auto [components, normalized] :
+         {std::pair{3U, false}, std::pair{4U, false}, std::pair{4U, true}}) {
+        SCOPED_TRACE(components);
+        SCOPED_TRACE(normalized);
+        WriteVertexAttributeGltf(path, components, normalized);
+        auto imported = duct::asset_importer::ImportMesh(path);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        for (const auto& vertex : imported.Unwrap().mesh.GetVertices()) {
+            EXPECT_NEAR(vertex.color.x, normalized ? 64.0F / 255 : 0.25F, 1e-6F);
+            EXPECT_NEAR(vertex.color.y, normalized ? 128.0F / 255 : 0.5F, 1e-6F);
+            EXPECT_NEAR(vertex.color.z, normalized ? 192.0F / 255 : 0.75F, 1e-6F);
+            EXPECT_NEAR(vertex.color.w,
+                        normalized        ? 96.0F / 255
+                        : components == 3 ? 1.0F
+                                          : 0.4F,
+                        1e-6F);
+        }
     }
 }

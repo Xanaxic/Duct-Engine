@@ -18,6 +18,8 @@ struct VertexInput {
     float3 normal : NORMAL0;
     float2 texCoord0 : TEXCOORD0;
     float4 tangent : TANGENT0;
+    float2 texCoord1 : TEXCOORD1;
+    float4 color : COLOR0;
 };
 
 struct VertexOutput {
@@ -27,6 +29,8 @@ struct VertexOutput {
     float2 uv : TEXCOORD2;
     float3 worldTangent : TEXCOORD3;
     float3 worldBitangent : TEXCOORD4;
+    float2 uv1 : TEXCOORD5;
+    float4 color : COLOR0;
 };
 
 static const float kTangentEpsilon = 0.000001;
@@ -86,5 +90,7 @@ VertexOutput main(VertexInput input) {
     output.uv = input.texCoord0;
     output.worldTangent = worldTangent;
     output.worldBitangent = worldBitangent;
+    output.uv1 = input.texCoord1;
+    output.color = input.color;
     return output;
 }

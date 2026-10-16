@@ -698,9 +698,12 @@ auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPre
                     std::to_string(nodeDepth),
                 duct::ErrorSubsystem::Tooling);
         }
-        DUCT_TRY_ASSIGN(auto source, asset_manifest_io::ParseGltfSourceDescription(std::as_bytes(
-                                         std::span{jsonContent.data(), jsonContent.size()})));
-        report.materialWarnings = std::move(source.materialWarnings);
+        // Direct imports retain the same source collection limits as ProjectAssets.
+        auto source = asset_manifest_io::ParseGltfSourceDescription(
+            std::as_bytes(std::span{jsonContent.data(), jsonContent.size()}));
+        if (source.IsErr())
+            return duct::PropagateError(std::move(source).TakeError(),
+                                        "validating glTF source collections");
     }
     return duct::Result<GltfPreflightReport>::Ok(report);
 }

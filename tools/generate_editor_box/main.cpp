@@ -140,6 +140,15 @@ using duct::Result;
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto MakeScenePreviewTriangle() -> duct::resource::MeshResource {
+    // Preserve the positions, UVs, normals and winding of the checked-in preview fixture.
+    return duct::resource::MeshResource(
+        {{{0, -0.5F, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+         {{0.5F, 0.5F, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+         {{-0.5F, 0.5F, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}},
+        {0, 1, 2}, std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}});
+}
+
 [[nodiscard]] auto WriteMetadata(const std::filesystem::path& outputPath,
                                  std::span<const std::byte> bytes, std::string_view magic,
                                  std::uint32_t version, nlohmann::json parameters,
@@ -199,7 +208,7 @@ using duct::Result;
         return materialWrite;
     }
     DUCT_TRY(WriteMetadata(
-        meshPath, meshBytes.Unwrap(), "DMSH", 2,
+        meshPath, meshBytes.Unwrap(), "DMSH", 3,
         {{"shape", "unit_box"}, {"half_extent", 0.5F}, {"vertex_count", 24}, {"index_count", 36}}));
     DUCT_TRY(WriteMetadata(materialPath, materialBytes.Unwrap(), "DMAT", 5,
                            {{"material_model", "StandardPBR"},
@@ -209,15 +218,22 @@ using duct::Result;
     DUCT_TRY_ASSIGN(auto sphereBytes, duct::resource::WriteMeshToBytes(MakePreviewSphere()));
     const auto spherePath = outputDirectory / "preview_sphere.ductmesh";
     DUCT_TRY(WriteBytes(spherePath, sphereBytes));
-    return WriteMetadata(spherePath, sphereBytes, "DMSH", 2,
-                         {{"shape", "uv_sphere"},
-                          {"radius", 0.5},
-                          {"longitude_segments", 32},
-                          {"latitude_segments", 16},
-                          {"vertex_count", 561},
-                          {"index_count", 2880},
-                          {"submesh_count", 1}},
-                         "preview-sphere-procedural-v1");
+    DUCT_TRY(WriteMetadata(spherePath, sphereBytes, "DMSH", 3,
+                           {{"shape", "uv_sphere"},
+                            {"radius", 0.5},
+                            {"longitude_segments", 32},
+                            {"latitude_segments", 16},
+                            {"vertex_count", 561},
+                            {"index_count", 2880},
+                            {"submesh_count", 1}},
+                           "preview-sphere-procedural-v1"));
+    DUCT_TRY_ASSIGN(auto previewBytes,
+                    duct::resource::WriteMeshToBytes(MakeScenePreviewTriangle()));
+    const auto previewPath = outputDirectory / "scene_preview.ductmesh";
+    DUCT_TRY(WriteBytes(previewPath, previewBytes));
+    return WriteMetadata(previewPath, previewBytes, "DMSH", 3,
+                         {{"shape", "preview_triangle"}, {"vertex_count", 3}, {"index_count", 3}},
+                         "preview-triangle-procedural-v1");
 }
 
 } // namespace

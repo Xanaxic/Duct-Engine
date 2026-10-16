@@ -266,6 +266,8 @@ auto SceneRenderer::OnUpdate(
             item.worldFromLocal = modelMatrix;
             item.previousWorldFromLocal = modelMatrix;
             item.submeshIndex = submeshIndex;
+            const auto& bounds = mesh.GetAsset().submeshes[submeshIndex].bounds.aabb;
+            item.localBoundsCenter = (bounds.min + bounds.max) * 0.5F;
             item.firstIndex = subMesh.indexOffset;
             item.indexCount = subMesh.indexCount;
             item.materialSlot = subMesh.materialSlot;

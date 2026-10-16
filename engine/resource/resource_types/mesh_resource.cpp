@@ -13,9 +13,7 @@
 
 namespace {
 
-using duct::resource::detail::ReadFloat2LE;
 using duct::resource::detail::ReadFloat3LE;
-using duct::resource::detail::ReadFloat4LE;
 using duct::resource::detail::ReadFloatLE;
 using duct::resource::detail::ReadU32LE;
 using duct::resource::detail::ReadU64LE;
@@ -29,7 +27,10 @@ bool VertexFieldsFinite(const duct::resource::StaticMeshVertex& v) {
            std::isfinite(v.position.z) && std::isfinite(v.normal.x) && std::isfinite(v.normal.y) &&
            std::isfinite(v.normal.z) && std::isfinite(v.texCoord0.x) &&
            std::isfinite(v.texCoord0.y) && std::isfinite(v.tangent.x) &&
-           std::isfinite(v.tangent.y) && std::isfinite(v.tangent.z) && std::isfinite(v.tangent.w);
+           std::isfinite(v.tangent.y) && std::isfinite(v.tangent.z) && std::isfinite(v.tangent.w) &&
+           std::isfinite(v.texCoord1.x) && std::isfinite(v.texCoord1.y) &&
+           std::isfinite(v.color.x) && std::isfinite(v.color.y) && std::isfinite(v.color.z) &&
+           std::isfinite(v.color.w);
 }
 
 bool AABBValid(const duct::math::AABB& bb) {
@@ -76,6 +77,8 @@ bool IsKnown(duct::resource::MeshVertexAttributeSemantic semantic) {
     case MeshVertexAttributeSemantic::MorphDeltaPosition:
     case MeshVertexAttributeSemantic::MorphDeltaNormal:
     case MeshVertexAttributeSemantic::MorphDeltaTangent:
+    case MeshVertexAttributeSemantic::TexCoord1:
+    case MeshVertexAttributeSemantic::Color:
         return true;
     }
     return false;
@@ -227,11 +230,8 @@ bool HasAttributeInStream(std::span<const duct::resource::MeshVertexAttributeDes
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDMSH = 0x48534D44; // "DMSH" in LE
-static constexpr std::uint32_t kVersionDmshV1 = 1;
-static constexpr std::uint32_t kVersionCurrent = 2;
-static constexpr std::size_t kDmshV1HeaderSize = 32;
-static constexpr std::size_t kHeaderSize = 64;
-static constexpr std::size_t kAABBSize = 24;
+static constexpr std::uint32_t kVersionCurrent = 3;
+static constexpr std::size_t kHeaderSize = 88;
 static constexpr std::size_t kVertexStreamDescSize = 16;
 static constexpr std::size_t kVertexAttributeDescSize = 16;
 static constexpr std::size_t kIndexDescSize = 16;
@@ -249,6 +249,29 @@ static auto ComputeAABB(std::span<const StaticMeshVertex> vertices) -> duct::mat
         bounds.max = duct::math::Max(bounds.max, vertices[i].position);
     }
     return bounds;
+}
+
+static auto ComputeSubmeshBounds(std::span<const StaticMeshVertex> vertices,
+                                 std::span<const std::uint32_t> indices, std::uint32_t first,
+                                 std::uint32_t count) -> MeshBounds {
+    // Schema assembly also runs before validation of externally supplied cooked data.
+    // Keep malformed indices for ValidateMeshAsset to reject, without dereferencing them here.
+    if (count == 0 || first > indices.size() || count > indices.size() - first)
+        return {};
+    duct::math::AABB bounds{};
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto index = indices[first + i];
+        if (index >= vertices.size())
+            return {};
+        const auto position = vertices[index].position;
+        if (i == 0)
+            bounds = {position, position};
+        else {
+            bounds.min = duct::math::Min(bounds.min, position);
+            bounds.max = duct::math::Max(bounds.max, position);
+        }
+    }
+    return {bounds};
 }
 
 static void ValidateSubMeshes([[maybe_unused]] std::span<const std::uint32_t> indices,
@@ -350,12 +373,16 @@ void MeshResource::RebuildStaticSchema() {
             {MeshVertexAttributeSemantic::Normal, MeshVertexAttributeFormat::Float32x3, 0, 12},
             {MeshVertexAttributeSemantic::TexCoord0, MeshVertexAttributeFormat::Float32x2, 0, 24},
             {MeshVertexAttributeSemantic::Tangent, MeshVertexAttributeFormat::Float32x4, 0, 32},
+            {MeshVertexAttributeSemantic::TexCoord1, MeshVertexAttributeFormat::Float32x2, 0, 48},
+            {MeshVertexAttributeSemantic::Color, MeshVertexAttributeFormat::Float32x4, 0, 56},
         };
     }
 
     asset_.submeshes.reserve(subMeshes_.empty() ? 1U : subMeshes_.size());
     if (subMeshes_.empty() && !indices_.empty()) {
-        asset_.submeshes.push_back(MeshSubmeshDesc{0, GetIndexCount(), 0, 0, asset_.bounds});
+        asset_.submeshes.push_back(
+            MeshSubmeshDesc{0, GetIndexCount(), 0, 0,
+                            ComputeSubmeshBounds(vertices_, indices_, 0, GetIndexCount())});
     } else {
         for (const auto& subMesh : subMeshes_) {
             asset_.submeshes.push_back(MeshSubmeshDesc{
@@ -363,7 +390,7 @@ void MeshResource::RebuildStaticSchema() {
                 subMesh.indexCount,
                 subMesh.materialSlot,
                 0,
-                asset_.bounds,
+                ComputeSubmeshBounds(vertices_, indices_, subMesh.indexOffset, subMesh.indexCount),
             });
         }
     }
@@ -569,7 +596,11 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
         !HasAttribute(attributes, MeshVertexAttributeSemantic::TexCoord0,
                       MeshVertexAttributeFormat::Float32x2, 0, 24) ||
         !HasAttribute(attributes, MeshVertexAttributeSemantic::Tangent,
-                      MeshVertexAttributeFormat::Float32x4, 0, 32)) {
+                      MeshVertexAttributeFormat::Float32x4, 0, 32) ||
+        !HasAttribute(attributes, MeshVertexAttributeSemantic::TexCoord1,
+                      MeshVertexAttributeFormat::Float32x2, 0, 48) ||
+        !HasAttribute(attributes, MeshVertexAttributeSemantic::Color,
+                      MeshVertexAttributeFormat::Float32x4, 0, 56)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "MeshAsset: missing required StaticPBR attributes",
                                  duct::ErrorSubsystem::Resource);
@@ -627,6 +658,21 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
     const auto subErr = ValidateSubMeshesRuntime(mesh.GetSubMeshes(), mesh.GetIndexCount());
     if (!subErr.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, subErr, duct::ErrorSubsystem::Resource);
+    }
+    for (const auto& submesh : asset.submeshes) {
+        if (!AABBValid(submesh.bounds.aabb) || submesh.indexOffset > mesh.GetIndexCount() ||
+            submesh.indexCount > mesh.GetIndexCount() - submesh.indexOffset)
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "MeshAsset: invalid submesh bounds or range",
+                                     duct::ErrorSubsystem::Resource);
+        for (std::uint32_t i = 0; i < submesh.indexCount; ++i) {
+            const auto index = mesh.GetIndices()[submesh.indexOffset + i];
+            if (!duct::math::Contains(submesh.bounds.aabb, mesh.GetVertices()[index].position))
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "MeshAsset: submesh bounds do not contain its indexed positions",
+                    duct::ErrorSubsystem::Resource);
+        }
     }
     if (mesh.GetLodGroups().empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing LOD group",
@@ -904,6 +950,9 @@ auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>
     WriteU32LE(out, 0);
     WriteU32LE(out, 0);
 
+    WriteFloat3LE(out, mesh.GetBoundingBox().min);
+    WriteFloat3LE(out, mesh.GetBoundingBox().max);
+
     for (const auto& stream : vertexStreams) {
         WriteU32LE(out, stream.streamIndex);
         WriteU32LE(out, stream.byteOffset);
@@ -983,95 +1032,6 @@ auto WriteMeshToBytes(const MeshResource& mesh) -> Result<std::vector<std::byte>
     return Result<std::vector<std::byte>>::Ok(std::move(out));
 }
 
-static auto LoadDmshV1Bytes(std::span<const std::byte> data) -> Result<MeshResource> {
-    if (data.size() < kDmshV1HeaderSize) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh header too small",
-                                         duct::ErrorSubsystem::Resource);
-    }
-    const std::byte* ptr = data.data() + 8;
-    const std::uint32_t flags = ReadU32LE(ptr);
-    ptr += 4;
-    if (flags != 0) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData,
-                                         "Legacy ductmesh has non-zero flags",
-                                         duct::ErrorSubsystem::Resource);
-    }
-    const std::uint32_t vertexCount = ReadU32LE(ptr);
-    ptr += 4;
-    const std::uint32_t indexCount = ReadU32LE(ptr);
-    ptr += 4;
-    const std::uint32_t subMeshCount = ReadU32LE(ptr);
-    ptr += 4;
-    if (ReadU32LE(ptr) != 0 || ReadU32LE(ptr + 4) != 0) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData,
-                                         "Legacy ductmesh has non-zero reserved bytes",
-                                         duct::ErrorSubsystem::Resource);
-    }
-    ptr += 8;
-    const std::size_t expectedSize =
-        kDmshV1HeaderSize + static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex) +
-        static_cast<std::size_t>(indexCount) * sizeof(std::uint32_t) +
-        static_cast<std::size_t>(subMeshCount) * 12U + kAABBSize;
-    if (data.size() != expectedSize) {
-        return Result<MeshResource>::Err(ErrorCode::InvalidData, "Legacy ductmesh size mismatch",
-                                         duct::ErrorSubsystem::Resource);
-    }
-
-    std::vector<StaticMeshVertex> vertices;
-    vertices.reserve(vertexCount);
-    for (std::uint32_t i = 0; i < vertexCount; ++i) {
-        StaticMeshVertex v;
-        v.position = ReadFloat3LE(ptr);
-        ptr += 12;
-        v.normal = ReadFloat3LE(ptr);
-        ptr += 12;
-        v.texCoord0 = ReadFloat2LE(ptr);
-        ptr += 8;
-        v.tangent = ReadFloat4LE(ptr);
-        ptr += 16;
-        vertices.push_back(v);
-    }
-
-    std::vector<std::uint32_t> indices;
-    indices.reserve(indexCount);
-    for (std::uint32_t i = 0; i < indexCount; ++i) {
-        indices.push_back(ReadU32LE(ptr));
-        ptr += 4;
-    }
-
-    std::vector<MeshResource::SubMesh> subMeshes;
-    subMeshes.reserve(subMeshCount);
-    for (std::uint32_t i = 0; i < subMeshCount; ++i) {
-        MeshResource::SubMesh sub;
-        sub.indexOffset = ReadU32LE(ptr);
-        ptr += 4;
-        sub.indexCount = ReadU32LE(ptr);
-        ptr += 4;
-        sub.materialSlot = ReadU32LE(ptr);
-        ptr += 4;
-        subMeshes.push_back(sub);
-    }
-
-    const duct::math::AABB bounds{ReadFloat3LE(ptr), ReadFloat3LE(ptr + 12)};
-    MeshResource mesh(std::move(vertices), std::move(indices), bounds, std::move(subMeshes));
-    DUCT_TRY(ValidateMeshAsset(mesh));
-    return Result<MeshResource>::Ok(std::move(mesh));
-}
-
-auto MigrateDmshV1ForCook(std::span<const std::byte> data) -> Result<std::vector<std::byte>> {
-    if (data.size() < 8) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
-                                                   "Legacy ductmesh data too small",
-                                                   duct::ErrorSubsystem::Resource);
-    }
-    if (ReadU32LE(data.data()) != kMagicDMSH || ReadU32LE(data.data() + 4) != kVersionDmshV1) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData, "Cook migration accepts only legacy DMSH v1 StaticPBR input",
-            duct::ErrorSubsystem::Resource);
-    }
-    return LoadDmshV1Bytes(data).AndThen([&](auto legacy) { return WriteMeshToBytes(legacy); });
-}
-
 } // namespace duct::resource
 
 auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
@@ -1080,7 +1040,7 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
 
     if (data.size() < kHeaderSize) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "Data too small for DMSH v2 header",
+                                               "Data too small for DMSH v3 header",
                                                duct::ErrorSubsystem::Resource);
     }
     const std::byte* ptr = data.data();
@@ -1094,13 +1054,13 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
         return duct::Result<MeshResource>::Err(
             duct::ErrorCode::InvalidData,
             "Unsupported DMSH runtime version: " + std::to_string(version) +
-                "; run the mesh cook/migration path before runtime load",
+                "; reimport the mesh before runtime load",
             duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
     if (ReadU32LE(ptr) != 0) {
         return duct::Result<MeshResource>::Err(
-            duct::ErrorCode::InvalidData, "DMSH v2 non-zero flags", duct::ErrorSubsystem::Resource);
+            duct::ErrorCode::InvalidData, "DMSH v3 non-zero flags", duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
     const std::uint32_t vertexCount = ReadU32LE(ptr);
@@ -1125,10 +1085,13 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     ptr += 4;
     if (ReadU32LE(ptr) != 0 || ReadU32LE(ptr + 4) != 0 || ReadU32LE(ptr + 8) != 0) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 non-zero reserved header fields",
+                                               "DMSH v3 non-zero reserved header fields",
                                                duct::ErrorSubsystem::Resource);
     }
     ptr += 12;
+
+    const duct::math::AABB bounds{ReadFloat3LE(ptr), ReadFloat3LE(ptr + 12)};
+    ptr += 24;
 
     const std::size_t descriptorBytes =
         static_cast<std::size_t>(vertexStreamCount) * kVertexStreamDescSize +
@@ -1138,7 +1101,7 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     const std::size_t descriptorEnd = kHeaderSize + descriptorBytes;
     if (data.size() < descriptorEnd) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 descriptor section truncated",
+                                               "DMSH v3 descriptor section truncated",
                                                duct::ErrorSubsystem::Resource);
     }
 
@@ -1175,7 +1138,7 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     if (indexDesc.format != indexFormat || indexDesc.topology != topology ||
         indexDesc.indexCount != indexCount) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 index descriptor mismatch",
+                                               "DMSH v3 index descriptor mismatch",
                                                duct::ErrorSubsystem::Resource);
     }
 
@@ -1244,7 +1207,7 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     if (ReadU32LE(ptr + 112) != 0 || ReadU32LE(ptr + 116) != 0 || ReadU32LE(ptr + 120) != 0 ||
         ReadU32LE(ptr + 124) != 0) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 non-zero optional reserved fields",
+                                               "DMSH v3 non-zero optional reserved fields",
                                                duct::ErrorSubsystem::Resource);
     }
     ptr += kOptionalBlockSize;
@@ -1258,7 +1221,7 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     const std::size_t expectedSize = descriptorEnd + payloadBytes;
     if (data.size() != expectedSize) {
         return duct::Result<MeshResource>::Err(
-            duct::ErrorCode::InvalidData, "DMSH v2 size mismatch", duct::ErrorSubsystem::Resource);
+            duct::ErrorCode::InvalidData, "DMSH v3 size mismatch", duct::ErrorSubsystem::Resource);
     }
 
     std::vector<std::vector<std::byte>> vertexStreamPayloads;
@@ -1272,13 +1235,13 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     }
     if (vertexStreamPayloads.empty()) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 has no vertex stream payload",
+                                               "DMSH v3 has no vertex stream payload",
                                                duct::ErrorSubsystem::Resource);
     }
     if (vertexStreamPayloads.front().size() !=
         static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex)) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v2 StaticPBR payload size mismatch",
+                                               "DMSH v3 StaticPBR payload size mismatch",
                                                duct::ErrorSubsystem::Resource);
     }
 
@@ -1296,8 +1259,6 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
         ptr += 4;
     }
 
-    const duct::math::AABB bounds =
-        assetSubmeshes.empty() ? ComputeAABB(vertices) : assetSubmeshes.front().bounds.aabb;
     MeshResource mesh(std::move(vertices), std::move(indices), bounds, std::move(subMeshes));
     mesh.asset_.vertexStreams = std::move(streams);
     mesh.asset_.vertexAttributes = std::move(attributes);

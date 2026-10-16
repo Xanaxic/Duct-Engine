@@ -2,10 +2,10 @@
   "baker_version": "editor-box-procedural-v1",
   "format": {
     "magic": "DMSH",
-    "version": 2
+    "version": 3
   },
   "output": "resources/engine/editor_box.ductmesh",
-  "output_sha256": "30d82ab24b9851595d18e8d63504f6a966cf6c9dd0b70df5546cbf4904bd4d31",
+  "output_sha256": "6ebaed7cd2c023cef9a695b7e968023a6e7181c399b7fc868e23e57b60752386",
   "parameters": {
     "half_extent": 0.5,
     "index_count": 36,

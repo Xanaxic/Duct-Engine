@@ -1,10 +1,12 @@
 # duct_asset_importer_core — static library for the backend-neutral import logic
-# Links: duct_core, duct_resource (PUBLIC), assimp::assimp (PRIVATE), Stb_INCLUDE_DIR (PRIVATE)
+# Parser/decoder dependencies are private: cgltf, Assimp (non-glTF), and stb_image.
 add_library(duct_asset_importer_core STATIC
     mesh_import.h
     mesh_import.cpp
     assimp_mesh_import.h
     assimp_mesh_import.cpp
+    gltf_mesh_import.h
+    gltf_mesh_import.cpp
     gltf_preflight.h
     gltf_preflight.cpp
     texture_decode.h
@@ -30,6 +32,8 @@ target_include_directories(duct_asset_importer_core PUBLIC
 # stb_image — importer-private, never link or expose to runtime targets
 find_package(Stb REQUIRED)
 target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
+find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
+target_include_directories(duct_asset_importer_core SYSTEM PRIVATE ${CGLTF_INCLUDE_DIR})
 
 target_link_libraries(duct_asset_importer_core PUBLIC
     duct_core
@@ -63,6 +67,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.cpp
     assimp_mesh_import.h
     assimp_mesh_import.cpp
+    gltf_mesh_import.h
+    gltf_mesh_import.cpp
     gltf_preflight.h
     gltf_preflight.cpp
     texture_decode.h

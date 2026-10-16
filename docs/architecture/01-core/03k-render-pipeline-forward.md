@@ -135,6 +135,12 @@ before Extract, submitted EndFrame before BuildGraph, repeated Extract/Build aft
 call after Shutdown all return `Err`. `EndFrame(submitted=false)` is the abort closure and returns the
 instance to Ready for the next frame.
 
+StaticPBR 顶点读取 UV0/UV1 和线性 COLOR_0；五个材质槽分别选择 UV 集再应用 SRT，
+224 字节 Material UBO 的每槽首个 UV row.w 保存 UV1 选择（0/1），布局大小不变。
+颜色乘入 baseColor，包括 alpha；缺失颜色默认为白色。
+透明队列的深度来自每个 submesh 局部 AABB 中心，经 worldFromLocal 和 viewMatrix 变换，
+按 view z 从远到近；同深度保留既有确定性 tie-break。不透明排序不变，不执行逐三角形排序或 OIT。
+
 ## Forward 组合规则
 
 | 决策 | 理由 |

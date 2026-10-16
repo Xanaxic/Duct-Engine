@@ -1,6 +1,6 @@
 # Scene Renderer Shaders
 
-Phase 2 scene renderer shaders with opaque direct-light PBR v1 and skybox/IBL v0 support.
+Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL support.
 
 ## Source Files
 
@@ -15,12 +15,12 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 
 ## Descriptor Set ABI
 
-| Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Purpose |
-|-----|-------|-----------|-----------|-----------|-----------|-----------|---------|
-| 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | Per-frame camera, light, and environment flags |
-| 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | Per-material PBR data |
-| 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | Per-active-environment skybox and IBL data |
-| - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | Per-draw transform |
+| Set | Stage | Binding 0 | Binding 1 | Binding 2 | Binding 3 | Binding 4 | Binding 5 | Purpose |
+|-----|-------|-----------|-----------|-----------|-----------|-----------|-----------|---------|
+| 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
+| 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; vec4 alphaParams; vec4 textureUvRows[10]; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | `sampler2D occlusionTexture` | Per-material PBR data |
+| 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
+| - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
 
 ## Vertex Attributes
 
@@ -30,8 +30,13 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | 1 | Float32x3 | 12 | `inNormal` |
 | 2 | Float32x2 | 24 | `inTexCoord0` |
 | 3 | Float32x4 | 32 | `inTangent` |
+| 4 | Float32x2 | 48 | `inTexCoord1` |
+| 5 | Float32x4 | 56 | `inColor` |
 
-Stride: 48 bytes, matching `StaticMeshVertex`.
+Stride: 72 bytes, matching `StaticMeshVertex`.
+
+Each material slot selects UV0 or UV1, then applies its UV transform. The first UV row.w is the UV1 selector.
+Linear COLOR_0 multiplies base-color RGB and alpha. Material UBO is 224 bytes with alpha/AO parameters and ten UV rows.
 
 ## Pre-compiled SPIR-V
 
@@ -74,7 +79,7 @@ These commands must be run from this directory (`shaders/scene_renderer/`). The 
 - Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
 - The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported for the B24 path.
 - Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag in B24.
-- Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R is reserved for a later batch.
-- Emissive contributes self-illumination only. Bloom/glow, shadows, point/spot lights, alpha blending, alpha cutoff, and double-sided materials are deferred.
+- Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R multiplies indirect diffuse/specular only.
+- Emissive contributes self-illumination only. Alpha MASK/BLEND and double-sided materials are supported; transparency sorts submesh bounds centers. Bloom/glow, shadows and point/spot lights are deferred.
 - Environment lighting is enabled only when `environmentFlags.x != 0`; callers must still bind set=2 with an inert entry when no active environment exists so descriptor ABI stays complete without pretending an environment loaded.
 - The irradiance cubemap stores the hemispherical integral `E = integral(L cos(theta) domega)`. The fragment shader applies the Lambert `albedo / pi` term so direct and IBL diffuse use the same energy convention.

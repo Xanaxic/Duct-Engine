@@ -1888,6 +1888,166 @@ void RunMaterialSamplingCapture() {
         }
 }
 
+class ForwardMeshAttributes : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        setup_.emplace(duct::tests::rendering::CreateGpuWindowTestContext(
+            {.windowTitle = "Forward mesh attributes",
+             .width = 128,
+             .height = 128,
+             .validationPolicy = duct::rhi::ValidationPolicy::Required,
+             .preferredBackend = kBackend,
+             .surfaceIntent = kSurfaceIntent}));
+        if (setup_->status == duct::tests::rendering::GpuWindowSetupStatus::Skip)
+            GTEST_SKIP() << setup_->message;
+        ASSERT_EQ(setup_->status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
+            << setup_->message;
+        validation_.Arm(*setup_->context.device, kBackend);
+    }
+
+    static constexpr AssetId kTextureId{0x7103, 0};
+
+    auto Capture(MeshResource mesh, std::vector<MaterialResource> materials,
+                 std::optional<duct::resource::TextureResource> texture = std::nullopt)
+        -> duct::Result<ViewportReadback> {
+        auto& context = setup_->context;
+        duct::tests::rendering::ForwardGpuScene scene;
+        const AssetId meshId{0x7101, 0};
+        DUCT_TRY_ASSIGN(auto meshHandle, scene.resources.RegisterLoaded<MeshResource>(
+                                             "/test/attributes.mesh", std::move(mesh)));
+        (void)meshHandle;
+        DUCT_TRY(scene.assets.RegisterAsset(meshId, "/test/attributes.mesh",
+                                            duct::resource::Traits<MeshResource>::GetTypeHash()));
+        if (texture) {
+            DUCT_TRY_ASSIGN(auto handle,
+                            scene.resources.RegisterLoaded<duct::resource::TextureResource>(
+                                "/test/attributes.texture", std::move(*texture)));
+            (void)handle;
+            DUCT_TRY(scene.assets.RegisterAsset(
+                kTextureId, "/test/attributes.texture",
+                duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
+        }
+        DUCT_TRY_ASSIGN(auto entity, scene.scene.CreateEntity());
+        DUCT_TRY(scene.scene.SetTransform(entity, {}));
+        DUCT_TRY_ASSIGN(auto renderer, scene.world.AddComponent<duct::scene::MeshRenderer>(entity));
+        renderer.get().meshRef.assetId = meshId;
+        for (std::size_t i = 0; i < materials.size(); ++i) {
+            const AssetId id{0x7200 + i, 0};
+            const auto path = "/test/attributes_" + std::to_string(i) + ".material";
+            DUCT_TRY_ASSIGN(auto handle, scene.resources.RegisterLoaded<MaterialResource>(
+                                             path, std::move(materials[i])));
+            (void)handle;
+            DUCT_TRY(scene.assets.RegisterAsset(
+                id, path, duct::resource::Traits<MaterialResource>::GetTypeHash()));
+            renderer.get().materials.push_back({id});
+        }
+        AddAmbientOnlyLight(scene.scene, scene.world);
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        DUCT_TRY(scene.Start(context, DUCT_SHADER_DIR, options, kRenderOwner));
+        DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
+        DUCT_TRY_ASSIGN(auto image,
+                        RenderAndReadViewport(
+                            *context.platform, *context.device, context.primaryPresentationTarget,
+                            *scene.runtime, *scene.lifecycle, camera, {},
+                            {{.outputId = {"forward_transparency.viewport"},
+                              .camera = duct::render_runtime::ViewExternalCamera{camera},
+                              .extent = {kCaptureWidth, kCaptureHeight},
+                              .clearColor = {0, 0, 0, 1}}}));
+        DUCT_TRY(scene.Shutdown());
+        return duct::Result<ViewportReadback>::Ok(std::move(image));
+    }
+
+    static auto AcesByte(float value) -> float {
+        return 255 * std::clamp((value * (2.51F * value + 0.03F)) /
+                                    (value * (2.43F * value + 0.59F) + 0.14F),
+                                0.0F, 1.0F);
+    }
+
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation_;
+    std::optional<duct::tests::rendering::GpuWindowSetupResult> setup_;
+};
+
+TEST_F(ForwardMeshAttributes, SlotSelectingUv1MatchesCpuCoordinates) {
+    auto base = MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F);
+    std::vector<duct::resource::StaticMeshVertex> vertices(base.GetVertices().begin(),
+                                                           base.GetVertices().end());
+    for (auto& vertex : vertices)
+        vertex.texCoord1 = {1 - vertex.texCoord0.x, 1 - vertex.texCoord0.y};
+    MeshResource mesh(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                      std::vector<MeshResource::SubMesh>{{0, 6, 0}});
+    duct::resource::MaterialTextureSlots slots;
+    slots.emissiveMap.texture.assetId = kTextureId;
+    slots.emissiveMap.sampling.texCoord = 1;
+    slots.emissiveMap.sampling.sampler.magFilter = duct::resource::TextureFilter::Nearest;
+    slots.emissiveMap.sampling.sampler.minFilter = duct::resource::TextureMinFilter::Nearest;
+    std::vector<MaterialResource> materials;
+    materials.emplace_back(float4{0, 0, 0, 1}, 0.0F, 1.0F, 0.0F, float3{1, 1, 1}, slots);
+    std::vector<std::byte> pixels;
+    for (const auto channel : {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255})
+        pixels.push_back(static_cast<std::byte>(channel));
+    auto image =
+        Capture(std::move(mesh), std::move(materials),
+                duct::resource::TextureResource(2, 2, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                                                std::move(pixels)));
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    for (const unsigned y : {40U, 88U}) {
+        for (const unsigned x : {40U, 88U}) {
+            const float u = 1 - (2 * (static_cast<float>(x) + 0.5F) / 128 - 1 + 0.8F) / 1.6F;
+            const float v = 1 - (1 - 2 * (static_cast<float>(y) + 0.5F) / 128 + 0.8F) / 1.6F;
+            const bool right = u >= 0.5F, bottom = v >= 0.5F;
+            const auto actual = ReadPixel(image.Unwrap(), x, y);
+            // Two UNorm8 steps cover half-float scene color and tonemap rounding.
+            EXPECT_NEAR(actual.r, right == bottom ? AcesByte(1) : 0, 2) << x << ',' << y;
+            EXPECT_NEAR(actual.g, right ? AcesByte(1) : 0, 2) << x << ',' << y;
+            EXPECT_NEAR(actual.b, bottom ? AcesByte(1) : 0, 2) << x << ',' << y;
+        }
+    }
+}
+
+TEST_F(ForwardMeshAttributes, LinearVertexColorMultipliesBaseColorAndAlpha) {
+    auto base = MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F);
+    std::vector<duct::resource::StaticMeshVertex> vertices(base.GetVertices().begin(),
+                                                           base.GetVertices().end());
+    for (auto& vertex : vertices)
+        vertex.color = {0.25F, 0.5F, 0.75F, 0.5F};
+    MeshResource mesh(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                      std::vector<MeshResource::SubMesh>{{0, 6, 0}});
+    std::vector<MaterialResource> materials;
+    materials.emplace_back(float4{0.8F, 0.6F, 0.4F, 1}, 0.0F, 1.0F, 0.0F, float3{},
+                           duct::resource::MaterialTextureSlots{}, MaterialAlphaMode::Blend);
+    auto image = Capture(std::move(mesh), std::move(materials));
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto actual = ReadPixel(image.Unwrap(), 64, 64);
+    // Ambient=1, black background: HDR = baseColor * COLOR_0.rgb * COLOR_0.a.
+    EXPECT_NEAR(actual.r, AcesByte(0.8F * 0.25F * 0.5F), 2);
+    EXPECT_NEAR(actual.g, AcesByte(0.6F * 0.5F * 0.5F), 2);
+    EXPECT_NEAR(actual.b, AcesByte(0.4F * 0.75F * 0.5F), 2);
+}
+
+TEST_F(ForwardMeshAttributes, TransparentSubmeshesInOneMeshBlendFarThenNear) {
+    std::vector<duct::resource::StaticMeshVertex> vertices;
+    for (const float z : {0.0F, -1.0F}) {
+        for (const float3 p : {float3{-0.8F, -0.8F, z}, float3{0.8F, -0.8F, z},
+                               float3{0.8F, 0.8F, z}, float3{-0.8F, 0.8F, z}})
+            vertices.push_back({p, {0, 0, 1}, {}, {1, 0, 0, 1}});
+    }
+    MeshResource mesh(std::move(vertices), {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7},
+                      std::vector<MeshResource::SubMesh>{{0, 6, 0}, {6, 6, 1}});
+    std::vector<MaterialResource> materials;
+    for (const float3 emissive : {float3{1, 0, 0}, float3{0, 0, 1}})
+        materials.emplace_back(float4{0, 0, 0, 0.5F}, 0.0F, 1.0F, 0.0F, emissive,
+                               duct::resource::MaterialTextureSlots{}, MaterialAlphaMode::Blend);
+    auto image = Capture(std::move(mesh), std::move(materials));
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto actual = ReadPixel(image.Unwrap(), 64, 64);
+    // Near red (alpha .5) over far blue (alpha .5), then ACES. Translation is identical.
+    EXPECT_NEAR(actual.r, AcesByte(0.5F), 2);
+    EXPECT_NEAR(actual.g, 0, 2);
+    EXPECT_NEAR(actual.b, AcesByte(0.25F), 2);
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
 TEST(D3D12ForwardPipeline, MipFilteringAndPerSlotUvTransform) {
     RunMaterialSamplingCapture();

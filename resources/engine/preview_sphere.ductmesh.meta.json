@@ -2,10 +2,10 @@
   "baker_version": "preview-sphere-procedural-v1",
   "format": {
     "magic": "DMSH",
-    "version": 2
+    "version": 3
   },
   "output": "resources/engine/preview_sphere.ductmesh",
-  "output_sha256": "68d63d2b1b6591417679552282de0adf181cbf1192d0791c15e77cc6512b149c",
+  "output_sha256": "782791f34affaecea6cc313a04dbe7978b8de540261dbb5ee63338d68458f086",
   "parameters": {
     "index_count": 2880,
     "latitude_segments": 16,

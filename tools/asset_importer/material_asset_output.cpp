@@ -95,7 +95,7 @@ constexpr std::array kTextureRoles{
     -> Result<std::string_view> {
     switch (kind) {
     case duct::resource::ManifestAssetKind::Mesh:
-        return Result<std::string_view>::Ok("ductmesh.v2");
+        return Result<std::string_view>::Ok("ductmesh.v3");
     case duct::resource::ManifestAssetKind::Material:
         return Result<std::string_view>::Ok("ductmat.v5");
     case duct::resource::ManifestAssetKind::BaseColorTexture:
@@ -365,7 +365,6 @@ auto BuildSidecarOutputs(
     const std::filesystem::path& sourceIdentityPath) -> Result<SidecarOutputResult> {
 
     SidecarOutputResult result;
-    result.warnings = importResult.materialWarnings;
     const auto& identityPath = sourceIdentityPath.empty() ? inputPath : sourceIdentityPath;
 
     for (const auto& matSlot : importResult.materialSlots) {
@@ -394,12 +393,12 @@ auto BuildSidecarOutputs(
 
             auto& binding = slots.*(role.materialSlotField);
             binding.sampling = matSlot.textureSampling[static_cast<std::size_t>(role.role)];
-            if (binding.sampling.texCoord != 0) {
-                result.warnings.push_back(
-                    "Material slot " + std::to_string(slot) + " " +
-                    std::string(role.filenameSuffix) + ": TEXCOORD_" +
-                    std::to_string(binding.sampling.texCoord) +
-                    " is unavailable in the current mesh layout; rendering uses TEXCOORD_0");
+            if (binding.sampling.texCoord >= 2) {
+                result.warnings.push_back("Material slot " + std::to_string(slot) + " " +
+                                          std::string(role.filenameSuffix) + ": TEXCOORD_" +
+                                          std::to_string(binding.sampling.texCoord) +
+                                          " is unsupported; rendering uses TEXCOORD_0");
+                binding.sampling.texCoord = 0;
             }
 
             if (role.role == TextureRole::Occlusion && uri == matSlot.metallicRoughnessTextureUri) {

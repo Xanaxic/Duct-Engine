@@ -1079,7 +1079,8 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
         const float c = std::cos(t.rotation);
         const float s = std::sin(t.rotation);
         const auto row = static_cast<std::size_t>(entry.slot) * 2;
-        uniforms.uvRows[row] = {c * t.scale.x, -s * t.scale.y, t.offset.x, 0};
+        uniforms.uvRows[row] = {c * t.scale.x, -s * t.scale.y, t.offset.x,
+                                entry.binding->sampling.texCoord == 1 ? 1.0F : 0.0F};
         uniforms.uvRows[row + 1] = {s * t.scale.x, c * t.scale.y, t.offset.y, 0};
     }
 
@@ -1455,11 +1456,13 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     }
     resources.depthTexture = depthResult.Unwrap();
 
-    std::array<duct::rhi::VertexAttributeDesc, 4> attrs{{
+    std::array<duct::rhi::VertexAttributeDesc, 6> attrs{{
         {.location = 0, .format = duct::rhi::VertexFormat::Float32x3, .offset = 0},
         {.location = 1, .format = duct::rhi::VertexFormat::Float32x3, .offset = 12},
         {.location = 2, .format = duct::rhi::VertexFormat::Float32x2, .offset = 24},
         {.location = 3, .format = duct::rhi::VertexFormat::Float32x4, .offset = 32},
+        {.location = 4, .format = duct::rhi::VertexFormat::Float32x2, .offset = 48},
+        {.location = 5, .format = duct::rhi::VertexFormat::Float32x4, .offset = 56},
     }};
     duct::rhi::VertexBufferLayoutDesc vertexLayout{
         .binding = 0,
@@ -2985,7 +2988,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto meshArtifactResult = assetDatabase.RecordArtifact(
             meshAssetId, sourceContentHash,
             std::string(duct::asset_importer::kDefaultImporterProfile),
-            std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", meshOutputPath);
+            std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v3", meshOutputPath);
         ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
         const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 
@@ -3385,7 +3388,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto meshArtifactResult = assetDatabase.RecordArtifact(
         meshAssetId, sourceContentHash, std::string(duct::asset_importer::kDefaultImporterProfile),
-        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v2", meshOutputPath);
+        std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v3", meshOutputPath);
     ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
     const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
 

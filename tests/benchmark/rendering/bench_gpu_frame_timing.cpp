@@ -177,7 +177,7 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
     DUCT_TRY_ASSIGN(auto artifact,
                     database.RecordArtifact(
                         meshId, hash, std::string(asset_importer::kDefaultImporterProfile),
-                        std::string(asset_importer::kImporterPlatform), "ductmesh.v2", meshPath));
+                        std::string(asset_importer::kImporterPlatform), "ductmesh.v3", meshPath));
     DUCT_TRY_ASSIGN(auto manifest, asset_importer::BuildImportManifest(
                                        meshId, artifact, sidecars.assetInfos, meshPath,
                                        asset_importer::MakeManifestOutputPath(meshPath)));
