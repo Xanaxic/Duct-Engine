@@ -41,9 +41,7 @@ auto ImageUri(const cgltf_data& data, const cgltf_texture_view& view) -> std::st
     const auto& image = *view.texture->image;
     if (!image.uri || std::string_view(image.uri).starts_with("data:"))
         return "*" + std::to_string(&image - data.images);
-    std::string uri = image.uri;
-    uri.resize(cgltf_decode_uri(uri.data()));
-    return uri;
+    return image.uri;
 }
 
 auto Sampling(const cgltf_texture_view& view) -> resource::TextureSampling {
@@ -286,26 +284,38 @@ auto AppendPrimitive(const cgltf_data& data, const cgltf_node& node,
     const auto vectorAt = [](const std::vector<float>& values, std::size_t i) {
         return math::float3{values[i * 3], values[i * 3 + 1], values[i * 3 + 2]};
     };
-    std::vector<math::float3> generatedTangents(count), generatedBitangents(count);
-    const bool normalUsesUv1 = primitive.material && primitive.material->normal_texture.texture &&
-                               Sampling(primitive.material->normal_texture).texCoord == 1;
-    const auto& tangentUv = normalUsesUv1 ? uv1 : uv;
-    if (tangents.empty() && !tangentUv.empty()) {
-        for (std::size_t i = 0; i < indices.size(); i += 3) {
-            const auto a = indices[i], b = indices[i + 1], c = indices[i + 2];
-            const auto edge1 = vectorAt(positions, b) - vectorAt(positions, a);
-            const auto edge2 = vectorAt(positions, c) - vectorAt(positions, a);
-            const math::float2 d1{tangentUv[b * 2] - tangentUv[a * 2],
-                                  tangentUv[b * 2 + 1] - tangentUv[a * 2 + 1]};
-            const math::float2 d2{tangentUv[c * 2] - tangentUv[a * 2],
-                                  tangentUv[c * 2 + 1] - tangentUv[a * 2 + 1]};
-            const float det = d1.x * d2.y - d1.y * d2.x;
-            if (std::isfinite(det) && std::abs(det) > 1e-8F) {
-                const auto t = (edge1 * d2.y - edge2 * d1.y) / det;
-                const auto bvec = (edge2 * d1.x - edge1 * d2.x) / det;
-                for (const auto corner : {a, b, c}) {
-                    generatedTangents[corner] += t;
-                    generatedBitangents[corner] += bvec;
+    std::vector<math::float3> generatedTangents, generatedBitangents;
+    if (tangents.empty()) {
+        generatedTangents.resize(count);
+        generatedBitangents.resize(count);
+        const auto normalSampling = primitive.material && primitive.material->normal_texture.texture
+                                        ? Sampling(primitive.material->normal_texture)
+                                        : resource::TextureSampling{};
+        const auto& tangentUv = normalSampling.texCoord == 1 ? uv1 : uv;
+        const auto& transform = normalSampling.transform;
+        const float cosine = std::cos(transform.rotation);
+        const float sine = std::sin(transform.rotation);
+        const auto uvDelta = [&](std::size_t from, std::size_t to) {
+            const float x = (tangentUv[to * 2] - tangentUv[from * 2]) * transform.scale.x;
+            const float y = (tangentUv[to * 2 + 1] - tangentUv[from * 2 + 1]) * transform.scale.y;
+            // The offset cancels in the derivative; rotate the scaled difference as in the shader.
+            return math::float2{cosine * x - sine * y, sine * x + cosine * y};
+        };
+        if (!tangentUv.empty()) {
+            for (std::size_t i = 0; i < indices.size(); i += 3) {
+                const auto a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                const auto edge1 = vectorAt(positions, b) - vectorAt(positions, a);
+                const auto edge2 = vectorAt(positions, c) - vectorAt(positions, a);
+                const auto d1 = uvDelta(a, b);
+                const auto d2 = uvDelta(a, c);
+                const float det = d1.x * d2.y - d1.y * d2.x;
+                if (std::isfinite(det) && std::abs(det) > 1e-8F) {
+                    const auto t = (edge1 * d2.y - edge2 * d1.y) / det;
+                    const auto bvec = (edge2 * d1.x - edge1 * d2.x) / det;
+                    for (const auto corner : {a, b, c}) {
+                        generatedTangents[corner] += t;
+                        generatedBitangents[corner] += bvec;
+                    }
                 }
             }
         }

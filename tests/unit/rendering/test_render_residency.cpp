@@ -1476,6 +1476,35 @@ TEST(RenderResidencyManager, NearestMipFiltersDoNotEnableAnisotropy) {
     }
 }
 
+TEST(RenderResidencyManager, MixedNearestFiltersKeepLinearMipWithoutAnisotropy) {
+    ResidencyHarness h;
+    auto limits = h.device.GetFeatureProfile().limits;
+    limits.maxSamplerAnisotropy = 16;
+    h.device.SetDeviceLimits(limits);
+    auto textures = MakeSlottedFallbackTextures(h, "mixed_nearest_sampler");
+    duct::resource::MaterialTextureSlots slots;
+    slots.baseColorMap.sampling.sampler.minFilter =
+        duct::resource::TextureMinFilter::NearestMipmapLinear;
+    slots.normalMap.sampling.sampler.minFilter =
+        duct::resource::TextureMinFilter::LinearMipmapLinear;
+    slots.normalMap.sampling.sampler.magFilter = duct::resource::TextureFilter::Nearest;
+    MaterialResource material({1, 1, 1, 1}, 0, 0.5F, 1, {}, slots);
+    auto result = h.manager->GetOrUploadMaterial(
+        Handle<MaterialResource>{407, 1}, material, textures.albedo, textures.normal,
+        textures.metallicRoughness, textures.emissive, textures.metallicRoughness);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& minNearest = h.device.GetSamplerDesc(result.Unwrap().get().samplers[0]);
+    EXPECT_EQ(minNearest.minFilter, duct::rhi::FilterMode::Nearest);
+    EXPECT_EQ(minNearest.magFilter, duct::rhi::FilterMode::Linear);
+    EXPECT_EQ(minNearest.mipFilter, duct::rhi::FilterMode::Linear);
+    EXPECT_FLOAT_EQ(minNearest.maxAnisotropy, 1);
+    const auto& magNearest = h.device.GetSamplerDesc(result.Unwrap().get().samplers[1]);
+    EXPECT_EQ(magNearest.minFilter, duct::rhi::FilterMode::Linear);
+    EXPECT_EQ(magNearest.magFilter, duct::rhi::FilterMode::Nearest);
+    EXPECT_EQ(magNearest.mipFilter, duct::rhi::FilterMode::Linear);
+    EXPECT_FLOAT_EQ(magNearest.maxAnisotropy, 1);
+}
+
 TEST(RenderResidencyManager, MaterialSamplerFailurePreservesRootAndRetirementFailure) {
     ResidencyHarness h;
     auto textures = MakeSlottedFallbackTextures(h, "sampler_failure");

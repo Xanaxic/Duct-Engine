@@ -119,6 +119,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_forward_pipeline
         SOURCES test_forward_transparency.cpp
         LIBS
+        duct_asset_importer_core
         duct_core
         duct_render_overlays
         duct_platform
@@ -334,6 +335,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
 duct_add_gtest(duct_test_forward_transparency
     SOURCES test_forward_transparency.cpp
     LIBS
+        duct_asset_importer_core
     duct_core
         duct_render_overlays
     duct_platform

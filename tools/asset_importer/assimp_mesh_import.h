@@ -9,6 +9,8 @@
 
 namespace duct::asset_importer {
 
+// Direct tooling API for non-glTF sources; OBJ is covered by repository regression tests.
+// glTF/GLB must use ImportMesh. Editor/project import does not route to this API.
 [[nodiscard]] auto ImportMeshAssimp(const std::filesystem::path& path,
                                     const MeshImportOptions& options)
     -> duct::Result<MeshImportResult>;

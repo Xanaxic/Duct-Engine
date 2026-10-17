@@ -27,7 +27,8 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
 - glTF/GLB 只经 importer-private cgltf 1.15（MIT，vcpkg 固定基线）解析；Assimp 的非 glTF
-  实现保留，但拒绝 glTF 输入。公开导入的扩展名范围不因此扩大。
+  直接 API `ImportMeshAssimp` 保留并拒绝 glTF/GLB；OBJ 由现有导入测试覆盖，其他格式不作额外产品支持承诺。
+  它仅供直接工具调用，编辑器与项目导入仍只接收 glTF/GLB，不新增格式或后端开关。
 - glTF material slot 等于源 `materials[]` 下标；primitive 的 material 引用直接绑定该槽，
   不按遍历顺序重编号，也不依赖材质名。额外的默认槽位于源材质数组末尾。
   `KHR_texture_transform.texCoord` 覆盖普通 textureInfo.texCoord；offset/rotation/scale 直接读取源值。

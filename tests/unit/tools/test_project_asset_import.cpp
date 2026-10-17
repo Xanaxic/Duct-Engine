@@ -2,6 +2,7 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/core/io/atomic_file.h"
+#include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/project_asset_catalog.h"
 #include "tools/asset_database/project_asset_trash.h"
@@ -722,6 +723,56 @@ TEST_F(ProjectAssetImportTest, TrashFolderPublishesRegisteredSourcesAndRemovesEm
                                         "package" / "mesh.gltf"));
 }
 
+TEST_F(ProjectAssetImportTest, SharedFolderInputsAreDeletedOnceAndBothArchivesRestore) {
+    WriteTexturedSource("Shared", 16, 32, 64);
+    const auto buffer = ReadBytes(directory->Subpath("Content/mesh.bin"));
+    const auto image = ReadBytes(directory->Subpath("Content/albedo.bmp"));
+    ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
+    for (const auto* file : {"mesh.gltf", "mesh.bin", "albedo.bmp"})
+        std::filesystem::rename(directory->Subpath("Content") / file,
+                                directory->Subpath("Content/Meshes") / file);
+    std::filesystem::rename(directory->Subpath("Content/Meshes/mesh.gltf"),
+                            directory->Subpath("Content/Meshes/a.gltf"));
+    ASSERT_TRUE(std::filesystem::copy_file(directory->Subpath("Content/Meshes/a.gltf"),
+                                           directory->Subpath("Content/Meshes/b.gltf")));
+    std::array<core::AssetId, 2> ids;
+    std::array<ProjectAssetImportRequest, 2> requests;
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        const auto name = i == 0 ? "a" : "b";
+        auto& request = requests[i];
+        request = CachedRequest();
+        request.inputPath = std::string("Content/Meshes/") + name + ".gltf";
+        request.outputPath = std::string("Generated/") + name + ".ductmesh";
+        auto imported = ImportProjectAsset(request, cancelled);
+        ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+        auto metadata = asset_database::LoadSourceMeta(directory->Path() / request.inputPath);
+        ASSERT_TRUE(metadata.IsOk());
+        ids[i] = metadata.Unwrap().assetId;
+        EXPECT_NE(std::ranges::find(metadata.Unwrap().attachedFiles, "mesh.bin"),
+                  metadata.Unwrap().attachedFiles.end());
+    }
+    const auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {
+        return Result<void>::Ok();
+    };
+    auto trashed =
+        TrashProjectFolder({directory->Path(), "Content", "Content/Meshes"}, allow, cancelled);
+    ASSERT_TRUE(trashed.IsOk()) << FormatError(trashed.GetError());
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("Content/Meshes")));
+    for (const auto id : ids) {
+        const auto archive = directory->Subpath(".duct/trash") / core::FormatGuid(id) / "package";
+        EXPECT_EQ(ReadBytes(archive / "mesh.bin"), buffer);
+        EXPECT_EQ(ReadBytes(archive / "albedo.bmp"), image);
+        auto restored = RestoreProjectAsset(directory->Path(), "Content", id, cancelled);
+        ASSERT_TRUE(restored.IsOk()) << FormatError(restored.GetError());
+    }
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Meshes/mesh.bin")), buffer);
+    EXPECT_EQ(ReadBytes(directory->Subpath("Content/Meshes/albedo.bmp")), image);
+    for (const auto& request : requests) {
+        auto reimported = ImportProjectAsset(request, cancelled);
+        ASSERT_TRUE(reimported.IsOk()) << FormatError(reimported.GetError());
+    }
+}
+
 TEST_F(ProjectAssetImportTest, TrashFolderUnregisteredFileLeavesDiskUnchanged) {
     ASSERT_TRUE(std::filesystem::create_directory(directory->Subpath("Content/Meshes")));
     std::filesystem::rename(directory->Subpath("Content/mesh.gltf"),
@@ -744,6 +795,44 @@ TEST_F(ProjectAssetImportTest, TrashFolderUnregisteredFileLeavesDiskUnchanged) {
     EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/mesh.gltf")));
     EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/Meshes/loose.glb")));
 }
+
+struct TextureUriCase {
+    const char* physical;
+    const char* uri;
+};
+class EncodedTextureUri : public ProjectAssetImportTest,
+                          public testing::WithParamInterface<TextureUriCase> {};
+
+TEST_P(EncodedTextureUri, ProjectImportDecodesExternalImageExactlyOnce) {
+    WriteTexturedSource("Encoded", 16, 32, 64);
+    const auto input = directory->Subpath("Content/mesh.gltf");
+    std::filesystem::rename(directory->Subpath("Content/albedo.bmp"),
+                            directory->Subpath("Content") / GetParam().physical);
+    auto source = ReadBytes(input);
+    const auto at = source.find("albedo.bmp");
+    ASSERT_NE(at, std::string::npos);
+    source.replace(at, std::string_view("albedo.bmp").size(), GetParam().uri);
+    ASSERT_TRUE(io::WriteTextFileAtomic(input, source).IsOk());
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+    const auto& assets = imported.Unwrap().assets;
+    const auto image = std::ranges::find(assets, resource::ManifestAssetKind::BaseColorTexture,
+                                         &ProducedAssetInfo::kind);
+    ASSERT_NE(image, assets.end());
+    const auto bytes = ReadBytes(image->outputPath);
+    auto texture = resource::Traits<resource::TextureResource>::LoadFromBytes(
+        std::as_bytes(std::span{bytes.data(), bytes.size()}));
+    ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
+    ASSERT_GE(texture.Unwrap().GetData().size(), 4U);
+    EXPECT_EQ(texture.Unwrap().GetData()[0], std::byte{16});
+    EXPECT_EQ(texture.Unwrap().GetData()[1], std::byte{32});
+    EXPECT_EQ(texture.Unwrap().GetData()[2], std::byte{64});
+}
+
+INSTANTIATE_TEST_SUITE_P(ExternalNames, EncodedTextureUri,
+                         testing::Values(TextureUriCase{"tex%name.bmp", "tex%25name.bmp"},
+                                         TextureUriCase{"tex%20name.bmp", "tex%2520name.bmp"},
+                                         TextureUriCase{"tex name.bmp", "tex%20name.bmp"}));
 
 TEST_F(ProjectAssetImportTest, TrashFolderRejectsContentRootAndDeletesEmptyDirectory) {
     auto allow = [](std::span<const core::AssetId>, std::span<const std::filesystem::path>) {

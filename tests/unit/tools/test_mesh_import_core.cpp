@@ -237,9 +237,9 @@ void WriteTextFile(const std::filesystem::path& path, const std::string& content
     file.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
-// Test: Draco in extensionsRequired is rejected before Assimp (preflight).
+// Test: Draco in extensionsRequired is rejected before cgltf (preflight).
 // The glTF file does not need valid geometry data — the preflight rejects it
-// before Assimp is invoked.
+// before cgltf is invoked.
 TEST(MeshImportCore, ImportDracoRequiredRejectedGltf) {
     auto tempDir = CreateTempDir();
     auto gltfPath = tempDir / "draco_required.gltf";
@@ -260,7 +260,7 @@ TEST(MeshImportCore, ImportDracoRequiredRejectedGltf) {
     RemoveTempDir(tempDir);
 }
 
-// Test: Draco at primitive level is rejected before Assimp (preflight).
+// Test: Draco at primitive level is rejected before cgltf (preflight).
 TEST(MeshImportCore, ImportDracoPrimitiveRejectedGltf) {
     auto tempDir = CreateTempDir();
     auto gltfPath = tempDir / "draco_primitive.gltf";
@@ -282,7 +282,7 @@ TEST(MeshImportCore, ImportDracoPrimitiveRejectedGltf) {
 }
 
 // Test: Draco in extensionsUsed only produces a warning, not a failure.
-// This test needs valid geometry since the import continues to Assimp.
+// This test needs valid geometry since the import continues to cgltf.
 TEST(MeshImportCore, ImportDracoUsedOnlyWarnsGltf) {
     auto tempDir = CreateTempDir();
     auto binPath = tempDir / "draco_used.bin";
@@ -331,7 +331,7 @@ TEST(MeshImportCore, ImportDracoUsedOnlyWarnsGltf) {
     RemoveTempDir(tempDir);
 }
 
-// Test: Malformed GLB (bad magic) is rejected before Assimp.
+// Test: Malformed GLB (bad magic) is rejected before cgltf.
 TEST(MeshImportCore, ImportMalformedGlbRejected) {
     auto tempDir = CreateTempDir();
     auto glbPath = tempDir / "malformed.glb";
@@ -428,7 +428,7 @@ TEST(MeshImportCore,
 }
 } // namespace
 
-TEST(MeshImportCore, DeepHierarchyIsBoundedBeforeAssimpImport) {
+TEST(MeshImportCore, DeepHierarchyIsBoundedBeforeGltfImport) {
     auto temp = duct::tests::TempDir::Create("mesh_import_node_depth").Unwrap();
     for (const std::size_t depth : {256U, 257U, 100000U}) {
         std::string nodes = "[";
@@ -453,7 +453,7 @@ TEST(MeshImportCore, DeepHierarchyIsBoundedBeforeAssimpImport) {
     }
 }
 
-TEST(MeshImportCore, CyclicOrInvalidChildLinksFailBeforeAssimpImport) {
+TEST(MeshImportCore, CyclicOrInvalidChildLinksFailBeforeGltfImport) {
     auto temp = duct::tests::TempDir::Create("mesh_import_child_links").Unwrap();
     const auto path = temp.Subpath("invalid.glb");
     for (const auto* nodes :

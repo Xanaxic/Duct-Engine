@@ -53,26 +53,22 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     }
 
     // Run glTF preflight for Draco detection
-    GltfPreflightReport preflightReport;
-    if (ext == ".gltf" || ext == ".glb") {
-        auto preflightResult = RunGltfPreflight(path);
-        if (preflightResult.IsErr()) {
-            // Malformed container
-            return duct::Result<MeshImportResult>::Err(std::move(preflightResult).TakeError());
-        }
-        preflightReport = std::move(preflightResult).Unwrap();
-        switch (preflightReport.dracoUsage) {
-        case GltfDracoUsage::Required:
-        case GltfDracoUsage::Primitive:
-            return duct::Result<MeshImportResult>::Err(duct::ErrorCode::InvalidData,
-                                                       preflightReport.message,
-                                                       duct::ErrorSubsystem::Tooling);
-        case GltfDracoUsage::UsedOnly:
-            // Falls through to import with a warning added later.
-            break;
-        case GltfDracoUsage::None:
-            break;
-        }
+    auto preflightResult = RunGltfPreflight(path);
+    if (preflightResult.IsErr()) {
+        // Malformed container
+        return duct::Result<MeshImportResult>::Err(std::move(preflightResult).TakeError());
+    }
+    auto preflightReport = std::move(preflightResult).Unwrap();
+    switch (preflightReport.dracoUsage) {
+    case GltfDracoUsage::Required:
+    case GltfDracoUsage::Primitive:
+        return duct::Result<MeshImportResult>::Err(
+            duct::ErrorCode::InvalidData, preflightReport.message, duct::ErrorSubsystem::Tooling);
+    case GltfDracoUsage::UsedOnly:
+        // Falls through to import with a warning added later.
+        break;
+    case GltfDracoUsage::None:
+        break;
     }
 
     auto rawResult = ImportMeshGltf(path, options);
@@ -88,8 +84,7 @@ auto ImportMesh(const std::filesystem::path& path, const MeshImportOptions& opti
     importResult.sourceVersion = preflightReport.assetVersion;
 
     // Add UsedOnly Draco warning after successful import
-    if ((ext == ".gltf" || ext == ".glb") &&
-        preflightReport.dracoUsage == GltfDracoUsage::UsedOnly) {
+    if (preflightReport.dracoUsage == GltfDracoUsage::UsedOnly) {
         if (importResult.warnings.size() < options.maxWarnings) {
             if (importResult.warnings.size() == options.maxWarnings - 1) {
                 importResult.warnings.push_back(

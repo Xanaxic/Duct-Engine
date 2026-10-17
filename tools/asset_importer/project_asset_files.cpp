@@ -1141,7 +1141,25 @@ auto TrashProjectFolder(
     std::vector<core::AssetId> identities;
     std::vector<FileUpdate> updates;
     std::vector<PreparedTrashArchive> prepared;
-    std::set<std::filesystem::path> deleteTargets;
+    const auto pathLess = [](const auto& left, const auto& right) {
+        return asset_database::ComparePathTextHostCase(left, right) < 0;
+    };
+    std::map<std::filesystem::path, std::string, decltype(pathLess)> deleteTargets(pathLess);
+    const auto appendUpdate = [&](FileUpdate update) -> Result<bool> {
+        if (!update.bytes) {
+            const auto [found, inserted] =
+                deleteTargets.emplace(update.relativePath, update.expectedBeforeHash);
+            if (!inserted) {
+                if (found->second != update.expectedBeforeHash)
+                    return Result<bool>::Err(ErrorCode::InvalidState,
+                                             "Shared trash input changed during preparation",
+                                             ErrorSubsystem::Tooling);
+                return Result<bool>::Ok(false);
+            }
+        }
+        updates.push_back(std::move(update));
+        return Result<bool>::Ok(true);
+    };
     for (std::size_t index = 0; index < plan.sources.size(); ++index) {
         if (cancelled.load())
             return Result<CommitOutcome>::Err(ErrorCode::OperationCancelled,
@@ -1155,9 +1173,7 @@ auto TrashProjectFolder(
         for (const auto id : archive.identities)
             identities.push_back(id);
         for (auto& update : archive.updates) {
-            if (!update.bytes)
-                deleteTargets.insert(update.relativePath);
-            updates.push_back(std::move(update));
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto inserted, appendUpdate(std::move(update)));
         }
         prepared.push_back(std::move(archive));
     }
@@ -1167,18 +1183,19 @@ auto TrashProjectFolder(
                 packageFile != plan.folder)
                 continue;
             const auto relative = packageFile.lexically_relative(root);
-            if (deleteTargets.contains(relative))
-                continue;
-            deleteTargets.insert(relative);
             const auto captured = std::ranges::find(archive.package.files, packageFile,
                                                     &SourcePackageFile::sourcePath);
             if (captured == archive.package.files.end())
                 return Result<CommitOutcome>::Err(Error(ErrorCode::FileNotFound,
                                                         "Missing captured dependency",
                                                         ErrorSubsystem::Tooling));
-            DUCT_TRY(budget.ConsumeCount());
-            updates.push_back(
-                {relative, std::nullopt, {}, core::FormatSha256Hex(core::Sha256(captured->bytes))});
+            DUCT_TRY_ASSIGN(auto inserted,
+                            appendUpdate({relative,
+                                          std::nullopt,
+                                          {},
+                                          core::FormatSha256Hex(core::Sha256(captured->bytes))}));
+            if (inserted)
+                DUCT_TRY(budget.ConsumeCount());
         }
     }
     const std::array deletion{plan.folder};

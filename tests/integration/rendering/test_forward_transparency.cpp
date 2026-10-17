@@ -43,11 +43,14 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "tests/shared/normal_transform_gltf.h"
 #include "tests/shared/rendering/forward_gpu_scene.h"
 #include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+#include "tests/shared/temp_dir.h"
+#include "tools/asset_importer/mesh_import.h"
 
 #include <gtest/gtest.h>
 
@@ -1886,6 +1889,37 @@ void RunMaterialSamplingCapture() {
             EXPECT_NEAR(actual.g, green ? 205 : 0, 2) << x << "," << y;
             EXPECT_NEAR(actual.b, 0, 2);
         }
+    // Explicit nearest must survive automatic mip/aniso policy all the way through the native
+    // backend. Magnification uses mip 0, so lower levels cannot explain a blurred result.
+    for (const auto minFilter : {duct::resource::TextureMinFilter::NearestMipmapLinear,
+                                 duct::resource::TextureMinFilter::LinearMipmapLinear}) {
+        auto sampling = transformed;
+        sampling.sampler.minFilter = minFilter;
+        std::vector<std::byte> pixels;
+        for (std::uint32_t y = 0; y < 4; ++y)
+            for (std::uint32_t x = 0; x < 4; ++x) {
+                pixels.push_back(x < 2 ? std::byte{255} : std::byte{0});
+                pixels.push_back(y < 2 ? std::byte{255} : std::byte{0});
+                pixels.push_back(std::byte{0});
+                pixels.push_back(std::byte{255});
+            }
+        pixels.resize(84, std::byte{0});
+        auto nearest = capture(MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F),
+                               TextureResource(4, 4, duct::resource::TextureFormat::R8G8B8A8_SRGB,
+                                               std::move(pixels), 3),
+                               sampling, front.Unwrap());
+        ASSERT_TRUE(nearest.IsOk()) << nearest.GetError().Message();
+        int maximumDifference = 0;
+        for (std::uint32_t y = 20; y < 108; ++y)
+            for (std::uint32_t x = 20; x < 108; ++x) {
+                const auto actual = ReadPixel(nearest.Unwrap(), x, y);
+                const auto expected = ReadPixel(image.Unwrap(), x, y);
+                maximumDifference =
+                    (std::max)({maximumDifference, std::abs(int(actual.r) - int(expected.r)),
+                                std::abs(int(actual.g) - int(expected.g))});
+            }
+        EXPECT_LE(maximumDifference, 1);
+    }
 }
 
 class ForwardMeshAttributes : public ::testing::Test {
@@ -1908,8 +1942,8 @@ class ForwardMeshAttributes : public ::testing::Test {
     static constexpr AssetId kTextureId{0x7103, 0};
 
     auto Capture(MeshResource mesh, std::vector<MaterialResource> materials,
-                 std::optional<duct::resource::TextureResource> texture = std::nullopt)
-        -> duct::Result<ViewportReadback> {
+                 std::optional<duct::resource::TextureResource> texture = std::nullopt,
+                 bool normalLighting = false) -> duct::Result<ViewportReadback> {
         auto& context = setup_->context;
         duct::tests::rendering::ForwardGpuScene scene;
         const AssetId meshId{0x7101, 0};
@@ -1941,7 +1975,16 @@ class ForwardMeshAttributes : public ::testing::Test {
                 id, path, duct::resource::Traits<MaterialResource>::GetTypeHash()));
             renderer.get().materials.push_back({id});
         }
-        AddAmbientOnlyLight(scene.scene, scene.world);
+        if (normalLighting) {
+            DUCT_TRY_ASSIGN(auto light, scene.scene.CreateEntity());
+            DUCT_TRY_ASSIGN(auto lighting,
+                            scene.world.AddComponent<duct::scene::DirectionalLight>(light));
+            lighting.get().directionTowardLight = {0.70710678F, 0, 0.70710678F};
+            lighting.get().intensity = 3;
+            lighting.get().ambientStrength = .05F;
+        } else {
+            AddAmbientOnlyLight(scene.scene, scene.world);
+        }
         duct::render_runtime::CreateOptions options;
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
         options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
@@ -1968,6 +2011,57 @@ class ForwardMeshAttributes : public ::testing::Test {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation_;
     std::optional<duct::tests::rendering::GpuWindowSetupResult> setup_;
 };
+
+TEST_F(ForwardMeshAttributes, GeneratedNormalTransformMatchesBakedUvLighting) {
+    auto temporary = duct::tests::TempDir::Create("normal_transform_gpu");
+    ASSERT_TRUE(temporary.IsOk());
+    struct Transform {
+        float rotation, scaleX;
+    };
+    for (const auto transform : {Transform{1.57079632679F, 1}, Transform{0, -1}}) {
+        std::array<std::optional<ViewportReadback>, 3> images;
+        for (std::size_t i = 0; i < images.size(); ++i) {
+            const auto path = temporary.Unwrap().Subpath(i ? "baked.gltf" : "extension.gltf");
+            ASSERT_NO_FATAL_FAILURE(duct::tests::WriteNormalTransformGltf(
+                path, i != 0, i == 2 ? 0.0F : transform.rotation, i == 2 ? 1.0F : transform.scaleX,
+                1));
+            auto imported = duct::asset_importer::ImportMesh(path);
+            ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+            duct::resource::MaterialTextureSlots slots;
+            slots.normalMap.texture.assetId = kTextureId;
+            slots.normalMap.sampling = imported.Unwrap().materialSlots.front().textureSampling[1];
+            std::vector<MaterialResource> materials;
+            materials.emplace_back(float4{.7F, .7F, .7F, 1}, 0.0F, .8F, 1.0F, float3{0, 0, 0},
+                                   slots, MaterialAlphaMode::Opaque, .5F, true);
+            auto image =
+                Capture(std::move(imported.Unwrap().mesh), std::move(materials),
+                        duct::resource::TextureResource(
+                            1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                            {std::byte{230}, std::byte{128}, std::byte{200}, std::byte{255}}),
+                        true);
+            ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+            images[i] = std::move(image).Unwrap();
+        }
+        // Mirrored normal points away from the light, so ambient-only is the correct result.
+        // An identity-UV control proves the image pair exercises the normal basis, not a blank
+        // draw.
+        EXPECT_GT(ReadPixel(*images[1], 80, 40).r, 0);
+        EXPECT_GT(
+            std::abs(int(ReadPixel(*images[1], 80, 40).r) - int(ReadPixel(*images[2], 80, 40).r)),
+            20);
+        int maximumDifference = 0;
+        for (std::uint32_t y = 0; y < kCaptureHeight; ++y)
+            for (std::uint32_t x = 0; x < kCaptureWidth; ++x) {
+                const auto actual = ReadPixel(*images[0], x, y),
+                           expected = ReadPixel(*images[1], x, y);
+                maximumDifference =
+                    (std::max)({maximumDifference, std::abs(int(actual.r) - int(expected.r)),
+                                std::abs(int(actual.g) - int(expected.g)),
+                                std::abs(int(actual.b) - int(expected.b))});
+            }
+        EXPECT_LE(maximumDifference, 1) << transform.rotation << ',' << transform.scaleX;
+    }
+}
 
 TEST_F(ForwardMeshAttributes, SlotSelectingUv1MatchesCpuCoordinates) {
     auto base = MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F);

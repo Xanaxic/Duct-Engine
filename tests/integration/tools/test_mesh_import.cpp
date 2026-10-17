@@ -1,5 +1,6 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "tests/shared/normal_transform_gltf.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/assimp_mesh_import.h"
 #include "tools/asset_importer/mesh_import.h"
@@ -16,6 +17,7 @@
 #include <filesystem>
 
 #include <fstream>
+#include <span>
 
 #include <string>
 
@@ -576,11 +578,11 @@ void TestImportMaterialMetadata() {
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
-    // At minimum the TestMat material (Assimp may add a default at the end)
+    // Source TestMat keeps slot 0; an importer fallback can follow source slots
     EXPECT_TRUE(importData.materialSlots.size() >= 1);
     auto& mat = importData.materialSlots[0];
     EXPECT_TRUE(mat.materialSlot == 0);
-    // Default material (appended by Assimp) will have no name; TestMat is slot 0
+    // TestMat remains source slot 0; a fallback material has no authored name
     if (!mat.materialName.empty()) {
         EXPECT_TRUE(mat.materialName == "TestMat");
     }
@@ -609,7 +611,7 @@ void TestImportMaterialFreeScene() {
     auto result = duct::asset_importer::ImportMesh(gltfPath);
     ASSERT_TRUE(result.IsOk());
     auto& importData = result.Unwrap();
-    // No explicit materials in glTF; Assimp may add a single default material
+    // No explicit materials in glTF; the importer supplies one fallback material
     EXPECT_TRUE(importData.materialSlotCount == 1);
 }
 
@@ -846,6 +848,45 @@ TEST(MeshImportGltf, SecondaryUvSetAndMaterialSelectionArePreserved) {
     EXPECT_FLOAT_EQ(vertices[0].texCoord1.y, 0.75F);
     EXPECT_FLOAT_EQ(vertices[1].texCoord1.x, 0.5F);
     EXPECT_EQ(imported.Unwrap().materialSlots[0].textureSampling[3].texCoord, 1U);
+}
+
+TEST(MeshImportGltf, GeneratedNormalTangentsMatchBakedTextureTransform) {
+    auto temporary = duct::tests::TempDir::Create("normal_uv_basis");
+    ASSERT_TRUE(temporary.IsOk());
+    struct Case {
+        float rotation;
+        float scaleX, scaleY;
+        std::array<float, 4> expected;
+    };
+    for (const auto test :
+         {Case{1.57079632679F, 1, 1, {0, -1, 0, 1}}, Case{0, -1, 1, {-1, 0, 0, -1}}}) {
+        SCOPED_TRACE(test.rotation);
+        SCOPED_TRACE(test.scaleX);
+        const auto extended = temporary.Unwrap().Subpath("extended.gltf");
+        const auto baked = temporary.Unwrap().Subpath("baked.gltf");
+        ASSERT_NO_FATAL_FAILURE(duct::tests::WriteNormalTransformGltf(
+            extended, false, test.rotation, test.scaleX, test.scaleY));
+        ASSERT_NO_FATAL_FAILURE(duct::tests::WriteNormalTransformGltf(baked, true, test.rotation,
+                                                                      test.scaleX, test.scaleY));
+        auto imported = duct::asset_importer::ImportMesh(extended);
+        auto reference = duct::asset_importer::ImportMesh(baked);
+        ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+        ASSERT_TRUE(reference.IsOk()) << reference.GetError().Message();
+        ASSERT_EQ(imported.Unwrap().mesh.GetVertices().size(), 3U);
+        ASSERT_EQ(reference.Unwrap().mesh.GetVertices().size(), 3U);
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto actual = imported.Unwrap().mesh.GetVertices()[i].tangent;
+            const auto expected = reference.Unwrap().mesh.GetVertices()[i].tangent;
+            EXPECT_NEAR(actual.x, expected.x, 1e-5F);
+            EXPECT_NEAR(actual.y, expected.y, 1e-5F);
+            EXPECT_NEAR(actual.z, expected.z, 1e-5F);
+            EXPECT_FLOAT_EQ(actual.w, expected.w);
+            EXPECT_NEAR(actual.x, test.expected[0], 1e-5F);
+            EXPECT_NEAR(actual.y, test.expected[1], 1e-5F);
+            EXPECT_NEAR(actual.z, test.expected[2], 1e-5F);
+            EXPECT_FLOAT_EQ(actual.w, test.expected[3]);
+        }
+    }
 }
 
 TEST(MeshImportGltf, VertexColorsDecodeVec3Vec4AndNormalizedIntegers) {

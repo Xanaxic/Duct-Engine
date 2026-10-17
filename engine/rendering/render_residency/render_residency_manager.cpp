@@ -328,7 +328,10 @@ auto MaterialSampler(const resource::TextureSampler& settings, std::uint32_t mip
     desc.addressU = wrap(settings.wrapU);
     desc.addressV = wrap(settings.wrapV);
     desc.maxLod = useMip ? static_cast<float>(mipLevels) : 0.0F;
-    desc.maxAnisotropy = linearMip ? (std::min)(16.0F, maxAnisotropy) : 1.0F;
+    desc.maxAnisotropy = linearMip && desc.minFilter == rhi::FilterMode::Linear &&
+                                 desc.magFilter == rhi::FilterMode::Linear
+                             ? (std::min)(16.0F, maxAnisotropy)
+                             : 1.0F;
     desc.debugName = "material_texture_sampler";
     return desc;
 }
