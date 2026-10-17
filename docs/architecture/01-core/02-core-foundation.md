@@ -78,7 +78,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 5. Runtime handles are allowed as value types but cannot imply persistent identity.
 6. Allocation/lifetime ownership is explicit; borrowed views use `span`, `string_view`, pointers, or references only within owner lifetime.
 7. Core wrappers must enforce real invariants or cross-platform/error-policy boundaries; do not wrap standard library calls just for naming.
-8. VFS 在 v0 中是单线程归属。除非上层自己提供同步，否则不得假设共享读访问是安全的。
+8. VFS 在 v0 中是单线程归属，不得假设共享读访问安全。`Clone()` 复制独立挂载配置；在接收线程 move 后归该线程所有，保留优先级 / fallback / traversal 规则，之后原实例的 mount 变化不影响副本。
 9. `StringId` is a runtime-only lookup/cache key owned by a `StringInterner`; it cannot stand in for
    `AssetId`, `SceneEntityId`, stored type identity, or any persistent reference.
 

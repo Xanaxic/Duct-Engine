@@ -7,15 +7,18 @@
 #include "editor_thumbnail_render_pass.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/texture_resource.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <unordered_map>
 
@@ -34,15 +37,6 @@ auto PreviewKey(core::AssetId asset, std::span<const ThumbnailDependency> depend
 auto Align(std::uint64_t value, std::uint64_t alignment) -> std::uint64_t {
     return (value + alignment - 1) / alignment * alignment;
 }
-struct CpuTimeScope {
-    std::uint64_t& total;
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    ~CpuTimeScope() {
-        total += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                std::chrono::steady_clock::now() - start)
-                                                .count());
-    }
-};
 } // namespace
 
 struct AssetThumbnails::Impl {
@@ -85,7 +79,18 @@ struct AssetThumbnails::Impl {
     ThumbnailPreview preview;
     ThumbnailRenderPass renderPass;
     std::optional<PreviewItem> current;
-    std::uint64_t loadPeakNs = 0;
+    struct PreviewWork {
+        std::string id;
+        std::string key;
+        std::uint64_t epoch = 0;
+        std::atomic_bool cancelled{false};
+        io::VFS files;
+        resource::AssetRegistry assets;
+        std::shared_ptr<const ProjectAssetSnapshot> project;
+        std::optional<Result<PreparedThumbnail>> result;
+    };
+    std::shared_ptr<PreviewWork> previewWork;
+    jobs::JobCounter previewCounter;
     rhi::Device* device = nullptr;
     jobs::JobSystem* jobs = nullptr;
     rhi::TextureHandle atlas;
@@ -102,11 +107,10 @@ struct AssetThumbnails::Impl {
     std::array<Job, kThumbnailUploadsPerFrame> work{};
     std::vector<Upload> uploads;
     bool uploadsRecorded = false;
-    std::uint64_t cpuNs = 0;
-    std::uint64_t frames = 0;
-    std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
 
     void CancelJobs() {
+        if (previewWork)
+            previewWork->cancelled.store(true);
         for (auto& job : work)
             if (job.work)
                 job.work->cancelled.store(true);
@@ -198,9 +202,9 @@ auto AssetThumbnails::RegisterUiTexture(ProductUiHost& host) -> Result<void> {
 
 auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>& project)
     -> Result<void> {
-    const CpuTimeScope measured{impl_->cpuNs};
     if (impl_->project == project)
         return Result<void>::Ok();
+    impl_->CancelJobs();
     if (!impl_->project || !project || impl_->project->projectId != project->projectId ||
         impl_->project->sessionEpoch != project->sessionEpoch) {
         impl_->CancelJobs();
@@ -216,13 +220,15 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
             if (!asset.assetId || !asset.artifact ||
                 asset.presence != asset_database::AssetSourcePresence::Present ||
                 asset.artifactState != asset_database::AssetArtifactState::Recorded ||
-                (asset.artifact->format != "ducttex.v1" &&
+                (asset.artifact->typeName !=
+                     resource::Traits<resource::TextureResource>::GetTypeName() &&
                  asset.artifact->kind != resource::ManifestAssetKind::Mesh &&
                  asset.artifact->kind != resource::ManifestAssetKind::Material))
                 continue;
             const auto& artifact = *asset.artifact;
             const auto id = "asset:" + core::FormatGuid(*asset.assetId);
-            const bool texture = artifact.format == "ducttex.v1";
+            const bool texture =
+                artifact.typeName == resource::Traits<resource::TextureResource>::GetTypeName();
             std::vector<ThumbnailDependency> dependencies{{*asset.assetId, artifact.artifactId}};
             if (!texture) {
                 if (const auto previous = impl_->entries.find(id);
@@ -257,7 +263,6 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
                 previous != impl_->entries.end() && previous->second.key == key) {
                 entry.width = previous->second.width;
                 entry.height = previous->second.height;
-                entry.unavailable = previous->second.unavailable;
             }
             entries.emplace(id, std::move(entry));
         }
@@ -279,7 +284,6 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
 }
 
 auto AssetThumbnails::Lookup(std::string_view browserId) const -> asset_browser::Thumbnail {
-    const CpuTimeScope measured{impl_->cpuNs};
     const auto entry = impl_->entries.find(std::string(browserId));
     if (entry == impl_->entries.end() || entry->second.unavailable)
         return {};
@@ -298,8 +302,10 @@ auto AssetThumbnails::Lookup(std::string_view browserId) const -> asset_browser:
 }
 
 auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) -> Result<void> {
-    const CpuTimeScope measured{impl_->cpuNs};
     impl_->visible.assign(browserIds.begin(), browserIds.end());
+    if (impl_->previewWork &&
+        std::ranges::find(browserIds, impl_->previewWork->id) == browserIds.end())
+        impl_->previewWork->cancelled.store(true);
     std::vector<std::string> keys;
     for (const auto& id : browserIds) {
         if (auto entry = impl_->entries.find(id); entry != impl_->entries.end())
@@ -367,7 +373,6 @@ auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) ->
 auto AssetThumbnails::PreparePreview(resource::Registry& resources, resource::AssetRegistry& assets,
                                      render::FrameKind kind, rhi::ClearColor clear)
     -> Result<std::optional<render_runtime::ViewRequest>> {
-    const CpuTimeScope measured{impl_->cpuNs};
     if (impl_->current) {
         const auto entry = impl_->entries.find(impl_->current->id);
         if (impl_->current->finished || entry == impl_->entries.end() ||
@@ -377,35 +382,73 @@ auto AssetThumbnails::PreparePreview(resource::Registry& resources, resource::As
             impl_->current.reset();
         }
     }
-    if (!impl_->current && impl_->project) {
+    if (impl_->previewWork && impl_->jobs->IsComplete(impl_->previewCounter)) {
+        auto work = std::move(impl_->previewWork);
+        DUCT_TRY(impl_->jobs->Wait(impl_->previewCounter));
+        const auto found = impl_->entries.find(work->id);
+        if (!work->cancelled.load() && work->epoch == impl_->epoch &&
+            work->project == impl_->project && found != impl_->entries.end() &&
+            found->second.key == work->key &&
+            std::ranges::find(impl_->visible, work->id) != impl_->visible.end()) {
+            auto& entry = found->second;
+            auto loaded = std::move(*work->result);
+            if (loaded.IsOk()) {
+                auto content = std::move(loaded).Unwrap();
+                auto dependencies = std::move(content.dependencies);
+                DUCT_TRY(impl_->preview.Initialize(*impl_->runtime));
+                auto adopted = impl_->preview.Adopt(std::move(content), resources);
+                if (adopted.IsOk()) {
+                    entry.dependencies = std::move(dependencies);
+                    const auto key = PreviewKey(entry.asset, entry.dependencies);
+                    if (entry.key != key)
+                        impl_->slots.Remove(entry.key);
+                    entry.key = key;
+                    impl_->current = Impl::PreviewItem{.id = work->id, .key = key};
+                    std::vector<std::string> keys;
+                    for (const auto& visible : impl_->visible)
+                        if (const auto value = impl_->entries.find(visible);
+                            value != impl_->entries.end())
+                            keys.push_back(value->second.key);
+                    impl_->slots.SetVisible(keys);
+                } else {
+                    entry.unavailable = true;
+                    DUCT_LOG_WARN(kLogCategory, "Thumbnail adoption unavailable: %s: %s",
+                                  work->id.c_str(), FormatError(adopted.GetError()).c_str());
+                }
+            } else {
+                entry.unavailable = true;
+                DUCT_LOG_WARN(kLogCategory, "Thumbnail preview unavailable: %s: %s",
+                              work->id.c_str(), FormatError(loaded.GetError()).c_str());
+            }
+        }
+    }
+    if (!impl_->current && !impl_->previewWork && impl_->project) {
         for (const auto& id : impl_->visible) {
-            auto found = impl_->entries.find(id);
+            const auto found = impl_->entries.find(id);
             if (found == impl_->entries.end())
                 continue;
-            auto& entry = found->second;
+            const auto& entry = found->second;
             if (entry.texture || entry.unavailable || impl_->slots.Find(entry.key))
                 continue;
-            DUCT_TRY(impl_->preview.Initialize(*impl_->runtime));
-            auto loaded = impl_->preview.Prepare(entry.asset, impl_->project->catalog, resources,
-                                                 assets, impl_->loadPeakNs);
-            if (loaded.IsErr()) {
-                entry.unavailable = true;
-                DUCT_LOG_WARN(kLogCategory, "Thumbnail preview unavailable: %s: %s", id.c_str(),
-                              FormatError(loaded.GetError()).c_str());
-                return Result<std::optional<render_runtime::ViewRequest>>::Ok(std::nullopt);
-            }
-            entry.dependencies = std::move(loaded).Unwrap();
-            const auto key = PreviewKey(entry.asset, entry.dependencies);
-            if (entry.key != key)
-                impl_->slots.Remove(entry.key);
-            entry.key = key;
-            impl_->current = Impl::PreviewItem{.id = id, .key = key};
-            // The dependency-complete key can differ from the unloaded entry's initial key.
-            std::vector<std::string> keys;
-            for (const auto& visible : impl_->visible)
-                if (const auto value = impl_->entries.find(visible); value != impl_->entries.end())
-                    keys.push_back(value->second.key);
-            impl_->slots.SetVisible(keys);
+            auto work = std::make_shared<Impl::PreviewWork>();
+            work->id = id;
+            work->key = entry.key;
+            work->epoch = impl_->epoch;
+            work->project = impl_->project;
+            work->files = resources.GetVFS().Clone();
+            work->assets = assets;
+            const auto asset = entry.asset;
+            DUCT_TRY_ASSIGN(impl_->previewCounter,
+                            impl_->jobs->Submit({.body = [work, asset](jobs::JobContext&) {
+                                // Move on this thread to establish the worker's independent
+                                // ownership.
+                                io::VFS files(std::move(work->files));
+                                resource::Registry local(files);
+                                work->result.emplace(PrepareThumbnail(asset, work->project->catalog,
+                                                                      local, work->assets,
+                                                                      work->cancelled));
+                            }}));
+            impl_->previewWork = std::move(work);
             break;
         }
     }
@@ -418,7 +461,6 @@ auto AssetThumbnails::PreparePreview(resource::Registry& resources, resource::As
 auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
                                       rhi::FrameResourceContext frame)
     -> Result<frame_graph::ResourceHandle> {
-    const CpuTimeScope measured{impl_->cpuNs};
     impl_->uploads.clear();
     impl_->uploadsRecorded = false;
     for (auto& job : impl_->work) {
@@ -484,7 +526,6 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
         DUCT_TRY(builder.BeginPass(
             "editor_thumbnail_upload", frame_graph::PassType::Copy,
             [this, atlas, buffer](frame_graph::ExecuteContext& context) -> Result<void> {
-                const CpuTimeScope measured{impl_->cpuNs};
                 DUCT_TRY_ASSIGN(auto texture, context.ResolveTexture(
                                                   atlas, frame_graph::FrameAccessIntent::Write));
                 DUCT_TRY_ASSIGN(auto source, context.ResolveBuffer(
@@ -546,19 +587,6 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
 }
 
 void AssetThumbnails::ConfirmSubmission() {
-    ++impl_->frames;
-    if (std::chrono::steady_clock::now() - impl_->lastReport >= std::chrono::seconds(1)) {
-        DUCT_LOG_INFO(kLogCategory, "Thumbnail CPU mean %.3f us/frame (%llu frames)",
-                      double(impl_->cpuNs) / double(impl_->frames) / 1000.0,
-                      static_cast<unsigned long long>(impl_->frames));
-        DUCT_LOG_INFO(kLogCategory, "Thumbnail LoadResourceNow CPU peak %.3f us",
-                      double(impl_->loadPeakNs) / 1000.0);
-        impl_->loadPeakNs = 0;
-        impl_->cpuNs = 0;
-        impl_->frames = 0;
-        impl_->lastReport = std::chrono::steady_clock::now();
-    }
-
     for (const auto& upload : impl_->uploads) {
         if (impl_->uploadsRecorded)
             impl_->slots.Confirm(upload.cell);
@@ -588,6 +616,11 @@ void AssetThumbnails::AbortFrame() {
     }
 }
 auto AssetThumbnails::ShutdownAfterDrain(ProductUiHost& host, bool deviceLost) -> Result<void> {
+    impl_->CancelJobs();
+    if (impl_->previewWork) {
+        DUCT_TRY(impl_->jobs->Wait(impl_->previewCounter));
+        impl_->previewWork.reset();
+    }
     if (impl_->runtime)
         DUCT_TRY(impl_->preview.Shutdown(*impl_->runtime));
     impl_->renderPass.ShutdownAfterDrain(deviceLost);

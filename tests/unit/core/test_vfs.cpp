@@ -323,3 +323,29 @@ TEST(Vfs, CrossThreadAccessAsserts) {
         "cross-thread access detected");
 }
 #endif
+
+TEST(Vfs, ClonedMountsKeepPriorityFallbackAndCanTransferToWorker) {
+    auto temp = duct::tests::TempDir::Create("vfs_clone").Unwrap();
+    const auto low = temp.Subpath("low"), high = temp.Subpath("high");
+    std::filesystem::create_directories(low);
+    std::filesystem::create_directories(high);
+    WriteFile(low / "fallback.txt", "fallback");
+    WriteFile(low / "priority.txt", "low");
+    WriteFile(high / "priority.txt", "high");
+    VFS files;
+    ASSERT_TRUE(files.Mount({"/assets", low, 0}).IsOk());
+    ASSERT_TRUE(files.Mount({"/assets", high, 1}).IsOk());
+    auto copy = files.Clone();
+    files.Clear();
+    std::thread worker([captured = std::move(copy)]() mutable {
+        VFS owned(std::move(captured));
+        auto fallback = owned.ReadText("/assets/fallback.txt");
+        ASSERT_TRUE(fallback.IsOk());
+        EXPECT_EQ(fallback.Unwrap(), "fallback");
+        auto priority = owned.ReadText("/assets/priority.txt");
+        ASSERT_TRUE(priority.IsOk());
+        EXPECT_EQ(priority.Unwrap(), "high");
+        EXPECT_TRUE(owned.ReadText("/assets/../escape").IsErr());
+    });
+    worker.join();
+}

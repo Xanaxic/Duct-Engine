@@ -173,7 +173,7 @@ AO 使用 R 通道，仅调制间接光。Residency 只拒绝无法 backing 的 
 2. `resource::Ref<T>` may be serialized only through its `AssetId`; cached handle state is ignored.
 3. Runtime loading failures return explicit `Result<T>` errors. Core runtime must not silently substitute default assets.
 4. Editor/debug fallback resources must be chosen by editor/debug layers, not hidden inside `duct_resource`.
-5. `resource::Registry` 在 v0 中是单线程归属；异步/流式调用方在未来同步版落地前必须自行串行化访问。
+5. `resource::Registry` 在 v0 中是单线程归属，live Registry 不可直接借给 worker。编辑器缩略图准备使用 worker-local Registry 和独立 VFS，完成后移动解码值；主线程用 `RegisterLoaded<T>()` 接纳，或在 Ready cache hit 上取得引用。取消 / 过期结果不接纳，shutdown 在销毁 owner 前等待工作结束；这不改变通用 `LoadQueue` 的状态或承诺流式加载。
 6. Import/cook tool targets cannot be public dependencies of shipping runtime targets.
 7. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
    registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.

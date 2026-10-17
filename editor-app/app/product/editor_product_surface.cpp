@@ -1449,6 +1449,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                       palette.canvas));
     }
 
+    if (impl_->state.activePage != WorkspacePage::Scene && desc.assetThumbnails)
+        DUCT_TRY(desc.assetThumbnails->ObserveVisible({}));
     if (impl_->state.activePage == WorkspacePage::Scene) {
         const auto contextToolbarRect = ToDguiRect(layout.contextToolbar);
         if (dgui::IsFiniteNonEmptyRect(contextToolbarRect)) {

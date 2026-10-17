@@ -11,6 +11,14 @@
 
 namespace duct::io {
 
+auto VFS::Clone() const -> VFS {
+    CheckOwnerThread();
+    VFS copy;
+    copy.mounts_ = mounts_;
+    copy.nextInsertionOrder_ = nextInsertionOrder_;
+    return copy;
+}
+
 namespace {
 
 static const log::Category kLogCat{"VFS", log::Level::Verbose};

@@ -270,7 +270,7 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 | 2026-10-17 4K 交错 A/B：历史双后端约 +0.055 ms 未原样复现；Vulkan 无稳定增量，D3D12 四组配对均偏高，A/B 均值 0.153089/0.166664 ms（+0.013575 ms）。已进入专项调查，详见 [受控复测](../reference/rendering/sponza-gpu-baseline.md#r2-前的-4k-tonemap-受控复测2026-10-17) | 剩余 D3D12 差异仍可能干扰性能归因，不将其冒称为 tonemap shader 自身回归 | R2 前处理剩余归因；后续按当前 P1 固定配置基线对照，不再直接减跨日历史单次均值 |
 | 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
 | `tests/data/golden/real_model/<backend>/` 缺少清单中 12 个样例的已批准图像基线；2026-10-17 strict GPU gate 的两后端共 24 项因此失败 | 真实渲染已执行，但不能完成图像回归门禁 | 按 R-U3 人工验收后建立基线；不以当次 actual 自证或放宽断言 |
-| 编辑器同步 `LoadResourceNow`：启动首批模型主线程峰值 62.57 ms，缩略图单次峰值 5.07 ms | 编辑器卡顿 | Registry 支持异步加载时；非本计划 |
+| 编辑器启动首批模型仍同步 `LoadResourceNow`（历史主线程峰值 62.57 ms）；缩略图 CPU 链已移至独立 worker 准备，主线程仅接纳 | 启动卡顿；缩略图旧同步缺口已处理 | 启动路径另定异步加载合同；缩略图线程边界见 [线程合同](../architecture/01-core/threading-model.md) |
 | dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |
 | 缩略图 key 同时编入 `sourceContentHash` 与其派生的 `ArtifactId` | 冗余，不影响正确性 | 下次改缩略图 key 时；非本计划 |
 | 所有 ViewRequest 必须与整帧同一 frameKind | 离屏预览只能沿用 `SceneWithUiComposite` | 出现第二个离屏视图消费者时重审 |

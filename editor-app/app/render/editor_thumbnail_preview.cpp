@@ -2,6 +2,7 @@
 
 #include "editor-app/app/product/editor_resource_lease.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/constants.h"
 #include "engine/ecs/world.h"
@@ -19,27 +20,37 @@
 #include "tools/asset_database/project_asset_catalog.h"
 
 #include <algorithm>
-#include <chrono>
 #include <set>
 
 namespace duct::editor {
 
 namespace {
+struct LoadedResource {
+    core::AssetId asset;
+    std::string path;
+    std::variant<resource::Handle<resource::MeshResource>,
+                 resource::Handle<resource::MaterialResource>,
+                 resource::Handle<resource::TextureResource>>
+        handle;
+};
+
 template <typename T>
 auto LoadPreviewResource(resource::Registry& resources, resource::AssetRegistry& assets,
-                         ResourceLease& lease, core::AssetId asset, std::uint64_t& peakNs)
+                         ResourceLease& lease, std::vector<LoadedResource>& loaded,
+                         core::AssetId asset, const std::atomic_bool& cancelled)
     -> Result<std::reference_wrapper<const T>> {
-    const auto start = std::chrono::steady_clock::now();
-    auto loaded =
-        resource::LoadResourceNow<T>(resources, assets, resource::LoadRequest::For<T>(asset));
-    peakNs = std::max(
-        peakNs, static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                               std::chrono::steady_clock::now() - start)
-                                               .count()));
-    if (loaded.IsErr())
-        return Result<std::reference_wrapper<const T>>::Err(std::move(loaded).TakeError());
-    lease.Hold(asset, loaded.Unwrap());
-    DUCT_TRY_ASSIGN(auto value, resources.Get(loaded.Unwrap()));
+    if (cancelled.load())
+        return Result<std::reference_wrapper<const T>>::Err(ErrorCode::OperationCancelled,
+                                                            "Thumbnail preparation cancelled",
+                                                            ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto handle, resource::LoadResourceNow<T>(
+                                     resources, assets, resource::LoadRequest::For<T>(asset)));
+    lease.Hold(asset, handle);
+    if (!std::ranges::any_of(loaded, [&](const auto& value) { return value.asset == asset; })) {
+        DUCT_TRY_ASSIGN(auto path, assets.GetPath(asset));
+        loaded.push_back({asset, std::string(path), handle});
+    }
+    DUCT_TRY_ASSIGN(auto value, resources.Get(handle));
     return Result<std::reference_wrapper<const T>>::Ok(std::cref(value.get()));
 }
 } // namespace
@@ -83,13 +94,13 @@ auto ThumbnailPreview::Initialize(render_runtime::Instance& runtime) -> Result<v
     return Result<void>::Ok();
 }
 
-auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalog& catalog,
-                               resource::Registry& resources, resource::AssetRegistry& assets,
-                               std::uint64_t& loadPeakNs)
-    -> Result<std::vector<ThumbnailDependency>> {
-    Clear();
+auto PrepareThumbnail(core::AssetId asset, const asset_database::Catalog& catalog,
+                      resource::Registry& resources, resource::AssetRegistry& assets,
+                      const std::atomic_bool& cancelled) -> Result<PreparedThumbnail> {
     ResourceLease lease(resources);
-    std::vector<ThumbnailDependency> dependencies;
+    PreparedThumbnail content;
+    auto& dependencies = content.dependencies;
+    std::vector<LoadedResource> loaded;
     const auto find = [&](core::AssetId id) -> const asset_database::CatalogRecord* {
         const auto record = std::ranges::find_if(
             catalog.assets, [&](const auto& value) { return value.assetId == id; });
@@ -113,7 +124,7 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
     const auto loadMaterial = [&](core::AssetId material) -> Result<void> {
         DUCT_TRY(depend(material));
         DUCT_TRY_ASSIGN(auto value, LoadPreviewResource<resource::MaterialResource>(
-                                        resources, assets, lease, material, loadPeakNs));
+                                        resources, assets, lease, loaded, material, cancelled));
         DUCT_TRY(resource::ValidateMaterial(value.get()));
         for (const auto& slot : value.get().TextureRefs()) {
             const auto texture = slot.binding->texture.assetId;
@@ -121,8 +132,8 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
                 continue;
             DUCT_TRY(depend(texture));
             DUCT_TRY_ASSIGN([[maybe_unused]] auto loadedTexture,
-                            LoadPreviewResource<resource::TextureResource>(resources, assets, lease,
-                                                                           texture, loadPeakNs));
+                            LoadPreviewResource<resource::TextureResource>(
+                                resources, assets, lease, loaded, texture, cancelled));
         }
         return Result<void>::Ok();
     };
@@ -130,7 +141,7 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
     const bool material = root->artifact->kind == resource::ManifestAssetKind::Material;
     const auto meshId = material ? scene_renderer::kPreviewSphereMeshAssetId : asset;
     DUCT_TRY_ASSIGN(auto meshResource, LoadPreviewResource<resource::MeshResource>(
-                                           resources, assets, lease, meshId, loadPeakNs));
+                                           resources, assets, lease, loaded, meshId, cancelled));
     renderer.meshRef.assetId = meshId;
     if (material) {
         DUCT_TRY(loadMaterial(asset));
@@ -146,7 +157,7 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
                        value.artifact->slot == slot;
             });
             if (found == catalog.assets.end())
-                return Result<std::vector<ThumbnailDependency>>::Err(
+                return Result<PreparedThumbnail>::Err(
                     ErrorCode::InvalidData,
                     "Thumbnail mesh has no material for its referenced slot",
                     ErrorSubsystem::Editor);
@@ -156,6 +167,51 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
             renderer.materials[slot].assetId = *found->assetId;
         }
     }
+    content.mesh = meshId;
+    for (const auto& materialRef : renderer.materials)
+        content.materials.push_back(materialRef.assetId);
+    for (const auto& entry : loaded) {
+        DUCT_TRY(std::visit(
+            [&](auto handle) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto value, resources.Get(handle));
+                content.resources.push_back({entry.asset, entry.path, std::move(value.get())});
+                return Result<void>::Ok();
+            },
+            entry.handle));
+    }
+    return Result<PreparedThumbnail>::Ok(std::move(content));
+}
+
+auto ThumbnailPreview::Adopt(PreparedThumbnail content, resource::Registry& resources)
+    -> Result<void> {
+    Clear();
+    ResourceLease lease(resources);
+    for (auto& entry : content.resources) {
+        DUCT_TRY(std::visit(
+            [&](auto& value) -> Result<void> {
+                using T = std::remove_cvref_t<decltype(value)>;
+                auto cached = resources.FindLoaded<T>(entry.path);
+                if (cached.IsErr() && cached.GetError().Code() != ErrorCode::ResourceNotFound)
+                    return Result<void>::Err(std::move(cached).TakeError());
+                // A Ready cache hit only acquires a reference; a miss adopts decoded worker bytes.
+                auto acquired = cached.IsOk()
+                                    ? resources.Load<T>(entry.path)
+                                    : resources.RegisterLoaded<T>(entry.path, std::move(value));
+                DUCT_TRY_ASSIGN(auto handle, std::move(acquired));
+                lease.Hold(entry.asset, handle);
+                return Result<void>::Ok();
+            },
+            entry.value));
+    }
+    scene::MeshRenderer renderer;
+    renderer.meshRef.assetId = content.mesh;
+    for (const auto material : content.materials)
+        renderer.materials.push_back({material});
+    const auto mesh = std::ranges::find_if(
+        content.resources, [&](const auto& entry) { return entry.asset == content.mesh; });
+    DUCT_ASSERT(mesh != content.resources.end(), "Prepared thumbnail must contain its mesh");
+    DUCT_TRY_ASSIGN(auto handle, resources.FindLoaded<resource::MeshResource>(mesh->path));
+    DUCT_TRY_ASSIGN(auto meshResource, resources.Get(handle));
     const auto bounds = meshResource.get().GetBoundingBox();
     const auto forward = math::Normalize(math::float3{-1, -1, -1});
     constexpr float kFov = math::kPi / 6.0F;
@@ -175,7 +231,7 @@ auto ThumbnailPreview::Prepare(core::AssetId asset, const asset_database::Catalo
     DUCT_TRY_ASSIGN(auto component, impl_->world.GetComponent<scene::MeshRenderer>(impl_->entity));
     component.get() = std::move(renderer);
     impl_->lease = std::move(lease);
-    return Result<std::vector<ThumbnailDependency>>::Ok(std::move(dependencies));
+    return Result<void>::Ok();
 }
 
 auto ThumbnailPreview::Request(render::FrameKind kind, rhi::ClearColor clear) const

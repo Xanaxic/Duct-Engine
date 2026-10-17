@@ -78,6 +78,10 @@ class VFS {
         return *this;
     }
 
+    /// Copy the mount configuration into an independent VFS. Moving the copy to a worker
+    /// transfers its ownership; subsequent mount changes do not affect the copy.
+    [[nodiscard]] auto Clone() const -> VFS;
+
     /// Mount a physical directory at a virtual root.
     /// Multiple mounts may share the same virtualRoot; they are resolved by priority.
     /// Returns error if physicalRoot doesn't exist or is not a directory.

@@ -2,6 +2,7 @@
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "editor-app/app/render/editor_thumbnail_preview.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
@@ -14,11 +15,17 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/temp_dir.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tools/asset_importer/project_asset_import.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <semaphore>
+#include <thread>
 
 namespace duct::editor {
 namespace {
@@ -39,7 +46,7 @@ class EditorAssetThumbnails : public testing::Test {
         device_.SetBackend(rhi::Backend::D3D12);
         device_.SetPrimaryPresentationTarget(640, 480, rhi::Format::B8G8R8A8_UNorm, window_->Id());
         ASSERT_TRUE(resources_.Initialize().IsOk());
-        ASSERT_TRUE(jobs_.Initialize({}).IsOk());
+        ASSERT_TRUE(jobs_.Initialize({.workerCount = 1}).IsOk());
         auto gpu = gpu_runtime::Runtime::Create({.device = &device_});
         ASSERT_TRUE(gpu.IsOk());
         gpu_.emplace(std::move(gpu).Unwrap());
@@ -113,9 +120,91 @@ class EditorAssetThumbnails : public testing::Test {
         EXPECT_TRUE(jobs_.Shutdown().IsOk());
     }
     auto Request() -> Result<std::optional<render_runtime::ViewRequest>> {
-        return thumbnails_.PreparePreview(resources_.resources, resources_.assets,
-                                          render::FrameKind::SceneWithUiComposite, {});
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        do {
+            auto result = thumbnails_.PreparePreview(resources_.resources, resources_.assets,
+                                                     render::FrameKind::SceneWithUiComposite, {});
+            if (result.IsErr() || result.Unwrap() ||
+                thumbnails_.Lookup(visible_.front()).state ==
+                    asset_browser::ThumbnailState::Unavailable)
+                return result;
+            std::this_thread::yield();
+        } while (std::chrono::steady_clock::now() < deadline);
+        return Result<std::optional<render_runtime::ViewRequest>>::Err(
+            ErrorCode::InvalidState, "Thumbnail worker did not complete", ErrorSubsystem::Editor);
     }
+    void ImportTexturedProject(std::uint32_t extent = 1) {
+        auto created = tests::TempDir::Create("thumbnail_project");
+        ASSERT_TRUE(created.IsOk());
+        projectDirectory_.emplace(std::move(created).Unwrap());
+        const auto source = projectDirectory_->Subpath("Content/mesh.gltf");
+        const std::string json = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+          "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+          "buffers":[{"uri":"mesh.bin","byteLength":48}],
+          "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+          "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,0,1]},
+          {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+          "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+          "textures":[{"source":0}],"images":[{"uri":"albedo.bmp"}]})";
+        ASSERT_TRUE(io::WriteTextFileAtomic(source, json).IsOk());
+        std::array<std::byte, 48> mesh{};
+        const float one = 1;
+        std::memcpy(mesh.data() + 12, &one, sizeof(one));
+        std::memcpy(mesh.data() + 32, &one, sizeof(one));
+        mesh[40] = std::byte{1};
+        mesh[44] = std::byte{2};
+        ASSERT_TRUE(
+            io::WriteBinaryFileAtomic(projectDirectory_->Subpath("Content/mesh.bin"), mesh).IsOk());
+        const auto rowBytes = (extent * 3 + 3) / 4 * 4;
+        std::vector<std::byte> bmp(54 + static_cast<std::size_t>(rowBytes) * extent);
+        const auto put32 = [&](std::size_t offset, std::uint32_t value) {
+            for (unsigned i = 0; i < 4; ++i)
+                bmp[offset + i] = std::byte{static_cast<unsigned char>(value >> (i * 8))};
+        };
+        bmp[0] = std::byte{'B'};
+        bmp[1] = std::byte{'M'};
+        put32(2, static_cast<std::uint32_t>(bmp.size()));
+        put32(10, 54);
+        put32(14, 40);
+        put32(18, extent);
+        put32(22, extent);
+        bmp[26] = std::byte{1};
+        bmp[28] = std::byte{24};
+        for (std::uint32_t y = 0; y < extent; ++y)
+            for (std::uint32_t x = 0; x < extent; ++x) {
+                const auto offset = 54 + static_cast<std::size_t>(y) * rowBytes + x * 3;
+                bmp[offset] = std::byte{64};
+                bmp[offset + 1] = std::byte{32};
+                bmp[offset + 2] = std::byte{16};
+            }
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(projectDirectory_->Subpath("Content/albedo.bmp"), bmp)
+                        .IsOk());
+        std::atomic_bool cancelled{false};
+        auto imported = asset_importer::ImportProjectAsset(
+            {projectDirectory_->Path(), "Content/mesh.gltf", "Generated/mesh.ductmesh"}, cancelled);
+        ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+        auto catalog = asset_database::QueryAssets(
+            {projectDirectory_->Path(), projectDirectory_->Subpath("Content")}, cancelled);
+        ASSERT_TRUE(catalog.IsOk()) << FormatError(catalog.GetError());
+        snapshot_ = std::make_shared<ProjectAssetSnapshot>();
+        snapshot_->catalog = std::move(catalog).Unwrap();
+        ASSERT_TRUE(resources_.vfs.Mount({"/thumbnail", projectDirectory_->Path()}).IsOk());
+        for (const auto& record : snapshot_->catalog.assets) {
+            if (!record.artifact)
+                continue;
+            const auto& artifact = *record.artifact;
+            ASSERT_TRUE(resources_.assets
+                            .RegisterAsset(artifact.assetId,
+                                           "/thumbnail/" + artifact.latestOutputPath,
+                                           resource::TypeHash(artifact.typeName))
+                            .IsOk());
+            if (artifact.kind == resource::ManifestAssetKind::Mesh)
+                visible_ = {"asset:" + core::FormatGuid(artifact.assetId)};
+        }
+        ASSERT_TRUE(thumbnails_.Prepare(snapshot_).IsOk());
+        ASSERT_TRUE(thumbnails_.ObserveVisible(visible_).IsOk());
+    }
+    std::optional<tests::TempDir> projectDirectory_;
     std::optional<platform::Platform> platform_;
     std::optional<platform::Window> window_;
     tests::rendering::MockDevice device_;
@@ -225,6 +314,160 @@ TEST_F(EditorAssetThumbnails, MissingMaterialIsUnavailableBeforeAnyPreviewViewIs
     auto repeated = Request();
     ASSERT_TRUE(repeated.IsOk());
     EXPECT_FALSE(repeated.Unwrap());
+}
+TEST_F(EditorAssetThumbnails, CurrentProjectTextureProducerReachesAtlasUpload) {
+    ASSERT_NO_FATAL_FAILURE(ImportTexturedProject());
+    const auto texture = std::ranges::find_if(snapshot_->catalog.assets, [](const auto& entry) {
+        return entry.artifact &&
+               entry.artifact->kind == resource::ManifestAssetKind::BaseColorTexture;
+    });
+    ASSERT_NE(texture, snapshot_->catalog.assets.end());
+    ASSERT_EQ(texture->artifact->format, "ducttex.v2");
+    const auto id = "asset:" + core::FormatGuid(*texture->assetId);
+    const std::array visible{id};
+    ASSERT_TRUE(thumbnails_.ObserveVisible(visible).IsOk());
+    ASSERT_EQ(thumbnails_.Lookup(id).state, asset_browser::ThumbnailState::Pending);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    frame_graph::Graph graph;
+    do {
+        ASSERT_TRUE(thumbnails_.ObserveVisible(visible).IsOk());
+        graph.Reset();
+        ASSERT_TRUE(thumbnails_.BuildFrameGraph(graph.GetBuilder(), {0, 2, 1}).IsOk());
+        const auto& passes = graph.GetBuilder().GetDeclarations();
+        if (std::ranges::any_of(
+                passes, [](const auto& pass) { return pass.name == "editor_thumbnail_upload"; }))
+            break;
+        std::this_thread::yield();
+    } while (std::chrono::steady_clock::now() < deadline);
+    ASSERT_TRUE(graph.Compile().IsOk());
+    tests::rendering::MockCommandList commands;
+    ASSERT_TRUE(graph.Execute(device_, commands, {}).IsOk());
+    ASSERT_EQ(commands.bufferTextureCopies.size(), 1U);
+    const auto& copy = commands.bufferTextureCopies.front();
+    auto region = rhi::BufferTextureCopyRegion{.bufferOffset = copy.offset,
+                                               .bufferRowLength = copy.rowPitch / 4,
+                                               .offsetX = copy.region.destinationOffsetX,
+                                               .offsetY = copy.region.destinationOffsetY,
+                                               .width = copy.region.width,
+                                               .height = copy.region.height};
+    ASSERT_TRUE(device_.CopyBufferToTexture(copy.src, copy.dst, region).IsOk());
+    const auto& atlas = device_.GetTextureStorage(copy.dst);
+    const auto offset = (static_cast<std::size_t>(region.offsetY) * 2048 + region.offsetX) * 4;
+    EXPECT_EQ(atlas[offset], std::byte{16});
+    EXPECT_EQ(atlas[offset + 1], std::byte{32});
+    EXPECT_EQ(atlas[offset + 2], std::byte{64});
+    EXPECT_EQ(atlas[offset + 3], std::byte{255});
+    thumbnails_.ConfirmSubmission();
+    EXPECT_EQ(thumbnails_.Lookup(id).state, asset_browser::ThumbnailState::Ready);
+}
+
+TEST_F(EditorAssetThumbnails, RefreshRetriesMissingTextureWithUnchangedRootArtifact) {
+    ASSERT_NO_FATAL_FAILURE(ImportTexturedProject());
+    const auto texture = std::ranges::find_if(snapshot_->catalog.assets, [](const auto& entry) {
+        return entry.artifact &&
+               entry.artifact->kind == resource::ManifestAssetKind::BaseColorTexture;
+    });
+    ASSERT_NE(texture, snapshot_->catalog.assets.end());
+    const auto file = projectDirectory_->Path() / texture->artifact->latestOutputPath;
+    const auto saved = file.parent_path() / "held.ducttex";
+    std::filesystem::rename(file, saved);
+    const auto root = snapshot_->catalog.assets.front().artifact->artifactId;
+    ASSERT_TRUE(Request().IsOk());
+    ASSERT_EQ(thumbnails_.Lookup(visible_.front()).state,
+              asset_browser::ThumbnailState::Unavailable);
+    std::filesystem::rename(saved, file);
+    auto refreshed = std::make_shared<ProjectAssetSnapshot>(*snapshot_);
+    ASSERT_EQ(refreshed->catalog.assets.front().artifact->artifactId, root);
+    ASSERT_TRUE(thumbnails_.Prepare(refreshed).IsOk());
+    auto recovered = Request();
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_TRUE(recovered.Unwrap());
+}
+
+TEST_F(EditorAssetThumbnails, NewCatalogRetriesMissingMaterialWithoutChangingRootArtifact) {
+    const auto material = snapshot_->catalog.assets.back();
+    const auto root = snapshot_->catalog.assets.front().artifact->artifactId;
+    snapshot_->catalog.assets.pop_back();
+    ASSERT_TRUE(Request().IsOk());
+    ASSERT_EQ(thumbnails_.Lookup(visible_.front()).state,
+              asset_browser::ThumbnailState::Unavailable);
+    auto refreshed = std::make_shared<ProjectAssetSnapshot>(*snapshot_);
+    refreshed->catalog.assets.push_back(material);
+    ASSERT_EQ(refreshed->catalog.assets.front().artifact->artifactId, root);
+    ASSERT_TRUE(thumbnails_.Prepare(refreshed).IsOk());
+    ASSERT_TRUE(thumbnails_.ObserveVisible(visible_).IsOk());
+    auto recovered = Request();
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_TRUE(recovered.Unwrap());
+}
+
+TEST_F(EditorAssetThumbnails, PendingCpuPreparationDoesNotBlockAndPageExitCancelsAdoption) {
+    std::binary_semaphore entered{0}, release{0};
+    auto blocker = jobs_.Submit({.body = [&](jobs::JobContext&) {
+        entered.release();
+        release.acquire();
+    }});
+    ASSERT_TRUE(blocker.IsOk());
+    entered.acquire();
+    const auto refs = resources_.resources.GetHeldRefCountTotal();
+    const auto start = std::chrono::steady_clock::now();
+    auto pending = thumbnails_.PreparePreview(resources_.resources, resources_.assets,
+                                              render::FrameKind::SceneWithUiComposite, {});
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    auto hidden = thumbnails_.ObserveVisible({});
+    // Always release the worker before asserting so a failure cannot strand shutdown.
+    release.release();
+    EXPECT_TRUE(jobs_.Wait(blocker.Unwrap()).IsOk());
+    EXPECT_TRUE(hidden.IsOk());
+    ASSERT_TRUE(pending.IsOk());
+    EXPECT_FALSE(pending.Unwrap());
+    EXPECT_LT(elapsed, std::chrono::milliseconds(250));
+    ASSERT_TRUE(thumbnails_.Prepare(nullptr).IsOk());
+    ASSERT_TRUE(thumbnails_.ShutdownAfterDrain(host_, false).IsOk());
+    EXPECT_EQ(resources_.resources.GetHeldRefCountTotal(), refs);
+}
+
+TEST_F(EditorAssetThumbnails, ColdLargeTexturePreparationReportsOwnerThreadPeak) {
+    ASSERT_NO_FATAL_FAILURE(ImportTexturedProject(2048));
+    const auto before = resources_.resources.GetHeldRefCountTotal();
+    std::chrono::steady_clock::duration peak{};
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    bool adopted = false;
+    do {
+        const auto start = std::chrono::steady_clock::now();
+        auto result = thumbnails_.PreparePreview(resources_.resources, resources_.assets,
+                                                 render::FrameKind::SceneWithUiComposite, {});
+        peak = std::max(peak, std::chrono::steady_clock::now() - start);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        if (result.Unwrap()) {
+            adopted = true;
+            break;
+        }
+        std::this_thread::yield();
+    } while (std::chrono::steady_clock::now() < deadline);
+    EXPECT_TRUE(adopted);
+    std::printf("[thumbnail-cold] 2048x2048 + generated mip chain; owner call peak %.3f ms\n",
+                std::chrono::duration<double, std::milli>(peak).count());
+    ASSERT_TRUE(thumbnails_.ObserveVisible({}).IsOk());
+    ASSERT_TRUE(thumbnails_
+                    .PreparePreview(resources_.resources, resources_.assets,
+                                    render::FrameKind::SceneWithUiComposite, {})
+                    .IsOk());
+    EXPECT_EQ(resources_.resources.GetHeldRefCountTotal(), before);
+}
+
+TEST_F(EditorAssetThumbnails, AdoptedPreviewReferencesAreReleasedWhenNoLongerVisible) {
+    const auto before = resources_.resources.GetHeldRefCountTotal();
+    auto prepared = Request();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    ASSERT_TRUE(prepared.Unwrap());
+    EXPECT_GT(resources_.resources.GetHeldRefCountTotal(), before);
+    ASSERT_TRUE(thumbnails_.ObserveVisible({}).IsOk());
+    auto hidden = thumbnails_.PreparePreview(resources_.resources, resources_.assets,
+                                             render::FrameKind::SceneWithUiComposite, {});
+    ASSERT_TRUE(hidden.IsOk());
+    EXPECT_FALSE(hidden.Unwrap());
+    EXPECT_EQ(resources_.resources.GetHeldRefCountTotal(), before);
 }
 } // namespace
 } // namespace duct::editor
