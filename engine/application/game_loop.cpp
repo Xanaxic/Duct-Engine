@@ -68,15 +68,22 @@ auto Run(Application& app) -> Result<void> {
     };
 
     while (!impl->shouldQuit_) {
-        DUCT_PROFILE_SCOPE("Frame");
-
-        const auto frameStartNs = platform::ReadMonotonicTimeNs();
+        const auto completedSerial =
+            impl->currentFrameTiming_ ? impl->currentFrameTiming_->frameSerial : 0;
+        const auto frameStartNs = impl->cpuScopeRecorder_
+                                      ? impl->cpuScopeRecorder_->BeginFrame(completedSerial != 0)
+                                      : platform::ReadMonotonicTimeNs();
+        impl->latestCpuScopeTiming_.reset();
+        if (impl->cpuScopeRecorder_ && completedSerial != 0)
+            if (const auto scopes = impl->cpuScopeRecorder_->Latest())
+                impl->latestCpuScopeTiming_ = CpuScopeFrameTiming{completedSerial, *scopes};
         if (impl->currentFrameTiming_ && impl->currentFrameTiming_->frameSerial != 0) {
             auto& previous = *impl->currentFrameTiming_;
             previous.intervalNs = frameStartNs - previous.startNs;
             impl->latestFrameTiming_ = previous;
         }
         impl->currentFrameTiming_ = FrameTiming{.startNs = frameStartNs};
+        DUCT_PROFILE_SCOPE("Frame", profiler::Owner::Scene);
 
         const bool startupPending = impl->startupHandoff_.has_value();
         if (startupPending &&
@@ -92,88 +99,101 @@ auto Run(Application& app) -> Result<void> {
                                      duct::ErrorSubsystem::Application);
         }
 
-        auto pollResult = impl->platform_.PollEvents();
-        if (pollResult.IsErr()) {
-            if (startupPending) {
-                return duct::PropagateError(std::move(pollResult).TakeError(),
-                                            "Pre-ready platform event pump failed");
-            }
-            DUCT_LOG_WARN(kLogCategory, "PollEvents error: %.*s",
-                          static_cast<int>(pollResult.GetError().Message().size()),
-                          pollResult.GetError().Message().data());
-        }
-
-        if (!startupPending) {
-            impl->input_.BeginFrame();
-        }
-
-        for (const platform::Event& event : impl->platform_.GetEvents()) {
-            resizeCoordinator.Observe(event);
-            auto context = impl->BuildEngineContext();
-            auto* renderPath =
-                impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr;
-            auto* supplementalPresentation =
-                impl->renderPathRuntime_ ? impl->renderPathRuntime_->SupplementalPresentation()
-                                         : nullptr;
-
-            if (startupPending) {
-                if (event.type == platform::EventType::Quit ||
-                    (event.type == platform::EventType::WindowClose &&
-                     event.windowId == context.primaryWindowId)) {
-                    if (event.type == platform::EventType::Quit) {
-                        impl->startupTransaction_->RequestOperatingSystemShutdown();
-                    } else {
-                        impl->startupTransaction_->RequestUserQuit();
-                    }
-                    return Result<void>::Err(ErrorCode::OperationCancelled,
-                                             "Workspace quit before startup handoff completed",
-                                             duct::ErrorSubsystem::Application);
+        {
+            DUCT_PROFILE_SCOPE("Input", profiler::Owner::Scene);
+            auto pollResult = [&] {
+                DUCT_PROFILE_SCOPE("Poll events", profiler::Owner::Scene);
+                return impl->platform_.PollEvents();
+            }();
+            if (pollResult.IsErr()) {
+                if (startupPending) {
+                    return duct::PropagateError(std::move(pollResult).TakeError(),
+                                                "Pre-ready platform event pump failed");
                 }
+                DUCT_LOG_WARN(kLogCategory, "PollEvents error: %.*s",
+                              static_cast<int>(pollResult.GetError().Message().size()),
+                              pollResult.GetError().Message().data());
+            }
 
-                if (IsStartupLifecycleEvent(event.type)) {
+            if (!startupPending) {
+                impl->input_.BeginFrame();
+            }
+
+            {
+                DUCT_PROFILE_SCOPE("Input events", profiler::Owner::Scene);
+                for (const platform::Event& event : impl->platform_.GetEvents()) {
+                    resizeCoordinator.Observe(event);
+                    auto context = impl->BuildEngineContext();
+                    auto* renderPath =
+                        impl->renderPathRuntime_ ? &impl->renderPathRuntime_->Path() : nullptr;
+                    auto* supplementalPresentation =
+                        impl->renderPathRuntime_
+                            ? impl->renderPathRuntime_->SupplementalPresentation()
+                            : nullptr;
+
+                    if (startupPending) {
+                        if (event.type == platform::EventType::Quit ||
+                            (event.type == platform::EventType::WindowClose &&
+                             event.windowId == context.primaryWindowId)) {
+                            if (event.type == platform::EventType::Quit) {
+                                impl->startupTransaction_->RequestOperatingSystemShutdown();
+                            } else {
+                                impl->startupTransaction_->RequestUserQuit();
+                            }
+                            return Result<void>::Err(
+                                ErrorCode::OperationCancelled,
+                                "Workspace quit before startup handoff completed",
+                                duct::ErrorSubsystem::Application);
+                        }
+
+                        if (IsStartupLifecycleEvent(event.type)) {
+                            auto routed = RouteApplicationEventDecision(
+                                event, renderPath, supplementalPresentation, context);
+                            if (routed.IsErr()) {
+                                return duct::PropagateError(
+                                    std::move(routed).TakeError(),
+                                    "Pre-ready platform event ownership routing failed");
+                            }
+                            const auto decision = routed.Unwrap();
+                            if (decision.handleEventErrored) {
+                                DUCT_LOG_WARN(
+                                    kLogCategory,
+                                    "Pre-ready lifecycle HandleEvent failed; continuing: %s",
+                                    decision.handleEventError.c_str());
+                            }
+                        }
+                        continue;
+                    }
+
                     auto routed = RouteApplicationEventDecision(event, renderPath,
                                                                 supplementalPresentation, context);
                     if (routed.IsErr()) {
-                        return duct::PropagateError(
-                            std::move(routed).TakeError(),
-                            "Pre-ready platform event ownership routing failed");
+                        return duct::PropagateError(std::move(routed).TakeError(),
+                                                    "Platform event ownership routing failed");
                     }
                     const auto decision = routed.Unwrap();
                     if (decision.handleEventErrored) {
                         DUCT_LOG_WARN(kLogCategory,
-                                      "Pre-ready lifecycle HandleEvent failed; continuing: %s",
+                                      "HandleEvent failed; treating as PassThrough: %s",
                                       decision.handleEventError.c_str());
                     }
+                    if (decision.closeRequestErrored) {
+                        DUCT_LOG_WARN(kLogCategory,
+                                      "OnCloseRequested failed — proceeding with application quit");
+                    }
+                    if (decision.applyToInput) {
+                        impl->input_.ApplyEvent(event);
+                    }
+                    if (decision.releasePrimaryInputForFocusLoss) {
+                        impl->input_.ReleaseAllForFocusLoss();
+                    }
+                    if (decision.requestQuit) {
+                        impl->shouldQuit_ = true;
+                    }
                 }
-                continue;
-            }
-
-            auto routed =
-                RouteApplicationEventDecision(event, renderPath, supplementalPresentation, context);
-            if (routed.IsErr()) {
-                return duct::PropagateError(std::move(routed).TakeError(),
-                                            "Platform event ownership routing failed");
-            }
-            const auto decision = routed.Unwrap();
-            if (decision.handleEventErrored) {
-                DUCT_LOG_WARN(kLogCategory, "HandleEvent failed; treating as PassThrough: %s",
-                              decision.handleEventError.c_str());
-            }
-            if (decision.closeRequestErrored) {
-                DUCT_LOG_WARN(kLogCategory,
-                              "OnCloseRequested failed — proceeding with application quit");
-            }
-            if (decision.applyToInput) {
-                impl->input_.ApplyEvent(event);
-            }
-            if (decision.releasePrimaryInputForFocusLoss) {
-                impl->input_.ReleaseAllForFocusLoss();
-            }
-            if (decision.requestQuit) {
-                impl->shouldQuit_ = true;
+                resizeCoordinator.CompleteEventPump();
             }
         }
-        resizeCoordinator.CompleteEventPump();
 
         if (resizeCoordinator.NeedsFramebufferExtentReconciliation()) {
             auto framebuffer = impl->window_.GetFramebufferSize();
@@ -243,7 +263,7 @@ auto Run(Application& app) -> Result<void> {
             if (simSteps > 0) {
                 const float fixedDt = simAccumulator.FixedDeltaSeconds();
                 for (std::uint32_t step = 0; step < simSteps; ++step) {
-                    DUCT_PROFILE_SCOPE("FixedUpdate");
+                    DUCT_PROFILE_SCOPE("FixedUpdate", profiler::Owner::Scene);
                     if (auto execResult =
                             impl->runtimeState_->worlds.StepSimulation(fixedDt, simTick++);
                         execResult.IsErr()) {

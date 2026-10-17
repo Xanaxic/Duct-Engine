@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/cpu_scope_timing.h"
 #include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timing.h"
 #include "engine/core/error/result.h"
@@ -82,6 +83,9 @@ class IApplicationControl {
     virtual void ReleaseGameInput() noexcept = 0;
     [[nodiscard]] virtual auto GetFrameTiming() const noexcept -> std::optional<FrameTiming> = 0;
     [[nodiscard]] virtual auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& = 0;
+    [[nodiscard]] virtual auto GetCpuScopeTiming() const noexcept
+        -> std::optional<CpuScopeFrameTiming> = 0;
+    virtual void SetCpuScopeRecordingEnabled(bool enabled) noexcept = 0;
 };
 
 // Non-owning view over application-owned engine services used by render paths.

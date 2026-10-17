@@ -2274,8 +2274,8 @@ TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollov
     const duct::rhi::FrameResourceContext first{0, 2, 41};
     auto capture = timer->BeginFrame(first, commands);
     ASSERT_TRUE(capture.IsOk());
-    capture.Unwrap().passes->push_back(
-        {"scene_color/editor.thumbnail.preview", duct::profiler::Owner::Editor});
+    capture.Unwrap().passes->push_back({"scene_color/editor.thumbnail.preview",
+                                        duct::profiler::Owner::Editor, "Thumbnail · Scene color"});
     *capture.Unwrap().truncated = true;
     ASSERT_TRUE(timer->EndFrame(first, commands).IsOk());
     EXPECT_EQ(timer->Latest().status, duct::app::GpuTimingStatus::Waiting);
@@ -2292,6 +2292,7 @@ TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollov
     ASSERT_EQ(frame.passes.size(), 1U);
     EXPECT_EQ(frame.passes[0].name, "scene_color/editor.thumbnail.preview");
     EXPECT_EQ(frame.passes[0].owner, duct::profiler::Owner::Editor);
+    EXPECT_EQ(frame.passes[0].displayName, "Thumbnail · Scene color");
     EXPECT_DOUBLE_EQ(frame.passes[0].startNs, 10.0);
     EXPECT_DOUBLE_EQ(frame.passes[0].gpuNs, 10.0);
     timer.reset();

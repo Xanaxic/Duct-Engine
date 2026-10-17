@@ -1,4 +1,5 @@
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -159,6 +160,7 @@ struct RenderSceneSource::Impl::WorldState {
     auto CollectCandidates(std::vector<RenderSceneCandidate>& candidates, bool resolveBounds,
                            const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>&
                                hiddenSceneEntityIds) -> Result<void> {
+        DUCT_PROFILE_SCOPE("Collect candidates", duct::profiler::Owner::Scene);
         Result<void> gatherError = Result<void>::Ok();
         world->ForEachEntityWith<scene::MeshRenderer, scene::LocalToWorld>(
             [&](ecs::EntityHandle entity, const scene::MeshRenderer& meshRenderer,
@@ -353,6 +355,7 @@ auto RenderSceneSource::DetachWorld(render::WorldId id) -> Result<void> {
 
 auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& requests)
     -> Result<void> {
+    DUCT_PROFILE_SCOPE("Capture scene", duct::profiler::Owner::Scene);
     if (requests.empty()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "RenderSceneSource requires at least one view",

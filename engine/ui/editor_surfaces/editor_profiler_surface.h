@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,11 +24,18 @@ struct Pass {
     std::string name;
     duct::profiler::Owner owner = duct::profiler::Owner::Scene;
     double startMs = 0, durationMs = 0;
+    std::string displayName;
 };
 struct GpuFrame {
     double startMs = 0, durationMs = 0, unattributedMs = 0;
     bool calibrated = false, truncated = false;
     std::vector<Pass> passes;
+};
+struct CpuScope {
+    std::string name;
+    std::uint32_t thread = 0, depth = 0;
+    double startMs = 0, durationMs = 0, selfMs = 0;
+    duct::profiler::Owner owner = duct::profiler::Owner::Scene;
 };
 struct Frame {
     std::uint64_t serial = 0;
@@ -35,8 +43,10 @@ struct Frame {
     std::optional<double> workMs;
     std::array<Wait, 2> waits{};
     std::optional<GpuFrame> gpu;
+    std::vector<CpuScope> scopes;
+    bool cpuTruncated = false;
 };
-enum class EventKind { CpuFrame, Wait, GpuFrame, Pass };
+enum class EventKind { CpuFrame, Wait, GpuFrame, Pass, Scope };
 struct EventId {
     std::uint64_t serial = 0;
     EventKind kind = EventKind::CpuFrame;
@@ -48,6 +58,8 @@ struct Event {
     std::string name;
     double startMs = 0, durationMs = 0, displayMs = 0;
     std::optional<duct::profiler::Owner> owner;
+    std::uint32_t thread = 0, depth = 0;
+    double selfMs = 0;
 };
 struct Range {
     std::uint64_t first = 0, last = 0;
@@ -59,6 +71,8 @@ struct Row {
     std::size_t frameCount = 0;
     std::vector<EventId> instances;
     EventId maximum;
+    std::uint32_t thread = 0;
+    double exclAvg = 0;
 };
 struct Stats {
     double intervalMs = 0;
@@ -74,6 +88,15 @@ struct Overlay {
 };
 enum class TrackFilter { All, Cpu, Gpu };
 enum class SortColumn { Pass, Owner, Avg, P99, Max, Share };
+enum class CpuSortColumn { Scope, Thread, Incl, Excl, Max, Calls };
+struct ScopeIdentity {
+    std::string name;
+    std::uint32_t thread = 0;
+    friend auto operator==(const ScopeIdentity&, const ScopeIdentity&) -> bool = default;
+};
+struct CpuTrack {
+    std::uint32_t thread = 0, depth = 0;
+};
 enum class Gesture {
     None,
     Upper,
@@ -90,6 +113,9 @@ struct State {
     std::optional<std::uint64_t> timelineSerial;
     std::optional<EventId> event;
     std::string selectedPass, search;
+    std::optional<ScopeIdentity> selectedScope;
+    bool cpuTab = false, cpuAscending = false;
+    CpuSortColumn cpuSort = CpuSortColumn::Excl;
     std::optional<std::size_t> searchIndex;
     TrackFilter filter = TrackFilter::All;
     SortColumn sort = SortColumn::Avg;
@@ -109,7 +135,7 @@ struct State {
     std::string tooltipKey;
     float tooltipSeconds = 0;
     [[nodiscard]] auto HasSelection() const noexcept -> bool {
-        return selection || timelineSerial || event || !selectedPass.empty();
+        return selection || timelineSerial || event || !selectedPass.empty() || selectedScope;
     }
 };
 struct Model {
@@ -123,6 +149,11 @@ struct Model {
     GpuStatus gpuStatus = GpuStatus::Unavailable;
     bool paused = false;
     double axisCeilingMs = 16.67;
+    std::vector<Row> cpuRows;
+    std::array<double, 2> cpuOwners{};
+    std::vector<CpuTrack> cpuTracks;
+    bool cpuTruncated = false;
+    std::map<std::string, std::string> passDisplayNames;
 };
 struct Geometry {
     dgui::Rect toolbar, viewport, hotspots, details, frames, timeline;

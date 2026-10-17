@@ -1,4 +1,5 @@
 #include "editor_texture_thumbnail.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
@@ -121,6 +122,7 @@ auto TextureThumbnailKey(core::AssetId asset, const core::Sha256Digest& content,
 
 auto LoadTextureThumbnail(const std::filesystem::path& source, const std::filesystem::path& cache,
                           const std::atomic_bool& cancelled) -> Result<TextureThumbnailLoad> {
+    DUCT_PROFILE_SCOPE("Texture thumbnail", duct::profiler::Owner::Editor);
     if (cancelled.load()) {
         return Result<TextureThumbnailLoad>::Err(
             ErrorCode::OperationCancelled, "Thumbnail request cancelled", ErrorSubsystem::Editor);

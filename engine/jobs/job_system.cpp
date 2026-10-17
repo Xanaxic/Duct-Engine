@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/memory/scratch_allocator.h"
+#include "engine/core/profiler/profiler.h"
 
 #include <TaskScheduler.h>
 
@@ -436,6 +437,10 @@ auto JobSystem::Impl::Initialize(const JobSystemDesc& desc) -> Result<void> {
 
     enki::TaskSchedulerConfig config;
     config.numTaskThreadsToCreate = taskThreadsToCreate;
+    config.profilerCallbacks.threadStart = [](std::uint32_t index) {
+        profiler::RegisterThread(index);
+    };
+    config.profilerCallbacks.threadStop = [](std::uint32_t) { profiler::UnregisterThread(); };
     scheduler_.Initialize(config);
 
     schedulerInitialized_ = true;

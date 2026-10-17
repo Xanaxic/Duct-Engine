@@ -3390,6 +3390,7 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         views[0].objectMask.selectedSceneEntityIds = {ids[0]};
         views[1].objectMask.selectedSceneEntityIds = {ids[1]};
         views[1].owner = duct::profiler::Owner::Editor;
+        views[1].displayNamePrefix = "Thumbnail";
         if (!multiple) {
             views.resize(1);
         }
@@ -3438,9 +3439,19 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
                 if (declaration.name == "scene_color/" + view.outputId.value ||
                     declaration.name == "tonemap/" + view.outputId.value) {
                     EXPECT_EQ(declaration.owner, view.owner) << declaration.name;
+                    const std::string prefix =
+                        view.displayNamePrefix.empty() ? "" : view.displayNamePrefix + " · ";
+                    EXPECT_EQ(declaration.options.displayName,
+                              prefix + (declaration.name == "scene_color/" + view.outputId.value
+                                            ? "Scene color"
+                                            : "Tonemap"));
                 }
                 if (declaration.name == "indexed_object_mask/" + view.outputId.value) {
                     EXPECT_EQ(declaration.owner, duct::profiler::Owner::Editor);
+                    EXPECT_EQ(declaration.options.displayName,
+                              view.displayNamePrefix.empty()
+                                  ? "Object mask"
+                                  : view.displayNamePrefix + " · Object mask");
                 }
             }
         }

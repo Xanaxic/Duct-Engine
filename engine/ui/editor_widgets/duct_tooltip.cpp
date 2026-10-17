@@ -35,8 +35,15 @@ auto PositionTooltip(dgui::Canvas& canvas, const TooltipDesc& desc, dgui::Rect a
     DUCT_TRY_ASSIGN(auto text, MeasureTooltipText(canvas, desc, style, metrics, value));
     const float width = std::clamp(text.width + metrics.textInset * value * 2.0F,
                                    metrics.minimumWidth * value, metrics.maximumWidth * value);
-    const float height = desc.hint.empty() ? metrics.labelTop * value * 2.0F + style.bodyFont.sizePx
-                                           : metrics.height * value;
+    float height = desc.hint.empty() ? metrics.labelTop * value * 2.0F + style.bodyFont.sizePx
+                                     : metrics.height * value;
+    if (desc.wrapTitle) {
+        DUCT_TRY_ASSIGN(auto title, canvas.WrapText(style.bodyFont, desc.title,
+                                                    width - metrics.textInset * value * 2 -
+                                                        text.shortcutReserve));
+        DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(style.bodyFont, title));
+        height += std::max(0.0F, titleSize.y - style.bodyFont.sizePx);
+    }
     const float offset = metrics.offset * value;
     float x = anchor.max.x + offset;
     if (x + width > hostBounds.max.x) {
@@ -55,6 +62,17 @@ auto Tooltip(dgui::Canvas& canvas, const TooltipDesc& desc, const TooltipStyle& 
     std::string elidedHint;
     auto title = desc.title;
     auto hint = desc.hint;
+    float extraTitleHeight = 0;
+    std::string wrappedTitle;
+    if (desc.wrapTitle) {
+        DUCT_TRY_ASSIGN(auto text, MeasureTooltipText(canvas, desc, style, metrics, value));
+        DUCT_TRY_ASSIGN(wrappedTitle,
+                        canvas.WrapText(style.bodyFont, title,
+                                        desc.rect.Width() - inset * 2 - text.shortcutReserve));
+        title = wrappedTitle;
+        DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(style.bodyFont, title));
+        extraTitleHeight = std::max(0.0F, titleSize.y - style.bodyFont.sizePx);
+    }
     if (desc.elideText) {
         DUCT_TRY_ASSIGN(auto text, MeasureTooltipText(canvas, desc, style, metrics, value));
         const float textWidth = desc.rect.Width() - inset * 2.0F;
@@ -84,10 +102,10 @@ auto Tooltip(dgui::Canvas& canvas, const TooltipDesc& desc, const TooltipStyle& 
                                 style.shortcut, desc.shortcut));
     }
     if (!hint.empty()) {
-        DUCT_TRY(canvas.AddText(
-            style.annotationFont,
-            {.x = desc.rect.min.x + inset, .y = desc.rect.min.y + metrics.hintTop * value},
-            style.hint, hint));
+        DUCT_TRY(canvas.AddText(style.annotationFont,
+                                {.x = desc.rect.min.x + inset,
+                                 .y = desc.rect.min.y + metrics.hintTop * value + extraTitleHeight},
+                                style.hint, hint));
     }
     return Result<void>::Ok();
 }

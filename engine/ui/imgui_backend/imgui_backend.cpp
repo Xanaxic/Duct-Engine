@@ -863,7 +863,7 @@ auto ImGuiBackend::BuildMultiViewportFrameGraph(
                 }
                 return Result<void>::Ok();
             },
-            {.owner = profiler::Owner::Editor});
+            {.owner = profiler::Owner::Editor, .displayName = "Editor UI"});
         if (pass.IsErr()) {
             auto failure = std::move(pass).TakeError();
             auto cleanup = finishPrepared();

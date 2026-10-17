@@ -2654,3 +2654,44 @@ TEST(FrameGraph, TimingOwnerScopeRestoresOnFailureAndMetadataFollowsLivePasses) 
     EXPECT_EQ(metadata[3].name, "explicit");
     EXPECT_EQ(metadata[4].name, "editor");
 }
+
+TEST(FrameGraph, DisplayNameMetadataOwnsRegistrationAndRestoresViewContextAfterFailure) {
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    std::string label = "Scene color";
+    const auto buildPreview = [&]() -> duct::Result<void> {
+        auto names = builder.WithDisplayNamePrefix("Thumbnail");
+        DUCT_TRY(builder.BeginPass("scene_color/editor.thumbnail.preview",
+                                   duct::frame_graph::PassType::Graphics, OkCallback(),
+                                   {.displayName = label}));
+        {
+            auto nested = builder.WithDisplayNamePrefix("Nested");
+            DUCT_TRY(builder.BeginPass("nested", duct::frame_graph::PassType::Graphics,
+                                       OkCallback(), {.displayName = "Tonemap"}));
+        }
+        DUCT_TRY(builder.BeginPass("unnamed", duct::frame_graph::PassType::Graphics, OkCallback()));
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "view build failed",
+                                       duct::ErrorSubsystem::Rendering);
+    };
+    EXPECT_TRUE(buildPreview().IsErr());
+    label.assign("reused input");
+    ASSERT_TRUE(builder
+                    .BeginPass("scene_color/editor.viewport.0",
+                               duct::frame_graph::PassType::Graphics, OkCallback(),
+                               {.displayName = "Scene color"})
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    MockCommandList commands;
+    std::vector<duct::frame_graph::PassTimingMetadata> metadata;
+    duct::frame_graph::PassTimestamps timestamps{
+        .pool = {0, 1}, .passLimit = 64, .passes = &metadata};
+    ASSERT_TRUE(graph.Execute(device, commands, {}, &timestamps).IsOk());
+    graph.Reset();
+    ASSERT_EQ(metadata.size(), 4U);
+    EXPECT_EQ(metadata[0].name, "scene_color/editor.thumbnail.preview");
+    EXPECT_EQ(metadata[0].displayName, "Thumbnail · Scene color");
+    EXPECT_EQ(metadata[1].displayName, "Nested · Tonemap");
+    EXPECT_EQ(metadata[2].displayName, "unnamed");
+    EXPECT_EQ(metadata[3].displayName, "Scene color");
+}

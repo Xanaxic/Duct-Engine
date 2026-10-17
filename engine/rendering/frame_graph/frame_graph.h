@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -183,6 +184,7 @@ class Builder {
     struct PassOptions {
         bool hasSideEffects = false;
         std::optional<profiler::Owner> owner;
+        std::string displayName;
     };
 
     struct PassDeclaration {
@@ -210,6 +212,23 @@ class Builder {
 
     [[nodiscard]] auto WithDefaultOwner(profiler::Owner owner) noexcept -> OwnerScope {
         return OwnerScope(*this, owner);
+    }
+
+    class DisplayNameScope final {
+      public:
+        DisplayNameScope(Builder& builder, std::string_view prefix) noexcept;
+        ~DisplayNameScope();
+        DisplayNameScope(const DisplayNameScope&) = delete;
+        auto operator=(const DisplayNameScope&) -> DisplayNameScope& = delete;
+
+      private:
+        Builder& builder_;
+        std::string_view previous_;
+    };
+
+    // The prefix is borrowed until the scope ends; each registration owns the combined name.
+    [[nodiscard]] auto WithDisplayNamePrefix(std::string_view prefix) noexcept -> DisplayNameScope {
+        return DisplayNameScope(*this, prefix);
     }
 
     [[nodiscard]] auto BeginPass(const std::string& name, PassType type, ExecuteCallback execute)
@@ -246,6 +265,7 @@ class Builder {
     std::vector<ResourceDeclaration> resources_;
     std::uint64_t mutationGeneration_ = 0;
     profiler::Owner defaultOwner_ = profiler::Owner::Scene;
+    std::string_view displayNamePrefix_;
 };
 
 // ── FrameGraph ───────────────────────────────────────────────────
@@ -255,6 +275,7 @@ class Builder {
 struct PassTimingMetadata {
     std::string name;
     profiler::Owner owner = profiler::Owner::Scene;
+    std::string displayName;
 };
 
 // Optional product timing span. Metadata stays paired until the frame slot retires.

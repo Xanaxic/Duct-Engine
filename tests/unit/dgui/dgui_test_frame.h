@@ -96,11 +96,12 @@ class ImGuiContextGuard {
 
 class ImGuiWindowScope {
   public:
-    explicit ImGuiWindowScope(const char* title, float width = 320.0F, float height = 180.0F) {
+    explicit ImGuiWindowScope(const char* title, float width = 320.0F, float height = 180.0F,
+                              ImGuiWindowFlags flags = ImGuiWindowFlags_None) {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2{0.0F, 0.0F});
         ImGui::SetNextWindowSize(ImVec2{width, height});
-        ImGui::Begin(title);
+        ImGui::Begin(title, nullptr, flags);
     }
 
     ~ImGuiWindowScope() {
@@ -146,9 +147,15 @@ inline auto RecordWindowLabelDrawCommands(std::string_view label, float fontSize
         return records;
     auto* font = logicalFont->GetFontBaked(
         ImGui::GetIO().Fonts->RendererHasTextures ? fontSize : logicalFont->LegacySize);
+    std::vector<ImWchar> characters;
+    for (const char* at = label.data(); at < label.data() + label.size();) {
+        unsigned int codepoint = 0;
+        at += ImTextCharFromUtf8(&codepoint, at, label.data() + label.size());
+        characters.push_back(static_cast<ImWchar>(codepoint));
+    }
     unsigned int glyphCount = 0;
-    for (const auto character : label) {
-        if (font->FindGlyph(static_cast<ImWchar>(character))->Visible)
+    for (const auto character : characters) {
+        if (font->FindGlyph(character)->Visible)
             ++glyphCount;
     }
     for (int commandIndex = 1; commandIndex < list.CmdBuffer.Size; ++commandIndex) {
@@ -157,8 +164,8 @@ inline auto RecordWindowLabelDrawCommands(std::string_view label, float fontSize
             continue;
         bool matches = true;
         unsigned int glyphIndex = 0;
-        for (const auto character : label) {
-            const auto* glyph = font->FindGlyph(static_cast<ImWchar>(character));
+        for (const auto character : characters) {
+            const auto* glyph = font->FindGlyph(character);
             if (!glyph->Visible)
                 continue;
             const auto index = command.IdxOffset + glyphIndex * 6U;

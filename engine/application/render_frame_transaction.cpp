@@ -10,6 +10,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/platform/timer.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -535,125 +536,149 @@ struct RenderFrameTransaction::Impl {
             }
         }
 
-        auto cmdListResult = device.BeginCommandList();
-        if (cmdListResult.IsErr()) {
-            auto error =
-                std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
-        }
-        auto* cmdList = cmdListResult.Unwrap();
-        auto recBegin = cmdList->Begin();
-        if (recBegin.IsErr()) {
-            auto error = std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
-        }
-
+        rhi::CommandList* cmdList = nullptr;
         std::optional<frame_graph::PassTimestamps> timestamps;
-        if (timer != nullptr) {
-            auto beginTiming = timer->BeginFrame(active.frame, *cmdList);
-            if (beginTiming.IsErr()) {
-                return AbortUnsubmitted(std::move(beginTiming).TakeError(),
-                                        render::FrameAbortReason::ValidationFailed);
-            }
-            timestamps = std::move(beginTiming).Unwrap();
-        }
         frame_graph::Graph graph;
-        if (lifecycle != nullptr) {
-            auto graphBegin = lifecycle->BeginFrameGraphBuild(context);
-            if (graphBegin.IsErr()) {
-                auto error = std::move(graphBegin)
-                                 .TakeError()
-                                 .WithContext("Render lifecycle BeginGraphBuild failed");
+        {
+            DUCT_PROFILE_SCOPE("Record commands", duct::profiler::Owner::Scene);
+            auto cmdListResult = device.BeginCommandList();
+            if (cmdListResult.IsErr()) {
+                auto error =
+                    std::move(cmdListResult).TakeError().WithContext("RHI BeginCommandList failed");
                 return AbortUnsubmitted(std::move(error),
                                         render::FrameAbortReason::ValidationFailed);
             }
-        }
-        RenderPathFrameContext frameContext{
-            .engine = context,
-            .frameGraph = graph,
-            .renderFrameResource = frameResource,
-            .acquiredPresentationTargets = acquiredTargets,
-            .unavailablePresentationTargets = unavailableTargets,
-            .failedPresentationTargets = failedAcquires,
-        };
-        auto graphBuildResult = path.BuildFrameGraph(frameContext);
-        if (graphBuildResult.IsErr()) {
-            auto error = std::move(graphBuildResult)
-                             .TakeError()
-                             .WithContext("Render path '" + std::string(path.Name()) +
-                                          "' graph build failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
-        }
+            cmdList = cmdListResult.Unwrap();
+            auto recBegin = cmdList->Begin();
+            if (recBegin.IsErr()) {
+                auto error =
+                    std::move(recBegin).TakeError().WithContext("CommandList::Begin failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
 
-        auto compileResult = graph.Compile();
-        if (compileResult.IsErr()) {
-            auto error =
-                std::move(compileResult).TakeError().WithContext("FrameGraph::Compile failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
-        }
-        phase = Phase::GraphCompiled;
+            if (timer != nullptr) {
+                auto beginTiming = timer->BeginFrame(active.frame, *cmdList);
+                if (beginTiming.IsErr()) {
+                    return AbortUnsubmitted(std::move(beginTiming).TakeError(),
+                                            render::FrameAbortReason::ValidationFailed);
+                }
+                timestamps = std::move(beginTiming).Unwrap();
+            }
+            if (lifecycle != nullptr) {
+                auto graphBegin = lifecycle->BeginFrameGraphBuild(context);
+                if (graphBegin.IsErr()) {
+                    auto error = std::move(graphBegin)
+                                     .TakeError()
+                                     .WithContext("Render lifecycle BeginGraphBuild failed");
+                    return AbortUnsubmitted(std::move(error),
+                                            render::FrameAbortReason::ValidationFailed);
+                }
+            }
+            RenderPathFrameContext frameContext{
+                .engine = context,
+                .frameGraph = graph,
+                .renderFrameResource = frameResource,
+                .acquiredPresentationTargets = acquiredTargets,
+                .unavailablePresentationTargets = unavailableTargets,
+                .failedPresentationTargets = failedAcquires,
+            };
+            auto graphBuildResult = [&] {
+                DUCT_PROFILE_SCOPE("Build frame graph", duct::profiler::Owner::Scene);
+                return path.BuildFrameGraph(frameContext);
+            }();
+            if (graphBuildResult.IsErr()) {
+                auto error = std::move(graphBuildResult)
+                                 .TakeError()
+                                 .WithContext("Render path '" + std::string(path.Name()) +
+                                              "' graph build failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
 
-        auto requiresPhysicalization = graph.RequiresTransientPhysicalization();
-        if (requiresPhysicalization.IsErr()) {
-            auto error = std::move(requiresPhysicalization)
-                             .TakeError()
-                             .WithContext("FrameGraph physicalization requirement query failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed);
-        }
-        if (requiresPhysicalization.Unwrap() && physicalizationService == nullptr) {
-            const auto message =
-                std::holds_alternative<ManagedImportedFrameServices>(runtime.Services())
-                    ? "Managed imported render path built a FrameGraph that requires "
-                      "physicalization"
-                    : "Lab/test render path built a FrameGraph that requires physicalization";
-            return AbortUnsubmitted(
-                Error{ErrorCode::InvalidData, message, ErrorSubsystem::Application},
-                render::FrameAbortReason::ValidationFailed);
-        }
+            auto compileResult = [&] {
+                DUCT_PROFILE_SCOPE("Compile frame graph", duct::profiler::Owner::Scene);
+                return graph.Compile();
+            }();
+            if (compileResult.IsErr()) {
+                auto error =
+                    std::move(compileResult).TakeError().WithContext("FrameGraph::Compile failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+            phase = Phase::GraphCompiled;
 
-        if (physicalizationService != nullptr) {
-            if (!physicalizeRollbackToken.has_value()) {
+            auto requiresPhysicalization = graph.RequiresTransientPhysicalization();
+            if (requiresPhysicalization.IsErr()) {
+                auto error =
+                    std::move(requiresPhysicalization)
+                        .TakeError()
+                        .WithContext("FrameGraph physicalization requirement query failed");
+                return AbortUnsubmitted(std::move(error),
+                                        render::FrameAbortReason::ValidationFailed);
+            }
+            if (requiresPhysicalization.Unwrap() && physicalizationService == nullptr) {
+                const auto message =
+                    std::holds_alternative<ManagedImportedFrameServices>(runtime.Services())
+                        ? "Managed imported render path built a FrameGraph that requires "
+                          "physicalization"
+                        : "Lab/test render path built a FrameGraph that requires physicalization";
                 return AbortUnsubmitted(
-                    Error{ErrorCode::InvalidData,
-                          "Physicalized frame rollback token was not created before the RHI batch",
-                          ErrorSubsystem::Application},
+                    Error{ErrorCode::InvalidData, message, ErrorSubsystem::Application},
                     render::FrameAbortReason::ValidationFailed);
             }
-            auto physicalizeResult = physicalizationService->PhysicalizeFrameGraph(
-                graph, *frameResource, *physicalizeRollbackToken);
-            if (physicalizeResult.IsErr()) {
-                auto error = std::move(physicalizeResult)
-                                 .TakeError()
-                                 .WithContext("FrameGraph physicalization failed");
+
+            if (physicalizationService != nullptr) {
+                if (!physicalizeRollbackToken.has_value()) {
+                    return AbortUnsubmitted(Error{ErrorCode::InvalidData,
+                                                  "Physicalized frame rollback token was not "
+                                                  "created before the RHI batch",
+                                                  ErrorSubsystem::Application},
+                                            render::FrameAbortReason::ValidationFailed);
+                }
+                auto physicalizeResult = [&] {
+                    DUCT_PROFILE_SCOPE("Physicalize frame graph", duct::profiler::Owner::Scene);
+                    return physicalizationService->PhysicalizeFrameGraph(graph, *frameResource,
+                                                                         *physicalizeRollbackToken);
+                }();
+                if (physicalizeResult.IsErr()) {
+                    auto error = std::move(physicalizeResult)
+                                     .TakeError()
+                                     .WithContext("FrameGraph physicalization failed");
+                    return AbortUnsubmitted(std::move(error),
+                                            render::FrameAbortReason::ValidationFailed);
+                }
+                physicalization = std::move(physicalizeResult).Unwrap();
+            }
+            phase = Phase::ResourcesReady;
+
+            auto executeResult = [&] {
+                DUCT_PROFILE_SCOPE("Execute frame graph", duct::profiler::Owner::Scene);
+                return graph.Execute(device, *cmdList, physicalization,
+                                     timestamps ? &*timestamps : nullptr);
+            }();
+            if (executeResult.IsErr()) {
+                auto error =
+                    std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
                 return AbortUnsubmitted(std::move(error),
-                                        render::FrameAbortReason::ValidationFailed);
+                                        render::FrameAbortReason::ValidationFailed,
+                                        "Physicalized frame abort after execute failure failed");
             }
-            physicalization = std::move(physicalizeResult).Unwrap();
-        }
-        phase = Phase::ResourcesReady;
 
-        auto executeResult =
-            graph.Execute(device, *cmdList, physicalization, timestamps ? &*timestamps : nullptr);
-        if (executeResult.IsErr()) {
-            auto error =
-                std::move(executeResult).TakeError().WithContext("FrameGraph::Execute failed");
-            return AbortUnsubmitted(std::move(error), render::FrameAbortReason::ValidationFailed,
-                                    "Physicalized frame abort after execute failure failed");
-        }
-
-        if (timer != nullptr) {
-            auto endTiming = timer->EndFrame(active.frame, *cmdList);
-            if (endTiming.IsErr()) {
-                return AbortUnsubmitted(std::move(endTiming).TakeError(),
-                                        render::FrameAbortReason::ValidationFailed);
+            if (timer != nullptr) {
+                auto endTiming = timer->EndFrame(active.frame, *cmdList);
+                if (endTiming.IsErr()) {
+                    return AbortUnsubmitted(std::move(endTiming).TakeError(),
+                                            render::FrameAbortReason::ValidationFailed);
+                }
             }
-        }
-        auto recEnd = cmdList->End();
-        if (recEnd.IsErr()) {
-            auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
-            return AbortUnsubmitted(
-                std::move(error), render::FrameAbortReason::ValidationFailed,
-                "Physicalized frame abort after command recording failure failed");
+            auto recEnd = cmdList->End();
+            if (recEnd.IsErr()) {
+                auto error = std::move(recEnd).TakeError().WithContext("CommandList::End failed");
+                return AbortUnsubmitted(
+                    std::move(error), render::FrameAbortReason::ValidationFailed,
+                    "Physicalized frame abort after command recording failure failed");
+            }
         }
 
         if (lifecycle != nullptr) {

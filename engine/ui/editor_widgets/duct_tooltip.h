@@ -36,6 +36,7 @@ struct TooltipDesc {
     std::string_view shortcut;
     std::string_view hint;
     bool elideText = false;
+    bool wrapTitle = false;
 };
 
 [[nodiscard]] auto PositionTooltip(dgui::Canvas& canvas, const TooltipDesc& desc, dgui::Rect anchor,

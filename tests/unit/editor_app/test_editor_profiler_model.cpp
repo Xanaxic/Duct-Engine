@@ -30,6 +30,8 @@ auto Gpu(std::uint64_t serial, bool thumbnail = false) -> app::GpuFrameTiming {
         result.passes.push_back({"editor_thumbnail_render", 3'000'000, 6'000'000, Owner::Editor});
         result.unattributedGpuNs -= 3'000'000;
     }
+    for (auto& pass : result.passes)
+        pass.displayName = pass.name;
     return result;
 }
 void Add(ProfilerModel& model, std::uint64_t serial, bool thumbnail = false) {
@@ -304,4 +306,174 @@ TEST(EditorProfilerModel, FrameAndWaitEventsShareOneLaneButFrameDisplaysWork) {
     EXPECT_DOUBLE_EQ(events[1].durationMs, 2);
     EXPECT_DOUBLE_EQ(events[2].startMs - events[0].startMs, 18);
     EXPECT_DOUBLE_EQ(events[2].durationMs, 1);
+}
+
+TEST(EditorProfilerModel, CpuFlatGroupsNamesAndThreadsAndSubtractsDirectChildren) {
+    ProfilerModel model;
+    Add(model, 1);
+    const std::array main{
+        profiler::ScopeRecord{40'000'000, 50'000'000, 4'000'000, "Parent", 0, Owner::Scene},
+        profiler::ScopeRecord{41'000'000, 45'000'000, 0, "Child", 1, Owner::Scene},
+        profiler::ScopeRecord{51'000'000, 53'000'000, 0, "Render prepare", 0, Owner::Scene},
+        profiler::ScopeRecord{54'000'000, 58'000'000, 0, "Render prepare", 1, Owner::Scene}};
+    const std::array worker{
+        profiler::ScopeRecord{39'000'000, 42'000'000, 0, "Render prepare", 0, Owner::Editor}};
+    const std::array threads{profiler::ThreadScopes{0, main, 0},
+                             profiler::ThreadScopes{2, worker, 1}};
+    model.Observe(Cpu(2), {.status = app::GpuTimingStatus::Unavailable}, "Edit",
+                  app::CpuScopeFrameTiming{2, threads});
+    const auto view = View(model);
+    ASSERT_EQ(view.cpuRows.size(), 4U);
+    const auto parent = std::ranges::find(view.cpuRows, "Parent", &editor::profiler::Row::name);
+    ASSERT_NE(parent, view.cpuRows.end());
+    EXPECT_DOUBLE_EQ(parent->avg, 10);
+    EXPECT_DOUBLE_EQ(parent->exclAvg, 6);
+    const auto render = std::ranges::find_if(view.cpuRows, [](const auto& row) {
+        return row.name == "Render prepare" && row.thread == 0;
+    });
+    ASSERT_NE(render, view.cpuRows.end());
+    EXPECT_DOUBLE_EQ(render->avg, 3);
+    EXPECT_DOUBLE_EQ(render->exclAvg, 3);
+    EXPECT_DOUBLE_EQ(render->max, 4);
+    EXPECT_EQ(render->instances.size(), 2U);
+    EXPECT_EQ(render->frameCount, 1U);
+    const auto other = std::ranges::find_if(view.cpuRows, [](const auto& row) {
+        return row.name == "Render prepare" && row.thread == 2;
+    });
+    ASSERT_NE(other, view.cpuRows.end());
+    EXPECT_EQ(other->instances.size(), 1U);
+    EXPECT_NE(other->instances.front(), render->instances.front());
+    EXPECT_DOUBLE_EQ(view.cpuOwners[0], 13);
+    EXPECT_DOUBLE_EQ(view.cpuOwners[1], 3);
+    EXPECT_TRUE(view.cpuTruncated);
+    const auto events = editor::profiler::Events(model.Frames().front());
+    const auto crossFrame =
+        std::ranges::find(events, other->instances.front(), &editor::profiler::Event::id);
+    ASSERT_NE(crossFrame, events.end());
+    EXPECT_DOUBLE_EQ(crossFrame->startMs - model.Frames().front().startMs, -1);
+    EXPECT_DOUBLE_EQ(crossFrame->selfMs, 3);
+}
+
+TEST(EditorProfilerModel, CpuCaptureCopiesBorrowedRecordsAndFreezesUntilResumeAcrossModeChanges) {
+    ProfilerModel model;
+    Add(model, 1);
+    std::array records{
+        profiler::ScopeRecord{40'000'000, 43'000'000, 0, "Editor UI", 0, Owner::Editor}};
+    const std::array threads{profiler::ThreadScopes{0, records, 0}};
+    model.Observe(Cpu(2), {}, "Edit");
+    model.Observe(Cpu(3), {}, "Edit", app::CpuScopeFrameTiming{2, threads});
+    ASSERT_EQ(model.Frames().front().scopes.size(), 1U);
+    records[0].name = "Reused buffer";
+    records[0].endNs += 100'000'000;
+    model.TogglePause();
+    model.Observe(Cpu(4), {}, "Play", app::CpuScopeFrameTiming{3, threads});
+    model.Observe(Cpu(5), {}, "Play");
+    model.Observe(Cpu(6), {}, "Play", app::CpuScopeFrameTiming{6, threads});
+    const auto frozen = View(model);
+    ASSERT_EQ(frozen.cpuRows.size(), 1U);
+    EXPECT_EQ(frozen.cpuRows.front().name, "Editor UI");
+    EXPECT_DOUBLE_EQ(frozen.cpuRows.front().avg, 3);
+    EXPECT_EQ(frozen.mode, "Edit");
+    model.TogglePause();
+    ASSERT_EQ(model.Frames().size(), 1U);
+    EXPECT_EQ(model.Frames().front().serial, 6U);
+    const auto resumed = View(model);
+    ASSERT_EQ(resumed.cpuRows.size(), 1U);
+    EXPECT_EQ(resumed.cpuRows.front().name, "Reused buffer");
+    EXPECT_EQ(resumed.mode, "Play");
+}
+
+TEST(EditorProfilerModel, CpuLaneDepthUsesTheWholeBufferAndIgnoresTheStatisticalRange) {
+    ProfilerModel model;
+    Add(model, 1);
+    const std::array records{
+        profiler::ScopeRecord{40'000'000, 41'000'000, 0, "Deep", 4, Owner::Scene}};
+    const std::array threads{profiler::ThreadScopes{1, records, 1}};
+    model.Observe(Cpu(2), {}, "Edit", app::CpuScopeFrameTiming{2, threads});
+    Add(model, 3);
+    editor::profiler::State state;
+    state.selection = editor::profiler::Range{3, 3};
+    const auto selected = View(model, state);
+    EXPECT_TRUE(selected.cpuRows.empty());
+    EXPECT_FALSE(selected.cpuTruncated);
+    ASSERT_EQ(selected.cpuTracks.size(), 1U);
+    EXPECT_EQ(selected.cpuTracks.front().thread, 1U);
+    EXPECT_EQ(selected.cpuTracks.front().depth, 4U);
+}
+
+TEST(EditorProfilerModel, SelectedCpuScopeStatisticsStayFrozenWhileNewFramesAreCollected) {
+    ProfilerModel model;
+    Add(model, 1);
+    std::array records{
+        profiler::ScopeRecord{40'000'000, 42'000'000, 0, "Editor UI", 0, Owner::Editor}};
+    const std::array threads{profiler::ThreadScopes{0, records, 0}};
+    model.Observe(Cpu(2), {}, "Edit", app::CpuScopeFrameTiming{2, threads});
+    model.RefreshView(0, {});
+    editor::profiler::State selected;
+    selected.selectedScope = editor::profiler::ScopeIdentity{"Editor UI", 0};
+    records[0].beginNs = 60'000'000;
+    records[0].endNs = 68'000'000;
+    model.Observe(Cpu(3), {}, "Edit", app::CpuScopeFrameTiming{3, threads});
+    model.RefreshView(1, selected);
+    const auto frozen = View(model, selected);
+    ASSERT_EQ(frozen.cpuRows.size(), 1U);
+    EXPECT_DOUBLE_EQ(frozen.cpuRows.front().avg, 2);
+    EXPECT_EQ(frozen.cpuRows.front().instances.size(), 1U);
+    EXPECT_EQ(frozen.frames.back()->serial, 3U);
+    model.RefreshView(.25, {});
+    const auto following = View(model);
+    ASSERT_EQ(following.cpuRows.size(), 1U);
+    EXPECT_DOUBLE_EQ(following.cpuRows.front().avg, 5);
+    EXPECT_EQ(following.cpuRows.front().instances.size(), 2U);
+}
+
+TEST(EditorProfilerModel, DuplicateDisplayNamesKeepTheirRegistrationGroupsAcrossRangeChanges) {
+    ProfilerModel model;
+    model.Observe(Cpu(1), {}, "Edit");
+    auto first = Gpu(2);
+    first.passes.resize(1);
+    first.passes[0].displayName = "Scene color";
+    model.Observe(Cpu(2), first, "Edit");
+    auto second = first;
+    second.frameSerial = 3;
+    second.passes[0].name = "scene_color/other.output";
+    second.passes[0].gpuNs = 2'000'000;
+    model.Observe(Cpu(3), second, "Edit");
+    const auto all = View(model);
+    ASSERT_EQ(all.rows.size(), 2U);
+    EXPECT_EQ(all.passDisplayNames.at(first.passes[0].name),
+              "Scene color · scene_color/editor.viewport.0");
+    EXPECT_EQ(all.passDisplayNames.at(second.passes[0].name),
+              "Scene color · scene_color/other.output");
+    EXPECT_DOUBLE_EQ(all.rows[0].avg, 4);
+    EXPECT_DOUBLE_EQ(all.rows[1].avg, 2);
+    ASSERT_EQ(all.rows[0].instances.size(), 1U);
+    ASSERT_EQ(all.rows[1].instances.size(), 1U);
+    EXPECT_EQ(all.rows[0].instances[0].serial, 2U);
+    EXPECT_EQ(all.rows[1].instances[0].serial, 3U);
+    const auto selected = View(model, {.selection = editor::profiler::Range{2, 2}});
+    ASSERT_EQ(selected.rows.size(), 1U);
+    EXPECT_EQ(selected.passDisplayNames, all.passDisplayNames);
+}
+
+TEST(EditorProfilerModel, LateDisplayMetadataIsCopiedAndFrozenUntilResume) {
+    ProfilerModel model;
+    model.Observe(Cpu(1), {}, "Edit");
+    model.Observe(Cpu(2), {}, "Edit");
+    auto late = Gpu(2);
+    late.passes.resize(1);
+    late.passes[0].displayName = "Scene color";
+    model.Observe(Cpu(3), late, "Edit");
+    late.passes[0].displayName.assign("reused query");
+    model.TogglePause();
+    auto next = Gpu(4);
+    next.passes.resize(1);
+    next.passes[0].name = "scene_color/another.output";
+    next.passes[0].displayName = "Scene color";
+    model.Observe(Cpu(4), next, "Edit");
+    EXPECT_EQ(View(model).passDisplayNames.at("scene_color/editor.viewport.0"), "Scene color");
+    EXPECT_EQ(View(model).passDisplayNames.size(), 1U);
+    model.TogglePause();
+    EXPECT_EQ(View(model).passDisplayNames.at("scene_color/editor.viewport.0"),
+              "Scene color · scene_color/editor.viewport.0");
 }

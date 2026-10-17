@@ -2,6 +2,7 @@
 #include "editor-app/app/product/editor_profiler_model.h"
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor_project_assets.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/composition/editor_product_layout.h"
@@ -1243,6 +1244,7 @@ auto DrawSceneContextMenus(const ProductSurfaceDrawDesc& desc, dgui::Canvas& can
 } // namespace
 
 auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
+    DUCT_PROFILE_SCOPE("Product surface", duct::profiler::Owner::Editor);
     if (!impl_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "Editor product surface is not initialized",
@@ -1289,8 +1291,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                                    : "Simulate";
     if (desc.engine->applicationControl) {
         impl_->profilerModel.Observe(desc.engine->applicationControl->GetFrameTiming(),
-                                     desc.engine->applicationControl->GetGpuFrameTiming(),
-                                     modeName);
+                                     desc.engine->applicationControl->GetGpuFrameTiming(), modeName,
+                                     desc.engine->applicationControl->GetCpuScopeTiming());
     }
     const auto& profilerState = impl_->profilerState;
     impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, profilerState);
@@ -2118,6 +2120,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
     DUCT_TRY(std::move(windowAction));
     impl_->state = std::move(next);
+    if (desc.engine->applicationControl)
+        desc.engine->applicationControl->SetCpuScopeRecordingEnabled(
+            impl_->state.activePage == WorkspacePage::Profiler || impl_->state.statsOverlay);
 
     return Result<void>::Ok();
 }

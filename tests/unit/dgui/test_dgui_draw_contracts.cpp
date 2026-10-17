@@ -2849,3 +2849,39 @@ TEST(DguiInput, RenameActivationSettlesBeforeQueuedDeleteAndTextUndo) {
     EXPECT_EQ(text, "folder");
     EXPECT_EQ(received, 3);
 }
+
+TEST(DguiDrawContracts, TextWrappingPreservesUnbrokenNamesAndUtf8WithinMeasuredLines) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    BeginTestWindow();
+    auto frame = duct::dgui::test::BeginFrame(runtime, support.ui);
+    ASSERT_TRUE(frame.IsOk());
+    auto canvas = duct::dgui::Canvas::Create(frame.Unwrap());
+    ASSERT_TRUE(canvas.IsOk());
+    const auto& font =
+        support.theme.Current()->fonts[static_cast<std::size_t>(duct::ui_theme::FontRole::Ui)];
+    const std::string text = "scene_color/editor.viewport.0\nétéétéété";
+    auto wrapped = canvas.Unwrap().WrapText(font, text, 45);
+    ASSERT_TRUE(wrapped.IsOk());
+    auto restored = wrapped.Unwrap();
+    std::erase(restored, '\n');
+    auto original = text;
+    std::erase(original, '\n');
+    EXPECT_EQ(restored, original);
+    std::string_view remaining = wrapped.Unwrap();
+    while (!remaining.empty()) {
+        const auto end = remaining.find('\n');
+        const auto line = remaining.substr(0, end);
+        auto measured = canvas.Unwrap().MeasureText(font, line);
+        ASSERT_TRUE(measured.IsOk());
+        EXPECT_LE(measured.Unwrap().x, 45.0F);
+        if (end == std::string_view::npos)
+            break;
+        remaining.remove_prefix(end + 1);
+    }
+    EXPECT_TRUE(canvas.Unwrap().WrapText(font, text, 0).IsErr());
+    ASSERT_TRUE(frame.Unwrap().End().IsOk());
+    EndTestWindow();
+}

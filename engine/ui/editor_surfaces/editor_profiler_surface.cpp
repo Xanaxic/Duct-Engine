@@ -20,6 +20,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <tuple>
 
 namespace duct::editor::profiler {
 namespace {
@@ -28,6 +29,9 @@ using Rect = dgui::Rect;
 using Vec = dgui::Vec2;
 auto Box(float x, float y, float w, float h) noexcept -> Rect {
     return {{x, y}, {x + w, y + h}};
+}
+auto ThreadName(std::uint32_t thread) -> std::string {
+    return thread == 0 ? "Main" : std::format("Worker {}", thread - 1);
 }
 auto Number(double value) -> std::string {
     return value > 0 && value < .01 ? "<0.01" : std::format("{:.2f}", value);
@@ -39,6 +43,15 @@ auto Lower(std::string text) -> std::string {
     for (auto& c : text)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return text;
+}
+
+auto EventDisplayName(const Model& model, const Event& event) -> const std::string& {
+    return event.id.kind == EventKind::Pass ? model.passDisplayNames.at(event.name) : event.name;
+}
+
+auto MatchesSearch(const Model& model, const Event& event, const std::string& needle) -> bool {
+    return Lower(event.name).find(needle) != std::string::npos ||
+           Lower(EventDisplayName(model, event)).find(needle) != std::string::npos;
 }
 auto OwnerName(duct::profiler::Owner owner) -> std::string_view {
     return owner == duct::profiler::Owner::Editor ? "Editor" : "Scene";
@@ -85,6 +98,7 @@ void ChooseFrames(State& state, const Model& model, std::uint64_t first, std::ui
     state.timelineSerial = state.selection->first;
     state.event.reset();
     state.selectedPass.clear();
+    state.selectedScope.reset();
     state.searchIndex.reset();
     FitFrame(state, Find(model.frames, state.selection->first));
 }
@@ -93,6 +107,7 @@ void ClearSelection(State& state, const Model& model) {
     state.timelineSerial.reset();
     state.event.reset();
     state.selectedPass.clear();
+    state.selectedScope.reset();
     state.searchIndex.reset();
     state.frameEnd = 0;
     FitFrame(state, Active(model, state));
@@ -105,6 +120,7 @@ struct Painter {
     std::array<dgui::Color, ui_theme::kColorRoleCount> colors{};
     ui_theme::FontBinding body, annotation, title, value;
     std::string tipKey, tipTitle, tipHint;
+    bool tipWrapTitle = false;
     Rect tipAnchor{};
     auto S(float amount) const -> float { return amount * desc.scale.Value(); }
     auto Color(C role) const -> dgui::Color { return colors[static_cast<std::size_t>(role)]; }
@@ -160,11 +176,13 @@ struct Painter {
         (void)header;
         return Result<void>::Ok();
     }
-    void Tip(std::string key, std::string titleText, std::string hint, Rect anchor) {
+    void Tip(std::string key, std::string titleText, std::string hint, Rect anchor,
+             bool wrapTitle = false) {
         tipKey = std::move(key);
         tipTitle = std::move(titleText);
         tipHint = std::move(hint);
         tipAnchor = anchor;
+        tipWrapTitle = wrapTitle;
     }
     auto Arrow(std::string_view id, Rect rect, bool next, bool disabled = false) -> Result<bool> {
         DUCT_TRY_ASSIGN(
@@ -217,6 +235,12 @@ auto NavigateFrame(State& s, const Model& m, int delta) -> void {
 auto SelectEvent(State& s, const Model& m, const Event& e, bool zoom = false) -> void {
     s.event = e.id;
     s.selectedPass = e.id.kind == EventKind::Pass ? e.name : std::string{};
+    s.selectedScope = e.id.kind == EventKind::Scope ? std::optional{ScopeIdentity{e.name, e.thread}}
+                                                    : std::nullopt;
+    if (e.id.kind == EventKind::Scope)
+        s.cpuTab = true;
+    else if (e.id.kind == EventKind::Pass)
+        s.cpuTab = false;
     s.timelineSerial = e.id.serial;
     if (zoom || e.startMs < s.axisStartMs ||
         e.startMs + e.durationMs > s.axisStartMs + s.axisSpanMs) {
@@ -237,6 +261,8 @@ auto SelectedEvent(const Model& m, const State& s) -> std::optional<Event> {
 void SelectPass(State& state, const Model& model, const std::string& name) {
     const auto* active = Active(model, state);
     state.selectedPass = name;
+    state.selectedScope.reset();
+    state.cpuTab = false;
     state.event.reset();
     state.timelineSerial = active ? std::optional{active->serial} : std::nullopt;
 }
@@ -506,20 +532,30 @@ auto DrawHotspots(Painter& p) -> Result<void> {
     const auto r = p.result.geometry.hotspots;
     DUCT_TRY_ASSIGN(const auto tabStyle, editor_widgets::ResolvePaneTabStyle(p.context));
     const float tabHeight = tabStyle.tabHeight;
-    DUCT_TRY_ASSIGN(const auto tabLabel, p.canvas.MeasureText(tabStyle.font, "GPU"));
-    const float tabWidth = tabLabel.x + 2 * tabStyle.horizontalPadding;
     DUCT_TRY(p.Fill(r, C::SurfacePreview));
     DUCT_TRY(p.Fill(Box(r.min.x, r.min.y, r.Width(), tabHeight), C::SurfaceCanvas));
-    DUCT_TRY_ASSIGN(auto tab,
-                    editor_widgets::Tab(p.context, p.canvas,
-                                        {.id = {"profiler.gpu"},
-                                         .rect = Box(r.min.x, r.min.y, tabWidth, tabHeight),
-                                         .label = "GPU",
-                                         .kind = editor_widgets::TabKind::Pane,
-                                         .fontRole = ui_theme::FontRole::Body,
-                                         .selected = true,
-                                         .scale = p.desc.scale}));
-    (void)tab;
+    float tabsEnd = r.min.x;
+    for (const bool cpu : {false, true}) {
+        const auto label = cpu ? "CPU" : "GPU";
+        DUCT_TRY_ASSIGN(auto measured, p.canvas.MeasureText(tabStyle.font, label));
+        const float width = measured.x + 2 * tabStyle.horizontalPadding;
+        DUCT_TRY_ASSIGN(auto tab,
+                        editor_widgets::Tab(p.context, p.canvas,
+                                            {.id = {cpu ? "profiler.cpu" : "profiler.gpu"},
+                                             .rect = Box(tabsEnd, r.min.y, width, tabHeight),
+                                             .label = label,
+                                             .kind = editor_widgets::TabKind::Pane,
+                                             .fontRole = ui_theme::FontRole::Body,
+                                             .selected = s.cpuTab == cpu,
+                                             .interactionEnabled = p.desc.interactionEnabled,
+                                             .scale = p.desc.scale}));
+        if (tab.interaction.pressed && s.cpuTab != cpu) {
+            s.cpuTab = cpu;
+            s.tableScroll = 0;
+        }
+        tabsEnd += width + p.S(4);
+    }
+    const bool cpu = s.cpuTab;
     const auto count = m.range.last >= m.range.first && m.range.last
                            ? std::ranges::count_if(m.displayFrames,
                                                    [&](const auto* f) {
@@ -531,10 +567,18 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                          : count == 1
                              ? std::format("Frame {}", m.range.first)
                              : std::format("Frames {}–{} ({})", m.range.first, m.range.last, count);
-    DUCT_TRY(
-        p.Text(Box(r.min.x + tabWidth + p.S(8), r.min.y, r.Width() - tabWidth - p.S(16), tabHeight),
-               summary, p.annotation, C::TextSecondary, true));
-    if (m.gpuStatus != GpuStatus::Ready) {
+    const float tagWidth = cpu && m.cpuTruncated ? p.S(66) : 0;
+    const float summaryEnd = r.max.x - p.S(8) - tagWidth;
+    DUCT_TRY(p.Text(Box(tabsEnd + p.S(4), r.min.y, summaryEnd - tabsEnd - p.S(4), tabHeight),
+                    summary, p.annotation, C::TextSecondary, true));
+    if (tagWidth) {
+        const auto tag = p.Align(Box(summaryEnd + p.S(8), r.min.y, tagWidth - p.S(8), tabHeight));
+        float x = tag.min.x;
+        DUCT_TRY(p.WarningTag(x, tag.min.y, "truncated"));
+        if (p.Hover(tag))
+            p.Tip("cpu.truncated", "Scope limit reached (256)", "", tag);
+    }
+    if (!cpu && m.gpuStatus != GpuStatus::Ready) {
         const auto text = m.gpuStatus == GpuStatus::Waiting ? "Waiting for GPU results"
                                                             : "GPU timing unavailable";
         DUCT_TRY_ASSIGN(auto size, p.canvas.MeasureText(p.body, text));
@@ -542,8 +586,24 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                           r.Height() - tabHeight),
                       text, p.body, C::TextDisabled);
     }
-    auto rows = m.rows;
+    auto rows = cpu ? m.cpuRows : m.rows;
+    const auto sort = cpu ? static_cast<std::size_t>(s.cpuSort) : static_cast<std::size_t>(s.sort);
+    auto& ascending = cpu ? s.cpuAscending : s.ascending;
     const auto value = [&](const Row& row) {
+        if (cpu) {
+            switch (s.cpuSort) {
+            case CpuSortColumn::Thread:
+                return static_cast<double>(row.thread);
+            case CpuSortColumn::Excl:
+                return row.exclAvg;
+            case CpuSortColumn::Max:
+                return row.max;
+            case CpuSortColumn::Calls:
+                return static_cast<double>(row.instances.size());
+            default:
+                return row.avg;
+            }
+        }
         switch (s.sort) {
         case SortColumn::P99:
             return row.p99;
@@ -557,48 +617,71 @@ auto DrawHotspots(Painter& p) -> Result<void> {
     };
     std::ranges::sort(rows, [&](const auto& a, const auto& b) {
         int comparison = 0;
-        if (s.sort == SortColumn::Pass)
-            comparison = a.name.compare(b.name);
-        else if (s.sort == SortColumn::Owner)
+        if (sort == 0)
+            comparison = cpu ? a.name.compare(b.name)
+                             : m.passDisplayNames.at(a.name).compare(m.passDisplayNames.at(b.name));
+        else if (!cpu && s.sort == SortColumn::Owner)
             comparison = OwnerName(a.owner).compare(OwnerName(b.owner));
         else
             comparison = value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0;
-        return comparison ? (s.ascending ? comparison < 0 : comparison > 0) : a.name < b.name;
+        return comparison ? (ascending ? comparison < 0 : comparison > 0)
+                          : std::tie(a.name, a.thread) < std::tie(b.name, b.thread);
     });
+    const auto cellText = [&](const Row& row, std::size_t column) -> std::string {
+        if (column == 0)
+            return cpu ? row.name : m.passDisplayNames.at(row.name);
+        if (cpu) {
+            if (column == 1)
+                return ThreadName(row.thread);
+            if (column == 5)
+                return std::to_string(row.instances.size());
+            return Number(column == 2 ? row.avg : column == 3 ? row.exclAvg : row.max);
+        }
+        if (column == 1)
+            return std::string(OwnerName(row.owner));
+        return Number(column == 2   ? row.avg
+                      : column == 3 ? row.p99
+                      : column == 4 ? row.max
+                                    : row.share) +
+               (column == 5 ? "%" : "");
+    };
+    std::vector<Row> totals;
+    if (cpu && !rows.empty())
+        totals = {{.name = "Scene total", .exclAvg = m.cpuOwners[0]},
+                  {.name = "Editor total", .exclAvg = m.cpuOwners[1]}};
+    else if (!cpu)
+        totals = {m.stats.unattributed, m.stats.owners[0], m.stats.owners[1]};
+    const auto totalText = [&](const Row& row, std::size_t column) {
+        return cpu           ? (column == 3 ? Number(row.exclAvg) : std::string{})
+               : column == 0 ? row.name
+                             : cellText(row, column);
+    };
     const float rowH = p.S(22), headerY = r.min.y + tabHeight;
-    const float bodyHeight = std::min(static_cast<float>(rows.size()) * rowH,
-                                      std::max(0.0F, r.Height() - tabHeight - rowH * 4));
+    const float bodyHeight = std::min(
+        static_cast<float>(rows.size()) * rowH,
+        std::max(0.0F, r.Height() - tabHeight - rowH * static_cast<float>(totals.size() + 1)));
     const bool scroll = static_cast<float>(rows.size()) * rowH > bodyHeight;
     const float usable = r.Width() - p.S(16) - (scroll ? p.S(12) : 0);
-    const std::array<std::string_view, 6> labels{"Pass", "Owner", "Avg", "P99", "Max", "Share"};
+    const std::array<std::string_view, 6> labels =
+        cpu ? std::array<std::string_view, 6>{"Scope",    "Thread", "Incl avg",
+                                              "Excl avg", "Max",    "Calls"}
+            : std::array<std::string_view, 6>{"Pass", "Owner", "Avg", "P99", "Max", "Share"};
     std::array<float, 6> widths{};
     for (std::size_t i = 1; i < 6; ++i) {
         DUCT_TRY_ASSIGN(auto text, p.canvas.MeasureText(p.body, labels[i]));
-        widths[i] =
-            std::ceil(text.x) + p.S(2) + (i == static_cast<std::size_t>(s.sort) ? p.S(12) : 0);
-        if (i == 1) {
+        widths[i] = std::ceil(text.x) + p.S(2) + (i == sort ? p.S(12) : 0);
+        if (i == 1 && !cpu) {
             DUCT_TRY_ASSIGN(auto owner, p.canvas.MeasureText(p.body, "Editor"));
             widths[i] = std::max(widths[i], std::ceil(owner.x) + p.S(2));
         }
         for (const auto& row : rows) {
-            const auto textValue = i == 1 ? std::string(OwnerName(row.owner))
-                                          : Number(i == 2   ? row.avg
-                                                   : i == 3 ? row.p99
-                                                   : i == 4 ? row.max
-                                                            : row.share) +
-                                                (i == 5 ? "%" : "");
+            const auto textValue = cellText(row, i);
             DUCT_TRY_ASSIGN(auto textSize, p.canvas.MeasureText(p.body, textValue));
             widths[i] = std::max(widths[i], std::ceil(textSize.x) + p.S(2));
         }
-        for (const auto& row :
-             std::array<Row, 3>{m.stats.unattributed, m.stats.owners[0], m.stats.owners[1]})
+        for (const auto& row : totals)
             if (i > 1) {
-                DUCT_TRY_ASSIGN(auto textSize,
-                                p.canvas.MeasureText(p.body, Number(i == 2   ? row.avg
-                                                                    : i == 3 ? row.p99
-                                                                    : i == 4 ? row.max
-                                                                             : row.share) +
-                                                                 (i == 5 ? "%" : "")));
+                DUCT_TRY_ASSIGN(auto textSize, p.canvas.MeasureText(p.body, totalText(row, i)));
                 widths[i] = std::max(widths[i], std::ceil(textSize.x) + p.S(2));
             }
     }
@@ -608,10 +691,14 @@ auto DrawHotspots(Painter& p) -> Result<void> {
     for (std::size_t i = 4; i > 0; --i)
         xs[i] = xs[i + 1] - p.S(12) - widths[i];
     widths[0] = std::max(0.0F, xs[1] - p.S(12) - xs[0]);
+    const auto cellRect = [&](std::size_t column, float y) {
+        const auto rect = Box(xs[column], y, widths[column], rowH);
+        return cpu ? p.Align(rect) : rect;
+    };
     DUCT_TRY(p.Fill(Box(r.min.x, headerY, r.Width(), rowH), C::SurfaceToolbar));
     for (std::size_t i = 0; i < 6; ++i) {
-        const auto cell = Box(xs[i], headerY, widths[i], rowH);
-        const bool sorted = i == static_cast<std::size_t>(s.sort);
+        const auto cell = cellRect(i, headerY);
+        const bool sorted = i == sort;
         auto textCell = cell;
         if (sorted)
             textCell.max.x -= p.S(12);
@@ -619,19 +706,22 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             p.Text(textCell, labels[i], p.body, sorted ? C::TextPrimary : C::TextDisabled, i >= 2));
         if (sorted) {
             const auto icon = Box(cell.max.x - p.S(8), cell.min.y + p.S(7), p.S(8), p.S(8));
-            DUCT_TRY(p.canvas.AddIcon(s.ascending ? ui_theme::EditorIconRole::EditorChevronUp
-                                                  : ui_theme::EditorIconRole::EditorChevronDown,
+            DUCT_TRY(p.canvas.AddIcon(ascending ? ui_theme::EditorIconRole::EditorChevronUp
+                                                : ui_theme::EditorIconRole::EditorChevronDown,
                                       icon.min, icon.max, p.Color(C::TextPrimary)));
         }
         DUCT_TRY_ASSIGN(auto hit, p.canvas.HitTarget({.id = {labels[i]},
                                                       .rect = cell,
                                                       .disabled = !p.desc.interactionEnabled}));
         if (hit.pressed) {
-            s.ascending = s.sort == static_cast<SortColumn>(i) ? !s.ascending : false;
-            s.sort = static_cast<SortColumn>(i);
+            ascending = sort == i ? !ascending : false;
+            if (cpu)
+                s.cpuSort = static_cast<CpuSortColumn>(i);
+            else
+                s.sort = static_cast<SortColumn>(i);
         }
     }
-    if (m.frames.empty() || !m.stats.gpuMs)
+    if (m.frames.empty() || (cpu ? rows.empty() : !m.stats.gpuMs))
         return Result<void>::Ok();
     const auto body = Box(r.min.x, headerY + rowH, r.Width() - (scroll ? p.S(12) : 0), bodyHeight);
     s.tableScroll = std::clamp(
@@ -649,24 +739,32 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             if (y + rowH <= body.min.y || y >= body.max.y)
                 continue;
             const auto rect = Box(body.min.x, y, body.Width(), rowH);
-            DUCT_TRY_ASSIGN(auto hit, p.canvas.HitTarget({.id = {row.name},
+            const auto rowId =
+                cpu ? std::format("profiler.scope.{}.{}", row.thread, row.name) : row.name;
+            DUCT_TRY_ASSIGN(auto hit, p.canvas.HitTarget({.id = {rowId},
                                                           .rect = rect,
                                                           .disabled = !p.desc.interactionEnabled}));
             if (hit.hovered)
                 DUCT_TRY(p.Fill(rect, C::SurfaceRaised));
-            if (s.selectedPass == row.name) {
+            if (cpu ? s.selectedScope == ScopeIdentity{row.name, row.thread}
+                    : s.selectedPass == row.name) {
                 DUCT_TRY(p.Fill(rect, C::SurfaceSelected));
                 DUCT_TRY(p.Fill(Box(rect.min.x, y, p.S(2), rowH), C::Accent));
             }
-            const std::array<std::string, 6> cells{
-                row.name,        std::string(OwnerName(row.owner)),
-                Number(row.avg), Number(row.p99),
-                Number(row.max), Number(row.share) + "%"};
             for (std::size_t i = 0; i < 6; ++i)
-                DUCT_TRY(p.Text(Box(xs[i], y, widths[i], rowH), cells[i], p.body,
+                DUCT_TRY(p.Text(cellRect(i, y), cellText(row, i), p.body,
                                 i == 1 ? C::TextSecondary : C::TextPrimary, i >= 2, i == 0));
+            if (!cpu && hit.hovered && p.Hover(cellRect(0, y)))
+                p.Tip("profiler.row." + row.name, row.name, "", cellRect(0, y), true);
             if (hit.pressed) {
-                SelectPass(s, m, row.name);
+                if (cpu) {
+                    s.selectedScope = ScopeIdentity{row.name, row.thread};
+                    s.selectedPass.clear();
+                    s.event.reset();
+                    const auto* active = Active(m, s);
+                    s.timelineSerial = active ? std::optional{active->serial} : std::nullopt;
+                } else
+                    SelectPass(s, m, row.name);
             }
             if (hit.doublePressed)
                 if (const auto* frame = Find(m.displayFrames, row.maximum.serial))
@@ -690,28 +788,25 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                                        .interactionEnabled = p.desc.interactionEnabled}));
         s.tableScroll = scrollbar.offset / p.desc.scale.Value();
     }
-    const std::array<Row, 3> totals{m.stats.unattributed, m.stats.owners[0], m.stats.owners[1]};
     for (std::size_t index = 0; index < totals.size(); ++index) {
         const auto& row = totals[index];
         const float y = body.max.y + static_cast<float>(index) * rowH;
-        if (index == 1)
+        if (index == (cpu ? 0 : 1))
             DUCT_TRY(p.AxisLine({r.min.x, y}, {r.max.x, y}, C::Divider));
         const float nameWidth = widths[0] + p.S(12) + widths[1];
         DUCT_TRY(
-            p.Text(Box(xs[0], y, nameWidth - (index == 0 && m.stats.truncated ? p.S(58) : 0), rowH),
+            p.Text(Box(xs[0], y,
+                       nameWidth - (!cpu && index == 0 && m.stats.truncated ? p.S(58) : 0), rowH),
                    row.name, p.body, C::TextSecondary, false, true));
-        if (index == 0 && m.stats.truncated) {
+        if (!cpu && index == 0 && m.stats.truncated) {
             float x = xs[0] + nameWidth - p.S(58);
             DUCT_TRY(p.WarningTag(x, y + p.S(2), "truncated"));
             if (p.Hover(Box(x - p.S(66), y, p.S(66), rowH)))
                 p.Tip("truncated", "Pass limit reached (64)", "",
                       Box(x - p.S(66), y, p.S(66), rowH));
         }
-        const std::array<double, 4> values{row.avg, row.p99, row.max, row.share};
-        for (std::size_t i = 0; i < 4; ++i)
-            DUCT_TRY(p.Text(Box(xs[i + 2], y, widths[i + 2], rowH),
-                            Number(values[i]) + (i == 3 ? "%" : ""), p.body, C::TextSecondary,
-                            true));
+        for (std::size_t i = 2; i < 6; ++i)
+            DUCT_TRY(p.Text(cellRect(i, y), totalText(row, i), p.body, C::TextSecondary, true));
     }
     return Result<void>::Ok();
 }
@@ -723,7 +818,7 @@ auto SearchMatches(const Model& m, const State& s) -> std::vector<Event> {
     const auto needle = Lower(s.search);
     if (const auto* frame = Active(m, s))
         for (auto& e : Events(*frame))
-            if (Lower(e.name).find(needle) != std::string::npos)
+            if (MatchesSearch(m, e, needle))
                 result.push_back(std::move(e));
     std::ranges::sort(result, {}, &Event::startMs);
     return result;
@@ -855,7 +950,20 @@ auto DrawTimeline(Painter& p) -> Result<void> {
             Box(std::clamp(at, axis.min.x, axis.max.x - size.x), axis.min.y, size.x, axis.Height()),
             label, p.annotation, C::TextDisabled));
     }
-    const float cpuHeight = m.displayFrames.empty() || s.filter == TrackFilter::Gpu ? 0 : p.S(19);
+    const bool showCpu = !m.displayFrames.empty() && s.filter != TrackFilter::Gpu;
+    float cpuHeight = 0;
+    std::vector<std::pair<CpuTrack, float>> cpuTracks;
+    if (showCpu) {
+        const auto main = std::ranges::find(m.cpuTracks, 0U, &CpuTrack::thread);
+        const auto lanes = main == m.cpuTracks.end() ? 1U : main->depth + 2;
+        cpuTracks.push_back({{0, lanes - 1}, 0});
+        cpuHeight = p.S(static_cast<float>(lanes) * 18 + 1);
+        for (const auto& cpuTrack : m.cpuTracks)
+            if (cpuTrack.thread != 0) {
+                cpuTracks.push_back({cpuTrack, cpuHeight});
+                cpuHeight += p.S(static_cast<float>(cpuTrack.depth + 1) * 18 + 1);
+            }
+    }
     const bool showGpu =
         !m.displayFrames.empty() && m.gpuStatus == GpuStatus::Ready && s.filter != TrackFilter::Cpu;
     const float gpuHeight =
@@ -891,11 +999,12 @@ auto DrawTimeline(Painter& p) -> Result<void> {
         DUCT_TRY_ASSIGN(auto clip,
                         p.canvas.BeginClipScope({allTracks.min, {track.max.x, allTracks.max.y}}));
         const float cpuY = track.min.y - p.S(s.trackScroll), gpuY = cpuY + cpuHeight;
-        if (cpuHeight) {
-            DUCT_TRY(p.Text(Box(r.min.x + p.S(24), cpuY, p.S(s.trackWidth - 28), p.S(18)),
-                            "CPU Main", p.body, C::TextPrimary));
-            DUCT_TRY(
-                p.AxisLine({r.min.x, cpuY + p.S(18)}, {track.max.x, cpuY + p.S(18)}, C::Divider));
+        for (const auto& [thread, offset] : cpuTracks) {
+            const float top = cpuY + offset;
+            DUCT_TRY(p.Text(Box(r.min.x + p.S(24), top, p.S(s.trackWidth - 28), p.S(18)),
+                            "CPU " + ThreadName(thread.thread), p.body, C::TextPrimary));
+            const float bottom = top + p.S(static_cast<float>(thread.depth + 1) * 18);
+            DUCT_TRY(p.AxisLine({r.min.x, bottom}, {track.max.x, bottom}, C::Divider));
         }
         if (showGpu) {
             const auto head = Box(r.min.x + p.S(8), gpuY, p.S(s.trackWidth - 12), p.S(18));
@@ -933,18 +1042,24 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                         DUCT_TRY(p.Fill(row, C::SurfaceRaised));
                     DUCT_TRY(p.Text(
                         Box(row.min.x + p.S(20), row.min.y, row.Width() - p.S(24), row.Height()),
-                        m.passRows[i], p.body,
+                        m.passDisplayNames.at(m.passRows[i]), p.body,
                         passHit.hovered || s.selectedPass == m.passRows[i] ? C::TextPrimary
                                                                            : C::TextSecondary,
                         false, true));
+                    if (passHit.hovered)
+                        p.Tip(id, m.passRows[i], "", row, true);
                     if (passHit.pressed) {
                         SelectPass(s, m, m.passRows[i]);
                     }
                 }
         }
         for (const auto* frame : m.displayFrames) {
-            if (frame->startMs + FullSpan(*frame) < s.axisStartMs ||
-                frame->startMs > s.axisStartMs + s.axisSpanMs)
+            const bool frameVisible = frame->startMs + FullSpan(*frame) >= s.axisStartMs &&
+                                      frame->startMs <= s.axisStartMs + s.axisSpanMs;
+            if (!frameVisible && std::ranges::none_of(frame->scopes, [&](const auto& scope) {
+                    return scope.startMs + scope.durationMs >= s.axisStartMs &&
+                           scope.startMs <= s.axisStartMs + s.axisSpanMs;
+                }))
                 continue;
             const float boundary = x(frame->startMs);
             if (boundary >= track.min.x && boundary <= track.max.x)
@@ -952,11 +1067,23 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                     DUCT_TRY(p.AxisLine({boundary, y},
                                         {boundary, std::min(y + p.S(2), track.max.y)}, C::Divider));
             for (const auto& event : Events(*frame)) {
-                const bool cpu =
-                    event.id.kind == EventKind::CpuFrame || event.id.kind == EventKind::Wait;
+                const bool cpu = event.id.kind == EventKind::CpuFrame ||
+                                 event.id.kind == EventKind::Wait ||
+                                 event.id.kind == EventKind::Scope;
+                if (!frameVisible && event.id.kind != EventKind::Scope)
+                    continue;
                 if ((cpu && !cpuHeight) || (!cpu && !showGpu))
                     continue;
                 float y = cpu ? cpuY : gpuY;
+                if (event.id.kind == EventKind::Scope) {
+                    const auto thread = std::ranges::find_if(cpuTracks, [&](const auto& item) {
+                        return item.first.thread == event.thread;
+                    });
+                    if (thread == cpuTracks.end())
+                        continue;
+                    y += thread->second +
+                         p.S(static_cast<float>(event.depth + (event.thread == 0 ? 1 : 0)) * 18);
+                }
                 if (event.id.kind == EventKind::Pass) {
                     const auto row = std::ranges::find(m.passRows, event.name);
                     if (row == m.passRows.end())
@@ -986,8 +1113,7 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                                         .rect = hitRect,
                                         .disabled = !p.desc.interactionEnabled,
                                         .allowOverlap = event.id.kind == EventKind::CpuFrame}));
-                const bool match = !s.search.empty() &&
-                                   Lower(event.name).find(Lower(s.search)) != std::string::npos;
+                const bool match = !s.search.empty() && MatchesSearch(m, event, Lower(s.search));
                 const auto tint = [&](dgui::Color color) {
                     return !s.search.empty() && !match
                                ? dgui::WithAlpha(
@@ -1005,7 +1131,9 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                 DUCT_TRY(p.canvas.AddRectFilled(rect.min, rect.max, tint(fill), p.S(2)));
                 const bool selected =
                     s.event ? s.event == event.id
-                            : event.id.kind == EventKind::Pass && s.selectedPass == event.name;
+                            : (event.id.kind == EventKind::Pass && s.selectedPass == event.name) ||
+                                  (event.id.kind == EventKind::Scope &&
+                                   s.selectedScope == ScopeIdentity{event.name, event.thread});
                 auto border = event.id.kind == EventKind::CpuFrame ? p.Color(C::Border)
                               : editor ? p.Color(C::BorderStrong)
                                        : dgui::WithAlpha(p.Color(C::Info), 180);
@@ -1017,11 +1145,12 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                     DUCT_TRY(p.Stroke(rect, tint(border), 2));
                 if (rect.Width() >= p.S(24)) {
                     const auto duration = Time(event.displayMs);
-                    DUCT_TRY_ASSIGN(auto nameSize, p.canvas.MeasureText(p.body, event.name));
+                    const auto& displayName = EventDisplayName(m, event);
+                    DUCT_TRY_ASSIGN(auto nameSize, p.canvas.MeasureText(p.body, displayName));
                     DUCT_TRY_ASSIGN(auto timeSize, p.canvas.MeasureText(p.body, duration));
                     const bool showTime = nameSize.x + timeSize.x + p.S(20) <= rect.Width();
                     DUCT_TRY_ASSIGN(auto name,
-                                    p.canvas.ElideText(p.body, event.name,
+                                    p.canvas.ElideText(p.body, displayName,
                                                        rect.Width() - p.S(12) -
                                                            (showTime ? timeSize.x + p.S(8) : 0),
                                                        dgui::TextElideMode::End));
@@ -1038,7 +1167,7 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                     p.Tip(id, event.name,
                           "Duration " + Time(event.displayMs) + "\nStart " +
                               Time(event.startMs - frame->startMs),
-                          rect);
+                          rect, event.id.kind == EventKind::Pass);
                 if (hit.pressed)
                     SelectEvent(s, m, event);
                 if (hit.doublePressed)
@@ -1069,22 +1198,33 @@ auto DrawDetails(Painter& p) -> Result<void> {
     const auto r = p.result.geometry.details;
     DUCT_TRY(p.Fill(r, C::SurfacePanel));
     const auto event = SelectedEvent(m, s);
-    const auto row = std::ranges::find(m.rows, s.selectedPass, &Row::name);
-    if (!event && row == m.rows.end())
+    const auto& rows = s.selectedScope ? m.cpuRows : m.rows;
+    const auto row = std::ranges::find_if(rows, [&](const auto& row) {
+        return s.selectedScope
+                   ? row.name == s.selectedScope->name && row.thread == s.selectedScope->thread
+                   : row.name == s.selectedPass;
+    });
+    if (!event && row == rows.end())
         return p.Text(Box(r.min.x + p.S(12), r.min.y + p.S(8), r.Width() - p.S(24), p.S(20)),
                       "No selection", p.title, C::TextDisabled);
     std::vector<Event> instances;
     const auto name = event ? event->name : row->name;
+    const auto kind = event ? event->id.kind : s.selectedScope ? EventKind::Scope : EventKind::Pass;
+    const auto& displayName = kind == EventKind::Pass ? m.passDisplayNames.at(name) : name;
+    const auto thread = event ? event->thread : row->thread;
     for (const auto* frame : m.displayFrames)
         if (frame->serial >= m.range.first && frame->serial <= m.range.last)
             for (auto& e : Events(*frame))
-                if (e.name == name && (!event || e.id.kind == event->id.kind))
+                if (e.name == name && e.id.kind == kind &&
+                    (kind != EventKind::Scope || e.thread == thread))
                     instances.push_back(std::move(e));
     std::ranges::sort(instances, {}, &Event::startMs);
     const float pad = p.S(12), navWidth = instances.size() > 1 ? p.S(98) : 0;
     float y = r.min.y + p.S(8);
-    DUCT_TRY(p.Text(Box(r.min.x + pad, y, r.Width() - 2 * pad - navWidth, p.S(18)), name, p.title,
-                    C::TextPrimary, false, true));
+    const auto titleRect = Box(r.min.x + pad, y, r.Width() - 2 * pad - navWidth, p.S(18));
+    DUCT_TRY(p.Text(titleRect, displayName, p.title, C::TextPrimary, false, true));
+    if (kind == EventKind::Pass && p.Hover(titleRect))
+        p.Tip("profiler.details." + name, name, "", titleRect, true);
     if (instances.size() > 1) {
         const auto at =
             event ? std::ranges::find(instances, event->id, &Event::id) : instances.end();
@@ -1108,10 +1248,10 @@ auto DrawDetails(Painter& p) -> Result<void> {
             SelectEvent(s, m, at == instances.end() ? instances.front() : *(at + 1));
     }
     const bool cpu =
-        event && (event->id.kind == EventKind::CpuFrame || event->id.kind == EventKind::Wait);
+        kind == EventKind::CpuFrame || kind == EventKind::Wait || kind == EventKind::Scope;
     const auto owner = event ? event->owner : std::optional{row->owner};
     const std::string subtitle =
-        cpu ? "CPU · Main"
+        cpu ? "CPU · " + ThreadName(thread)
             : std::string("GPU · Graphics") + (owner ? " · " + std::string(OwnerName(*owner)) : "");
     y += p.S(18);
     DUCT_TRY(p.Text(Box(r.min.x + pad, y, r.Width() - 2 * pad, p.S(14)), subtitle, p.annotation,
@@ -1129,7 +1269,8 @@ auto DrawDetails(Painter& p) -> Result<void> {
         values = {{"Frame", std::to_string(event->id.serial)},
                   {"Start", Time(event->startMs - (frame ? frame->startMs : 0))}};
         if (cpu)
-            values.emplace_back("Self", Time(event->displayMs));
+            values.emplace_back("Self",
+                                Time(kind == EventKind::Scope ? event->selfMs : event->displayMs));
         else
             values.emplace_back("Share",
                                 frame && frame->gpu && frame->gpu->durationMs
@@ -1270,6 +1411,18 @@ auto Events(const Frame& frame) -> std::vector<Event> {
                               frame.waits[i].durationMs,
                               frame.waits[i].durationMs,
                               std::nullopt});
+    for (std::size_t i = 0; i < frame.scopes.size(); ++i) {
+        const auto& scope = frame.scopes[i];
+        events.push_back({{frame.serial, EventKind::Scope, i},
+                          scope.name,
+                          scope.startMs,
+                          scope.durationMs,
+                          scope.durationMs,
+                          scope.owner,
+                          scope.thread,
+                          scope.depth,
+                          scope.selfMs});
+    }
     if (frame.gpu) {
         const double begin = frame.startMs + frame.gpu->startMs;
         events.push_back({{frame.serial, EventKind::GpuFrame, 0},
@@ -1332,6 +1485,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc) -> 
     if (state.event && !Find(model.frames, state.event->serial)) {
         state.event.reset();
         state.selectedPass.clear();
+        state.selectedScope.reset();
     }
     if (state.timelineSerial && !Find(model.frames, *state.timelineSerial))
         ClearSelection(state, model);
@@ -1419,7 +1573,7 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc) -> 
         if (p.tipHint.empty())
             metrics.height = 28;
         editor_widgets::TooltipDesc tooltip{
-            .title = p.tipTitle, .hint = p.tipHint, .elideText = true};
+            .title = p.tipTitle, .hint = p.tipHint, .elideText = true, .wrapTitle = p.tipWrapTitle};
         if (p.tipKey == "previous.frame" || p.tipKey == "next.frame") {
             metrics.minimumWidth = 0;
             tooltip.shortcut = p.tipHint;

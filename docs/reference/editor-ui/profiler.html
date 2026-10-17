@@ -175,9 +175,6 @@ svg { display:block; flex:none; width:12px; height:12px; }
 .tab { padding:0 var(--pad); border-radius:4px 4px 0 0; background:var(--tab-inactive); }
 .tab[aria-selected="true"] { background:var(--selected); }
 .range-summary { font-size:var(--annotation); color:var(--secondary); margin-left:auto; align-self:center; white-space:nowrap; flex:none; }
-.cpu-view { display:flex; gap:1px; flex:none; background:var(--inset); border:1px solid var(--border); border-radius:var(--small-radius); }
-.cpu-view button { padding:0 6px; font-size:var(--annotation); }
-.cpu-view button[aria-pressed="true"] { background:var(--selected); }
 .table-head, .table-row { display:grid; grid-template-columns:var(--table-columns); align-items:center; height:var(--table-row); min-height:var(--table-row); max-height:var(--table-row); flex:0 0 var(--table-row); padding:0 var(--pad); column-gap:var(--section-gap); }
 .table-head, .table-totals { width:var(--table-width,100%); }
 .table-head { border-bottom:1px solid var(--divider); background:var(--toolbar); flex:none; }
@@ -191,7 +188,6 @@ svg { display:block; flex:none; width:12px; height:12px; }
 .table-row.selected { background:var(--selected); box-shadow:inset 2px 0 var(--accent); }
 .table-name { display:flex; gap:var(--gap); align-items:center; min-width:0; }
 .table-name > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.tree-toggle { width:10px; height:18px; flex:none; display:grid; place-items:center; }
 .table-scroll { display:grid; grid-template-columns:minmax(0,1fr) var(--table-gutter); overflow:hidden; min-height:0; flex:0 1 auto; }
 .table-body { overflow-y:auto; overflow-x:hidden; min-height:0; scrollbar-width:none; }
 .table-body::-webkit-scrollbar { display:none; }
@@ -225,6 +221,7 @@ svg { display:block; flex:none; width:12px; height:12px; }
 #tooltip { position:fixed; z-index:50; pointer-events:none; min-width:174px; max-width:280px; background:var(--tooltip-fill); border:1px solid var(--tooltip-border); border-radius:var(--small-radius); padding:9px; }
 #tooltip.navigation { min-width:0; }
 .tip-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#tooltip.registration .tip-title { white-space:normal; overflow-wrap:anywhere; }
 .tip-line { display:flex; justify-content:space-between; gap:var(--panel-pad); color:var(--secondary); font-size:var(--annotation); margin-top:4px; }
 #overlay-view { width:100%; height:100%; display:grid; place-items:center; }
 .overlay-viewport { position:relative; width:min(960px,100vw); aspect-ratio:16/9; max-height:100vh; overflow:hidden; background:var(--viewport); }
@@ -242,7 +239,7 @@ svg { display:block; flex:none; width:12px; height:12px; }
         <div class="split vertical" id="sidebar-split" role="separator" aria-label="Viewport" aria-orientation="vertical"></div>
         <div class="sidebar" id="sidebar">
             <section class="hotspots data-area" id="hotspots" tabindex="0" aria-label="Hotspots">
-                <header class="tabs" role="tablist"><button class="tab" role="tab" data-tab="GPU" aria-selected="true">GPU</button><button class="tab" role="tab" data-tab="CPU" aria-selected="false">CPU</button><span class="range-summary" id="range-summary"></span><div class="cpu-view" id="cpu-view" hidden><button data-view="Flat" aria-pressed="true">Flat</button><button data-view="Tree" aria-pressed="false">Tree</button></div></header>
+                <header class="tabs" role="tablist"><button class="tab" role="tab" data-tab="GPU" aria-selected="true">GPU</button><button class="tab" role="tab" data-tab="CPU" aria-selected="false">CPU</button><span class="range-summary" id="range-summary"></span><span class="tag warning" id="cpu-truncated" data-tip="Scope limit reached (256)" hidden>truncated</span></header>
                 <div class="table-head" id="table-head"></div><div class="table-scroll" id="table-scroll"><div class="table-body" id="table-body"></div><div class="table-scrollbar" id="table-scrollbar" role="scrollbar" aria-controls="table-body" aria-orientation="vertical" aria-valuemin="0" hidden><div class="table-scrollbar-track"></div><div class="table-scrollbar-thumb" id="table-thumb"></div></div></div><div class="table-totals" id="table-totals"></div><div class="gpu-state" id="gpu-state" hidden></div>
             </section>
             <div class="split horizontal" id="details-split" role="separator" aria-label="Details" aria-orientation="horizontal"></div>
@@ -290,18 +287,19 @@ try {
     if (collapsed) {layout.gpuCollapsed=collapsed.includes("GPU Graphics");saveLayout();}
 } catch { /* Storage may be unavailable for file URLs. */ }
 const state = {
-    paused:false,snapshot:null,selection:null,timelineSerial:null,detail:null,tab:"GPU",cpuView:"Flat",
-    filter:"All tracks",search:"",searchIndex:-1,treeCollapsed:[],sort:{GPU:["avg",-1],CPU:["avg",-1]},
+    paused:false,snapshot:null,selection:null,timelineSerial:null,detail:null,tab:"GPU",
+    filter:"All tracks",search:"",searchIndex:-1,sort:{GPU:["avg",-1],CPU:["excl",-1]},
     visible:360,end:1499,axis:{start:0,span:20}
 };
 const passDefinitions = [
-    {name:"shadow_depth",owner:"Scene",share:.234}, {name:"scene_color",owner:"Scene",share:.385},
-    {name:"tonemap",owner:"Scene",share:.065}, {name:"scene_presentation",owner:"Scene",share:.036},
-    {name:"editor_selection_outline",owner:"Editor",share:.02},
-    {name:"editor_thumbnail_render",owner:"Editor",share:.06},
-    {name:"editor_ui",owner:"Editor",share:.102}, {name:"editor_swapchain",owner:"Editor",share:.045}
+    {name:"shadow_depth",displayName:"Shadow depth",owner:"Scene",share:.234}, {name:"scene_color",displayName:"Scene color",owner:"Scene",share:.385},
+    {name:"tonemap",displayName:"Tonemap",owner:"Scene",share:.065}, {name:"scene_presentation",displayName:"Scene presentation",owner:"Scene",share:.036},
+    {name:"editor_selection_outline",displayName:"Selection outline",owner:"Editor",share:.02},
+    {name:"editor_thumbnail_render",displayName:"Thumbnail render",owner:"Editor",share:.06},
+    {name:"editor_ui",displayName:"Editor UI",owner:"Editor",share:.102}, {name:"editor_swapchain",displayName:"Editor swapchain",owner:"Editor",share:.045}
 ];
 let serial = 1499, history = [], events = [], tableRows = [], dimensions = {};
+let passDisplayNames = new Map();
 let collectionMode = config.mode, nextCpuStartNs = 0;
 let frameGesture = null, timelineGesture = null, activeSplitter = false;
 function resolution() {
@@ -325,20 +323,35 @@ function makeFrame(frameSerial,cpuStartNs) {
         cpuScopes.push(scope("Visibility",work*(.16+worker*.03),work*.21,"Scene",null,`Worker ${worker}`));
         cpuScopes.push(scope("Render prepare",work*(.40+worker*.06),work*.27,"Scene",null,`Worker ${worker}`));
     }
+    const frameScope=cpuScopes.length;
+    cpuScopes.filter(s => s.thread==="Main" && s.parentIndex==null).forEach(s => {s.parentIndex=frameScope;});
+    cpuScopes.push(scope("Frame",0,interval,"Scene"));
     return {frameSerial,mode:collectionMode,resolution:resolution(),cpuStartNs,intervalNs:ns(interval),cpuWorkNs:config.split ? ns(work) : null,
         cpuWaitNs:config.split ? ns(interval-work) : null,
         cpuWaits:config.split ? [{offsetNs:ns(work*.16),durationNs:ns((interval-work)*.24)},
-            {offsetNs:ns(work+(interval-work)*.24),durationNs:ns((interval-work)*.76)}] : [],cpuScopes,gpu:null,pendingGpuNs:ns(gpu)};
+            {offsetNs:ns(work+(interval-work)*.24),durationNs:ns((interval-work)*.76)}] : [],cpuScopes,cpuTruncated:config.truncated,gpu:null,pendingGpuNs:ns(gpu)};
 }
 function resolveGpu(frame) {
     const duration=frame.pendingGpuNs;
     let start=Math.round(duration*.01), passTotal=0;
     const passes=passDefinitions.filter(p => (p.name!=="editor_selection_outline" || frame.mode!=="Play")
         && (p.name!=="editor_thumbnail_render" || frame.frameSerial%20===0)).map(p => {
-        const durationNs=Math.round(duration*p.share), pass={name:p.name,owner:p.owner,startNs:start,durationNs};
+        const durationNs=Math.round(duration*p.share), pass={name:p.name,displayName:p.displayName,owner:p.owner,startNs:start,durationNs};
         start+=durationNs+Math.round(duration*.004); passTotal+=durationNs; return pass;
     });
     return {frameGpuNs:duration,startNs:config.calibrated ? ns(.52) : 0,passes,unattributedNs:duration-passTotal,truncated:config.truncated};
+}
+function updatePassNames() {
+    const names=new Map(),counts=new Map();
+    frames().forEach(frame => frame.gpu?.passes.forEach(pass => names.set(pass.name,pass.displayName)));
+    names.forEach(label => counts.set(label,(counts.get(label) || 0)+1));
+    passDisplayNames=new Map([...names].map(([name,label]) => [name,counts.get(label)>1 ? `${label} · ${name}` : label]));
+}
+function displayName(data) {
+    return data.kind==="GPU" && data.row!=="gpu-frame" ? passDisplayNames.get(data.name) : data.name;
+}
+function matchesSearch(event) {
+    return event.name.toLowerCase().includes(state.search) || displayName(event).toLowerCase().includes(state.search);
 }
 function frames() { return state.paused ? state.snapshot : history; }
 function visibleFrames() { return frames().filter(f => f.frameSerial>state.end-state.visible && f.frameSerial<=state.end); }
@@ -362,14 +375,12 @@ function selfNs(frame,index) {
 }
 function frameEvents(frame) {
     const frameDuration=frame.intervalNs;
-    const childTime=frame.cpuScopes.filter(s => s.thread==="Main" && s.parentIndex==null).reduce((sum,s) => sum+s.durationNs,0);
-    const cpu=[{name:"Frame",thread:"Main",startNs:0,durationNs:frameDuration,displayDurationNs:frame.cpuWorkNs ?? frame.intervalNs,selfNs:(frame.cpuWorkNs ?? frame.intervalNs)-childTime,depth:0,kind:"CPU"}];
+    const cpu=[{name:"Frame",thread:"Main",startNs:0,durationNs:frameDuration,displayDurationNs:frame.cpuWorkNs ?? frame.intervalNs,selfNs:frame.cpuWorkNs ?? frame.intervalNs,depth:0,kind:"CPU"}];
     frame.cpuWaits.forEach(wait => cpu.push({name:"Wait",thread:"Main",owner:"Wait",startNs:wait.offsetNs,durationNs:wait.durationNs,selfNs:wait.durationNs,depth:0,kind:"CPU"}));
     frame.cpuScopes.forEach((scope,index) => {
-        const path=[scope.name];let parent=scope.parentIndex;
-        while (parent!=null) {path.unshift(frame.cpuScopes[parent].name);parent=frame.cpuScopes[parent].parentIndex;}
-        cpu.push({...scope,path,scopeIndex:index,selfNs:selfNs(frame,index),kind:"CPU",
-            depth:path.length-(scope.thread==="Main" ? 0 : 1)});
+        let depth=scope.thread==="Main" ? 1 : 0,parent=scope.parentIndex;
+        while (parent!=null) {++depth;parent=frame.cpuScopes[parent].parentIndex;}
+        cpu.push({...scope,depth,scopeIndex:index,selfNs:selfNs(frame,index),kind:"CPU"});
     });
     const gpu=frame.gpu ? [{name:"GPU frame",startNs:frame.gpu.startNs,durationNs:frame.gpu.frameGpuNs,kind:"GPU",row:"gpu-frame"},
         ...frame.gpu.passes.map(p => ({...p,startNs:p.startNs+frame.gpu.startNs,kind:"GPU",row:`pass-${p.name}`}))] : [];
@@ -467,7 +478,7 @@ function drawFrames() {
 }
 function searchHits() {
     if (!state.search) return [];
-    return (activeFrame() ? frameEvents(activeFrame()) : []).filter(e => e.name.toLowerCase().includes(state.search)).sort((a,b) => a.absoluteStart-b.absoluteStart || a.id.localeCompare(b.id));
+    return (activeFrame() ? frameEvents(activeFrame()) : []).filter(matchesSearch).sort((a,b) => a.absoluteStart-b.absoluteStart || a.id.localeCompare(b.id));
 }
 function updateSearchCount() {
     const hits=searchHits();
@@ -509,15 +520,15 @@ function renderTimeline() {
         const rawLeft=(e.absoluteStart-start)/span*width,rawWidth=ms(e.durationNs)/span*width;
         const left=Math.max(0,rawLeft),right=Math.min(width,rawLeft+rawWidth),visible=right-left;
         if (visible<=0) return "";
-        const match=state.search && e.name.toLowerCase().includes(state.search),duration=time(ms(e.displayDurationNs ?? e.durationNs));
-        const showDuration=visible>=measure.measureText(e.name).width+measure.measureText(duration).width+20;
+        const match=state.search && matchesSearch(e),duration=time(ms(e.displayDurationNs ?? e.durationNs));
+        const showDuration=visible>=measure.measureText(displayName(e)).width+measure.measureText(duration).width+20;
         const cls=["event",e.owner==="Editor" ? "editor" : e.owner==="Wait" ? "wait" : "",e.row==="gpu-frame" ? "gpu-frame" : e.name==="Frame" ? "cpu-frame" : "",selectedEvent(e) ? "selected" : "",match ? "match" : state.search ? "dim" : ""].filter(Boolean).join(" ");
-        return `<button class="${cls}" data-event="${e.id}" aria-label="${escapeHtml(e.name)}" style="left:${left}px;width:${visible}px;${visible<24 ? 'padding:0' : ''}">${visible<24 ? '' : `<span class="event-name">${escapeHtml(e.name)}</span>${showDuration ? `<span class="event-duration">${duration}</span>` : ''}`}</button>`;
+        return `<button class="${cls}" data-event="${e.id}" aria-label="${escapeHtml(displayName(e))}" style="left:${left}px;width:${visible}px;${visible<24 ? 'padding:0' : ''}">${visible<24 ? '' : `<span class="event-name">${escapeHtml(displayName(e))}</span>${showDuration ? `<span class="event-duration">${duration}</span>` : ''}`}</button>`;
     };
     let html="";
-    function row(label,rowEvents=[],group=null,extra="") {
-        const pass=!group && !!label,button=group || pass,selected=pass && state.detail && (state.detail.type==='event' ? state.detail.event.name : state.detail.row.name)===label;
-        return `<div class="track-row"><${button ? 'button' : 'div'} class="track-label ${group ? 'group' : 'child'}${selected ? ' selected' : ''}"${group ? ` data-fold="${group}" aria-expanded="${!layout.gpuCollapsed}"` : pass ? ` data-pass="${escapeHtml(label)}"` : ''}>${group ? chevron(layout.gpuCollapsed) : ''}${escapeHtml(label)}${extra}</${button ? 'button' : 'div'}><div></div><div class="track-lane">${grid}${rowEvents.map(markup).join("")}</div></div>`;
+    function row(label,rowEvents=[],group=null,extra="",identity=label) {
+        const pass=!group && !!label,button=group || pass,selected=pass && state.detail && (state.detail.type==='event' ? state.detail.event.name : state.detail.row.name)===identity;
+        return `<div class="track-row"><${button ? 'button' : 'div'} class="track-label ${group ? 'group' : 'child'}${selected ? ' selected' : ''}"${group ? ` data-fold="${group}" aria-expanded="${!layout.gpuCollapsed}"` : pass ? ` data-pass="${escapeHtml(identity)}" data-tip="${escapeHtml(identity)}" data-registration` : ''}>${group ? chevron(layout.gpuCollapsed) : ''}${escapeHtml(label)}${extra}</${button ? 'button' : 'div'}><div></div><div class="track-lane">${grid}${rowEvents.map(markup).join("")}</div></div>`;
     }
     if (anchor && state.filter!=="GPU") {
         for (const thread of ["Main","Worker 0","Worker 1"]) {
@@ -531,7 +542,7 @@ function renderTimeline() {
     if (anchor && config.gpu==="ready" && state.filter!=="CPU" && passRows.length) {
         html+=`<div class="timeline-track gpu-track">${row("GPU Graphics",events.filter(e => e.row==="gpu-frame"),"GPU Graphics",config.calibrated ? '' : '<span class="clock-warning" data-tip="Clock not calibrated">!</span>')}`;
         if (layout.gpuCollapsed) html+=row("",events.filter(e => e.kind==="GPU" && e.row!=="gpu-frame"));
-        else passRows.forEach(pass => {html+=row(pass.name,events.filter(e => e.row===pass.row));});
+        else passRows.forEach(pass => {html+=row(passDisplayNames.get(pass.name),events.filter(e => e.row===pass.row),null,"",pass.name);});
         html+='</div>';
     }
     $("tracks").innerHTML=html;
@@ -544,16 +555,15 @@ function renderTimeline() {
 }
 function rowIdentity(event) {
     if (event.kind==="GPU") return event.name;
-    return state.cpuView==="Tree" ? `${event.thread}/${(event.path || [event.name]).join('/')}` : `${event.name}/${event.thread}`;
+    return `${event.name}/${event.thread}`;
 }
 function aggregate(kind) {
     const range=rangeFrames(),groups=new Map();
     range.forEach(f => {
         const list=kind==="GPU" ? frameEvents(f).filter(e => e.kind==="GPU" && e.row!=="gpu-frame") : frameEvents(f).filter(e => e.scopeIndex!=null);
         list.forEach(e => {
-            const names=e.path || [e.name],key=rowIdentity(e);
-            const parentKey=names.length>1 ? `${e.thread}/${names.slice(0,-1).join('/')}` : null;
-            if (!groups.has(key)) groups.set(key,{key,parentKey,path:names,name:e.name,thread:e.thread,owner:e.owner,kind,depth:names.length-1,instances:[]});
+            const key=rowIdentity(e);
+            if (!groups.has(key)) groups.set(key,{key,name:e.name,thread:e.thread,owner:e.owner,kind,instances:[]});
             groups.get(key).instances.push(e);
         });
     });
@@ -570,9 +580,8 @@ function renderTable() {
     const kind=state.tab,range=rangeFrames(),[key,direction]=state.sort[kind];
     $("range-summary").textContent=!range.length ? '' : range.length===1 ? `Frame ${range[0].frameSerial}` : `Frames ${range[0].frameSerial}–${range.at(-1).frameSerial} (${range.length})`;
     $("hotspots").classList.toggle("cpu-table",kind==="CPU");
-    $("cpu-view").hidden=kind!=="CPU";
+    $("cpu-truncated").hidden=kind!=="CPU" || !range.some(frame => frame.cpuTruncated);
     document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected",b.dataset.tab===kind));
-    document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed",b.dataset.view===state.cpuView));
     const unavailable=kind==="GPU" && config.gpu!=="ready";
     ["table-head","table-scroll","table-totals"].forEach(id => {$(id).hidden=unavailable;});
     $("gpu-state").hidden=!unavailable;
@@ -581,22 +590,12 @@ function renderTable() {
     const columns=kind==="GPU" ? [["name","Pass"],["owner","Owner"],["avg","Avg"],["p99","P99"],["max","Max"],["share","Share"]]
         : [["name","Scope"],["thread","Thread"],["avg","Incl avg"],["excl","Excl avg"],["max","Max"],["calls","Calls"]];
     $("table-head").innerHTML=columns.map(([id,label]) => `<button data-sort="${id}" class="${key===id ? 'sorted' : ''}">${label}${key===id ? direction<0 ? ' ▾' : ' ▴' : ''}</button>`).join("");
-    const compare=(a,b) => typeof a[key]==="string" ? a[key].localeCompare(b[key])*direction : (a[key]-b[key])*direction;
+    const compare=(a,b) => kind==="GPU" && key==="name" ? (displayName(a).localeCompare(displayName(b))*direction || a.name.localeCompare(b.name)) : typeof a[key]==="string" ? a[key].localeCompare(b[key])*direction : (a[key]-b[key])*direction;
     const all=aggregate(kind);
-    if (kind==="CPU" && state.cpuView==="Tree") {
-        tableRows=[];
-        function append(parentKey) {
-            all.filter(row => row.parentKey===parentKey).sort(compare).forEach(row => {
-                row.hasChildren=all.some(child => child.parentKey===row.key);tableRows.push(row);
-                if (!state.treeCollapsed.includes(row.key)) append(row.key);
-            });
-        }
-        append(null);
-    } else tableRows=all.sort(compare);
+    tableRows=all.sort(compare);
     $("table-body").innerHTML=tableRows.map((row,index) => {
         const d=state.detail, selected=d && (d.type==="event" ? d.event.kind===row.kind && rowIdentity(d.event)===row.key : d.row.key===row.key && d.row.kind===row.kind);
-        const tree=kind==="CPU" && state.cpuView==="Tree";
-        const name=`<span class="table-name" style="padding-left:${tree ? row.depth*12 : 0}px">${tree ? `<button class="tree-toggle" data-tree="${escapeHtml(row.key)}"${row.hasChildren ? '' : ' hidden'}>${chevron(state.treeCollapsed.includes(row.key))}</button>` : ''}<span>${escapeHtml(row.name)}</span></span>`;
+        const name=`<span class="table-name"${kind==="GPU" ? ` data-tip="${escapeHtml(row.name)}" data-registration` : ""}><span>${escapeHtml(displayName(row))}</span></span>`;
         const values=kind==="GPU" ? [name,row.owner,number(row.avg),number(row.p99),number(row.max),`${number(row.share)}%`]
             : [name,row.thread,number(row.avg),number(row.excl),number(row.max),row.calls];
         return `<div class="table-row${selected ? ' selected' : ''}" data-row="${index}" data-name="${row.name}" role="row">${values.map((v,i) => `<span class="table-cell">${i===0 ? v : escapeHtml(v)}</span>`).join("")}</div>`;
@@ -659,13 +658,14 @@ function renderDetails() {
     const f=event ? frames().find(f => f.frameSerial===event.frameSerial) : null;
     const values=event ? [["Frame",event.frameSerial],["Start",time(ms(event.startNs))],...(event.kind==="CPU" ? [["Self",time(ms(event.selfNs))]] : [["Share",f?.gpu ? `${number(event.durationNs/f.gpu.frameGpuNs*100)}%` : '—']])]
         : [["Frames",`${d.row.appearingFrames} / ${range.length}`],["P50",time(d.row.p50)],["P99",time(d.row.p99)],["Max",time(d.row.max)],["Max at frame",`<button data-max-instance>${d.row.maxInstance.frameSerial}</button>`]];
-    $("details").innerHTML=`<header class="detail-head"><div class="detail-title"><div class="detail-name">${escapeHtml(data.name)}</div><div class="detail-subtitle">${subtitle}</div></div>${nav}</header><div class="main-value"><strong>${escapeHtml(number(event ? ms(event.displayDurationNs ?? event.durationNs) : d.row.avg))}</strong><span>ms</span></div><dl class="detail-grid">${values.map(([key,value]) => `<dt>${key}</dt><dd>${value}</dd>`).join('')}</dl>`;
+    $("details").innerHTML=`<header class="detail-head"><div class="detail-title"><div class="detail-name"${data.kind==="GPU" && data.row!=="gpu-frame" ? ` data-tip="${escapeHtml(data.name)}" data-registration` : ""}>${escapeHtml(displayName(data))}</div><div class="detail-subtitle">${subtitle}</div></div>${nav}</header><div class="main-value"><strong>${escapeHtml(number(event ? ms(event.displayDurationNs ?? event.durationNs) : d.row.avg))}</strong><span>ms</span></div><dl class="detail-grid">${values.map(([key,value]) => `<dt>${key}</dt><dd>${value}</dd>`).join('')}</dl>`;
 }
 function renderToolbar() {
     const mode=frames().at(-1)?.mode || collectionMode;
     $("count").textContent=`${mode} · ${config.backend} · ${state.paused ? 'Paused · ' : ''}${frames().length} ${frames().length===1 ? 'frame' : 'frames'}`;
 }
 function render() {
+    updatePassNames();
     renderToolbar();
     drawFrames();updateReadout();renderTimeline();renderTable();renderDetails();
 }
@@ -762,8 +762,6 @@ $("table-head").addEventListener("click",e => {
     const sort=state.sort[state.tab];state.sort[state.tab]=[b.dataset.sort,sort[0]===b.dataset.sort ? -sort[1] : -1];renderTable();$("hotspots").focus({preventScroll:true});
 });
 $("table-body").addEventListener("click",e => {
-    const tree=e.target.closest("[data-tree]");
-    if (tree) {const key=tree.dataset.tree;state.treeCollapsed=state.treeCollapsed.includes(key) ? state.treeCollapsed.filter(x => x!==key) : [...state.treeCollapsed,key];renderTable();$("hotspots").focus({preventScroll:true});return;}
     const element=e.target.closest("[data-row]");if (!element) return;
     const row=tableRows[Number(element.dataset.row)],instances=instancesFor(row),dbl=doubleClick(`row:${row.key}`,e);
     state.detail={type:"row",row,instances};render();if (dbl) showInstance(row.maxInstance,instances);
@@ -798,16 +796,6 @@ $("details").addEventListener("click",e => {
     $("details").focus({preventScroll:true});
 });
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click",() => {state.tab=b.dataset.tab;renderTable();}));
-document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click",() => {
-    if (b.dataset.view==="Tree" && state.cpuView!=="Tree") state.sort.CPU=["avg",-1];
-    state.cpuView=b.dataset.view;
-    if (state.detail && (state.detail.event || state.detail.row).kind==="CPU") {
-        const d=state.detail,event=d.event || d.row.maxInstance;
-        if (d.type==="row") d.row=aggregate("CPU").find(row => row.key===rowIdentity(event));
-        d.instances=instancesFor(event);
-    }
-    renderTimeline();renderTable();renderDetails();
-}));
 $("filter").addEventListener("click",() => {const open=$("filter-popup").hidden;$("filter-popup").hidden=!open;$("filter").setAttribute("aria-expanded",open);});
 $("filter-popup").addEventListener("click",e => {const button=e.target.closest("[data-filter]");if (button) {setFilter(button.dataset.filter);renderTimeline();$("timeline").focus({preventScroll:true});}});
 document.addEventListener("pointerdown",e => {if (!e.target.closest(".select")) {$("filter-popup").hidden=true;$("filter").setAttribute("aria-expanded","false");}});
@@ -885,10 +873,11 @@ splitter("details-split",(x,y,g) => {layout.hotspotsRatio=clamp(g.dimensions.hot
 splitter("tree-split",(x,y,g) => {layout.tree=clamp(g.layout.tree+x,140,320);});
 let tipTimer=null,tipTarget=null;
 function hideTooltip() {clearTimeout(tipTimer);$("tooltip").hidden=true;tipTarget=null;}
-function scheduleTooltip(key,title,values,x,y) {
+function scheduleTooltip(key,title,values,x,y,registration=false) {
     if (tipTarget===key) return;hideTooltip();tipTarget=key;
     tipTimer=setTimeout(() => {
         const tip=$("tooltip");tip.innerHTML=`<div class="tip-title">${escapeHtml(title)}</div>${values.slice(0,3).map(([k,v]) => `<div class="tip-line"><span>${k}</span><span>${escapeHtml(v)}</span></div>`).join('')}`;
+        tip.classList.toggle("registration",registration);
         tip.classList.toggle("navigation",key==="Previous frame  [" || key==="Next frame  ]");
         tip.hidden=false;tip.style.left=`${clamp(x+12,8,innerWidth-tip.offsetWidth-8)}px`;tip.style.top=`${clamp(y+16,8,innerHeight-tip.offsetHeight-8)}px`;
     },400);
@@ -896,8 +885,8 @@ function scheduleTooltip(key,title,values,x,y) {
 $("profiler").addEventListener("pointermove",e => {
     if (frameGesture || timelineGesture || activeSplitter) return;
     const button=e.target.closest("[data-event]"),tip=e.target.closest("[data-tip]");
-    if (button) {const event=events.find(x => x.id===button.dataset.event);if (event) scheduleTooltip(event.id,event.name,[["Duration",time(ms(event.displayDurationNs ?? event.durationNs))],["Start",time(ms(event.startNs))]],e.clientX,e.clientY);}
-    else if (tip) scheduleTooltip(tip.dataset.tip,tip.dataset.tip,[],e.clientX,e.clientY);
+    if (button) {const event=events.find(x => x.id===button.dataset.event);if (event) scheduleTooltip(event.id,event.name,[["Duration",time(ms(event.displayDurationNs ?? event.durationNs))],["Start",time(ms(event.startNs))]],e.clientX,e.clientY,event.kind==="GPU" && event.row!=="gpu-frame");}
+    else if (tip) scheduleTooltip(tip.dataset.tip,tip.dataset.tip,[],e.clientX,e.clientY,tip.hasAttribute("data-registration"));
     else if (e.target===$("frames")) {
         const f=frames().find(f => f.frameSerial===frameAt(e.clientX)),box=$("frames").getBoundingClientRect();
         if (f && e.clientY<box.bottom-15 && e.clientX>box.left+32) scheduleTooltip(`frame:${f.frameSerial}`,`Frame ${f.frameSerial}`,[["Interval",time(ms(f.intervalNs))],["CPU work",time(f.cpuWorkNs==null ? null : ms(f.cpuWorkNs))],["GPU",time(f.gpu ? ms(f.gpu.frameGpuNs) : null)]],e.clientX,e.clientY);else hideTooltip();

@@ -96,8 +96,17 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
 | `duct::io` | `PathFromUtf8`, `PathToUtf8`, `PathToGenericUtf8`, atomic file/directory operations, and VFS support. |
 | `duct::log` | Category/level/sink basics, `Config`, `Health`, bounded recent history, emergency flush. |
-| `duct::profiler` | Profiling init/shutdown/frame/scope wrapper API. |
+| `duct::profiler` | Tracy init/shutdown/frame wrappers plus bounded in-process CPU scope recording. |
 | `duct::config` | Engine config, `.ductproj` Project manifests, and path resolvers. |
+
+`DUCT_PROFILE_SCOPE(name, owner)` borrows a string literal and records begin/end, depth,
+Scene/Editor owner and direct-child time. Tracy builds also emit the original named zone.
+Application owns `profiler::Recorder`, supplies its monotonic clock and registers Main; enki workers
+register their actual scheduler index. The recorder exposes current/latest thread buffers only,
+with a 256-completion limit per thread per frame and a dropped count. Disabled guards only check an
+inactive atomic pointer and skip clock, TLS, locking and record allocation; `IsEnabled` retains its
+existing meaning of Tracy compile-time enablement. Register/unregister and recorder lifetime are
+preconditions managed by Application and job-system shutdown.
 
 ## Split Documents
 

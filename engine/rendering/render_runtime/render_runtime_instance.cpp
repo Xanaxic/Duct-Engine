@@ -1,4 +1,5 @@
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -247,6 +248,7 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
 
 auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameContext& frameContext,
                        std::vector<ViewRequest> requests) -> Result<void> {
+    DUCT_PROFILE_SCOPE("Render prepare", duct::profiler::Owner::Scene);
     if (inputState_ != FrameInputState::AwaitingInputs) {
         if (inputState_ == FrameInputState::NoActiveInputs) {
             return Result<void>::Err(ErrorCode::InvalidState,
@@ -323,6 +325,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .shading = request.shading,
             .objectMask = std::move(request.objectMask),
             .owner = request.owner,
+            .displayNamePrefix = request.displayNamePrefix,
         });
     }
     inputState_ = FrameInputState::Consuming;

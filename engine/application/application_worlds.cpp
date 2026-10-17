@@ -1,4 +1,5 @@
 #include "engine/application/application_worlds.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "engine/application/render_path.h"
 #include "engine/camera/camera_component.h"
@@ -83,6 +84,7 @@ auto ApplicationWorlds::ApplyPlaySessionRequest(IRenderPath* renderPath) -> Resu
 
 auto ApplicationWorlds::StepSimulation(float fixedDeltaSeconds, std::uint64_t tick)
     -> Result<void> {
+    DUCT_PROFILE_SCOPE("Step simulation", duct::profiler::Owner::Scene);
     if (playSession) {
         return playSession->runtime.simulationDomain.Step(fixedDeltaSeconds, tick);
     }

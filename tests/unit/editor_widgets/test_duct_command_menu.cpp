@@ -565,3 +565,36 @@ TEST(DuctCommandMenu, SwitchingRootGroupClosesPreviousChildOverlay) {
     ASSERT_TRUE(secondChild.IsOk()) << secondChild.GetError().Message();
     EXPECT_EQ(CollectOpenPopups().size(), 2U);
 }
+
+TEST(DuctTooltip, WrappedRegistrationTitleGrowsHeightAndKeepsTheStandardWidthLimit) {
+    duct::dgui::test::ImGuiContextGuard guard(600.0F, 400.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::test::ImGuiWindowScope host{"tooltip wrap host", 600, 400};
+    auto frame = duct::dgui::test::BeginFrame(runtime, fixture.ui);
+    ASSERT_TRUE(frame.IsOk());
+    auto canvas = duct::dgui::Canvas::Create(frame.Unwrap());
+    ASSERT_TRUE(canvas.IsOk());
+    auto font = frame.Unwrap().Context().ResolveFont(duct::ui_theme::FontRole::Body);
+    auto annotation = frame.Unwrap().Context().ResolveFont(duct::ui_theme::FontRole::Annotation);
+    auto scale = frame.Unwrap().Context().LayoutScale();
+    ASSERT_TRUE(font.IsOk());
+    ASSERT_TRUE(annotation.IsOk());
+    ASSERT_TRUE(scale.IsOk());
+    const duct::editor_widgets::TooltipStyle style{.bodyFont = font.Unwrap(),
+                                                   .annotationFont = annotation.Unwrap()};
+    const std::string title(160, 'W');
+    auto position = duct::editor_widgets::PositionTooltip(
+        canvas.Unwrap(), {.title = title, .wrapTitle = true}, {{10, 10}, {20, 20}},
+        {{0, 0}, {600, 400}}, style, {}, scale.Unwrap());
+    ASSERT_TRUE(position.IsOk());
+    EXPECT_FLOAT_EQ(position.Unwrap().Width(), 280);
+    EXPECT_GT(position.Unwrap().Height(), 2 * font.Unwrap().sizePx + 12);
+    EXPECT_LE(position.Unwrap().max.y, 400);
+    ASSERT_TRUE(duct::editor_widgets::Tooltip(
+                    canvas.Unwrap(), {.rect = position.Unwrap(), .title = title, .wrapTitle = true},
+                    style, {}, scale.Unwrap())
+                    .IsOk());
+    ASSERT_TRUE(frame.Unwrap().End().IsOk());
+}

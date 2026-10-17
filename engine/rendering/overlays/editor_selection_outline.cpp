@@ -497,7 +497,7 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
             }
             return ctx.commandList.EndRendering();
         },
-        {.owner = profiler::Owner::Editor});
+        {.owner = profiler::Owner::Editor, .displayName = "Selection outline"});
     if (pass.IsErr()) {
         return pass;
     }

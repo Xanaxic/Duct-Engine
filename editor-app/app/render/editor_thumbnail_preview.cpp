@@ -190,7 +190,8 @@ auto ThumbnailPreview::Request(render::FrameKind kind, rhi::ClearColor clear) co
                 render_runtime::EnvironmentOverride{.environmentAssetId =
                                                         scene_renderer::kDefaultEnvironmentAssetId,
                                                     .drawSkybox = false},
-            .owner = profiler::Owner::Editor};
+            .owner = profiler::Owner::Editor,
+            .displayNamePrefix = "Thumbnail"};
 }
 
 void ThumbnailPreview::Clear() {

@@ -36,6 +36,7 @@ struct PipelineViewSettings {
     ViewShading shading{};
     render::ObjectMaskRequest objectMask{};
     profiler::Owner owner = profiler::Owner::Scene;
+    std::string displayNamePrefix;
 };
 
 struct PipelineFrameSettings {

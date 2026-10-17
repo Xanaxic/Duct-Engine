@@ -40,10 +40,16 @@ class ProfilerInteractionTest : public ::testing::Test {
                            .backend = "Vulkan",
                            .gpuStatus = profiler::GpuStatus::Ready};
 
-    void SetUp() override { ASSERT_TRUE(fixture_.Initialize().IsOk()); }
+    void SetUp() override {
+        ASSERT_TRUE(fixture_.Initialize().IsOk());
+        model_.passDisplayNames = {
+            {"scene_color/editor.viewport.0", "scene_color/editor.viewport.0"}};
+    }
     auto Draw(profiler::State state, dgui::InputState input = {}, float width = 1600)
         -> Result<profiler::DrawResult> {
-        dgui::test::ImGuiWindowScope window{"profiler interaction", 1600, 900};
+        dgui::test::ImGuiWindowScope window{"profiler interaction", 1600, 900,
+                                            ImGuiWindowFlags_NoScrollbar |
+                                                ImGuiWindowFlags_NoScrollWithMouse};
         DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime_, fixture_.ui));
         DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
         DUCT_TRY_ASSIGN(textColor_,
@@ -264,6 +270,138 @@ TEST_F(ProfilerInteractionTest, ShareAndRangeSummaryFitAtTheMinimumSidebarWidth)
     }
 }
 
+TEST_F(ProfilerInteractionTest, CpuWorkerTinyScopeUsesTheSharedHitAndZoomPath) {
+    auto sample = sample_;
+    sample.scopes = {{"Editor UI", 0, 0, 101, 2, 1, duct::profiler::Owner::Editor},
+                     {"FrustumCull", 1, 0, 103, .001, .001, duct::profiler::Owner::Scene}};
+    model_.frames = {&sample};
+    model_.displayFrames = {&sample};
+    model_.cpuTracks = {{0, 0}, {1, 0}};
+    auto state = State();
+    auto initial = Draw(state);
+    ASSERT_TRUE(initial.IsOk());
+    const auto timeline = initial.Unwrap().geometry.timeline;
+    const float left = timeline.min.x + state.trackWidth + 4;
+    const float center = left + static_cast<float>(3.0005 / 8.6) * (timeline.max.x - left - 12);
+    const dgui::Vec2 point{center + 2.5F, timeline.min.y + 28 + 20 + 37 + 9};
+    const dgui::InputState input{.pointerPositionValid = true, .pointerPosition = point};
+    dgui::test::QueueMousePosition(point.x, point.y);
+    auto hovered = Draw(state, input);
+    ASSERT_TRUE(hovered.IsOk());
+    EXPECT_EQ(hovered.Unwrap().state.tooltipKey, "profiler.event.1731000.4.1");
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(Draw(hovered.Unwrap().state, input).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto clicked = Draw(hovered.Unwrap().state, input);
+    ASSERT_TRUE(clicked.IsOk());
+    ASSERT_TRUE(clicked.Unwrap().state.event);
+    EXPECT_EQ(clicked.Unwrap().state.event->kind, profiler::EventKind::Scope);
+    EXPECT_EQ(clicked.Unwrap().state.selectedScope, (profiler::ScopeIdentity{"FrustumCull", 1}));
+    EXPECT_TRUE(clicked.Unwrap().state.cpuTab);
+    dgui::test::QueueKey(ImGuiKey_F, true);
+    auto zoomed = Draw(clicked.Unwrap().state, input);
+    ASSERT_TRUE(zoomed.IsOk());
+    EXPECT_DOUBLE_EQ(zoomed.Unwrap().state.axisSpanMs, .05);
+}
+
+TEST_F(ProfilerInteractionTest, CpuInstanceNavigationKeepsTheFlatRowsThreadIdentity) {
+    auto sample = sample_;
+    sample.scopes = {{"Render prepare", 0, 0, 101, 1, 1},
+                     {"Render prepare", 0, 1, 104, 1, 1},
+                     {"Render prepare", 2, 0, 102, 1, 1}};
+    model_.frames = {&sample};
+    model_.displayFrames = {&sample};
+    model_.cpuTracks = {{0, 1}, {2, 0}};
+    model_.cpuRows = {{.name = "Render prepare",
+                       .avg = 1,
+                       .instances = {{sample.serial, profiler::EventKind::Scope, 0},
+                                     {sample.serial, profiler::EventKind::Scope, 1}},
+                       .thread = 0,
+                       .exclAvg = 1},
+                      {.name = "Render prepare",
+                       .avg = 1,
+                       .instances = {{sample.serial, profiler::EventKind::Scope, 2}},
+                       .thread = 2,
+                       .exclAvg = 1}};
+    auto state = State();
+    state.cpuTab = true;
+    state.selectedScope = profiler::ScopeIdentity{"Render prepare", 0};
+    auto initial = Draw(state);
+    ASSERT_TRUE(initial.IsOk());
+    const auto details = initial.Unwrap().geometry.details;
+    const dgui::Vec2 point{details.max.x - 22, details.min.y + 17};
+    dgui::test::QueueMousePosition(point.x, point.y);
+    for (std::size_t index = 0; index < 2; ++index) {
+        ASSERT_TRUE(Draw(state).IsOk());
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(Draw(state).IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto next = Draw(state);
+        ASSERT_TRUE(next.IsOk());
+        state = next.Unwrap().state;
+        ASSERT_TRUE(state.event);
+        EXPECT_EQ(state.event->index, index);
+        EXPECT_EQ(state.selectedScope->thread, 0U);
+    }
+    state.event.reset();
+    state.selectedScope = profiler::ScopeIdentity{"Render prepare", 2};
+    ASSERT_TRUE(Draw(state).IsOk());
+    EXPECT_TRUE(
+        dgui::test::RecordWindowLabelDrawCommands("2 / 2", 11, "profiler interaction").empty());
+    EXPECT_FALSE(
+        dgui::test::RecordWindowLabelDrawCommands("CPU · Worker 1", 11, "profiler interaction")
+            .empty());
+    state.search = "render prepare";
+    auto searched = Draw(state);
+    ASSERT_TRUE(searched.IsOk());
+    ASSERT_TRUE(searched.Unwrap().state.event);
+    EXPECT_EQ(searched.Unwrap().state.event->serial, sample.serial);
+    EXPECT_FALSE(
+        dgui::test::RecordWindowLabelDrawCommands("1/3", 11, "profiler interaction").empty());
+}
+
+TEST_F(ProfilerInteractionTest, CpuFlatHeadersAndTruncationFitAndDefaultSortUsesExclusiveTime) {
+    model_.gpuStatus = profiler::GpuStatus::Unavailable;
+    model_.cpuRows = {{.name = "Inclusive", .avg = 9, .max = 9, .thread = 0, .exclAvg = 1},
+                      {.name = "Exclusive", .avg = 4, .max = 4, .thread = 2, .exclAvg = 4}};
+    model_.cpuTruncated = true;
+    auto full = State();
+    full.cpuTab = true;
+    full.sidebarWidth = 520;
+    ASSERT_TRUE(Draw(full).IsOk());
+    const auto exclusive =
+        dgui::test::RecordWindowLabelDrawCommands("Exclusive", 11, "profiler interaction");
+    const auto inclusive =
+        dgui::test::RecordWindowLabelDrawCommands("Inclusive", 11, "profiler interaction");
+    ASSERT_FALSE(exclusive.empty());
+    ASSERT_FALSE(inclusive.empty());
+    EXPECT_LT(exclusive.front().bounds[1], inclusive.front().bounds[1]);
+
+    for (const float width : {1600.0F, 1280.0F}) {
+        auto state = State();
+        state.cpuTab = true;
+        state.sidebarWidth = 320;
+        auto drawn = Draw(state, {}, width);
+        ASSERT_TRUE(drawn.IsOk());
+        for (const auto label : {"Scope", "Thread", "Incl avg", "Excl avg", "Max", "Calls",
+                                 "Frame 1731000", "truncated"}) {
+            const auto records =
+                dgui::test::RecordWindowLabelDrawCommands(label, 11, "profiler interaction");
+            ASSERT_FALSE(records.empty()) << label;
+            for (const auto& record : records) {
+                if (record.bounds[0] < drawn.Unwrap().geometry.hotspots.min.x)
+                    continue;
+                EXPECT_GE(record.bounds[0], record.clipRect[0]) << label;
+                EXPECT_LE(record.bounds[2], record.clipRect[2]) << label;
+                EXPECT_LE(record.bounds[2], drawn.Unwrap().geometry.hotspots.max.x - 8) << label;
+            }
+        }
+        EXPECT_TRUE(
+            dgui::test::RecordWindowLabelDrawCommands("Unattributed", 11, "profiler interaction")
+                .empty());
+    }
+}
+
 TEST_F(ProfilerInteractionTest, ResumeUsesAccentFillAndChromeContent) {
     model_.paused = true;
     ASSERT_TRUE(Draw(State()).IsOk());
@@ -327,7 +465,8 @@ TEST(EditorProfilerSurface, DrawsTheLivePageWithAndWithoutGpuDataAtBothSupported
                                                                             : std::nullopt},
                     .mode = "Edit",
                     .backend = "Vulkan",
-                    .gpuStatus = status};
+                    .gpuStatus = status,
+                    .passDisplayNames = {{"scene_presentation", "scene_presentation"}}};
                 profiler::State state;
                 if (selection >= 0 && selection < 3)
                     state.event = profiler::EventId{17,
@@ -377,6 +516,25 @@ TEST(EditorProfilerSurface, SpaceTogglesPauseOnlyWithProfilerKeyboardFocusOutsid
             EXPECT_EQ(drawn.Unwrap().togglePause, focused && !textEditing);
             ASSERT_TRUE(frame.End().IsOk());
         }
+}
+
+TEST_F(ProfilerInteractionTest, ReadablePassNamePreservesIdentityAndSearchCountsEachEventOnce) {
+    model_.passDisplayNames.at("scene_color/editor.viewport.0") = "Scene color";
+    for (const auto query : {"Scene color", "editor.viewport.0", "scene"}) {
+        auto state = State();
+        state.search = query;
+        auto result = Draw(state);
+        ASSERT_TRUE(result.IsOk());
+        ASSERT_TRUE(result.Unwrap().state.event);
+        EXPECT_EQ(result.Unwrap().state.event->kind, profiler::EventKind::Pass);
+        EXPECT_EQ(result.Unwrap().state.selectedPass, "scene_color/editor.viewport.0");
+        EXPECT_EQ(result.Unwrap().state.searchIndex, 0U);
+        EXPECT_FALSE(
+            dgui::test::RecordWindowLabelDrawCommands("1/1", 11, "profiler interaction").empty());
+        EXPECT_FALSE(
+            dgui::test::RecordWindowLabelDrawCommands("Scene color", 11, "profiler interaction")
+                .empty());
+    }
 }
 
 } // namespace duct::editor::test

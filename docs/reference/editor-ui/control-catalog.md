@@ -184,6 +184,8 @@ Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、
 - 底板为 palette `popup` α248，边框 palette `borderStrong` α210、`1` logical px，圆角 `2`（即 ToolRail 现有 `tooltipSurface` / `tooltipBorder`）；
 - 标题 `Body` 字体、palette `text`；快捷键与标题同行右对齐，palette `accentHigh`；说明另起一行，`Annotation` 字体、palette `textMuted`；文字内缩 `9` logical px；
 - 宽度：ToolRail 保持现有固定 `174 × 43`；CommandMenu 按内容求宽，最小 `174`、最大 `280` logical px；Global Toolbar 的运行按钮没有最小宽度，按单行文字加两侧各 `9` logical px 内缩求宽。超出最大宽度时省略，不换行；无说明时只有标题行，高度随之收缩；
+- Profiler 的 GPU 完整注册名按其规格 §7 使用 `wrapTitle`：仍限制在 `174–280` logical px，标题完整换行，
+  高度随标题增长，数值行下移；其他消费者默认关闭此选项，维持原省略规则。换行由 DGUI 文字布局 primitive 提供，页面不手绘第二套 Tooltip。
 - 位置：ToolRail 保持现有位置；CommandMenu 在当前 popup 外沿右侧 `7` logical px、与该行上沿对齐，屏幕右侧放不下时翻到左侧；
 - 所有尺寸随 UI Scale 缩放。
 
@@ -886,12 +888,12 @@ Application 拥有克隆世界及模拟。替换未接通的 debug session toggl
 
 ## Editor Profiler
 
-本页按用户已验收的 [Profiler 产品规格](../../plans/batch-p1-editor-profiler-spec.md) §5–§9
+本页按用户已裁定的 [Profiler 产品规格](../../plans/batch-p1-editor-profiler-spec.md) §4.1、§5–§9
 与 [HTML 原型](profiler.html) 组合。分区背景按规格 §5 的底色表，沿用 Scene 的时间画布、列表、
 属性面板及工具行分工；轨道列与时间画布分色，轨道头不另加独立底色。全局主题色板与数据色不变，选择反馈沿用原规定。
 外壳对齐整个 Scene：顶部读数行用 `Toolbar::Context`；Frames / Timeline 标题用 `PanelHeader::Workspace`，
 分别保持 24 / 28 高，标题字形、内缩、圆角与 HeaderDropShadow 由该 recipe 拥有。标题内仍组合原有操作，
-不增加可停靠 Pane 或一套 Profiler 专用控件。GPU 页签直接消费 Pane Tab 主题度量（基准高 19、宽按内容），
+不增加可停靠 Pane 或一套 Profiler 专用控件。GPU / CPU 页签直接消费 Pane Tab 主题度量（基准高 19、宽按内容），
 表头贴页签下沿。Workspace Splitter 静止不画线、hover 为 1 px BorderStrong、drag 为 2 px Accent。
 图表轴向细线与事件边框采用同一 1 logical px 缩放规则，位置与外框对齐 framebuffer 像素网格，
 不混用默认描线宽度、缩放描线和未经对齐的细矩形；GPU 折叠箭头沿用 Chevron 图标。
@@ -900,7 +902,7 @@ Application 拥有克隆世界及模拟。替换未接通的 debug session toggl
 Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentHovered），文字与图标 SurfaceChrome。
 分别使用已登记的 EditorPause / EditorPlay 图标；既有 Console Execute 的未选中 Primary 及 Output 的 Utility 样式保持原 recipe。
 右侧 Mode / Backend / 帧计数为 Annotation / TextSecondary 的只读文本，无 Tag 或分辨率。
-实例与帧导航使用 `Button::ConsoleToolbar`（Utility）；GPU 页签使用 Pane Tab；轨道筛选使用 Select；搜索使用
+实例与帧导航使用 `Button::ConsoleToolbar`（Utility）；GPU / CPU 页签使用 Pane Tab；轨道筛选使用 Select；搜索使用
 Work Tray SearchField，尾部始终显示当前/总数（无命中为 0/0）与导航，匹配限当前显示帧并自动选中首个；Ctrl+F 请求输入焦点；表格、轨道与 Details
 滚动条使用 Inspector Scrollbar；区间分隔使用 Workspace SplitterFeedback。Tooltip 使用标准
 Tooltip 家族，内容只取规格 §7；上一帧/下一帧单行提示保留 [ / ]，按内容实际宽度求宽，
@@ -908,7 +910,13 @@ Tooltip 家族，内容只取规格 §7；上一帧/下一帧单行提示保留 
 
 Tag、时间柱、事件条、轨道和数值表是本页领域数据绘制，尺寸与颜色语义取规格，不另建通用
 控件家族。表格排序使用已登记的 EditorChevronUp / EditorChevronDown 图标，不用字体三角字形。
-CPU 头无箭头、无命中；GPU 头行折叠，pass 行名选择同名统计行，子行悬停 SurfaceRaised、选中 SurfaceSelected，
+CPU 头无箭头、无命中；GPU 头行折叠，pass 行名按完整注册身份选择对应统计行（名称规则见规格 §4.1），
+子行悬停 SurfaceRaised、选中 SurfaceSelected，
 不加 Accent 竖条；CPU/GPU 头仍无底色。共享 Viewport 沿现有 Scene Viewport
 家族绘制；Profiler 中不显示分屏布局选择，且不保留其命中区，其余视图控制继续沿现有规则。Stats Overlay 只读，无输入区域。以上运行时状态
 本批均不持久化。
+
+CPU Hotspots 只有 Flat，按 scope 名与登记线程合并，默认 Excl avg 降序；无 Flat/Tree 控件或调用路径状态。
+CPU 使用同一表格绘制、22 高行区与 Inspector Scrollbar；Scene / Editor 小计只填 Excl avg。
+CPU 截断在范围摘要后显示 TagWarning truncated，Tooltip 标题为 Scope limit reached (256)。
+CPU 轨道按整个缓冲的最大嵌套深度保留泳道，线程头保持无命中；事件复用 2 px 绘制、6 px 命中及已有搜索、定位、实例导航。

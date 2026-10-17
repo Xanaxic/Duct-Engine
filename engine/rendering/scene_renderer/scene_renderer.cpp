@@ -1,4 +1,5 @@
 #include "scene_renderer.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "loaded_resource_resolver.h"
 
@@ -46,6 +47,7 @@ auto SceneRenderer::OnUpdate(
     const RenderViewData& view, const ViewCullingResult& culling,
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds)
     -> duct::Result<void> {
+    DUCT_PROFILE_SCOPE("Extract render items", duct::profiler::Owner::Scene);
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
     metrics_.Reset();

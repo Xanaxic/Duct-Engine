@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <semaphore>
+#include <thread>
+
 TEST(Profiler, MigratedCases) {
     using namespace duct::profiler;
 
@@ -34,7 +38,7 @@ TEST(Profiler, MigratedCases) {
 
     // DUCT_PROFILE_SCOPE can be used in a function body
     {
-        DUCT_PROFILE_SCOPE("test_scope");
+        DUCT_PROFILE_SCOPE("test_scope", Owner::Scene);
     }
 
     // DUCT_PROFILE_FUNCTION can be used in a function body
@@ -63,4 +67,178 @@ TEST(Profiler, MigratedCases) {
         EXPECT_TRUE(result.IsOk());
         Shutdown();
     }
+}
+
+namespace {
+std::atomic<std::uint64_t> scopeClock{100}, scopeClockReads{0};
+auto ReadScopeClock() noexcept -> std::uint64_t {
+    ++scopeClockReads;
+    return scopeClock.load();
+}
+class CpuScopeRecording : public ::testing::Test {
+  protected:
+    std::unique_ptr<duct::profiler::Recorder> recorder;
+    void SetUp() override {
+        duct::profiler::RegisterThread(0);
+        scopeClock = 100;
+        scopeClockReads = 0;
+        auto created = duct::profiler::Recorder::Create(ReadScopeClock, 2);
+        ASSERT_TRUE(created.IsOk());
+        recorder = std::move(created).Unwrap();
+        recorder->SetEnabled(true);
+        (void)recorder->BeginFrame(false);
+    }
+    void TearDown() override {
+        recorder.reset();
+        duct::profiler::UnregisterThread();
+    }
+};
+} // namespace
+
+TEST_F(CpuScopeRecording, NestedExclusiveTimeSubtractsOnlyDirectChildren) {
+    using namespace duct::profiler;
+    scopeClock = 110;
+    {
+        DUCT_PROFILE_SCOPE("parent", Owner::Scene);
+        scopeClock = 120;
+        {
+            DUCT_PROFILE_SCOPE("child", Owner::Editor);
+            scopeClock = 130;
+            {
+                DUCT_PROFILE_SCOPE("grandchild", Owner::Scene);
+                scopeClock = 140;
+            }
+            scopeClock = 150;
+        }
+        scopeClock = 180;
+    }
+    (void)recorder->BeginFrame(true);
+    const auto threads = recorder->Latest();
+    ASSERT_TRUE(threads.has_value());
+    const auto records = (*threads)[0].scopes;
+    ASSERT_EQ(records.size(), 3);
+    EXPECT_STREQ(records[0].name, "grandchild");
+    EXPECT_EQ(records[0].depth, 2);
+    EXPECT_EQ(records[0].SelfNs(), 10);
+    EXPECT_EQ(records[1].SelfNs(), 20);
+    EXPECT_EQ(records[1].owner, Owner::Editor);
+    EXPECT_EQ(records[2].endNs - records[2].beginNs, 70);
+    EXPECT_EQ(records[2].SelfNs(), 40);
+}
+
+TEST_F(CpuScopeRecording, SameScopeNameKeepsActualMainAndWorkerIdentity) {
+    using namespace duct::profiler;
+    {
+        DUCT_PROFILE_SCOPE("shared", Owner::Scene);
+    }
+    std::jthread worker([] {
+        RegisterThread(1);
+        {
+            DUCT_PROFILE_SCOPE("shared", Owner::Scene);
+        }
+        UnregisterThread();
+    });
+    worker.join();
+    (void)recorder->BeginFrame(true);
+    ASSERT_TRUE(recorder->Latest().has_value());
+    const auto threads = *recorder->Latest();
+    EXPECT_EQ(threads[0].thread, 0);
+    EXPECT_EQ(threads[1].thread, 1);
+    ASSERT_EQ(threads[0].scopes.size(), 1);
+    ASSERT_EQ(threads[1].scopes.size(), 1);
+    EXPECT_EQ(threads[0].scopes[0].depth, 0);
+    EXPECT_EQ(threads[1].scopes[0].depth, 0);
+}
+
+TEST_F(CpuScopeRecording, WorkerScopeBelongsToItsEndingFrameWithoutSplitting) {
+    using namespace duct::profiler;
+    std::binary_semaphore began{0}, finish{0};
+    scopeClock = 110;
+    std::jthread worker([&] {
+        RegisterThread(1);
+        {
+            DUCT_PROFILE_SCOPE("across frames", Owner::Editor);
+            began.release();
+            finish.acquire();
+        }
+        UnregisterThread();
+    });
+    began.acquire();
+    scopeClock = 150;
+    EXPECT_EQ(recorder->BeginFrame(true), 150);
+    ASSERT_TRUE(recorder->Latest().has_value());
+    EXPECT_TRUE((*recorder->Latest())[1].scopes.empty());
+    scopeClock = 180;
+    finish.release();
+    worker.join();
+    scopeClock = 200;
+    EXPECT_EQ(recorder->BeginFrame(true), 200);
+    const auto records = (*recorder->Latest())[1].scopes;
+    ASSERT_EQ(records.size(), 1);
+    EXPECT_EQ(records[0].beginNs, 110);
+    EXPECT_EQ(records[0].endNs, 180);
+}
+
+TEST_F(CpuScopeRecording, ParentExclusiveTimeIncludesChildrenSealedInEarlierFrame) {
+    using namespace duct::profiler;
+    scopeClock = 110;
+    {
+        DUCT_PROFILE_SCOPE("parent", Owner::Scene);
+        scopeClock = 120;
+        {
+            DUCT_PROFILE_SCOPE("child", Owner::Scene);
+            scopeClock = 140;
+        }
+        scopeClock = 150;
+        (void)recorder->BeginFrame(true);
+        ASSERT_EQ((*recorder->Latest())[0].scopes.size(), 1);
+        scopeClock = 180;
+    }
+    (void)recorder->BeginFrame(true);
+    const auto records = (*recorder->Latest())[0].scopes;
+    ASSERT_EQ(records.size(), 1);
+    EXPECT_STREQ(records[0].name, "parent");
+    EXPECT_EQ(records[0].SelfNs(), 50);
+}
+
+TEST_F(CpuScopeRecording, LimitTruncatesThe257thCompletionAndResetsForNextFrame) {
+    using namespace duct::profiler;
+    for (int i = 0; i < 257; ++i) {
+        DUCT_PROFILE_SCOPE("bounded", Owner::Scene);
+    }
+    (void)recorder->BeginFrame(true);
+    const auto first = (*recorder->Latest())[0];
+    EXPECT_EQ(first.scopes.size(), 256);
+    EXPECT_EQ(first.dropped, 1);
+    {
+        DUCT_PROFILE_SCOPE("next frame", Owner::Scene);
+    }
+    (void)recorder->BeginFrame(true);
+    EXPECT_EQ((*recorder->Latest())[0].scopes.size(), 1);
+    EXPECT_EQ((*recorder->Latest())[0].dropped, 0);
+}
+
+TEST_F(CpuScopeRecording, DisabledScopesDoNotReadTheClockOrPublishRecords) {
+    using namespace duct::profiler;
+    recorder->SetEnabled(false);
+    (void)recorder->BeginFrame(true);
+    const auto before = scopeClockReads.load();
+    for (int i = 0; i < 100; ++i) {
+        DUCT_PROFILE_SCOPE("off", Owner::Editor);
+    }
+    EXPECT_EQ(scopeClockReads.load(), before);
+    EXPECT_FALSE(recorder->Latest().has_value());
+}
+
+TEST_F(CpuScopeRecording, ReenableDoesNotPublishAnEarlierCaptureGuard) {
+    using namespace duct::profiler;
+    {
+        DUCT_PROFILE_SCOPE("earlier capture", Owner::Scene);
+        recorder->SetEnabled(false);
+        (void)recorder->BeginFrame(true);
+        recorder->SetEnabled(true);
+        (void)recorder->BeginFrame(true);
+    }
+    (void)recorder->BeginFrame(true);
+    EXPECT_TRUE((*recorder->Latest())[0].scopes.empty());
 }

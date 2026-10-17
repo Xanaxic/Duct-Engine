@@ -125,6 +125,21 @@ auto Application::Impl::GetFrameTiming() const noexcept -> std::optional<FrameTi
     return latestFrameTiming_;
 }
 
+auto Application::GetCpuScopeTiming() const noexcept -> std::optional<CpuScopeFrameTiming> {
+    return impl_ ? impl_->latestCpuScopeTiming_ : std::nullopt;
+}
+auto Application::Impl::GetCpuScopeTiming() const noexcept -> std::optional<CpuScopeFrameTiming> {
+    return latestCpuScopeTiming_;
+}
+void Application::Impl::SetCpuScopeRecordingEnabled(bool enabled) noexcept {
+    if (cpuScopeRecorder_)
+        cpuScopeRecorder_->SetEnabled(enabled);
+}
+void Application::SetCpuScopeRecordingEnabled(bool enabled) noexcept {
+    if (impl_)
+        impl_->SetCpuScopeRecordingEnabled(enabled);
+}
+
 auto Application::Impl::GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& {
     static const GpuFrameTiming kUnavailable;
     return gpuFrameTimer_ ? gpuFrameTimer_->Latest() : kUnavailable;

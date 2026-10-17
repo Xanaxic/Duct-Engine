@@ -385,6 +385,35 @@ auto Canvas::MeasureText(const ui_theme::FontBinding& font, std::string_view tex
     });
 }
 
+auto Canvas::WrapText(const ui_theme::FontBinding& font, std::string_view text,
+                      float maximumWidth) const -> Result<std::string> {
+    if (!std::isfinite(maximumWidth) || maximumWidth <= 0)
+        return Result<std::string>::Err(ErrorCode::InvalidData,
+                                        "DGUI text wrapping requires a positive finite width",
+                                        ErrorSubsystem::Editor);
+    DUCT_TRY(ValidateActive("DGUI canvas text wrapping"));
+    DUCT_TRY_ASSIGN(auto native, ResolveFont(font, "DGUI canvas text wrapping"));
+    DUCT_TRY_ASSIGN(auto boundaries, Utf8CodePointBoundaries(text));
+    std::string wrapped;
+    std::size_t line = 0;
+    for (std::size_t i = 1; i < boundaries.size(); ++i) {
+        const auto end = boundaries[i - 1];
+        if (text[end] == '\n') {
+            wrapped.append(text.substr(boundaries[line], boundaries[i] - boundaries[line]));
+            line = i;
+        } else if (i > line + 1 && MeasureNativeText(*native, font.sizePx,
+                                                     text.substr(boundaries[line],
+                                                                 boundaries[i] - boundaries[line]))
+                                           .x > maximumWidth) {
+            wrapped.append(text.substr(boundaries[line], end - boundaries[line]));
+            wrapped += '\n';
+            line = i - 1;
+        }
+    }
+    wrapped.append(text.substr(boundaries[line]));
+    return Result<std::string>::Ok(std::move(wrapped));
+}
+
 auto Canvas::ElideText(const ui_theme::FontBinding& font, std::string_view text, float maximumWidth,
                        TextElideMode mode) const -> Result<TextElideResult> {
     if (!std::isfinite(maximumWidth)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/cpu_scope_timing.h"
 #include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timing.h"
 #include "engine/ui/editor_surfaces/editor_profiler_surface.h"
@@ -15,7 +16,8 @@ class ProfilerModel {
   public:
     static constexpr std::size_t kCapacity = 1000;
     void Observe(std::optional<app::FrameTiming> cpu, const app::GpuFrameTiming& gpu,
-                 std::string_view mode);
+                 std::string_view mode,
+                 std::optional<app::CpuScopeFrameTiming> scopes = std::nullopt);
     void TogglePause();
     void RefreshView(double deltaSeconds, const profiler::State& state);
     [[nodiscard]] auto Paused() const noexcept -> bool { return paused_; }
@@ -36,7 +38,7 @@ class ProfilerModel {
     double axisCeilingMs_ = 16.67, lowerAxisSeconds_ = 0;
     bool paused_ = false;
     std::string mode_, previousMode_;
-    std::uint64_t lastCpuSerial_ = 0, lastGpuSerial_ = 0;
+    std::uint64_t lastCpuSerial_ = 0, lastGpuSerial_ = 0, lastScopeSerial_ = 0;
     bool discardFirst_ = true;
     profiler::GpuStatus gpuStatus_ = profiler::GpuStatus::Unavailable;
 };

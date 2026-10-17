@@ -1,4 +1,5 @@
 #include "editor_workbench.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "editor-app/app/product/editor_project_assets.h"
 #include "engine/camera/camera_system.h"
@@ -778,6 +779,7 @@ auto Workbench::RequestPlayMode(app::EngineContext& engine, PlayMode mode) -> Re
 
 auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc& frame)
     -> Result<void> {
+    DUCT_PROFILE_SCOPE("Workbench begin", duct::profiler::Owner::Editor);
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -912,6 +914,7 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
 
 auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawContext)
     -> Result<void> {
+    DUCT_PROFILE_SCOPE("Editor UI", duct::profiler::Owner::Editor);
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);
@@ -1047,6 +1050,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
 auto Workbench::EndFrame(app::EngineContext& engine,
                          std::span<const imgui_backend::InputEvent> events,
                          std::span<const dgui::InputObservation> observations) -> Result<void> {
+    DUCT_PROFILE_SCOPE("Workbench end", duct::profiler::Owner::Editor);
     if (!impl_ || !impl_->initialized) {
         return Result<void>::Err(ErrorCode::NotInitialized, "EditorWorkbench is not initialized",
                                  duct::ErrorSubsystem::Editor);

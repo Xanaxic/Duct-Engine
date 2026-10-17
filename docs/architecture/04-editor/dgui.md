@@ -123,6 +123,9 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - Canvas icon primitive 接受 typed `EditorIconRole` 与精确 packed tint，由 DGUI 在 native boundary
   内按 framebuffer scale × user scale 选择 icon 密度档，并按 framebuffer scale 把目标矩形吸附到物理像素；上层
   不得固定查询 1x variant，也不得再次取得 raw texture id 来重画同一图标。
+- `Canvas::WrapText` 按已解析字体及正有限宽度插入换行，保留原文和已有换行，不拆 UTF-8 码点。
+  它服务需要完整显示长标识符的现有 Tooltip recipe；`ElideText` 会丢弃文字，不能代替此布局职责。
+  页面消费标准 Tooltip 的 `wrapTitle`，不自行分行或另画外壳；未启用换行的消费者保持原行为。
 - Canvas 的 filled ellipse、cubic Bezier 与 filled convex polygon primitive 接受 Duct-owned
   点、半径、颜色、旋转、thickness 和 segment 参数；DGUI 在提交前拒绝非有限坐标、非正
   半径/线宽、非法 segment、少于三个顶点及非严格凸序列，上层 graph/preview surface 不接触

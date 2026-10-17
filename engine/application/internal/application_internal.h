@@ -61,6 +61,9 @@ struct Application::Impl final : IApplicationControl {
     void ReleaseGameInput() noexcept override;
     [[nodiscard]] auto GetFrameTiming() const noexcept -> std::optional<FrameTiming> override;
     [[nodiscard]] auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming& override;
+    [[nodiscard]] auto GetCpuScopeTiming() const noexcept
+        -> std::optional<CpuScopeFrameTiming> override;
+    void SetCpuScopeRecordingEnabled(bool enabled) noexcept override;
 
     config::EngineConfig config_;
     std::optional<config::Project> project_;
@@ -70,11 +73,14 @@ struct Application::Impl final : IApplicationControl {
     platform::Timer timer_;
     std::unique_ptr<rhi::Device> rhiDevice_;
     rhi::PresentationTargetHandle primaryPresentationTarget_{};
+    // Outlives runtimeState_'s workers, including implicit Impl teardown.
+    std::unique_ptr<profiler::Recorder> cpuScopeRecorder_;
     std::unique_ptr<ApplicationRuntimeState> runtimeState_;
     std::optional<RenderPathRuntimeContract> renderPathRuntime_;
     std::unique_ptr<GpuFrameTimer> gpuFrameTimer_;
     std::optional<FrameTiming> currentFrameTiming_;
     std::optional<FrameTiming> latestFrameTiming_;
+    std::optional<CpuScopeFrameTiming> latestCpuScopeTiming_;
     // The sole cross-frame startup capability. It never enters EngineContext or render paths.
     std::shared_ptr<StartupTransaction> startupTransaction_;
     std::optional<StartupGateWriter> startupHandoffWriter_;

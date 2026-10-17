@@ -479,6 +479,13 @@ class EditorPlayInputHarness : public EditorWorkbenchProductPathTest {
         auto GetFrameTiming() const noexcept -> std::optional<duct::app::FrameTiming> override {
             return cpuTiming;
         }
+        auto GetCpuScopeTiming() const noexcept
+            -> std::optional<duct::app::CpuScopeFrameTiming> override {
+            return scopeTiming;
+        }
+        void SetCpuScopeRecordingEnabled(bool enabled) noexcept override {
+            scopeRecording = enabled;
+        }
         auto GetGpuFrameTiming() const noexcept -> const duct::app::GpuFrameTiming& override {
             return gpuTiming;
         }
@@ -510,6 +517,8 @@ class EditorPlayInputHarness : public EditorWorkbenchProductPathTest {
         bool releasedBeforeStop = false;
         int quitRequests = 0;
         std::optional<app::FrameTiming> cpuTiming;
+        std::optional<app::CpuScopeFrameTiming> scopeTiming;
+        bool scopeRecording = false;
         app::GpuFrameTiming gpuTiming;
     };
 
@@ -675,7 +684,8 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
         control.gpuTiming = {.status = app::GpuTimingStatus::Ready,
                              .frameSerial = serial,
                              .frameGpuNs = 150'000,
-                             .passes = {{"scene_color/editor.viewport.0", 1'000, 70'000}}};
+                             .passes = {{"scene_color/editor.viewport.0", 1'000, 70'000,
+                                         duct::profiler::Owner::Scene, "Scene color"}}};
         RunFrame(true);
     }
     ClickTarget("profiler.pause");
@@ -690,6 +700,7 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
     ASSERT_GT(viewport.Width(), 0);
     bool foundDetailsFrames = false;
     bool foundNoSelection = false;
+    bool foundReadableTitle = false;
     for (const auto* nativeWindow : GImGui->Windows) {
         for (const auto& label :
              dgui::test::RecordWindowLabelDrawCommands("Frames", 11, nativeWindow->Name))
@@ -697,9 +708,47 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
         foundNoSelection |=
             !dgui::test::RecordWindowLabelDrawCommands("No selection", 12, nativeWindow->Name)
                  .empty();
+        foundReadableTitle |=
+            !dgui::test::RecordWindowLabelDrawCommands("Scene color", 12, nativeWindow->Name)
+                 .empty();
     }
     EXPECT_TRUE(foundDetailsFrames);
     EXPECT_FALSE(foundNoSelection);
+    EXPECT_TRUE(foundReadableTitle);
+}
+
+TEST_F(EditorPlayInputHarness, CpuScopesReachFlatStatisticsAndDetailsThroughProductInput) {
+    EXPECT_FALSE(control.scopeRecording);
+    ClickTarget("editor.global_toolbar.workspace.profiler");
+    EXPECT_TRUE(control.scopeRecording);
+    std::array records{
+        duct::profiler::ScopeRecord{0, 0, 0, "Render prepare", 0, duct::profiler::Owner::Scene}};
+    const std::array threads{duct::profiler::ThreadScopes{2, records, 0}};
+    for (std::uint64_t serial = 1; serial <= 3; ++serial) {
+        control.cpuTiming = app::FrameTiming{
+            .frameSerial = serial, .startNs = serial * 20'000'000, .intervalNs = 20'000'000};
+        records[0].beginNs = serial * 20'000'000 + 1'000'000;
+        records[0].endNs = records[0].beginNs + 2'000'000;
+        control.scopeTiming = app::CpuScopeFrameTiming{serial, threads};
+        RunFrame(true);
+    }
+    ClickTarget("profiler.pause");
+    ClickTarget("profiler.cpu");
+    ClickTarget("profiler.scope.2.Render prepare");
+    bool foundSubtitle = false;
+    bool foundNoSelection = false;
+    for (const auto* nativeWindow : GImGui->Windows) {
+        foundSubtitle |=
+            !dgui::test::RecordWindowLabelDrawCommands("CPU · Worker 1", 11, nativeWindow->Name)
+                 .empty();
+        foundNoSelection |=
+            !dgui::test::RecordWindowLabelDrawCommands("No selection", 12, nativeWindow->Name)
+                 .empty();
+    }
+    EXPECT_TRUE(foundSubtitle);
+    EXPECT_FALSE(foundNoSelection);
+    ClickTarget("editor.global_toolbar.workspace.scene");
+    EXPECT_FALSE(control.scopeRecording);
 }
 
 TEST_F(EditorPlayInputHarness, ProfilerDataFocusDoesNotDispatchSceneWorkspaceShortcuts) {

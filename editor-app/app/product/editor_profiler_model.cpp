@@ -87,7 +87,7 @@ auto Summarize(std::span<const profiler::Frame* const> frames,
 } // namespace
 
 void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuFrameTiming& gpu,
-                            std::string_view mode) {
+                            std::string_view mode, std::optional<app::CpuScopeFrameTiming> scopes) {
     if (mode_ != mode) {
         live_.clear();
         mode_ = mode;
@@ -118,6 +118,19 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
         }
     }
     previousMode_ = mode;
+    if (scopes && scopes->frameSerial > lastScopeSerial_) {
+        lastScopeSerial_ = scopes->frameSerial;
+        const auto frame = std::ranges::find(live_, scopes->frameSerial, &profiler::Frame::serial);
+        if (frame != live_.end())
+            for (const auto& thread : scopes->threads) {
+                frame->cpuTruncated |= thread.dropped != 0;
+                for (const auto& scope : thread.scopes)
+                    frame->scopes.push_back({scope.name, thread.thread, scope.depth,
+                                             static_cast<double>(scope.beginNs) / kNsPerMs,
+                                             (scope.endNs - scope.beginNs) / kNsPerMs,
+                                             scope.SelfNs() / kNsPerMs, scope.owner});
+            }
+    }
     gpuStatus_ = gpu.status == app::GpuTimingStatus::Unavailable ? profiler::GpuStatus::Unavailable
                  : gpu.status == app::GpuTimingStatus::Waiting   ? profiler::GpuStatus::Waiting
                                                                  : profiler::GpuStatus::Ready;
@@ -134,8 +147,8 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
         .calibrated = gpu.gpuStartCpuNs.has_value(),
         .truncated = gpu.truncated};
     for (const auto& pass : gpu.passes)
-        resolved.passes.push_back(
-            {pass.name, pass.owner, pass.startNs / kNsPerMs, pass.gpuNs / kNsPerMs});
+        resolved.passes.push_back({pass.name, pass.owner, pass.startNs / kNsPerMs,
+                                   pass.gpuNs / kNsPerMs, pass.displayName});
     found->gpu = std::move(resolved);
 }
 
@@ -223,8 +236,15 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
                 auto& sum = starts[pass.name];
                 sum.first += pass.startMs;
                 ++sum.second;
+                model.passDisplayNames.try_emplace(pass.name, pass.displayName);
             }
     }
+    std::map<std::string, std::size_t> displayNameCounts;
+    for (const auto& [name, displayName] : model.passDisplayNames)
+        ++displayNameCounts[displayName];
+    for (auto& [name, displayName] : model.passDisplayNames)
+        if (displayNameCounts.at(displayName) > 1)
+            displayName += " · " + name;
     for (const auto& frame : Frames()) {
         const profiler::Frame* overview = &frame;
         const bool pinned = state.selection ? frame.serial >= state.selection->first &&
@@ -241,6 +261,48 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
     if (!range.empty())
         model.range = {range.front()->serial, range.back()->serial};
     model.stats = Summarize(range, &model.rows);
+    struct CpuSamples {
+        profiler::Row row;
+        std::vector<double> durations;
+        double selfSum = 0;
+    };
+    std::map<std::pair<std::string, std::uint32_t>, CpuSamples> cpuGroups;
+    for (const auto* frame : range) {
+        model.cpuTruncated |= frame->cpuTruncated;
+        for (std::size_t index = 0; index < frame->scopes.size(); ++index) {
+            const auto& scope = frame->scopes[index];
+            auto& group = cpuGroups[{scope.name, scope.thread}];
+            auto& row = group.row;
+            row.name = scope.name;
+            row.thread = scope.thread;
+            row.owner = scope.owner;
+            const profiler::EventId id{frame->serial, profiler::EventKind::Scope, index};
+            if (row.instances.empty() || row.instances.back().serial != frame->serial)
+                ++row.frameCount;
+            if (row.instances.empty() || scope.durationMs > row.max) {
+                row.max = scope.durationMs;
+                row.maximum = id;
+            }
+            row.instances.push_back(id);
+            group.durations.push_back(scope.durationMs);
+            group.selfSum += scope.selfMs;
+        }
+    }
+    for (auto& [identity, group] : cpuGroups) {
+        auto& row = group.row;
+        row.avg = Average(group.durations);
+        row.exclAvg = group.selfSum / group.durations.size();
+        row.p50 = Percentile(group.durations, .5);
+        row.p99 = Percentile(group.durations, .99);
+        model.cpuOwners[row.owner == duct::profiler::Owner::Editor ? 1 : 0] += row.exclAvg;
+        model.cpuRows.push_back(std::move(row));
+    }
+    std::map<std::uint32_t, std::uint32_t> depths;
+    for (const auto& frame : history)
+        for (const auto& scope : frame.scopes)
+            depths[scope.thread] = std::max(depths[scope.thread], scope.depth);
+    for (const auto [thread, depth] : depths)
+        model.cpuTracks.push_back({thread, depth});
     for (const auto& [name, value] : starts)
         model.passRows.push_back(name);
     std::ranges::sort(model.passRows, [&](const auto& a, const auto& b) {

@@ -557,7 +557,8 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                 return failInPass(drawResult);
             }
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.displayName = "Tonemap"});
     if (passResult.IsErr()) {
         return Result<Image>::Err(std::move(passResult).TakeError());
     }

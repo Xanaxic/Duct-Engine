@@ -310,6 +310,18 @@ including their rebuild/retirement work; wait is their sum and work is interval 
 monotonic clock is an asserted platform precondition; reads are noexcept integer values. Application owns only
 current/latest CPU records and latest GPU results; product history belongs to the consumer.
 
+`Application::GetCpuScopeTiming()` and `IApplicationControl` expose the latest completed
+`CpuScopeFrameTiming` (`cpu_scope_timing.h`): the same real serial and borrowed per-thread scope
+spans, valid until the next loop boundary. Application owns the core recorder and injects the
+native monotonic clock; job workers are drained before recorder destruction. A boundary seals
+finished scopes under the same short lock as scope completion. Cross-frame scopes belong to their
+ending frame, with original begin time and thread-local depth retained. Each thread has two
+preallocated 256-record buffers; overflow counts dropped completions without corrupting direct-child
+exclusive accounting. Missing/disabled capture returns nullopt; buffer allocation failure logs the
+original error and leaves CPU scope capture unavailable while ordinary rendering continues.
+`SetCpuScopeRecordingEnabled` takes effect at the next boundary. The editor requests it for the
+Profiler page or Stats Overlay; history and frozen snapshots remain in the editor model.
+
 GPU passes preserve their full registration name and carry `startNs` relative to the frame's first
 GPU timestamp plus explicit Scene/Editor ownership. Optional `gpuStartCpuNs` maps that first tick
 using a native calibration sampled before recording and retained with the frame slot. CPU starts
@@ -317,6 +329,13 @@ use the same QPC/CLOCK_MONOTONIC domain. Unsupported calibration leaves this map
 relative pass timing remains usable; other calibration/readback failures retain `Err`.
 `IApplicationControl::GetGpuFrameTiming()` exposes the same completed snapshot. CSV schema, pass
 duration math, query capacity and benchmark inputs are unchanged. `DUCT_GPU_TIMING_CSV` only writes the existing CSV capture.
+
+Pass registration also owns `displayName` metadata in `Builder::PassOptions`. Omitted metadata
+resolves to the original name at registration; authored labels may receive a scoped view prefix.
+`ViewRequest.displayNamePrefix` passes through the existing runtime/Forward view settings without
+inferring purpose from output IDs or ownership. Frame-graph timing metadata, retired timer slots
+and `GpuPassTiming` own the resulting strings. Editor history and frozen snapshots copy them;
+display labels do not replace registration identities, RHI markers or CSV names.
 
 FrameGraph resolves Owner at registration: an explicit pass Owner overrides a nested RAII default
 scope, whose outer default is Scene. `ViewRequest.owner` is copied through runtime view settings;

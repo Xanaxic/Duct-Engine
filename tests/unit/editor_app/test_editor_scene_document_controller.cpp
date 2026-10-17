@@ -735,6 +735,11 @@ struct QuitControl final : duct::app::IApplicationControl {
     auto GetFrameTiming() const noexcept -> std::optional<duct::app::FrameTiming> override {
         return std::nullopt;
     }
+    auto GetCpuScopeTiming() const noexcept
+        -> std::optional<duct::app::CpuScopeFrameTiming> override {
+        return std::nullopt;
+    }
+    void SetCpuScopeRecordingEnabled(bool) noexcept override {}
     auto GetGpuFrameTiming() const noexcept -> const duct::app::GpuFrameTiming& override {
         static const duct::app::GpuFrameTiming kUnavailable;
         return kUnavailable;

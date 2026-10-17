@@ -1,4 +1,5 @@
 #include "culling_system.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/geometry.h"
@@ -34,6 +35,7 @@ CullingSystem::CullingSystem(duct::jobs::JobSystem& jobSystem) : jobSystem_(&job
 
 auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandidate> candidates)
     -> duct::Result<ViewCullingResult> {
+    DUCT_PROFILE_SCOPE("Visibility", duct::profiler::Owner::Scene);
     ++generation_;
 
     ViewCullingResult result;
@@ -52,6 +54,7 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
     auto* classified = classifications.data();
     desc.body = [candidates, classified, frustum](jobs::JobContext&, std::uint32_t begin,
                                                   std::uint32_t end) {
+        DUCT_PROFILE_SCOPE("FrustumCull", duct::profiler::Owner::Scene);
         for (std::uint32_t i = begin; i < end; ++i) {
             classified[i] = {candidates[i].entity, AabbVisible(candidates[i].worldBounds, frustum)};
         }
@@ -60,7 +63,10 @@ auto CullingSystem::Run(const RenderViewData& view, std::span<const CullingCandi
     if (submit.IsErr()) {
         return duct::Result<ViewCullingResult>::Err(std::move(submit).TakeError());
     }
-    DUCT_TRY(jobSystem_->Wait(submit.Unwrap()));
+    {
+        DUCT_PROFILE_SCOPE("Cull wait", duct::profiler::Owner::Scene);
+        DUCT_TRY(jobSystem_->Wait(submit.Unwrap()));
+    }
 
     return duct::Result<ViewCullingResult>::Ok(
         ViewCullingResult(generation_, view.hasActiveCamera, std::move(classifications)));

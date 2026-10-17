@@ -13,6 +13,7 @@
 #include "engine/scene/components/camera_view.h"
 
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -59,6 +60,7 @@ struct ViewRequest {
     render::ObjectMaskRequest objectMask{};
     std::vector<core::SceneEntityId> hiddenSceneEntityIds{};
     profiler::Owner owner = profiler::Owner::Scene;
+    std::string displayNamePrefix;
 };
 
 } // namespace duct::render_runtime

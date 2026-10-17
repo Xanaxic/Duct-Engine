@@ -684,7 +684,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return failInPass(geometryDraw);
             }
             return ctx.commandList.EndRendering();
-        });
+        },
+        {.displayName = "Scene color"});
     if (scenePassResult.IsErr()) {
         return scenePassResult;
     }
@@ -786,7 +787,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     return failInPass(transparentDraw);
                 }
                 return ctx.commandList.EndRendering();
-            });
+            },
+            {.displayName = "Transparent"});
         if (transparentPassResult.IsErr()) {
             return transparentPassResult;
         }
@@ -948,6 +950,8 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     frameDiagnostics_.objectMask = {};
     for (auto* view : activeViews_) {
         auto ownerScope = context.frameGraph.GetBuilder().WithDefaultOwner(view->settings.owner);
+        auto nameScope =
+            context.frameGraph.GetBuilder().WithDisplayNamePrefix(view->settings.displayNamePrefix);
         auto retained =
             context.frameGraph.RetainExecutionOwner(views_.at(view->settings.outputId.value));
         if (retained.IsErr()) {

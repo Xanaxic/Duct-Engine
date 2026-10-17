@@ -1,6 +1,7 @@
 #include "editor_render_path.h"
 #include "editor_asset_thumbnails.h"
 #include "editor_thumbnail_preview.h"
+#include "engine/core/profiler/profiler.h"
 
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
 #include "editor-app/app/workbench/editor_workbench.h"
@@ -971,6 +972,7 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 }
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
+    DUCT_PROFILE_SCOPE("Editor tick", duct::profiler::Owner::Editor);
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing",

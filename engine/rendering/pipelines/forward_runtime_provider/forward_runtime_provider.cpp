@@ -112,6 +112,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .shading = shading,
                 .objectMask = std::move(view.objectMask),
                 .owner = view.owner,
+                .displayNamePrefix = view.displayNamePrefix,
             });
         }
         return controls_->SetFrameSettings(std::move(forward));

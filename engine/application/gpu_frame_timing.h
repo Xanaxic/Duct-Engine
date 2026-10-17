@@ -16,6 +16,7 @@ struct GpuPassTiming {
     double gpuNs = 0.0;
     double startNs = 0.0;
     profiler::Owner owner = profiler::Owner::Scene;
+    std::string displayName;
 };
 
 struct GpuFrameTiming {

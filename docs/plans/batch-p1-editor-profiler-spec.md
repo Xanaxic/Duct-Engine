@@ -14,7 +14,7 @@
 |---|---|---|
 | 0 | 单文件 HTML 原型，假数据，覆盖本文全部布局、交互、状态 | 用户与评审共同视觉验收，通过前不进引擎 |
 | 1（P1a） | 引擎数据：帧记录、CPU work/wait、GPU pass 起止与 Owner、时钟校准；编辑器 Profiler 页与 Stats Overlay 复刻原型 | 产品入口实测 + 与原型逐项对照截图 |
-| 2（P1b） | CPU scope 记录（主线程 + job worker），点亮 Timeline 的 CPU 子轨、CPU Hotspots 与 Call tree | 同上 |
+| 2（P1b） | CPU scope 记录（主线程 + job worker），点亮 Timeline 的 CPU 子轨与 CPU Hotspots（仅 Flat，不做 Call tree） | 同上 |
 
 阶段 1 完成时 CPU 轨只有 `Frame` / `Wait` 两段，CPU Hotspots 页签不显示（不是禁用态，是不存在）。
 阶段 0 原型按阶段 2 的完整形态做，用户一次看全。
@@ -56,6 +56,48 @@
   `Share` = 范围内它的总时长 ÷ 范围内 GPU frame 总时长；Details 的 `Frames` 值为出现帧数 / 范围帧数（`12 / 360`）。
 - 统计（均值 / P50 / P99 / 最大）只在「当前范围」上算：选中一帧即该帧，框选即框选范围，
   无选择即可见窗口全部帧。
+
+### 4.1 GPU pass 身份与显示名
+
+完整注册名与可读显示名分别承担身份和展示职责：
+
+- `name` 保持现有完整注册名，如 `scene_color/editor.viewport.0`。GPU 统计分组、Timeline 行集合、
+  选择联动和 Details 实例导航都以它为身份；不同注册名即使显示名相同也不得合并。
+  不改注册名、RHI 调试标记、现有 CSV 的名称列及 benchmark 的按名消费行为。
+- `displayName` 是注册处显式提供的展示元数据，使用下表的英文名称。Hotspots 的 `Pass` 列、Timeline 的 GPU pass
+  行名及事件条、Details 主标题共用同一显示名，不各自维护转换表；CPU scope 名称与身份规则不变。
+- 输出用途由创建 view / output 的调用方声明，沿现有 view 数据传到 pass 注册点；注册点组合最终显示名。
+  主场景输出不加重复的 `editor.viewport.0` 后缀；缩略图预览使用 `Thumbnail · ` 限定词。
+  不通过拆 `/`、删前后缀、替换 `_` / `.` 或匹配名字前缀推断用途，Forward / PostChain 不判断编辑器专有 ID。
+  ImGui 的窗口索引与场景 `OutputId` 是不同身份，不把 `imgui.viewport.render.0` 当成 `editor.viewport.0`。
+- 行名、条内文字和主标题沿用各自现有字号与省略规则；已提供显示名且无重名时，完整注册名只在 §7 指定的 tooltip 标题中呈现。
+  不新增名称切换开关、列、Tag、Details 键值行或解释文字。
+- 若整个历史缓冲中不同注册名的最终显示名相同，仅该重名组统一显示 `显示名 · 完整注册名`，
+  保证行和事件可区分；判断范围与 §5.3 行集合一致，不随选帧、框选或缩放变化。不按出现顺序临时编号。
+  暂停或选中冻结时使用既有显示快照，不因后台继续采集而改变冻结视图里的名称。
+- 搜索同时匹配显示名与完整注册名，仍限当前显示帧、忽略大小写；同一事件匹配两者时只计一个命中。
+  按名称排序时比较显示名，同名以完整注册名确定顺序；按耗时排序及所有数值口径不变。
+
+当前产品路径的显示词汇如下。`N` / `index` 是注册名模式，不表示 Profiler 增加视图或渲染目标：
+
+| 完整注册名或模式 | 显示名 |
+|---|---|
+| `scene_color/editor.viewport.N` | `Scene color` |
+| `scene_transparent/editor.viewport.N` | `Transparent` |
+| `tonemap/editor.viewport.N` | `Tonemap` |
+| `indexed_object_mask/editor.viewport.N` | `Object mask` |
+| `analytic_grid_overlay/editor.viewport.N` | `Grid overlay` |
+| `editor_selection_outline/editor.viewport.N` | `Selection outline` |
+| `scene_color/editor.thumbnail.preview` | `Thumbnail · Scene color` |
+| `scene_transparent/editor.thumbnail.preview` | `Thumbnail · Transparent` |
+| `tonemap/editor.thumbnail.preview` | `Thumbnail · Tonemap` |
+| `editor_thumbnail_upload` | `Thumbnail upload` |
+| `editor_thumbnail_render` | `Thumbnail render` |
+| `imgui.viewport.render.<index>` | `Editor UI` |
+
+此表只规定名称，不改变 pass 的执行条件、Owner、数量或计时。其他合法 pass 未提供展示元数据时，
+在注册边界一次性取完整注册名作为显示名，后续原样透传；不导致渲染失败，不增加状态提示。
+上表产品注册点必须显式声明显示名，不能依赖此缺省规则；新增产品显示词汇先补本合同。
 
 ## 5. 布局
 
@@ -162,7 +204,8 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 - 区标题行（高 28）：左 `Timeline`，其后 ‹ › 两个图标按钮（上一帧 / 下一帧，到缓冲两端时禁用）和当前帧号
   `Frame 1482`（TextSecondary）；右侧依次为搜索框和轨道过滤下拉（宽 120，选项 `All tracks` / `CPU` / `GPU`，
   用控件目录「下拉选择框」）。标题行下方仅用标准 HeaderDropShadow 分隔，不另画全宽 Divider。
-- 搜索框宽 220，占位文字 `Search`。搜索只在 Timeline 当前显示的帧内匹配事件名（不区分大小写）。
+- 搜索框宽 220，占位文字 `Search`。搜索只在 Timeline 当前显示的帧内匹配事件名（不区分大小写）；
+  GPU 按 §4.1 同时匹配显示名与完整注册名，CPU 按 scope 名匹配。
   输入后自动选中第一个命中，框内右侧始终显示 `当前/总数`（如 `1/3`，Annotation，TextSecondary）和 ‹ › 图标按钮；
   无命中显示 `0/0` 且 ‹ › 禁用。不单独显示总数，不显示其他文字。
 - 左侧轨道树，固定宽 180，可通过竖向 Splitter 调到 140–320。右侧时间轴。
@@ -184,7 +227,7 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 - `GPU Graphics` 轨道头只有箭头 + 名称那一行可点击；箭头平时 TextSecondary，悬停时变 TextPrimary，
   不加任何底色。
 - `GPU Graphics` 是带子行的树：头行 `GPU Graphics` 即 `GPU frame` 整段所在行；展开后每个 pass 一行，
-  行名为 pass 名（缩进 12 px，TextSecondary），折叠后所有 pass 压到头行下方一条泳道。
+  行名为 §4.1 显示名（缩进 12 px，TextSecondary），折叠后所有 pass 压到头行下方一条泳道。
 - 默认：`GPU Graphics` 展开。
 - 行集合（结构）与统计范围无关，取整个历史缓冲：CPU 泳道数取缓冲内该线程的最大深度；GPU pass 行取缓冲内
   出现过的 pass 并集，按平均开始时间排序。选帧、框选、Frames 缩放平移都不改变行集合；
@@ -209,10 +252,11 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 ### 5.4 右侧栏：Hotspots
 
 - 页签 `GPU` / `CPU`，Pane Tab 样式；阶段 1 只有 `GPU`，页签条仍保留以便阶段 2 加入。
-- `CPU` 页签内右上角一个分段切换 `Flat` / `Tree`（阶段 2）。`Tree` 按调用层级展示，每层缩进 12 px，
-  行前展开箭头，列同 Flat；同级按 `Incl avg` 降序，表头排序只作用于同级。GPU 页签没有此切换。
+- `CPU` 页签（阶段 2）只有平铺表：按 scope 名 + 线程合并，不做调用树，没有 Flat / Tree 切换。
 - 统计范围按 §4「当前范围」。表头右侧显示范围摘要 `Frame 1482` 或 `Frames 1400–1480 (81)`，`Annotation`，TextSecondary。
 - GPU 列：`Pass` | `Owner` | `Avg` | `P99` | `Max` | `Share`。CPU 列（阶段 2）：`Scope` | `Thread` | `Incl avg` | `Excl avg` | `Max` | `Calls`。
+  `Incl` 含子 scope，`Excl` 扣除直接子 scope；两者都是「每次调用」均值。默认按 `Excl avg` 降序。
+- `Pass` 单元格用 §4.1 显示名；行身份仍为完整注册名，悬停名称单元格显示 §7 的完整注册名 tooltip。
 - 行高 22，交替行不着色；悬停 SurfaceRaised，选中 SurfaceSelected + 左侧 2 px Accent 竖条。
 - 数值列右对齐；`Share` 列显示百分比数字，不画条形图。
 - 表内时间只写数字（`5.00`），不带 `ms`；`Share` 带 `%`。列间距至少 12 px，表头与表头右侧范围摘要都不得省略或贴边，
@@ -224,15 +268,16 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
   GPU 页签按 pass 时长合计；CPU 页签按 `Excl avg` 合计（避免嵌套重复计算），`Thread`、`Calls` 列留空。
   CPU 页签末尾不设 `Unattributed`。
 - 默认按 `Avg` 降序。点击表头切换排序（同列再点切换升降序），排序列表头 TextPrimary 加 ▾/▴，其余 TextDisabled。
-- truncated 时 `Unattributed` 行名称后显示 TagWarning `truncated`，悬停 tooltip 标题 `Pass limit reached (64)`。
+- GPU truncated 时 `Unattributed` 行名称后显示 TagWarning `truncated`，悬停 tooltip 标题 `Pass limit reached (64)`。
+- CPU 当前范围内任一线程截断时，表头右侧范围摘要后紧跟 TagWarning `truncated`，tooltip 标题 `Scope limit reached (256)`。
 
 ### 5.5 右侧栏：Details
 
 显示当前选中事件或 Hotspots 行。
 
-- 标题：名称（PanelTitleStrong）；副标题 `GPU · Graphics · Scene` / `CPU · Main`（Annotation，TextSecondary）。
+- 标题：名称（GPU 用 §4.1 显示名，PanelTitleStrong）；副标题 `GPU · Graphics · Scene` / `CPU · Main`（Annotation，TextSecondary）。
   不加 `EVENT` / `MARKER` 一类类型标签。
-- 实例导航（标题行右侧）：`2 / 14`（Annotation，TextSecondary）+ ‹ › 图标按钮。实例 = 当前范围内与 Hotspots 行同一身份的事件（GPU：pass 名；CPU Flat：scope 名 + 线程；CPU Tree：调用路径 + 线程），
+- 实例导航（标题行右侧）：`2 / 14`（Annotation，TextSecondary）+ ‹ › 图标按钮。实例 = 当前范围内与 Hotspots 行同一身份的事件（GPU：完整注册名；CPU：scope 名 + 线程），
   所以计数必须等于该行的 `Calls`（CPU）或帧数（GPU）；
   按时间排序；点 ‹ › 选中该实例、切到它所在帧并把时间轴滚到可见。选中 Hotspots 行但未选实例时显示 `14`，
   ‹ › 从第一 / 最后一个开始。只有 1 个实例时不显示整组。
@@ -266,14 +311,14 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 | Frames 区中键拖拽 | 横向平移 |
 | Timeline 滚轮 | 以指针为中心缩放时间轴，0.05 ms 到整帧宽 |
 | Timeline 中键或右键拖拽 | 平移 |
-| Timeline 单击事件 | 选中事件，Details 显示它，Hotspots 同名行高亮 |
+| Timeline 单击事件 | 选中事件，Details 显示它，Hotspots 同身份行高亮（GPU：完整注册名；CPU：scope 名 + 线程） |
 | Timeline 双击事件 | 时间轴缩放到该事件宽度的 110% |
 | Timeline `F` | 有选中事件时缩放到该事件，否则缩放到整帧 |
 | `[` / `]`，或 Timeline 标题 ‹ › | 上一帧 / 下一帧；等同在 Frames 区单击该帧 |
-| 搜索框输入 | 实时按名称子串（不区分大小写）高亮；Enter / Shift+Enter 跳到下 / 上一个命中并选中 |
+| 搜索框输入 | 实时按名称子串（不区分大小写）高亮；GPU 匹配显示名和完整注册名，同一事件不重复计数；Enter / Shift+Enter 跳到下 / 上一个命中并选中 |
 | Ctrl+F（页内焦点） | 聚焦搜索框 |
 | `GPU Graphics` 轨道头单击 | 展开 / 折叠（本批不持久化）。CPU 轨道头不可点击 |
-| Hotspots 单击行 | 选中；Timeline 高亮该名称全部实例；Details 显示统计 |
+| Hotspots 单击行 | 选中；Timeline 高亮该身份全部实例；Details 显示统计 |
 | Hotspots 双击行 | 选中该行在当前范围内耗时最长的实例并定位 |
 | Details ‹ › | 上 / 下一个实例（§5.5） |
 | 悬停柱 / 事件 | Tooltip（§7） |
@@ -301,9 +346,12 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 |---|---|---|
 | Frames 柱 | `Frame 1482` | `Interval 18.40 ms` / `CPU work 5.12 ms` / `GPU 12.60 ms` |
 | Frames 柱（GPU 未回读） | `Frame 1482` | `Interval …` / `CPU work …` / `GPU —` |
-| Timeline 事件 | 事件名 | `Duration 3.20 ms` / `Start 7.20 ms` |
+| Timeline GPU 事件 | 完整注册名 | `Duration 3.20 ms` / `Start 7.20 ms` |
+| Timeline CPU 事件 / 汇总段 | 事件名 | `Duration 3.20 ms` / `Start 7.20 ms` |
+| Hotspots GPU 名称单元格 / Timeline GPU pass 行名 / Details GPU 标题 | 完整注册名 | 无 |
 | 截断 / 未校准图标 | 见 §5.3、§5.4 | 无 |
 
+GPU 完整注册名按标准 Tooltip 宽度换行，不省略、不另加显示名或说明行；保持现有最多 3 行数值的限制。
 延迟 400 ms 出现，指针移出立即消失。
 
 ## 8. 状态
@@ -377,12 +425,36 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 - 时钟校准：若 `ReadTimestampClock` 能给出 CPU/GPU 对应点，用它把 GPU 起点映射到 CPU 时间轴；不能则按 §5.3 回退。
 - 现有 `GpuFrameTiming` 字段语义、CSV 输出、benchmark 消费者保持不变；已有测试是规格。
 - 本批不做持久化（Splitter 比例、轨道折叠、Overlay 开关都只在本次运行内有效），不扩工作区状态与 codec。
-- pass 在界面上显示注册时的完整名（如 `scene_color/editor.viewport.0`），不拆名字。
+- GPU pass 命名遵守 §4.1：保留完整注册身份，另传显示元数据。扩展现有 `Builder::PassOptions` / pass 声明与
+  `PassTimingMetadata`，沿当前图执行 → 帧槽元数据 → `GpuPassTiming` → EditorProfilerModel 透传 `displayName`；
+  不新建命名 Registry、按名适配层、第二套 ID 或查询接口。
+  注册边界将输入字符串转为自己所有的存储；GPU 回读前由原帧槽持有，编辑器历史及暂停快照复制展示元数据，
+  不借用局部字符串、已 Reset 的 frame graph 或已复用帧槽。
+  完整注册名 `name` 及计时字段的原有含义不变；新增展示元数据不进入 CSV，不改变 benchmark、RHI 调试名称及 Owner 判定。
+  view 用途沿现有请求 / 配置字段透传，不新增 pipeline 虚接口、不改 pane 或工作区模型。
+  接缝为 [BeginPass](../../engine/rendering/frame_graph/frame_graph.cpp:947)、
+  [图执行的计时元数据写入](../../engine/rendering/frame_graph/frame_graph.cpp:1197)、
+  [GpuFrameTimer 回读](../../engine/application/gpu_frame_timer.cpp:183)。
 - 设计说明必须回答（按源码事实）：
   1. viewport pane 的渲染与输入是否绑定在 `WorkspacePage::Scene`；若是，从哪里解绑。
   2. 切页签时场景渲染与 Play 会话是否继续；不继续就是缺陷，在本批修。
   3. Profiler 页的 viewport 与 Scene 页 viewport 是同一实例移位还是各自一个；选择须保证同一时刻只有一个
      场景 viewport 在渲染，不让打开 Profiler 本身翻倍场景负载。
+
+### 11.1 引擎数据合同（阶段 2）
+
+- 现状：Tracy 默认关闭（`DUCT_ENABLE_PROFILING=OFF`），且 Tracy client 不提供进程内读取 zone 的接口；
+  现有 `DUCT_PROFILE_SCOPE` 调用点极少。所以 CPU scope 不能从 Tracy 取数。
+- 记录：`DUCT_PROFILE_SCOPE(name, owner)` 一个宏同时写入引擎自有的 scope 记录，并在 Tracy 开启时照常发 zone。
+  不另设第二套宏；现有调用点迁到新签名。scope 名为字符串字面量，记录只存指针，不拷贝、不 hash。
+- 每线程记录 begin/end 单调时钟 ns、深度、名字、Owner，按帧序号归档；engine 只提供「最新完成帧的 scope 列表」
+  查询，历史仍归编辑器 Profiler 页。每线程每帧上限 256 条已结束 scope，超出计 truncated，显示按 §5.4。
+- 线程：主线程 + 现有 job worker；Thread 名取 `Main` / `Worker N`，由线程创建处登记，不按 OS 线程名猜。
+- 跨帧未结束的 scope（worker 上跨帧任务）按结束时所在帧归档；设计说明须按源码回答 worker 任务与帧的关系。
+- 埋点覆盖 §12 列出的帧阶段（Input / Scene update / Visibility / Render prepare / Editor UI / Record commands）
+  及其下一层的现有函数，名字按源码实际阶段定；不为凑数据在热循环逐元素埋点。
+- 编辑器关闭 Profiler 页且 Overlay 关闭时，记录开销须可忽略；设计说明给出关闭态的实际开销与开关位置。
+- 不改变 `FrameTiming` / `GpuFrameTiming` 现有语义；已有测试是规格。
   任一项需要改工作区或 pane 模型的，停下报告。
 
 ## 12. 阶段 0：HTML 原型要求
@@ -398,6 +470,11 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
   （带 `/editor.viewport.N` 后缀、没有 shadow_depth / scene_presentation、UI 为 `imgui.viewport.render.<index>`）。
   `?mode=play` 时去掉 `editor_selection_outline`（由阶段 1 按源码核实 Play 中编辑器叠加是否关闭）。
   CPU scope（阶段 2 形态）用 `Input`、`Scene update`、`Visibility`、`Render prepare`、`Editor UI`、`Record commands`。
+- GPU 假数据保留注册身份，另带 `displayName`；名称呈现、tooltip、搜索、重名区分与 §4.1 一致。
+  既有示意注册名在假数据声明处直接提供显示名：`shadow_depth` → `Shadow depth`、`scene_color` → `Scene color`、
+  `tonemap` → `Tonemap`、`scene_presentation` → `Scene presentation`、`editor_selection_outline` → `Selection outline`、
+  `editor_ui` → `Editor UI`、`editor_swapchain` → `Editor swapchain`、`editor_thumbnail_render` → `Thumbnail render`。
+  这些示意注册名不改，不据此增加真实 pass；不在绘制层另造名称替换表，不改变其出现条件、时序或统计口径。
 - §6 全部交互必须可用，§8 全部状态必须可切换。
 - 状态切换放在页面外：URL 参数 `?gpu=ready|waiting|unavailable&bound=gpu|cpu|present&split=on|off&truncated=0|1`，
   页面内不放任何演示控件或演示文字。
@@ -420,5 +497,17 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
 阶段 1/2 另加：产品入口（Debug → Profiler / Stats Overlay）实测、Edit↔Play 切换清空历史、
 Play 中在 Scene 与 Profiler 页签间来回切换会话不中断、打开 Profiler 页前后 `scene_color` 等场景 pass 仍在且只有一份、
 GPU Unavailable 设备或强制关闭时间戳下的表现、与原型同尺寸截图对照。
+
+GPU 名称调整另验：
+
+- 自动合同测试覆盖注册元数据经过图 Reset、GPU 延迟回读、历史及暂停快照后仍正确；
+  不同注册名而显示名相同的两个 pass 保持两行、两组统计和各自实例导航，选中不串行。
+  未提供展示元数据的合法 pass 保留原注册名；本表注册点的产品路径用例确认其显式提供正确显示名。
+- 表中各名称在 Hotspots / Timeline / Details 一致；主视图不重复附 `editor.viewport.0`，缩略图显示用途限定词；
+  重名组按整个缓冲区分，选帧或框选不改变名称。原始注册名可在既有 tooltip 查到且不被省略。
+- 搜索显示名与完整注册名都能命中当前帧，命中数按事件去重；CPU 搜索与实例身份保持原合同。
+- 旧 CSV 列、注册名及 benchmark 按名断言保持；Vulkan / D3D12 实际入口核对默认 GPU 名称、
+  行名选择、搜索及 tooltip，并在 1600×900、1280×720 和侧栏最小宽 320 下确认既有省略与列宽规则。
+- 实施时同步 HTML 原型及受影响的模块 API 文档；本次合同更新本身不代表实现或原型已完成。
 
 执行者遇到本文没覆盖、或与源码事实冲突的情况，停下报告，不自行补设计。

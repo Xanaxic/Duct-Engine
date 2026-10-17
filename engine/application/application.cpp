@@ -758,6 +758,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
 
     DUCT_LOG_INFO(kLogCategory, "Application created successfully");
     impl->gpuFrameTimer_ = std::move(gpuFrameTimer);
+    profiler::RegisterThread(0);
+    auto recorder = profiler::Recorder::Create(platform::ReadMonotonicTimeNs,
+                                               impl->runtimeState_->jobSystem.WorkerCount());
+    if (recorder.IsOk())
+        impl->cpuScopeRecorder_ = std::move(recorder).Unwrap();
+    else
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, recorder.GetError());
     return Result<Application>::Ok(Application(std::move(impl)));
 }
 
@@ -898,6 +905,8 @@ Application::~Application() {
     // 2. Window + Platform destroyed via unique_ptr members
     //    (Platform destructor calls SDL_Quit)
 
+    impl_->cpuScopeRecorder_.reset();
+    profiler::UnregisterThread();
     // 3. Profiler shutdown
     profiler::Shutdown();
 

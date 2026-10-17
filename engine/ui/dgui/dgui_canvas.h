@@ -130,6 +130,9 @@ class Canvas final {
 
     [[nodiscard]] auto MeasureText(const ui_theme::FontBinding& font, std::string_view text) const
         -> Result<Vec2>;
+    // Inserts line breaks without dropping text or splitting UTF-8 code points.
+    [[nodiscard]] auto WrapText(const ui_theme::FontBinding& font, std::string_view text,
+                                float maximumWidth) const -> Result<std::string>;
     [[nodiscard]] auto ElideText(const ui_theme::FontBinding& font, std::string_view text,
                                  float maximumWidth, TextElideMode mode) const
         -> Result<TextElideResult>;

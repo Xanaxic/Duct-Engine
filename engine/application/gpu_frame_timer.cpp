@@ -187,6 +187,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
                         rhi::TimestampDeltaNs(ticks_[0], ticks_[begin], limits.timestampValidBits,
                                               limits.timestampPeriodNs),
                     .owner = slot.passes[index].owner,
+                    .displayName = slot.passes[index].displayName,
                 });
             }
             if (passSum > completed.frameGpuNs) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/application/cpu_scope_timing.h"
 #include "engine/application/frame_timing.h"
 #include "engine/application/gpu_frame_timing.h"
 #include "engine/application/render_frame_completion.h"
@@ -119,6 +120,8 @@ class Application {
     [[nodiscard]] auto GetGpuFrameTiming() const noexcept -> const GpuFrameTiming&;
     // Completed at the next loop boundary; absent until a submitted frame completes.
     [[nodiscard]] auto GetFrameTiming() const noexcept -> std::optional<FrameTiming>;
+    [[nodiscard]] auto GetCpuScopeTiming() const noexcept -> std::optional<CpuScopeFrameTiming>;
+    void SetCpuScopeRecordingEnabled(bool enabled) noexcept;
 
   private:
     struct Impl;

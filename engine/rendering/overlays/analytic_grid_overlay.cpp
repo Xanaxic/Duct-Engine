@@ -578,7 +578,7 @@ auto AnalyticGridPass::Build(render::OverlayFrameContext& context, render::Overl
             }
             return ctx.commandList.EndRendering();
         },
-        {.owner = profiler::Owner::Editor});
+        {.owner = profiler::Owner::Editor, .displayName = "Grid overlay"});
     if (passResult.IsErr()) {
         return passResult;
     }
