@@ -109,7 +109,7 @@ TEST(GeometryAsset, ForwardTraditionalRejectsMeshletExecutionExplicitly) {
     ASSERT_TRUE(bytesResult.IsOk()) << bytesResult.GetError().Message();
     auto bytes = std::move(bytesResult).Unwrap();
 
-    constexpr std::size_t kOptionalBlockOffset = 64U + 16U + (4U * 16U) + 16U + 40U + 16U;
+    constexpr std::size_t kOptionalBlockOffset = 88U + 16U + (6U * 16U) + 16U + 40U + 16U;
     WriteU32LE(
         bytes, 48U,
         static_cast<std::uint32_t>(duct::resource::GeometryBackendCompatibility::MeshletReady));
