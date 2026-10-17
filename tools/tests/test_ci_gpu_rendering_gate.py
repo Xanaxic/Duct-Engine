@@ -169,6 +169,16 @@ def test_checked_in_manifest_requires_startup_multi_target_and_failure_evidence_
     }
 
 
+def test_checked_in_gate_plans_both_timestamp_backends() -> None:
+    module = _load_module()
+    manifest = module.load_manifest(REPO_ROOT / "tools/ci/rendering_gpu_gate_manifest.json")
+    # Discover one case per target; inclusion must be driven by the checked-in manifest.
+    discovery = [module.DiscoveredTest(name=f"{target.name}::Timing.Readback")
+                 for target in manifest.required_targets]
+    plan = module.plan_required_tests(manifest, discovery)
+    assert "duct_test_vulkan_timestamps" in {target.name for target in plan}
+    assert "duct_test_d3d12_timestamps" in {target.name for target in plan}
+
 def test_manifest_requires_schema_v2_and_rejects_legacy_artifact_boolean(
     tmp_path: Path,
 ) -> None:

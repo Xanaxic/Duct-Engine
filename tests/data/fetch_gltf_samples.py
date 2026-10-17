@@ -39,7 +39,11 @@ def fetch_samples(manifest_path: pathlib.Path, output: pathlib.Path) -> None:
     if (
         stamp.is_file()
         and stamp.read_text(encoding="utf-8") == stamp_content
-        and all((output / file["path"]).is_file() for file in files)
+        and all(
+            (output / file["path"]).is_file()
+            and sha256_file(output / file["path"]).lower() == file["sha256"].lower()
+            for file in files
+        )
     ):
         print(f"glTF samples cache hit: {output}", flush=True)
         return

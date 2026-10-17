@@ -92,3 +92,17 @@ def test_missing_file_invalidates_matching_stamp(package):
     module.fetch_samples(manifest, output)
     assert len(requests) == 3
     assert (output / "Models/Scene/glTF/color.png").is_file()
+
+
+@pytest.mark.parametrize("path, damaged", [
+    ("Models/Scene/glTF/color.png", b"edited texture"),
+    ("Models/Scene/glTF/Scene.bin", b"geo"),
+])
+def test_changed_cached_bytes_are_reverified_before_cache_hit(package, path, damaged):
+    module, manifest, output, payloads, requests = package
+    module.fetch_samples(manifest, output)
+    (output / path).write_bytes(damaged)
+    requests.clear()
+    module.fetch_samples(manifest, output)
+    assert len(requests) == 3
+    assert (output / path).read_bytes() == payloads[path]

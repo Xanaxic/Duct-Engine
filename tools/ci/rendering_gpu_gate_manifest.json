@@ -4,6 +4,7 @@
   "artifactDirectory": "build/debug-msvc-ninja-gpu/gpu-rendering-artifacts",
   "requiredTargets": [
     "duct_test_vulkan_clear",
+    "duct_test_vulkan_timestamps",
     "duct_test_vulkan_hidden_multi_target_presentation",
     "duct_test_vulkan_cube_texture",
     "duct_test_vulkan_texture_readback",
@@ -43,6 +44,7 @@
     "duct_test_textured_quad",
     "duct_test_textured_material_draw",
     "duct_test_d3d12_clear",
+    "duct_test_d3d12_timestamps",
     "duct_test_d3d12_hidden_multi_target_presentation",
     "duct_test_d3d12_resource_draw",
     "duct_test_d3d12_descriptor_device_config",
