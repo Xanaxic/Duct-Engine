@@ -23,13 +23,25 @@ struct Recorder::Impl {
     };
     struct Thread {
         std::array<Buffer, 2> buffers;
+        std::mutex boundary;
+    };
+    // Hold all publication slots while taking the common cutoff and rotating borrowed buffers.
+    struct FrameBoundary {
+        std::span<Thread> threads;
+        explicit FrameBoundary(std::span<Thread> value) : threads(value) {
+            for (auto& thread : threads)
+                thread.boundary.lock();
+        }
+        ~FrameBoundary() {
+            for (auto& thread : threads)
+                thread.boundary.unlock();
+        }
     };
     Impl(Clock sampleClock, std::uint32_t count)
         : clock(sampleClock), threads(count), views(count) {}
     Clock clock;
     std::vector<Thread> threads;
     std::vector<ThreadScopes> views;
-    std::mutex boundary;
     std::atomic<std::uint64_t> generation{0};
     std::size_t writing = 0;
     bool requested = false, enabled = false, published = false;
@@ -65,7 +77,7 @@ auto Recorder::BeginFrame(bool publishPrevious) noexcept -> std::uint64_t {
     auto& p = *impl_;
     if (!p.enabled && !p.requested)
         return p.clock();
-    std::lock_guard lock(p.boundary);
+    const Impl::FrameBoundary lock(p.threads);
     const auto now = p.clock();
     p.published = p.enabled && publishPrevious;
     if (p.published) {
@@ -111,7 +123,7 @@ void Recorder::BeginScope(Scope& scope, const char* name, Owner owner) noexcept 
 }
 void Recorder::EndScope(Scope& scope) noexcept {
     auto& p = *impl_;
-    std::lock_guard lock(p.boundary);
+    std::lock_guard lock(p.threads[scope.thread_].boundary);
     DUCT_ASSERT(parentScope == &scope, "CPU scopes must leave in nesting order");
     auto& record = scope.record_;
     record.endNs = p.clock();

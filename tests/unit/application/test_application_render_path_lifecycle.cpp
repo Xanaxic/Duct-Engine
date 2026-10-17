@@ -36,6 +36,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2259,6 +2260,58 @@ TEST(ApplicationRenderPathLifecycle, CpuTimingDoesNotPublishFailedOrInactiveFram
         EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
         EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
     }
+}
+
+class GpuFrameTimerReadback : public testing::Test {
+  protected:
+    void RecordFrame(double period, std::uint32_t validBits,
+                     std::initializer_list<const char*> passes) {
+        device_.EnableTimestamps(period, validBits);
+        auto created = duct::app::GpuFrameTimer::Create(device_, 1);
+        ASSERT_TRUE(created.IsOk());
+        timer_ = std::move(created).Unwrap();
+        auto capture = timer_->BeginFrame({0, 1, 1}, commands_);
+        ASSERT_TRUE(capture.IsOk());
+        for (const auto* name : passes)
+            capture.Unwrap().passes->push_back({name, duct::profiler::Owner::Scene, name});
+        ASSERT_TRUE(timer_->EndFrame({0, 1, 1}, commands_).IsOk());
+    }
+    MockDevice device_;
+    duct::tests::rendering::MockCommandList commands_;
+    std::unique_ptr<duct::app::GpuFrameTimer> timer_;
+};
+
+TEST_F(GpuFrameTimerReadback, FractionalPeriodKeepsExactlyAttributedTicksValid) {
+    constexpr double kPeriod = 1.0e9 / 24000000.0;
+    ASSERT_NO_FATAL_FAILURE(RecordFrame(kPeriod, 64, {"first", "second"}));
+    device_.timestampTicks = {0, 0, 1, 1, 7, 7};
+    auto next = timer_->BeginFrame({0, 1, 2}, commands_);
+    ASSERT_TRUE(next.IsOk()) << duct::FormatError(next.GetError());
+    const auto& frame = timer_->Latest();
+    EXPECT_EQ(frame.status, duct::app::GpuTimingStatus::Ready);
+    EXPECT_DOUBLE_EQ(frame.frameGpuNs, 7 * kPeriod);
+    EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 0);
+    ASSERT_EQ(frame.passes.size(), 2U);
+    EXPECT_DOUBLE_EQ(frame.passes[0].gpuNs, kPeriod);
+    EXPECT_DOUBLE_EQ(frame.passes[1].gpuNs, 6 * kPeriod);
+}
+
+TEST_F(GpuFrameTimerReadback, CounterRolloverKeepsUnattributedTicks) {
+    ASSERT_NO_FATAL_FAILURE(RecordFrame(2.5, 8, {"wrapped"}));
+    device_.timestampTicks = {250, 252, 255, 5};
+    ASSERT_TRUE(timer_->BeginFrame({0, 1, 2}, commands_).IsOk());
+    EXPECT_DOUBLE_EQ(timer_->Latest().frameGpuNs, 27.5);
+    EXPECT_DOUBLE_EQ(timer_->Latest().unattributedGpuNs, 20);
+}
+
+TEST_F(GpuFrameTimerReadback, RejectsPassTicksExceedingFrameWithoutPublishingInvalidTiming) {
+    ASSERT_NO_FATAL_FAILURE(RecordFrame(1.0e9 / 24000000.0, 64, {"first", "second"}));
+    device_.timestampTicks = {0, 0, 5, 5, 11, 10};
+    auto next = timer_->BeginFrame({0, 1, 2}, commands_);
+    ASSERT_TRUE(next.IsErr());
+    EXPECT_EQ(next.GetError().Code(), duct::ErrorCode::BackendFailure);
+    EXPECT_EQ(timer_->Latest().status, duct::app::GpuTimingStatus::Waiting);
+    EXPECT_EQ(timer_->Latest().frameSerial, 0U);
 }
 
 TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollover) {

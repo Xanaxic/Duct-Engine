@@ -16,6 +16,43 @@
 
 namespace duct::rhi::vulkan {
 
+auto Device::Impl::InitializeTimestampClock() -> Result<void> {
+    if (!timestampClockCalibration_)
+        return Result<void>::Ok();
+    const auto domainsFunction =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT>(vkGetInstanceProcAddr(
+            instance_.Get(), "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"));
+    calibratedTimestamps_ = reinterpret_cast<PFN_vkGetCalibratedTimestampsEXT>(
+        vkGetDeviceProcAddr(device_, "vkGetCalibratedTimestampsEXT"));
+    if (domainsFunction == nullptr || calibratedTimestamps_ == nullptr) {
+        return Result<void>::Err(ErrorCode::BackendFailure,
+                                 "Enabled calibrated timestamp entry points are missing",
+                                 ErrorSubsystem::Rendering);
+    }
+    std::uint32_t count = 0;
+    auto result = domainsFunction(physicalDevice_, &count, nullptr);
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result);
+        return Result<void>::Err(
+            MakeVkError("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result));
+    }
+    std::vector<VkTimeDomainEXT> domains(count);
+    result = domainsFunction(physicalDevice_, &count, domains.data());
+    if (result != VK_SUCCESS) {
+        RecordVkFailure("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result);
+        return Result<void>::Err(
+            MakeVkError("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result));
+    }
+#ifdef _WIN32
+    constexpr auto kCpuDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT;
+#else
+    constexpr auto kCpuDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT;
+#endif
+    if (std::find(domains.begin(), domains.end(), kCpuDomain) != domains.end())
+        timestampHostDomain_ = kCpuDomain;
+    return Result<void>::Ok();
+}
+
 auto Device::ReadTimestampClock() -> Result<TimestampClock> {
     if (!impl_ || impl_->device_ == VK_NULL_HANDLE) {
         return Result<TimestampClock>::Err(ErrorCode::NotInitialized,
@@ -32,36 +69,7 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
                                            "Native calibrated timestamps are unavailable",
                                            ErrorSubsystem::Rendering);
     }
-    const auto domainsFunction =
-        reinterpret_cast<PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT>(vkGetInstanceProcAddr(
-            impl_->instance_.Get(), "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"));
-    const auto clockFunction = reinterpret_cast<PFN_vkGetCalibratedTimestampsEXT>(
-        vkGetDeviceProcAddr(impl_->device_, "vkGetCalibratedTimestampsEXT"));
-    if (domainsFunction == nullptr || clockFunction == nullptr) {
-        return Result<TimestampClock>::Err(ErrorCode::BackendFailure,
-                                           "Enabled calibrated timestamp entry points are missing",
-                                           ErrorSubsystem::Rendering);
-    }
-    std::uint32_t count = 0;
-    auto result = domainsFunction(impl_->physicalDevice_, &count, nullptr);
-    if (result != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result);
-        return Result<TimestampClock>::Err(
-            MakeVkError("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result));
-    }
-    std::vector<VkTimeDomainEXT> domains(count);
-    result = domainsFunction(impl_->physicalDevice_, &count, domains.data());
-    if (result != VK_SUCCESS) {
-        impl_->RecordVkFailure("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result);
-        return Result<TimestampClock>::Err(
-            MakeVkError("vkGetPhysicalDeviceCalibrateableTimeDomainsEXT", result));
-    }
-#ifdef _WIN32
-    constexpr auto kCpuDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT;
-#else
-    constexpr auto kCpuDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT;
-#endif
-    if (std::find(domains.begin(), domains.end(), kCpuDomain) == domains.end()) {
+    if (!impl_->timestampHostDomain_) {
         return Result<TimestampClock>::Err(ErrorCode::InvalidData,
                                            "Calibrated timestamps have no supported host clock",
                                            ErrorSubsystem::Rendering);
@@ -71,10 +79,11 @@ auto Device::ReadTimestampClock() -> Result<TimestampClock> {
         item.sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT;
     }
     info[0].timeDomain = VK_TIME_DOMAIN_DEVICE_EXT;
-    info[1].timeDomain = kCpuDomain;
+    info[1].timeDomain = *impl_->timestampHostDomain_;
     std::array<std::uint64_t, 2> values;
     std::uint64_t deviation = 0;
-    result = clockFunction(impl_->device_, 2, info.data(), values.data(), &deviation);
+    const auto result =
+        impl_->calibratedTimestamps_(impl_->device_, 2, info.data(), values.data(), &deviation);
     if (result != VK_SUCCESS) {
         impl_->RecordVkFailure("vkGetCalibratedTimestampsEXT", result);
         return Result<TimestampClock>::Err(MakeVkError("vkGetCalibratedTimestampsEXT", result));
@@ -138,7 +147,8 @@ auto Device::CreateTimestampQueryPool(const TimestampQueryPoolDesc& desc)
     record.count = desc.count;
     record.recordedSerials.resize(desc.count);
     record.progress.resize(desc.count);
-    VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    VkQueryPoolCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
     info.queryType = VK_QUERY_TYPE_TIMESTAMP;
     info.queryCount = desc.count;
     const auto result = vkCreateQueryPool(impl_->device_, &info, nullptr, &record.pool);

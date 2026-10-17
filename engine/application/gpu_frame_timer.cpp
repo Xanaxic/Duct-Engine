@@ -171,15 +171,21 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
             completed.status = GpuTimingStatus::Ready;
             completed.frameSerial = slot.serial;
             completed.truncated = slot.truncated;
-            completed.frameGpuNs = rhi::TimestampDeltaNs(
-                ticks_[0], ticks_[count - 1], limits.timestampValidBits, limits.timestampPeriodNs);
-            double passSum = 0.0;
+            const auto frameTicks =
+                rhi::TimestampDeltaTicks(ticks_[0], ticks_[count - 1], limits.timestampValidBits);
+            completed.frameGpuNs = static_cast<double>(frameTicks) * limits.timestampPeriodNs;
+            auto unattributedTicks = frameTicks;
             for (std::size_t index = 0; index < slot.passes.size(); ++index) {
                 const auto begin = 1 + 2 * index;
-                const auto passNs =
-                    rhi::TimestampDeltaNs(ticks_[begin], ticks_[begin + 1],
-                                          limits.timestampValidBits, limits.timestampPeriodNs);
-                passSum += passNs;
+                const auto passTicks = rhi::TimestampDeltaTicks(ticks_[begin], ticks_[begin + 1],
+                                                                limits.timestampValidBits);
+                if (passTicks > unattributedTicks) {
+                    return Result<frame_graph::PassTimestamps>::Err(
+                        ErrorCode::BackendFailure, "GPU pass times exceed the measured frame range",
+                        ErrorSubsystem::Rendering);
+                }
+                unattributedTicks -= passTicks;
+                const auto passNs = static_cast<double>(passTicks) * limits.timestampPeriodNs;
                 completed.passes.push_back({
                     .name = slot.passes[index].name,
                     .gpuNs = passNs,
@@ -190,12 +196,8 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
                     .displayName = slot.passes[index].displayName,
                 });
             }
-            if (passSum > completed.frameGpuNs) {
-                return Result<frame_graph::PassTimestamps>::Err(
-                    ErrorCode::BackendFailure, "GPU pass times exceed the measured frame range",
-                    ErrorSubsystem::Rendering);
-            }
-            completed.unattributedGpuNs = completed.frameGpuNs - passSum;
+            completed.unattributedGpuNs =
+                static_cast<double>(unattributedTicks) * limits.timestampPeriodNs;
             if (slot.clock) {
                 completed.gpuStartCpuNs =
                     slot.clock->cpuNs + static_cast<std::uint64_t>(rhi::TimestampDeltaNs(

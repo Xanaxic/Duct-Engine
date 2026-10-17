@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -116,6 +117,9 @@ struct Device::Impl {
 
     FeatureProfile featureProfile_{};
     bool timestampClockCalibration_ = false;
+    PFN_vkGetCalibratedTimestampsEXT calibratedTimestamps_ = nullptr;
+    std::optional<VkTimeDomainEXT> timestampHostDomain_;
+    auto InitializeTimestampClock() -> Result<void>;
     struct TimestampPool {
         VkQueryPool pool = VK_NULL_HANDLE;
         std::uint32_t generation = 1;

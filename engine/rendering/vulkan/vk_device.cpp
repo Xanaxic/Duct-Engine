@@ -423,6 +423,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                                                duct::ErrorSubsystem::Rendering);
     }
     impl->device_ = logicalDevice;
+    DUCT_TRY(impl->InitializeTimestampClock());
     impl->featureProfile_.supportsWireframeFill = deviceFeatures.fillModeNonSolid == VK_TRUE;
     auto* implRaw = impl.get();
     auto resourceManagerInit = impl->resourceManager_.Init(ResourceManagerInitInfo{

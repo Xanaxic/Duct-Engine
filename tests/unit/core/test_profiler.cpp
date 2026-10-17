@@ -3,8 +3,10 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <semaphore>
 #include <thread>
+#include <utility>
 
 TEST(Profiler, MigratedCases) {
     using namespace duct::profiler;
@@ -71,8 +73,16 @@ TEST(Profiler, MigratedCases) {
 
 namespace {
 std::atomic<std::uint64_t> scopeClock{100}, scopeClockReads{0};
+struct ScopeClockBarrier {
+    std::binary_semaphore entered{0}, release{0};
+};
+thread_local ScopeClockBarrier* scopeClockBarrier = nullptr;
 auto ReadScopeClock() noexcept -> std::uint64_t {
     ++scopeClockReads;
+    if (auto* barrier = std::exchange(scopeClockBarrier, nullptr)) {
+        barrier->entered.release();
+        barrier->release.acquire();
+    }
     return scopeClock.load();
 }
 class CpuScopeRecording : public ::testing::Test {
@@ -148,6 +158,48 @@ TEST_F(CpuScopeRecording, SameScopeNameKeepsActualMainAndWorkerIdentity) {
     ASSERT_EQ(threads[1].scopes.size(), 1);
     EXPECT_EQ(threads[0].scopes[0].depth, 0);
     EXPECT_EQ(threads[1].scopes[0].depth, 0);
+}
+
+TEST(CpuScopePublication, OneWorkersClockSampleDoesNotHoldOtherWorkersPublication) {
+    using namespace duct::profiler;
+    auto created = Recorder::Create(ReadScopeClock, 3);
+    ASSERT_TRUE(created.IsOk());
+    auto recorder = std::move(created).Unwrap();
+    RegisterThread(0);
+    recorder->SetEnabled(true);
+    (void)recorder->BeginFrame(false);
+    ScopeClockBarrier barrier;
+    std::binary_semaphore completed{0};
+    std::jthread first([&] {
+        RegisterThread(1);
+        {
+            DUCT_PROFILE_SCOPE("first worker", Owner::Scene);
+            scopeClockBarrier = &barrier;
+        }
+        UnregisterThread();
+    });
+    barrier.entered.acquire();
+    std::jthread second([&] {
+        RegisterThread(2);
+        {
+            DUCT_PROFILE_SCOPE("second worker", Owner::Scene);
+        }
+        UnregisterThread();
+        completed.release();
+    });
+    const bool independent = completed.try_acquire_for(std::chrono::seconds(3));
+    barrier.release.release();
+    first.join();
+    second.join();
+    (void)recorder->BeginFrame(true);
+    EXPECT_TRUE(independent);
+    ASSERT_TRUE(recorder->Latest().has_value());
+    const auto threads = *recorder->Latest();
+    EXPECT_EQ(threads[1].scopes.size(), 1U);
+    EXPECT_EQ(threads[2].scopes.size(), 1U);
+    recorder->SetEnabled(false);
+    (void)recorder->BeginFrame(false);
+    UnregisterThread();
 }
 
 TEST_F(CpuScopeRecording, WorkerScopeBelongsToItsEndingFrameWithoutSplitting) {
