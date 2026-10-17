@@ -182,10 +182,12 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 
 ### P1 — 编辑器 Profiler 视图
 
-在 R2 前完成。复用 P0 的逐 pass GPU 计时：viewport 统计浮层（整帧 GPU / CPU ms）与 Profiler 面板
-GPU 页（逐 pass 均值 / P99、历史曲线）。设计阶段核实 CPU 帧耗时的实际采集边界；P0 公开 API 目前只提供
-GPU timing，不得把 frame delta 冒称 CPU work。若需补 CPU 计时，限定为 Application 帧边界的单调时钟测量，
-交付注明覆盖范围及同步等待是否计入；不新增 Tracy 或 GPU 查询设施。UI 按 UI 合同与控件目录。
+状态：已完成（2026-10-17，用户已验收）。P1a：`74d10261`、`ed7e8fd2`、`2aebb5a5`；
+P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正：`7bb72007`。
+
+在 R2 前完成。产品规格、阶段与验收见 [batch-p1-editor-profiler-spec](batch-p1-editor-profiler-spec.md)：
+先 HTML 原型验收，再进引擎（P1a 帧记录 + GPU 轨，P1b CPU scope）。不得把 frame delta 冒称 CPU work；
+不新增 Tracy 或 GPU 查询设施。
 
 ### R2 — 方向光阴影（RF-14C）
 
@@ -265,7 +267,7 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 |---|---|---|
 | 外部 PresentMon 对拍未完成（FrameViewSDK 附带 1.8 版 exit 1 无 CSV） | P0 整帧时间缺外部交叉验证 | 用户安装 PresentMon 2.x 后补一次 |
 | 旧 Assimp 项目的材质槽可能不同于 glTF 源索引（旧 TextureTransformTest 副本实测 NeedsRemap） | 现有身份保护拒绝直接重导入，避免错绑；本批新导入正常 | 用户另定显式重映射方案，不在 R1b 写迁移 |
-| R1b 基准中未修改的 tonemap pass 耗时上升：4K Vulkan 0.098→0.157 ms、D3D12 0.099→0.154 ms；无受控 A/B，原因未定位 | 后续性能归因可能误判改动影响 | P1 展示逐 pass 数据；R2 前用固定配置复测并决定是否专项调查 |
+| 2026-10-17 4K 交错 A/B：历史双后端约 +0.055 ms 未原样复现；Vulkan 无稳定增量，D3D12 四组配对均偏高，A/B 均值 0.153089/0.166664 ms（+0.013575 ms）。已进入专项调查，详见 [受控复测](../reference/rendering/sponza-gpu-baseline.md#r2-前的-4k-tonemap-受控复测2026-10-17) | 剩余 D3D12 差异仍可能干扰性能归因，不将其冒称为 tonemap shader 自身回归 | R2 前处理剩余归因；后续按当前 P1 固定配置基线对照，不再直接减跨日历史单次均值 |
 | 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
 | 编辑器同步 `LoadResourceNow`：启动首批模型主线程峰值 62.57 ms，缩略图单次峰值 5.07 ms | 编辑器卡顿 | Registry 支持异步加载时；非本计划 |
 | dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |

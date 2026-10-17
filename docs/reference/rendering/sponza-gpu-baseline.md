@@ -268,3 +268,92 @@ passBegin 位于前置屏障前，前置屏障归本 pass；unattributed 只含 
 
 UV1、COLOR_0、扩展 texCoord 覆盖与逐 submesh 透明排序已实现；仍没有 transmission、OIT 和逐三角形排序，
 同一 submesh 内透明自交不能由中心排序正确解决。用户已确认本批对照图“已检查，无新增问题”；未批准 golden。
+
+## R2 前的 4K tonemap 受控复测（2026-10-17）
+
+历史的“两后端从约 0.10 ms 升至约 0.155 ms”未在本次交错 A/B 中原样复现。
+Vulkan 没有稳定的版本增量；D3D12 留有较小、同向的增量，因此进入专项调查，不能以“完全无法复现”删掉跟踪项。
+本节是性能观测与归因证据，不改变前节三档预算，也不宣称已完成人工 Profiler 页面验收。
+
+### 固定条件与取数入口
+
+- A：R1c `792778f0`；B：R1b `70be6a6c`；C：当前 P1 `6a68c0bc`。
+  A/B 在本地 detached worktree 构建，C 使用既有 GPU 构建树；均为
+  `debug-msvc-vcpkg-ninja-gpu` 的 `duct_bench_gpu_frame_timing` 目标，共享既有 vcpkg 与样例缓存。
+- RTX 5060 Ti / 616.56，Sponza，3840×2160 固定离屏输出，320×240 presentation window，
+  默认方向光、Kiara 4K HDR / 1024 cubemap。环境 SHA256 仍为
+  `9397daaf4fefebba9f79659ef85a61801e41029fce5ce7dd37065008e9e1b0f7`。
+- CPU Debug、Tracy OFF、validation / GPU-based validation OFF、实际 Immediate present；
+  使用提交的优化 shader 字节码。每次独立启动，120 帧预热 + 600 帧固定 orbit，最后两条普通产品帧退休查询。
+  相机中心 `(-0.484151363, 5.21196318, -0.309524536)`，半径 `55.6436768`，A/B 诊断打印一致。
+- 原测试编辑器经用户授权退出，采样不与构建或其他 GPU 测试重叠。不修改驱动、功耗或 GPU 时钟设置；
+  保留 NVIDIA-SMI 500 ms 遥测。未锁频，遥测不等于逐帧锁频证据，不能据此断言时钟是原因。
+- 使用既有 `tests/benchmark/rendering/bench_gpu_frame_timing.cpp` 的
+  `Application::Create` → `app::product_render_runtime::RenderOneFrame` → `GetGpuFrameTiming`，
+  与 Profiler 共用引擎查询。没有操作编辑器 UI；没有另写渲染循环或把 CPU / Present 时间当 GPU 时间。
+  正式 pass 时间仍含前置屏障，unattributed / CSV 合同不变。
+
+每后端按 A B B A B A A B C C 顺序运行，正式数据共 20 次、12000 测量帧，全部 exit 0。
+逐次核对 600 个连续帧号、Ready 且不 truncated、pass 集合、实际 present mode；
+每帧 pass + unattributed 与 GPU frame 差小于 0.000001 ms。
+命令为 `duct_bench_gpu_frame_timing --sample Sponza --backend <vulkan|d3d12>
+--width 3840 --height 2160 --warmup-frames 120 --frames 600 --out <csv>`。
+完整命令、源码 / EXE / 资源摘要与逐帧 CSV：
+`build/verification/tonemap-ab/run-20261017T091540Z/`；协议与临时诊断补丁在其父目录。
+
+### 正式 A/B 结果
+
+下表均为 tonemap GPU 毫秒。四次均值分别列出，不把不同启动的数据拼成一个 P99。
+
+| 后端 | A 四次均值 | B 四次均值 | A 均值 | B 均值 | B−A |
+|---|---|---|---:|---:|---:|
+| Vulkan | 0.158708 / 0.125435 / 0.126892 / 0.125956 | 0.139840 / 0.109537 / 0.143359 / 0.139162 | 0.134248 | 0.132975 | −0.001273（−0.95%） |
+| D3D12 | 0.148605 / 0.150548 / 0.151776 / 0.161425 | 0.172099 / 0.158459 / 0.171860 / 0.164237 | 0.153089 | 0.166664 | +0.013575（+8.87%） |
+
+相邻两次启动组成四个时间配对：Vulkan 的 B−A 为 −0.018868、−0.015898、+0.016467、+0.013207 ms；
+D3D12 为 +0.023493、+0.007911、+0.020084、+0.002811 ms。
+旧 A 本身也会测到接近历史 B 的值，不能把跨日两次绝对均值之差当成已定位的代码回归。
+
+当前 C 的 4K 观测供后续同配置对照；均值 / P50 / P99 均按单次 600 帧计算：
+
+| 后端 / 启动 | GPU frame 均值 | P50 | P99 | 最慢 1% 均值 | tonemap 均值 | tonemap P99 |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan / 9 | 0.563577 | 0.599584 | 0.824192 | 0.857659 | 0.136440 | 0.185536 |
+| Vulkan / 10 | 0.643110 | 0.644064 | 0.873632 | 0.997605 | 0.165364 | 0.176480 |
+| D3D12 / 9 | 0.628728 | 0.625888 | 0.789536 | 0.842395 | 0.177531 | 0.184224 |
+| D3D12 / 10 | 0.612647 | 0.616736 | 0.848192 | 0.882315 | 0.168487 | 0.191744 |
+
+### D3D12 专项调查
+
+源码对照确认 A→B 没有修改 `tonemap_pass.cpp` 或 tonemap shader；四个 tonemap SPIR-V / DXIL
+字节码 SHA256 在 A/B/C 间完全相同。改变的是上游 Forward 顶点 / fragment shader、48→72 字节网格、
+导入器与透明排序；不能由“tonemap 没改”推出它的执行上下文与输入图像没变。
+调查只修改临时 worktree，不修改主线、计时政策或既有测试。
+
+1. 移动 begin timestamp 到前置屏障之后：IA / IB 保留原始 EXE，EA / EB 使用诊断位置，
+   顺序 IA IB EA EB EB EA IB IA，每条件两次。原始 IA / IB 均值为 0.161850 / 0.174134 ms；
+   EA / EB 为 0.163492 / 0.161488 ms。不同启动之差会反向，这本身不能证明屏障是原因。
+   证据：`build/verification/tonemap-ab/probe-20261017T092459Z/`。
+2. 同帧把前置屏障与 pass 执行各用一对 timestamp 分段，顺序 SA SB SB SA。
+   四次 tonemap 前置屏障区间的均值仅 0.000004–0.000007 ms，多数帧为零（时间戳量化）；
+   不支持把历史约 0.055 ms 增量直接归给这个区间。额外 timestamp 会改变观测，诊断结果不替换正式口径。
+   首轮第三次被工具中断，其数据排除；前两次与补完的后两次分别在
+   `build/verification/tonemap-ab/split-20261017T092943Z/`、`split-20261017T094650Z/`。
+3. 恢复原始时间点，只省去 MeshRenderer 实体创建，保留预载、相机、天空、灯光和 4K 输出，
+   KA KB KB KA。A 均值 0.097860、B 0.098018 ms，两个时间配对的差均小于 0.001 ms。
+   差异依赖网格绘制这一条件；该实验同时改变工作量与 HDR 内容，不能单独区分图像内容、缓存或调度。
+   证据：`build/verification/tonemap-ab/sky-20261017T094848Z/`。
+4. 固定同一 R1b EXE、导入器、72 字节网格与相机，RB 使用 R1b Forward 字节码，FB 换回 R1c
+   Forward 字节码并同步四个前缀输入声明与 package 摘要，顺序 RB FB FB RB。
+   未使用的 wireframe 管线仍保持 R1b 的六输入声明；未改变 tonemap、资源或 push-constant 布局。
+   RB 两次为 0.146324 / 0.165706 ms（均值 0.156015），FB 为 0.163880 / 0.174428 ms
+   （均值 0.169154）。换回旧 Forward shader 没有恢复历史约 0.10 ms，不能据此把差异归给新增
+   UV1 / COLOR 指令；仍未区分输入、缓存与 GPU 调度 / 动态频率的交互。
+   反射校验保持开启；初次替换、未同步 wireframe 声明及误启动旧 EXE 的失败尝试均未入比较。
+   证据：`build/verification/tonemap-ab/shader-20261017T095655Z/`，精确临时补丁与 shader 条件文件在父目录。
+
+正式复测已完成，专项调查已推进到场景网格工作 / 输出相关的执行上下文，**根因尚未定位**。
+保留并改写计划 §9 跟踪项，不再沿用“没有受控 A/B”的旧描述，也不把较小的 D3D12 信号升级为已证明的
+tonemap shader 回归。进入 R2 前，剩余归因仍需处理；下一步应固定 HDR 输入且保留上游工作量，
+或用 GPU 性能计数器区分采样 / 写出带宽、缓存与调度，而不是继续只相减跨运行均值。
+本轮没有引擎修复、计时合同变更或预算放宽；临时源码 / 构建树在留存补丁与原始证据后删除。
