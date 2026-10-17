@@ -253,9 +253,7 @@ auto SelectedEvent(const Model& m, const State& s) -> std::optional<Event> {
     if (!s.event)
         return std::nullopt;
     if (const auto* frame = Find(m.displayFrames, s.event->serial))
-        for (auto& e : Events(*frame))
-            if (e.id == *s.event)
-                return e;
+        return EventAt(*frame, *s.event);
     return std::nullopt;
 }
 void SelectPass(State& state, const Model& model, const std::string& name) {
@@ -586,7 +584,11 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                           r.Height() - tabHeight),
                       text, p.body, C::TextDisabled);
     }
-    auto rows = cpu ? m.cpuRows : m.rows;
+    std::vector<const Row*> rows;
+    const auto& sourceRows = cpu ? m.cpuRows : m.rows;
+    rows.reserve(sourceRows.size());
+    for (const auto& row : sourceRows)
+        rows.push_back(&row);
     const auto sort = cpu ? static_cast<std::size_t>(s.cpuSort) : static_cast<std::size_t>(s.sort);
     auto& ascending = cpu ? s.cpuAscending : s.ascending;
     const auto value = [&](const Row& row) {
@@ -615,7 +617,9 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             return row.avg;
         }
     };
-    std::ranges::sort(rows, [&](const auto& a, const auto& b) {
+    std::ranges::sort(rows, [&](const auto* left, const auto* right) {
+        const auto& a = *left;
+        const auto& b = *right;
         int comparison = 0;
         if (sort == 0)
             comparison = cpu ? a.name.compare(b.name)
@@ -646,15 +650,19 @@ auto DrawHotspots(Painter& p) -> Result<void> {
                (column == 5 ? "%" : "");
     };
     std::vector<Row> totals;
-    if (cpu && !rows.empty())
-        totals = {{.name = "Scene total", .exclAvg = m.cpuOwners[0]},
-                  {.name = "Editor total", .exclAvg = m.cpuOwners[1]}};
+    if (cpu && (!rows.empty() || m.cpuOwnerFrameCount))
+        totals = {{.name = "Scene total", .max = m.cpuOwnerMax[0], .exclAvg = m.cpuOwners[0]},
+                  {.name = "Editor total", .max = m.cpuOwnerMax[1], .exclAvg = m.cpuOwners[1]}};
     else if (!cpu)
         totals = {m.stats.unattributed, m.stats.owners[0], m.stats.owners[1]};
     const auto totalText = [&](const Row& row, std::size_t column) {
-        return cpu           ? (column == 3 ? Number(row.exclAvg) : std::string{})
-               : column == 0 ? row.name
-                             : cellText(row, column);
+        if (cpu)
+            return column == 3 || column == 4
+                       ? (m.cpuOwnerFrameCount ? Number(column == 3 ? row.exclAvg : row.max) : "—")
+                       : std::string{};
+        if (column > 1 && row.name != "Unattributed" && !m.stats.ownerFrameCount)
+            return std::string("—");
+        return column == 0 ? row.name : cellText(row, column);
     };
     const float rowH = p.S(22), headerY = r.min.y + tabHeight;
     const float bodyHeight = std::min(
@@ -674,8 +682,8 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             DUCT_TRY_ASSIGN(auto owner, p.canvas.MeasureText(p.body, "Editor"));
             widths[i] = std::max(widths[i], std::ceil(owner.x) + p.S(2));
         }
-        for (const auto& row : rows) {
-            const auto textValue = cellText(row, i);
+        for (const auto* row : rows) {
+            const auto textValue = cellText(*row, i);
             DUCT_TRY_ASSIGN(auto textSize, p.canvas.MeasureText(p.body, textValue));
             widths[i] = std::max(widths[i], std::ceil(textSize.x) + p.S(2));
         }
@@ -734,7 +742,7 @@ auto DrawHotspots(Painter& p) -> Result<void> {
     if (bodyHeight > 0) {
         DUCT_TRY_ASSIGN(auto clip, p.canvas.BeginClipScope({body.min, body.max}));
         for (std::size_t index = 0; index < rows.size(); ++index) {
-            const auto& row = rows[index];
+            const auto& row = *rows[index];
             const float y = body.min.y + static_cast<float>(index) * rowH - p.S(s.tableScroll);
             if (y + rowH <= body.min.y || y >= body.max.y)
                 continue;
@@ -768,9 +776,8 @@ auto DrawHotspots(Painter& p) -> Result<void> {
             }
             if (hit.doublePressed)
                 if (const auto* frame = Find(m.displayFrames, row.maximum.serial))
-                    for (const auto& e : Events(*frame))
-                        if (e.id == row.maximum)
-                            SelectEvent(s, m, e, true);
+                    if (const auto event = EventAt(*frame, row.maximum))
+                        SelectEvent(s, m, *event, true);
         }
         DUCT_TRY(clip.End());
     }
@@ -1056,10 +1063,8 @@ auto DrawTimeline(Painter& p) -> Result<void> {
         for (const auto* frame : m.displayFrames) {
             const bool frameVisible = frame->startMs + FullSpan(*frame) >= s.axisStartMs &&
                                       frame->startMs <= s.axisStartMs + s.axisSpanMs;
-            if (!frameVisible && std::ranges::none_of(frame->scopes, [&](const auto& scope) {
-                    return scope.startMs + scope.durationMs >= s.axisStartMs &&
-                           scope.startMs <= s.axisStartMs + s.axisSpanMs;
-                }))
+            if (!frameVisible && (frame->scopes.empty() || frame->scopeEndMs < s.axisStartMs ||
+                                  frame->scopeStartMs > s.axisStartMs + s.axisSpanMs))
                 continue;
             const float boundary = x(frame->startMs);
             if (boundary >= track.min.x && boundary <= track.max.x)
@@ -1096,9 +1101,13 @@ auto DrawTimeline(Painter& p) -> Result<void> {
                 if (end <= track.min.x || start >= track.max.x || y + p.S(18) <= track.min.y ||
                     y >= track.max.y)
                     continue;
-                const float center = (start + end) * .5F;
-                const float drawWidth = std::min(track.Width(), std::max(p.S(2), end - start));
-                const float hitWidth = std::min(track.Width(), std::max(p.S(6), end - start));
+                const float visibleStart = std::max(start, track.min.x);
+                const float visibleEnd = std::min(end, track.max.x);
+                const float center = (visibleStart + visibleEnd) * .5F;
+                const float drawWidth =
+                    std::min(track.Width(), std::max(p.S(2), visibleEnd - visibleStart));
+                const float hitWidth =
+                    std::min(track.Width(), std::max(p.S(6), visibleEnd - visibleStart));
                 const auto rect = p.Align(
                     Box(std::clamp(center - drawWidth * .5F, track.min.x, track.max.x - drawWidth),
                         y + p.S(1), drawWidth, p.S(16)));
@@ -1207,18 +1216,24 @@ auto DrawDetails(Painter& p) -> Result<void> {
     if (!event && row == rows.end())
         return p.Text(Box(r.min.x + p.S(12), r.min.y + p.S(8), r.Width() - p.S(24), p.S(20)),
                       "No selection", p.title, C::TextDisabled);
-    std::vector<Event> instances;
+    std::span<const EventId> instances;
     const auto name = event ? event->name : row->name;
     const auto kind = event ? event->id.kind : s.selectedScope ? EventKind::Scope : EventKind::Pass;
     const auto& displayName = kind == EventKind::Pass ? m.passDisplayNames.at(name) : name;
     const auto thread = event ? event->thread : row->thread;
-    for (const auto* frame : m.displayFrames)
-        if (frame->serial >= m.range.first && frame->serial <= m.range.last)
-            for (auto& e : Events(*frame))
-                if (e.name == name && e.id.kind == kind &&
-                    (kind != EventKind::Scope || e.thread == thread))
-                    instances.push_back(std::move(e));
-    std::ranges::sort(instances, {}, &Event::startMs);
+    if ((kind == EventKind::Scope || kind == EventKind::Pass) && row != rows.end())
+        instances = row->instances;
+    else if (kind == EventKind::CpuFrame)
+        instances = m.frameInstances[0];
+    else if (kind == EventKind::Wait)
+        instances = m.frameInstances[1];
+    else if (kind == EventKind::GpuFrame)
+        instances = m.frameInstances[2];
+    const auto selectInstance = [&](EventId id, bool zoom = false) {
+        if (const auto* frame = Find(m.displayFrames, id.serial))
+            if (const auto value = EventAt(*frame, id))
+                SelectEvent(s, m, *value, zoom);
+    };
     const float pad = p.S(12), navWidth = instances.size() > 1 ? p.S(98) : 0;
     float y = r.min.y + p.S(8);
     const auto titleRect = Box(r.min.x + pad, y, r.Width() - 2 * pad - navWidth, p.S(18));
@@ -1226,8 +1241,7 @@ auto DrawDetails(Painter& p) -> Result<void> {
     if (kind == EventKind::Pass && p.Hover(titleRect))
         p.Tip("profiler.details." + name, name, "", titleRect, true);
     if (instances.size() > 1) {
-        const auto at =
-            event ? std::ranges::find(instances, event->id, &Event::id) : instances.end();
+        const auto at = event ? std::ranges::find(instances, event->id) : instances.end();
         const auto count =
             at == instances.end()
                 ? std::to_string(instances.size())
@@ -1243,9 +1257,9 @@ auto DrawDetails(Painter& p) -> Result<void> {
                                 Box(r.max.x - pad - p.S(20), y, p.S(20), p.S(18)), true,
                                 at != instances.end() && at + 1 == instances.end()));
         if (previous)
-            SelectEvent(s, m, at == instances.end() ? instances.back() : *(at - 1));
+            selectInstance(at == instances.end() ? instances.back() : *(at - 1));
         if (next)
-            SelectEvent(s, m, at == instances.end() ? instances.front() : *(at + 1));
+            selectInstance(at == instances.end() ? instances.front() : *(at + 1));
     }
     const bool cpu =
         kind == EventKind::CpuFrame || kind == EventKind::Wait || kind == EventKind::Scope;
@@ -1277,10 +1291,7 @@ auto DrawDetails(Painter& p) -> Result<void> {
                                     ? Number(event->durationMs / frame->gpu->durationMs * 100) + "%"
                                     : "—");
     } else {
-        const auto count = std::ranges::count_if(m.displayFrames, [&](const auto* f) {
-            return f->serial >= m.range.first && f->serial <= m.range.last;
-        });
-        values = {{"Frames", std::format("{} / {}", row->frameCount, count)},
+        values = {{"Frames", std::format("{} / {}", row->frameCount, m.rangeFrameCount)},
                   {"P50", Time(row->p50)},
                   {"P99", Time(row->p99)},
                   {"Max", Time(row->max)},
@@ -1307,10 +1318,7 @@ auto DrawDetails(Painter& p) -> Result<void> {
                                                           .rect = value,
                                                           .disabled = !p.desc.interactionEnabled}));
             if (hit.pressed)
-                if (const auto* frame = Find(m.displayFrames, row->maximum.serial))
-                    for (const auto& e : Events(*frame))
-                        if (e.id == row->maximum)
-                            SelectEvent(s, m, e, true);
+                selectInstance(row->maximum, true);
         }
         y += p.S(20);
     }
@@ -1395,52 +1403,75 @@ auto Classify(const Frame& frame) noexcept -> Bound {
         return Bound::Present;
     return *frame.workMs > frame.gpu->durationMs ? Bound::Cpu : Bound::Gpu;
 }
-auto Events(const Frame& frame) -> std::vector<Event> {
-    std::vector<Event> events;
-    events.push_back({{frame.serial, EventKind::CpuFrame, 0},
-                      "Frame",
-                      frame.startMs,
-                      frame.intervalMs,
-                      frame.workMs.value_or(frame.intervalMs),
-                      std::nullopt});
-    if (frame.workMs)
-        for (std::size_t i = 0; i < 2; ++i)
-            events.push_back({{frame.serial, EventKind::Wait, i},
-                              "Wait",
-                              frame.startMs + frame.waits[i].startMs,
-                              frame.waits[i].durationMs,
-                              frame.waits[i].durationMs,
-                              std::nullopt});
-    for (std::size_t i = 0; i < frame.scopes.size(); ++i) {
-        const auto& scope = frame.scopes[i];
-        events.push_back({{frame.serial, EventKind::Scope, i},
-                          scope.name,
-                          scope.startMs,
-                          scope.durationMs,
-                          scope.durationMs,
-                          scope.owner,
-                          scope.thread,
-                          scope.depth,
-                          scope.selfMs});
-    }
-    if (frame.gpu) {
-        const double begin = frame.startMs + frame.gpu->startMs;
-        events.push_back({{frame.serial, EventKind::GpuFrame, 0},
-                          "GPU frame",
-                          begin,
-                          frame.gpu->durationMs,
-                          frame.gpu->durationMs,
-                          std::nullopt});
-        for (std::size_t i = 0; i < frame.gpu->passes.size(); ++i) {
-            const auto& p = frame.gpu->passes[i];
-            events.push_back({{frame.serial, EventKind::Pass, i},
-                              p.name,
-                              begin + p.startMs,
-                              p.durationMs,
-                              p.durationMs,
-                              p.owner});
+auto EventAt(const Frame& frame, EventId id) -> std::optional<Event> {
+    if (id.serial != frame.serial)
+        return std::nullopt;
+    switch (id.kind) {
+    case EventKind::CpuFrame:
+        if (id.index == 0)
+            return Event{id,
+                         "Frame",
+                         frame.startMs,
+                         frame.intervalMs,
+                         frame.workMs.value_or(frame.intervalMs),
+                         std::nullopt};
+        break;
+    case EventKind::Wait:
+        if (frame.workMs && id.index < frame.waits.size()) {
+            const auto& wait = frame.waits[id.index];
+            return Event{
+                id,          "Wait", frame.startMs + wait.startMs, wait.durationMs, wait.durationMs,
+                std::nullopt};
         }
+        break;
+    case EventKind::Scope:
+        if (id.index < frame.scopes.size()) {
+            const auto& scope = frame.scopes[id.index];
+            return Event{
+                id,          scope.name,   scope.startMs, scope.durationMs, scope.durationMs,
+                scope.owner, scope.thread, scope.depth,   scope.selfMs};
+        }
+        break;
+    case EventKind::GpuFrame:
+        if (frame.gpu && id.index == 0)
+            return Event{id,
+                         "GPU frame",
+                         frame.startMs + frame.gpu->startMs,
+                         frame.gpu->durationMs,
+                         frame.gpu->durationMs,
+                         std::nullopt};
+        break;
+    case EventKind::Pass:
+        if (frame.gpu && id.index < frame.gpu->passes.size()) {
+            const auto& pass = frame.gpu->passes[id.index];
+            return Event{id,
+                         pass.name,
+                         frame.startMs + frame.gpu->startMs + pass.startMs,
+                         pass.durationMs,
+                         pass.durationMs,
+                         pass.owner};
+        }
+        break;
     }
+    return std::nullopt;
+}
+auto Events(const Frame& frame) -> std::vector<Event> {
+    const std::array<std::pair<EventKind, std::size_t>, 5> groups{
+        {{EventKind::CpuFrame, 1},
+         {EventKind::Wait, frame.workMs ? 2 : 0},
+         {EventKind::Scope, frame.scopes.size()},
+         {EventKind::GpuFrame, frame.gpu ? 1 : 0},
+         {EventKind::Pass, frame.gpu ? frame.gpu->passes.size() : 0}}};
+    std::vector<Event> events;
+    std::size_t count = 0;
+    for (const auto& [kind, size] : groups)
+        count += size;
+    events.reserve(count);
+    for (const auto& [kind, size] : groups)
+        for (std::size_t i = 0; i < size; ++i) {
+            auto event = EventAt(frame, {frame.serial, kind, i});
+            events.push_back(std::move(*event));
+        }
     return events;
 }
 auto SolveGeometry(Rect rect, const State& state, ui_runtime::LayoutScale scale) noexcept

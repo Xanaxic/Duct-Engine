@@ -265,7 +265,12 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
   不得被固定行遮住；行少时固定行紧跟最后一行，不留空白。
 - 末尾固定一行 `Unattributed`，TextSecondary，不参与排序，不可选中。
 - `Owner` 小计：表底固定两行 `Scene total`、`Editor total`，上方 1 px Divider；同样不参与排序。
-  GPU 页签按 pass 时长合计；CPU 页签按 `Excl avg` 合计（避免嵌套重复计算），`Thread`、`Calls` 列留空。
+  小计表示每帧 Owner 负载，单行仍是每次出现 / 调用统计。GPU 在每个完整 Ready 帧内先累计该 Owner 的 pass 时长，
+  再对帧样本计算 `Avg` / `P99` / `Max`；`Share` 用同一组完整帧内 Owner 时长总和除以 GPU frame 时长总和。
+  CPU 在每个完整采集帧内先累计该 Owner 全部线程的 Excl 时长，再计算帧均值（`Excl avg` 列）和帧最大值（`Max` 列）；
+  `Incl avg`、`Thread`、`Calls` 列留空。CPU 多线程累计时间不是主线程 wall-clock。
+  有效帧内 Owner 未执行贡献 0；尚未返回的 GPU、关闭 / 缺失的 CPU、任一线程 / pass 截断的帧不作为小计样本。
+  当前范围没有完整样本时用既有 `—`，不伪造零。
   CPU 页签末尾不设 `Unattributed`。
 - 默认按 `Avg` 降序。点击表头切换排序（同列再点切换升降序），排序列表头 TextPrimary 加 ▾/▴，其余 TextDisabled。
 - GPU truncated 时 `Unattributed` 行名称后显示 TagWarning `truncated`，悬停 tooltip 标题 `Pass limit reached (64)`。

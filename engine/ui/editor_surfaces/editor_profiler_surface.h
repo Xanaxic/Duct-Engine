@@ -45,6 +45,10 @@ struct Frame {
     std::optional<GpuFrame> gpu;
     std::vector<CpuScope> scopes;
     bool cpuTruncated = false;
+    bool cpuReady = false;
+    // Absolute bounds, derived once when the model copies scope records (including cross-frame
+    // scopes).
+    double scopeStartMs = 0, scopeEndMs = 0;
 };
 enum class EventKind { CpuFrame, Wait, GpuFrame, Pass, Scope };
 struct EventId {
@@ -63,6 +67,7 @@ struct Event {
 };
 struct Range {
     std::uint64_t first = 0, last = 0;
+    friend auto operator==(const Range&, const Range&) -> bool = default;
 };
 struct Row {
     std::string name;
@@ -81,6 +86,7 @@ struct Stats {
     Row unattributed;
     std::array<Row, 2> owners;
     bool truncated = false;
+    std::size_t ownerFrameCount = 0;
 };
 struct Overlay {
     Stats stats;
@@ -151,6 +157,10 @@ struct Model {
     double axisCeilingMs = 16.67;
     std::vector<Row> cpuRows;
     std::array<double, 2> cpuOwners{};
+    std::array<double, 2> cpuOwnerMax{};
+    std::size_t cpuOwnerFrameCount = 0;
+    std::size_t rangeFrameCount = 0;
+    std::array<std::vector<EventId>, 3> frameInstances;
     std::vector<CpuTrack> cpuTracks;
     bool cpuTruncated = false;
     std::map<std::string, std::string> passDisplayNames;
@@ -178,6 +188,7 @@ struct DrawResult {
 
 [[nodiscard]] auto Classify(const Frame& frame) noexcept -> Bound;
 [[nodiscard]] auto Events(const Frame& frame) -> std::vector<Event>;
+[[nodiscard]] auto EventAt(const Frame& frame, EventId id) -> std::optional<Event>;
 [[nodiscard]] auto SolveGeometry(dgui::Rect rect, const State& state,
                                  ui_runtime::LayoutScale scale) noexcept -> Geometry;
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc)

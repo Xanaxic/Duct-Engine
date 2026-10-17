@@ -22,8 +22,9 @@ class ProfilerModel {
     void RefreshView(double deltaSeconds, const profiler::State& state);
     [[nodiscard]] auto Paused() const noexcept -> bool { return paused_; }
     [[nodiscard]] auto Frames() const noexcept -> const std::deque<profiler::Frame>&;
+    // Borrowed projection; use before the next Project/Observe/RefreshView/TogglePause call.
     [[nodiscard]] auto Project(const profiler::State& state, std::string_view backend) const
-        -> profiler::Model;
+        -> const profiler::Model&;
     [[nodiscard]] auto RecentStats() const -> profiler::Overlay;
 
   private:
@@ -31,6 +32,13 @@ class ProfilerModel {
         std::deque<profiler::Frame> frames;
         std::string mode;
         profiler::GpuStatus gpuStatus;
+        std::uint64_t version = 0;
+    };
+    struct ProjectionKey {
+        std::uint64_t version;
+        profiler::Range range;
+        bool cpuStatistics;
+        friend auto operator==(const ProjectionKey&, const ProjectionKey&) -> bool = default;
     };
     std::deque<profiler::Frame> live_;
     std::optional<Snapshot> view_;
@@ -41,6 +49,9 @@ class ProfilerModel {
     std::uint64_t lastCpuSerial_ = 0, lastGpuSerial_ = 0, lastScopeSerial_ = 0;
     bool discardFirst_ = true;
     profiler::GpuStatus gpuStatus_ = profiler::GpuStatus::Unavailable;
+    std::uint64_t version_ = 0, liveVersion_ = 0;
+    mutable std::optional<ProjectionKey> projectionKey_;
+    mutable profiler::Model projection_;
 };
 
 } // namespace duct::editor

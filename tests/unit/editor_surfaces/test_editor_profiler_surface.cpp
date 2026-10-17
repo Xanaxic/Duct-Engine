@@ -137,6 +137,61 @@ TEST_F(ProfilerInteractionTest, TinyGpuPassAcceptsHoverClickAndFocusedZoom) {
     EXPECT_DOUBLE_EQ(zoomed.Unwrap().state.axisSpanMs, .05);
 }
 
+TEST_F(ProfilerInteractionTest, TimelineClipsEventBeforeMinimumDrawAndHitExpansion) {
+    struct Case {
+        double start, duration, min, max;
+        bool visible;
+    };
+    for (const auto test :
+         {Case{-10, 12, 0, 2, true}, Case{8, 12, 8, 10, true}, Case{-10, 30, 0, 10, true},
+          Case{-10, 9, 0, 0, false}, Case{10, 1, 0, 0, false}, Case{5, .0001, 5, 5.0001, true}}) {
+        SCOPED_TRACE(test.start);
+        SCOPED_TRACE(test.duration);
+        auto frame = sample_;
+        // All passes remain inside a real 30ms GPU frame; the displayed window is [100,110].
+        frame.startMs = 90;
+        frame.intervalMs = 30;
+        frame.gpu->durationMs = 30;
+        frame.gpu->passes.front().startMs = test.start + 10;
+        frame.gpu->passes.front().durationMs = test.duration;
+        model_.frames = model_.displayFrames = {&frame};
+        auto state = State();
+        state.axisSpanMs = 10;
+        dgui::test::QueueMousePosition(-20, -20);
+        auto drawn = Draw(state);
+        ASSERT_TRUE(drawn.IsOk());
+        const auto timeline = drawn.Unwrap().geometry.timeline;
+        const float left = timeline.min.x + state.trackWidth + 4, right = timeline.max.x - 12;
+        const float y = timeline.min.y + 28 + 20 + 19 + 18 + 9;
+        const auto* window = ImGui::FindWindowByName("profiler interaction");
+        ASSERT_NE(window, nullptr);
+        float minX = right, maxX = left;
+        bool found = false;
+        for (const auto& vertex : window->DrawList->VtxBuffer) {
+            if (vertex.col == selectedColor_ && std::abs(vertex.pos.y - y) < 8) {
+                found = true;
+                minX = std::min(minX, vertex.pos.x);
+                maxX = std::max(maxX, vertex.pos.x);
+            }
+        }
+        EXPECT_EQ(found, test.visible);
+        if (test.visible) {
+            const auto width =
+                std::max(2.0F, static_cast<float>(test.max - test.min) / 10 * (right - left));
+            EXPECT_NEAR(minX, left + static_cast<float>(test.min) / 10 * (right - left), 2);
+            EXPECT_NEAR(maxX - minX, width, 2);
+        }
+        // A left-clipped event ends at 2ms; it must not steal a hover at 5ms.
+        const dgui::Vec2 point{left + (right - left) * .5F, y};
+        dgui::test::QueueMousePosition(point.x, point.y);
+        auto hovered = Draw(state, {.pointerPositionValid = true, .pointerPosition = point});
+        ASSERT_TRUE(hovered.IsOk());
+        const bool containsMiddle = test.visible && test.min <= 5 && test.max >= 5;
+        EXPECT_EQ(hovered.Unwrap().state.tooltipKey == "profiler.event.1731000.3.0",
+                  containsMiddle);
+    }
+}
+
 TEST_F(ProfilerInteractionTest, GpuPassLabelSelectsTheSameStatisticsIdentityAsHotspots) {
     auto warmup = Draw(State());
     ASSERT_TRUE(warmup.IsOk());

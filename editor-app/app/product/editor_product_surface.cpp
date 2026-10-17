@@ -1297,7 +1297,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     const auto& profilerState = impl_->profilerState;
     impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, profilerState);
     impl_->overlaySeconds += desc.frameDeltaSeconds;
-    if (impl_->overlaySeconds >= .25F) {
+    if (impl_->state.statsOverlay && impl_->overlaySeconds >= .25F) {
         impl_->overlay = impl_->profilerModel.RecentStats();
         impl_->overlaySeconds = 0;
     }
@@ -1747,7 +1747,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             desc.engine->rhiDevice && desc.engine->rhiDevice->GetBackend() == rhi::Backend::D3D12
                 ? "D3D12"
                 : "Vulkan";
-        const auto model = impl_->profilerModel.Project(impl_->profilerState, backend);
+        const auto& model = impl_->profilerModel.Project(impl_->profilerState, backend);
         DUCT_TRY_ASSIGN(auto foreground,
                         dgui::Canvas::Create(*desc.dguiFrame, dgui::CanvasLayer::Foreground));
         DUCT_TRY_ASSIGN(

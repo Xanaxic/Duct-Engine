@@ -601,10 +601,11 @@ function renderTable() {
         return `<div class="table-row${selected ? ' selected' : ''}" data-row="${index}" data-name="${row.name}" role="row">${values.map((v,i) => `<span class="table-cell">${i===0 ? v : escapeHtml(v)}</span>`).join("")}</div>`;
     }).join("");
     const gpu=range.filter(f => f.gpu);
-    if (kind==="CPU" && all.length) {
+    if (kind==="CPU" && range.length) {
         $("table-totals").innerHTML=["Scene","Editor"].map((owner,i) => {
-            const excl=all.filter(row => row.owner===owner).reduce((sum,row) => sum+row.excl,0);
-            return `<div class="table-row${i===0 ? ' totals-divider' : ''}"><span class="total-name"><span>${owner} total</span></span><span class="total-value"></span><span class="total-value">${number(excl)}</span><span class="total-value"></span><span class="total-value"></span></div>`;
+            const samples=range.filter(f => !f.cpuTruncated).map(f => f.cpuScopes.reduce((sum,scope,index) => sum+(scope.owner===owner ? ms(selfNs(f,index)) : 0),0));
+            const avg=samples.length ? number(average(samples)) : '—',max=samples.length ? number(Math.max(...samples)) : '—';
+            return `<div class="table-row${i===0 ? ' totals-divider' : ''}"><span class="total-name"><span>${owner} total</span></span><span class="total-value"></span><span class="total-value">${avg}</span><span class="total-value">${max}</span><span class="total-value"></span></div>`;
         }).join('');
     } else if (!gpu.length || kind!=="GPU") $("table-totals").innerHTML='';
     else {
@@ -615,8 +616,10 @@ function renderTable() {
         const missing=gpu.map(f => ms(f.gpu.unattributedNs)),missingAvg=average(missing);
         let totals=total("Unattributed",[missingAvg,percentile(missing,.99),Math.max(...missing),missingAvg/totalAvg*100],config.truncated ? '<span class="tag warning" data-tip="Pass limit reached (64)">truncated</span>' : '');
         ["Scene","Editor"].forEach((owner,i) => {
-            const rows=all.filter(row => row.owner===owner);
-            totals+=total(`${owner} total`,["avg","p99","max","share"].map(key => rows.reduce((sum,row) => sum+row[key],0)),'',i===0);
+            const complete=gpu.filter(f => !f.gpu.truncated),samples=complete.map(f => f.gpu.passes.reduce((sum,pass) => sum+(pass.owner===owner ? ms(pass.durationNs) : 0),0));
+            const sum=samples.reduce((a,b) => a+b,0),gpuSum=complete.reduce((sum,f) => sum+ms(f.gpu.frameGpuNs),0);
+            totals+=samples.length ? total(`${owner} total`,[average(samples),percentile(samples,.99),Math.max(...samples),gpuSum ? sum/gpuSum*100 : 0],'',i===0)
+                : `<div class="table-row${i===0 ? ' totals-divider' : ''}"><span class="total-name">${owner} total</span>${Array(4).fill('<span class="total-value">—</span>').join('')}</div>`;
         });
         $("table-totals").innerHTML=totals;
     }
