@@ -197,11 +197,14 @@ auto PresentationTarget::Create(PresentationTargetCreateInfo info)
                   "D3D12 presentation target did not expose its frame-latency waitable object",
                   ErrorSubsystem::Rendering));
     }
-    result = target->factory_->MakeWindowAssociation(target->hwnd_, DXGI_MWA_NO_ALT_ENTER);
-    if (FAILED(result)) {
-        return Result<std::unique_ptr<PresentationTarget>>::Err(
-            MakeError(*target->deviceLostTracker_, "IDXGIFactory::MakeWindowAssociation", result,
-                      target->device_, ErrorCode::SwapchainCreationFailed));
+    // Composition swap chains are attached through DirectComposition, not a DXGI HWND association.
+    if (!info.transparentFramebuffer) {
+        result = target->factory_->MakeWindowAssociation(target->hwnd_, DXGI_MWA_NO_ALT_ENTER);
+        if (FAILED(result)) {
+            return Result<std::unique_ptr<PresentationTarget>>::Err(
+                MakeError(*target->deviceLostTracker_, "IDXGIFactory::MakeWindowAssociation",
+                          result, target->device_, ErrorCode::SwapchainCreationFailed));
+        }
     }
     target->swapchainFormat_ = kPresentationSwapchainFormat;
     target->renderTargetFormat_ = kPresentationRenderTargetFormat;

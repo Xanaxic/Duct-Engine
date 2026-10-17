@@ -290,13 +290,14 @@ auto FindResource(const duct::frame_graph::CompilePlan& plan,
 auto ValidateScenePreviewCompilePlan(const duct::frame_graph::CompilePlan& plan,
                                      duct::rhi::PresentationTargetHandle expectedPresentationTarget)
     -> duct::Result<void> {
-    const auto* sceneColor = FindPass(plan, "scene_color");
+    // Registration names include this fixture's explicit output identity.
+    const auto* sceneColor = FindPass(plan, "scene_color/test.swapchain");
     if (sceneColor == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "compile plan missing scene_color pass",
                                        duct::ErrorSubsystem::Rendering);
     }
-    const auto* tonemap = FindPass(plan, "tonemap");
+    const auto* tonemap = FindPass(plan, "tonemap/test.swapchain");
     if (tonemap == nullptr) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        "compile plan missing tonemap pass",
