@@ -236,6 +236,12 @@ if (-not [string]::IsNullOrWhiteSpace($vcVarsPath)) {
 [System.Environment]::SetEnvironmentVariable('VSLANG', '1033', 'Process')
 Set-DeduplicatedProcessPath
 
+$buildTemp = Join-Path ([System.IO.Path]::GetPathRoot($repoRoot)) 'DeveloperCache\Duct\Temp'
+New-Item -ItemType Directory -Path $buildTemp -Force | Out-Null
+[System.Environment]::SetEnvironmentVariable('TEMP', $buildTemp, 'Process')
+[System.Environment]::SetEnvironmentVariable('TMP', $buildTemp, 'Process')
+Write-Host "[msvc-env] using build temporary directory: $buildTemp"
+
 $llvmBin = Get-LlvmBinPath
 if (-not [string]::IsNullOrWhiteSpace($llvmBin)) {
     [System.Environment]::SetEnvironmentVariable('DUCT_LLVM_BIN', $llvmBin, 'Process')

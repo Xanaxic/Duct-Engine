@@ -71,6 +71,12 @@ Windows editors and shells must use this same daily tree. Do not configure `debu
 or any other Debug binaryDir for local work. GPU, clang-cl, and WSL trees are opt-in gates, not
 second daily workspaces.
 
+`tools/with_msvc_env.ps1` creates `DeveloperCache\Duct\Temp` on the repository's drive and sets
+`TEMP` and `TMP` for its child command. For a checkout under `D:\Projects\Duct-Engine`, this is
+`D:\DeveloperCache\Duct\Temp`. Compiler and test temporary files therefore use the repository's
+drive instead of the inherited user Temp directory. System and user environment settings are not
+changed. Direct commands that bypass this wrapper retain their inherited temporary paths.
+
 Launch the editor by double-clicking `build/debug-msvc-ninja/editor-app/duct_editor.exe` or by
 running that executable from any working directory. The editor uses build-configured absolute
 paths for its default `config/engine.toml` and `config/project_manager.toml`; launching from the
