@@ -138,6 +138,53 @@ TEST(EditorAssetBrowserProjector, GroupsOneParentCardAndHidesSuccessfulImportSta
     }));
 }
 
+TEST(EditorAssetBrowserProjector, AssetOnlyFolderCanBeExpandedAndCollapsed) {
+    auto source = MakeHelmetCatalog();
+    source.folders.push_back("Empty");
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& model = projected.Unwrap().Model();
+    const auto* scenes = asset_browser::FindFolder(model, "content:/Scenes");
+    ASSERT_NE(scenes, nullptr);
+    EXPECT_TRUE(scenes->expandable);
+    EXPECT_TRUE(scenes->expanded);
+    EXPECT_EQ(Labels(model, asset_browser::ProjectSourceTreeAssets(model, "content:/Scenes")),
+              (std::vector<std::string>{"DamagedHelmet", "Main"}));
+    const auto* empty = asset_browser::FindFolder(model, "content:/Empty");
+    ASSERT_NE(empty, nullptr);
+    EXPECT_FALSE(empty->expandable);
+    EXPECT_FALSE(empty->expanded);
+
+    state.collapsedFolderIds.insert("content:/Scenes");
+    ReconcileAssetBrowserState(catalog.Unwrap(), state);
+    EXPECT_TRUE(state.collapsedFolderIds.contains("content:/Scenes"));
+    auto collapsed = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(collapsed.IsOk()) << collapsed.GetError().Message();
+    scenes = asset_browser::FindFolder(collapsed.Unwrap().Model(), "content:/Scenes");
+    ASSERT_NE(scenes, nullptr);
+    EXPECT_TRUE(scenes->expandable);
+    EXPECT_FALSE(scenes->expanded);
+}
+
+TEST(EditorAssetBrowserProjector, TrashedAssetsDoNotMakeLiveLeafFolderExpandable) {
+    auto source = MakeHelmetCatalog();
+    for (auto& asset : source.assets) {
+        asset.presence = asset_database::AssetSourcePresence::Trashed;
+    }
+    auto catalog = AssetBrowserCatalog::FromCatalog(source);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), {});
+    ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+    const auto& model = projected.Unwrap().Model();
+    const auto* scenes = asset_browser::FindFolder(model, "content:/Scenes");
+    ASSERT_NE(scenes, nullptr);
+    EXPECT_FALSE(scenes->expandable);
+    EXPECT_FALSE(scenes->expanded);
+}
+
 TEST(EditorAssetBrowserProjector, SceneStatusStaysBlankAndLooseGlbIsUntracked) {
     auto catalog = AssetBrowserCatalog::FromCatalog(MakeHelmetCatalog());
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();

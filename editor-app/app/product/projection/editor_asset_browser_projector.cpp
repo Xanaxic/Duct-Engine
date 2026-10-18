@@ -399,6 +399,9 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                      : std::nullopt,
              .icon = classified.icon,
              .preview = classified.preview});
+        if (!trashed) {
+            catalog.folders_[folderIndices.at(folder)].expandable = true;
+        }
     }
     for (auto& [groupKey, indices] : sourceGroups) {
         (void)groupKey;
