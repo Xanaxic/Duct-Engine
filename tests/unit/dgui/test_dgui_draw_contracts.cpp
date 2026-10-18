@@ -2885,3 +2885,65 @@ TEST(DguiDrawContracts, TextWrappingPreservesUnbrokenNamesAndUtf8WithinMeasuredL
     ASSERT_TRUE(frame.Unwrap().End().IsOk());
     EndTestWindow();
 }
+
+TEST(DguiDrawContracts, MulticolorTrianglePublishesThreeIndependentVertexColors) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    BeginTestWindow();
+    auto frame = duct::dgui::test::BeginFrame(runtime, support.ui).Unwrap();
+    auto canvas = duct::dgui::Canvas::Create(frame).Unwrap();
+    auto* draw = ImGui::GetWindowDrawList();
+    const int first = draw->VtxBuffer.Size;
+    ASSERT_TRUE(canvas
+                    .AddTriangleFilledMultiColor({20, 40}, {70, 40}, {45, 90}, 0xFF0000FFU,
+                                                 0xFF00FF00U, 0xFFFF0000U)
+                    .IsOk());
+    ASSERT_EQ(draw->VtxBuffer.Size, first + 3);
+    EXPECT_EQ(draw->VtxBuffer[first].col, 0xFF0000FFU);
+    EXPECT_EQ(draw->VtxBuffer[first + 1].col, 0xFF00FF00U);
+    EXPECT_EQ(draw->VtxBuffer[first + 2].col, 0xFFFF0000U);
+    auto invalid = canvas.AddTriangleFilledMultiColor({std::numeric_limits<float>::infinity(), 0},
+                                                      {1, 2}, {3, 4}, 0, 0, 0);
+    EXPECT_TRUE(invalid.IsErr());
+    EXPECT_EQ(draw->VtxBuffer.Size, first + 3);
+    ASSERT_TRUE(frame.End().IsOk());
+    EXPECT_TRUE(canvas.AddTriangleFilledMultiColor({0, 0}, {1, 2}, {3, 4}, 0, 0, 0).IsErr());
+    EndTestWindow();
+}
+
+TEST(DguiDrawContracts, RingTargetLeavesCenterUnclaimedAndRetainsCaptureOutsideUntilRelease) {
+    ImGuiContextGuard guard;
+    duct::dgui::Runtime runtime;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    const auto draw = [&]() {
+        BeginTestWindow();
+        auto frame = duct::dgui::test::BeginFrame(runtime, support.ui).Unwrap();
+        auto canvas = duct::dgui::Canvas::Create(frame).Unwrap();
+        auto ring = canvas.HitTarget(
+            {.id = {"ring"}, .rect = {{20, 30}, {100, 110}}, .ringInnerRadius = 28.0F});
+        EXPECT_TRUE(ring.IsOk());
+        EXPECT_TRUE(frame.End().IsOk());
+        EndTestWindow();
+        return ring.Unwrap();
+    };
+    ImGui::GetIO().AddMousePosEvent(60, 70);
+    draw();
+    draw();
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    EXPECT_FALSE(draw().active);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    EXPECT_FALSE(draw().pressed);
+    ImGui::GetIO().AddMousePosEvent(94, 70);
+    EXPECT_TRUE(draw().hovered);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    EXPECT_TRUE(draw().active);
+    ImGui::GetIO().AddMousePosEvent(170, 100);
+    EXPECT_TRUE(draw().active);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    EXPECT_FALSE(draw().active);
+    ImGui::GetIO().AddMousePosEvent(60, 70);
+    EXPECT_FALSE(draw().hovered);
+}

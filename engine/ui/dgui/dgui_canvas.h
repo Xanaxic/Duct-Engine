@@ -44,6 +44,8 @@ struct HitTargetDesc {
     Rect rect{};
     bool disabled = false;
     bool allowOverlap = false;
+    // A square rect bounds the outer circle. Capture continues outside the annulus until release.
+    std::optional<float> ringInnerRadius{};
 };
 
 using HitTargetResult = InteractionResult;
@@ -174,6 +176,8 @@ class Canvas final {
         -> Result<void>;
     [[nodiscard]] auto AddConvexPolygonFilled(std::span<const Vec2> points, Color color)
         -> Result<void>;
+    [[nodiscard]] auto AddTriangleFilledMultiColor(Vec2 a, Vec2 b, Vec2 c, Color colorA,
+                                                   Color colorB, Color colorC) -> Result<void>;
     [[nodiscard]] auto AddText(const ui_theme::FontBinding& font, Vec2 position, Color color,
                                std::string_view text) -> Result<void>;
     [[nodiscard]] auto AddTextClipped(const ui_theme::FontBinding& font, Vec2 position, Color color,

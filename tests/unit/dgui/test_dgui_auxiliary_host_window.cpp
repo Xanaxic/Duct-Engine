@@ -1,5 +1,6 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
+#include "tests/unit/dgui/dgui_test_viewport.h"
 
 #include "engine/ui/dgui/dgui_auxiliary_host_window.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -14,53 +15,12 @@
 
 namespace {
 
-class DummyViewportBackendGuard {
-  public:
-    DummyViewportBackendGuard() {
-        ImGuiIO& io = ImGui::GetIO();
-        io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
-        io.BackendFlags |=
-            ImGuiBackendFlags_PlatformHasViewports | ImGuiBackendFlags_RendererHasViewports;
-
-        ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
-        platform.Platform_CreateWindow = [](ImGuiViewport* viewport) {
-            viewport->PlatformHandle = viewport;
-        };
-        platform.Platform_DestroyWindow = [](ImGuiViewport* viewport) {
-            viewport->PlatformHandle = nullptr;
-        };
-        platform.Platform_ShowWindow = [](ImGuiViewport*) {};
-        platform.Platform_SetWindowTitle = [](ImGuiViewport*, const char*) {};
-        platform.Platform_SetWindowFocus = [](ImGuiViewport*) {};
-        platform.Platform_GetWindowFocus = [](ImGuiViewport*) { return false; };
-        platform.Platform_GetWindowMinimized = [](ImGuiViewport*) { return false; };
-        platform.Platform_GetWindowPos = [](ImGuiViewport* viewport) { return viewport->Pos; };
-        platform.Platform_SetWindowPos = [](ImGuiViewport* viewport, ImVec2 position) {
-            viewport->Pos = position;
-        };
-        platform.Platform_GetWindowSize = [](ImGuiViewport* viewport) { return viewport->Size; };
-        platform.Platform_SetWindowSize = [](ImGuiViewport* viewport, ImVec2 size) {
-            viewport->Size = size;
-        };
-        ImGuiPlatformMonitor monitor;
-        monitor.MainPos = {0.0F, 0.0F};
-        monitor.MainSize = {3840.0F, 2160.0F};
-        monitor.WorkPos = {0.0F, 0.0F};
-        monitor.WorkSize = {3840.0F, 2160.0F};
-        monitor.DpiScale = 1.0F;
-        platform.Monitors.push_back(monitor);
-        ImGui::GetMainViewport()->PlatformHandle = ImGui::GetMainViewport();
-    }
-
-    ~DummyViewportBackendGuard() { ImGui::DestroyPlatformWindows(); }
-};
-
 static_assert(std::is_move_constructible_v<duct::dgui::AuxiliaryHostWindowScope>);
 static_assert(!std::is_copy_constructible_v<duct::dgui::AuxiliaryHostWindowScope>);
 
 TEST(DguiPointerPreview, KeepsItsViewportAndDrawDataAcrossSourceHosts) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
-    DummyViewportBackendGuard platformGuard;
+    duct::dgui::test::PlatformViewportFixture platformGuard;
     duct::tests::ui_draw::Context fixture;
     auto fixtureInitialized = fixture.Initialize();
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
@@ -144,7 +104,7 @@ TEST(DguiPointerPreview, RejectsInvalidBoundsBeforeOpeningWindow) {
 
 TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSize) {
     duct::dgui::test::ImGuiContextGuard guard(1280.0F, 720.0F);
-    DummyViewportBackendGuard platformGuard;
+    duct::dgui::test::PlatformViewportFixture platformGuard;
     duct::tests::ui_draw::Context fixture;
     auto fixtureInitialized = fixture.Initialize();
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
@@ -190,7 +150,7 @@ TEST(DguiAuxiliaryHostWindow, ToolHostOwnsASeparateViewportAndEnforcesMinimumSiz
 
 TEST(DguiAuxiliaryHostWindow, ExplicitPlacementIsAppliedOnceAndAcknowledgedByThePlatform) {
     duct::dgui::test::ImGuiContextGuard guard(1280, 720);
-    DummyViewportBackendGuard platformGuard;
+    duct::dgui::test::PlatformViewportFixture platformGuard;
     duct::tests::ui_draw::Context fixture;
     auto fixtureInitialized = fixture.Initialize();
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();

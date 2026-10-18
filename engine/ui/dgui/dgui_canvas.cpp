@@ -539,6 +539,26 @@ auto Canvas::HitTarget(const HitTargetDesc& desc) -> Result<HitTargetResult> {
     }
 
     DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(frame_->Context(), desc.id));
+    if (desc.ringInnerRadius.has_value()) {
+        const float radius = desc.rect.Width() * 0.5F;
+        if (!std::isfinite(*desc.ringInnerRadius) || *desc.ringInnerRadius < 0 ||
+            *desc.ringInnerRadius >= radius ||
+            std::abs(desc.rect.Width() - desc.rect.Height()) > 0.01F) {
+            return Result<HitTargetResult>::Err(
+                ErrorCode::InvalidData,
+                "DGUI ring hit requires square bounds and a valid inner radius",
+                ErrorSubsystem::Editor);
+        }
+        if (GImGui->ActiveId != window->GetID("##dgui.hit_target")) {
+            const auto pointer = ImGui::GetIO().MousePos;
+            const float distance = std::hypot(pointer.x - desc.rect.min.x - radius,
+                                              pointer.y - desc.rect.min.y - radius);
+            if (distance < *desc.ringInnerRadius || distance > radius) {
+                DUCT_TRY(activeIdScope.End());
+                return Result<HitTargetResult>::Ok({});
+            }
+        }
+    }
     if (clippedOut && GImGui->ActiveId != window->GetID("##dgui.hit_target")) {
         DUCT_TRY(activeIdScope.End());
         return Result<HitTargetResult>::Ok({});
@@ -770,6 +790,27 @@ auto Canvas::AddConvexPolygonFilled(std::span<const Vec2> points, Color color) -
     }
     BoundDrawList(*this)->AddConvexPolyFilled(nativePoints.data(),
                                               static_cast<int>(nativePoints.size()), color);
+    return Result<void>::Ok();
+}
+
+auto Canvas::AddTriangleFilledMultiColor(Vec2 a, Vec2 b, Vec2 c, Color colorA, Color colorB,
+                                         Color colorC) -> Result<void> {
+    DUCT_TRY(ValidateActive("DGUI canvas multicolor triangle"));
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y) ||
+        !std::isfinite(c.x) || !std::isfinite(c.y)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "DGUI triangle vertices must be finite",
+                                 ErrorSubsystem::Editor);
+    }
+    auto* draw = BoundDrawList(*this);
+    const auto uv = ImGui::GetFontTexUvWhitePixel();
+    draw->PrimReserve(3, 3);
+    const auto first = draw->_VtxCurrentIdx;
+    draw->PrimWriteIdx(static_cast<ImDrawIdx>(first));
+    draw->PrimWriteIdx(static_cast<ImDrawIdx>(first + 1));
+    draw->PrimWriteIdx(static_cast<ImDrawIdx>(first + 2));
+    draw->PrimWriteVtx(ToImVec2(a), uv, colorA);
+    draw->PrimWriteVtx(ToImVec2(b), uv, colorB);
+    draw->PrimWriteVtx(ToImVec2(c), uv, colorC);
     return Result<void>::Ok();
 }
 

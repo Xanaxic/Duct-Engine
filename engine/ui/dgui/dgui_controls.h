@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -162,6 +163,8 @@ struct PopupDesc {
     std::string_view stableId{};
     std::string_view title{};
     Vec2 initialSize{};
+    // Anchored popups stay in the calling window's platform viewport. Requires initialSize.
+    std::optional<Rect> anchor{};
     bool noCollapse = true;
     bool noSavedState = true;
     bool noTitleBar = true;
@@ -218,6 +221,11 @@ struct FloatEditDesc {
     Id id{};
     std::string_view label{};
     float value = 0.0F;
+    TextInputFontSource font = ui_theme::FontRole::Ui;
+    int precision = 3;
+    std::string_view suffix{};
+    // Positive enables drag editing; Ctrl-click/double-click enters precise text input.
+    float dragStep = 0;
 };
 
 struct Float3EditDesc {

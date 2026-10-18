@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/dgui/internal/dgui_context_internal.h"
 #include "engine/ui/dgui/internal/dgui_native_font.h"
 #include "engine/ui/dgui/internal/dgui_native_interaction.h"
@@ -318,7 +319,35 @@ class ScopedControlFont final {
             "DGUI popup initial size must provide both dimensions or neither dimension",
             duct::ErrorSubsystem::Editor);
     }
+    if (desc.anchor && (!IsFiniteNonEmptyRect(*desc.anchor) || desc.initialSize.x <= 0)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Anchored popup requires finite bounds and an explicit size",
+                                 ErrorSubsystem::Editor);
+    }
     return Result<void>::Ok();
+}
+
+void ApplyPopupPlacement(const PopupDesc& desc) {
+    if (desc.anchor) {
+        const auto* owner = ImGui::GetWindowViewport();
+        const ImVec2 upper{owner->WorkPos.x + owner->WorkSize.x,
+                           owner->WorkPos.y + owner->WorkSize.y};
+        auto position = ToImVec2(desc.anchor->min);
+        position.y = desc.anchor->max.y;
+        if (position.y + desc.initialSize.y > upper.y)
+            position.y = desc.anchor->min.y - desc.initialSize.y;
+        position.x = std::clamp(position.x, owner->WorkPos.x,
+                                std::max(owner->WorkPos.x, upper.x - desc.initialSize.x));
+        position.y = std::clamp(position.y, owner->WorkPos.y,
+                                std::max(owner->WorkPos.y, upper.y - desc.initialSize.y));
+        // Monitor-wide automatic popup placement can create a new OS window in multi-viewport
+        // mode. Pin both ownership and position before Begin, including non-zero desktop origins.
+        ImGui::SetNextWindowViewport(owner->ID);
+        ImGui::SetNextWindowPos(position);
+        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize));
+    } else if (desc.initialSize.x > 0.0F) {
+        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
+    }
 }
 
 [[nodiscard]] auto NativePopupLabel(const PopupDesc& desc) -> std::string {
@@ -866,9 +895,7 @@ auto PopupScope::Begin(const Context& context, const PopupDesc& desc) -> Result<
     if (desc.autoResize) {
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
     }
-    if (desc.initialSize.x > 0.0F) {
-        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
-    }
+    ApplyPopupPlacement(desc);
     PopupScope scope;
     scope.context_ = &context;
     scope.interaction_.visible = ImGui::BeginPopup(std::string(desc.stableId).c_str(), flags);
@@ -911,9 +938,7 @@ auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc) -> Re
         flags |= ImGuiWindowFlags_AlwaysAutoResize;
     }
     flags |= ImGuiWindowFlags_NoTitleBar;
-    if (desc.initialSize.x > 0.0F) {
-        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
-    }
+    ApplyPopupPlacement(desc);
     std::uint8_t nativeStyleToken = 0;
     if (desc.applyDefaultModalStyle) {
         auto pushedStyle = detail::PushNativeModalPopupStyle(context);
@@ -1572,11 +1597,33 @@ auto Int32Edit(const Context& context, const Int32EditDesc& desc)
 auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<EditResult<float>> {
     DUCT_TRY(ValidateEditIdentity(desc.id, desc.label, "DGUI float edit"));
     DUCT_TRY(ValidateContext(context, true));
+    if (desc.precision < 0 || desc.precision > 9 || !std::isfinite(desc.dragStep) ||
+        desc.dragStep < 0) {
+        return Result<EditResult<float>>::Err(
+            ErrorCode::InvalidData,
+            "DGUI float edit requires precision 0..9 and a finite nonnegative drag step",
+            ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto font, ResolveTextInputFont(context, desc.font, "DGUI float edit"));
+    const ScopedControlFont scopedFont(font.nativeFont, font.binding.sizePx);
     DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
     float value = desc.value;
+    std::string format = "%." + std::to_string(desc.precision) + "f";
+    for (char character : desc.suffix) {
+        if (character == '%')
+            format += '%';
+        format += character;
+    }
+    const auto label = NativeLabel(desc.label, "dgui.float_edit");
     const bool changed =
-        ImGui::InputFloat(NativeLabel(desc.label, "dgui.float_edit").c_str(), &value);
+        desc.dragStep > 0
+            ? ImGui::DragFloat(label.c_str(), &value, desc.dragStep, 0, 0, format.c_str())
+            : ImGui::InputFloat(label.c_str(), &value, 0, 0, format.c_str());
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    DUCT_TRY(detail::RecordWidgetSemanticTarget(context, desc.id.value,
+                                                {{min.x, min.y}, {max.x, max.y}}));
     DUCT_TRY(activeIdScope.End());
     return Result<EditResult<float>>::Ok(EditResult<float>{
         .interaction = interaction,

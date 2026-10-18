@@ -235,6 +235,14 @@ inline auto OpenPopupWindowName() -> std::optional<std::string> {
     return GImGui->OpenPopupStack.back().Window->Name;
 }
 
+inline auto OpenPopupRect() -> std::optional<Rect> {
+    if (GImGui->OpenPopupStack.empty() || GImGui->OpenPopupStack.back().Window == nullptr)
+        return std::nullopt;
+    const auto* window = GImGui->OpenPopupStack.back().Window;
+    return Rect{{window->Pos.x, window->Pos.y},
+                {window->Pos.x + window->Size.x, window->Pos.y + window->Size.y}};
+}
+
 inline auto FindWindowIconRect(const char* windowName, UvRect uv) -> std::optional<Rect> {
     const auto* window = ImGui::FindWindowByName(windowName);
     if (window == nullptr)
@@ -357,8 +365,17 @@ inline void QueuePrimaryMouseButton(bool down) {
     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
 }
 
+inline void QueueMouseWheel(float vertical) {
+    ImGui::GetIO().AddMouseWheelEvent(0, vertical);
+}
+
 inline void QueueKey(ImGuiKey key, bool down) {
     ImGui::GetIO().AddKeyEvent(key, down);
+}
+
+inline void QueueText(std::string_view text) {
+    const std::string terminated{text};
+    ImGui::GetIO().AddInputCharactersUTF8(terminated.c_str());
 }
 
 inline void BeginNativeFrame() {

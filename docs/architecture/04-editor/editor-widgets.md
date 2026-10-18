@@ -41,6 +41,8 @@ Manager IO、document dirty state 或 native context。
 | 语义 | 责任 |
 | --- | --- |
 | `Button` | canvas-rect action button；按目录区域 kind 分皮 |
+| `NumberField` | inset 数值输入，复用 DGUI FloatEdit 的字体、精度、可选拖拽和原生输入所有权；可带 XYZ 轴色标 |
+| `ColorPicker` | 线性 RGB / HSV / HDR 调色弹层；返回 Begin / Change / Apply / Cancel，预览回滚与 Undo 仍归属性编辑会话 |
 | `DuctCheckbox` | canvas-rect Checkbox 视觉核心；投影 checked / unchecked / indeterminate，不拥有产品值或行命中 |
 | `Row` / `Card` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
 | `FeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
