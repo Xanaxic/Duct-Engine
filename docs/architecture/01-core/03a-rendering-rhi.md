@@ -261,9 +261,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 #### 1.5 描述符管理 (Descriptor Management)
 - **当前 v0**：
     - 显式创建 bind group layout/group，当前类型范围较小，layout 由调用方传入。
-    - `BindGroupLayoutEntry::count` 必须为 `1`。`UpdateBindGroup` 必须按 bind group 的
+    - `BindGroupLayoutEntry::count` 为非零固定数组长度，标量为 1；`BindGroupWrite::arrayElement` 逐元素写入，越界拒绝。`UpdateBindGroup` 必须按 bind group 的
       layout 校验 binding 是否存在、binding type 是否匹配；`SetBindGroup` 必须校验
-      `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同。
+      `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同，且所有数组元素已写入。
+      D3D12 每个 binding 连续分配描述符；每个元素均参与资源使用追踪和 fence 退休。
     - `UpdateBindGroup` 在两个后端均先准备整批 native writes，再发布 descriptor 及资源引用；
       后项非法不得使前项生效。Vulkan uniform offset/range 按设备实际 limits 校验；D3D12
       保留 256-byte CBV 对齐。资源、descriptor 和 GPU Runtime scope 的生命周期职责不合并。
@@ -637,7 +638,8 @@ struct ColorBlendState {
 - **动态渲染集成**：
     - 使用 `vkCmdBeginRendering` 替代复杂的 RenderPass 对象。
     - Frame Graph 自动填充 `VkRenderingInfo` 结构体。
-    - 当前 dynamic rendering v0 支持单 color attachment 加可选 depth attachment。Color
+    - 当前 dynamic rendering 支持单 color attachment 加可选 depth attachment，或 `hasColor=false` 的 depth-only。
+      无颜色时 color format 为 Undefined，允许不提供 fragment shader，仍必须提供 depth。Color
       attachment target 可为显式 `PresentationTargetHandle` 或 `TextureHandle`；depth attachment
       target 仅支持 `TextureHandle`。Texture target 必须声明目标
       纹理、匹配格式和非 Present 的最终状态，例如 SceneColor 渲染后转为 `ShaderRead` 供

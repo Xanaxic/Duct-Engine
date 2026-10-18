@@ -59,6 +59,10 @@ class DescriptorStorage {
         -> Result<DescriptorStorage>;
 
     [[nodiscard]] auto Allocate(DescriptorHeapKind kind) -> Result<DescriptorAllocation>;
+    // Descriptor tables require contiguous heap entries. Each returned element retains its own
+    // generation and retirement contract; a failed range allocation changes no slots.
+    [[nodiscard]] auto AllocateRange(DescriptorHeapKind kind, std::uint32_t count)
+        -> Result<std::vector<DescriptorAllocation>>;
     // Releases a live allocation only when the caller has proven no submitted GPU work can
     // reference it. Descriptors that may have been referenced by submitted work must use
     // Retire(non-zero fenceValue) followed by ReleaseCompleted.

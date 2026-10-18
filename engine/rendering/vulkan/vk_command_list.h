@@ -39,6 +39,19 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
 }
 
 [[nodiscard]] inline auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
+    if (info.renderWidth == 0 || info.renderHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!info.hasColor) {
+        if (!info.hasDepth) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: requires a color or depth attachment",
+                                     ErrorSubsystem::Rendering);
+        }
+        return Result<void>::Ok();
+    }
     if (info.colorAttachment.format == Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: color attachment format is undefined",
@@ -49,11 +62,7 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
                                  "BeginRendering: color attachment format must be a color format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (info.renderWidth == 0 || info.renderHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent must be non-zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture &&
         info.colorAttachment.finalState == ResourceState::Present) {
         return Result<void>::Err(ErrorCode::InvalidData,

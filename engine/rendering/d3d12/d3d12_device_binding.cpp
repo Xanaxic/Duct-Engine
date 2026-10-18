@@ -249,15 +249,15 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     if (vertexShaderRecord.IsErr()) {
         return Result<PipelineHandle>::Err(std::move(vertexShaderRecord).TakeError());
     }
-    auto fragmentShaderRecord =
-        impl_->registries_.shaderModules.Lookup(desc.fragmentShader, "CreateGraphicsPipeline");
-    if (fragmentShaderRecord.IsErr()) {
-        return Result<PipelineHandle>::Err(std::move(fragmentShaderRecord).TakeError());
+    const ShaderModuleRecord* fragmentShaderData = nullptr;
+    if (desc.fragmentShader.IsValid()) {
+        DUCT_TRY_ASSIGN(auto record, impl_->registries_.shaderModules.Lookup(
+                                         desc.fragmentShader, "CreateGraphicsPipeline"));
+        fragmentShaderData = &record.get();
     }
 
     const PipelineLayoutRecord& layoutData = layoutRecord.Unwrap().get();
     const ShaderModuleRecord& vertexShaderData = vertexShaderRecord.Unwrap().get();
-    const ShaderModuleRecord& fragmentShaderData = fragmentShaderRecord.Unwrap().get();
     if (vertexShaderData.format != ShaderBytecodeFormat::Dxil ||
         !vertexShaderData.module.IsValid()) {
         return Result<PipelineHandle>::Err(
@@ -265,8 +265,9 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
             "D3D12 CreateGraphicsPipeline requires a live DXIL vertex shader module",
             duct::ErrorSubsystem::Rendering);
     }
-    if (fragmentShaderData.format != ShaderBytecodeFormat::Dxil ||
-        !fragmentShaderData.module.IsValid()) {
+    if (fragmentShaderData != nullptr &&
+        (fragmentShaderData->format != ShaderBytecodeFormat::Dxil ||
+         !fragmentShaderData->module.IsValid())) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData,
             "D3D12 CreateGraphicsPipeline requires a live DXIL fragment shader module",
@@ -275,7 +276,7 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
 
     GraphicsPipelineDesc pipelineDesc;
     pipelineDesc.vertexShader = &vertexShaderData.module;
-    pipelineDesc.fragmentShader = &fragmentShaderData.module;
+    pipelineDesc.fragmentShader = fragmentShaderData ? &fragmentShaderData->module : nullptr;
     pipelineDesc.rootSignature = &layoutData.rootSignature;
     pipelineDesc.colorAttachmentFormat = desc.colorAttachmentFormat;
     pipelineDesc.topology = desc.topology;
@@ -451,72 +452,31 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
     };
 
     for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
-        BindGroupRecord::DescriptorSlot slot;
-        slot.binding = binding.binding;
-        slot.type = binding.type;
-
-        auto allocateView = [&]() -> Result<void> {
-            auto allocation = impl_->descriptorStorage_.Allocate(DescriptorHeapKind::View);
-            if (allocation.IsErr()) {
-                return Result<void>::Err(std::move(allocation)
-                                             .TakeError()
-                                             .WithContext("D3D12 AllocateBindGroup binding=" +
-                                                          std::to_string(binding.binding) +
-                                                          " view descriptor allocation failed"));
-            }
-            slot.view = allocation.Unwrap();
+        auto views =
+            impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, binding.count);
+        if (views.IsErr())
+            return failAllocation(std::move(views).TakeError());
+        const auto first = record.descriptors.size();
+        for (std::uint32_t element = 0; element < binding.count; ++element) {
+            BindGroupRecord::DescriptorSlot slot;
+            slot.binding = binding.binding;
+            slot.arrayElement = element;
+            slot.type = binding.type;
+            slot.view = views.Unwrap()[element];
             slot.hasView = true;
-            return Result<void>::Ok();
-        };
-
-        auto allocateSampler = [&]() -> Result<void> {
-            auto allocation = impl_->descriptorStorage_.Allocate(DescriptorHeapKind::Sampler);
-            if (allocation.IsErr()) {
-                return Result<void>::Err(std::move(allocation)
-                                             .TakeError()
-                                             .WithContext("D3D12 AllocateBindGroup binding=" +
-                                                          std::to_string(binding.binding) +
-                                                          " sampler descriptor allocation failed"));
-            }
-            slot.sampler = allocation.Unwrap();
-            slot.hasSampler = true;
-            return Result<void>::Ok();
-        };
-
-        switch (binding.type) {
-        case BindingType::UniformBuffer: {
-            auto allocation = allocateView();
-            if (allocation.IsErr()) {
-                return failAllocation(std::move(allocation).TakeError());
-            }
-            break;
+            record.descriptors.push_back(slot);
         }
-        case BindingType::CombinedImageSampler: {
-            auto viewAllocation = allocateView();
-            if (viewAllocation.IsErr()) {
-                return failAllocation(std::move(viewAllocation).TakeError());
+        if (binding.type == BindingType::CombinedImageSampler) {
+            auto samplers =
+                impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::Sampler, binding.count);
+            if (samplers.IsErr())
+                return failAllocation(std::move(samplers).TakeError());
+            for (std::uint32_t element = 0; element < binding.count; ++element) {
+                auto& slot = record.descriptors[first + element];
+                slot.sampler = samplers.Unwrap()[element];
+                slot.hasSampler = true;
             }
-            auto samplerAllocation = allocateSampler();
-            if (samplerAllocation.IsErr()) {
-                if (slot.hasView) {
-                    auto release = impl_->ReleaseDescriptor(
-                        slot.view, {}, "AllocateBindGroup partial combined image sampler rollback");
-                    if (release.IsErr()) {
-                        auto error = std::move(samplerAllocation).TakeError();
-                        error =
-                            std::move(error).WithRelated(std::move(release).TakeError().WithContext(
-                                "Partial combined image sampler rollback failed"));
-                        return failAllocation(std::move(error));
-                    }
-                    slot.hasView = false;
-                }
-                return failAllocation(std::move(samplerAllocation).TakeError());
-            }
-            break;
         }
-        }
-
-        record.descriptors.push_back(slot);
     }
 
     return Result<BindGroupHandle>::Ok(handle);
@@ -638,15 +598,15 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 "D3D12 UpdateBindGroup: write type does not match layout binding",
                 duct::ErrorSubsystem::Rendering);
         }
-        if (binding->count != 1) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 UpdateBindGroup: descriptor array writes require an "
-                                     "explicit array contract",
-                                     duct::ErrorSubsystem::Rendering);
+        if (write.arrayElement >= binding->count) {
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "D3D12 UpdateBindGroup: array element is outside the layout binding",
+                duct::ErrorSubsystem::Rendering);
         }
 
         BindGroupRecord::DescriptorSlot* descriptor =
-            FindDescriptorSlot(bindGroup.descriptors, write.binding);
+            FindDescriptorSlot(bindGroup.descriptors, write.binding, write.arrayElement);
         if (descriptor == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,

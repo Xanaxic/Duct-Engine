@@ -327,9 +327,12 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     if (vertModule.IsErr()) {
         return duct::PropagateError(std::move(vertModule).TakeError(), "GraphicsPipelineDesc");
     }
-    auto fragModule = GetShaderModule(desc.fragmentShader);
-    if (fragModule.IsErr()) {
-        return duct::PropagateError(std::move(fragModule).TakeError(), "GraphicsPipelineDesc");
+    VkShaderModule fragmentModule = VK_NULL_HANDLE;
+    const char* fragmentEntryPoint = nullptr;
+    if (desc.fragmentShader.IsValid()) {
+        DUCT_TRY_ASSIGN(auto fragModule, GetShaderModule(desc.fragmentShader));
+        fragmentModule = fragModule.get().GetVkShaderModule();
+        fragmentEntryPoint = fragModule.get().GetEntryPoint();
     }
     auto pipelineLayout = GetPipelineLayout(desc.pipelineLayout);
     if (pipelineLayout.IsErr()) {
@@ -337,7 +340,7 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
 
     const VkFormat vkFormat = ToVkFormat(desc.colorAttachmentFormat);
-    if (vkFormat == VK_FORMAT_UNDEFINED) {
+    if (desc.colorAttachmentFormat != Format::Undefined && vkFormat == VK_FORMAT_UNDEFINED) {
         return Result<PipelineHandle>::Err(
             ErrorCode::InvalidData, "GraphicsPipelineDesc: unsupported color attachment format",
             duct::ErrorSubsystem::Rendering);
@@ -362,15 +365,14 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
     }
 
     auto& vertexShader = vertModule.Unwrap().get();
-    auto& fragmentShader = fragModule.Unwrap().get();
     auto& pipelineLayoutRef = pipelineLayout.Unwrap().get();
 
     GraphicsPipeline::CreateInfo createInfo{};
     createInfo.device = device_;
     createInfo.vertexShader = vertexShader.GetVkShaderModule();
-    createInfo.fragmentShader = fragmentShader.GetVkShaderModule();
+    createInfo.fragmentShader = fragmentModule;
     createInfo.vertexEntryPoint = vertexShader.GetEntryPoint();
-    createInfo.fragmentEntryPoint = fragmentShader.GetEntryPoint();
+    createInfo.fragmentEntryPoint = fragmentEntryPoint;
     createInfo.pipelineLayout = pipelineLayoutRef.GetVkPipelineLayout();
     createInfo.colorAttachmentFormat = vkFormat;
     createInfo.topology = ToVkTopology(desc.topology);

@@ -50,7 +50,7 @@ TEST(RhibindGroups, LayoutEntryRejectsZeroCount) {
     EXPECT_TRUE(result.IsErr());
 }
 
-TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysWithoutArrayContract) {
+TEST(RhibindGroups, LayoutEntryAcceptsFixedDescriptorArrays) {
     const duct::rhi::BindGroupLayoutEntry entry{
         .binding = 0,
         .type = duct::rhi::BindingType::UniformBuffer,
@@ -58,7 +58,7 @@ TEST(RhibindGroups, LayoutEntryRejectsDescriptorArraysWithoutArrayContract) {
         .count = 2,
     };
     const auto result = duct::rhi::Validate(entry);
-    EXPECT_TRUE(result.IsErr());
+    EXPECT_TRUE(result.IsOk());
 }
 
 TEST(RhibindGroups, LayoutEntryRejectsUnsupportedBindingType) {

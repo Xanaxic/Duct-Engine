@@ -270,6 +270,51 @@ TEST(D3D12DescriptorStorage, BoundedHeapsRejectExhaustionAndReuseAfterFence) {
     EXPECT_EQ(samplerExhausted.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
 }
 
+TEST(D3D12DescriptorStorage, ArrayRangeIsContiguousAndRetiresEveryElement) {
+    auto device = CreateWarpDevice();
+    ASSERT_TRUE(device.IsOk()) << device.GetError().Message();
+    auto created = DescriptorStorage::Create(*device.Unwrap().Get(), DescriptorStorageBudget{8, 8});
+    ASSERT_TRUE(created.IsOk());
+    auto storage = std::move(created).Unwrap();
+    auto range = storage.AllocateRange(DescriptorHeapKind::View, 4);
+    ASSERT_TRUE(range.IsOk());
+    const auto handles = range.Unwrap();
+    ASSERT_EQ(handles.size(), 4U);
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        EXPECT_EQ(handles[i].index, handles[0].index + i);
+        EXPECT_TRUE(storage.Retire(handles[i], 7).IsOk());
+    }
+    storage.ReleaseCompleted(6);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::View), 4U);
+    storage.ReleaseCompleted(7);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::View), 8U);
+    for (const auto handle : handles)
+        EXPECT_FALSE(storage.IsLive(handle));
+}
+
+TEST(D3D12DescriptorStorage, FragmentedHeapRejectsRangeWithoutConsumingFreeSlots) {
+    auto device = CreateWarpDevice();
+    ASSERT_TRUE(device.IsOk()) << device.GetError().Message();
+    auto created = DescriptorStorage::Create(*device.Unwrap().Get(), DescriptorStorageBudget{4, 4});
+    ASSERT_TRUE(created.IsOk());
+    auto storage = std::move(created).Unwrap();
+    auto allocated = storage.AllocateRange(DescriptorHeapKind::Sampler, 4);
+    ASSERT_TRUE(allocated.IsOk());
+    const auto handles = allocated.Unwrap();
+    ASSERT_TRUE(storage.ReleaseUnreferenced(handles[0]).IsOk());
+    ASSERT_TRUE(storage.ReleaseUnreferenced(handles[2]).IsOk());
+    const auto rejected = storage.AllocateRange(DescriptorHeapKind::Sampler, 2);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::Sampler), 2U);
+    ASSERT_TRUE(storage.ReleaseUnreferenced(handles[1]).IsOk());
+    const auto contiguous = storage.AllocateRange(DescriptorHeapKind::Sampler, 3);
+    ASSERT_TRUE(contiguous.IsOk());
+    EXPECT_EQ(contiguous.Unwrap()[0].index, 0U);
+    EXPECT_EQ(contiguous.Unwrap()[2].index, 2U);
+    EXPECT_NE(contiguous.Unwrap()[0].generation, handles[0].generation);
+}
+
 TEST(D3D12DescriptorStorage, RejectsZeroDescriptorBudgets) {
     auto deviceResult = CreateWarpDevice();
     if (deviceResult.IsErr()) {

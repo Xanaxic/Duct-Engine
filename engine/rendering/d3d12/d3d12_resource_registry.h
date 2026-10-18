@@ -168,6 +168,7 @@ struct BindGroupRecord {
     GpuProgressValue lastUseProgress{};
     struct DescriptorSlot {
         std::uint32_t binding = 0;
+        std::uint32_t arrayElement = 0;
         BindingType type = BindingType::UniformBuffer;
         BufferHandle bufferHandle{};
         TextureHandle textureHandle{};

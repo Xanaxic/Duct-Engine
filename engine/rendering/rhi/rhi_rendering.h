@@ -140,9 +140,10 @@ struct RenderingDepthAttachment {
 };
 
 // Rendering info passed to BeginRendering.
-// hasDepth = false keeps the exact current color-only behavior.
+// Depth-only rendering uses hasColor = false and hasDepth = true.
 struct RenderingInfo {
     RenderingColorAttachment colorAttachment{};
+    bool hasColor = true;
     bool hasDepth = false;
     RenderingDepthAttachment depthAttachment{};
     std::uint32_t renderWidth = 0;

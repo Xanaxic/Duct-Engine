@@ -246,6 +246,40 @@ TEST(RhiShaderPipeline, GraphicsPipelineDescUndefinedFormat) {
     EXPECT_TRUE(result.IsErr());
 }
 
+TEST(RhiShaderPipeline, DepthOnlyOpaquePipelineDoesNotRequireFragmentShader) {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .depthStencil = {.depthTestEnable = true,
+                         .depthWriteEnable = true,
+                         .depthAttachmentFormat = duct::rhi::Format::D32_SFloat},
+    };
+    EXPECT_TRUE(duct::rhi::Validate(desc).IsOk());
+}
+
+TEST(RhiShaderPipeline, DepthOnlyMaskPipelineAcceptsFragmentShader) {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .fragmentShader = duct::rhi::ShaderHandle(1, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .depthStencil = {.depthTestEnable = true,
+                         .depthWriteEnable = true,
+                         .depthAttachmentFormat = duct::rhi::Format::D32_SFloat},
+    };
+    EXPECT_TRUE(duct::rhi::Validate(desc).IsOk());
+}
+
+TEST(RhiShaderPipeline, ColorPipelineStillRequiresFragmentShader) {
+    duct::rhi::GraphicsPipelineDesc desc{
+        .vertexShader = duct::rhi::ShaderHandle(0, 0),
+        .pipelineLayout = duct::rhi::PipelineHandle(0, 0),
+        .colorAttachmentFormat = duct::rhi::Format::R8G8B8A8_UNorm,
+    };
+    const auto result = duct::rhi::Validate(desc);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(RhiShaderPipeline, GraphicsPipelineDescDepthFormatAsColorFails) {
     duct::rhi::GraphicsPipelineDesc desc{
         .vertexShader = duct::rhi::ShaderHandle(0, 0),

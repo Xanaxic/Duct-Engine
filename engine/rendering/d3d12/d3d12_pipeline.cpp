@@ -369,7 +369,7 @@ namespace {
                                  "D3D12 graphics pipeline requires a vertex shader",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.fragmentShader == nullptr || !desc.fragmentShader->IsValid()) {
+    if (desc.colorAttachmentFormat != Format::Undefined && desc.fragmentShader == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline requires a fragment shader",
                                  duct::ErrorSubsystem::Rendering);
@@ -379,7 +379,8 @@ namespace {
                                  "D3D12 graphics pipeline vertex shader stage mismatch",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.fragmentShader->Stage() != ShaderStage::Fragment) {
+    if (desc.fragmentShader != nullptr && (!desc.fragmentShader->IsValid() ||
+                                           desc.fragmentShader->Stage() != ShaderStage::Fragment)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline fragment shader stage mismatch",
                                  duct::ErrorSubsystem::Rendering);
@@ -389,8 +390,9 @@ namespace {
                                  "D3D12 graphics pipeline requires a root signature",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (ToDxgiFormat(desc.colorAttachmentFormat) == DXGI_FORMAT_UNKNOWN ||
-        IsDepthFormat(desc.colorAttachmentFormat)) {
+    if (desc.colorAttachmentFormat != Format::Undefined &&
+        (ToDxgiFormat(desc.colorAttachmentFormat) == DXGI_FORMAT_UNKNOWN ||
+         IsDepthFormat(desc.colorAttachmentFormat))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline color format is unsupported",
                                  duct::ErrorSubsystem::Rendering);
@@ -406,6 +408,12 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 graphics pipeline depth test/write requires a depth format",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (desc.colorAttachmentFormat == Format::Undefined &&
+        desc.depthStencil.depthAttachmentFormat == Format::Undefined) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 graphics pipeline requires a color or depth format",
+                                 ErrorSubsystem::Rendering);
     }
     if (!IsValidPrimitiveTopology(desc.topology)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -437,8 +445,11 @@ namespace {
     if (vertexCompatibility.IsErr()) {
         return vertexCompatibility;
     }
-    return ValidateRootSignatureCompatibility(desc.rootSignature->Plan(),
-                                              desc.fragmentShader->Reflection());
+    if (desc.fragmentShader != nullptr) {
+        return ValidateRootSignatureCompatibility(desc.rootSignature->Plan(),
+                                                  desc.fragmentShader->Reflection());
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -459,7 +470,9 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pipelineDesc{};
     pipelineDesc.pRootSignature = desc.rootSignature->Native();
     pipelineDesc.VS = MakeShaderBytecode(*desc.vertexShader);
-    pipelineDesc.PS = MakeShaderBytecode(*desc.fragmentShader);
+    if (desc.fragmentShader != nullptr) {
+        pipelineDesc.PS = MakeShaderBytecode(*desc.fragmentShader);
+    }
     pipelineDesc.BlendState = MakeBlendDesc(desc.colorBlend);
     pipelineDesc.SampleMask = UINT_MAX;
     pipelineDesc.RasterizerState = MakeRasterizerDesc(desc);
@@ -468,7 +481,7 @@ auto GraphicsPipeline::Create(ID3D12Device& device, const GraphicsPipelineDesc& 
     pipelineDesc.InputLayout.pInputElementDescs =
         inputElements.empty() ? nullptr : inputElements.data();
     pipelineDesc.PrimitiveTopologyType = ToD3D12TopologyType(desc.topology);
-    pipelineDesc.NumRenderTargets = 1;
+    pipelineDesc.NumRenderTargets = desc.colorAttachmentFormat == Format::Undefined ? 0 : 1;
     pipelineDesc.RTVFormats[0] = ToDxgiFormat(desc.colorAttachmentFormat);
     pipelineDesc.DSVFormat = ToDxgiFormat(desc.depthStencil.depthAttachmentFormat);
     pipelineDesc.SampleDesc.Count = 1;

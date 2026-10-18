@@ -185,7 +185,7 @@ struct GraphicsPipelineDesc {
                                  "GraphicsPipelineDesc: vertexShader handle is invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!desc.fragmentShader.IsValid()) {
+    if (desc.colorAttachmentFormat != Format::Undefined && !desc.fragmentShader.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "GraphicsPipelineDesc: fragmentShader handle is invalid",
                                  duct::ErrorSubsystem::Rendering);
@@ -195,10 +195,11 @@ struct GraphicsPipelineDesc {
                                  "GraphicsPipelineDesc: pipelineLayout handle is invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.colorAttachmentFormat == Format::Undefined) {
+    if (desc.colorAttachmentFormat == Format::Undefined &&
+        !IsDepthFormat(desc.depthStencil.depthAttachmentFormat)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "GraphicsPipelineDesc: colorAttachmentFormat must not be Undefined",
+            "GraphicsPipelineDesc: requires a color or depth attachment format",
             duct::ErrorSubsystem::Rendering);
     }
     if (IsDepthFormat(desc.colorAttachmentFormat)) {

@@ -146,6 +146,50 @@ auto DescriptorStorage::Allocate(DescriptorHeapKind kind) -> Result<DescriptorAl
     return Result<DescriptorAllocation>::Ok(HandleFor(kind, index));
 }
 
+auto DescriptorStorage::AllocateRange(DescriptorHeapKind kind, std::uint32_t count)
+    -> Result<std::vector<DescriptorAllocation>> {
+    if (!IsKnownHeapKind(kind) || count == 0) {
+        return Result<std::vector<DescriptorAllocation>>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 descriptor range requires a valid heap and non-zero count",
+            ErrorSubsystem::Rendering);
+    }
+    if (count == 1) {
+        DUCT_TRY_ASSIGN(auto allocation, Allocate(kind));
+        return Result<std::vector<DescriptorAllocation>>::Ok({allocation});
+    }
+    auto& heap = Heap(kind);
+    std::uint32_t length = 0;
+    std::uint32_t first = 0;
+    for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {
+        if (heap.slots[index].state != SlotState::Free) {
+            length = 0;
+            continue;
+        }
+        if (length == 0)
+            first = index;
+        if (++length == count)
+            break;
+    }
+    if (length != count) {
+        return Result<std::vector<DescriptorAllocation>>::Err(
+            ErrorCode::DescriptorPoolExhausted,
+            "D3D12 descriptor heap has no contiguous free range", ErrorSubsystem::Rendering);
+    }
+    std::vector<DescriptorAllocation> allocations;
+    allocations.reserve(count);
+    for (std::uint32_t index = first; index < first + count; ++index) {
+        heap.slots[index].state = SlotState::Live;
+        heap.slots[index].retireFenceValue = 0;
+        allocations.push_back(HandleFor(kind, index));
+    }
+    std::erase_if(heap.freeList, [first, count](std::uint32_t index) {
+        return index >= first && index - first < count;
+    });
+    heap.highWaterMark = (std::max)(heap.highWaterMark, LiveCount(kind));
+    return Result<std::vector<DescriptorAllocation>>::Ok(std::move(allocations));
+}
+
 auto DescriptorStorage::ReleaseUnreferenced(DescriptorAllocation allocation) -> Result<void> {
     if (!IsKnownHeapKind(allocation.kind)) {
         return Result<void>::Err(

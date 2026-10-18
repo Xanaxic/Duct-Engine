@@ -183,91 +183,97 @@ auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
     VkExtent2D renderExtent{info.renderWidth, info.renderHeight};
     VkImageLayout oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     VkImageLayout finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    ActiveTargetKind targetKind = ActiveTargetKind::PresentationTarget;
+    ActiveTargetKind targetKind = ActiveTargetKind::None;
     PresentationTargetHandle targetPresentationTarget{};
     TextureHandle targetTexture{};
 
-    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture) {
-        const TextureHandle textureHandle = info.colorAttachment.target.texture;
-        auto textureInfo = device_.GetTextureInfo(textureHandle);
-        if (textureInfo.IsErr()) {
-            return duct::PropagateError(std::move(textureInfo).TakeError(), "BeginRendering");
-        }
-        const TextureInfo infoValue = textureInfo.Unwrap();
-        if (!HasAnyFlag(infoValue.usage, TextureUsage::ColorAttachment)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: texture target must have ColorAttachment usage",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (infoValue.format != info.colorAttachment.format) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: texture target format does not match attachment format",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (info.renderWidth > infoValue.width || info.renderHeight > infoValue.height) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds texture extent",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-
-        auto textureResult = device_.GetTexture(textureHandle);
-        if (textureResult.IsErr()) {
-            return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
-        }
-        if (auto pendingLayout =
-                detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
-            pendingLayout.has_value()) {
-            oldLayout = *pendingLayout;
-        } else {
-            auto layoutResult = device_.GetTextureLayout(textureHandle);
-            if (layoutResult.IsErr()) {
-                return duct::PropagateError(std::move(layoutResult).TakeError(), "BeginRendering");
+    if (info.hasColor) {
+        if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::Texture) {
+            const TextureHandle textureHandle = info.colorAttachment.target.texture;
+            auto textureInfo = device_.GetTextureInfo(textureHandle);
+            if (textureInfo.IsErr()) {
+                return duct::PropagateError(std::move(textureInfo).TakeError(), "BeginRendering");
             }
-            oldLayout = layoutResult.Unwrap();
-        }
-        auto& texture = textureResult.Unwrap().get();
-        targetImage = texture.GetVkImage();
-        targetImageView = texture.GetVkImageView();
-        finalLayout = ToVkImageLayout(info.colorAttachment.finalState);
-        if (finalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: unsupported texture finalState",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        targetKind = ActiveTargetKind::Texture;
-        targetTexture = textureHandle;
-    } else {
-        targetPresentationTarget = info.colorAttachment.target.presentationTarget;
-        auto bindingResult = device_.ResolveActivePresentationImage(targetPresentationTarget);
-        if (bindingResult.IsErr()) {
-            return duct::PropagateError(std::move(bindingResult).TakeError(), "BeginRendering");
-        }
-        const PresentationImageBinding binding = bindingResult.Unwrap();
-        targetImage = binding.image;
-        targetImageView = binding.imageView;
-        oldLayout = binding.layout;
-        if (auto pending = FindLatestPendingPresentationLayout(pendingPresentationLayouts_,
-                                                               targetPresentationTarget);
-            pending.has_value()) {
-            oldLayout = *pending;
-        }
-        if (binding.format != ToVkFormat(info.colorAttachment.format)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: presentation target format does not match attachment format",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (info.colorAttachment.finalState != ResourceState::Present) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: presentation target must end in Present",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        if (info.renderWidth > binding.extent.width || info.renderHeight > binding.extent.height) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds presentation target",
-                                     duct::ErrorSubsystem::Rendering);
+            const TextureInfo infoValue = textureInfo.Unwrap();
+            if (!HasAnyFlag(infoValue.usage, TextureUsage::ColorAttachment)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: texture target must have ColorAttachment usage",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (infoValue.format != info.colorAttachment.format) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: texture target format does not match attachment format",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (info.renderWidth > infoValue.width || info.renderHeight > infoValue.height) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: render extent exceeds texture extent",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+
+            auto textureResult = device_.GetTexture(textureHandle);
+            if (textureResult.IsErr()) {
+                return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
+            }
+            if (auto pendingLayout =
+                    detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, textureHandle);
+                pendingLayout.has_value()) {
+                oldLayout = *pendingLayout;
+            } else {
+                auto layoutResult = device_.GetTextureLayout(textureHandle);
+                if (layoutResult.IsErr()) {
+                    return duct::PropagateError(std::move(layoutResult).TakeError(),
+                                                "BeginRendering");
+                }
+                oldLayout = layoutResult.Unwrap();
+            }
+            auto& texture = textureResult.Unwrap().get();
+            targetImage = texture.GetVkImage();
+            targetImageView = texture.GetVkImageView();
+            finalLayout = ToVkImageLayout(info.colorAttachment.finalState);
+            if (finalLayout == VK_IMAGE_LAYOUT_UNDEFINED) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: unsupported texture finalState",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            targetKind = ActiveTargetKind::Texture;
+            targetTexture = textureHandle;
+        } else {
+            targetKind = ActiveTargetKind::PresentationTarget;
+            targetPresentationTarget = info.colorAttachment.target.presentationTarget;
+            auto bindingResult = device_.ResolveActivePresentationImage(targetPresentationTarget);
+            if (bindingResult.IsErr()) {
+                return duct::PropagateError(std::move(bindingResult).TakeError(), "BeginRendering");
+            }
+            const PresentationImageBinding binding = bindingResult.Unwrap();
+            targetImage = binding.image;
+            targetImageView = binding.imageView;
+            oldLayout = binding.layout;
+            if (auto pending = FindLatestPendingPresentationLayout(pendingPresentationLayouts_,
+                                                                   targetPresentationTarget);
+                pending.has_value()) {
+                oldLayout = *pending;
+            }
+            if (binding.format != ToVkFormat(info.colorAttachment.format)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: presentation target format does not match attachment format",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (info.colorAttachment.finalState != ResourceState::Present) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: presentation target must end in Present",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            if (info.renderWidth > binding.extent.width ||
+                info.renderHeight > binding.extent.height) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: render extent exceeds presentation target",
+                    duct::ErrorSubsystem::Rendering);
+            }
         }
     }
 
@@ -344,13 +350,13 @@ auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
     renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     renderingInfo.renderArea = {{0, 0}, renderExtent};
     renderingInfo.layerCount = 1;
-    renderingInfo.colorAttachmentCount = 1;
-    renderingInfo.pColorAttachments = &colorAttachment;
+    renderingInfo.colorAttachmentCount = info.hasColor ? 1 : 0;
+    renderingInfo.pColorAttachments = info.hasColor ? &colorAttachment : nullptr;
 
     VkRenderingAttachmentInfo depthAttachmentInfo{};
     VkClearValue depthClearValue{};
 
-    if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
+    if (info.hasColor && info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
         RecordImageTransition(commandBuffer_, targetImage, oldLayout,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
         if (targetKind == ActiveTargetKind::PresentationTarget) {
@@ -387,7 +393,8 @@ auto CommandList::BeginRendering(const RenderingInfo& info) -> Result<void> {
     activeDepthImage_ = depthImage;
     activeDepthTexture_ = depthTexture;
     activeDepthFinalLayout_ = depthFinalLayout;
-    activeColorAttachmentFormat_ = ToVkFormat(info.colorAttachment.format);
+    activeColorAttachmentFormat_ =
+        info.hasColor ? ToVkFormat(info.colorAttachment.format) : VK_FORMAT_UNDEFINED;
     activeDepthAttachmentFormat_ =
         hasDepth ? ToVkFormat(info.depthAttachment.format) : VK_FORMAT_UNDEFINED;
     activeExternalTransitions_ = info.transitionPolicy == RenderingTransitionPolicy::External;
@@ -403,7 +410,7 @@ auto CommandList::EndRendering() -> Result<void> {
 
     vkCmdEndRendering(commandBuffer_);
 
-    if (!activeExternalTransitions_) {
+    if (!activeExternalTransitions_ && activeTargetKind_ != ActiveTargetKind::None) {
         RecordImageTransition(commandBuffer_, activeImage_,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, activeFinalLayout_,
                               VK_IMAGE_ASPECT_COLOR_BIT);

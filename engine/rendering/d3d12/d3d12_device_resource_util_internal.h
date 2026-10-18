@@ -189,10 +189,11 @@ MakePlacedRequirements(const D3D12_RESOURCE_ALLOCATION_INFO& info, PlacedResourc
 }
 
 [[nodiscard]] inline auto FindDescriptorSlot(std::vector<BindGroupRecord::DescriptorSlot>& slots,
-                                             std::uint32_t binding) noexcept
+                                             std::uint32_t binding,
+                                             std::uint32_t arrayElement) noexcept
     -> BindGroupRecord::DescriptorSlot* {
     for (auto& slot : slots) {
-        if (slot.binding == binding) {
+        if (slot.binding == binding && slot.arrayElement == arrayElement) {
             return &slot;
         }
     }

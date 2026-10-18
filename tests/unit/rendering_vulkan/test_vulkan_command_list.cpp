@@ -123,6 +123,22 @@ TEST(VulkanCommandList, ValidateRenderingInfo_ColorOnlyPasses) {
     EXPECT_TRUE(ValidateRenderingInfo(info).IsOk());
 }
 
+TEST(VulkanCommandList, DepthOnlyDoesNotRequireColorAttachment) {
+    auto info = MakeValidColorInfo();
+    info.hasColor = false;
+    info.hasDepth = true;
+    info.colorAttachment = {};
+    EXPECT_TRUE(ValidateRenderingInfo(info).IsOk());
+}
+
+TEST(VulkanCommandList, RenderingWithoutAttachmentsIsRejected) {
+    auto info = MakeValidColorInfo();
+    info.hasColor = false;
+    const auto result = ValidateRenderingInfo(info);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 TEST(VulkanCommandList, ValidateRenderingInfo_ColorAttachmentDepthFormatFails) {
     auto info = MakeValidColorInfo();
     info.colorAttachment.format = Format::D32_SFloat;

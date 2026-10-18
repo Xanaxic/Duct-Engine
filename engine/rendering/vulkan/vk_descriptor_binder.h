@@ -103,6 +103,7 @@ class DescriptorBinder {
     };
 
     struct DescriptorSetEntry {
+        std::vector<bool> initialized;
         VkDescriptorSet vkSet = VK_NULL_HANDLE;
         std::uint32_t descriptorPoolIndex = 0;
         BindGroupLayoutHandle layout;

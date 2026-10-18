@@ -146,7 +146,8 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: vertex shader is null",
             duct::ErrorSubsystem::Rendering);
     }
-    if (info.fragmentShader == VK_NULL_HANDLE) {
+    if (info.fragmentShader == VK_NULL_HANDLE &&
+        info.colorAttachmentFormat != VK_FORMAT_UNDEFINED) {
         return Result<GraphicsPipeline>::Err(
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment shader is null",
             duct::ErrorSubsystem::Rendering);
@@ -156,7 +157,8 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: vertex entry point is empty",
             duct::ErrorSubsystem::Rendering);
     }
-    if (info.fragmentEntryPoint == nullptr || info.fragmentEntryPoint[0] == '\0') {
+    if (info.fragmentShader != VK_NULL_HANDLE &&
+        (info.fragmentEntryPoint == nullptr || info.fragmentEntryPoint[0] == '\0')) {
         return Result<GraphicsPipeline>::Err(
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: fragment entry point is empty",
             duct::ErrorSubsystem::Rendering);
@@ -166,10 +168,11 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
             ErrorCode::InvalidData, "VulkanGraphicsPipeline::Create: pipeline layout is null",
             duct::ErrorSubsystem::Rendering);
     }
-    if (info.colorAttachmentFormat == VK_FORMAT_UNDEFINED) {
+    if (info.colorAttachmentFormat == VK_FORMAT_UNDEFINED &&
+        info.depthAttachmentFormat == VK_FORMAT_UNDEFINED) {
         return Result<GraphicsPipeline>::Err(
             ErrorCode::InvalidData,
-            "VulkanGraphicsPipeline::Create: color attachment format is undefined",
+            "VulkanGraphicsPipeline::Create: requires a color or depth attachment format",
             duct::ErrorSubsystem::Rendering);
     }
     if (info.width == 0 || info.height == 0) {
@@ -212,8 +215,9 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
     // Dynamic rendering pipeline create info
     VkPipelineRenderingCreateInfo renderingInfo{};
     renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    renderingInfo.colorAttachmentCount = 1;
-    renderingInfo.pColorAttachmentFormats = &info.colorAttachmentFormat;
+    renderingInfo.colorAttachmentCount = info.colorAttachmentFormat == VK_FORMAT_UNDEFINED ? 0 : 1;
+    renderingInfo.pColorAttachmentFormats =
+        renderingInfo.colorAttachmentCount == 0 ? nullptr : &info.colorAttachmentFormat;
     if (info.depthAttachmentFormat != VK_FORMAT_UNDEFINED) {
         renderingInfo.depthAttachmentFormat = info.depthAttachmentFormat;
     }
@@ -269,14 +273,15 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
     VkPipelineColorBlendStateCreateInfo colorBlending{};
     colorBlending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     colorBlending.logicOpEnable = VK_FALSE;
-    colorBlending.attachmentCount = 1;
-    colorBlending.pAttachments = &colorBlendAttachment;
+    colorBlending.attachmentCount = renderingInfo.colorAttachmentCount;
+    colorBlending.pAttachments =
+        renderingInfo.colorAttachmentCount == 0 ? nullptr : &colorBlendAttachment;
 
     // Assemble and create
     VkGraphicsPipelineCreateInfo pipelineInfo{};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     pipelineInfo.pNext = &renderingInfo; // Dynamic rendering
-    pipelineInfo.stageCount = 2;
+    pipelineInfo.stageCount = info.fragmentShader == VK_NULL_HANDLE ? 1 : 2;
     pipelineInfo.pStages = shaderStages;
     pipelineInfo.pVertexInputState = &vertexInputInfo;
     pipelineInfo.pInputAssemblyState = &inputAssembly;

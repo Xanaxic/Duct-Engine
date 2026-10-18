@@ -170,6 +170,11 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
     }
 
     const auto allocation = setResult.Unwrap();
+    DUCT_TRY_ASSIGN(auto layoutEntry, GetDescriptorLayoutEntry(layout, "AllocateBindGroup"));
+    std::size_t elementCount = 0;
+    for (const auto& binding : layoutEntry.get().bindings)
+        elementCount += binding.count;
+    std::vector<bool> initialized(elementCount, false);
 
     std::uint32_t index = 0;
     std::uint32_t generation = 0;
@@ -177,13 +182,15 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
         index = freeDescriptorSetIndices_.back();
         freeDescriptorSetIndices_.pop_back();
         generation = ++descriptorSets_[index].generation;
+        descriptorSets_[index].initialized = std::move(initialized);
         descriptorSets_[index].vkSet = allocation.set;
         descriptorSets_[index].descriptorPoolIndex = allocation.poolIndex;
         descriptorSets_[index].layout = layout;
         descriptorSets_[index].inUse = true;
     } else {
         index = static_cast<std::uint32_t>(descriptorSets_.size());
-        descriptorSets_.push_back({allocation.set, allocation.poolIndex, layout, generation, true});
+        descriptorSets_.push_back({std::move(initialized), allocation.set, allocation.poolIndex,
+                                   layout, generation, true});
     }
 
     return Result<BindGroupHandle>::Ok(BindGroupHandle(index, generation));
@@ -207,6 +214,7 @@ void DescriptorBinder::FreeBindGroup(BindGroupHandle set) noexcept {
     }
 
     descriptorPoolManager_.Free(DescriptorSetAllocation{entry.vkSet, entry.descriptorPoolIndex});
+    entry.initialized.clear();
     entry.vkSet = VK_NULL_HANDLE;
     entry.descriptorPoolIndex = 0;
     entry.layout = BindGroupLayoutHandle{};
@@ -241,6 +249,12 @@ auto DescriptorBinder::ValidateBindGroupBinding(
         return Result<VkDescriptorSet>::Err(std::move(compatibility).TakeError());
     }
 
+    if (std::find(bindGroupEntry.initialized.begin(), bindGroupEntry.initialized.end(), false) !=
+        bindGroupEntry.initialized.end()) {
+        return Result<VkDescriptorSet>::Err(ErrorCode::InvalidData,
+                                            "SetBindGroup: descriptor element has not been written",
+                                            ErrorSubsystem::Rendering);
+    }
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
 }
 
@@ -260,6 +274,8 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    std::vector<std::pair<DescriptorSetEntry*, std::size_t>> initializedWrites;
+    initializedWrites.reserve(writes.size());
     std::vector<VkWriteDescriptorSet> vkWrites;
     vkWrites.reserve(writes.size());
 
@@ -273,7 +289,7 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         if (setEntryResult.IsErr()) {
             return Result<void>::Err(std::move(setEntryResult).TakeError());
         }
-        const auto& setEntry = setEntryResult.Unwrap().get();
+        auto& setEntry = setEntryResult.Unwrap().get();
         auto layoutEntryResult = GetDescriptorLayoutEntry(setEntry.layout, "UpdateBindGroup");
         if (layoutEntryResult.IsErr()) {
             return Result<void>::Err(std::move(layoutEntryResult).TakeError());
@@ -291,11 +307,10 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
                                      "UpdateBindGroup: write type does not match layout binding",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (bindingEntry->count != 1) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "UpdateBindGroup: descriptor array writes are not supported in v0",
-                duct::ErrorSubsystem::Rendering);
+        if (write.arrayElement >= bindingEntry->count) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "UpdateBindGroup: array element is outside the layout binding",
+                                     duct::ErrorSubsystem::Rendering);
         }
 
         auto descriptorTypeResult = ToVkWriteDescriptorType(bindingEntry->type);
@@ -307,8 +322,8 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         vkWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         vkWrite.dstSet = setEntry.vkSet;
         vkWrite.dstBinding = write.binding;
-        vkWrite.dstArrayElement = 0;
-        vkWrite.descriptorCount = bindingEntry->count;
+        vkWrite.dstArrayElement = write.arrayElement;
+        vkWrite.descriptorCount = 1;
         vkWrite.descriptorType = descriptorTypeResult.Unwrap();
 
         switch (bindingEntry->type) {
@@ -397,11 +412,20 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         }
         }
 
+        std::size_t element = write.arrayElement;
+        for (const auto& binding : layoutEntry.bindings) {
+            if (binding.binding == write.binding)
+                break;
+            element += binding.count;
+        }
+        initializedWrites.emplace_back(&setEntry, element);
         vkWrites.push_back(vkWrite);
     }
 
     vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(vkWrites.size()), vkWrites.data(), 0,
                            nullptr);
+    for (const auto& [entry, element] : initializedWrites)
+        entry->initialized[element] = true;
     return Result<void>::Ok();
 }
 

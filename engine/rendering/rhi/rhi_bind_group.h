@@ -62,6 +62,9 @@ struct CombinedImageSamplerBinding {
 struct BindGroupWrite {
     BindGroupHandle bindGroup;
     std::uint32_t binding = 0;
+    // Each write updates one element. Unwritten elements are retained; every element used by
+    // a shader must be initialized before binding. Scalar bindings use element zero.
+    std::uint32_t arrayElement = 0;
     BindingType type = BindingType::UniformBuffer;
     BufferBinding buffer{};
     CombinedImageSamplerBinding image{};
@@ -81,12 +84,6 @@ struct BindGroupWrite {
     if (desc.count == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "BindGroupLayoutEntry: count must be > 0",
                                  duct::ErrorSubsystem::Rendering);
-    }
-    if (desc.count > 1) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "BindGroupLayoutEntry: descriptor arrays require an explicit array contract",
-            duct::ErrorSubsystem::Rendering);
     }
     if (desc.stages == ShaderStageMask::None) {
         return Result<void>::Err(ErrorCode::InvalidData,

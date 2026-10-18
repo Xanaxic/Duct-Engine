@@ -6,7 +6,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
-#include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+#include "tests/shared/rendering/rhi_resource_test_context.h"
 
 #include <gtest/gtest.h>
 
@@ -37,122 +37,7 @@ constexpr Backend kBackend = Backend::Vulkan;
 constexpr auto kSurface = duct::platform::WindowSurfaceIntent::VulkanSurface;
 #endif
 
-class RhiResourceContract : public testing::Test {
-  protected:
-    void SetUp() override {
-        auto platform = duct::platform::Platform::Create({.appName = "RHI resource contracts"});
-        ASSERT_TRUE(platform.IsOk()) << platform.GetError().Message();
-        platform_.emplace(std::move(platform).Unwrap());
-        auto window = platform_->CreateWindow(
-            {.title = "RHI resource contracts",
-             .width = 64,
-             .height = 64,
-             .surfaceIntent = kSurface,
-             .initialVisibility = duct::platform::WindowInitialVisibility::Deferred});
-        ASSERT_TRUE(window.IsOk()) << window.GetError().Message();
-        window_.emplace(std::move(window).Unwrap());
-        Config config;
-        config.preferredBackend = kBackend;
-        config.validationPolicy = ValidationPolicy::Required;
-        auto created = CreateDevice(config, *window_);
-        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
-        auto result = std::move(created).Unwrap();
-        device_ = std::move(result.device);
-        target_ = result.primaryPresentationTarget;
-        diagnostics_.Arm(*device_, kBackend);
-    }
-
-    void TearDown() override {
-        if (!device_) {
-            return;
-        }
-        if (batch_.has_value()) {
-            auto aborted = device_->AbortPresentationBatch(std::move(*batch_));
-            EXPECT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
-            batch_.reset();
-        }
-        device_->WaitIdle();
-        for (auto group : bindGroups_)
-            device_->FreeBindGroup(group);
-        for (const auto pipeline : pipelines_) {
-            device_->DestroyGraphicsPipeline(pipeline);
-        }
-        for (const auto layout : layouts_) {
-            device_->DestroyPipelineLayout(layout);
-        }
-        for (auto layout : bindGroupLayouts_)
-            device_->DestroyBindGroupLayout(layout);
-        for (const auto shader : shaders_) {
-            device_->DestroyShaderModule(shader);
-        }
-        for (const auto buffer : buffers_) {
-            device_->DestroyBuffer(buffer);
-        }
-        for (const auto texture : textures_) {
-            device_->DestroyTexture(texture);
-        }
-        for (const auto sampler : samplers_) {
-            device_->DestroySampler(sampler);
-        }
-        device_->WaitIdle();
-        EXPECT_FALSE(device_->CaptureResourceLeakReport().HasLeaks());
-        device_.reset();
-    }
-
-    auto Buffer(const BufferDesc& desc) -> BufferHandle {
-        auto result = device_->CreateBuffer(desc);
-        EXPECT_TRUE(result.IsOk()) << result.GetError().Message();
-        if (result.IsErr()) {
-            return {};
-        }
-        buffers_.push_back(result.Unwrap());
-        return buffers_.back();
-    }
-
-    auto BeginCommands() -> CommandList* {
-        const PresentationTargetRequest request{.target = target_};
-        auto begin = device_->BeginPresentationBatch(std::span{&request, 1});
-        EXPECT_TRUE(begin.IsOk()) << begin.GetError().Message();
-        if (begin.IsErr()) {
-            return nullptr;
-        }
-        auto outcome = std::move(begin).Unwrap();
-        auto* active = std::get_if<PresentationBatchActive>(&outcome);
-        EXPECT_NE(active, nullptr);
-        if (!active) {
-            return nullptr;
-        }
-        batch_.emplace(std::move(active->batch));
-        auto commands = device_->BeginCommandList();
-        EXPECT_TRUE(commands.IsOk()) << commands.GetError().Message();
-        if (commands.IsErr()) {
-            return nullptr;
-        }
-        auto begun = commands.Unwrap()->Begin();
-        EXPECT_TRUE(begun.IsOk()) << begun.GetError().Message();
-        return begun.IsOk() ? commands.Unwrap() : nullptr;
-    }
-
-    template <typename T> void ExpectInvalid(const duct::Result<T>& result) {
-        ASSERT_TRUE(result.IsErr());
-        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData) << result.GetError().Message();
-    }
-
-    std::optional<duct::platform::Platform> platform_;
-    std::optional<duct::platform::Window> window_;
-    duct::tests::rendering::RequiredValidationDiagnosticsGuard diagnostics_;
-    std::unique_ptr<Device> device_;
-    PresentationTargetHandle target_;
-    std::optional<PresentationBatch> batch_;
-    std::vector<BufferHandle> buffers_;
-    std::vector<TextureHandle> textures_;
-    std::vector<SamplerHandle> samplers_;
-    std::vector<PipelineHandle> pipelines_;
-    std::vector<PipelineHandle> layouts_;
-    std::vector<BindGroupHandle> bindGroups_;
-    std::vector<BindGroupLayoutHandle> bindGroupLayouts_;
-    std::vector<ShaderHandle> shaders_;
-};
+using duct::tests::rendering::RhiResourceContract;
 
 TEST_F(RhiResourceContract, SetupSampledTextureImportsAsShaderReadAndSamplesInFrameGraph) {
     namespace fg = duct::frame_graph;
@@ -940,6 +825,56 @@ TEST_F(RhiResourceContract, TextureArrayWithMipChainCreatesAndReleasesCleanly) {
     ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
     EXPECT_EQ(info.Unwrap().mipLevels, 4U);
     EXPECT_EQ(info.Unwrap().arrayLayers, 2U);
+}
+
+TEST_F(RhiResourceContract, IndependentDepthSamplerArrayWritesEveryElementAndRejectsOverflow) {
+    const BindGroupLayoutEntry entry{.binding = 1,
+                                     .type = BindingType::CombinedImageSampler,
+                                     .stages = ShaderStageMask::Fragment,
+                                     .count = 4};
+    auto layout = device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    bindGroupLayouts_.push_back(layout.Unwrap());
+    auto group = device_->AllocateBindGroup(layout.Unwrap());
+    ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+    bindGroups_.push_back(group.Unwrap());
+    auto sampler = device_->CreateSampler({.minFilter = FilterMode::Linear,
+                                           .magFilter = FilterMode::Linear,
+                                           .compareOp = CompareOp::LessOrEqual,
+                                           .enableCompare = true});
+    ASSERT_TRUE(sampler.IsOk());
+    samplers_.push_back(sampler.Unwrap());
+    std::array<BindGroupWrite, 4> writes{};
+    for (std::uint32_t i = 0; i < writes.size(); ++i) {
+        auto texture = device_->CreateTexture(
+            {.width = 8,
+             .height = 8,
+             .format = Format::D32_SFloat,
+             .usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled});
+        ASSERT_TRUE(texture.IsOk());
+        textures_.push_back(texture.Unwrap());
+        writes[i] = {.bindGroup = group.Unwrap(),
+                     .binding = 1,
+                     .arrayElement = i,
+                     .type = BindingType::CombinedImageSampler,
+                     .image = {.texture = texture.Unwrap(), .sampler = sampler.Unwrap()}};
+    }
+    const auto groupLayout = layout.Unwrap();
+    auto pipelineLayout =
+        device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&groupLayout, 1}});
+    ASSERT_TRUE(pipelineLayout.IsOk());
+    layouts_.push_back(pipelineLayout.Unwrap());
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    ASSERT_TRUE(device_->UpdateBindGroup(std::span{writes.data(), 3}).IsOk());
+    ExpectInvalid(commands->SetBindGroup(0, pipelineLayout.Unwrap(), group.Unwrap()));
+    ASSERT_TRUE(device_->UpdateBindGroup(std::span{&writes[3], 1}).IsOk());
+    auto overflow = writes.back();
+    overflow.arrayElement = 4;
+    ExpectInvalid(device_->UpdateBindGroup(std::span{&overflow, 1}));
+    // The rejected batch must leave all initialized elements usable.
+    ASSERT_TRUE(device_->UpdateBindGroup(std::span{&writes[2], 1}).IsOk());
+    EXPECT_TRUE(commands->SetBindGroup(0, pipelineLayout.Unwrap(), group.Unwrap()).IsOk());
 }
 
 TEST_F(RhiResourceContract, UniformDescriptorRejectsMisalignedOffset) {

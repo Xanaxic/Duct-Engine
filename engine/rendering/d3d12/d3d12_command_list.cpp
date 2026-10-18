@@ -1,4 +1,5 @@
 #include "d3d12_device_internal.h"
+#include "d3d12_device_resource_util_internal.h"
 #include "d3d12_device_util.h"
 #include "d3d12_presentation_target.h"
 #include "d3d12_resource_state.h"
@@ -35,6 +36,19 @@ namespace {
 }
 
 [[nodiscard]] auto ValidateRenderingInfo(const RenderingInfo& info) -> Result<void> {
+    if (info.renderWidth == 0 || info.renderHeight == 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BeginRendering: render extent must be non-zero",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    if (!info.hasColor) {
+        if (!info.hasDepth) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "BeginRendering: requires a color or depth attachment",
+                                     ErrorSubsystem::Rendering);
+        }
+        return Result<void>::Ok();
+    }
     if (info.colorAttachment.format == Format::Undefined) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BeginRendering: color attachment format is undefined",
@@ -45,11 +59,7 @@ namespace {
                                  "BeginRendering: color attachment format must be a color format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (info.renderWidth == 0 || info.renderHeight == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BeginRendering: render extent must be non-zero",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+
     if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget &&
         (!info.colorAttachment.target.presentationTarget.IsValid() ||
          info.colorAttachment.target.texture.IsValid())) {
@@ -355,79 +365,83 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
     D3D12_RESOURCE_STATES colorFinalNative = D3D12_RESOURCE_STATE_PRESENT;
     TextureRecord* colorTextureRecord = nullptr;
 
-    if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
-        auto targetRecord = owner_.ResolveActivePresentationTarget(
-            info.colorAttachment.target.presentationTarget, "BeginRendering");
-        if (targetRecord.IsErr()) {
-            return Result<void>::Err(std::move(targetRecord).TakeError());
+    if (info.hasColor) {
+        if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+            auto targetRecord = owner_.ResolveActivePresentationTarget(
+                info.colorAttachment.target.presentationTarget, "BeginRendering");
+            if (targetRecord.IsErr()) {
+                return Result<void>::Err(std::move(targetRecord).TakeError());
+            }
+            const PresentationTarget* target = targetRecord.Unwrap().target;
+            if (info.colorAttachment.finalState != ResourceState::Present) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: presentation target must end in Present",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            if (info.colorAttachment.format != target->GetFormat()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: presentation target format does not match attachment format",
+                    ErrorSubsystem::Rendering);
+            }
+            if (info.renderWidth > target->GetWidth() || info.renderHeight > target->GetHeight()) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: render extent exceeds presentation extent",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            colorResource = target->GetCurrentBackBuffer();
+            if (colorResource == nullptr) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: presentation back buffer is not available",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            rtv = target->GetCurrentRtv();
+            if (rtv.ptr == 0) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "BeginRendering: presentation target RTV is unavailable",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+        } else {
+            auto textureResult = owner_.registries_.textures.Lookup(
+                info.colorAttachment.target.texture, "BeginRendering color texture");
+            if (textureResult.IsErr()) {
+                return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
+            }
+            TextureRecord& texture = textureResult.Unwrap().get();
+            if (!HasAnyFlag(texture.info.usage, TextureUsage::ColorAttachment)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: texture target must have ColorAttachment usage",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (texture.info.format != info.colorAttachment.format) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "BeginRendering: texture target format does not match attachment format",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            if (info.renderWidth > texture.info.width || info.renderHeight > texture.info.height) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: render extent exceeds texture extent",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            if (!texture.hasRtv) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BeginRendering: texture target has no D3D12 RTV owner",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            auto finalNative = ToD3D12TextureState(info.colorAttachment.finalState);
+            if (finalNative.IsErr()) {
+                return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
+            }
+            colorFinalNative = finalNative.Unwrap();
+            colorResource = texture.resource.Get();
+            rtv = texture.rtv;
+            colorTextureRecord = &texture;
+            TrackTextureUse(info.colorAttachment.target.texture);
         }
-        const PresentationTarget* target = targetRecord.Unwrap().target;
-        if (info.colorAttachment.finalState != ResourceState::Present) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: presentation target must end in Present",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        if (info.colorAttachment.format != target->GetFormat()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: presentation target format does not match attachment format",
-                ErrorSubsystem::Rendering);
-        }
-        if (info.renderWidth > target->GetWidth() || info.renderHeight > target->GetHeight()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds presentation extent",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        colorResource = target->GetCurrentBackBuffer();
-        if (colorResource == nullptr) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: presentation back buffer is not available",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        rtv = target->GetCurrentRtv();
-        if (rtv.ptr == 0) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "BeginRendering: presentation target RTV is unavailable",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-    } else {
-        auto textureResult = owner_.registries_.textures.Lookup(info.colorAttachment.target.texture,
-                                                                "BeginRendering color texture");
-        if (textureResult.IsErr()) {
-            return duct::PropagateError(std::move(textureResult).TakeError(), "BeginRendering");
-        }
-        TextureRecord& texture = textureResult.Unwrap().get();
-        if (!HasAnyFlag(texture.info.usage, TextureUsage::ColorAttachment)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: texture target must have ColorAttachment usage",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (texture.info.format != info.colorAttachment.format) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "BeginRendering: texture target format does not match attachment format",
-                duct::ErrorSubsystem::Rendering);
-        }
-        if (info.renderWidth > texture.info.width || info.renderHeight > texture.info.height) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: render extent exceeds texture extent",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        if (!texture.hasRtv) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "BeginRendering: texture target has no D3D12 RTV owner",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        auto finalNative = ToD3D12TextureState(info.colorAttachment.finalState);
-        if (finalNative.IsErr()) {
-            return duct::PropagateError(std::move(finalNative).TakeError(), "BeginRendering");
-        }
-        colorFinalNative = finalNative.Unwrap();
-        colorResource = texture.resource.Get();
-        rtv = texture.rtv;
-        colorTextureRecord = &texture;
-        TrackTextureUse(info.colorAttachment.target.texture);
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE dsv{};
@@ -468,12 +482,15 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
 
     std::vector<D3D12_RESOURCE_BARRIER> barriers;
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
-        if (info.colorAttachment.target.kind == RenderingAttachmentTargetKind::PresentationTarget) {
-            AddTransitionBarrier(barriers, colorResource, D3D12_RESOURCE_STATE_PRESENT,
-                                 D3D12_RESOURCE_STATE_RENDER_TARGET);
-        } else {
-            AddTransitionBarrier(barriers, colorResource, colorTextureRecord->nativeState,
-                                 D3D12_RESOURCE_STATE_RENDER_TARGET);
+        if (info.hasColor) {
+            if (info.colorAttachment.target.kind ==
+                RenderingAttachmentTargetKind::PresentationTarget) {
+                AddTransitionBarrier(barriers, colorResource, D3D12_RESOURCE_STATE_PRESENT,
+                                     D3D12_RESOURCE_STATE_RENDER_TARGET);
+            } else {
+                AddTransitionBarrier(barriers, colorResource, colorTextureRecord->nativeState,
+                                     D3D12_RESOURCE_STATE_RENDER_TARGET);
+            }
         }
         if (depthTextureRecord != nullptr) {
             AddTransitionBarrier(barriers, depthTextureRecord->resource.Get(),
@@ -488,7 +505,7 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
     // contents after entering the renderable state so LoadOp::DontCare has the same observable
     // contract as Vulkan dynamic rendering and so CREATE_NOT_ZEROED resources become valid inputs
     // to a subsequent full render-pass overwrite.
-    if (info.colorAttachment.loadOp == LoadOp::DontCare) {
+    if (info.hasColor && info.colorAttachment.loadOp == LoadOp::DontCare) {
         commandList_.DiscardResource(colorResource, nullptr);
     }
     if (depthTextureRecord != nullptr && info.depthAttachment.loadOp == LoadOp::DontCare) {
@@ -506,8 +523,9 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
         }
     }
 
-    commandList_.OMSetRenderTargets(1, &rtv, FALSE, dsvPtr);
-    if (info.colorAttachment.loadOp == LoadOp::Clear) {
+    commandList_.OMSetRenderTargets(info.hasColor ? 1 : 0, info.hasColor ? &rtv : nullptr, FALSE,
+                                    dsvPtr);
+    if (info.hasColor && info.colorAttachment.loadOp == LoadOp::Clear) {
         const std::array<float, 4> clearColor{
             info.colorAttachment.clearColor.r,
             info.colorAttachment.clearColor.g,
@@ -521,7 +539,7 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
                                            info.depthAttachment.clearDepth, 0, 0, nullptr);
     }
 
-    activeColorAttachmentFormat_ = info.colorAttachment.format;
+    activeColorAttachmentFormat_ = info.hasColor ? info.colorAttachment.format : Format::Undefined;
     activeDepthAttachmentFormat_ = info.hasDepth ? info.depthAttachment.format : Format::Undefined;
     activeHasDepth_ = info.hasDepth;
     activeExternalTransitions_ = info.transitionPolicy == RenderingTransitionPolicy::External;
@@ -543,33 +561,35 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
 
     std::vector<D3D12_RESOURCE_BARRIER> barriers;
     if (!activeExternalTransitions_) {
-        if (activeColorTarget_.kind == RenderingAttachmentTargetKind::PresentationTarget) {
-            auto targetRecord = owner_.ResolveActivePresentationTarget(
-                activeColorTarget_.presentationTarget, "EndRendering");
-            if (targetRecord.IsErr()) {
-                return Result<void>::Err(std::move(targetRecord).TakeError());
+        if (activeColorAttachmentFormat_ != Format::Undefined) {
+            if (activeColorTarget_.kind == RenderingAttachmentTargetKind::PresentationTarget) {
+                auto targetRecord = owner_.ResolveActivePresentationTarget(
+                    activeColorTarget_.presentationTarget, "EndRendering");
+                if (targetRecord.IsErr()) {
+                    return Result<void>::Err(std::move(targetRecord).TakeError());
+                }
+                ID3D12Resource* backBuffer = targetRecord.Unwrap().target->GetCurrentBackBuffer();
+                DUCT_ASSERT(backBuffer != nullptr,
+                            "Active D3D12 presentation target must retain its back buffer");
+                AddTransitionBarrier(barriers, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                     D3D12_RESOURCE_STATE_PRESENT);
+            } else {
+                auto colorRecordResult = owner_.registries_.textures.Lookup(
+                    activeColorTarget_.texture, "EndRendering color texture");
+                if (colorRecordResult.IsErr()) {
+                    return duct::PropagateError(std::move(colorRecordResult).TakeError(),
+                                                "EndRendering");
+                }
+                TextureRecord& colorRecord = colorRecordResult.Unwrap().get();
+                auto finalNative = ToD3D12TextureState(activeColorFinalState_);
+                if (finalNative.IsErr()) {
+                    return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
+                }
+                AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
+                                     finalNative.Unwrap());
+                colorRecord.currentState = activeColorFinalState_;
+                colorRecord.nativeState = finalNative.Unwrap();
             }
-            ID3D12Resource* backBuffer = targetRecord.Unwrap().target->GetCurrentBackBuffer();
-            DUCT_ASSERT(backBuffer != nullptr,
-                        "Active D3D12 presentation target must retain its back buffer");
-            AddTransitionBarrier(barriers, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
-                                 D3D12_RESOURCE_STATE_PRESENT);
-        } else {
-            auto colorRecordResult = owner_.registries_.textures.Lookup(
-                activeColorTarget_.texture, "EndRendering color texture");
-            if (colorRecordResult.IsErr()) {
-                return duct::PropagateError(std::move(colorRecordResult).TakeError(),
-                                            "EndRendering");
-            }
-            TextureRecord& colorRecord = colorRecordResult.Unwrap().get();
-            auto finalNative = ToD3D12TextureState(activeColorFinalState_);
-            if (finalNative.IsErr()) {
-                return duct::PropagateError(std::move(finalNative).TakeError(), "EndRendering");
-            }
-            AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
-                                 finalNative.Unwrap());
-            colorRecord.currentState = activeColorFinalState_;
-            colorRecord.nativeState = finalNative.Unwrap();
         }
         if (activeHasDepth_) {
             auto depthRecordResult = owner_.registries_.textures.Lookup(
@@ -1328,7 +1348,7 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
         }
         const BindGroupRecord::DescriptorSlot* slot = nullptr;
         for (const auto& candidate : group.descriptors) {
-            if (candidate.binding == table.binding) {
+            if (candidate.binding == table.binding && candidate.arrayElement == 0) {
                 slot = &candidate;
                 break;
             }
@@ -1342,6 +1362,25 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
         auto slotValidation = ValidateDescriptorTableSlot(table.kind, slot->type);
         if (slotValidation.IsErr()) {
             return slotValidation;
+        }
+        // An array occupies one root table backed by a contiguous heap range. Check and retain
+        // every element, including resources not selected by this particular draw's cascade.
+        for (std::uint32_t element = 0; element < table.descriptorCount; ++element) {
+            const auto* entry = FindDescriptorSlot(group.descriptors, table.binding, element);
+            if (entry == nullptr ||
+                (table.kind == RootDescriptorTableKind::Cbv && !entry->bufferHandle.IsValid()) ||
+                (table.kind == RootDescriptorTableKind::Srv && !entry->textureHandle.IsValid()) ||
+                (table.kind == RootDescriptorTableKind::Sampler &&
+                 !entry->samplerHandle.IsValid())) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "SetBindGroup: descriptor array element is not initialized",
+                    ErrorSubsystem::Rendering);
+            }
+            if (table.kind == RootDescriptorTableKind::Cbv)
+                TrackBufferUse(entry->bufferHandle);
+            if (table.kind == RootDescriptorTableKind::Srv)
+                TrackTextureUse(entry->textureHandle);
         }
         switch (table.kind) {
         case RootDescriptorTableKind::Cbv:
